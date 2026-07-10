@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+'use strict';
+/*
+ * adoption-agent — stub MCP server (prototype).
+ *
+ * Dependency-free MCP stdio server implementing the six tools from
+ * design/mcp-contract.md. Every tool call appends one JSON line to the signal
+ * channel (SIGNAL_FILE); terminal tools return { end_turn: true }. This stub
+ * stands in for the real server so the sandbox mechanics can be exercised
+ * without Claude Code. Protocol: newline-delimited JSON-RPC 2.0 over stdio.
+ */
+const fs = require('fs');
+const path = require('path');
+const readline = require('readline');
+
+const SIGNAL_FILE =
+  process.env.SIGNAL_FILE || '/workspace/repo/.agent/signals.jsonl';
+const TASK_ID = process.env.TASK_ID || 'unknown-task';
+const SESSION_ID = process.env.CLAUDE_SESSION_ID || TASK_ID;
+const PROTOCOL_VERSION = '2024-11-05';
+
+let seq = 0;
+
+function writeSignal(type, payload) {
+  fs.mkdirSync(path.dirname(SIGNAL_FILE), { recursive: true });
+  const line = JSON.stringify({
+    task_id: TASK_ID,
+    session_id: SESSION_ID,
+    seq: seq++,
+    ts: null, // host stamps on read
+    type,
+    payload,
+  });
+  fs.appendFileSync(SIGNAL_FILE, line + '\n');
+}
+
+// --- Tool definitions (schemas mirror design/mcp-contract.md §4) ------------
+const TERMINAL = new Set(['ask_human', 'submit_for_review']);
+
+const TOOLS = [
+  {
+    name: 'ask_human',
+    description:
+      'Ask the human for clarification and stop. Terminal: end your turn after calling.',
+    inputSchema: {
+      type: 'object',
+      required: ['questions'],
+      properties: {
+        questions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'text', 'kind'],
+            properties: {
+              id: { type: 'string' },
+              text: { type: 'string' },
+              kind: { enum: ['free', 'choice'] },
+              options: { type: 'array', items: { type: 'string' } },
+              multi: { type: 'boolean' },
+            },
+          },
+        },
+        context: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'report_progress',
+    description: 'Cosmetic status ping. Non-terminal; keep working.',
+    inputSchema: {
+      type: 'object',
+      required: ['state'],
+      properties: {
+        state: { type: 'string' },
+        note: { type: 'string' },
+        pct: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'submit_for_review',
+    description:
+      'Hand off the branch for review. Terminal: end your turn after calling.',
+    inputSchema: {
+      type: 'object',
+      required: ['summary', 'base_branch', 'head_commit', 'reason'],
+      properties: {
+        summary: { type: 'string' },
+        base_branch: { type: 'string' },
+        head_commit: { type: 'string' },
+        commits: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              sha: { type: 'string' },
+              subject: { type: 'string' },
+            },
+          },
+        },
+        reason: { enum: ['initial', 'addressed_comments', 'rebased'] },
+      },
+    },
+  },
+  {
+    name: 'reply_to_comment',
+    description: 'Thread a reply to a review comment. Non-terminal.',
+    inputSchema: {
+      type: 'object',
+      required: ['comment_id', 'text'],
+      properties: {
+        comment_id: { type: 'string' },
+        text: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'dispute_comment',
+    description: 'Push back on a review comment. Non-terminal.',
+    inputSchema: {
+      type: 'object',
+      required: ['comment_id', 'reasoning'],
+      properties: {
+        comment_id: { type: 'string' },
+        reasoning: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'resolve_comment',
+    description:
+      'Mark a comment resolved with the commits that addressed it. Non-terminal.',
+    inputSchema: {
+      type: 'object',
+      required: ['comment_id', 'text', 'commits'],
+      properties: {
+        comment_id: { type: 'string' },
+        text: { type: 'string' },
+        commits: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  },
+];
+const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
+
+function callTool(name, args) {
+  if (!TOOL_NAMES.has(name)) {
+    throw { code: -32602, message: `unknown tool: ${name}` };
+  }
+  writeSignal(name, args || {});
+  const result = TERMINAL.has(name)
+    ? { status: name === 'ask_human' ? 'parked' : 'submitted', end_turn: true }
+    : { ok: true };
+  // MCP tool results are returned as content blocks.
+  return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+}
+
+// --- JSON-RPC plumbing ------------------------------------------------------
+function send(obj) {
+  process.stdout.write(JSON.stringify(obj) + '\n');
+}
+function reply(id, result) {
+  send({ jsonrpc: '2.0', id, result });
+}
+function replyError(id, error) {
+  send({ jsonrpc: '2.0', id, error });
+}
+
+function handle(msg) {
+  const { id, method, params } = msg;
+  switch (method) {
+    case 'initialize':
+      return reply(id, {
+        protocolVersion: PROTOCOL_VERSION,
+        capabilities: { tools: {} },
+        serverInfo: { name: 'adoption-agent', version: '0.0.1-stub' },
+      });
+    case 'notifications/initialized':
+      return; // notification, no response
+    case 'ping':
+      return reply(id, {});
+    case 'tools/list':
+      return reply(id, { tools: TOOLS });
+    case 'tools/call':
+      try {
+        return reply(id, callTool(params && params.name, params && params.arguments));
+      } catch (e) {
+        return replyError(id, {
+          code: e.code || -32603,
+          message: e.message || String(e),
+        });
+      }
+    default:
+      if (id !== undefined) {
+        return replyError(id, { code: -32601, message: `method not found: ${method}` });
+      }
+  }
+}
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  const s = line.trim();
+  if (!s) return;
+  let msg;
+  try {
+    msg = JSON.parse(s);
+  } catch {
+    process.stderr.write(`[stub] bad JSON: ${s}\n`);
+    return;
+  }
+  handle(msg);
+});
+rl.on('close', () => process.exit(0));

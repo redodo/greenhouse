@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "adoption-agent": {
+      "command": "node",
+      "args": ["/opt/adoption-agent/server.js"]
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "adoption-orchestrator",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Skeleton orchestrator for the adoption-agent tool (design/orchestrator.md).",
+  "bin": {
+    "adoption-demo": "bin/demo.js"
+  },
+  "scripts": {
+    "demo": "node bin/demo.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

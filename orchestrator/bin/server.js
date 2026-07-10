@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+// Orchestrator server: wraps the Orchestrator and exposes it over newline-JSON
+// on stdio, so the Electron main process (running Electron's older Node) can
+// drive it via SYSTEM node (which has node:sqlite). Protocol:
+//   in  (stdin) : {"id":<n>,"cmd":"<name>","args":{...}}
+//   out (stdout): {"type":"ready"}
+//                 {"type":"reply","id":<n>,"ok":true,"data":...}
+//                 {"type":"reply","id":<n>,"ok":false,"error":"..."}
+//                 {"type":"event","name":"task:updated","data":...}
+// stderr is free-form logging.
+import readline from 'node:readline';
+import { Orchestrator } from '../src/index.js';
+
+const orch = new Orchestrator();
+orch.start();
+
+function send(obj) {
+  process.stdout.write(JSON.stringify(obj) + '\n');
+}
+
+for (const ev of [
+  'task:updated',
+  'task:needs_clarification',
+  'task:ready_for_review',
+  'task:blocked',
+  'task:deleted',
+  'thread:updated',
+  'token:setup',
+  'token:updated',
+]) {
+  orch.on(ev, (data) => send({ type: 'event', name: ev, data }));
+}
+
+const handlers = {
+  listTasks: () => orch.listTasks(),
+  getTask: ({ id }) => orch.getTask(id),
+  createTask: (args) => orch.createTask(args),
+  answerClarification: ({ taskId, answers }) => orch.answerClarification(taskId, answers),
+  retryTask: ({ taskId }) => orch.retryTask(taskId),
+  getReview: ({ taskId }) => orch.getReview(taskId),
+  getDiff: (args) => orch.getDiff(args),
+  addComment: (args) => orch.addComment(args),
+  replyToThread: (args) => orch.replyToThread(args),
+  setThreadStatus: (args) => orch.setThreadStatus(args),
+  submitReview: ({ taskId, note }) => orch.submitReview(taskId, note),
+  adoptTask: ({ taskId }) => orch.adoptTask(taskId),
+  destroyTask: async ({ taskId }) => {
+    await orch.destroyTask(taskId);
+    return true;
+  },
+  deleteTask: async ({ taskId }) => orch.deleteTask(taskId),
+  tokenStatus: () => orch.getTokenStatus(),
+  saveToken: (args) => orch.saveToken(args),
+  beginTokenSetup: () => orch.beginTokenSetup(),
+};
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', async (line) => {
+  const s = line.trim();
+  if (!s) return;
+  let msg;
+  try {
+    msg = JSON.parse(s);
+  } catch {
+    return;
+  }
+  const { id, cmd, args } = msg;
+  const fn = handlers[cmd];
+  if (!fn) return send({ type: 'reply', id, ok: false, error: `unknown cmd: ${cmd}` });
+  try {
+    const data = await fn(args || {});
+    send({ type: 'reply', id, ok: true, data });
+  } catch (e) {
+    send({ type: 'reply', id, ok: false, error: String(e && e.message ? e.message : e) });
+  }
+});
+
+process.on('SIGTERM', () => orch.stop().finally(() => process.exit(0)));
+process.on('SIGINT', () => orch.stop().finally(() => process.exit(0)));
+
+send({ type: 'ready' });
+process.stderr.write('[orchestrator-server] up\n');

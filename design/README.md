@@ -1,0 +1,123 @@
+# Adoption Agent — Design Overview
+
+A desktop (Electron) tool where humans file feature requests, a sandboxed Claude
+Code agent asks clarifying questions or produces a git branch, and the human
+reviews the result in a GitHub-PR-style view before explicitly **adopting** the
+branch into their repo. Multiple requests run in parallel, each fully isolated.
+Agents never touch `master` and never commit as the human.
+
+---
+
+## Core principles
+
+1. **The human's repo is read-only to agents.** Each task works in its own full
+   clone inside a container; the host repo's `.git` is bind-mounted **read-only**.
+   The *only* write back into the host repo is **Adopt** — explicit,
+   human-triggered, and conflict-gated.
+2. **All AI runs through Claude Code**, in a per-task container, driven by a small
+   MCP server that is the agent's only channel for changing state or talking to
+   the human.
+3. **Agents commit with their own identity**, enforced by env + git hooks; blast
+   radius is nil because commits live in a throwaway clone until Adopt.
+4. **Parallel by default, capped by a queue.** Fire-and-forget tasks; a fixed
+   concurrency cap bounds running agents. A task waiting on a human holds no slot.
+
+---
+
+## The documents
+
+| Doc | Scope |
+|-----|-------|
+| [`mcp-contract.md`](./mcp-contract.md) | The agent↔orchestrator protocol: the 6 MCP tools, the signal channel, the resume-based turn model, the lifecycle state machine. |
+| [`review-view.md`](./review-view.md) | The PR-style review surface: comment/thread schema, immutable anchors, and the live line-migration algorithm that keeps comments pinned as commits land. |
+| [`container-sandbox.md`](./container-sandbox.md) | Isolation: Podman rootless, the read-only `.git` mount, the RW bind-mounted clone, forced commit identity + hooks, credential injection, egress allowlist. |
+| [`orchestrator.md`](./orchestrator.md) | The Electron main-process spine: task schema, turn scheduling under a semaphore, signal→transition mapping, rate-limit handling, host-side git (mergeability, rebase, Adopt). |
+
+Read them in that order for the first pass; `orchestrator.md` ties the others
+together.
+
+---
+
+## Lifecycle at a glance
+
+```
+Create request (pick base branch)
+        │
+        ▼
+   ┌─ WORKING ──ask_human──► CLARIFYING ──(human answers)──┐
+   │      ▲                                                │
+   │      └────────────────────────────────────────────────┘
+   │  submit_for_review
+   ▼
+AWAITING_REVIEW  ⇄  human posts comments (Submit Review)
+   │                agent: reply / dispute / resolve  →  submit_for_review
+   │
+   │  mergeability = CLEAN ────────────────► [Adopt] ──► ADOPTED
+   │  mergeability = CONFLICTS ─[Rebase w/ agent]─► REBASING ─► (recompute)
+   │
+   └─ (any phase) ─rate limit─► BLOCKED ─backoff─► requeue
+
+Adopt  = rebase+fast-forward onto base branch in host repo, then destroy
+         container + workspace. The only path that writes to the host repo
+         and the only path that consumes a task.
+Abandon = stop container, keep workspace until manual prune.
+```
+
+Two orthogonal axes track a task (see `orchestrator.md` §2):
+- **lifecycle** — where it is in the flow (above).
+- **run_state** — `idle` / `running` / `blocked`; a concurrency slot is held
+  **iff** `running`.
+
+---
+
+## Data flow (one-directional by construction)
+
+```
+host repo .git ──(clone/fetch, READ-ONLY mount)──► task clone (container, RW)
+                                                          │ agent commits (own identity)
+                        review reads diff from clone ◄────┤
+                                                          │
+                               [Adopt] host rebase+ff ────┴──► branch advances in host repo
+```
+
+Nothing enters the host repo except the single explicit, named, conflict-gated
+Adopt. Agents have network only to reach the Anthropic API (egress-allowlisted) —
+there is no network path to the host repo (it's a local file mount) and no path
+to push code anywhere else.
+
+---
+
+## Glossary
+
+- **Adoption Request (AR)** — the review artifact for a task; analogous to a PR,
+  but it advances a branch in your repo rather than merging to trunk.
+- **Adopt** — import a task's branch into the host repo (rebase + fast-forward),
+  consuming the task.
+- **Base branch** — the host branch a task builds on (default `master`, or any
+  branch, enabling several focused tasks to stack onto one shippable branch).
+- **Turn** — one `claude -r` invocation, the unit of scheduling; ends on a
+  terminal MCP signal (`ask_human` / `submit_for_review`) or process exit.
+- **Mergeability** — host-computed `CLEAN` / `CONFLICTS`; gates the Adopt button
+  exactly like GitHub's merge button.
+- **Freeze / thaw** — `podman stop` / `start`; frees a slot between turns while
+  clone + session state persist on the bind mount.
+- **Signal channel** — `<workspace>/repo/.agent/signals.jsonl`; append-only log
+  the orchestrator tails; every MCP tool call writes one line. Also the audit log.
+
+---
+
+## Open questions (aggregated)
+
+Tracked per-doc in each `## Open items` section; the ones most worth resolving
+early:
+
+- **Comment `defer` state** — distinguish "agent intentionally left a comment
+  open" from "not processed yet" (`review-view.md` §7).
+- **Adopt when the base branch is checked out** in the host working tree — refuse
+  and prompt, or working-tree-aware fast-forward (`orchestrator.md` §11).
+- **Per-project container image layering** — how each repo's toolchain reaches the
+  base image (`container-sandbox.md` §10).
+- **Exact Anthropic egress host set** — to keep default-deny tight
+  (`container-sandbox.md` §8, §10).
+- **Base-moved mergeability recompute** — how eagerly to re-evaluate open ARs when
+  a sibling Adopt moves a shared base (`orchestrator.md` §11).

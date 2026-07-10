@@ -1,0 +1,98 @@
+# Adoption Agent — Desktop app
+
+Electron + React + TypeScript (Vite via electron-vite). First vertical: the
+**inbox** — create a feature request, watch its task run live, answer
+clarifications. The review screen is a later slice.
+
+## Architecture
+
+```
+Renderer (React)  ──ipcRenderer.invoke──►  Main (Electron)
+      ▲                                        │  spawns
+      └───── 'orchestrator:event' ─────────────┤
+                                               ▼
+                              orchestrator server (SYSTEM node)
+                              = ../orchestrator/bin/server.js
+                                (node:sqlite, spawns Podman per task)
+```
+
+The orchestrator runs under **system Node**, not Electron's bundled Node,
+because it uses `node:sqlite` (flag-free only on newer Node than Electron
+ships). Main ↔ orchestrator speak newline-JSON over stdio
+(`orchestrator-client.ts`); renderer ↔ main use a minimal `window.api`
+(`preload/index.ts`).
+
+## Prerequisites
+
+- **Bun** installed — package manager + tooling runtime (see toolchain note).
+- System `node` on PATH — runs the orchestrator server (`node:sqlite`; spawned
+  with `--experimental-sqlite`, so Node 22.5+ or newer works).
+- `adoption-agent:real` image built (see `../prototype`).
+- A Claude subscription token — set it **in-app** via the header
+  **🔑 Token** button (see below), or drop it at `~/.adoption/oauth-token`.
+- Rootless Podman configured (see project memory / `../prototype/README.md`).
+
+## Run (dev)
+
+```sh
+bun install
+# if `bun run dev` errors with "Electron uninstall" (Node ≥26 extract bug):
+bash scripts/fix-electron-install.sh
+bun run dev        # launches the Electron window
+```
+
+## Toolchain notes
+
+- **Why Bun.** On Node 26, `npm audit` crashes (`semver.simplifyRange is not a
+  function`) *and* the native Rollup binary (`@rollup/rollup-linux-x64-gnu`)
+  SIGBUSes, breaking `electron-vite` build/dev. Bun sidesteps both: no npm
+  auditor, and its runtime loads the Rollup binary fine. So the **app tooling
+  runs under Bun** while the **orchestrator server still runs under system
+  `node`** (Bun doesn't implement `node:sqlite`). No Node-version juggling.
+- **Electron binary, two gotchas.** (1) Bun blocks postinstall scripts by
+  default, so `electron` is listed in `trustedDependencies` in package.json to
+  let its download script run. (2) On **Node ≥26** the download succeeds but the
+  extractor (`extract-zip`/yauzl) silently unpacks only part of the zip and exits
+  0, leaving no `dist/electron` → electron-vite says **"Electron uninstall"**.
+  Fix: `bash scripts/fix-electron-install.sh` (unzips the already-cached artifact
+  with system `unzip` + writes `path.txt`; idempotent), or run the install under
+  Node 22 LTS. In a locked-down network, the download itself needs GitHub —
+  set `ELECTRON_MIRROR` if blocked.
+
+Creating a task needs a **host repo `.git` path** (absolute), e.g.
+`/home/you/project/.git`. Data persists in `~/.adoption/` (shared with the
+orchestrator CLI demo).
+
+## Build (no display needed — bundles main/preload/renderer)
+
+```sh
+npm run build
+```
+
+## Token (subscription auth)
+
+Header **🔑 Token** opens the token panel (a banner also nags if none is set):
+
+- **Get token** — runs `claude setup-token` on the host, which opens your
+  browser to log in (use your current/migrated account) and, on success, saves
+  the token and hot-reloads the orchestrator. No restart needed.
+- **Paste fallback** — if the one-click can't read the token from the CLI
+  output, expand "Paste a token manually", run `claude setup-token` yourself,
+  and paste the `sk-ant-oat01-…` value.
+
+The token lives at `~/.adoption/oauth-token` (mode 600). New tasks pick up a
+newly-saved token immediately. Note: a task whose container was already created
+keeps the token baked into that container — rotate before starting work, or
+destroy + recreate a task that's stuck on a dead token.
+
+## Status / gaps
+
+- Inbox: create task, live status, clarifications — done.
+- Token: in-app Get/paste + hot reload — done.
+- **Review view** (GitHub-PR-style diff, inline comment threads, Submit review →
+  agent, agent reply/dispute/resolve, mergeability gate, Adopt) — done. Backend
+  (diff/mergeability/adopt/line-migration) verified with real git (13/13); the
+  full UI round-trip with a live agent is compile-verified but throttled by the
+  subscription session limit for manual testing.
+- Packaging: dev resolves the server via `process.cwd()/../orchestrator`; a
+  packaged build needs the server bundled + a pinned Node runtime.

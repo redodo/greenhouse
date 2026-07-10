@@ -1,0 +1,107 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Schema is the skeleton subset of design/orchestrator.md §2 plus a few columns
+// used by the signal handlers (progress, head_commit, pending_payload) and a
+// signal audit table. review-view.md tables (thread/comment) are out of scope
+// for the skeleton.
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS task (
+  id             TEXT PRIMARY KEY,
+  title          TEXT NOT NULL,
+  request_text   TEXT NOT NULL,
+  base_branch    TEXT NOT NULL,
+  host_gitdir    TEXT NOT NULL,            -- absolute path to <repo>/.git (RO mount source)
+  session_id     TEXT NOT NULL,
+  session_started INTEGER NOT NULL DEFAULT 0, -- 0 = use --session-id, 1 = --resume
+  container      TEXT,
+  workspace_dir  TEXT NOT NULL,
+  lifecycle      TEXT NOT NULL,            -- QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|ABANDONED|FAILED
+  run_state      TEXT NOT NULL,            -- idle|running|blocked
+  waiting_for    TEXT,                     -- human|slot|NULL
+  mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
+  progress       TEXT,
+  head_commit    TEXT,
+  pending_payload TEXT,                    -- last ask_human / submit_for_review payload (JSON)
+  blocked_until  INTEGER,
+  error          TEXT,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS turn (
+  id           TEXT PRIMARY KEY,
+  task_id      TEXT NOT NULL,
+  reason       TEXT NOT NULL,              -- initial|clarify_answers|review_batch|rebase
+  prompt       TEXT NOT NULL,
+  status       TEXT NOT NULL,              -- queued|running|done|failed
+  enqueued_at  INTEGER NOT NULL,
+  started_at   INTEGER,
+  ended_at     INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS signal (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id    TEXT NOT NULL,
+  seq        INTEGER,
+  ts         INTEGER,                      -- host-stamped
+  type       TEXT NOT NULL,
+  payload    TEXT,                         -- JSON
+  created_at INTEGER NOT NULL
+);
+
+-- Review threads (review-view.md §3), simplified: immutable anchor +
+-- display position recomputed on head change; one thread per human comment.
+CREATE TABLE IF NOT EXISTS thread (
+  id             TEXT PRIMARY KEY,
+  task_id        TEXT NOT NULL,
+  anchor_commit  TEXT NOT NULL,
+  anchor_file    TEXT NOT NULL,
+  anchor_side    TEXT NOT NULL,        -- LEFT | RIGHT
+  anchor_line    INTEGER NOT NULL,
+  display_line   INTEGER,              -- derived; null while pending
+  status         TEXT NOT NULL,        -- open | resolved | outdated
+  agent_action   TEXT,                 -- reply | dispute | resolve | NULL
+  submitted      INTEGER NOT NULL DEFAULT 0,  -- 0 = pending (composing), 1 = sent to agent
+  created_at     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS comment (
+  id             TEXT PRIMARY KEY,
+  thread_id      TEXT NOT NULL,
+  author         TEXT NOT NULL,        -- human | agent
+  body           TEXT NOT NULL,
+  linked_commits TEXT,                 -- JSON array (agent resolutions)
+  created_at     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
+CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
+CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
+CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
+`;
+
+// Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS
+// won't add them to a pre-existing table, so add them idempotently.
+const MIGRATIONS = [
+  ['task', 'session_started', 'INTEGER NOT NULL DEFAULT 0'],
+];
+
+function migrate(db) {
+  for (const [table, col, decl] of MIGRATIONS) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`);
+    }
+  }
+}
+
+export function openDb(dbPath) {
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec(SCHEMA);
+  migrate(db);
+  return db;
+}

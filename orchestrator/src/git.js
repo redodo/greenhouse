@@ -1,0 +1,177 @@
+import { spawnSync } from 'node:child_process';
+
+// Host-side git against the task clone (a bind mount) and the host repo. All
+// review data (diff, mergeability) and Adopt are computed here — no container.
+
+export function git(repoDir, args) {
+  const r = spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return { code: r.status ?? -1, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
+}
+
+function gitOrThrow(repoDir, args) {
+  const r = git(repoDir, args);
+  if (r.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.err || r.out}`);
+  return r.out;
+}
+
+// --- structured diff --------------------------------------------------------
+// Parse `git diff --no-color -U3 base...head` into files -> hunks -> lines,
+// carrying old/new line numbers so the UI can render a two-column diff and
+// anchor comments to (side, line).
+export function structuredDiff(repoDir, base, head) {
+  const raw = gitOrThrow(repoDir, ['diff', '--no-color', '-U3', `${base}...${head}`]);
+  return parseDiff(raw);
+}
+
+export function parseDiff(raw) {
+  const files = [];
+  let file = null;
+  let hunk = null;
+  let oldNo = 0;
+  let newNo = 0;
+
+  for (const line of raw.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      file = { path: '', oldPath: null, status: 'modified', hunks: [] };
+      files.push(file);
+      hunk = null;
+      const m = line.match(/^diff --git a\/(.+) b\/(.+)$/);
+      if (m) {
+        file.oldPath = m[1];
+        file.path = m[2];
+      }
+      continue;
+    }
+    if (!file) continue;
+
+    if (line.startsWith('new file')) file.status = 'added';
+    else if (line.startsWith('deleted file')) file.status = 'deleted';
+    else if (line.startsWith('rename from ')) file.oldPath = line.slice('rename from '.length);
+    else if (line.startsWith('rename to ')) {
+      file.path = line.slice('rename to '.length);
+      file.status = 'renamed';
+    } else if (line.startsWith('--- ')) {
+      const p = line.slice(4);
+      if (p !== '/dev/null') file.oldPath = p.replace(/^a\//, '');
+    } else if (line.startsWith('+++ ')) {
+      const p = line.slice(4);
+      if (p !== '/dev/null') file.path = p.replace(/^b\//, '');
+    } else if (line.startsWith('@@')) {
+      const m = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/);
+      if (m) {
+        oldNo = Number(m[1]);
+        newNo = Number(m[3]);
+        hunk = {
+          oldStart: oldNo,
+          oldCount: m[2] ? Number(m[2]) : 1,
+          newStart: newNo,
+          newCount: m[4] ? Number(m[4]) : 1,
+          header: (m[5] || '').trim(),
+          lines: [],
+        };
+        file.hunks.push(hunk);
+      }
+    } else if (hunk) {
+      const tag = line[0];
+      const text = line.slice(1);
+      if (tag === '+') hunk.lines.push({ type: 'add', oldNo: null, newNo: newNo++, text });
+      else if (tag === '-') hunk.lines.push({ type: 'del', oldNo: oldNo++, newNo: null, text });
+      else if (tag === ' ') hunk.lines.push({ type: 'context', oldNo: oldNo++, newNo: newNo++, text });
+      // '\' (No newline at end of file) and anything else: ignore
+    }
+  }
+  return { files };
+}
+
+// --- commit list (GitHub "Commits" tab) -------------------------------------
+// Commits on the task branch since it diverged from base, oldest first.
+export function commitList(repoDir, base, head) {
+  const US = '\x1f';
+  const fmt = ['%H', '%h', '%s', '%an', '%ad'].join(US);
+  const r = git(repoDir, ['log', '--no-color', '--reverse', `--pretty=format:${fmt}`, '--date=short', `${base}..${head}`]);
+  if (r.code !== 0 || !r.out) return [];
+  return r.out.split('\n').filter(Boolean).map((line) => {
+    const [sha, shortSha, subject, author, date] = line.split(US);
+    return { sha, shortSha, subject, author, date };
+  });
+}
+
+// Structured diff of a single commit (against its parent; against the empty
+// tree for a root commit).
+export function commitDiff(repoDir, sha) {
+  const hasParent = git(repoDir, ['rev-parse', '--verify', `${sha}^`]).code === 0;
+  const raw = hasParent
+    ? gitOrThrow(repoDir, ['diff', '--no-color', '-U3', `${sha}^`, sha])
+    : gitOrThrow(repoDir, ['show', '--no-color', '-U3', '--format=', sha]);
+  return parseDiff(raw);
+}
+
+// --- mergeability (orchestrator.md §8) --------------------------------------
+// CLEAN if head applies onto base with no conflicts. `merge-tree --write-tree`
+// exits non-zero on conflict without touching any ref/worktree. Requires git
+// >= 2.38 (user has 2.54).
+export function mergeability(repoDir, base, head) {
+  const r = git(repoDir, ['merge-tree', '--write-tree', base, head]);
+  if (r.code === 0) return 'CLEAN';
+  if (r.code === 1) return 'CONFLICTS';
+  return 'UNKNOWN';
+}
+
+// --- Adopt (orchestrator.md §8) ---------------------------------------------
+// Advance the host base branch to include the task branch's commits. Assumes
+// mergeability CLEAN (fast-forwardable). Fetches the task branch from the clone
+// into the host repo, then ff-updates the base ref (or the worktree if the base
+// branch is currently checked out).
+export function adopt({ hostRepoDir, cloneRepoDir, baseBranch, taskBranch }) {
+  const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
+
+  // bring the objects + the branch ref into the host repo
+  gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
+
+  // ff-safety: new sha must be a descendant of the current base tip
+  const baseSha = git(hostRepoDir, ['rev-parse', baseBranch]).out;
+  if (baseSha) {
+    const anc = git(hostRepoDir, ['merge-base', '--is-ancestor', baseSha, sha]);
+    if (anc.code !== 0) throw new Error('not a fast-forward of the base branch — rebase first');
+  }
+
+  const current = git(hostRepoDir, ['symbolic-ref', '--short', 'HEAD']).out;
+  if (current === baseBranch) {
+    gitOrThrow(hostRepoDir, ['merge', '--ff-only', sha]); // updates ref + worktree
+  } else {
+    gitOrThrow(hostRepoDir, ['update-ref', `refs/heads/${baseBranch}`, sha]);
+  }
+  return { baseBranch, sha };
+}
+
+// --- live line migration (review-view.md §5) --------------------------------
+// Map a line number anchored at commit A to its position at commit B by walking
+// the hunks of the diff of `filePath` between A and B. Returns the new line, or
+// 'TOUCHED' if the anchored line was modified/deleted, or 'GONE' if the file
+// no longer exists.
+export function migrateLine(repoDir, fileA, commitA, commitB, line) {
+  if (commitA === commitB) return line;
+  // follow renames A..B
+  const names = git(repoDir, ['diff', '--name-status', '-M', `${commitA}..${commitB}`, '--', fileA]);
+  // if the file was deleted between A and B, it's gone
+  const del = names.out.split('\n').find((l) => l.startsWith('D\t') && l.endsWith(fileA));
+  if (del) return 'GONE';
+
+  const r = git(repoDir, ['diff', '--no-color', '-U0', `${commitA}..${commitB}`, '--', fileA]);
+  if (r.code !== 0) return 'GONE';
+  const parsed = parseDiff(r.out);
+  const f = parsed.files[0];
+  if (!f) return line; // no changes to this file → same line
+
+  let offset = 0;
+  for (const h of f.hunks) {
+    const endOld = h.oldStart + h.oldCount;
+    if (endOld <= line) {
+      offset += h.newCount - h.oldCount; // hunk entirely before the line
+      continue;
+    }
+    if (h.oldStart <= line && line < endOld) return 'TOUCHED'; // line is inside a change
+    break; // hunk starts after the line
+  }
+  return line + offset;
+}

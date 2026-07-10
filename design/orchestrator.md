@@ -1,0 +1,273 @@
+# Orchestrator + Task Schema
+
+The spine of the tool: the Electron **main-process** component that owns tasks,
+schedules agent turns under a fixed concurrency cap, drives each task's container,
+and maps the `signals.jsonl` stream onto state transitions. Every entity in the
+other docs (`adoption_request`, `thread`, `comment`) hangs off the `task` table
+defined here.
+
+> Companion to `mcp-contract.md`, `review-view.md`, `container-sandbox.md`.
+
+---
+
+## 1. Process architecture
+
+```
+Electron main process
+  ├── Orchestrator (this doc)         — task lifecycle, scheduler, git ops
+  │     ├── Scheduler                 — semaphore + turn queue
+  │     ├── TaskRunner (per running)  — podman exec + signal tail
+  │     ├── SignalWatcher             — tails <task>/repo/.agent/signals.jsonl
+  │     └── GitHost                   — mergeability / rebase / adopt (host-side)
+  ├── SQLite (better-sqlite3)         — source of truth for task + review state
+  └── IPC bridge  ───────────────────► Renderer (inbox, clarify chat, review view)
+```
+
+- Renderer never touches git, podman, or the DB directly — everything goes
+  through IPC to the orchestrator. That keeps the sandbox boundary enforceable in
+  one place.
+- **Bind-mount, not named volume.** `/workspace` is a bind mount from a host dir
+  (`~/.adoption/tasks/<id>/`), superseding the named-volume example in
+  `container-sandbox.md` §4. Reasons: the orchestrator must (a) tail
+  `signals.jsonl` directly and (b) run host-side git against the clone for
+  mergeability and Adopt — both need the clone visible on the host. With rootless
+  Podman `--userns keep-id`, files are owned by the host user, so this just works.
+
+---
+
+## 2. Task schema (SQLite)
+
+```sql
+CREATE TABLE task (
+  id             TEXT PRIMARY KEY,
+  title          TEXT NOT NULL,
+  request_text   TEXT NOT NULL,          -- the human's feature request
+  base_branch    TEXT NOT NULL,          -- host branch the task builds on
+  base_tip_clone TEXT,                   -- base sha captured at clone time
+  session_id     TEXT NOT NULL,          -- Claude Code --session-id (== id)
+  container      TEXT,                    -- podman container name (null before first run)
+  workspace_dir  TEXT NOT NULL,          -- host path bind-mounted to /workspace
+
+  lifecycle      TEXT NOT NULL,          -- see §3 states
+  run_state      TEXT NOT NULL,          -- 'idle' | 'running' | 'blocked'
+  waiting_for    TEXT,                    -- 'human' | 'slot' | NULL (what idle is waiting on)
+  mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',  -- 'CLEAN' | 'CONFLICTS' | 'UNKNOWN'
+
+  blocked_until  INTEGER,                 -- rate-limit backoff wake time (host clock)
+  error          TEXT,                    -- last failure detail, if any
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL
+);
+
+-- The pending/running unit of agent work (§3). At most one live row per task.
+CREATE TABLE turn (
+  id           TEXT PRIMARY KEY,
+  task_id      TEXT NOT NULL,
+  reason       TEXT NOT NULL,   -- 'initial'|'clarify_answers'|'review_batch'|'rebase'
+  prompt       TEXT NOT NULL,   -- the text handed to `claude -r`
+  status       TEXT NOT NULL,   -- 'queued'|'running'|'done'|'failed'
+  enqueued_at  INTEGER NOT NULL,
+  started_at   INTEGER,
+  ended_at     INTEGER,
+  FOREIGN KEY (task_id) REFERENCES task(id)
+);
+
+CREATE INDEX idx_turn_queue ON turn(status, enqueued_at);
+```
+
+`lifecycle` values (mirrors `mcp-contract.md` §5):
+`QUEUED → CLARIFYING → WORKING → AWAITING_REVIEW → REBASING → ADOPTED | ABANDONED | FAILED`.
+
+Two orthogonal axes on purpose:
+- **`lifecycle`** = where the task is in the product flow.
+- **`run_state`** = whether an agent process is currently consuming a slot
+  (`running`), idle (waiting on the human or a free slot), or `blocked`
+  (rate-limited, awaiting `blocked_until`).
+
+A **concurrency slot is held iff `run_state = 'running'`.** Idle/blocked tasks
+hold no slot — this is what makes fire-and-forget + a fixed cap work: a task
+parked on `ask_human` frees its slot immediately (resume model).
+
+---
+
+## 3. Turns — the unit of scheduling
+
+Everything the agent does is a **turn**: one `claude -r` invocation that runs
+until a *terminal* MCP signal (`ask_human` / `submit_for_review`) or process exit.
+Turns are what the scheduler queues, not tasks.
+
+Turn triggers (each creates a `turn` row with `status='queued'`):
+
+| Trigger (from IPC / event)         | `reason`          | prompt content                          | lifecycle on start |
+|------------------------------------|-------------------|-----------------------------------------|--------------------|
+| Task created                       | `initial`         | the feature request                     | `WORKING`* |
+| Human answered `ask_human`         | `clarify_answers` | formatted answers                       | `WORKING` |
+| Human clicked **Submit Review**    | `review_batch`    | comments + referenced hunks             | `AWAITING_REVIEW`→(work) |
+| Human clicked **Rebase with agent**| `rebase`          | "rebase onto origin/<base>, resolve"    | `REBASING` |
+
+\* The first turn starts in `WORKING`; if the agent calls `ask_human`, lifecycle
+moves to `CLARIFYING` and the task goes idle `waiting_for='human'`.
+
+---
+
+## 4. Scheduler — semaphore + queue
+
+```
+MAX_CONCURRENT = <setting>              # fixed cap on running agents
+
+loop forever (event-driven; wakes on: new turn queued, turn ended, blocked_until reached):
+  # requeue any blocked tasks whose backoff elapsed
+  for t in tasks where run_state='blocked' and blocked_until <= now():
+      set run_state='idle'; ensure a queued turn exists
+
+  while running_count() < MAX_CONCURRENT and queue_has_ready_turn():
+      turn = dequeue oldest 'queued' turn whose task.run_state != 'running'
+      start_turn(turn)                  # §5 (async; holds a slot)
+```
+
+- Tasks beyond the cap sit as `QUEUED` / `waiting_for='slot'` and surface in the
+  inbox as "queued".
+- Ordering is FIFO by `enqueued_at`; a priority column could be added later.
+
+---
+
+## 5. Running a turn
+
+```
+start_turn(turn):
+  task = load(turn.task_id)
+  ensure_container(task)                # podman run (first time) or podman start (thaw)
+  set task.run_state='running', turn.status='running'
+
+  proc = podman exec <container> \
+           claude -r <task.session_id> -p <turn.prompt> \
+                  --output-format stream-json \
+                  --mcp-config /opt/adoption-agent/mcp.json
+
+  # SignalWatcher tails <workspace>/repo/.agent/signals.jsonl concurrently.
+  on each signal line:
+      host-stamp ts; persist; apply_signal(task, signal)   # §6
+      if signal is TERMINAL: record it; the turn will end when proc exits
+
+  await proc.exit:
+      classify_exit(task, turn, proc)                        # §7 (done | rate-limit | failure)
+      set task.run_state = 'idle' (or 'blocked')             # slot released
+      maybe FREEZE container (§8)
+      wake scheduler
+```
+
+Terminal signals and process exit are decoupled on purpose: the agent calls the
+terminal tool (which returns `end_turn:true`), then the Claude process ends its
+turn and exits, which is the scheduler's signal to free the slot.
+
+---
+
+## 6. Signal → transition mapping
+
+Applied as each line lands in `signals.jsonl` (envelope from `mcp-contract.md` §3):
+
+| signal `type`        | effect on state                                                                 |
+|----------------------|---------------------------------------------------------------------------------|
+| `report_progress`    | update a transient status field; push to UI. No lifecycle change.               |
+| `ask_human`          | `lifecycle=CLARIFYING`, `waiting_for='human'`; store questions; notify inbox. Turn ends on exit. |
+| `submit_for_review`  | advance `head_commit`; `lifecycle=AWAITING_REVIEW`; **recompute mergeability** (§8); re-anchor open threads (`review-view.md` §5); notify. |
+| `reply_to_comment`   | insert agent `comment`; `thread.agent_action='reply'`.                          |
+| `dispute_comment`    | insert agent `comment`; `thread.agent_action='dispute'`.                        |
+| `resolve_comment`    | insert agent `comment` w/ `linked_commits`; `thread.status='resolved'`.         |
+
+`reply/dispute/resolve` are non-terminal — several arrive within one
+`review_batch` turn before the closing `submit_for_review`.
+
+---
+
+## 7. Rate limits & failures
+
+`classify_exit` inspects the stream-json error events + exit code:
+
+- **Rate-limited** (Claude reports usage limit): `run_state='blocked'`,
+  `blocked_until = now + backoff` (exponential, capped), keep the `turn` row for
+  replay. Surface `BLOCKED` in the inbox with the wake time. Scheduler requeues
+  when `blocked_until` elapses. The slot is freed meanwhile — other tasks proceed.
+- **Clean completion with a terminal signal**: `turn.status='done'`; lifecycle
+  already set by the signal.
+- **Exit with no terminal signal** (crash, transient error): retry the same turn
+  up to N times; then `lifecycle=FAILED`, `error=…`, surface for human action
+  (retry / abandon).
+
+Because turns are replayable (`prompt` is stored) and the Claude session persists
+on the volume, a requeue is just "run this turn again."
+
+---
+
+## 8. Host-side git operations (`GitHost`)
+
+All run on the **host**, against the bind-mounted clone and the real host repo —
+no container exec needed.
+
+- **Mergeability** (after every `submit_for_review`, and when the base moves):
+  compute whether `task/<id>` applies onto the current `origin/<base>` tip with no
+  conflicts. Use `git merge-tree --write-tree` (conflict detection without
+  touching any working tree/ref) against the current base tip → `CLEAN` /
+  `CONFLICTS`. Store on `task.mergeability`; gates the Adopt button.
+- **Rebase with agent** (human trigger, only allowed in `AWAITING_REVIEW`): enqueue
+  a `rebase` turn. The agent, inside the container, `git fetch origin` +
+  `git rebase origin/<base>`, resolves, verifies, and calls `submit_for_review`
+  (`reason='rebased'`). Host then recomputes mergeability and re-anchors threads.
+- **Adopt** (human trigger, only when `mergeability='CLEAN'`):
+  1. rebase `task/<id>` onto the current base tip in the clone (clean by
+     precondition);
+  2. fast-forward the host `base_branch` to the rebased tip;
+  3. `lifecycle=ADOPTED`; destroy container + workspace dir (`container-sandbox.md`
+     §9).
+
+  Caveat: if `base_branch` is the *checked-out* branch in the host working tree, a
+  plain ref update is refused — needs a working-tree-aware update (or refuse Adopt
+  while that branch is checked out, prompting the human to switch). See open items.
+
+---
+
+## 9. Freeze/thaw & crash recovery
+
+- **Freeze** (`podman stop`) when a turn ends and the task goes idle
+  (`AWAITING_REVIEW` / waiting on human). Releases memory/CPU; the bind-mounted
+  clone + `HOME` session state persist.
+- **Thaw** (`podman start`) lazily inside `ensure_container` when the next turn
+  starts.
+- **Crash recovery** (app restart): SQLite is the source of truth. On boot,
+  reconcile: any `run_state='running'` task is stale (the process died with the
+  app) → reset to `idle`, keep its `turn` row `queued` for replay. Reconcile
+  container existence with `podman ps -a`; recreate/stop as needed. No in-flight
+  work is lost because turns are replayable and sessions persist on disk.
+
+---
+
+## 10. IPC events to the renderer
+
+Orchestrator → renderer (push), so the inbox and review view stay live:
+
+- `task:updated` (lifecycle / run_state / mergeability / progress)
+- `task:needs_clarification` (questions payload)
+- `task:ready_for_review` (AR summary + commit range)
+- `thread:updated` (agent reply/dispute/resolve; re-anchor results)
+- `task:blocked` (rate-limit + wake time)
+- `task:failed` (error detail)
+
+Renderer → orchestrator (commands): create task, answer clarification, submit
+review, rebase-with-agent, adopt, abandon, prune.
+
+---
+
+## 11. Open items
+
+- **Adopt when base is checked out in the host working tree.** Decide: refuse and
+  prompt to switch branches, or perform a working-tree-aware fast-forward (`git
+  merge --ff-only` in the host repo when safe).
+- **`merge-tree` availability.** Requires a recent git; confirm the host git
+  version, else fall back to a throwaway-worktree rebase probe for mergeability.
+- **Base-moved notification.** When a sibling Adopt advances a shared base, which
+  open ARs get their mergeability recomputed, and how eagerly (on Adopt of the
+  sibling vs. lazily when the AR is opened)?
+- **Turn priority / starvation.** FIFO for now; revisit if long rebase turns
+  starve quick clarifications.
+- **Setting surface.** `MAX_CONCURRENT`, backoff curve, retry N, and per-project
+  image all belong in a settings store the orchestrator reads.

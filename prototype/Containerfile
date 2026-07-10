@@ -1,0 +1,32 @@
+# Prototype image for the adoption-agent sandbox.
+# Focus: verify the sandbox mechanics (RO .git clone, commit-identity
+# enforcement, host-visible signal channel). Claude Code itself is NOT installed
+# here — the stub MCP server stands in for it so the mechanics can be tested
+# offline. Real runs add the `npm install -g @anthropic-ai/claude-code` layer.
+FROM node:22-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Real runs install Claude Code (needs network at build):
+#   podman build --build-arg INSTALL_CLAUDE=true -t adoption-agent:real ...
+ARG INSTALL_CLAUDE=false
+RUN if [ "$INSTALL_CLAUDE" = "true" ]; then \
+      npm install -g @anthropic-ai/claude-code ; \
+    fi
+
+# Stub MCP server (dependency-free) + its registration.
+COPY mcp-server/ /opt/adoption-agent/
+
+# Enforced git hooks (identity + protected-branch guards).
+COPY hooks/ /opt/git-hooks/
+RUN chmod +x /opt/git-hooks/*
+
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+# No USER line: rootless Podman `--userns keep-id` runs the process as the host
+# user's UID (1000), which owns the bind-mounted /workspace. HOME is set to the
+# bind mount by the entrypoint so session/config state persists across restarts.
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

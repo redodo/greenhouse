@@ -1,0 +1,277 @@
+# Container / Sandbox Spec
+
+Where the hard constraints get concrete: each task's Claude Code agent runs in an
+isolated container with **full read-write access to its own clone**, the host
+repo's `.git` mounted **read-only**, its **own commit identity**, and a locked-down
+network. This document pins each guarantee to a mechanism.
+
+> Companion to `mcp-contract.md` and `review-view.md`.
+
+---
+
+## 1. Runtime
+
+- **Podman (rootless)** recommended for a desktop tool: no root daemon, container
+  UID maps to an unprivileged host user, better default isolation. **Docker**
+  works identically — commands below use `podman`/`docker`-compatible flags.
+- **One container per active task.** Image is prebuilt; per-task state lives on a
+  dedicated volume.
+
+---
+
+## 2. Guarantees the sandbox must enforce
+
+| # | Guarantee | Mechanism |
+|---|-----------|-----------|
+| G1 | Agent has full access to its worktree/clone | RW volume at `/workspace` |
+| G2 | Host repo is only ever *read* | `<repo>/.git` bind-mounted `:ro`; kernel rejects writes |
+| G3 | Agent cannot push code into the host repo | Only git remote is the RO local mount; no network path to it |
+| G4 | Agent cannot commit as the human | Forced identity env + `pre-commit` hook (§6) |
+| G5 | Agent never commits to `master`/`main` | `pre-commit`/`pre-push` hook (§6) |
+| G6 | No data exfiltration / rogue pushes to remotes | Egress allowlist → Anthropic API only (§8) |
+| G7 | Subscription credential never persists in the image | Injected at `run` via env/secret (§7) |
+
+Note: the container **is not airgapped** — Claude Code needs outbound HTTPS to
+the Anthropic API. G3/G6 handle "can't reach *my* repo or *any* remote to push"
+without pretending there's no network.
+
+---
+
+## 3. Image (`adoption-agent:base`)
+
+```dockerfile
+FROM node:22-slim
+
+# Toolchain: git + project build deps (extend per project).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git ca-certificates ripgrep \
+    && rm -rf /var/lib/apt/lists/*
+
+# Claude Code CLI.
+RUN npm install -g @anthropic-ai/claude-code
+
+# The adoption-agent MCP server (stdio) + its registration.
+COPY mcp-server/    /opt/adoption-agent/
+COPY mcp.json       /opt/adoption-agent/mcp.json
+RUN cd /opt/adoption-agent && npm ci --omit=dev
+
+# Baked-in git hooks used by every task clone (via core.hooksPath).
+COPY hooks/         /opt/git-hooks/
+RUN chmod +x /opt/git-hooks/*
+
+# Unprivileged user; HOME lives on the mounted volume (set at runtime).
+RUN useradd -m -u 1000 agent
+COPY entrypoint.sh  /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+USER agent
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+```
+
+- **No credentials, no repo, no task data** in the image — it is generic and
+  reusable across tasks and repos.
+- Per-project toolchain (compilers, test runners) is layered on top per repo, or
+  the base image is parameterized per project.
+
+---
+
+## 4. Runtime invocation
+
+```sh
+podman run -d \
+  --name task-<id> \
+  --userns keep-id \
+  --read-only \                                  # root fs read-only…
+  --tmpfs /tmp \                                  # …scratch space
+  --network adoption-egress \                     # egress-restricted net (§8)
+  --cpus 2 --memory 4g \                          # per-task resource cap
+  -v ~/.adoption/tasks/<id>:/workspace:rw,Z \     # G1: clone + session state (HOST BIND MOUNT)
+  -v /abs/path/to/hostrepo/.git:/origin.git:ro,Z \  # G2: host .git, READ-ONLY
+  --env-file /run/secrets/task-<id>.env \         # G7: OAuth token, identity, task id
+  adoption-agent:base
+```
+
+`/workspace` is a **host bind mount** (`~/.adoption/tasks/<id>/`), not a named
+volume, so the orchestrator can tail `signals.jsonl` and run host-side git
+(mergeability, Adopt) against the clone without entering the container. With
+rootless Podman `--userns keep-id`, files are owned by the host user, so this
+works transparently. See `orchestrator.md` §1.
+
+Resource caps matter because the fixed-concurrency queue (orchestrator) bounds
+*running* agents; caps bound each one's footprint.
+
+### `entrypoint.sh` (first spawn vs. resume)
+
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+export HOME=/workspace/.home                      # Claude session + config persist here
+mkdir -p "$HOME"
+
+if [ ! -d /workspace/repo/.git ]; then
+  # First spawn: clone the base branch from the RO host .git into the bind mount.
+  git clone --branch "$BASE_BRANCH" "file:///origin.git" /workspace/repo
+  cd /workspace/repo
+  git config core.hooksPath /opt/git-hooks        # G4/G5 hooks
+  git checkout -b "task/$TASK_ID"                 # never work on the base branch
+else
+  cd /workspace/repo                              # Resume: clone already exists
+fi
+
+# Idle: the orchestrator drives Claude Code via `podman exec` per turn (§9),
+# so the container just stays alive.
+exec sleep infinity
+```
+
+The clone's single remote `origin` is `file:///origin.git` — this is what lets
+the agent `git fetch origin` and `git rebase origin/$BASE_BRANCH` itself during
+`WORKING` (see `mcp-contract.md` §5). It is a **local file mount**, not a network
+remote, and it is read-only → G3.
+
+---
+
+## 5. Filesystem layout (inside container)
+
+```
+/origin.git            # host repo .git, READ-ONLY (the "origin" remote)
+/workspace             # per-task RW host bind mount (~/.adoption/tasks/<id>/)
+  /workspace/repo      # the task clone; branch = task/<id>
+    .git/              # clone's own object store (writes land here)
+    .agent/signals.jsonl   # MCP signal channel (mcp-contract.md §3)
+  /workspace/.home     # HOME: Claude Code session + config (persists across restarts)
+/opt/adoption-agent    # MCP server (from image)
+/opt/git-hooks         # enforced hooks (from image)
+/tmp                   # tmpfs scratch
+(root fs elsewhere: read-only)
+```
+
+Session state on the bind mount is what makes `claude -r <session_id>` work after
+the container is stopped and restarted (freeze/thaw, §9).
+
+---
+
+## 6. Git identity enforcement (G4, G5)
+
+**Forced identity** via the task env-file (§7):
+
+```sh
+GIT_AUTHOR_NAME="Adoption Agent"
+GIT_AUTHOR_EMAIL="agent@adoption.local"
+GIT_COMMITTER_NAME="Adoption Agent"
+GIT_COMMITTER_EMAIL="agent@adoption.local"
+```
+
+These override any `git config`, and the container can't see the host's global
+config anyway. Belt-and-suspenders hooks (`/opt/git-hooks`, enforced via
+`core.hooksPath`):
+
+`pre-commit`:
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+branch="$(git symbolic-ref --short HEAD)"
+case "$branch" in
+  master|main) echo "refusing to commit on $branch" >&2; exit 1 ;;   # G5
+esac
+email="$(git config user.email || true)"
+[ "$email" = "agent@adoption.local" ] || {                            # G4
+  echo "refusing: commit identity is not the agent ($email)" >&2; exit 1; }
+```
+
+`pre-push` (defense-in-depth; there is no network remote to push to anyway):
+```sh
+#!/usr/bin/env bash
+while read -r _ _ remote_ref _; do
+  case "$remote_ref" in
+    refs/heads/master|refs/heads/main)
+      echo "refusing to push to $remote_ref" >&2; exit 1 ;;           # G5
+  esac
+done
+```
+
+The blast radius is nil regardless — all commits land in a throwaway clone that
+only reaches the host repo via the explicit, host-side **Adopt** pull.
+
+---
+
+## 7. Credential injection (G7)
+
+The Claude subscription auth is provided at runtime, never in the image:
+
+- Generate a long-lived token once on the host (`claude setup-token`) and inject
+  it as **`CLAUDE_CODE_OAUTH_TOKEN`** via the per-task `--env-file` (ideally a
+  tmpfs-backed secret file, `chmod 600`, deleted after the container exits).
+- The token lives only in the running container's env, on the egress-restricted
+  network, and is never written to the persisted `/workspace` volume.
+- Rotate by regenerating the token; no image rebuild needed.
+
+The same env-file carries `TASK_ID`, `BASE_BRANCH`, and the identity vars (§6).
+
+---
+
+## 8. Network egress policy (G6)
+
+Claude Code needs the Anthropic API, nothing else. Model this on Anthropic's
+reference devcontainer firewall:
+
+- A dedicated podman network (`adoption-egress`) with an **allowlist**: outbound
+  443 to `api.anthropic.com` (+ any auth/telemetry hosts Claude Code requires),
+  everything else dropped.
+- Enforced by an init firewall (iptables/nftables in a sidecar or the network's
+  config), default-deny egress.
+- Effect: even though the container has network, it cannot POST code to a random
+  host or `git push` to a network remote. Combined with G3 (host repo is a RO
+  file mount, not a remote), there is no path to move code out of the sandbox
+  except the human-gated Adopt.
+
+If the project's toolchain needs package registries at *runtime* (not just build
+time), add those hosts to the allowlist explicitly and log the exception —
+never open egress wholesale.
+
+---
+
+## 9. Lifecycle → container operations
+
+The resume-based turn model (`mcp-contract.md` §2) maps cleanly onto container
+ops. The orchestrator drives each turn with `podman exec`, and terminal tool
+calls end the turn:
+
+```
+create task      → podman run (entrypoint clones, checks out task/<id>)
+run a turn       → podman exec task-<id> \
+                     claude -r <session_id> -p "<prompt>" --output-format stream-json \
+                            --mcp-config /opt/adoption-agent/mcp.json
+terminal signal  → orchestrator kills the exec'd claude process (slot freed)
+FREEZE           → podman stop task-<id>        # on AWAITING_REVIEW / terminal-pending
+                   (memory/CPU released; bind mount + session state persist)
+THAW             → podman start task-<id>       # for a review-reply or rebase round
+                   then exec `claude -r …` again
+ADOPT            → (host does rebase+ff pull from the clone, then)
+                   podman rm -f task-<id> && rm -rf ~/.adoption/tasks/<id>   # destroy
+ABANDON          → container stopped; bind mount kept until manual prune
+```
+
+- **Freeze = stop** (not pause): fully releases memory/CPU and the concurrency
+  slot; resume works because session + clone live on the bind mount.
+- **Adopt destroys** the container *and* the workspace dir — the only consuming
+  path.
+- **Abandon** keeps the workspace dir (and its `signals.jsonl` audit log) until
+  the human manually prunes.
+
+---
+
+## 10. Open items
+
+- **Per-project image layering.** How the base image acquires each repo's
+  toolchain (parameterized build arg? per-project derived image? mounted
+  toolchain cache?). Decide when wiring the first real repo.
+- **`file://` vs. gitdir clone from a `.git` mount.** `git clone file:///origin.git`
+  from a non-bare `.git` works; confirm behavior when the host repo is mid-`gc`
+  (the low-probability concurrent-read risk noted earlier). A host-maintained bare
+  mirror is the fallback if it bites.
+- **Egress allowlist exact host set.** Enumerate the precise Anthropic endpoints
+  Claude Code contacts (API + auth + any telemetry) to keep default-deny tight.
+- **Secret file hygiene.** Confirm the `--env-file` is tmpfs-backed and shredded
+  on container exit; consider `podman secret` instead of an env-file.
+- **`--read-only` root fs friction.** Verify Claude Code + toolchain need nothing
+  writable outside `/workspace` and `/tmp`; add tmpfs mounts if they do.

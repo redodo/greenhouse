@@ -1,0 +1,239 @@
+# MCP Contract — `adoption-agent`
+
+The MCP server through which a sandboxed Claude Code agent signals the desktop
+orchestrator. It is the agent's **only** channel for changing task state or
+communicating with the human. Ordinary agent output is treated as
+work-in-progress narration and ignored for control flow.
+
+> This document is the reference for the agent↔orchestrator protocol. For the
+> surrounding product model (worktrees vs. clones, Adopt, isolation), see the
+> companion design notes.
+
+---
+
+## 1. Context & guarantees
+
+- **One task = one long-lived Claude Code session** (`--session-id <task-uuid>`,
+  continued with `-r`). Clarify → work → review-reply → rebase are all phases of
+  the same session.
+- **Full clone per task, in a container.** The host's repo `.git` is mounted
+  **read-only** as `origin`. The agent clones/fetches/rebases from it and writes
+  only to its own clone volume. Writes to the host repo are kernel-rejected
+  (`:ro`), so the isolation guarantee is enforced by the OS, not by policy.
+- **One-directional data flow.** The host repo is only ever *read* by the agent.
+  The only write back into the host repo is **Adopt** (host-side pull from the
+  clone), which is explicit, human-triggered, and conflict-gated.
+- **No network, local-only.** The agent cannot push anywhere.
+- **Own commit identity.** `GIT_AUTHOR_*` / `GIT_COMMITTER_*` are forced in the
+  container; a `pre-commit` hook rejects commits to `master`/`main` and rejects
+  human-authored commits. Blast radius is nil regardless (throwaway clone).
+
+---
+
+## 2. Turn model (resume-based)
+
+Tools split into two kinds:
+
+- **Terminal** — the agent calls it, then ends its turn. The orchestrator frees
+  the concurrency slot (terminates the Claude process) and later resumes the
+  session with `-r`. No container parks idle holding a slot.
+- **Non-terminal** — returns immediately; the agent keeps working in the same
+  turn.
+
+| Tool                 | Kind         |
+|----------------------|--------------|
+| `ask_human`          | terminal     |
+| `submit_for_review`  | terminal     |
+| `report_progress`    | non-terminal |
+| `reply_to_comment`   | non-terminal |
+| `dispute_comment`    | non-terminal |
+| `resolve_comment`    | non-terminal |
+
+The resume tradeoff: answers/inputs from the human arrive as the **next turn's
+prompt text**, not as a tool return value.
+
+---
+
+## 3. Server & signal channel
+
+- **Server name:** `adoption-agent`
+- **Transport:** stdio MCP server, baked into the container image, registered via
+  the container's `.mcp.json` (or `--mcp-config`).
+- **Signal channel:** every tool appends one JSON line to
+  `/workspace/.agent/signals.jsonl` on the clone volume. The host orchestrator
+  tails this file. File-based (not stdout) so it survives container restarts and
+  doubles as the audit log.
+- **Envelope:** every signal line carries:
+  ```jsonc
+  {
+    "task_id": "string",
+    "session_id": "string",
+    "seq": 0,          // monotonic per task
+    "ts": null,        // stamped by the HOST on read (agent does not stamp time)
+    "type": "string",  // tool name
+    "payload": { ... }
+  }
+  ```
+- Every terminal tool's result includes `"end_turn": true` so behavior does not
+  rely on the system prompt alone.
+
+---
+
+## 4. Tools
+
+### 4.1 `ask_human` — terminal
+
+Ask the human for clarification and stop, rather than guessing when
+under-specified.
+
+```jsonc
+// input
+{
+  "questions": [
+    {
+      "id": "string",                 // agent-assigned, echoed back in answers
+      "text": "string",
+      "kind": "free" | "choice",
+      "options": ["string"],          // required iff kind == "choice"
+      "multi": false                  // choice only: allow multiple selections
+    }
+  ],
+  "context": "string?"                // optional: why the agent is blocked
+}
+// result
+{ "status": "parked", "end_turn": true }
+```
+
+**Orchestrator:** task → `needs-clarification`; render questions in the inbox;
+terminate the Claude process (slot freed). When the human answers, resume:
+`claude -r <session_id> -p "<answers formatted as text>"`.
+
+---
+
+### 4.2 `report_progress` — non-terminal
+
+Cosmetic status ping for the fire-and-forget inbox. No state transition.
+
+```jsonc
+// input
+{ "state": "string", "note": "string?", "pct": "number?" }   // e.g. state:"testing", pct:0.6
+// result
+{ "ok": true }
+```
+
+---
+
+### 4.3 `submit_for_review` — terminal
+
+The single hand-off tool for all three cases: first submission, after addressing
+comments, and after a rebase.
+
+```jsonc
+// input
+{
+  "summary": "string",              // human-readable what/why
+  "base_branch": "string",          // base this was built on
+  "head_commit": "string",          // task branch tip sha
+  "commits": [{ "sha": "string", "subject": "string" }],
+  "reason": "initial" | "addressed_comments" | "rebased"
+}
+// result
+{ "status": "submitted", "end_turn": true }
+```
+
+**Orchestrator:** `WORKING`/`REBASING` → `AWAITING_REVIEW`; recompute
+**mergeability** against the current base tip; freeze the container; update the
+Adoption Request view.
+
+---
+
+### 4.4 Review-reply tools — non-terminal
+
+On **Submit Review**, the orchestrator thaws the container and resumes the
+session with the comment batch + referenced hunks. The agent walks the comments,
+calling one tool per comment **at its own discretion**, then ends the round with
+`submit_for_review`.
+
+> The agent is **not** required to act on every comment. It decides per comment
+> whether to change code, reply, dispute, or leave it — just like a human author
+> handling a review. No coverage validation, no re-prompting for stragglers.
+
+```jsonc
+// reply_to_comment — threads a reply, no code change
+{ "comment_id": "string", "text": "string" }
+
+// dispute_comment — pushes back, no code change
+{ "comment_id": "string", "reasoning": "string" }
+
+// resolve_comment — made code changes addressing the comment
+{ "comment_id": "string", "text": "string", "commits": ["sha"] }
+
+// all return: { "ok": true }
+```
+
+Each updates the comment's thread + status in SQLite and pushes to the UI live.
+`resolve_comment.commits` feed live line-migration re-anchoring.
+
+---
+
+## 5. State machine
+
+```
+QUEUED → CLARIFYING ⇄[ask_human] → WORKING → AWAITING_REVIEW ⇄[human comments / agent replies]
+                                                   │
+                                    mergeability: CLEAN │ CONFLICTS
+                                                   │        │
+                                          [Adopt]  │        └─[Rebase with agent]→ REBASING → recompute
+                                                   ▼
+                          ADOPTED (rebase+ff base branch) → destroy container + clone   (terminal)
+
+  any phase → BLOCKED (rate limit) → auto-requeue → prior state
+  terminal: ADOPTED | ABANDONED (manual prune)
+```
+
+Notes:
+- Agent **self-rebases freely during `WORKING`**; during `AWAITING_REVIEW` a
+  rebase happens only on the explicit "Rebase with agent" trigger, so review
+  state (diff + comment anchors) stays stable under the reviewer.
+- **Mergeability** is host-computed and human-gated. `CLEAN` = task branch
+  rebases onto current base tip with zero conflicts (Adopt enabled; host does the
+  rebase+ff mechanically). `CONFLICTS` = Adopt blocked; offer "Rebase with agent".
+- **Adopt** is the only consumer of a task: rebase+fast-forward onto the base
+  branch, then **destroy the container and the clone**. (`ABANDONED` uses manual
+  prune.)
+- Containers **freeze** on entering `AWAITING_REVIEW` / terminal states and
+  **thaw** for review-reply and rebase rounds. The clone on disk is all that is
+  needed to resume; the container is disposable.
+
+---
+
+## 6. Lifecycle trace (one full round)
+
+```
+resume(prompt = task + clarification answers) → agent works
+  ↳ report_progress("scaffolding")                 [non-terminal]
+  ↳ report_progress("testing", pct=0.8)            [non-terminal]
+  ↳ submit_for_review(reason="initial")            [TERMINAL] → AWAITING_REVIEW, freeze, slot freed
+
+human reviews, submits 3 comments
+resume(prompt = comment batch) → thaw
+  ↳ resolve_comment(c1, commits=[…])               [non-terminal]
+  ↳ dispute_comment(c2, reasoning=…)               [non-terminal]
+  ↳ reply_to_comment(c3, "handled in c1's fix")    [non-terminal]
+  ↳ (c4 left untouched — agent's call)
+  ↳ submit_for_review(reason="addressed_comments") [TERMINAL] → recompute mergeability, freeze
+
+human clicks Adopt (mergeability CLEAN)
+  → host rebase+ff onto base → destroy container + clone → ADOPTED
+```
+
+---
+
+## 7. Open items
+
+- **Comment `defer` state (optional):** since the agent may leave a comment
+  untouched, the UI may want to distinguish "agent explicitly left this open"
+  from "not yet processed". Currently modeled implicitly (no reply = untouched).
+- **`ts` stamping:** confirmed host-side; agent never stamps time.
+- **Signal file rotation/GC:** `signals.jsonl` is destroyed with the clone on
+  Adopt; for `ABANDONED` it lives until manual prune (acceptable as audit log).
