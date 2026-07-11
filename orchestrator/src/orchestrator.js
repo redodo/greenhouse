@@ -32,6 +32,18 @@ import { distillEvent, distillLog } from './activity.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
 
+// Format a report_progress `pct` into a ` (NN%)` suffix. Agents inconsistently
+// send either a 0–1 fraction or a 0–100 percentage; accept both (≤1 → fraction)
+// and clamp to 0–100 so we never render nonsense like "9500%".
+const fmtPct = (pct) => {
+  if (pct == null) return '';
+  let v = Number(pct);
+  if (!Number.isFinite(v)) return '';
+  if (v > 0 && v <= 1) v *= 100; // 0–1 fraction → percentage
+  v = Math.max(0, Math.min(100, v));
+  return ` (${Math.round(v)}%)`;
+};
+
 const START_LIFECYCLE = {
   initial: 'WORKING',
   clarify_answers: 'WORKING',
@@ -88,7 +100,7 @@ export class Orchestrator extends EventEmitter {
 
   // ---- public API (mirrors the IPC commands in orchestrator.md §10) --------
 
-  createTask({ title, requestText, baseBranch, hostGitDir, contextDirs, model, effort, docker }) {
+  createTask({ title, requestText, baseBranch, hostGitDir, contextDirs, model, effort }) {
     const uuid = randomUUID(); // Claude Code --session-id must be a valid UUID
     const id = uuid.slice(0, 8); // short id for display/paths
     const ws = path.join(this.config.tasksRoot, id);
@@ -99,37 +111,18 @@ export class Orchestrator extends EventEmitter {
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,session_id,
-           workspace_dir,context_dirs,model,effort,docker_enabled,lifecycle,run_state,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
+           workspace_dir,context_dirs,model,effort,lifecycle,run_state,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
       )
       .run(
         id, title, requestText, baseBranch, path.resolve(hostGitDir), uuid, ws,
-        JSON.stringify(ctx), model || null, effort || null, docker ? 1 : 0, t, t,
+        JSON.stringify(ctx), model || null, effort || null, t, t,
       );
     const task = this.getTask(id);
     this.enqueueTurn(id, 'initial', buildPrompt('initial', task));
     this.emit('task:updated', task);
     this.tick();
     return id;
-  }
-
-  // Enable/disable Docker for an existing task. Recreates the container in the
-  // new isolation mode on the next turn; the clone + Claude session persist on
-  // the workspace volume, so no work is lost. If a turn is running, its
-  // container is removed (that turn fails) — Retry to resume in the new mode.
-  async setTaskDocker(taskId, enabled) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    if (['ADOPTED', 'ABANDONED'].includes(task.lifecycle)) {
-      throw new Error(`cannot change Docker on a ${task.lifecycle} task`);
-    }
-    this.updateTask(taskId, { docker_enabled: enabled ? 1 : 0 });
-    if (task.container) {
-      this.watcher.unwatch(taskId);
-      await rm(task.container).catch(() => {});
-      this.updateTask(taskId, { container: null }); // force fresh container next turn
-    }
-    this.emit('task:updated', this.getTask(taskId));
   }
 
   renameTask(taskId, title) {
@@ -288,7 +281,25 @@ export class Orchestrator extends EventEmitter {
       adopted: refs.adopted,
       adoptedBranch: task.adopted_branch,
       summary: task.summary,
+      viewedFiles: JSON.parse(task.viewed_files || '{}'),
     };
+  }
+
+  // Mark/unmark a file as "viewed" in the review, keyed by a content hash the
+  // UI supplies, so it auto-unmarks when that file's diff changes (GitHub-style).
+  setFileViewed({ taskId, file, hash }) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    let map = {};
+    try {
+      map = JSON.parse(task.viewed_files || '{}');
+    } catch {
+      map = {};
+    }
+    if (hash) map[file] = hash;
+    else delete map[file];
+    this.updateTask(taskId, { viewed_files: JSON.stringify(map) });
+    this.emit('thread:updated', { taskId }); // ReviewView reloads on this
   }
 
   // Diff for the review screen: the complete branch diff (ref 'ALL') or a
@@ -312,6 +323,24 @@ export class Orchestrator extends EventEmitter {
   getActivity({ taskId }) {
     const task = this.getTask(taskId);
     if (!task) return { items: [] };
+    // Preferred: the persisted, timestamped activity log.
+    try {
+      const text = fs.readFileSync(path.join(task.workspace_dir, 'activity.jsonl'), 'utf8');
+      const items = text
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => {
+          try {
+            return JSON.parse(l);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean);
+      if (items.length) return { items };
+    } catch {
+      /* fall back to distilling the stream log (older tasks, no timestamps) */
+    }
     let logs = [];
     try {
       logs = fs
@@ -642,7 +671,9 @@ export class Orchestrator extends EventEmitter {
         '--mcp-config', '/opt/adoption-agent/mcp.json',
       ];
 
-      // stream distilled activity to the UI as the agent works
+      // stream distilled activity to the UI as the agent works; host-stamp each
+      // event and persist it so timestamps survive reloads/backfill.
+      const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
       const onLine = (line) => {
         let ev;
         try {
@@ -650,7 +681,13 @@ export class Orchestrator extends EventEmitter {
         } catch {
           return;
         }
-        for (const item of distillEvent(ev)) {
+        for (const base of distillEvent(ev)) {
+          const item = { ...base, ts: now() };
+          try {
+            fs.appendFileSync(activityFile, JSON.stringify(item) + '\n');
+          } catch {
+            /* best effort */
+          }
           this.emit('agent:activity', { taskId: task.id, item });
         }
       };
@@ -777,15 +814,11 @@ export class Orchestrator extends EventEmitter {
       fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${this.token}\n`, { mode: 0o600 });
       // Extra read-only context directories mounted under /context/<name>.
       const ctxMounts = this.contextMounts(task).flatMap((m) => ['-v', `${m.host}:${m.dest}:ro`]);
-      // Docker-in-Docker tasks run as container-root (no keep-id, so host-user
-      // ↔ container-root), --privileged (confined to our rootless userns, NOT
-      // host root), with dockerd started by the entrypoint. IS_SANDBOX lets
-      // Claude run --dangerously-skip-permissions as root. Non-docker tasks use
-      // keep-id (unprivileged, runs as the host uid) as before.
-      const dockerMode = !!task.docker_enabled;
-      const isolation = dockerMode
-        ? ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1']
-        : ['--userns', 'keep-id'];
+      // Every task runs Docker-in-Docker: container-root (no keep-id, so
+      // host-user ↔ container-root), --privileged (confined to our rootless
+      // userns, NOT host root), with dockerd started by the entrypoint.
+      // IS_SANDBOX lets Claude run --dangerously-skip-permissions as root.
+      const isolation = ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1'];
       const { code, err } = await run([
         'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
@@ -822,14 +855,12 @@ export class Orchestrator extends EventEmitter {
     }
     if (!cloned) throw new Error('clone did not become ready (timeout)');
 
-    // For docker tasks, wait for the in-container dockerd to accept connections
-    // before running any turn (so the agent's docker/compose commands work).
-    if (task.docker_enabled) {
-      for (let i = 0; i < 60; i++) {
-        const { code } = await run(['exec', name, 'docker', 'info']);
-        if (code === 0) break;
-        await sleep(500);
-      }
+    // Wait for the in-container dockerd to accept connections before running
+    // any turn (so the agent's docker/compose commands work).
+    for (let i = 0; i < 60; i++) {
+      const { code } = await run(['exec', name, 'docker', 'info']);
+      if (code === 0) break;
+      await sleep(500);
     }
   }
 
@@ -840,9 +871,7 @@ export class Orchestrator extends EventEmitter {
     const p = sig.payload || {};
     switch (sig.type) {
       case 'report_progress':
-        this.updateTask(taskId, {
-          progress: p.state + (p.pct != null ? ` (${Math.round(p.pct * 100)}%)` : ''),
-        });
+        this.updateTask(taskId, { progress: p.state + fmtPct(p.pct) });
         break;
       case 'ask_human':
         this.updateTask(taskId, {

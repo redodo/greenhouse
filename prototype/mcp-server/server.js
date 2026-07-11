@@ -73,7 +73,7 @@ const TOOLS = [
       properties: {
         state: { type: 'string' },
         note: { type: 'string' },
-        pct: { type: 'number' },
+        pct: { type: 'number', description: 'Completion 0–100 (percent). Optional.' },
       },
     },
   },

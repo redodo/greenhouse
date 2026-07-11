@@ -17,10 +17,8 @@ export function buildPrompt(reason, task, extra = {}) {
       ? `Additional read-only reference material is mounted under /context/ (ls it) — ` +
         `use it for context but you cannot modify it. `
       : '') +
-    (task.docker_enabled
-      ? `Docker is available: a dockerd is running in this sandbox, so you can use ` +
-        `\`docker\` and \`docker compose\` to build/run/test the project. `
-      : '') +
+    `Docker is available: a dockerd is running in this sandbox, so you can use ` +
+    `\`docker\` and \`docker compose\` to build/run/test the project. ` +
     `Use report_progress for major steps. `;
 
   switch (reason) {

@@ -24,8 +24,9 @@ CREATE TABLE IF NOT EXISTS task (
   adopted_sha    TEXT,
   adopted_base_sha TEXT,
   summary        TEXT,                     -- agent's markdown summary from submit_for_review
-  docker_enabled INTEGER NOT NULL DEFAULT 0, -- run DinD (privileged, non-keep-id) for this task
+  docker_enabled INTEGER NOT NULL DEFAULT 0, -- vestigial: every task now runs DinD unconditionally
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
+  viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
   lifecycle      TEXT NOT NULL,            -- QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|ABANDONED|FAILED
   run_state      TEXT NOT NULL,            -- idle|running|blocked
   waiting_for    TEXT,                     -- human|slot|NULL
@@ -104,6 +105,7 @@ const MIGRATIONS = [
   ['task', 'summary', 'TEXT'],
   ['task', 'docker_enabled', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'paused', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'viewed_files', 'TEXT'],
 ];
 
 function migrate(db) {
