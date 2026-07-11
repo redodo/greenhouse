@@ -1,11 +1,13 @@
 :root {
-  /* gruvbox foreground on the custom dark-green background from the vim setup */
-  --bg: #002000; /* vim Normal guibg */
-  --panel: #062806;
-  --panel2: #0e340e; /* ~ CursorLine #002e00, lifted */
-  --text: #ebdbb2; /* gruvbox fg */
-  --muted: #8ea884; /* muted sage-green (was gruvbox gray #a89984 — clashed with the green theme) */
-  --border: #2a4a2a; /* dark-green border (~ pane borders) */
+  /* gruvbox foreground on the custom dark-green background from the vim setup.
+     Surfaces are spaced apart in luminance so panels separate clearly; border
+     and muted are brightened for legibility. */
+  --bg: #001800; /* base, deepened so panels read as raised */
+  --panel: #0b320b; /* sidebar / cards — clearly above bg */
+  --panel2: #164816; /* raised: headers, hover/active, code */
+  --text: #f2e5c2; /* gruvbox fg, slightly brighter */
+  --muted: #a6c197; /* brighter sage — readable secondary text */
+  --border: #3a643a; /* brighter dividers */
   --accent: #fe8019; /* gruvbox orange (matches Visual #773300) */
   --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -33,7 +35,7 @@
   border: 2px solid var(--bg); /* inset the thumb for a padded look */
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a6a3a; /* brighter green on hover */
+  background: #4d804d; /* brighter green on hover */
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
@@ -65,7 +67,7 @@ samp {
 .nav-rail {
   flex: 0 0 64px;
   width: 64px;
-  background: #0b330b; /* slightly lighter than the sidebar (--panel #062806) */
+  background: #113c11; /* slightly lighter than the sidebar (--panel) */
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -93,12 +95,12 @@ samp {
   cursor: pointer;
 }
 .rail-item:hover:not(:disabled) {
-  background: #164616; /* lighter than the rail so it stands out */
+  background: #1f5a1f; /* lighter than the rail so it stands out */
   border-color: transparent;
   color: var(--text);
 }
 .rail-item.active {
-  background: #164616;
+  background: #1f5a1f;
   color: var(--text);
 }
 .rail-icon {
@@ -275,6 +277,38 @@ samp {
 }
 
 /* detail pane */
+/* GitHub-style sticky request header: title + tabs stick to the scroller top
+   and condense once stuck (sentinel scrolled out). flex column so child
+   margins stay contained in the measured height. */
+.head-sentinel {
+  height: 0;
+}
+.detail-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 40; /* above the review bar (30); below sheet (50) / modals (60) */
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+.detail-sticky.stuck {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.detail-sticky.stuck .detail-subhead {
+  display: none; /* condensed: title + tabs only */
+}
+.detail-sticky.stuck .detail-title,
+.detail-sticky.stuck .title-edit {
+  font-size: 15px;
+}
+.detail-sticky.stuck .detail-head {
+  margin-bottom: 0;
+  padding-top: 8px;
+  gap: 4px;
+}
+.detail-sticky.stuck .req-tabs {
+  margin: 4px 0 0;
+}
 .detail-head {
   display: flex;
   flex-direction: column;
@@ -290,6 +324,7 @@ samp {
   font-size: 22px;
   margin: 0;
   cursor: text;
+  color: #fff;
 }
 .title-edit {
   font-size: 22px;
@@ -372,6 +407,187 @@ samp {
   letter-spacing: 0.05em;
   color: var(--muted);
   margin: 0 0 8px;
+}
+/* GitHub-PR-style tabs: Conversation | Commits | Checks | Files changed */
+.req-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin: 14px 0 18px;
+}
+.req-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  color: var(--muted);
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.req-tab:hover:not(:disabled) {
+  background: var(--panel2);
+  border-color: transparent;
+  color: var(--text);
+}
+.req-tab.active,
+.req-tab.active:hover:not(:disabled) {
+  color: #fff;
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.tab-count {
+  background: var(--panel2);
+  border-radius: 10px;
+  padding: 0 7px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.tab-empty {
+  color: var(--muted);
+}
+
+/* Commits tab: GitHub-style commit list */
+.commits-list {
+  display: flex;
+  flex-direction: column;
+}
+.commit-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: var(--panel);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.commit-row:last-child {
+  border-bottom: none;
+}
+.commit-row:hover:not(:disabled) {
+  background: var(--panel2);
+  border-color: var(--border);
+}
+.cr-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cr-subject {
+  font-weight: 600;
+  color: var(--text);
+}
+.cr-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cr-sha {
+  color: #9cc2f0;
+  font-size: 12px;
+}
+
+/* Checks tab: GitHub-checks-style rows */
+.checks {
+  display: flex;
+  flex-direction: column;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.check:last-child {
+  border-bottom: none;
+}
+.check-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+.check.ok .check-icon {
+  background: #1e5b38;
+  color: #9be3b4;
+}
+.check.fail .check-icon {
+  background: #5b1e1e;
+  color: #f0a0a0;
+}
+.check.neutral .check-icon {
+  background: var(--panel2);
+  color: var(--muted);
+}
+.check.busy .check-icon {
+  background: var(--panel2);
+  color: var(--accent);
+}
+.check-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.check-name {
+  font-weight: 600;
+}
+.check-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+.check-actions {
+  display: flex;
+  gap: 6px;
+}
+.check-actions button {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+/* Conversation tab: review threads as a timeline */
+.convo-item {
+  margin-bottom: 14px;
+}
+.convo-loc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.convo-loc:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border);
+  border-bottom: none;
+}
+.convo-loc code {
+  color: #9cc2f0;
+}
+.convo-item .thread {
+  border-radius: 0 0 8px 8px;
 }
 .request p {
   margin: 0;
@@ -720,7 +936,7 @@ samp {
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   position: sticky;
-  top: 0;
+  top: var(--head-h, 0px); /* below the sticky request header */
   z-index: 30;
 }
 .review-bar .note {
@@ -938,9 +1154,11 @@ samp {
   display: flex;
   flex-direction: column;
   position: sticky;
-  top: 48px; /* sit below the sticky review action bar */
+  /* below the sticky request header + review action bar (both measured) */
+  top: calc(var(--head-h, 0px) + var(--bar-h, 48px));
   align-self: flex-start;
   z-index: 2;
+  background: var(--panel); /* solid, so nothing shows through while stuck */
 }
 .commit-item {
   text-align: left;
@@ -972,13 +1190,71 @@ samp {
   font-size: 11px;
   color: var(--muted);
 }
-.commit-banner {
-  background: #1c2b3a;
-  color: #9cc2f0;
+/* GitHub-style commit page header: message + body, meta row, prev/next nav */
+.commit-head-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  margin-bottom: 12px;
+  overflow: clip;
+}
+.chc-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.chc-msg {
+  flex: 1;
+  min-width: 0;
+}
+.chc-subject {
+  font-weight: 600;
+  font-size: 14px;
+  color: #fff;
+}
+.chc-body {
+  margin: 8px 0 0;
+  font: 12px/1.5 var(--font-mono);
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.chc-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.chc-nav button {
   font-size: 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  margin-bottom: 10px;
+  padding: 3px 9px;
+}
+.chc-pos {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chc-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel2);
+  font-size: 12px;
+  color: var(--muted);
+}
+.chc-author {
+  font-weight: 600;
+  color: var(--text);
+}
+.chc-hint {
+  font-style: italic;
+}
+.chc-sha {
+  margin-left: auto;
+  color: #9cc2f0;
 }
 .diff {
   flex: 1;
@@ -989,7 +1265,9 @@ samp {
   border: 1px solid var(--border);
   border-radius: 8px;
   margin-bottom: 16px;
-  overflow: hidden;
+  /* clip (not hidden): rounds the corners without creating a scroll container,
+     so the sticky .file-head keeps sticking against the .detail scroller */
+  overflow: clip;
 }
 .file.viewed .file-head code {
   color: var(--muted);
@@ -1002,6 +1280,52 @@ samp {
   gap: 8px;
   align-items: center;
   border-bottom: 1px solid var(--border);
+  /* GitHub-style: the file header sticks just below the sticky request header
+     + review bar (both heights measured) while you scroll through a file */
+  position: sticky;
+  top: calc(var(--head-h, 0px) + var(--bar-h, 48px));
+  z-index: 10; /* above code lines / + buttons, below the review bar (30) */
+}
+/* per-file and summary diffstats */
+.fstat {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+}
+.adds {
+  color: #6fcf97;
+}
+.dels {
+  color: #f08a8a;
+}
+.diff-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+.viewed-progress {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vp-bar {
+  width: 90px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--panel2);
+  overflow: hidden;
+}
+.vp-bar > span {
+  display: block;
+  height: 100%;
+  background: #2f7d4f;
+  transition: width 160ms ease;
 }
 .collapse-toggle {
   border: none;
@@ -1085,6 +1409,20 @@ tr.hunk td.code {
   background: #001a00;
   color: #83a598;
 }
+/* range-comment selection (drag from a +, or the open composer's range) —
+   placed after the add/del rules so the selection tint wins */
+.row.sel td.code,
+.row.sel td.ln {
+  background: #4d3d10; /* GitHub-like amber selection */
+}
+.lines.dragging {
+  user-select: none;
+  cursor: ns-resize;
+}
+/* lines covered by an existing range thread: accent marker in the gutter */
+.row.thr-range td.ln:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .sign {
   display: inline-block;
   width: 1ch;
@@ -1150,6 +1488,10 @@ tr.hunk td.code {
   background: #223a5e;
   color: #9cc2f0;
 }
+.tag.range {
+  background: #4d3d10;
+  color: #f0d090;
+}
 .msg {
   display: flex;
   gap: 8px;
@@ -1164,6 +1506,39 @@ tr.hunk td.code {
 }
 .msg.agent .who {
   color: #9cc2f0;
+}
+/* Markdown inside a comment: tight spacing, inherit the 13px comment size */
+.msg-md {
+  min-width: 0;
+  flex: 1;
+}
+.msg-md .md {
+  font-size: inherit;
+}
+.msg-md .md > :first-child {
+  margin-top: 0;
+}
+.msg-md .md > :last-child {
+  margin-bottom: 0;
+}
+.msg-md .md p {
+  margin: 4px 0;
+}
+.msg-md .md ul,
+.msg-md .md ol {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.msg-md .md pre {
+  margin: 4px 0;
+  padding: 6px 8px;
+}
+.msg-md .md h1,
+.msg-md .md h2,
+.msg-md .md h3,
+.msg-md .md h4 {
+  font-size: 13px;
+  margin: 4px 0;
 }
 .linked code {
   margin-left: 4px;

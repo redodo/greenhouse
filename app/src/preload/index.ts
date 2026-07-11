@@ -35,6 +35,7 @@ const api = {
     side: string;
     body: string;
     commit?: string;
+    startLine?: number;
   }) => ipcRenderer.invoke('orchestrator:cmd', 'addComment', args),
   replyToThread: (taskId: string, threadId: string, body: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'replyToThread', { taskId, threadId, body }),

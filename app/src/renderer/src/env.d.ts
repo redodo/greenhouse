@@ -39,6 +39,7 @@ export type Thread = {
   anchor_file: string;
   anchor_side: string;
   anchor_line: number;
+  anchor_start_line: number | null; // range comments: first line (null = single-line)
   display_line: number | null;
   status: 'open' | 'resolved' | 'outdated';
   agent_action: string | null;
@@ -51,6 +52,7 @@ export type Commit = {
   subject: string;
   author: string;
   date: string;
+  body?: string;
 };
 export type Review = {
   task: Task;
@@ -90,6 +92,7 @@ export type Task = {
   context_dirs: string | null;
   model: string | null;
   effort: string | null;
+  summary: string | null;
   paused: number;
   adopted_branch: string | null;
   created_at: number;
@@ -132,6 +135,7 @@ declare global {
         side: string;
         body: string;
         commit?: string;
+        startLine?: number;
       }): Promise<string>;
       replyToThread(taskId: string, threadId: string, body: string): Promise<void>;
       setThreadStatus(taskId: string, threadId: string, status: 'open' | 'resolved'): Promise<void>;

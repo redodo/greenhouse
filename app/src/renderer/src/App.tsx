@@ -84,10 +84,18 @@ export default function App(): React.ReactElement {
     return off;
   }, []);
 
-  // Ctrl+↑/↓ moves the selection through the (updated-at sorted) request list.
+  // Move the selection through the (updated-at sorted) request list:
+  // Ctrl+↑/↓, or vim-style j/k (the latter ignored while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+      let dir = 0;
+      if (e.ctrlKey && e.key === 'ArrowDown') dir = 1;
+      else if (e.ctrlKey && e.key === 'ArrowUp') dir = -1;
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'j' || e.key === 'k')) {
+        const el = e.target as HTMLElement | null;
+        if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+        dir = e.key === 'j' ? 1 : -1;
+      } else return;
       const ids = Object.values(tasks)
         .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
         .map((t) => t.id);
@@ -95,7 +103,7 @@ export default function App(): React.ReactElement {
       e.preventDefault();
       setSelected((cur) => {
         const i = cur ? ids.indexOf(cur) : -1;
-        if (e.key === 'ArrowDown') return ids[Math.min(ids.length - 1, i + 1)];
+        if (dir === 1) return ids[Math.min(ids.length - 1, i + 1)];
         return i <= 0 ? ids[0] : ids[i - 1];
       });
     };

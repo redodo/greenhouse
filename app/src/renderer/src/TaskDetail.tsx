@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Task } from './env';
-import ReviewView from './ReviewView';
+import ReviewView, { Summary, ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 
-// Right-pane detail for the selected task. Shows request + status, the
-// clarification round-trip when the agent is waiting, and inlines the review
-// once the task is AWAITING_REVIEW.
+// Right-pane detail for the selected task, organized in GitHub-PR-style tabs:
+// Conversation (request, activity, clarification, summary), Commits, Checks,
+// and Files changed (the review diff).
 export default function TaskDetail({ task }: { task: Task }): React.ReactElement {
   const [answer, setAnswer] = useState('');
   const [sending, setSending] = useState(false);
@@ -15,13 +15,52 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(task.title);
+  const [tab, setTab] = useState<ReviewTab>('conversation');
+  const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
+  const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   const activity = useActivity(task.id);
+
+  // GitHub-style sticky header: the title + tabs stick to the top of the
+  // scroller and condense once actually stuck (sentinel scrolled out). The
+  // wrapper's measured height is published as --head-h so the review bar and
+  // its dependents (commit rail, file headers) stack below it.
+  const paneRef = useRef<HTMLDivElement>(null);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const pane = paneRef.current;
+    const sticky = stickyRef.current;
+    const sentinel = sentinelRef.current;
+    if (!pane || !sticky || !sentinel) return;
+    // -1px: tuck the next sticky layer 1px underneath so rounding can't open a seam
+    const apply = () =>
+      pane.style.setProperty('--head-h', `${sticky.getBoundingClientRect().height - 1}px`);
+    const ro = new ResizeObserver(apply);
+    ro.observe(sticky);
+    apply();
+    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting), {
+      root: pane.closest('.detail'),
+    });
+    io.observe(sentinel);
+    return () => {
+      ro.disconnect();
+      io.disconnect();
+    };
+  }, [task.id]);
 
   // reset transient state when switching tasks
   useEffect(() => {
     setAnswer('');
     setConfirmingDelete(false);
     setSheetOpen(false);
+    setEditingTitle(false);
+    setTab('conversation');
+    setCommitView('ALL');
+    setMeta(null);
+  }, [task.id]);
+  // keep the rename draft in sync without resetting the tab on rename
+  useEffect(() => {
     setEditingTitle(false);
     setTitleDraft(task.title);
   }, [task.id, task.title]);
@@ -101,7 +140,10 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   })();
 
   return (
-    <div className="detail-pane">
+    <div className="detail-pane" ref={paneRef}>
+      {/* zero-height sentinel: scrolled out ⇒ the header below is stuck */}
+      <div className="head-sentinel" ref={sentinelRef} />
+      <div className={`detail-sticky ${stuck ? 'stuck' : ''}`} ref={stickyRef}>
       <div className="detail-head">
         {editingTitle ? (
           <input
@@ -158,6 +200,28 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
         </div>
       </div>
 
+      {/* GitHub-PR-style tabs */}
+      <nav className="req-tabs">
+        {(
+          [
+            ['conversation', 'Conversation', null],
+            ['commits', 'Commits', meta?.commits ?? null],
+            ['checks', 'Checks', null],
+            ['files', 'Files changed', meta?.files ?? null],
+          ] as [ReviewTab, string, number | null][]
+        ).map(([id, label, count]) => (
+          <button
+            key={id}
+            className={`req-tab ${tab === id ? 'active' : ''}`}
+            onClick={() => setTab(id)}
+          >
+            {label}
+            {count != null && <span className="tab-count">{count}</span>}
+          </button>
+        ))}
+      </nav>
+      </div>
+
       {sheetOpen && <ActivitySheet items={activity} onClose={() => setSheetOpen(false)} />}
 
       {confirmingDelete && (
@@ -182,78 +246,126 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       )}
 
       <div className="detail-body">
-        <section className="request">
-          <h3>Request</h3>
-          <p>{task.request_text}</p>
-          <div className="req-meta">
-            {task.model && <span>model: {task.model}</span>}
-            {task.effort && <span>effort: {task.effort}</span>}
-            {contextDirs.length > 0 && (
-              <span title={contextDirs.join('\n')}>context: {contextDirs.length} dir(s)</span>
+        {tab === 'conversation' && (
+          <>
+            <section className="request">
+              <h3>Request</h3>
+              <p>{task.request_text}</p>
+              <div className="req-meta">
+                {task.model && <span>model: {task.model}</span>}
+                {task.effort && <span>effort: {task.effort}</span>}
+                {contextDirs.length > 0 && (
+                  <span title={contextDirs.join('\n')}>context: {contextDirs.length} dir(s)</span>
+                )}
+              </div>
+            </section>
+
+            {(activity.length > 0 || running || task.paused) && (
+              <ActivityPeek
+                items={activity}
+                status={status.label}
+                spin={status.spin}
+                onOpen={() => setSheetOpen(true)}
+              />
             )}
-          </div>
-        </section>
 
-        {(activity.length > 0 || running || task.paused) && (
-          <ActivityPeek
-            items={activity}
-            status={status.label}
-            spin={status.spin}
-            onOpen={() => setSheetOpen(true)}
-          />
-        )}
-
-        {(task.progress || task.error) && (
-          <section className="status-line">
-            {running && !task.paused && <span className="spinner">●</span>}
-            {task.progress && <span>{task.progress}</span>}
-            {task.error && <span className="err">{task.error}</span>}
-            {task.lifecycle === 'FAILED' && (
-              <button onClick={() => window.api.retryTask(task.id)}>Retry</button>
+            {(task.progress || task.error) && (
+              <section className="status-line">
+                {running && !task.paused && <span className="spinner">●</span>}
+                {task.progress && <span>{task.progress}</span>}
+                {task.error && <span className="err">{task.error}</span>}
+                {task.lifecycle === 'FAILED' && (
+                  <button onClick={() => window.api.retryTask(task.id)}>Retry</button>
+                )}
+              </section>
             )}
-          </section>
+
+            {task.lifecycle === 'CLARIFYING' && (
+              <section className="clarify">
+                <h3>The agent needs clarification</h3>
+                {context && <p className="ctx">{context}</p>}
+                <ul>
+                  {questions.map((q) => (
+                    <li key={q.id}>{q.text}</li>
+                  ))}
+                </ul>
+                <textarea
+                  rows={3}
+                  placeholder="Your answers…"
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                />
+                <button className="primary" onClick={sendAnswers} disabled={sending || !answer.trim()}>
+                  {sending ? 'Sending…' : 'Send answers'}
+                </button>
+              </section>
+            )}
+
+            {task.lifecycle === 'ADOPTED' && (
+              <section className="adopted">
+                ✓ Adopted as branch <code>{task.adopted_branch}</code> in your repo (the diff in
+                Files changed is read-only).
+              </section>
+            )}
+
+            {/* Agent's markdown summary of the submitted work */}
+            <Summary source={task.summary} />
+
+            {/* Review threads as a GitHub-style conversation timeline */}
+            {meta && meta.threads.length > 0 && (
+              <section className="convo">
+                <h3>Review conversations</h3>
+                {meta.threads.map((t) => (
+                  <div className="convo-item" key={t.id}>
+                    <button
+                      className="convo-loc"
+                      onClick={() => setTab('files')}
+                      title="Open in Files changed"
+                    >
+                      <code>{t.anchor_file}</code>
+                      <span>
+                        {t.anchor_start_line != null
+                          ? `lines ${t.anchor_start_line}–${t.anchor_line}`
+                          : `line ${t.anchor_line}`}
+                        {t.anchor_side === 'LEFT' ? ' (old)' : ''}
+                      </span>
+                    </button>
+                    {/* refreshes ride the thread:updated events ReviewView already handles */}
+                    <ThreadCard
+                      thread={t}
+                      taskId={task.id}
+                      onReload={() => {}}
+                      readOnly={task.lifecycle === 'ADOPTED'}
+                    />
+                  </div>
+                ))}
+              </section>
+            )}
+          </>
         )}
 
-        {task.lifecycle === 'CLARIFYING' && (
-          <section className="clarify">
-            <h3>The agent needs clarification</h3>
-            {context && <p className="ctx">{context}</p>}
-            <ul>
-              {questions.map((q) => (
-                <li key={q.id}>{q.text}</li>
-              ))}
-            </ul>
-            <textarea
-              rows={3}
-              placeholder="Your answers…"
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-            />
-            <button className="primary" onClick={sendAnswers} disabled={sending || !answer.trim()}>
-              {sending ? 'Sending…' : 'Send answers'}
-            </button>
-          </section>
+        {tab !== 'conversation' && !inReview && (
+          <p className="empty tab-empty">
+            Nothing here yet — the agent hasn’t submitted work for review.
+          </p>
         )}
 
-
-        {/* Review stays visible once the task has been submitted for review at
-            least once (head_commit set) — including while the agent re-works
-            comments. Comments added during re-work queue and are picked up
-            after the current turn finishes. */}
-        {task.lifecycle === 'ADOPTED' && (
-          <section className="adopted">
-            ✓ Adopted as branch <code>{task.adopted_branch}</code> in your repo (read-only below).
-          </section>
-        )}
-
-        {/* Review stays visible once the task has been submitted for review at
-            least once (head_commit set) — including while the agent re-works
-            comments, and after Adopt (read-only, diff from the host repo). */}
+        {/* The review stays mounted across tab switches (it renders nothing on
+            Conversation) so the data and tab badges stay fresh. It shows once
+            the task has a reviewable head — including during re-work — and
+            after Adopt (read-only, diff from the host repo). */}
         {inReview && (
-          <section className="review-section">
-            <h3>Review</h3>
-            <ReviewView taskId={task.id} />
-          </section>
+          <ReviewView
+            taskId={task.id}
+            tab={tab}
+            view={commitView}
+            setView={setCommitView}
+            onOpenCommit={(sha) => {
+              setCommitView(sha);
+              setTab('files');
+            }}
+            onMeta={setMeta}
+          />
         )}
       </div>
     </div>

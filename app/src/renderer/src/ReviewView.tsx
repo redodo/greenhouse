@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
-import type { Review, Thread, DiffFile, DiffLine } from './env';
+import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine } from './highlight';
 
@@ -12,8 +12,8 @@ function fileHash(file: DiffFile): string {
   return String(h >>> 0);
 }
 
-// Agent's markdown rationale, shown above the diff.
-function Summary({ source }: { source: string | null }): React.ReactElement | null {
+// Agent's markdown rationale (shown in the Conversation tab).
+export function Summary({ source }: { source: string | null }): React.ReactElement | null {
   if (!source?.trim()) return null;
   return (
     <details className="review-summary" open>
@@ -26,16 +26,167 @@ function Summary({ source }: { source: string | null }): React.ReactElement | nu
 const slug = (s: string) =>
   (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
 
-// GitHub-PR-style review of an Adoption Request: a commit selector (all changes
-// or per-commit), the diff with inline comment threads, a Submit-review action
-// that batches pending comments to the agent, mergeability against the base
-// (e.g. real origin/master), and Adopt-as-a-new-branch. Embedded in the detail.
-export default function ReviewView({ taskId }: { taskId: string }): React.ReactElement {
+// A comment being composed: on `side` of `file`, covering lines start..end
+// (start === end for a single-line comment). Anchored at the END line,
+// GitHub-style.
+export type Composing = { file: string; side: string; start: number; end: number };
+
+// The commit rail and file headers stick just below the review action bar, so
+// their sticky `top` must equal the bar's real rendered height. Measure it and
+// publish --bar-h on the panel (robust to wrapping/zoom, unlike a hardcoded px).
+function useBarHeightRef(): React.RefCallback<HTMLDivElement> {
+  const ro = useRef<ResizeObserver | null>(null);
+  return (el) => {
+    ro.current?.disconnect();
+    ro.current = null;
+    if (!el) return;
+    const panel = el.closest('.review-panel') as HTMLElement | null;
+    if (!panel) return;
+    // fractional height minus 1px: tuck the sticky elements 1px under the bar
+    // (which paints on top) so rounding can never open a seam between them
+    const apply = () =>
+      panel.style.setProperty('--bar-h', `${el.getBoundingClientRect().height - 1}px`);
+    ro.current = new ResizeObserver(apply);
+    ro.current.observe(el);
+    apply();
+  };
+}
+
+// Added/deleted line counts for a file's diff (GitHub-style +X −Y stats).
+function fileStat(f: DiffFile): { add: number; del: number } {
+  let add = 0;
+  let del = 0;
+  for (const h of f.hunks) {
+    for (const l of h.lines) {
+      if (l.type === 'add') add++;
+      else if (l.type === 'del') del++;
+    }
+  }
+  return { add, del };
+}
+
+// GitHub-style commit page header: full commit message, author/date/sha, and
+// Prev/Next navigation stepping through the branch's commits (oldest → newest).
+function CommitHeader({
+  commits,
+  sha,
+  onNav,
+  readOnly,
+}: {
+  commits: Commit[];
+  sha: string;
+  onNav: (sha: string) => void;
+  readOnly?: boolean;
+}): React.ReactElement | null {
+  const idx = commits.findIndex((c) => c.sha === sha);
+  const c = commits[idx];
+  if (!c) return null;
+  return (
+    <div className="commit-head-card">
+      <div className="chc-top">
+        <div className="chc-msg">
+          <div className="chc-subject">{c.subject}</div>
+          {c.body ? <pre className="chc-body">{c.body}</pre> : null}
+        </div>
+        <div className="chc-nav">
+          <button disabled={idx <= 0} onClick={() => onNav(commits[idx - 1].sha)} title="Older commit">
+            ‹ Prev
+          </button>
+          <span className="chc-pos">
+            {idx + 1} of {commits.length}
+          </span>
+          <button
+            disabled={idx >= commits.length - 1}
+            onClick={() => onNav(commits[idx + 1].sha)}
+            title="Newer commit"
+          >
+            Next ›
+          </button>
+        </div>
+      </div>
+      <div className="chc-meta">
+        <span className="chc-author">{c.author}</span>
+        <span>committed on {c.date}</span>
+        {!readOnly && <span className="chc-hint">comments here anchor to this commit</span>}
+        <code className="chc-sha" title={c.sha}>
+          commit {c.shortSha}
+        </code>
+      </div>
+    </div>
+  );
+}
+
+// GitHub-style header above the file list: files changed, total +/−, and (in
+// the ALL view, where "viewed" applies) the viewed progress.
+function DiffSummary({
+  files,
+  viewedCount,
+  showViewed,
+}: {
+  files: DiffFile[];
+  viewedCount: number;
+  showViewed: boolean;
+}): React.ReactElement | null {
+  if (files.length === 0) return null;
+  let add = 0;
+  let del = 0;
+  for (const f of files) {
+    const s = fileStat(f);
+    add += s.add;
+    del += s.del;
+  }
+  return (
+    <div className="diff-summary">
+      <span>
+        {files.length} file{files.length === 1 ? '' : 's'} changed
+      </span>
+      <span className="adds">+{add}</span>
+      <span className="dels">−{del}</span>
+      {showViewed && (
+        <span className="viewed-progress" title="Files marked as viewed">
+          {viewedCount} / {files.length} viewed
+          <span className="vp-bar">
+            <span style={{ width: `${(viewedCount / files.length) * 100}%` }} />
+          </span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export type ReviewTab = 'conversation' | 'commits' | 'checks' | 'files';
+export type ReviewMeta = {
+  commits: number;
+  files: number;
+  pending: number;
+  threads: Thread[]; // full threads, rendered as the Conversation timeline
+};
+
+// GitHub-PR-style review of an Adoption Request, rendered per tab (owned by
+// TaskDetail): Commits (list → per-commit diff), Checks (mergeability + agent
+// state), Files changed (diff + inline threads + submit/adopt). Stays mounted
+// on the Conversation tab (rendering nothing) so review data and the tab
+// badges stay fresh.
+export default function ReviewView({
+  taskId,
+  tab,
+  view,
+  setView,
+  onOpenCommit,
+  onMeta,
+}: {
+  taskId: string;
+  tab: ReviewTab;
+  view: string; // 'ALL' | commit sha
+  setView: (v: string) => void;
+  onOpenCommit: (sha: string) => void;
+  onMeta?: (m: ReviewMeta) => void;
+}): React.ReactElement {
   const [review, setReview] = useState<Review | null>(null);
-  const [view, setView] = useState<string>('ALL'); // 'ALL' | commit sha
   const [viewFiles, setViewFiles] = useState<DiffFile[] | null>(null); // per-commit diff
-  const [composingAt, setComposingAt] = useState<string | null>(null); // `${file}:${line}`
+  const [composing, setComposing] = useState<Composing | null>(null);
   const [draft, setDraft] = useState('');
+  const barRef = useBarHeightRef();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
@@ -47,7 +198,15 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
   const [rendering, startRender] = useTransition();
 
   const load = () =>
-    window.api.getReview(taskId).then((r) => startRender(() => setReview(r)));
+    window.api.getReview(taskId).then((r) => {
+      onMeta?.({
+        commits: r.commits.length,
+        files: r.diff.files.length,
+        pending: r.threads.filter((t) => t.submitted === 0).length,
+        threads: r.threads,
+      });
+      startRender(() => setReview(r));
+    });
 
   useEffect(() => {
     load();
@@ -79,6 +238,9 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
     if (viewed.size) setCollapsed(viewed);
   }, [review]);
 
+  // Conversation renders nothing (the request/timeline UI lives in TaskDetail);
+  // bail before the loading box so it never flashes on that tab.
+  if (tab === 'conversation') return <></>;
   if (!review) return <div className="review-panel">Loading…</div>;
 
   const files = view === 'ALL' ? review.diff.files : (viewFiles ?? []);
@@ -88,31 +250,41 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
   // too. Migration only moves RIGHT-side anchors, so LEFT anchors use their
   // original line.
   const threadsByLine = new Map<string, Thread[]>();
+  // Lines covered by a range thread's span (excluding its end line, where the
+  // thread card itself renders) — highlighted with a marker in the gutter.
+  const rangeCovered = new Set<string>();
   for (const t of review.threads) {
     if (view !== 'ALL' && t.anchor_commit !== view) continue;
     const line =
       t.anchor_side === 'RIGHT' && view === 'ALL' ? (t.display_line ?? t.anchor_line) : t.anchor_line;
     const key = `${t.anchor_file}:${t.anchor_side}:${line}`;
     (threadsByLine.get(key) ?? threadsByLine.set(key, []).get(key)!).push(t);
+    if (t.anchor_start_line != null) {
+      const start = line - (t.anchor_line - t.anchor_start_line); // range moves rigidly with the anchor
+      for (let ln = start; ln < line; ln++) rangeCovered.add(`${t.anchor_file}:${t.anchor_side}:${ln}`);
+    }
   }
   const pendingCount = review.threads.filter((t) => t.submitted === 0).length;
+  const viewedCount = files.filter((f) => review.viewedFiles[f.path] === fileHash(f)).length;
   const working = review.task.run_state === 'running' || review.task.run_state === 'blocked';
   const base = review.task.base_branch;
   const readOnly = review.adopted; // adopted → history view, no editing
 
-  const addComment = async (file: string, line: number, side: string) => {
-    if (!draft.trim()) return;
-    // Anchor to the viewed commit; 'ALL' → default (head).
+  const addComment = async () => {
+    if (!draft.trim() || !composing) return;
+    // Anchor to the viewed commit; 'ALL' → default (head). Range comments
+    // anchor at the END line with startLine marking the range start.
     await window.api.addComment({
       taskId,
-      file,
-      line,
-      side,
+      file: composing.file,
+      line: composing.end,
+      side: composing.side,
       body: draft,
       commit: view === 'ALL' ? undefined : view,
+      startLine: composing.start < composing.end ? composing.start : undefined,
     });
     setDraft('');
-    setComposingAt(null);
+    setComposing(null);
     load();
   };
   const toggleCollapse = (path: string) =>
@@ -169,119 +341,148 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
     load();
   };
 
-  if (readOnly) {
+  // ---- Commits tab (GitHub-style commit list; click → that commit's diff) --
+  if (tab === 'commits') {
     return (
       <div className="review-panel">
-        <div className="review-bar">
-          <span className="merge ADOPTED">adopted → {review.adoptedBranch}</span>
-          <span className="ro-note">Read-only history — {review.commits.length} commit(s)</span>
-        </div>
-        <Summary source={review.summary} />
-        <div className="review-cols">
-          <div className="commit-rail">
-            <button className={`commit-item ${view === 'ALL' ? 'active' : ''}`} onClick={() => setView('ALL')}>
-              <span className="ci-title">All changes</span>
-              <span className="ci-meta">{review.commits.length} commits</span>
-            </button>
-            {review.commits.map((c) => (
-              <button
-                key={c.sha}
-                className={`commit-item ${view === c.sha ? 'active' : ''}`}
-                onClick={() => setView(c.sha)}
-                title={`${c.author} · ${c.date}`}
-              >
-                <span className="ci-title">{c.subject}</span>
-                <span className="ci-meta">
-                  <code>{c.shortSha}</code> {c.author}
+        <div className="commits-list">
+          {review.commits.length === 0 && <p className="empty">No commits yet.</p>}
+          {review.commits.map((c) => (
+            <button
+              key={c.sha}
+              className="commit-row"
+              onClick={() => onOpenCommit(c.sha)}
+              title="View this commit's changes"
+            >
+              <div className="cr-main">
+                <span className="cr-subject">{c.subject}</span>
+                <span className="cr-meta">
+                  {c.author} committed on {c.date}
                 </span>
-              </button>
-            ))}
+              </div>
+              <code className="cr-sha">{c.shortSha}</code>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Checks tab (mergeability + agent state, GitHub-checks style) --------
+  if (tab === 'checks') {
+    const merge = review.mergeability;
+    const mergeState = review.adopted || merge === 'CLEAN' ? 'ok' : merge === 'CONFLICTS' ? 'fail' : 'neutral';
+    return (
+      <div className="review-panel">
+        <div className="checks">
+          <div className={`check ${mergeState}`}>
+            <span className="check-icon">{mergeState === 'ok' ? '✓' : mergeState === 'fail' ? '✕' : '·'}</span>
+            <div className="check-main">
+              <span className="check-name">Mergeability</span>
+              <span className="check-desc">
+                {review.adopted
+                  ? `adopted as ${review.adoptedBranch}`
+                  : merge === 'CLEAN'
+                    ? `merges cleanly into ${base}`
+                    : merge === 'CONFLICTS'
+                      ? `has conflicts with ${base}`
+                      : `not checked against ${base} yet`}
+              </span>
+            </div>
+            {!readOnly && (
+              <div className="check-actions">
+                <button onClick={refresh} disabled={!!busy || working} title={`git fetch origin + recheck against ${base}`}>
+                  {busy === 'refreshing' ? 'Refreshing…' : 'Refresh'}
+                </button>
+                {merge === 'CONFLICTS' && !working && (
+                  <button onClick={rebase} title={`Have the agent rebase onto ${base}`}>
+                    Rebase onto {base}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          <div className="diff">
-            {review.diffError && <div className="banner">diff error: {review.diffError}</div>}
-            {files.length === 0 && <p className="empty">No changes.</p>}
-            {files.map((f) => (
-              <FileDiff
-                key={f.path}
-                file={f}
-                taskId={taskId}
-                onReload={load}
-                readOnly
-                collapsed={collapsed.has(f.path)}
-                viewed={review.viewedFiles[f.path] === fileHash(f)}
-                onToggleCollapse={() => toggleCollapse(f.path)}
-                onToggleViewed={(v) => toggleViewed(f, v)}
-                threadsByLine={threadsByLine}
-                composingAt={null}
-                setComposingAt={() => {}}
-                draft=""
-                setDraft={() => {}}
-                onAdd={() => {}}
-              />
-            ))}
+          <div className={`check ${review.task.paused ? 'neutral' : working ? 'busy' : 'ok'}`}>
+            <span className="check-icon">
+              {review.task.paused ? '⏸' : working ? <span className="spinner">●</span> : '✓'}
+            </span>
+            <div className="check-main">
+              <span className="check-name">Agent</span>
+              <span className="check-desc">
+                {review.task.paused
+                  ? 'paused'
+                  : review.task.run_state === 'running'
+                    ? 'working on this request'
+                    : review.task.run_state === 'blocked'
+                      ? 'rate-limited — waiting to resume'
+                      : 'idle'}
+              </span>
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
+  // ---- Files changed tab ----------------------------------------------------
   return (
     <div className="review-panel">
-      <div className="review-bar">
-        {review.task.paused ? (
-          <span className="merge working">⏸ paused</span>
-        ) : working ? (
-          <span className="merge working">
-            <span className="spinner">●</span>{' '}
-            {review.task.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
-          </span>
+      <div className="review-bar" ref={barRef}>
+        {readOnly ? (
+          <>
+            <span className="merge ADOPTED">adopted → {review.adoptedBranch}</span>
+            <span className="ro-note">Read-only history — {review.commits.length} commit(s)</span>
+          </>
         ) : (
-          <span
-            className={`merge ${review.mergeability}`}
-            title={`Does this merge cleanly into ${base}?`}
-          >
-            {review.mergeability === 'CLEAN'
-              ? `mergeable with ${base}`
-              : review.mergeability === 'CONFLICTS'
-                ? `conflicts with ${base}`
-                : review.mergeability}
-          </span>
+          <>
+            {review.task.paused ? (
+              <span className="merge working">⏸ paused</span>
+            ) : working ? (
+              <span className="merge working">
+                <span className="spinner">●</span>{' '}
+                {review.task.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
+              </span>
+            ) : (
+              <span
+                className={`merge ${review.mergeability}`}
+                title={`Does this merge cleanly into ${base}? See the Checks tab.`}
+              >
+                {review.mergeability === 'CLEAN'
+                  ? `mergeable with ${base}`
+                  : review.mergeability === 'CONFLICTS'
+                    ? `conflicts with ${base}`
+                    : review.mergeability}
+              </span>
+            )}
+            {rendering && (
+              <span className="merge working" title="Rendering the diff…">
+                <span className="spinner">●</span> rendering…
+              </span>
+            )}
+            <input
+              className="note"
+              placeholder="Overall review note (optional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <button onClick={submit} disabled={!!busy || (pendingCount === 0 && !note)}>
+              {busy === 'submitting'
+                ? 'Submitting…'
+                : `Submit review${pendingCount ? ` (${pendingCount})` : ''}`}
+            </button>
+            <button
+              className="adopt"
+              onClick={() => setAdoptBranch(`feature/${slug(review.task.title)}`)}
+              disabled={!!busy || working}
+              title={working ? 'Wait for the agent to finish' : 'Import as a new branch'}
+            >
+              Adopt…
+            </button>
+          </>
         )}
-        {rendering && (
-          <span className="merge working" title="Rendering the diff…">
-            <span className="spinner">●</span> rendering…
-          </span>
-        )}
-        <button onClick={refresh} disabled={!!busy || working} title={`git fetch origin + recheck against ${base}`}>
-          {busy === 'refreshing' ? 'Refreshing…' : 'Refresh'}
-        </button>
-        {review.mergeability === 'CONFLICTS' && !working && (
-          <button onClick={rebase} title={`Have the agent rebase onto ${base}`}>
-            Rebase onto {base}
-          </button>
-        )}
-        <input
-          className="note"
-          placeholder="Overall review note (optional)"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
-        <button onClick={submit} disabled={!!busy || (pendingCount === 0 && !note)}>
-          {busy === 'submitting'
-            ? 'Submitting…'
-            : `Submit review${pendingCount ? ` (${pendingCount})` : ''}`}
-        </button>
-        <button
-          className="adopt"
-          onClick={() => setAdoptBranch(`feature/${slug(review.task.title)}`)}
-          disabled={!!busy || working}
-          title={working ? 'Wait for the agent to finish' : 'Import as a new branch'}
-        >
-          Adopt…
-        </button>
       </div>
 
-      {adoptBranch !== null && (
+      {!readOnly && adoptBranch !== null && (
         <div className="adopt-form">
           <span>Import as new branch:</span>
           <input
@@ -300,17 +501,18 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
         </div>
       )}
 
-      {review.task.paused ? (
-        <div className="working-note">Agent is paused — resume to continue. Comments are saved as drafts.</div>
-      ) : working ? (
-        <div className="working-note">
-          Agent is working. Comments you submit now are queued and picked up after it finishes
-          the current step.
-        </div>
-      ) : null}
+      {!readOnly &&
+        (review.task.paused ? (
+          <div className="working-note">
+            Agent is paused — resume to continue. Comments are saved as drafts.
+          </div>
+        ) : working ? (
+          <div className="working-note">
+            Agent is working. Comments you submit now are queued and picked up after it finishes
+            the current step.
+          </div>
+        ) : null)}
       {review.diffError && <div className="banner">diff error: {review.diffError}</div>}
-
-      <Summary source={review.summary} />
 
       <div className="review-cols">
         <div className="commit-rail">
@@ -330,7 +532,7 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
             >
               <span className="ci-title">{c.subject}</span>
               <span className="ci-meta">
-                <code>{c.shortSha}</code> {c.author}
+                <code>{c.shortSha}</code> {c.author} · {c.date}
               </span>
             </button>
           ))}
@@ -338,10 +540,9 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
 
         <div className="diff">
           {view !== 'ALL' && (
-            <div className="commit-banner">
-              Viewing commit <code>{view.slice(0, 7)}</code> — comments here anchor to this commit.
-            </div>
+            <CommitHeader commits={review.commits} sha={view} onNav={setView} readOnly={readOnly} />
           )}
+          <DiffSummary files={files} viewedCount={viewedCount} showViewed={view === 'ALL'} />
           {files.length === 0 && <p className="empty">No changes.</p>}
           {files.map((f) => (
             <FileDiff
@@ -349,14 +550,15 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
               file={f}
               taskId={taskId}
               onReload={load}
-              readOnly={false}
+              readOnly={readOnly}
               collapsed={collapsed.has(f.path)}
               viewed={review.viewedFiles[f.path] === fileHash(f)}
               onToggleCollapse={() => toggleCollapse(f.path)}
               onToggleViewed={(v) => toggleViewed(f, v)}
               threadsByLine={threadsByLine}
-              composingAt={composingAt}
-              setComposingAt={setComposingAt}
+              rangeCovered={rangeCovered}
+              composing={composing}
+              setComposing={setComposing}
               draft={draft}
               setDraft={setDraft}
               onAdd={addComment}
@@ -378,8 +580,9 @@ function FileDiff({
   onToggleCollapse,
   onToggleViewed,
   threadsByLine,
-  composingAt,
-  setComposingAt,
+  rangeCovered,
+  composing,
+  setComposing,
   draft,
   setDraft,
   onAdd,
@@ -393,11 +596,12 @@ function FileDiff({
   onToggleCollapse: () => void;
   onToggleViewed: (viewed: boolean) => void;
   threadsByLine: Map<string, Thread[]>;
-  composingAt: string | null;
-  setComposingAt: (s: string | null) => void;
+  rangeCovered: Set<string>;
+  composing: Composing | null;
+  setComposing: (c: Composing | null) => void;
   draft: string;
   setDraft: (s: string) => void;
-  onAdd: (file: string, line: number, side: string) => void;
+  onAdd: () => void;
 }): React.ReactElement {
   // Precompute syntax-highlighted HTML per line once per file (not on every
   // keystroke in the comment composer).
@@ -406,6 +610,48 @@ function FileDiff({
     () => file.hunks.map((h) => h.lines.map((l) => highlightLine(l.text, lang))),
     [file, lang],
   );
+  const stat = useMemo(() => fileStat(file), [file]);
+  const renamed = file.oldPath && file.oldPath !== file.path;
+
+  // GitHub-style range selection: press on a line's + and drag over further
+  // lines (same side) to select a range; release to open the composer.
+  const [drag, setDrag] = useState<{ side: string; a: number; b: number } | null>(null);
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  useEffect(() => {
+    if (!drag) return;
+    const onUp = () => {
+      const d = dragRef.current;
+      setDrag(null);
+      if (!d) return;
+      const start = Math.min(d.a, d.b);
+      const end = Math.max(d.a, d.b);
+      // clicking the + of the already-open single-line composer toggles it off
+      if (
+        composing &&
+        composing.file === file.path &&
+        composing.side === d.side &&
+        composing.start === start &&
+        composing.end === end
+      ) {
+        setComposing(null);
+      } else {
+        setComposing({ file: file.path, side: d.side, start, end });
+      }
+    };
+    window.addEventListener('mouseup', onUp);
+    return () => window.removeEventListener('mouseup', onUp);
+  }, [drag !== null]);
+
+  const inComposeRange = (side: string, line: number) =>
+    composing &&
+    composing.file === file.path &&
+    composing.side === side &&
+    line >= composing.start &&
+    line <= composing.end;
+  const inDragRange = (side: string, line: number) =>
+    drag && drag.side === side && line >= Math.min(drag.a, drag.b) && line <= Math.max(drag.a, drag.b);
+
   return (
     <div className={`file ${viewed ? 'viewed' : ''}`}>
       <div className="file-head">
@@ -413,14 +659,18 @@ function FileDiff({
           {collapsed ? '▸' : '▾'}
         </button>
         <span className={`fstatus ${file.status}`}>{file.status[0].toUpperCase()}</span>
-        <code>{file.path}</code>
+        <code>{renamed ? `${file.oldPath} → ${file.path}` : file.path}</code>
+        <span className="fstat" title={`${stat.add} addition(s), ${stat.del} deletion(s)`}>
+          {stat.add > 0 && <span className="adds">+{stat.add}</span>}
+          {stat.del > 0 && <span className="dels">−{stat.del}</span>}
+        </span>
         <label className="viewed-toggle" title="Mark file as viewed">
           <input type="checkbox" checked={viewed} onChange={(e) => onToggleViewed(e.target.checked)} />
           Viewed
         </label>
       </div>
       {!collapsed && (
-      <table className="lines">
+      <table className={`lines ${drag ? 'dragging' : ''}`}>
         <tbody>
           {file.hunks.map((h, hi) => (
             <React.Fragment key={hi}>
@@ -436,10 +686,21 @@ function FileDiff({
                 const line = side === 'LEFT' ? l.oldNo! : l.newNo!;
                 const key = `${file.path}:${side}:${line}`;
                 const threads = threadsByLine.get(key);
-                const anchorKey = `${file.path}:${line}:${side}`;
+                const selected = inDragRange(side, line) || inComposeRange(side, line);
+                const covered = rangeCovered.has(key);
+                const composerHere =
+                  composing &&
+                  composing.file === file.path &&
+                  composing.side === side &&
+                  composing.end === line;
                 return (
                   <React.Fragment key={li}>
-                    <tr className={`row ${l.type}`}>
+                    <tr
+                      className={`row ${l.type}${selected ? ' sel' : ''}${covered ? ' thr-range' : ''}`}
+                      onMouseEnter={
+                        drag && drag.side === side ? () => setDrag({ ...drag, b: line }) : undefined
+                      }
+                    >
                       <td className="ln">{l.oldNo ?? ''}</td>
                       <td className="ln">{l.newNo ?? ''}</td>
                       <td className="code">
@@ -447,8 +708,11 @@ function FileDiff({
                           {!readOnly && (
                             <button
                               className="add-comment"
-                              title="Comment on this line"
-                              onClick={() => setComposingAt(composingAt === anchorKey ? null : anchorKey)}
+                              title="Comment on this line — drag to select a range"
+                              onMouseDown={(e) => {
+                                e.preventDefault(); // no text selection while dragging
+                                setDrag({ side, a: line, b: line });
+                              }}
                             >
                               +
                             </button>
@@ -466,7 +730,7 @@ function FileDiff({
                         </td>
                       </tr>
                     ))}
-                    {composingAt === anchorKey && (
+                    {composerHere && (
                       <tr className="thread-row">
                         <td className="ln" colSpan={2} />
                         <td className="code">
@@ -475,12 +739,20 @@ function FileDiff({
                               autoFocus
                               rows={2}
                               value={draft}
-                              placeholder={`Comment on line ${line}…`}
+                              placeholder={
+                                composing!.start < composing!.end
+                                  ? `Comment on lines ${composing!.start}–${composing!.end}…`
+                                  : `Comment on line ${line}…`
+                              }
                               onChange={(e) => setDraft(e.target.value)}
                             />
                             <div>
-                              <button onClick={() => onAdd(file.path, line, side)}>Add comment</button>
-                              <button onClick={() => setComposingAt(null)}>Cancel</button>
+                              <button onClick={onAdd}>
+                                {composing!.start < composing!.end
+                                  ? `Comment on lines ${composing!.start}–${composing!.end}`
+                                  : 'Add comment'}
+                              </button>
+                              <button onClick={() => setComposing(null)}>Cancel</button>
                             </div>
                           </div>
                         </td>
@@ -498,7 +770,7 @@ function FileDiff({
   );
 }
 
-function ThreadCard({
+export function ThreadCard({
   thread,
   taskId,
   onReload,
@@ -532,13 +804,20 @@ function ThreadCard({
     <div className={`thread ${thread.status}`}>
       <div className="thread-tags">
         <span className={`tag ${thread.status}`}>{thread.status}</span>
+        {thread.anchor_start_line != null && (
+          <span className="tag range">
+            lines {thread.anchor_start_line}–{thread.anchor_line}
+          </span>
+        )}
         {thread.submitted === 0 && <span className="tag pending">pending</span>}
         {thread.agent_action && <span className="tag action">agent: {thread.agent_action}</span>}
       </div>
       {thread.comments.map((c) => (
         <div key={c.id} className={`msg ${c.author}`}>
           <span className="who">{c.author}</span>
-          <span className="body">{c.body}</span>
+          <div className="body msg-md">
+            <Markdown source={c.body} />
+          </div>
           {c.linked_commits && (
             <span className="linked">
               {JSON.parse(c.linked_commits).map((s: string) => (
