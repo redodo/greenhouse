@@ -60,8 +60,17 @@ export type Review = {
   commits: Commit[];
   mergeability: string;
   headCommit: string | null;
+  adopted: boolean;
+  adoptedBranch: string | null;
+  summary: string | null;
 };
 export type DiffResult = { ref: string; files: DiffFile[]; error?: string };
+export type ActivityItem = {
+  kind: 'text' | 'tool' | 'result' | 'done';
+  tool?: string;
+  text: string;
+  error?: boolean;
+};
 
 export type Task = {
   id: string;
@@ -76,21 +85,43 @@ export type Task = {
   head_commit: string | null;
   pending_payload: string | null;
   error: string | null;
+  context_dirs: string | null;
+  model: string | null;
+  effort: string | null;
+  docker_enabled: number;
+  paused: number;
+  adopted_branch: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+export type Config = {
+  defaultModel: string | null;
+  models: string[];
+  efforts: string[];
 };
 
 declare global {
   interface Window {
     api: {
       listTasks(): Promise<Task[]>;
+      getConfig(): Promise<Config>;
       createTask(a: {
         title: string;
         requestText: string;
         baseBranch: string;
         hostGitDir: string;
+        contextDirs?: string[];
+        model?: string;
+        effort?: string;
+        docker?: boolean;
       }): Promise<string>;
+      renameTask(taskId: string, title: string): Promise<void>;
+      setTaskDocker(taskId: string, enabled: boolean): Promise<void>;
       answerClarification(taskId: string, answers: string): Promise<void>;
       getReview(taskId: string): Promise<Review>;
       getDiff(taskId: string, ref: string): Promise<DiffResult>;
+      getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
       addComment(a: {
         taskId: string;
         file: string;
@@ -102,10 +133,14 @@ declare global {
       replyToThread(taskId: string, threadId: string, body: string): Promise<void>;
       setThreadStatus(taskId: string, threadId: string, status: 'open' | 'resolved'): Promise<void>;
       submitReview(taskId: string, note?: string): Promise<void>;
-      adoptTask(taskId: string): Promise<{ baseBranch: string; sha: string }>;
+      adoptTask(taskId: string, branch?: string): Promise<{ branch: string; sha: string }>;
+      refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
+      rebaseWithAgent(taskId: string): Promise<void>;
       destroyTask(taskId: string): Promise<boolean>;
       deleteTask(taskId: string): Promise<boolean>;
       retryTask(taskId: string): Promise<void>;
+      pauseTask(taskId: string): Promise<void>;
+      resumeTask(taskId: string): Promise<void>;
       tokenStatus(): Promise<TokenStatus>;
       saveToken(token: string): Promise<TokenStatus>;
       beginTokenSetup(): Promise<{ started: boolean; reason?: string }>;

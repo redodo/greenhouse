@@ -4,17 +4,28 @@ import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
 // orchestrator events are pushed on the 'orchestrator:event' channel.
 const api = {
   listTasks: () => ipcRenderer.invoke('orchestrator:cmd', 'listTasks', {}),
+  getConfig: () => ipcRenderer.invoke('orchestrator:cmd', 'getConfig', {}),
   createTask: (args: {
     title: string;
     requestText: string;
     baseBranch: string;
     hostGitDir: string;
+    contextDirs?: string[];
+    model?: string;
+    effort?: string;
+    docker?: boolean;
   }) => ipcRenderer.invoke('orchestrator:cmd', 'createTask', args),
+  renameTask: (taskId: string, title: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'renameTask', { taskId, title }),
+  setTaskDocker: (taskId: string, enabled: boolean) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'setTaskDocker', { taskId, enabled }),
   answerClarification: (taskId: string, answers: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'answerClarification', { taskId, answers }),
   getReview: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'getReview', { taskId }),
   getDiff: (taskId: string, ref: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getDiff', { taskId, ref }),
+  getActivity: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'getActivity', { taskId }),
   addComment: (args: {
     taskId: string;
     file: string;
@@ -29,12 +40,19 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'setThreadStatus', { taskId, threadId, status }),
   submitReview: (taskId: string, note?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'submitReview', { taskId, note }),
-  adoptTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'adoptTask', { taskId }),
+  adoptTask: (taskId: string, branch?: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'adoptTask', { taskId, branch }),
+  refreshUpstream: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'refreshUpstream', { taskId }),
+  rebaseWithAgent: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'rebaseWithAgent', { taskId }),
   destroyTask: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'destroyTask', { taskId }),
   deleteTask: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'deleteTask', { taskId }),
   retryTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'retryTask', { taskId }),
+  pauseTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'pauseTask', { taskId }),
+  resumeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'resumeTask', { taskId }),
   tokenStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'tokenStatus', {}),
   saveToken: (token: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveToken', { token }),
