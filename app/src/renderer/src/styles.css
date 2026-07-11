@@ -238,6 +238,9 @@ samp {
      otherwise pin below the padding, leaving a gap where content scrolls
      through. Top spacing lives on the children (margin-top) instead. */
   padding: 0 24px 24px;
+  /* scroll anchoring would fight the scroll-driven header shrink (it adjusts
+     scrollTop when the header's height changes → feedback loop / jump-back) */
+  overflow-anchor: none;
 }
 .detail > .detail-pane,
 .detail > .banner {
@@ -278,11 +281,9 @@ samp {
 
 /* detail pane */
 /* GitHub-style sticky request header: title + tabs stick to the scroller top
-   and condense once stuck (sentinel scrolled out). flex column so child
-   margins stay contained in the measured height. */
-.head-sentinel {
-  height: 0;
-}
+   and shrink CONTINUOUSLY with scroll position (scroll-driven animations) —
+   the same header morphs to its compact form over the first 120px of scroll.
+   flex column so child margins stay contained in the measured height. */
 .detail-sticky {
   position: sticky;
   top: 0;
@@ -291,23 +292,31 @@ samp {
   display: flex;
   flex-direction: column;
 }
-.detail-sticky.stuck {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+/* sized by JS to (expanded − current) header height */
+.head-spacer {
+  height: 0;
 }
-.detail-sticky.stuck .detail-subhead {
-  display: none; /* condensed: title + tabs only */
+/* Continuous shrink driven by --shrink (0 = expanded, 1 = compact), set from
+   the scroll position by TaskDetail. Everything interpolates via calc(). */
+.detail-sticky {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, calc(0.35 * var(--shrink, 0)));
 }
-.detail-sticky.stuck .detail-title,
-.detail-sticky.stuck .title-edit {
-  font-size: 15px;
+.detail-sticky .detail-head {
+  gap: calc(10px * (1 - var(--shrink, 0)));
+  margin-bottom: calc(16px * (1 - var(--shrink, 0)));
+  padding-top: calc(8px * var(--shrink, 0));
 }
-.detail-sticky.stuck .detail-head {
-  margin-bottom: 0;
-  padding-top: 8px;
-  gap: 4px;
+.detail-sticky .detail-title,
+.detail-sticky .title-edit {
+  font-size: calc(22px - 7px * var(--shrink, 0));
 }
-.detail-sticky.stuck .req-tabs {
-  margin: 4px 0 0;
+.detail-sticky .detail-subhead {
+  overflow: clip; /* collapse cleanly; clipped areas don't hit-test */
+  max-height: calc(40px * (1 - var(--shrink, 0)));
+  opacity: calc(1 - var(--shrink, 0));
+}
+.detail-sticky .req-tabs {
+  margin: calc(14px - 10px * var(--shrink, 0)) 0 calc(18px * (1 - var(--shrink, 0)));
 }
 .detail-head {
   display: flex;

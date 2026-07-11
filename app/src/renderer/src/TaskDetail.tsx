@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from './env';
 import ReviewView, { Summary, ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet } from './ActivityPane';
@@ -20,32 +20,53 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   const activity = useActivity(task.id);
 
-  // GitHub-style sticky header: the title + tabs stick to the top of the
-  // scroller and condense once actually stuck (sentinel scrolled out). The
-  // wrapper's measured height is published as --head-h so the review bar and
-  // its dependents (commit rail, file headers) stack below it.
+  // GitHub-style sticky header: the title + tabs stick to the scroller top and
+  // shrink continuously with scroll position. A scroll handler maps the first
+  // 120px of scroll to --shrink (0..1); CSS interpolates the header's sizes
+  // from it (see .detail-sticky). The spacer below the header is set to
+  // exactly (expanded height − current height) in the same frame, so total
+  // content height stays constant — no scroll feedback or jump-back. The
+  // current height is also published as --head-h so the review bar / commit
+  // rail / file headers stack seamlessly below.
   const paneRef = useRef<HTMLDivElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const [stuck, setStuck] = useState(false);
-  useEffect(() => {
+  const spacerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
     const pane = paneRef.current;
     const sticky = stickyRef.current;
-    const sentinel = sentinelRef.current;
-    if (!pane || !sticky || !sentinel) return;
-    // -1px: tuck the next sticky layer 1px underneath so rounding can't open a seam
-    const apply = () =>
-      pane.style.setProperty('--head-h', `${sticky.getBoundingClientRect().height - 1}px`);
-    const ro = new ResizeObserver(apply);
-    ro.observe(sticky);
+    const spacer = spacerRef.current;
+    const scroller = pane?.closest('.detail') as HTMLElement | null;
+    if (!pane || !sticky || !spacer || !scroller) return;
+    const RANGE = 120; // scroll distance over which the header collapses
+    let h0 = 0; // expanded (p=0) header height
+
+    const measureExpanded = () => {
+      pane.style.setProperty('--shrink', '0');
+      h0 = sticky.getBoundingClientRect().height;
+    };
+    const apply = () => {
+      const p = Math.min(1, Math.max(0, scroller.scrollTop / RANGE));
+      pane.style.setProperty('--shrink', String(p));
+      const h = sticky.getBoundingClientRect().height;
+      // -1px: tuck the next sticky layer 1px underneath so rounding can't open a seam
+      pane.style.setProperty('--head-h', `${h - 1}px`);
+      spacer.style.height = `${Math.max(0, h0 - h)}px`;
+    };
+    measureExpanded();
     apply();
-    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting), {
-      root: pane.closest('.detail'),
+    // re-measure the expanded height when header content changes (e.g. the
+    // title wraps after a rename) — only trustworthy while fully expanded
+    const ro = new ResizeObserver(() => {
+      if (scroller.scrollTop <= 0) {
+        measureExpanded();
+        apply();
+      }
     });
-    io.observe(sentinel);
+    ro.observe(sticky);
+    scroller.addEventListener('scroll', apply, { passive: true });
     return () => {
       ro.disconnect();
-      io.disconnect();
+      scroller.removeEventListener('scroll', apply);
     };
   }, [task.id]);
 
@@ -141,9 +162,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
 
   return (
     <div className="detail-pane" ref={paneRef}>
-      {/* zero-height sentinel: scrolled out ⇒ the header below is stuck */}
-      <div className="head-sentinel" ref={sentinelRef} />
-      <div className={`detail-sticky ${stuck ? 'stuck' : ''}`} ref={stickyRef}>
+      <div className="detail-sticky" ref={stickyRef}>
       <div className="detail-head">
         {editingTitle ? (
           <input
@@ -221,6 +240,9 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
         ))}
       </nav>
       </div>
+      {/* sized to (expanded − current) header height each frame so the total
+          layout height stays constant — prevents scroll feedback/jump-back */}
+      <div className="head-spacer" ref={spacerRef} aria-hidden />
 
       {sheetOpen && <ActivitySheet items={activity} onClose={() => setSheetOpen(false)} />}
 
