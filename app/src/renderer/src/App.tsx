@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import type { Task, TokenStatus, Config } from './env';
+import React, { useDeferredValue, useEffect, useState } from 'react';
+import type { Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import TaskDetail from './TaskDetail';
 import { LIFECYCLE_COLORS } from './lifecycle';
-
-const NEW = '__new__';
+import { RequestsIcon } from './icons';
 
 // Gmail-inbox-style timestamp: time if today, "Mon D" if this year, else date.
 function fmtWhen(ts: number): string {
@@ -21,6 +20,7 @@ function fmtWhen(ts: number): string {
 }
 
 function stateLabel(t: Task): string {
+  if (t.paused) return 'paused';
   if (t.run_state === 'running') return 'working…';
   if (t.run_state === 'blocked') return 'rate-limited';
   if (t.waiting_for === 'human') return 'needs you';
@@ -31,6 +31,9 @@ export default function App(): React.ReactElement {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [showToken, setShowToken] = useState(false);
+  // Active nav-rail section. Only 'requests' exists today; the rail is here so
+  // future sections (e.g. a discover/improvements layer) can slot in.
+  const [nav, setNav] = useState<'requests'>('requests');
   const [token, setToken] = useState<TokenStatus | null>(null);
   const [sidebarW, setSidebarW] = useState<number>(() => {
     const v = Number(localStorage.getItem('sidebarW'));
@@ -57,18 +60,6 @@ export default function App(): React.ReactElement {
     window.addEventListener('mouseup', onUp);
   };
 
-  // new-request form
-  const [title, setTitle] = useState('');
-  const [requestText, setRequestText] = useState('');
-  const [baseBranch, setBaseBranch] = useState('origin/master');
-  const [hostGitDir, setHostGitDir] = useState('');
-  const [contextDirs, setContextDirs] = useState<string[]>([]);
-  const [ctxDraft, setCtxDraft] = useState('');
-  const [model, setModel] = useState('');
-  const [effort, setEffort] = useState('');
-  const [docker, setDocker] = useState(true);
-  const [config, setConfig] = useState<Config | null>(null);
-
   const upsert = (t: Task) => setTasks((prev) => ({ ...prev, [t.id]: t }));
 
   useEffect(() => {
@@ -78,7 +69,6 @@ export default function App(): React.ReactElement {
       setTasks(map);
     });
     window.api.tokenStatus().then(setToken);
-    window.api.getConfig().then(setConfig);
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated') upsert(data as Task);
       else if (name === 'token:updated') setToken(data as TokenStatus);
@@ -94,49 +84,88 @@ export default function App(): React.ReactElement {
     return off;
   }, []);
 
-  const create = async () => {
-    if (!requestText.trim() || !hostGitDir.trim()) return;
-    const id = await window.api.createTask({
-      title: title || 'Untitled',
-      requestText,
-      baseBranch,
-      hostGitDir,
-      contextDirs,
-      model: model || undefined,
-      effort: effort || undefined,
-      docker,
-    });
-    setTitle('');
-    setRequestText('');
-    setContextDirs([]);
-    setCtxDraft('');
-    setDocker(true);
-    setSelected(id);
-  };
+  // Ctrl+↑/↓ moves the selection through the (updated-at sorted) request list.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+      const ids = Object.values(tasks)
+        .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
+        .map((t) => t.id);
+      if (ids.length === 0) return;
+      e.preventDefault();
+      setSelected((cur) => {
+        const i = cur ? ids.indexOf(cur) : -1;
+        if (e.key === 'ArrowDown') return ids[Math.min(ids.length - 1, i + 1)];
+        return i <= 0 ? ids[0] : ids[i - 1];
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tasks]);
 
-  const addCtx = () => {
-    const d = ctxDraft.trim();
-    if (d && !contextDirs.includes(d)) setContextDirs((c) => [...c, d]);
-    setCtxDraft('');
-  };
+  // Keyboard: 'r' opens a new request (ignored while typing), Ctrl/⌘-W closes.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
+        e.preventDefault();
+        window.close();
+        return;
+      }
+      if (e.key !== 'r' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      e.preventDefault();
+      window.api.openNewRequest();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const list = Object.values(tasks).sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
   const tokenOk = token?.present && token.validPrefix;
-  const current = selected && selected !== NEW ? tasks[selected] : null;
+  // The sidebar highlight tracks `selected` urgently; the detail pane renders
+  // off a deferred copy so the (heavy) TaskDetail re-render doesn't block the
+  // highlight paint. While they differ, we're mid-switch → show a loading hint.
+  const detailSelected = useDeferredValue(selected);
+  const current = detailSelected ? tasks[detailSelected] : null;
+  const switching = selected !== detailSelected;
 
   return (
     <div className="layout">
+      <nav className="nav-rail">
+        <div className="rail-logo" title="Greenhouse">🌱</div>
+        <button
+          className={`rail-item ${nav === 'requests' ? 'active' : ''}`}
+          title="Requests"
+          onClick={() => setNav('requests')}
+        >
+          <span className="rail-icon">
+            <RequestsIcon />
+          </span>
+          <span className="rail-label">Requests</span>
+        </button>
+        <div className="rail-spacer" />
+        <button
+          className="rail-item"
+          title={tokenOk ? 'Claude token' : 'No valid Claude token — click to set one'}
+          onClick={() => setShowToken(true)}
+        >
+          <span className="rail-icon">{tokenOk ? '🔑' : '⚠'}</span>
+          <span className="rail-label">Token</span>
+        </button>
+      </nav>
+
       <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
         <div className="side-head">
-          <span className="brand">Adoption Agent</span>
-          <button className="token-btn" onClick={() => setShowToken(true)}>
-            {tokenOk ? '🔑' : '⚠'}
+          <span className="brand">Requests</span>
+          <button
+            className="new-btn"
+            title="New request (press r)"
+            onClick={() => window.api.openNewRequest()}
+          >
+            + New request
           </button>
         </div>
-
-        <button className="new-btn" onClick={() => setSelected(NEW)}>
-          + New request
-        </button>
 
         <ul className="task-list">
           {list.length === 0 && <li className="empty">No tasks yet.</li>}
@@ -144,7 +173,15 @@ export default function App(): React.ReactElement {
             <li
               key={t.id}
               className={`task-item ${selected === t.id ? 'active' : ''}`}
-              onClick={() => setSelected(t.id)}
+              title="Ctrl/⌘-click or middle-click to open in a new window"
+              onClick={(e) => {
+                if (e.ctrlKey || e.metaKey) window.api.openTaskWindow(t.id);
+                else setSelected(t.id);
+              }}
+              onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
+              onAuxClick={(e) => {
+                if (e.button === 1) window.api.openTaskWindow(t.id);
+              }}
             >
               <div className="ti-row1">
                 <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
@@ -153,7 +190,8 @@ export default function App(): React.ReactElement {
               </div>
               <div className="ti-row2">
                 <span className="ti-state">
-                  {t.run_state === 'running' && <span className="spinner">●</span>} {stateLabel(t)}
+                  {t.run_state === 'running' && !t.paused && <span className="spinner">●</span>}{' '}
+                  {stateLabel(t)}
                 </span>
                 {t.progress && <span className="ti-progress">{t.progress}</span>}
               </div>
@@ -164,94 +202,22 @@ export default function App(): React.ReactElement {
 
       <div className="resizer" onMouseDown={startResize} title="Drag to resize" />
 
-      <main className="detail">
+      <main className={`detail ${switching ? 'switching' : ''}`}>
         {!tokenOk && (
           <div className="banner" onClick={() => setShowToken(true)}>
             No valid Claude token — tasks can’t run. Click to set one.
           </div>
         )}
 
-        {selected === NEW && (
-          <div className="new-request">
-            <h2>New request</h2>
-            <div className="grid">
-              <input placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
-              <input
-                placeholder="Base branch"
-                value={baseBranch}
-                onChange={(e) => setBaseBranch(e.target.value)}
-              />
-            </div>
-            <input
-              placeholder="Host repo path (e.g. /home/you/proj or /home/you/proj/.git)"
-              value={hostGitDir}
-              onChange={(e) => setHostGitDir(e.target.value)}
-            />
-            <textarea
-              placeholder="Describe the feature to implement…"
-              value={requestText}
-              rows={4}
-              onChange={(e) => setRequestText(e.target.value)}
-            />
-
-            <label className="field-label">Extra context directories (read-only)</label>
-            {contextDirs.map((d) => (
-              <div className="ctx-row" key={d}>
-                <code>{d}</code>
-                <button onClick={() => setContextDirs((c) => c.filter((x) => x !== d))}>✕</button>
-              </div>
-            ))}
-            <div className="ctx-add">
-              <input
-                placeholder="/path/to/reference/dir"
-                value={ctxDraft}
-                onChange={(e) => setCtxDraft(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addCtx()}
-              />
-              <button onClick={addCtx} disabled={!ctxDraft.trim()}>
-                Add
-              </button>
-            </div>
-
-            <div className="grid">
-              <label className="field">
-                <span>Model</span>
-                <select value={model} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">default{config?.defaultModel ? ` (${config.defaultModel})` : ''}</option>
-                  {config?.models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>Effort</span>
-                <select value={effort} onChange={(e) => setEffort(e.target.value)}>
-                  <option value="">default</option>
-                  {config?.efforts.map((e2) => (
-                    <option key={e2} value={e2}>
-                      {e2}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <label className="checkbox">
-              <input type="checkbox" checked={docker} onChange={(e) => setDocker(e.target.checked)} />
-              <span>Enable Docker (for projects that build/run via docker or docker compose)</span>
-            </label>
-
-            <button className="primary" onClick={create}>
-              Create task
-            </button>
+        {switching && (
+          <div className="detail-loading" aria-hidden>
+            <span className="spinner">●</span> Loading…
           </div>
         )}
 
-        {current && <TaskDetail task={current} />}
+        {current && <TaskDetail key={current.id} task={current} />}
 
-        {!selected && <div className="placeholder">Select a task, or create a new request.</div>}
+        {!current && <div className="placeholder">Select a task, or create a new request.</div>}
       </main>
 
       {showToken && <TokenSettings onClose={() => setShowToken(false)} />}

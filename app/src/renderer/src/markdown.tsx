@@ -4,7 +4,7 @@ import React from 'react';
 // summaries. The whole source is HTML-escaped FIRST, so the only tags in the
 // output are the ones we insert; combined with the renderer CSP (script-src
 // 'self') this is safe to inject. Supports: fenced code, #/##/### headings,
-// bold, italic, inline code, http(s) links, and -/1. lists.
+// bold, italic, inline code, http(s) links, -/1. lists, and GFM tables.
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
@@ -22,6 +22,32 @@ function inline(s: string): string {
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+}
+
+// --- GFM tables -----------------------------------------------------------
+// Split a table row into trimmed cells, tolerating optional leading/trailing
+// pipes. (Escaped \| is rare in agent summaries; not handled.)
+function splitRow(s: string): string[] {
+  let t = s.trim();
+  if (t.startsWith('|')) t = t.slice(1);
+  if (t.endsWith('|')) t = t.slice(0, -1);
+  return t.split('|').map((c) => c.trim());
+}
+// A delimiter row is all cells like ---, :---, ---:, :---:.
+function isTableDelim(s: string): boolean {
+  if (!s || !s.includes('-')) return false;
+  const cells = splitRow(s);
+  return cells.length > 0 && cells.every((c) => /^:?-+:?$/.test(c));
+}
+// header line + following delimiter line = the start of a table.
+function isTableStart(lines: string[], i: number): boolean {
+  return i + 1 < lines.length && lines[i].includes('|') && isTableDelim(lines[i + 1]);
+}
+function alignAttr(cell: string): string {
+  const l = cell.startsWith(':');
+  const r = cell.endsWith(':');
+  const a = l && r ? 'center' : r ? 'right' : l ? 'left' : '';
+  return a ? ` style="text-align:${a}"` : '';
 }
 
 export function mdToHtml(src: string): string {
@@ -44,6 +70,26 @@ export function mdToHtml(src: string): string {
       while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
       i++;
       out.push(`<pre><code>${buf.join('\n')}</code></pre>`);
+      continue;
+    }
+    if (isTableStart(lines, i)) {
+      closeList();
+      const header = splitRow(line);
+      const aligns = splitRow(lines[i + 1]);
+      i += 2;
+      const th = header.map((c, k) => `<th${alignAttr(aligns[k] ?? '')}>${inline(c)}</th>`).join('');
+      const rows: string[] = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        const cells = splitRow(lines[i]);
+        const tds = header
+          .map((_, k) => `<td${alignAttr(aligns[k] ?? '')}>${inline(cells[k] ?? '')}</td>`)
+          .join('');
+        rows.push(`<tr>${tds}</tr>`);
+        i++;
+      }
+      out.push(
+        `<table class="md-table"><thead><tr>${th}</tr></thead><tbody>${rows.join('')}</tbody></table>`,
+      );
       continue;
     }
     const h = line.match(/^(#{1,4})\s+(.*)$/);
@@ -83,7 +129,12 @@ export function mdToHtml(src: string): string {
     closeList();
     const para = [line];
     i++;
-    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|[-*]\s|\d+\.\s|```)/.test(lines[i])) {
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,4}\s|[-*]\s|\d+\.\s|```)/.test(lines[i]) &&
+      !isTableStart(lines, i)
+    ) {
       para.push(lines[i++]);
     }
     out.push(`<p>${inline(para.join(' '))}</p>`);

@@ -1,8 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import 'highlight.js/styles/github-dark.css';
+import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine } from './highlight';
+
+// Stable hash of a file's diff content, so "viewed" auto-clears when it changes.
+function fileHash(file: DiffFile): string {
+  let h = 5381;
+  const s = file.status + '\0' + file.path + '\0' + file.hunks.map((k) => k.lines.map((l) => l.type + l.text).join('\n')).join('\n');
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return String(h >>> 0);
+}
 
 // Agent's markdown rationale, shown above the diff.
 function Summary({ source }: { source: string | null }): React.ReactElement | null {
@@ -31,8 +39,15 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
+  const seededCollapse = useRef(false);
+  // Rendering the diff (highlight every line of every file) is expensive. Apply
+  // the fetched data inside a transition so that render is interruptible and
+  // doesn't lock up input — a new task selection can preempt it.
+  const [rendering, startRender] = useTransition();
 
-  const load = () => window.api.getReview(taskId).then(setReview);
+  const load = () =>
+    window.api.getReview(taskId).then((r) => startRender(() => setReview(r)));
 
   useEffect(() => {
     load();
@@ -50,8 +65,19 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
       setViewFiles(null);
       return;
     }
-    window.api.getDiff(taskId, view).then((d) => setViewFiles(d.files));
+    window.api.getDiff(taskId, view).then((d) => startRender(() => setViewFiles(d.files)));
   }, [view, taskId, review?.headCommit]);
+
+  // Seed collapse state once: files already marked viewed start collapsed.
+  useEffect(() => {
+    if (!review || seededCollapse.current) return;
+    seededCollapse.current = true;
+    const viewed = new Set<string>();
+    for (const f of review.diff.files) {
+      if (review.viewedFiles[f.path] === fileHash(f)) viewed.add(f.path);
+    }
+    if (viewed.size) setCollapsed(viewed);
+  }, [review]);
 
   if (!review) return <div className="review-panel">Loading…</div>;
 
@@ -89,6 +115,21 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
     setComposingAt(null);
     load();
   };
+  const toggleCollapse = (path: string) =>
+    setCollapsed((prev) => {
+      const n = new Set(prev);
+      n.has(path) ? n.delete(path) : n.add(path);
+      return n;
+    });
+  const toggleViewed = (file: DiffFile, viewed: boolean) => {
+    window.api.setFileViewed(taskId, file.path, viewed ? fileHash(file) : null);
+    setCollapsed((prev) => {
+      const n = new Set(prev);
+      viewed ? n.add(file.path) : n.delete(file.path); // viewing collapses; unviewing expands
+      return n;
+    });
+  };
+
   const submit = async () => {
     setBusy('submitting');
     try {
@@ -166,6 +207,10 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
                 taskId={taskId}
                 onReload={load}
                 readOnly
+                collapsed={collapsed.has(f.path)}
+                viewed={review.viewedFiles[f.path] === fileHash(f)}
+                onToggleCollapse={() => toggleCollapse(f.path)}
+                onToggleViewed={(v) => toggleViewed(f, v)}
                 threadsByLine={threadsByLine}
                 composingAt={null}
                 setComposingAt={() => {}}
@@ -183,7 +228,9 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
   return (
     <div className="review-panel">
       <div className="review-bar">
-        {working ? (
+        {review.task.paused ? (
+          <span className="merge working">⏸ paused</span>
+        ) : working ? (
           <span className="merge working">
             <span className="spinner">●</span>{' '}
             {review.task.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
@@ -198,6 +245,11 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
               : review.mergeability === 'CONFLICTS'
                 ? `conflicts with ${base}`
                 : review.mergeability}
+          </span>
+        )}
+        {rendering && (
+          <span className="merge working" title="Rendering the diff…">
+            <span className="spinner">●</span> rendering…
           </span>
         )}
         <button onClick={refresh} disabled={!!busy || working} title={`git fetch origin + recheck against ${base}`}>
@@ -221,7 +273,7 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
         </button>
         <button
           className="adopt"
-          onClick={() => setAdoptBranch(slug(review.task.title))}
+          onClick={() => setAdoptBranch(`feature/${slug(review.task.title)}`)}
           disabled={!!busy || working}
           title={working ? 'Wait for the agent to finish' : 'Import as a new branch'}
         >
@@ -248,12 +300,14 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
         </div>
       )}
 
-      {working && (
+      {review.task.paused ? (
+        <div className="working-note">Agent is paused — resume to continue. Comments are saved as drafts.</div>
+      ) : working ? (
         <div className="working-note">
           Agent is working. Comments you submit now are queued and picked up after it finishes
           the current step.
         </div>
-      )}
+      ) : null}
       {review.diffError && <div className="banner">diff error: {review.diffError}</div>}
 
       <Summary source={review.summary} />
@@ -296,6 +350,10 @@ export default function ReviewView({ taskId }: { taskId: string }): React.ReactE
               taskId={taskId}
               onReload={load}
               readOnly={false}
+              collapsed={collapsed.has(f.path)}
+              viewed={review.viewedFiles[f.path] === fileHash(f)}
+              onToggleCollapse={() => toggleCollapse(f.path)}
+              onToggleViewed={(v) => toggleViewed(f, v)}
               threadsByLine={threadsByLine}
               composingAt={composingAt}
               setComposingAt={setComposingAt}
@@ -315,6 +373,10 @@ function FileDiff({
   taskId,
   onReload,
   readOnly,
+  collapsed,
+  viewed,
+  onToggleCollapse,
+  onToggleViewed,
   threadsByLine,
   composingAt,
   setComposingAt,
@@ -326,6 +388,10 @@ function FileDiff({
   taskId: string;
   onReload: () => void;
   readOnly: boolean;
+  collapsed: boolean;
+  viewed: boolean;
+  onToggleCollapse: () => void;
+  onToggleViewed: (viewed: boolean) => void;
   threadsByLine: Map<string, Thread[]>;
   composingAt: string | null;
   setComposingAt: (s: string | null) => void;
@@ -341,11 +407,19 @@ function FileDiff({
     [file, lang],
   );
   return (
-    <div className="file">
+    <div className={`file ${viewed ? 'viewed' : ''}`}>
       <div className="file-head">
+        <button className="collapse-toggle" onClick={onToggleCollapse} title={collapsed ? 'Expand' : 'Collapse'}>
+          {collapsed ? '▸' : '▾'}
+        </button>
         <span className={`fstatus ${file.status}`}>{file.status[0].toUpperCase()}</span>
         <code>{file.path}</code>
+        <label className="viewed-toggle" title="Mark file as viewed">
+          <input type="checkbox" checked={viewed} onChange={(e) => onToggleViewed(e.target.checked)} />
+          Viewed
+        </label>
       </div>
+      {!collapsed && (
       <table className="lines">
         <tbody>
           {file.hunks.map((h, hi) => (
@@ -369,17 +443,19 @@ function FileDiff({
                       <td className="ln">{l.oldNo ?? ''}</td>
                       <td className="ln">{l.newNo ?? ''}</td>
                       <td className="code">
-                        {!readOnly && (
-                          <button
-                            className="add-comment"
-                            title="Comment on this line"
-                            onClick={() => setComposingAt(composingAt === anchorKey ? null : anchorKey)}
-                          >
-                            +
-                          </button>
-                        )}
-                        <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
-                        <span dangerouslySetInnerHTML={{ __html: html[hi][li] }} />
+                        <div className="cell">
+                          {!readOnly && (
+                            <button
+                              className="add-comment"
+                              title="Comment on this line"
+                              onClick={() => setComposingAt(composingAt === anchorKey ? null : anchorKey)}
+                            >
+                              +
+                            </button>
+                          )}
+                          <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
+                          <span dangerouslySetInnerHTML={{ __html: html[hi][li] }} />
+                        </div>
                       </td>
                     </tr>
                     {threads?.map((t) => (
@@ -417,6 +493,7 @@ function FileDiff({
           ))}
         </tbody>
       </table>
+      )}
     </div>
   );
 }

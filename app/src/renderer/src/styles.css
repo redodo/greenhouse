@@ -1,11 +1,42 @@
 :root {
-  --bg: #14161a;
-  --panel: #1c1f26;
-  --panel2: #23262f;
-  --text: #e6e8eb;
-  --muted: #9aa0aa;
-  --border: #2c313c;
-  --accent: #3b82f6;
+  /* gruvbox foreground on the custom dark-green background from the vim setup */
+  --bg: #002000; /* vim Normal guibg */
+  --panel: #062806;
+  --panel2: #0e340e; /* ~ CursorLine #002e00, lifted */
+  --text: #ebdbb2; /* gruvbox fg */
+  --muted: #8ea884; /* muted sage-green (was gruvbox gray #a89984 — clashed with the green theme) */
+  --border: #2a4a2a; /* dark-green border (~ pane borders) */
+  --accent: #fe8019; /* gruvbox orange (matches Visual #773300) */
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+::selection {
+  background: #773300; /* vim Visual */
+  color: #ebdbb2;
+}
+
+/* theme the scrollbars to match the dark-green palette */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent; /* Firefox: thumb, track */
+}
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 6px;
+  border: 2px solid var(--bg); /* inset the thumb for a padded look */
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a6a3a; /* brighter green on hover */
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 * {
@@ -13,16 +44,80 @@
 }
 body {
   margin: 0;
-  font: 14px/1.5 system-ui, -apple-system, sans-serif;
+  font: 14px/1.5 var(--font-sans);
   background: var(--bg);
   color: var(--text);
 }
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+}
 
-/* two-pane layout: sidebar + detail */
+/* layout: nav rail + sidebar + detail */
 .layout {
   display: flex;
   height: 100vh;
   overflow: hidden;
+}
+/* narrow vertical nav rail: logo + section items (extensible) */
+.nav-rail {
+  flex: 0 0 64px;
+  width: 64px;
+  background: #0b330b; /* slightly lighter than the sidebar (--panel #062806) */
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 10px 6px;
+  gap: 4px;
+}
+.rail-logo {
+  font-size: 24px;
+  text-align: center;
+  line-height: 1;
+  padding: 4px 0 10px;
+  user-select: none;
+}
+.rail-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 2px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.rail-item:hover:not(:disabled) {
+  background: #164616; /* lighter than the rail so it stands out */
+  border-color: transparent;
+  color: var(--text);
+}
+.rail-item.active {
+  background: #164616;
+  color: var(--text);
+}
+.rail-icon {
+  font-size: 18px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+}
+.rail-svg {
+  display: block;
+}
+.rail-label {
+  font-size: 9px;
+  letter-spacing: 0.02em;
+}
+.rail-spacer {
+  flex: 1;
 }
 .sidebar {
   width: 300px;
@@ -54,15 +149,12 @@ body {
 .brand {
   font-weight: 600;
 }
-.token-btn {
-  font-size: 14px;
-  padding: 3px 8px;
-}
 .new-btn {
-  margin: 12px;
-  background: var(--accent);
-  border-color: var(--accent);
+  background: #2f7d4f; /* same green as the Adopt button */
+  border-color: #2f7d4f;
   color: #fff;
+  font-size: 12px;
+  padding: 5px 10px;
 }
 .task-list {
   list-style: none;
@@ -140,36 +232,77 @@ body {
 .detail {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px;
+  /* no TOP padding on the scroll container: a sticky child with top:0 would
+     otherwise pin below the padding, leaving a gap where content scrolls
+     through. Top spacing lives on the children (margin-top) instead. */
+  padding: 0 24px 24px;
+}
+.detail > .detail-pane,
+.detail > .banner {
+  margin-top: 20px;
+}
+/* while switching selection: dim the (stale) detail and float a loading hint,
+   so the sidebar highlight can update instantly without waiting on the render. */
+.detail.switching > .detail-pane {
+  opacity: 0.4;
+  transition: opacity 80ms linear;
+  pointer-events: none;
+}
+.detail-loading {
+  position: sticky;
+  top: 20px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.detail-loading .spinner {
+  color: var(--accent);
 }
 .placeholder {
   color: var(--muted);
   margin-top: 40px;
   text-align: center;
 }
+/* single-task popout window (no sidebar) */
+.popout-window {
+  height: 100vh;
+  width: 100%;
+}
 
 /* detail pane */
 .detail-head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 10px;
   margin-bottom: 16px;
 }
+.detail-subhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .detail-title {
-  font-size: 18px;
+  font-size: 22px;
   margin: 0;
+  cursor: text;
+}
+.title-edit {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+  width: 100%;
+  padding: 4px 8px;
 }
 .base {
   color: var(--muted);
   font-size: 12px;
 }
 .pause-btn {
-  margin-left: auto;
-  font-size: 12px;
-  padding: 4px 10px;
-}
-.docker-btn {
-  margin-left: auto;
   font-size: 12px;
   padding: 4px 10px;
 }
@@ -182,6 +315,7 @@ body {
   margin-right: 4px;
 }
 .delete-btn {
+  margin-left: auto;
   font-size: 12px;
   padding: 4px 10px;
   color: #f0a0a0;
@@ -199,7 +333,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 20;
+  z-index: 60; /* above the sticky review bar (30) */
 }
 .confirm {
   background: var(--panel);
@@ -235,7 +369,6 @@ body {
 }
 .detail-body h3 {
   font-size: 12px;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
   margin: 0 0 8px;
@@ -264,22 +397,115 @@ body {
   color: var(--muted);
 }
 
-/* activity drawer (right side) */
-.detail-pane.with-activity {
-  padding-right: 400px;
+/* activity peek box (below the request section) */
+.activity-peek {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0;
+  cursor: pointer;
+  overflow: hidden;
+  margin-bottom: 20px; /* separate from the section below (peek is a button, not a section) */
 }
-.activity-pane {
+.activity-peek:hover {
+  border-color: var(--accent);
+}
+.peek-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--panel2);
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 13px;
+}
+.peek-head .spinner {
+  color: var(--accent);
+  margin-right: 4px;
+}
+.peek-open {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.peek-body {
+  padding: 6px 12px 0; /* bottom gap comes from ::after (flex-end eats padding-bottom) */
+  max-height: 124px;
+  overflow: hidden;
+  /* bottom-anchor: newest item fully visible, older ones clipped/faded at top */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  mask-image: linear-gradient(to bottom, transparent, #000 24px);
+}
+.peek-body .act {
+  flex: 0 0 auto;
+}
+.peek-body::after {
+  content: '';
+  flex: 0 0 12px; /* bottom gap equal to the 12px x-padding */
+}
+
+/* activity side sheet (overlay on top of content) */
+.sheet-backdrop {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 380px;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 50; /* above the sticky review bar (z-index 30) */
+  display: flex;
+  justify-content: flex-end;
+  /* M3 scrim fade-in */
+  animation: scrim-in 140ms linear;
+}
+.activity-sheet {
+  width: 440px;
+  max-width: 92vw;
+  height: 100vh;
   background: var(--panel);
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  z-index: 15;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
+  /* M3 emphasized-decelerate for the incoming side sheet */
+  animation: sheet-in 200ms cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+/* exit: M3 emphasized-accelerate */
+.sheet-backdrop.closing {
+  animation: scrim-out 140ms linear forwards;
+}
+.activity-sheet.closing {
+  animation: sheet-out 140ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+}
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-backdrop,
+  .activity-sheet {
+    animation: none;
+  }
 }
 .activity-head {
   display: flex;
@@ -303,8 +529,11 @@ body {
   display: flex;
   gap: 8px;
   padding: 5px 0;
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
   font-size: 12px;
+}
+.act:first-child {
+  border-top: none;
 }
 .act-icon {
   flex: 0 0 16px;
@@ -324,9 +553,17 @@ body {
   word-break: break-word;
   color: var(--text);
 }
+.act-time {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+  font-family: var(--font-mono);
+  margin-left: 8px;
+  white-space: nowrap;
+}
 .act.tool .act-text,
 .act.result .act-text {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   color: var(--muted);
 }
 .act.text .act-text {
@@ -337,6 +574,39 @@ body {
 }
 .act.done .act-text {
   color: #9be3b4;
+}
+/* Markdown inside a compact activity line: normal wrapping, tight spacing,
+   inherit the 12px activity font size rather than the .md defaults. */
+.act-md {
+  white-space: normal;
+}
+.act-md .md {
+  font-size: inherit;
+}
+.act-md .md > :first-child {
+  margin-top: 0;
+}
+.act-md .md > :last-child {
+  margin-bottom: 0;
+}
+.act-md .md p {
+  margin: 4px 0;
+}
+.act-md .md ul,
+.act-md .md ol {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.act-md .md pre {
+  margin: 4px 0;
+  padding: 6px 8px;
+}
+.act-md .md h1,
+.act-md .md h2,
+.act-md .md h3,
+.act-md .md h4 {
+  font-size: 12px;
+  margin: 4px 0;
 }
 .banner {
   background: #4a2b12;
@@ -357,7 +627,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10;
+  z-index: 60; /* above the sticky review bar (30) and the activity sheet (50) */
 }
 .modal {
   background: var(--panel);
@@ -434,11 +704,13 @@ body {
   font-size: 12px;
 }
 
-/* embedded review panel */
+/* embedded review panel. Use overflow:clip (NOT hidden) so the square, sticky
+   adopt header is clipped to the rounded corners without turning this into a
+   scroll container (which hidden would, breaking the sticky pin). */
 .review-panel {
   border: 1px solid var(--border);
   border-radius: 10px;
-  overflow: hidden;
+  overflow: clip;
 }
 .review-bar {
   display: flex;
@@ -447,6 +719,9 @@ body {
   padding: 10px 12px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 30;
 }
 .review-bar .note {
   flex: 1;
@@ -476,8 +751,8 @@ body {
   color: #f0a0a0;
 }
 .merge.UNKNOWN {
-  background: #444;
-  color: #bbb;
+  background: #33402f;
+  color: var(--muted);
 }
 .merge.ADOPTED {
   background: #3b2d5e;
@@ -486,16 +761,6 @@ body {
 .ro-note {
   color: var(--muted);
   font-size: 12px;
-}
-.title-edit {
-  font-size: 18px;
-  font-weight: 600;
-  margin: 0;
-  width: 320px;
-  padding: 3px 6px;
-}
-.detail-title {
-  cursor: text;
 }
 .req-meta {
   display: flex;
@@ -580,7 +845,6 @@ body {
 .rs-toggle {
   cursor: pointer;
   font-size: 12px;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
 }
@@ -622,6 +886,28 @@ body {
 .md a {
   color: var(--accent);
 }
+.md-table {
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 13px;
+  width: auto;
+  max-width: 100%;
+  display: block;
+  overflow-x: auto;
+}
+.md-table th,
+.md-table td {
+  border: 1px solid var(--border);
+  padding: 5px 10px;
+  text-align: left;
+}
+.md-table thead th {
+  background: var(--panel2);
+  font-weight: 600;
+}
+.md-table tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.02);
+}
 .adopt-form {
   display: flex;
   align-items: center;
@@ -635,7 +921,7 @@ body {
 .adopt-form input {
   margin: 0;
   width: 240px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 .adopt-form .adopt-hint {
   color: var(--muted);
@@ -651,8 +937,10 @@ body {
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  max-height: 70vh;
-  overflow-y: auto;
+  position: sticky;
+  top: 48px; /* sit below the sticky review action bar */
+  align-self: flex-start;
+  z-index: 2;
 }
 .commit-item {
   text-align: left;
@@ -695,9 +983,7 @@ body {
 .diff {
   flex: 1;
   min-width: 0;
-  overflow: auto;
   padding: 12px 16px;
-  max-height: 70vh;
 }
 .file {
   border: 1px solid var(--border);
@@ -705,13 +991,37 @@ body {
   margin-bottom: 16px;
   overflow: hidden;
 }
+.file.viewed .file-head code {
+  color: var(--muted);
+  text-decoration: line-through;
+}
 .file-head {
-  background: var(--panel2);
+  background: #041e04;
   padding: 7px 10px;
   display: flex;
   gap: 8px;
   align-items: center;
   border-bottom: 1px solid var(--border);
+}
+.collapse-toggle {
+  border: none;
+  background: none;
+  color: var(--muted);
+  padding: 0 4px;
+  font-size: 12px;
+}
+.viewed-toggle {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.viewed-toggle input {
+  width: auto;
+  margin: 0;
 }
 .fstatus {
   font-size: 10px;
@@ -730,18 +1040,22 @@ body {
 .fstatus.deleted {
   background: #8a3030;
 }
+/* gruvbox dark (medium) diff palette */
+/* gruvbox syntax on the dark-green base */
 .lines {
   width: 100%;
   border-collapse: collapse;
-  font: 12px/1.5 ui-monospace, monospace;
+  font: 12px/1.5 var(--font-mono);
+  background: #002800;
+  color: #ebdbb2;
 }
 .lines td.ln {
   width: 40px;
   text-align: right;
   padding: 0 8px;
-  color: var(--muted);
+  color: #8a9a7a;
   user-select: none;
-  background: var(--panel);
+  background: #001a00;
   border-right: 1px solid var(--border);
   vertical-align: top;
 }
@@ -749,18 +1063,27 @@ body {
   padding: 0 10px;
   white-space: pre-wrap;
   word-break: break-word;
-  position: relative;
+}
+.lines td.code .cell {
+  position: relative; /* containing block for the +; keeps the <td> non-positioned
+                         so it can't paint over the sticky review bar */
 }
 .row.add td.code {
-  background: rgba(46, 160, 67, 0.15);
+  background: #0d3d0d;
+}
+.row.add td.ln {
+  background: #0b360b;
 }
 .row.del td.code {
-  background: rgba(248, 81, 73, 0.15);
+  background: #3c1a1a;
+}
+.row.del td.ln {
+  background: #341515;
 }
 .row.hunk td,
 tr.hunk td.code {
-  background: var(--panel2);
-  color: var(--muted);
+  background: #001a00;
+  color: #83a598;
 }
 .sign {
   display: inline-block;
@@ -800,7 +1123,7 @@ tr.hunk td.code {
   opacity: 0.85;
 }
 .thread.outdated {
-  border-left-color: #999;
+  border-left-color: var(--muted);
   opacity: 0.6;
 }
 .thread-tags {
@@ -812,8 +1135,8 @@ tr.hunk td.code {
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 10px;
-  background: #333;
-  color: #ccc;
+  background: #23301f;
+  color: var(--muted);
 }
 .tag.resolved {
   background: #1e5b38;
@@ -831,7 +1154,7 @@ tr.hunk td.code {
   display: flex;
   gap: 8px;
   padding: 3px 0;
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
 }
 .msg .who {
@@ -853,7 +1176,7 @@ tr.hunk td.code {
 }
 .thread-reply textarea {
   margin: 0;
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
 }
 .thread-actions {
@@ -865,14 +1188,13 @@ tr.hunk td.code {
   padding: 4px 10px;
 }
 .composer textarea {
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-sans);
 }
 .composer button {
   margin-right: 6px;
 }
 h2 {
   font-size: 13px;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
   margin: 0 0 10px;
@@ -881,17 +1203,28 @@ h2 {
 section {
   margin-bottom: 28px;
 }
-.new-request {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 16px;
+/* new-request compose window */
+.compose-window {
+  height: 100vh;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
 }
-.new-request .grid {
+.compose-window h2 {
+  margin: 0 0 12px;
+}
+.compose-window .grid {
   display: grid;
-  grid-template-columns: 1fr 200px;
+  grid-template-columns: 1fr 160px;
   gap: 10px;
   margin-bottom: 10px;
+}
+.compose-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
 }
 input,
 textarea {
@@ -916,8 +1249,12 @@ button {
   font: inherit;
   cursor: pointer;
 }
-button:hover {
+button:hover:not(:disabled) {
   border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 button.primary {
   background: var(--accent);

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Task } from './env';
 import ReviewView from './ReviewView';
-import ActivityPane from './ActivityPane';
+import { useActivity, ActivityPeek, ActivitySheet } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 
 // Right-pane detail for the selected task. Shows request + status, the
@@ -12,23 +12,38 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [sending, setSending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [showActivity, setShowActivity] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(task.title);
+  const activity = useActivity(task.id);
 
   // reset transient state when switching tasks
   useEffect(() => {
     setAnswer('');
     setConfirmingDelete(false);
+    setSheetOpen(false);
     setEditingTitle(false);
     setTitleDraft(task.title);
   }, [task.id, task.title]);
 
-  // auto-open the activity pane while the agent is running
   const running = task.run_state === 'running';
-  useEffect(() => {
-    if (running) setShowActivity(true);
-  }, [running]);
+
+  // Current agent status, shown as the activity box title.
+  const status: { label: string; spin: boolean } = task.paused
+    ? { label: 'Agent is paused', spin: false }
+    : task.run_state === 'running'
+      ? { label: 'Agent is working…', spin: true }
+      : task.run_state === 'blocked'
+        ? { label: 'Rate-limited — waiting', spin: false }
+        : task.waiting_for === 'human'
+          ? { label: 'Waiting for your answer', spin: false }
+          : task.lifecycle === 'AWAITING_REVIEW'
+            ? { label: 'Awaiting review', spin: false }
+            : task.lifecycle === 'ADOPTED'
+              ? { label: 'Adopted', spin: false }
+              : task.lifecycle === 'FAILED'
+                ? { label: 'Failed', spin: false }
+                : { label: 'Idle', spin: false };
 
   // The review is shown once the task has produced a reviewable head, and it
   // stays shown while the agent re-works submitted comments.
@@ -86,11 +101,8 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   })();
 
   return (
-    <div className={`detail-pane ${showActivity ? 'with-activity' : ''}`}>
+    <div className="detail-pane">
       <div className="detail-head">
-        <span className="badge" style={{ background: LIFECYCLE_COLORS[task.lifecycle] ?? '#888' }}>
-          {task.lifecycle}
-        </span>
         {editingTitle ? (
           <input
             className="title-edit"
@@ -111,39 +123,42 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
             {task.title}
           </h2>
         )}
-        <code className="id">{task.id}</code>
-        <span className="base">base: {task.base_branch}</span>
-        {!['ADOPTED', 'ABANDONED'].includes(task.lifecycle) && (
-          <button
-            className="pause-btn"
-            title={task.paused ? 'Resume the agent' : 'Pause the agent (freezes it; resume continues)'}
-            onClick={() =>
-              task.paused ? window.api.resumeTask(task.id) : window.api.pauseTask(task.id)
-            }
-          >
-            {task.paused ? '▶ Resume' : '⏸ Pause'}
+
+        <div className="detail-subhead">
+          {!['ADOPTED', 'ABANDONED'].includes(task.lifecycle) &&
+            (task.paused ? (
+              <button
+                className="pause-btn"
+                title="Resume the agent"
+                onClick={() => window.api.resumeTask(task.id)}
+              >
+                ▶ Resume
+              </button>
+            ) : running ? (
+              <button
+                className="pause-btn"
+                title="Pause the agent (freezes it; resume continues)"
+                onClick={() => window.api.pauseTask(task.id)}
+              >
+                ⏸ Pause
+              </button>
+            ) : (
+              <button className="pause-btn" disabled title="The agent isn't running right now">
+                Idle
+              </button>
+            ))}
+          <span className="badge" style={{ background: LIFECYCLE_COLORS[task.lifecycle] ?? '#888' }}>
+            {task.lifecycle}
+          </span>
+          <code className="id">{task.id}</code>
+          <span className="base">base: {task.base_branch}</span>
+          <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
+            Delete
           </button>
-        )}
-        <button
-          className="docker-btn"
-          title={
-            task.docker_enabled
-              ? 'Docker enabled — click to disable (recreates the container)'
-              : 'Enable Docker for this task (recreates the container; work is preserved)'
-          }
-          onClick={() => window.api.setTaskDocker(task.id, !task.docker_enabled)}
-        >
-          {task.docker_enabled ? '🐳 Docker on' : '🐳 Enable Docker'}
-        </button>
-        <button className="activity-btn" onClick={() => setShowActivity((v) => !v)}>
-          {running && <span className="spinner">●</span>} Activity
-        </button>
-        <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
-          Delete
-        </button>
+        </div>
       </div>
 
-      {showActivity && <ActivityPane taskId={task.id} onClose={() => setShowActivity(false)} />}
+      {sheetOpen && <ActivitySheet items={activity} onClose={() => setSheetOpen(false)} />}
 
       {confirmingDelete && (
         <div className="confirm-backdrop" onClick={() => !deleting && setConfirmingDelete(false)}>
@@ -173,16 +188,24 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           <div className="req-meta">
             {task.model && <span>model: {task.model}</span>}
             {task.effort && <span>effort: {task.effort}</span>}
-            {task.docker_enabled ? <span>🐳 docker</span> : null}
             {contextDirs.length > 0 && (
               <span title={contextDirs.join('\n')}>context: {contextDirs.length} dir(s)</span>
             )}
           </div>
         </section>
 
+        {(activity.length > 0 || running || task.paused) && (
+          <ActivityPeek
+            items={activity}
+            status={status.label}
+            spin={status.spin}
+            onOpen={() => setSheetOpen(true)}
+          />
+        )}
+
         {(task.progress || task.error) && (
           <section className="status-line">
-            {task.run_state === 'running' && <span className="spinner">●</span>}
+            {running && !task.paused && <span className="spinner">●</span>}
             {task.progress && <span>{task.progress}</span>}
             {task.error && <span className="err">{task.error}</span>}
             {task.lifecycle === 'FAILED' && (
@@ -212,12 +235,6 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           </section>
         )}
 
-        {/* Initial working (before any review exists yet). */}
-        {['WORKING', 'REBASING'].includes(task.lifecycle) && !task.head_commit && (
-          <section className="working">
-            <span className="spinner">●</span> Agent is working…
-          </section>
-        )}
 
         {/* Review stays visible once the task has been submitted for review at
             least once (head_commit set) — including while the agent re-works
