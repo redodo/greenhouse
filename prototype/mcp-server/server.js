@@ -85,7 +85,12 @@ const TOOLS = [
       type: 'object',
       required: ['summary', 'base_branch', 'head_commit', 'reason'],
       properties: {
-        summary: { type: 'string' },
+        summary: {
+          type: 'string',
+          description:
+            'Markdown summary of the changes: what you changed and WHY (rationale, key ' +
+            'decisions, trade-offs). Headings/bullets/code welcome. Shown to the reviewer.',
+        },
         base_branch: { type: 'string' },
         head_commit: { type: 'string' },
         commits: {
