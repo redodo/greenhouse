@@ -1,4 +1,4 @@
-import hljs from 'highlight.js/lib/common';
+import hljs from 'highlight.js'; // full bundle: covers Dockerfile, ini/toml, kotlin, elixir, etc.
 
 // Map file extensions to highlight.js languages (only those in the 'common'
 // bundle; unknown → no highlighting, plain escaped text).
@@ -32,6 +32,13 @@ const EXT_LANG: Record<string, string> = {
   zsh: 'bash',
   yml: 'yaml',
   yaml: 'yaml',
+  toml: 'ini',
+  ini: 'ini',
+  cfg: 'ini',
+  conf: 'ini',
+  ex: 'elixir',
+  exs: 'elixir',
+  lua: 'lua',
   css: 'css',
   scss: 'scss',
   less: 'less',

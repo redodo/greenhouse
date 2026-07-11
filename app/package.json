@@ -20,6 +20,8 @@
     "vite": "^5.4.11"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.2.7",
+    "@fontsource/ibm-plex-sans": "^5.2.8",
     "csstype": "^3.2.3",
     "highlight.js": "^11.11.1",
     "react": "^18.3.1",

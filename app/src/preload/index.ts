@@ -4,7 +4,10 @@ import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
 // orchestrator events are pushed on the 'orchestrator:event' channel.
 const api = {
   listTasks: () => ipcRenderer.invoke('orchestrator:cmd', 'listTasks', {}),
+  getTask: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getTask', { id }),
   getConfig: () => ipcRenderer.invoke('orchestrator:cmd', 'getConfig', {}),
+  openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
+  openNewRequest: () => ipcRenderer.send('open-new-request'),
   createTask: (args: {
     title: string;
     requestText: string;
@@ -13,17 +16,16 @@ const api = {
     contextDirs?: string[];
     model?: string;
     effort?: string;
-    docker?: boolean;
   }) => ipcRenderer.invoke('orchestrator:cmd', 'createTask', args),
   renameTask: (taskId: string, title: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'renameTask', { taskId, title }),
-  setTaskDocker: (taskId: string, enabled: boolean) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'setTaskDocker', { taskId, enabled }),
   answerClarification: (taskId: string, answers: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'answerClarification', { taskId, answers }),
   getReview: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'getReview', { taskId }),
   getDiff: (taskId: string, ref: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getDiff', { taskId, ref }),
+  setFileViewed: (taskId: string, file: string, hash: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'setFileViewed', { taskId, file, hash }),
   getActivity: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getActivity', { taskId }),
   addComment: (args: {

@@ -1,37 +1,118 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu } from 'electron';
 import { join } from 'path';
 import { OrchestratorClient } from './orchestrator-client';
 
-let win: BrowserWindow | null = null;
+app.setName('Greenhouse');
+
 let client: OrchestratorClient | null = null;
 
-function createWindow(): void {
-  win = new BrowserWindow({
-    width: 1100,
-    height: 780,
-    title: 'Adoption Agent',
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-    },
+// Ctrl+= / Ctrl+- / Ctrl+0 zoom (the native menu that normally provides these
+// accelerators is hidden), applied per window.
+function enableZoom(win: BrowserWindow): void {
+  const wc = win.webContents;
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
+    if (input.key === '=' || input.key === '+') {
+      wc.setZoomLevel(wc.getZoomLevel() + 0.5);
+      event.preventDefault();
+    } else if (input.key === '-') {
+      wc.setZoomLevel(wc.getZoomLevel() - 0.5);
+      event.preventDefault();
+    } else if (input.key === '0') {
+      wc.setZoomLevel(0);
+      event.preventDefault();
+    }
   });
+  // F11 toggles fullscreen for this window.
+  wc.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'F11') {
+      win.setFullScreen(!win.isFullScreen());
+      event.preventDefault();
+    }
+  });
+}
 
+function loadRenderer(win: BrowserWindow, hash = ''): void {
   // electron-vite sets ELECTRON_RENDERER_URL in dev; loads the built file in prod.
   if (process.env.ELECTRON_RENDERER_URL) {
-    win.loadURL(process.env.ELECTRON_RENDERER_URL);
+    win.loadURL(process.env.ELECTRON_RENDERER_URL + (hash ? `#${hash}` : ''));
   } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'));
+    win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined);
   }
 }
 
+let mainWin: BrowserWindow | null = null;
+
+function createWindow(): void {
+  mainWin = new BrowserWindow({
+    width: 1100,
+    height: 780,
+    minWidth: 600,
+    minHeight: 300,
+    title: 'Greenhouse',
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false },
+  });
+  enableZoom(mainWin);
+  loadRenderer(mainWin);
+  // Closing the main window closes all spawned (popout/compose) windows too.
+  mainWin.on('closed', () => {
+    mainWin = null;
+    for (const w of BrowserWindow.getAllWindows()) w.close();
+  });
+}
+
+// Open a secondary window cascaded on top of the currently-focused window (or
+// OS-centered if there isn't one), then show + focus it so it appears on top.
+function spawnWindow(width: number, height: number, title: string, hash: string): void {
+  const parent = BrowserWindow.getFocusedWindow();
+  const opts: Electron.BrowserWindowConstructorOptions = {
+    width,
+    height,
+    minWidth: 600,
+    minHeight: 300,
+    title,
+    show: false,
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false },
+  };
+  if (parent) {
+    const b = parent.getBounds();
+    opts.x = b.x + 40;
+    opts.y = b.y + 40;
+  } else {
+    opts.center = true;
+  }
+  const win = new BrowserWindow(opts);
+  enableZoom(win);
+  win.once('ready-to-show', () => {
+    win.show();
+    win.focus();
+  });
+  loadRenderer(win, hash);
+}
+
+// Slack-style popout: a standalone window showing just one task (no sidebar).
+function openTaskWindow(taskId: string): void {
+  spawnWindow(920, 800, 'Request', `task=${taskId}`);
+}
+
+// Compose a new request in its own window.
+function openNewRequestWindow(): void {
+  spawnWindow(600, 720, 'New request', 'new');
+}
+
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(null); // hide the default File/Edit/View… menu
+
   client = new OrchestratorClient();
-  client.on('event', (evt) => win?.webContents.send('orchestrator:event', evt));
+  // broadcast orchestrator events to every open window
+  client.on('event', (evt) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('orchestrator:event', evt);
+  });
   client.start();
 
-  ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) =>
-    client!.request(cmd, args),
-  );
+  ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) => client!.request(cmd, args));
+  ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));
+  ipcMain.on('open-new-request', () => openNewRequestWindow());
 
   createWindow();
   app.on('activate', () => {
