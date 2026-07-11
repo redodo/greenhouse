@@ -144,7 +144,7 @@ export class Orchestrator extends EventEmitter {
     }
     return {
       defaultModel: model,
-      models: ['opus', 'sonnet', 'fable'],
+      models: ['opus', 'sonnet', 'haiku', 'fable'],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     };
   }
