@@ -4,6 +4,7 @@ node_modules/
 # build output
 app/out/
 dist/
+*.tsbuildinfo
 
 # logs / os
 *.log
