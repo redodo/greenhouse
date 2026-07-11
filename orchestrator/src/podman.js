@@ -3,17 +3,31 @@ import fs from 'node:fs';
 
 // Thin Podman wrapper. run() collects output (or streams to a file); execRepo()
 // runs a shell command inside the task clone and returns trimmed stdout.
-export function run(args, { outFile } = {}) {
+export function run(args, { outFile, onLine } = {}) {
   return new Promise((resolve) => {
     const p = spawn('podman', args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
+    let lineBuf = '';
     const ws = outFile ? fs.createWriteStream(outFile) : null;
-    p.stdout.on('data', (d) => (ws ? ws.write(d) : (out += d)));
+    p.stdout.on('data', (d) => {
+      if (ws) ws.write(d);
+      else out += d;
+      if (onLine) {
+        lineBuf += d.toString();
+        let i;
+        while ((i = lineBuf.indexOf('\n')) >= 0) {
+          const line = lineBuf.slice(0, i);
+          lineBuf = lineBuf.slice(i + 1);
+          if (line.trim()) onLine(line);
+        }
+      }
+    });
     p.stderr.on('data', (d) => (err += d));
     p.on('error', (e) => resolve({ code: -1, out: '', err: String(e) }));
     p.on('close', (code) => {
       if (ws) ws.end();
+      if (onLine && lineBuf.trim()) onLine(lineBuf);
       resolve({ code, out: out.trim(), err: err.trim() });
     });
   });
@@ -34,6 +48,19 @@ export async function isRunning(container) {
 
 export async function stop(container) {
   await run(['stop', '-t', '3', container]);
+}
+
+export async function pause(container) {
+  return (await run(['pause', container])).code === 0;
+}
+
+export async function unpause(container) {
+  return (await run(['unpause', container])).code === 0;
+}
+
+export async function isPaused(container) {
+  const { out } = await run(['inspect', '-f', '{{.State.Status}}', container]);
+  return out === 'paused';
 }
 
 export async function rm(container) {

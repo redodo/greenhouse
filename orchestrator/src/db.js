@@ -17,6 +17,15 @@ CREATE TABLE IF NOT EXISTS task (
   session_started INTEGER NOT NULL DEFAULT 0, -- 0 = use --session-id, 1 = --resume
   container      TEXT,
   workspace_dir  TEXT NOT NULL,
+  context_dirs   TEXT,                     -- JSON array of extra host dirs (RO context)
+  model          TEXT,                     -- claude --model (null = default)
+  effort         TEXT,                     -- claude --effort (null = default)
+  adopted_branch TEXT,                     -- set on Adopt (for read-only history)
+  adopted_sha    TEXT,
+  adopted_base_sha TEXT,
+  summary        TEXT,                     -- agent's markdown summary from submit_for_review
+  docker_enabled INTEGER NOT NULL DEFAULT 0, -- run DinD (privileged, non-keep-id) for this task
+  paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
   lifecycle      TEXT NOT NULL,            -- QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|ABANDONED|FAILED
   run_state      TEXT NOT NULL,            -- idle|running|blocked
   waiting_for    TEXT,                     -- human|slot|NULL
@@ -86,6 +95,15 @@ CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
 // won't add them to a pre-existing table, so add them idempotently.
 const MIGRATIONS = [
   ['task', 'session_started', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'context_dirs', 'TEXT'],
+  ['task', 'model', 'TEXT'],
+  ['task', 'effort', 'TEXT'],
+  ['task', 'adopted_branch', 'TEXT'],
+  ['task', 'adopted_sha', 'TEXT'],
+  ['task', 'adopted_base_sha', 'TEXT'],
+  ['task', 'summary', 'TEXT'],
+  ['task', 'docker_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'paused', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 function migrate(db) {

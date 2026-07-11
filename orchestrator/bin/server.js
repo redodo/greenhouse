@@ -25,6 +25,7 @@ for (const ev of [
   'task:blocked',
   'task:deleted',
   'thread:updated',
+  'agent:activity',
   'token:setup',
   'token:updated',
 ]) {
@@ -34,16 +35,24 @@ for (const ev of [
 const handlers = {
   listTasks: () => orch.listTasks(),
   getTask: ({ id }) => orch.getTask(id),
+  getConfig: () => orch.getConfig(),
   createTask: (args) => orch.createTask(args),
+  renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
+  setTaskDocker: ({ taskId, enabled }) => orch.setTaskDocker(taskId, enabled),
   answerClarification: ({ taskId, answers }) => orch.answerClarification(taskId, answers),
   retryTask: ({ taskId }) => orch.retryTask(taskId),
+  pauseTask: ({ taskId }) => orch.pauseTask(taskId),
+  resumeTask: ({ taskId }) => orch.resumeTask(taskId),
   getReview: ({ taskId }) => orch.getReview(taskId),
   getDiff: (args) => orch.getDiff(args),
+  getActivity: (args) => orch.getActivity(args),
   addComment: (args) => orch.addComment(args),
   replyToThread: (args) => orch.replyToThread(args),
   setThreadStatus: (args) => orch.setThreadStatus(args),
   submitReview: ({ taskId, note }) => orch.submitReview(taskId, note),
-  adoptTask: ({ taskId }) => orch.adoptTask(taskId),
+  adoptTask: ({ taskId, branch }) => orch.adoptTask(taskId, branch),
+  refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),
+  rebaseWithAgent: ({ taskId }) => orch.rebaseWithAgent(taskId),
   destroyTask: async ({ taskId }) => {
     await orch.destroyTask(taskId);
     return true;

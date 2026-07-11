@@ -1,4 +1,18 @@
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+
+// Resolve a directory git can operate in from whatever the user gave as the
+// host repo path — the worktree, the worktree's `.git`, or a bare repo dir.
+// Returns the work-tree toplevel (or the bare repo dir).
+export function resolveHostRepoDir(p) {
+  for (const c of [p, path.dirname(p)]) {
+    const top = git(c, ['rev-parse', '--show-toplevel']);
+    if (top.code === 0 && top.out) return top.out;
+    const bare = git(c, ['rev-parse', '--is-bare-repository']);
+    if (bare.code === 0 && bare.out === 'true') return c;
+  }
+  throw new Error(`cannot locate a git repo at or above ${p}`);
+}
 
 // Host-side git against the task clone (a bind mount) and the host repo. All
 // review data (diff, mergeability) and Adopt are computed here — no container.
@@ -117,31 +131,24 @@ export function mergeability(repoDir, base, head) {
   return 'UNKNOWN';
 }
 
-// --- Adopt (orchestrator.md §8) ---------------------------------------------
-// Advance the host base branch to include the task branch's commits. Assumes
-// mergeability CLEAN (fast-forwardable). Fetches the task branch from the clone
-// into the host repo, then ff-updates the base ref (or the worktree if the base
-// branch is currently checked out).
-export function adopt({ hostRepoDir, cloneRepoDir, baseBranch, taskBranch }) {
+// --- Adopt -------------------------------------------------------------------
+// Import the task's work into the host repo as a NEW branch. Never touches the
+// base branch, HEAD, or the working tree — it only creates a ref. The base
+// branch was just the starting point the agent built on; the human decides how
+// to integrate the new branch (merge/PR) afterward.
+export function adopt({ hostRepoDir, cloneRepoDir, taskBranch, newBranch }) {
+  if (!newBranch) throw new Error('a branch name is required');
   const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
 
-  // bring the objects + the branch ref into the host repo
+  // never clobber an existing branch
+  if (git(hostRepoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${newBranch}`]).code === 0) {
+    throw new Error(`branch "${newBranch}" already exists — choose another name`);
+  }
+
+  // bring the commits' objects into the host repo, then create the ref
   gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
-
-  // ff-safety: new sha must be a descendant of the current base tip
-  const baseSha = git(hostRepoDir, ['rev-parse', baseBranch]).out;
-  if (baseSha) {
-    const anc = git(hostRepoDir, ['merge-base', '--is-ancestor', baseSha, sha]);
-    if (anc.code !== 0) throw new Error('not a fast-forward of the base branch — rebase first');
-  }
-
-  const current = git(hostRepoDir, ['symbolic-ref', '--short', 'HEAD']).out;
-  if (current === baseBranch) {
-    gitOrThrow(hostRepoDir, ['merge', '--ff-only', sha]); // updates ref + worktree
-  } else {
-    gitOrThrow(hostRepoDir, ['update-ref', `refs/heads/${baseBranch}`, sha]);
-  }
-  return { baseBranch, sha };
+  gitOrThrow(hostRepoDir, ['branch', newBranch, sha]);
+  return { branch: newBranch, sha };
 }
 
 // --- live line migration (review-view.md §5) --------------------------------

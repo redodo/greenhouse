@@ -4,9 +4,23 @@
 
 export function buildPrompt(reason, task, extra = {}) {
   const base = task.base_branch;
+  let hasContext = false;
+  try {
+    hasContext = JSON.parse(task.context_dirs || '[]').length > 0;
+  } catch {
+    hasContext = false;
+  }
   const guardrails =
     `You are an autonomous coding agent in the git repo at /workspace/repo, ` +
     `already on branch task/${task.id}. Never commit to the base branch "${base}". ` +
+    (hasContext
+      ? `Additional read-only reference material is mounted under /context/ (ls it) — ` +
+        `use it for context but you cannot modify it. `
+      : '') +
+    (task.docker_enabled
+      ? `Docker is available: a dockerd is running in this sandbox, so you can use ` +
+        `\`docker\` and \`docker compose\` to build/run/test the project. `
+      : '') +
     `Use report_progress for major steps. `;
 
   switch (reason) {
@@ -18,7 +32,9 @@ export function buildPrompt(reason, task, extra = {}) {
         `1. If the request is ambiguous enough that proceeding risks the wrong result, ` +
         `call the ask_human MCP tool with specific questions and STOP.\n` +
         `2. Otherwise implement it with minimal, focused changes and commit on the task branch.\n` +
-        `3. When done, call submit_for_review with: summary, base_branch "${base}", ` +
+        `3. When done, call submit_for_review with: a **Markdown** \`summary\` that explains ` +
+        `WHAT you changed and WHY (rationale, key decisions, notable trade-offs, anything the ` +
+        `reviewer should know) — use headings/bullets/code as helpful; base_branch "${base}", ` +
         `head_commit (\`git rev-parse HEAD\`), commits (sha+subject list), reason "initial".`
       );
     case 'clarify_answers':
@@ -38,9 +54,9 @@ export function buildPrompt(reason, task, extra = {}) {
     case 'rebase':
       return (
         guardrails +
-        `\n\nThe base branch has moved. Run \`git fetch origin\` and ` +
-        `\`git rebase origin/${base}\`, resolve any conflicts, verify, then call ` +
-        `submit_for_review (reason "rebased").`
+        `\n\nThe base "${base}" has moved. Run \`git fetch origin\`, then ` +
+        `\`git rebase ${base}\` (rebase your task branch onto the base), resolve any ` +
+        `conflicts, verify the build/tests, then call submit_for_review (reason "rebased").`
       );
     default:
       throw new Error(`unknown turn reason: ${reason}`);

@@ -2,11 +2,12 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { config as defaultConfig } from './config.js';
 import { openDb } from './db.js';
-import { run, isRunning, stop, rm, execRepo } from './podman.js';
+import { run, isRunning, stop, rm, execRepo, pause, unpause, isPaused } from './podman.js';
 import { SignalWatcher } from './signals.js';
 import { buildPrompt } from './prompts.js';
 import {
@@ -17,13 +18,16 @@ import {
   extractUrl,
 } from './token.js';
 import {
+  git,
   structuredDiff,
   mergeability,
   adopt,
   migrateLine,
   commitList,
   commitDiff,
+  resolveHostRepoDir,
 } from './git.js';
+import { distillEvent, distillLog } from './activity.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -52,10 +56,30 @@ export class Orchestrator extends EventEmitter {
   }
 
   start() {
+    this.reconcile(); // recover orphaned turns from a previous run (orchestrator.md §9)
     this.watcher.start();
     // wake periodically so blocked tasks get requeued when their backoff elapses
     // (no other event would trigger a tick while everything is blocked/idle).
     this.wakeTimer = setInterval(() => this.tick(), 30_000);
+    this.tick();
+  }
+
+  // On boot, no turn from a previous process can still be running (the claude
+  // exec was a child of the dead server). Any task left 'running' is stale:
+  // reset it to idle and requeue its in-flight turn so it replays (resumed via
+  // --resume, since the session persists on the workspace volume).
+  reconcile() {
+    const stale = this.db.prepare(`SELECT id FROM task WHERE run_state='running'`).all();
+    for (const { id } of stale) {
+      this.updateTask(id, { run_state: 'idle' });
+      // mark that the session likely exists so replay resumes rather than recreates
+      this.updateTask(id, { session_started: 1 });
+      const t = this.db
+        .prepare(`SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY enqueued_at DESC LIMIT 1`)
+        .get(id);
+      if (t) this.updateTurn(t.id, { status: 'queued', started_at: null });
+    }
+    if (stale.length) this.emit('reconciled', { count: stale.length });
   }
   async stop() {
     this.watcher.stop();
@@ -64,18 +88,24 @@ export class Orchestrator extends EventEmitter {
 
   // ---- public API (mirrors the IPC commands in orchestrator.md §10) --------
 
-  createTask({ title, requestText, baseBranch, hostGitDir }) {
+  createTask({ title, requestText, baseBranch, hostGitDir, contextDirs, model, effort, docker }) {
     const uuid = randomUUID(); // Claude Code --session-id must be a valid UUID
     const id = uuid.slice(0, 8); // short id for display/paths
     const ws = path.join(this.config.tasksRoot, id);
     const t = now();
+    const ctx = Array.isArray(contextDirs)
+      ? contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+      : [];
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,session_id,
-           workspace_dir,lifecycle,run_state,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
+           workspace_dir,context_dirs,model,effort,docker_enabled,lifecycle,run_state,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
       )
-      .run(id, title, requestText, baseBranch, path.resolve(hostGitDir), uuid, ws, t, t);
+      .run(
+        id, title, requestText, baseBranch, path.resolve(hostGitDir), uuid, ws,
+        JSON.stringify(ctx), model || null, effort || null, docker ? 1 : 0, t, t,
+      );
     const task = this.getTask(id);
     this.enqueueTurn(id, 'initial', buildPrompt('initial', task));
     this.emit('task:updated', task);
@@ -83,10 +113,77 @@ export class Orchestrator extends EventEmitter {
     return id;
   }
 
+  // Enable/disable Docker for an existing task. Recreates the container in the
+  // new isolation mode on the next turn; the clone + Claude session persist on
+  // the workspace volume, so no work is lost. If a turn is running, its
+  // container is removed (that turn fails) — Retry to resume in the new mode.
+  async setTaskDocker(taskId, enabled) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (['ADOPTED', 'ABANDONED'].includes(task.lifecycle)) {
+      throw new Error(`cannot change Docker on a ${task.lifecycle} task`);
+    }
+    this.updateTask(taskId, { docker_enabled: enabled ? 1 : 0 });
+    if (task.container) {
+      this.watcher.unwatch(taskId);
+      await rm(task.container).catch(() => {});
+      this.updateTask(taskId, { container: null }); // force fresh container next turn
+    }
+    this.emit('task:updated', this.getTask(taskId));
+  }
+
+  renameTask(taskId, title) {
+    const t = String(title || '').trim();
+    if (!t) throw new Error('title required');
+    this.updateTask(taskId, { title: t });
+    this.emit('task:updated', this.getTask(taskId));
+  }
+
+  // Defaults/options for the request-creation form: the configured default
+  // model and the valid model/effort choices.
+  getConfig() {
+    let model = null;
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/settings.json'), 'utf8'));
+      model = s.model || null;
+    } catch {
+      /* ignore */
+    }
+    return {
+      defaultModel: model,
+      models: ['opus', 'sonnet', 'fable'],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    };
+  }
+
   answerClarification(taskId, answers) {
     const task = this.getTask(taskId);
     this.enqueueTurn(taskId, 'clarify_answers', buildPrompt('clarify_answers', task, { answers }));
     this.tick();
+  }
+
+  // Pause the agent: freeze the container mid-turn (podman pause suspends the
+  // running claude exactly where it is) and mark the task so the scheduler
+  // won't start new turns. Resume unfreezes and re-schedules.
+  async pauseTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    this.updateTask(taskId, { paused: 1 });
+    if (task.container && (await isRunning(task.container))) {
+      await pause(task.container).catch(() => {});
+    }
+    this.emit('task:updated', this.getTask(taskId));
+  }
+
+  async resumeTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    this.updateTask(taskId, { paused: 0 });
+    if (task.container && (await isPaused(task.container))) {
+      await unpause(task.container).catch(() => {});
+    }
+    this.emit('task:updated', this.getTask(taskId));
+    this.tick(); // pick up any turn queued while paused
   }
 
   // Re-run a FAILED task by replaying its last turn (same reason + prompt). The
@@ -110,18 +207,58 @@ export class Orchestrator extends EventEmitter {
     return path.join(task.workspace_dir, 'repo');
   }
   hostRepoDir(task) {
-    // host_gitdir is <repo>/.git; the worktree is its parent (bare repos: n/a here)
-    return path.dirname(task.host_gitdir);
+    // host_gitdir may be the worktree, its .git dir, or a bare repo — resolve
+    // to a dir git can run in either way.
+    return resolveHostRepoDir(task.host_gitdir);
+  }
+
+  // Extra read-only context dirs → unique /context/<name> mount points.
+  contextMounts(task) {
+    let dirs = [];
+    try {
+      dirs = JSON.parse(task.context_dirs || '[]');
+    } catch {
+      dirs = [];
+    }
+    const used = new Set();
+    return dirs.map((host) => {
+      let name = path.basename(host).replace(/[^A-Za-z0-9._-]/g, '_') || 'ctx';
+      let dest = `/context/${name}`;
+      let i = 2;
+      while (used.has(dest)) dest = `/context/${name}-${i++}`;
+      used.add(dest);
+      return { host, dest, name: dest.slice('/context/'.length) };
+    });
+  }
+
+  // Where to read the review diff from: the live clone normally, or the host
+  // repo (using the recorded refs) once adopted — the clone is gone by then.
+  reviewRefs(task) {
+    if (task.adopted_sha) {
+      return {
+        repo: this.hostRepoDir(task),
+        base: task.adopted_base_sha,
+        head: task.adopted_sha,
+        adopted: true,
+      };
+    }
+    return {
+      repo: this.cloneRepoDir(task),
+      base: task.base_branch,
+      head: `task/${task.id}`,
+      adopted: false,
+    };
   }
 
   // Full payload for the review screen: diff + threads (with comments) + status.
   getReview(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
+    const refs = this.reviewRefs(task);
     let diff = { files: [] };
     let error = null;
     try {
-      diff = structuredDiff(this.cloneRepoDir(task), task.base_branch, `task/${task.id}`);
+      diff = structuredDiff(refs.repo, refs.base, refs.head);
     } catch (e) {
       error = String(e.message || e);
     }
@@ -136,7 +273,7 @@ export class Orchestrator extends EventEmitter {
       }));
     let commits = [];
     try {
-      commits = commitList(this.cloneRepoDir(task), task.base_branch, `task/${task.id}`);
+      commits = commitList(refs.repo, refs.base, refs.head);
     } catch {
       /* leave empty */
     }
@@ -148,6 +285,9 @@ export class Orchestrator extends EventEmitter {
       commits,
       mergeability: task.mergeability,
       headCommit: task.head_commit,
+      adopted: refs.adopted,
+      adoptedBranch: task.adopted_branch,
+      summary: task.summary,
     };
   }
 
@@ -156,15 +296,35 @@ export class Orchestrator extends EventEmitter {
   getDiff({ taskId, ref }) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
-    const repo = this.cloneRepoDir(task);
+    const refs = this.reviewRefs(task);
     try {
       if (!ref || ref === 'ALL') {
-        return { ref: 'ALL', ...structuredDiff(repo, task.base_branch, `task/${task.id}`) };
+        return { ref: 'ALL', ...structuredDiff(refs.repo, refs.base, refs.head) };
       }
-      return { ref, ...commitDiff(repo, ref) };
+      return { ref, ...commitDiff(refs.repo, ref) };
     } catch (e) {
       return { ref: ref || 'ALL', files: [], error: String(e.message || e) };
     }
+  }
+
+  // Distilled activity feed for the task's newest turn (backfills the pane when
+  // it opens; live updates arrive via 'agent:activity' events).
+  getActivity({ taskId }) {
+    const task = this.getTask(taskId);
+    if (!task) return { items: [] };
+    let logs = [];
+    try {
+      logs = fs
+        .readdirSync(task.workspace_dir)
+        .filter((f) => f.startsWith('turn-') && f.endsWith('.stream.jsonl'))
+        .map((f) => ({ f, m: fs.statSync(path.join(task.workspace_dir, f)).mtimeMs }))
+        .sort((a, b) => b.m - a.m);
+    } catch {
+      return { items: [] };
+    }
+    if (!logs.length) return { items: [] };
+    const text = fs.readFileSync(path.join(task.workspace_dir, logs[0].f), 'utf8');
+    return { items: distillLog(text) };
   }
 
   // Human adds a review comment → a pending thread anchored at the viewed
@@ -244,17 +404,64 @@ export class Orchestrator extends EventEmitter {
     this.tick();
   }
 
-  // Adopt: advance the host base branch, then destroy the task (orchestrator.md §8).
-  async adoptTask(taskId) {
+  // A sensible default branch name from the task title.
+  defaultBranchName(task) {
+    const slug = (task.title || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+    return slug || `task-${task.id}`;
+  }
+
+  // Manual "refresh" (review-time): fetch the real upstream on the host (only
+  // touches remote-tracking refs, never branches), sync the clone's view of it,
+  // and recompute mergeability against the (now current) base. Container may be
+  // frozen — all host-side against the on-disk clone.
+  refreshUpstream(taskId) {
     const task = this.getTask(taskId);
-    if (task.mergeability !== 'CLEAN') throw new Error(`not adoptable (mergeability=${task.mergeability})`);
+    if (!task) throw new Error('no such task');
+    const hostRepo = this.hostRepoDir(task);
+    git(hostRepo, ['fetch', 'origin']); // best effort; real network + user's creds
+    git(this.cloneRepoDir(task), [
+      'fetch', task.host_gitdir, '+refs/remotes/origin/*:refs/remotes/origin/*',
+    ]);
+    this.recomputeMergeability(taskId);
+    this.emit('task:updated', this.getTask(taskId));
+    return { mergeability: this.getTask(taskId).mergeability };
+  }
+
+  // Ask the agent to rebase its branch onto the (latest) base so the delivered
+  // branch stays mergeable into real origin/master.
+  rebaseWithAgent(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', task));
+    this.emit('task:updated', this.getTask(taskId));
+    this.tick();
+  }
+
+  // Adopt: import the task's work into the host repo as a NEW branch (never
+  // touches the base branch), then destroy the task.
+  async adoptTask(taskId, branch) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const newBranch = (branch && branch.trim()) || this.defaultBranchName(task);
+    // capture the base tip the work sits on (from the clone) before destroy, so
+    // the adopted diff can be recomputed from the host repo afterward.
+    const baseSha = git(this.cloneRepoDir(task), ['rev-parse', task.base_branch]).out || null;
     const result = adopt({
       hostRepoDir: this.hostRepoDir(task),
       cloneRepoDir: this.cloneRepoDir(task),
-      baseBranch: task.base_branch,
       taskBranch: `task/${task.id}`,
+      newBranch,
     });
-    this.updateTask(taskId, { lifecycle: 'ADOPTED' });
+    this.updateTask(taskId, {
+      lifecycle: 'ADOPTED',
+      adopted_branch: result.branch,
+      adopted_sha: result.sha,
+      adopted_base_sha: baseSha,
+    });
     await this.destroyTask(taskId);
     this.emit('task:updated', this.getTask(taskId));
     return result;
@@ -379,7 +586,7 @@ export class Orchestrator extends EventEmitter {
     return this.db
       .prepare(
         `SELECT tn.* FROM turn tn JOIN task tk ON tk.id = tn.task_id
-         WHERE tn.status='queued' AND tk.run_state='idle'
+         WHERE tn.status='queued' AND tk.run_state='idle' AND tk.paused=0
          ORDER BY tn.enqueued_at LIMIT 1`,
       )
       .get();
@@ -428,18 +635,33 @@ export class Orchestrator extends EventEmitter {
         'exec', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', t.container,
         'claude', '-p', turn.prompt,
         ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
+        ...(t.model ? ['--model', t.model] : []),
+        ...(t.effort ? ['--effort', t.effort] : []),
         '--output-format', 'stream-json', '--verbose',
         '--dangerously-skip-permissions',
         '--mcp-config', '/opt/adoption-agent/mcp.json',
       ];
 
-      let { code, err } = await run(claudeArgs(!!t.session_started), { outFile: logFile });
+      // stream distilled activity to the UI as the agent works
+      const onLine = (line) => {
+        let ev;
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          return;
+        }
+        for (const item of distillEvent(ev)) {
+          this.emit('agent:activity', { taskId: task.id, item });
+        }
+      };
+
+      let { code, err } = await run(claudeArgs(!!t.session_started), { outFile: logFile, onLine });
 
       // Self-heal: if we used --session-id but the session already exists, the
       // flag was stale (e.g. a failed first attempt created it) — resume instead.
       if (code !== 0 && !t.session_started && /already in use/i.test(err)) {
         this.updateTask(task.id, { session_started: 1 });
-        ({ code, err } = await run(claudeArgs(true), { outFile: logFile }));
+        ({ code, err } = await run(claudeArgs(true), { outFile: logFile, onLine }));
       }
       // Any run that got far enough to talk to the API created the session.
       if (fs.existsSync(logFile) && fs.statSync(logFile).size > 0) {
@@ -553,12 +775,24 @@ export class Orchestrator extends EventEmitter {
       fs.mkdirSync(task.workspace_dir, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
       fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${this.token}\n`, { mode: 0o600 });
+      // Extra read-only context directories mounted under /context/<name>.
+      const ctxMounts = this.contextMounts(task).flatMap((m) => ['-v', `${m.host}:${m.dest}:ro`]);
+      // Docker-in-Docker tasks run as container-root (no keep-id, so host-user
+      // ↔ container-root), --privileged (confined to our rootless userns, NOT
+      // host root), with dockerd started by the entrypoint. IS_SANDBOX lets
+      // Claude run --dangerously-skip-permissions as root. Non-docker tasks use
+      // keep-id (unprivileged, runs as the host uid) as before.
+      const dockerMode = !!task.docker_enabled;
+      const isolation = dockerMode
+        ? ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1']
+        : ['--userns', 'keep-id'];
       const { code, err } = await run([
-        'run', '-d', '--name', name, '--userns', 'keep-id', '--env-file', envFile,
+        'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
+        ...ctxMounts,
         this.config.image,
       ]);
       if (code !== 0) throw new Error(`podman run failed: ${err}`);
@@ -570,9 +804,13 @@ export class Orchestrator extends EventEmitter {
       path.join(task.workspace_dir, 'repo', '.agent', 'signals.jsonl'),
     );
     // wait for the entrypoint to finish cloning.
+    let cloned = false;
     for (let i = 0; i < 100; i++) {
       const { code } = await run(['exec', name, 'test', '-d', '/workspace/repo/.git']);
-      if (code === 0) return;
+      if (code === 0) {
+        cloned = true;
+        break;
+      }
       // if the container exited (e.g. clone failed), surface its logs instead
       // of an opaque timeout.
       if (!(await isRunning(name))) {
@@ -582,7 +820,17 @@ export class Orchestrator extends EventEmitter {
       }
       await sleep(100);
     }
-    throw new Error('clone did not become ready (timeout)');
+    if (!cloned) throw new Error('clone did not become ready (timeout)');
+
+    // For docker tasks, wait for the in-container dockerd to accept connections
+    // before running any turn (so the agent's docker/compose commands work).
+    if (task.docker_enabled) {
+      for (let i = 0; i < 60; i++) {
+        const { code } = await run(['exec', name, 'docker', 'info']);
+        if (code === 0) break;
+        await sleep(500);
+      }
+    }
   }
 
   // ---- signal → state transition (mcp-contract.md §6) ----------------------
@@ -606,6 +854,7 @@ export class Orchestrator extends EventEmitter {
         this.updateTask(taskId, {
           lifecycle: 'AWAITING_REVIEW', waiting_for: null,
           head_commit: p.head_commit || null, pending_payload: JSON.stringify(p),
+          summary: p.summary || null,
         });
         this.recomputeMergeability(taskId);
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
