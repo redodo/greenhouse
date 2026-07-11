@@ -357,19 +357,22 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Human adds a review comment → a pending thread anchored at the viewed
-  // commit (defaults to the current head).
-  addComment({ taskId, file, line, side, body, commit }) {
+  // commit (defaults to the current head). A range comment (GitHub-style
+  // multi-line) passes startLine < line; the thread anchors at the LAST line,
+  // with anchor_start_line marking the range start.
+  addComment({ taskId, file, line, side, body, commit, startLine }) {
     const task = this.getTask(taskId);
     const tid = randomUUID().slice(0, 8);
     const t = now();
     const anchorCommit = commit || task.head_commit || '';
+    const start = Number.isInteger(startLine) && startLine < line ? startLine : null;
     this.db
       .prepare(
         `INSERT INTO thread (id,task_id,anchor_commit,anchor_file,anchor_side,anchor_line,
-           display_line,status,submitted,created_at)
-         VALUES (?,?,?,?,?,?,?, 'open', 0, ?)`,
+           anchor_start_line,display_line,status,submitted,created_at)
+         VALUES (?,?,?,?,?,?,?,?, 'open', 0, ?)`,
       )
-      .run(tid, taskId, anchorCommit, file, side || 'RIGHT', line, line, t);
+      .run(tid, taskId, anchorCommit, file, side || 'RIGHT', line, start, line, t);
     this.db
       .prepare(
         `INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`,
@@ -417,10 +420,10 @@ export class Orchestrator extends EventEmitter {
         .all(th.id)
         .map((c) => `    ${c.author}: ${c.body}`)
         .join('\n');
-      return (
-        `- [comment_id ${th.id}] ${th.anchor_file}:${th.anchor_line} (${th.anchor_side}, ` +
-        `status ${th.status}):\n${convo}`
-      );
+      const loc = th.anchor_start_line
+        ? `${th.anchor_file}:${th.anchor_start_line}-${th.anchor_line}`
+        : `${th.anchor_file}:${th.anchor_line}`;
+      return `- [comment_id ${th.id}] ${loc} (${th.anchor_side}, status ${th.status}):\n${convo}`;
     });
     const comments =
       (note ? `Overall: ${note}\n` : '') +
@@ -879,16 +882,23 @@ export class Orchestrator extends EventEmitter {
         });
         this.emit('task:needs_clarification', { taskId, questions: p.questions || [], context: p.context });
         break;
-      case 'submit_for_review':
+      case 'submit_for_review': {
+        // The summary describes the change-set, not the turn: only replace it
+        // when the code actually changed (head advanced) — a turn that merely
+        // replies to review comments keeps the existing summary.
+        const cur = this.getTask(taskId);
+        const head = p.head_commit || null;
+        const headChanged = head !== cur.head_commit;
         this.updateTask(taskId, {
           lifecycle: 'AWAITING_REVIEW', waiting_for: null,
-          head_commit: p.head_commit || null, pending_payload: JSON.stringify(p),
-          summary: p.summary || null,
+          head_commit: head, pending_payload: JSON.stringify(p),
+          summary: p.summary && (headChanged || !cur.summary) ? p.summary : cur.summary,
         });
         this.recomputeMergeability(taskId);
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
         this.emit('task:ready_for_review', { taskId, summary: p.summary, commits: p.commits || [] });
         break;
+      }
       case 'reply_to_comment':
         this.recordAgentReply(taskId, p.comment_id, 'reply', p.text);
         break;

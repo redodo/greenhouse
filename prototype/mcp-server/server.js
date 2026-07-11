@@ -88,8 +88,10 @@ const TOOLS = [
         summary: {
           type: 'string',
           description:
-            'Markdown summary of the changes: what you changed and WHY (rationale, key ' +
-            'decisions, trade-offs). Headings/bullets/code welcome. Shown to the reviewer.',
+            'Markdown summary of the ENTIRE change-set on this branch (everything since the ' +
+            'base, not just the latest turn): what you changed and WHY (rationale, key ' +
+            'decisions, trade-offs). Headings/bullets/code welcome. Shown to the reviewer. ' +
+            'When re-submitting after only replying to comments, re-send it unchanged.',
         },
         base_branch: { type: 'string' },
         head_commit: { type: 'string' },

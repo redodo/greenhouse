@@ -106,6 +106,7 @@ const MIGRATIONS = [
   ['task', 'docker_enabled', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'paused', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'viewed_files', 'TEXT'],
+  ['thread', 'anchor_start_line', 'INTEGER'], // range comments: first line (null = single-line)
 ];
 
 function migrate(db) {

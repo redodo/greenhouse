@@ -32,7 +32,9 @@ export function buildPrompt(reason, task, extra = {}) {
         `2. Otherwise implement it with minimal, focused changes and commit on the task branch.\n` +
         `3. When done, call submit_for_review with: a **Markdown** \`summary\` that explains ` +
         `WHAT you changed and WHY (rationale, key decisions, notable trade-offs, anything the ` +
-        `reviewer should know) — use headings/bullets/code as helpful; base_branch "${base}", ` +
+        `reviewer should know) — it must cover the ENTIRE change-set on the branch, and on any ` +
+        `later re-submission still describe all the work, not just the latest changes; ` +
+        `use headings/bullets/code as helpful; base_branch "${base}", ` +
         `head_commit (\`git rev-parse HEAD\`), commits (sha+subject list), reason "initial".`
       );
     case 'clarify_answers':
@@ -47,7 +49,11 @@ export function buildPrompt(reason, task, extra = {}) {
         `\n\nThe human submitted review comments:\n${extra.comments}\n\n` +
         `For each comment, at your discretion: reply_to_comment, dispute_comment, or ` +
         `make a change and resolve_comment (with the fixing commit shas). You need not act ` +
-        `on every comment. When done, call submit_for_review (reason "addressed_comments").`
+        `on every comment. When done, call submit_for_review (reason "addressed_comments"). ` +
+        `The summary describes the ENTIRE change-set on this branch — everything done since ` +
+        `the base, not just this turn's changes. If you changed code, update it so it still ` +
+        `covers all the work including the new changes; if you only replied to comments, ` +
+        `re-send the previous summary unchanged.`
       );
     case 'rebase':
       return (

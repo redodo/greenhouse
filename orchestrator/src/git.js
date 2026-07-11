@@ -100,13 +100,14 @@ export function parseDiff(raw) {
 // --- commit list (GitHub "Commits" tab) -------------------------------------
 // Commits on the task branch since it diverged from base, oldest first.
 export function commitList(repoDir, base, head) {
-  const US = '\x1f';
-  const fmt = ['%H', '%h', '%s', '%an', '%ad'].join(US);
+  const US = '\x1f'; // field separator
+  const RS = '\x1e'; // record separator (bodies may contain newlines)
+  const fmt = ['%H', '%h', '%s', '%an', '%ad', '%b'].join(US) + RS;
   const r = git(repoDir, ['log', '--no-color', '--reverse', `--pretty=format:${fmt}`, '--date=short', `${base}..${head}`]);
   if (r.code !== 0 || !r.out) return [];
-  return r.out.split('\n').filter(Boolean).map((line) => {
-    const [sha, shortSha, subject, author, date] = line.split(US);
-    return { sha, shortSha, subject, author, date };
+  return r.out.split(RS).map((s) => s.replace(/^\n+/, '')).filter(Boolean).map((rec) => {
+    const [sha, shortSha, subject, author, date, body] = rec.split(US);
+    return { sha, shortSha, subject, author, date, body: (body || '').trim() };
   });
 }
 
