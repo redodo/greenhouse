@@ -653,9 +653,16 @@ samp {
   margin-right: 4px;
 }
 .peek-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   color: var(--muted);
   font-weight: 400;
   font-size: 12px;
+}
+.peek-stat {
+  padding-right: 8px;
+  border-right: 1px solid var(--border);
 }
 .peek-body {
   padding: 6px 12px 0; /* bottom gap comes from ::after (flex-end eats padding-bottom) */

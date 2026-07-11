@@ -4,6 +4,16 @@ import { Markdown } from './markdown';
 
 const ICON: Record<string, string> = { text: '💬', tool: '🔧', result: '↳', done: '✓' };
 
+// Compact token count for the activity header (e.g. 936 · 12.3k · 4.1M).
+const fmtTokens = (n: number): string => {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+};
+
+// Cost in USD: sub-cent costs get an extra digit so they don't read as $0.00.
+const fmtCost = (n: number): string => `$${n.toFixed(n > 0 && n < 0.1 ? 3 : 2)}`;
+
 const fmtTime = (ts?: number): string =>
   ts
     ? new Date(ts).toLocaleTimeString([], {
@@ -60,11 +70,15 @@ export function ActivityPeek({
   items,
   status,
   spin,
+  tokens = 0,
+  cost = 0,
   onOpen,
 }: {
   items: ActivityItem[];
   status: string;
   spin: boolean;
+  tokens?: number;
+  cost?: number;
   onOpen: () => void;
 }): React.ReactElement {
   const tail = items.slice(-4);
@@ -74,7 +88,19 @@ export function ActivityPeek({
         <span>
           {spin && <span className="spinner">●</span>} {status}
         </span>
-        <span className="peek-open">{items.length} events ›</span>
+        <span className="peek-open">
+          {tokens > 0 && (
+            <span className="peek-stat" title="Tokens used (excludes cache reads)">
+              {fmtTokens(tokens)} tokens
+            </span>
+          )}
+          {cost > 0 && (
+            <span className="peek-stat" title="Cost">
+              {fmtCost(cost)}
+            </span>
+          )}
+          {items.length} events ›
+        </span>
       </div>
       <div className="peek-body">
         {tail.length === 0 ? (

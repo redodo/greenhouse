@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, Notification } from 'electron';
 import { join } from 'path';
 import { OrchestratorClient } from './orchestrator-client';
 
@@ -100,6 +100,27 @@ function openNewRequestWindow(): void {
   spawnWindow(600, 720, 'New request', 'new');
 }
 
+// Fire a native OS notification when a request transitions to AWAITING_REVIEW.
+// The orchestrator re-emits task:ready_for_review after every submit (initial,
+// addressed-comments, rebased), so this fires each time a request is waiting on
+// the human. Clicking it pops the task open in its own window.
+async function notifyReadyForReview(taskId: string): Promise<void> {
+  if (!Notification.isSupported()) return;
+  let title = 'A request';
+  try {
+    const task = (await client!.request('getTask', { id: taskId })) as { title?: string } | null;
+    if (task?.title) title = task.title;
+  } catch {
+    // best-effort: fall back to the generic title if the lookup fails
+  }
+  const n = new Notification({
+    title: 'Ready for review',
+    body: `${title} is ready for review.`,
+  });
+  n.on('click', () => openTaskWindow(taskId));
+  n.show();
+}
+
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null); // hide the default File/Edit/View… menu
 
@@ -107,6 +128,9 @@ app.whenReady().then(() => {
   // broadcast orchestrator events to every open window
   client.on('event', (evt) => {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('orchestrator:event', evt);
+    if (evt.name === 'task:ready_for_review' && evt.data?.taskId) {
+      notifyReadyForReview(evt.data.taskId);
+    }
   });
   client.start();
 

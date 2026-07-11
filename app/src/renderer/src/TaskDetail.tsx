@@ -287,6 +287,8 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                 items={activity}
                 status={status.label}
                 spin={status.spin}
+                tokens={task.tokens_used}
+                cost={task.cost_usd}
                 onOpen={() => setSheetOpen(true)}
               />
             )}

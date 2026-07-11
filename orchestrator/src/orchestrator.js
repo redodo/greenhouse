@@ -677,12 +677,39 @@ export class Orchestrator extends EventEmitter {
       // stream distilled activity to the UI as the agent works; host-stamp each
       // event and persist it so timestamps survive reloads/backfill.
       const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
+
+      // Live token/cost accounting for the task, updated as the turn streams.
+      // Claude emits one 'assistant' event per content block, all sharing a
+      // message id + usage, so we count each message id once. Tokens exclude
+      // cache_read_input_tokens (the same context re-read on every step, ~20x
+      // the real ingestion/generation). Cost only arrives on the terminal
+      // 'result' event — assistant events carry none.
+      const countedMsgs = new Set();
+      const addUsage = (tokens, cost) => {
+        const cur = this.getTask(task.id);
+        if (!cur) return;
+        this.updateTask(task.id, {
+          tokens_used: (cur.tokens_used || 0) + tokens,
+          cost_usd: (cur.cost_usd || 0) + cost,
+        });
+        this.emit('task:updated', this.getTask(task.id));
+      };
+
       const onLine = (line) => {
         let ev;
         try {
           ev = JSON.parse(line);
         } catch {
           return;
+        }
+        if (ev.type === 'assistant' && ev.message?.id && !countedMsgs.has(ev.message.id)) {
+          countedMsgs.add(ev.message.id);
+          const u = ev.message.usage || {};
+          const tokens =
+            (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0);
+          if (tokens > 0) addUsage(tokens, 0);
+        } else if (ev.type === 'result' && ev.total_cost_usd) {
+          addUsage(0, ev.total_cost_usd);
         }
         for (const base of distillEvent(ev)) {
           const item = { ...base, ts: now() };

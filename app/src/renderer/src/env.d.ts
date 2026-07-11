@@ -86,6 +86,8 @@ export type Task = {
   waiting_for: string | null;
   mergeability: string;
   progress: string | null;
+  tokens_used: number;
+  cost_usd: number;
   head_commit: string | null;
   pending_payload: string | null;
   error: string | null;

@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS task (
   waiting_for    TEXT,                     -- human|slot|NULL
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
   progress       TEXT,
+  tokens_used    INTEGER NOT NULL DEFAULT 0, -- cumulative agent tokens (in+out+cache_creation) across turns
+  cost_usd       REAL NOT NULL DEFAULT 0,     -- cumulative agent cost (USD) across turns
   head_commit    TEXT,
   pending_payload TEXT,                    -- last ask_human / submit_for_review payload (JSON)
   blocked_until  INTEGER,
@@ -106,6 +108,8 @@ const MIGRATIONS = [
   ['task', 'docker_enabled', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'paused', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'viewed_files', 'TEXT'],
+  ['task', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['thread', 'anchor_start_line', 'INTEGER'], // range comments: first line (null = single-line)
 ];
 
