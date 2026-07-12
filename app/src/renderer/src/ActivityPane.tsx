@@ -65,8 +65,9 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
   );
 }
 
-// Activity summary box for completed agent message: shows summary line,
-// clicking opens the activity side sheet with full details.
+// Activity box for a completed turn: same chrome as the live ActivityPeek
+// below, minus the peek body — a finished turn has no "latest steps" to
+// preview, just the summary header. Clicking opens the activity side sheet.
 export function TurnActivity({
   items,
   tokens = 0,
@@ -80,22 +81,21 @@ export function TurnActivity({
 }): React.ReactElement | null {
   if (items.length === 0) return null;
   return (
-    <button className="turn-activity" onClick={onOpen} title="Open activity">
-      <div className="activity-summary">
-        <span>
-          🔧 Activity — {items.length} step{items.length === 1 ? '' : 's'}
-        </span>
-        <span className="activity-stats">
+    <button className="activity-peek" onClick={onOpen} title="Open activity">
+      <div className="peek-head">
+        <span>🔧 Activity</span>
+        <span className="peek-open">
           {tokens > 0 && (
-            <span className="stat" title="Tokens used (excludes cache reads)">
+            <span className="peek-stat" title="Tokens used (excludes cache reads)">
               {fmtTokens(tokens)} tokens
             </span>
           )}
           {cost > 0 && (
-            <span className="stat" title="Cost">
+            <span className="peek-stat" title="Cost">
               {fmtCost(cost)}
             </span>
           )}
+          {items.length} step{items.length === 1 ? '' : 's'} ›
         </span>
       </div>
     </button>

@@ -610,14 +610,18 @@ samp {
 .msg-card.live .activity-peek {
   margin-bottom: 0;
 }
-/* the activity card itself (.turn-activity / .activity-peek) supplies its
-   own border/background — this wrapper only exists so it sits in the
-   timeline flow like any other card */
+/* the activity card itself (.activity-peek) supplies its own
+   border/background — this wrapper only exists so it sits in the timeline
+   flow like any other card; spacing between cards comes from the
+   .convo-timeline flex gap, not the peek's own margin */
 .msg-card.activity {
   background: none;
   border: none;
   border-radius: 0;
   overflow: visible;
+}
+.msg-card.activity .activity-peek {
+  margin-bottom: 0;
 }
 .msg-card-head {
   display: flex;
@@ -669,51 +673,6 @@ samp {
 }
 .msg-card-threads .convo-item:last-child {
   margin-bottom: 0;
-}
-
-/* a finished turn's activity: its own standalone card in the timeline,
-   collapsed to just the summary header (full steps live in the side sheet) */
-.turn-activity {
-  display: block;
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-alt);
-  cursor: pointer;
-  padding: 0;
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-  text-align: left;
-  transition: all 200ms ease;
-}
-.turn-activity:hover {
-  border-color: var(--accent);
-  color: var(--text);
-  background: var(--surface);
-}
-.activity-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  gap: 16px;
-}
-.activity-stats {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-weight: 400;
-  font-size: 12px;
-}
-.activity-stats .stat {
-  padding-right: 8px;
-  border-right: 1px solid var(--border);
-}
-.activity-stats .stat:last-child {
-  padding-right: 0;
-  border-right: none;
 }
 
 /* the reply box that hands the turn back to the agent */
