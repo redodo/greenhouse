@@ -35,6 +35,11 @@ import { distillEvent, distillLog } from './activity.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
 
+// How long a terminal signal (ask_human/submit_for_review) gives the `claude`
+// process to exit on its own — and flush its cost-bearing 'result' stream
+// event — before applySignal force-kills it. See the comment at the kill site.
+const TERMINAL_SIGNAL_GRACE_MS = 5000;
+
 // Format a report_progress `pct` into a ` (NN%)` suffix. Agents inconsistently
 // send either a 0–1 fraction or a 0–100 percentage; accept both (≤1 → fraction)
 // and clamp to 0–100 so we never render nonsense like "9500%".
@@ -1096,14 +1101,26 @@ export class Orchestrator extends EventEmitter {
     this.insertSignal(taskId, sig);
     const p = sig.payload || {};
     // Terminal signals (mcp-contract.md §2) end the turn. Kill the in-flight
-    // `claude` process right here instead of letting it keep running until it
-    // decides to stop on its own — previously nothing did this, so an agent
-    // could keep calling tools (including a second ask_human/submit_for_review)
-    // after already ending its turn. The exit code this produces (SIGTERM,
-    // non-zero/null) is expected; runTurn's classification is lifecycle-based,
-    // not exit-code-based, so it isn't misread as a failure.
+    // `claude` process instead of letting it keep running indefinitely —
+    // previously nothing did this, so an agent could keep calling tools
+    // (including a second ask_human/submit_for_review) after already ending
+    // its turn. But the signal fires the instant the tool call happens, which
+    // is *before* the CLI prints its trailing 'result' event — the only place
+    // total_cost_usd arrives (see addUsage in runTurn) — and exits on its own.
+    // Killing immediately here reliably won the race against that trailing
+    // line, so finished turns stopped reporting any cost at all. Give the
+    // process a short grace period to exit naturally (flushing 'result')
+    // before force-killing it; this still bounds a runaway agent to a few
+    // seconds instead of letting it work indefinitely. The exit code this
+    // produces (SIGTERM, non-zero/null) is expected either way; runTurn's
+    // classification is lifecycle-based, not exit-code-based, so it isn't
+    // misread as a failure.
     if (sig.type === 'ask_human' || sig.type === 'submit_for_review') {
-      this.runningProcs.get(taskId)?.kill('SIGTERM');
+      const proc = this.runningProcs.get(taskId);
+      if (proc) {
+        const killTimer = setTimeout(() => proc.kill('SIGTERM'), TERMINAL_SIGNAL_GRACE_MS);
+        proc.once('exit', () => clearTimeout(killTimer));
+      }
     }
     switch (sig.type) {
       case 'report_progress':

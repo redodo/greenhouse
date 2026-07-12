@@ -34,14 +34,16 @@ work-in-progress narration and ignored for control flow.
 
 Tools split into two kinds:
 
-- **Terminal** — the agent calls it, then ends its turn. The orchestrator kills
-  the running `claude` process the moment the signal lands (`applySignal` in
-  `orchestrator/src/orchestrator.js`, via a handle handed back by
-  `podman.js`'s `run({ onSpawn })`) and frees the concurrency slot, later
-  resuming the session with `-r`. No container parks idle holding a slot. The
-  agent is also told to stop immediately after a terminal call
-  (`orchestrator/src/prompts.js`) as a second line of defense, but the host no
-  longer merely hopes the model complies.
+- **Terminal** — the agent calls it, then ends its turn. The orchestrator gives
+  the running `claude` process a short grace period (`TERMINAL_SIGNAL_GRACE_MS`,
+  `applySignal` in `orchestrator/src/orchestrator.js`, via a handle handed back
+  by `podman.js`'s `run({ onSpawn })`) to exit on its own — which lets it flush
+  its trailing `result` stream event (the only place `total_cost_usd` arrives)
+  — before force-killing it with SIGTERM, then frees the concurrency slot and
+  later resumes the session with `-r`. No container parks idle holding a slot
+  for more than that grace period. The agent is also told to stop immediately
+  after a terminal call (`orchestrator/src/prompts.js`) as a second line of
+  defense, but the host no longer merely hopes the model complies.
 - **Non-terminal** — returns immediately; the agent keeps working in the same
   turn.
 
@@ -274,15 +276,21 @@ OS argv-size limits.
   untouched, the UI may want to distinguish "agent explicitly left this open"
   from "not yet processed". Currently modeled implicitly (no reply = untouched).
 - **`ts` stamping:** confirmed host-side; agent never stamps time.
-- **Host-side process termination on terminal signal (fixed):** `applySignal`
-  now calls `.kill('SIGTERM')` on the turn's `podman exec` process as soon as
-  an `ask_human`/`submit_for_review` signal lands, instead of only updating
-  DB/lifecycle state and waiting for the CLI to exit on its own. `runTurn`'s
-  exit classification is lifecycle-based (`sawTerminal`), not exit-code-based,
-  so the non-zero/null code a SIGTERM produces isn't misread as failure.
-  Verified against a stub `podman` binary that the killed process's promise
-  resolves promptly with the streamed output captured so far (see the commit
-  that landed this). **Residual uncertainty:** this kills the local `podman
+- **Host-side process termination on terminal signal (fixed, then
+  cost-regression fixed):** `applySignal` calls `.kill('SIGTERM')` on the
+  turn's `podman exec` process when an `ask_human`/`submit_for_review` signal
+  lands, instead of only updating DB/lifecycle state and waiting for the CLI
+  to exit on its own. `runTurn`'s exit classification is lifecycle-based
+  (`sawTerminal`), not exit-code-based, so the non-zero/null code a SIGTERM
+  produces isn't misread as failure. The first version of this killed
+  immediately, which reliably beat the CLI's trailing `result` stream event
+  (the only place `total_cost_usd` arrives) to the punch — every finished
+  turn's own cost silently came out `0`, even though the task's cumulative
+  `cost_usd` (used by the live "still working" view) kept whatever total it
+  had accrued *before* this behavior shipped, which is why some running
+  activities appeared to show cost while finished ones never did. Fixed by
+  giving the process `TERMINAL_SIGNAL_GRACE_MS` (5s) to exit on its own before
+  force-killing it. **Residual uncertainty:** this kills the local `podman
   exec` client; whether Podman promptly propagates that into the actual
   `claude` process running inside the container (vs. leaving a short-lived
   orphan until it next tries to write to its now-closed stdout) hasn't been
