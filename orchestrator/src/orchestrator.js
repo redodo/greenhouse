@@ -320,11 +320,29 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Distilled activity feed for the task's newest turn (backfills the pane when
-  // it opens; live updates arrive via 'agent:activity' events).
+  // it opens; live updates arrive via 'agent:activity' events). Reads the live
+  // workspace while the task exists; falls back to the snapshot persisted on
+  // Adopt/Merge once the workspace has been destroyed.
   getActivity({ taskId }) {
     const task = this.getTask(taskId);
     if (!task) return { items: [] };
-    // Preferred: the persisted, timestamped activity log.
+    const items = this.readActivityItems(task);
+    if (items.length) return { items };
+    if (task.activity_log) {
+      try {
+        return { items: JSON.parse(task.activity_log) };
+      } catch {
+        /* corrupt snapshot → empty */
+      }
+    }
+    return { items: [] };
+  }
+
+  // Read the activity items from the task's workspace: the persisted, timestamped
+  // activity.jsonl if present, else distilled from the newest stream log (older
+  // tasks). Returns [] if the workspace is gone. Shared by getActivity (live
+  // read) and persistActivity (snapshot before teardown).
+  readActivityItems(task) {
     try {
       const text = fs.readFileSync(path.join(task.workspace_dir, 'activity.jsonl'), 'utf8');
       const items = text
@@ -338,7 +356,7 @@ export class Orchestrator extends EventEmitter {
           }
         })
         .filter(Boolean);
-      if (items.length) return { items };
+      if (items.length) return items;
     } catch {
       /* fall back to distilling the stream log (older tasks, no timestamps) */
     }
@@ -350,11 +368,20 @@ export class Orchestrator extends EventEmitter {
         .map((f) => ({ f, m: fs.statSync(path.join(task.workspace_dir, f)).mtimeMs }))
         .sort((a, b) => b.m - a.m);
     } catch {
-      return { items: [] };
+      return [];
     }
-    if (!logs.length) return { items: [] };
+    if (!logs.length) return [];
     const text = fs.readFileSync(path.join(task.workspace_dir, logs[0].f), 'utf8');
-    return { items: distillLog(text) };
+    return distillLog(text);
+  }
+
+  // Snapshot the activity feed into the DB so it survives destroyTask wiping the
+  // workspace. Called on Adopt/Merge before teardown.
+  persistActivity(taskId) {
+    const task = this.getTask(taskId);
+    if (!task || task.activity_log) return; // already snapshotted
+    const items = this.readActivityItems(task);
+    if (items.length) this.updateTask(taskId, { activity_log: JSON.stringify(items) });
   }
 
   // Human adds a review comment → a pending thread anchored at the viewed
@@ -495,6 +522,7 @@ export class Orchestrator extends EventEmitter {
       adopted_sha: result.sha,
       adopted_base_sha: baseSha,
     });
+    this.persistActivity(taskId); // snapshot before the workspace is wiped
     await this.destroyTask(taskId);
     this.emit('task:updated', this.getTask(taskId));
     return result;
@@ -520,6 +548,7 @@ export class Orchestrator extends EventEmitter {
       adopted_sha: result.taskSha,
       adopted_base_sha: baseSha,
     });
+    this.persistActivity(taskId); // snapshot before the workspace is wiped
     await this.destroyTask(taskId);
     this.emit('task:updated', this.getTask(taskId));
     return result;
