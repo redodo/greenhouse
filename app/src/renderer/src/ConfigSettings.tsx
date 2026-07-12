@@ -83,6 +83,17 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
 
 // In-app modal, opened from the nav rail's Configuration button.
 export default function ConfigSettings({ onClose }: { onClose: () => void }): React.ReactElement {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -102,6 +113,9 @@ export function ConfigWindow(): React.ReactElement {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
+        e.preventDefault();
+        window.close();
+      } else if (e.key === 'Escape') {
         e.preventDefault();
         window.close();
       }
