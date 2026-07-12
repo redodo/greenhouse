@@ -65,21 +65,20 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
   );
 }
 
-// Collapsed activity attached to an agent conversation message: the work the
-// agent did to prepare that reply, expandable in place.
-export function TurnActivity({ items }: { items: ActivityItem[] }): React.ReactElement | null {
+// Activity summary box for completed agent message: shows summary line,
+// clicking opens the activity side sheet with full details.
+export function TurnActivity({
+  items,
+  onOpen,
+}: {
+  items: ActivityItem[];
+  onOpen?: () => void;
+}): React.ReactElement | null {
   if (items.length === 0) return null;
   return (
-    <details className="turn-activity">
-      <summary>
-        🔧 Activity — {items.length} step{items.length === 1 ? '' : 's'}
-      </summary>
-      <div className="turn-activity-feed">
-        {items.map((it, i) => (
-          <ActItem key={i} it={it} />
-        ))}
-      </div>
-    </details>
+    <button className="turn-activity" onClick={onOpen} title="Open activity">
+      🔧 Activity — {items.length} step{items.length === 1 ? '' : 's'}
+    </button>
   );
 }
 

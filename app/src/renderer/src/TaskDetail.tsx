@@ -54,6 +54,7 @@ function MessageCard({
   taskId,
   readOnly,
   onOpenFiles,
+  onOpenActivity,
 }: {
   msg: Message;
   activity: ActivityItem[];
@@ -61,6 +62,7 @@ function MessageCard({
   taskId: string;
   readOnly: boolean;
   onOpenFiles: () => void;
+  onOpenActivity?: () => void;
 }): React.ReactElement {
   let payload: any = {};
   try {
@@ -81,7 +83,7 @@ function MessageCard({
         </span>
       </div>
       {/* the agent's work is preparation for its reply — it rides inside the comment */}
-      {msg.author === 'agent' && <TurnActivity items={activity} />}
+      {msg.author === 'agent' && <TurnActivity items={activity} onOpen={onOpenActivity} />}
       {msg.body?.trim() ? (
         <div className="msg-card-body msg-md">
           <Markdown source={msg.body} />
@@ -456,6 +458,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                 taskId={task.id}
                 readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
                 onOpenFiles={() => setTab('files')}
+                onOpenActivity={() => setSheetOpen(true)}
               />
             ))}
 
