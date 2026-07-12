@@ -648,7 +648,7 @@ samp {
   font-size: 12px;
 }
 .msg-card-body {
-  padding: 10px 12px;
+  padding: 12px;
 }
 .msg-card-body.empty {
   font-size: 13px;
