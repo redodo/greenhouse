@@ -27,10 +27,10 @@ ships). Main ↔ orchestrator speak newline-JSON over stdio
 - **Bun** installed — package manager + tooling runtime (see toolchain note).
 - System `node` on PATH — runs the orchestrator server (`node:sqlite`; spawned
   with `--experimental-sqlite`, so Node 22.5+ or newer works).
-- `adoption-agent:real` image built (see `../prototype`).
+- `adoption-agent:real` image built (see `../orchestrator/sandbox`).
 - A Claude subscription token — set it **in-app** via the header
   **🔑 Token** button (see below), or drop it at `~/.adoption/oauth-token`.
-- Rootless Podman configured (see project memory / `../prototype/README.md`).
+- Rootless Podman configured (see project memory / `../orchestrator/sandbox/README.md`).
 
 ## Run (dev)
 

@@ -1,11 +1,15 @@
-# Prototype — container + entrypoint + stub MCP server
+# Sandbox image — container + entrypoint + MCP server
 
-De-risks the hardest constraints from the design before any UI or orchestrator
-exists: **read-only host `.git`**, **commit-identity enforcement**, and a
-**host-visible signal channel**. Claude Code is *not* installed here — a
-dependency-free stub MCP server stands in for it so the mechanics run offline.
+This is the real per-task container image the orchestrator builds and runs
+(`orchestrator/src/config.js`'s `imageDir`, auto-rebuilt by `ensureImage()` in
+`orchestrator/src/podman.js` whenever these sources change). It started as a
+standalone de-risking exercise for the hardest sandbox constraints — **read-only
+host `.git`**, **commit-identity enforcement**, a **host-visible signal
+channel** — before the orchestrator existed, which is why `scripts/demo.sh`
+still drives it standalone with the dependency-free stub `mcp-server/` instead
+of real Claude Code, offline, without an orchestrator in the loop.
 
-See `../design/` for the full design; this validates its riskiest assumptions.
+See `../../design/` for the full design; this validates its riskiest assumptions.
 
 ## Layout
 

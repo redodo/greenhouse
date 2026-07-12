@@ -294,7 +294,7 @@ OS argv-size limits.
   exec` client; whether Podman promptly propagates that into the actual
   `claude` process running inside the container (vs. leaving a short-lived
   orphan until it next tries to write to its now-closed stdout) hasn't been
-  verified against a real container — worth confirming with `prototype/`'s
+  verified against a real container — worth confirming with `orchestrator/sandbox/`'s
   real-turn script.
 - **Signal file rotation/GC:** `signals.jsonl` is destroyed with the clone on
   Adopt; for `ABANDONED` it lives until manual prune (acceptable as audit log).

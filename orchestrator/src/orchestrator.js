@@ -1043,7 +1043,7 @@ export class Orchestrator extends EventEmitter {
       // stub MCP server, ...) changed since it was last built, so a new task
       // never runs against a stale image. Skipped when imageDir doesn't point
       // at a real Containerfile (e.g. a packaged deployment that pre-builds
-      // the image and doesn't ship prototype/ alongside the orchestrator).
+      // the image and doesn't ship sandbox/ alongside the orchestrator).
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
         await ensureImage(this.config.image, this.config.imageDir);
       }

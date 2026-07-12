@@ -32,12 +32,16 @@ agent/orchestrator flow and adopted back in.
 - **`app/`** — the Electron + React + TypeScript desktop UI (inbox, clarify chat,
   review view). Talks to the orchestrator over a child-process stdio protocol,
   not by importing it directly (see Architecture below).
-- **`prototype/`** — an earlier, standalone de-risking exercise: a minimal
-  container + entrypoint + stub MCP server that proved the sandbox guarantees
-  (read-only host `.git`, forced commit identity, host-visible signal file)
-  before the real orchestrator/app existed. Still useful as the smallest
-  reproduction of the sandbox mechanics and as `scripts/run-real-turn.sh`, which
-  drives one real Claude Code turn end-to-end.
+- **`orchestrator/sandbox/`** — the container image sources (Containerfile,
+  entrypoint, git hooks, MCP server) that `orchestrator/src/podman.js`'s
+  `ensureImage()` builds and auto-rebuilds on change; `orchestrator/src/config.js`
+  points at it by default. Started life as `prototype/`, an earlier standalone
+  de-risking exercise proving the sandbox guarantees (read-only host `.git`,
+  forced commit identity, host-visible signal file) before the real
+  orchestrator/app existed — moved alongside the orchestrator once it outgrew
+  that role. Still useful as the smallest reproduction of the sandbox mechanics
+  and as `scripts/run-real-turn.sh`, which drives one real Claude Code turn
+  end-to-end.
 
 There is no root `package.json` — `app/` and `orchestrator/` are independent
 projects with their own lockfiles/toolchains (see below), not an npm workspace.
@@ -83,12 +87,13 @@ scripts plus manual runs through the app.
 Requires: system `node` on PATH (the orchestrator server is spawned by the app
 under system Node, not Electron's bundled one, because it needs `node:sqlite`),
 rootless Podman configured, and the `adoption-agent:real` image built (see
-`prototype/`).
+`orchestrator/sandbox/`) — or just let the orchestrator build it on first task
+creation via `ensureImage()`.
 
-### Prototype (`prototype/`) — container sandbox de-risking
+### Sandbox image (`orchestrator/sandbox/`) — container sandbox sources
 
 ```sh
-cd prototype
+cd orchestrator/sandbox
 bash scripts/build.sh              # build the adoption-agent image
 bash scripts/demo.sh               # offline end-to-end sandbox-guarantee check (stub MCP, no network)
 bash scripts/test-mcp.sh           # drive the stub MCP server standalone
@@ -147,7 +152,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   without entering the container.
 - The agent commits under a **forced identity** (`agent@adoption.local`), backed
   up by `pre-commit`/`pre-push` hooks that reject commits to protected branches
-  (`master`/`main`/`trunk`) or non-agent identities. See `prototype/hooks/` for
+  (`master`/`main`/`trunk`) or non-agent identities. See `orchestrator/sandbox/hooks/` for
   the actual hook scripts and `design/container-sandbox.md` §6 for the guarantee
   table (G1–G7).
 - **One task = one long-lived Claude Code session**, driven turn-by-turn via
