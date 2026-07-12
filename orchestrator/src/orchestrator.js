@@ -178,6 +178,8 @@ export class Orchestrator extends EventEmitter {
   answerClarification(taskId, answers) {
     const task = this.getTask(taskId);
     this.enqueueTurn(taskId, 'clarify_answers', buildPrompt('clarify_answers', task, { answers }));
+    this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
+    this.emit('task:updated', this.getTask(taskId));
     this.tick();
   }
 
@@ -214,7 +216,7 @@ export class Orchestrator extends EventEmitter {
       .prepare(`SELECT * FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
       .get(taskId);
     if (!last) throw new Error('no turn to retry');
-    this.updateTask(taskId, { error: null });
+    this.updateTask(taskId, { error: null, updated_at: now() }); // turn-take: human -> ai
     this.enqueueTurn(taskId, last.reason, last.prompt);
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
@@ -485,7 +487,9 @@ export class Orchestrator extends EventEmitter {
 
     this.db.prepare(`UPDATE thread SET submitted=1 WHERE task_id=? AND submitted=0`).run(taskId);
     this.enqueueTurn(taskId, 'review_batch', buildPrompt('review_batch', task, { comments }));
+    this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
     this.emit('thread:updated', { taskId });
+    this.emit('task:updated', this.getTask(taskId));
     this.tick();
   }
 
@@ -522,6 +526,7 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', task));
+    this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
   }
@@ -834,12 +839,12 @@ export class Orchestrator extends EventEmitter {
         const why = code !== 0
           ? `claude exit ${code}${err ? `: ${err.split('\n').slice(-3).join(' ')}` : ''}`
           : 'no terminal signal';
-        this.updateTask(task.id, { lifecycle: 'FAILED', error: why });
+        this.updateTask(task.id, { lifecycle: 'FAILED', error: why, updated_at: now() }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
       }
     } catch (e) {
       if (this.getTask(task.id)) {
-        this.updateTask(task.id, { lifecycle: 'FAILED', error: String(e) });
+        this.updateTask(task.id, { lifecycle: 'FAILED', error: String(e), updated_at: now() }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
       }
     } finally {
@@ -986,6 +991,7 @@ export class Orchestrator extends EventEmitter {
       case 'ask_human':
         this.updateTask(taskId, {
           lifecycle: 'CLARIFYING', waiting_for: 'human', pending_payload: JSON.stringify(p),
+          updated_at: now(), // turn-take: ai -> human
         });
         this.emit('task:needs_clarification', { taskId, questions: p.questions || [], context: p.context });
         break;
@@ -1000,6 +1006,7 @@ export class Orchestrator extends EventEmitter {
           lifecycle: 'AWAITING_REVIEW', waiting_for: null,
           head_commit: head, pending_payload: JSON.stringify(p),
           summary: p.summary && (headChanged || !cur.summary) ? p.summary : cur.summary,
+          updated_at: now(), // turn-take: ai -> human
         });
         this.recomputeMergeability(taskId);
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
@@ -1093,13 +1100,17 @@ export class Orchestrator extends EventEmitter {
     return this.db.prepare(`SELECT * FROM task ORDER BY created_at DESC`).all();
   }
 
+  // Note: does NOT touch `updated_at` — that only advances on a turn-take
+  // (human -> ai / ai -> human), not on every field write (progress ticks,
+  // token counters, container bookkeeping, …). Callers that mark a turn-take
+  // pass `updated_at: now()` explicitly alongside their other fields.
   updateTask(id, fields) {
     const keys = Object.keys(fields);
     if (!keys.length) return;
     const set = keys.map((k) => `${k}=?`).join(', ');
     this.db
-      .prepare(`UPDATE task SET ${set}, updated_at=? WHERE id=?`)
-      .run(...keys.map((k) => fields[k]), now(), id);
+      .prepare(`UPDATE task SET ${set} WHERE id=?`)
+      .run(...keys.map((k) => fields[k]), id);
   }
 
   enqueueTurn(taskId, reason, prompt) {

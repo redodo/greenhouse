@@ -56,7 +56,7 @@ CREATE TABLE task (
   blocked_until  INTEGER,                 -- rate-limit backoff wake time (host clock)
   error          TEXT,                    -- last failure detail, if any
   created_at     INTEGER NOT NULL,
-  updated_at     INTEGER NOT NULL
+  updated_at     INTEGER NOT NULL          -- bumped only on a turn-take (human->ai / ai->human), not on every field write
 );
 
 -- The pending/running unit of agent work (§3). At most one live row per task.
