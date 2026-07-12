@@ -27,6 +27,8 @@ export function buildPrompt(reason, task, extra = {}) {
     `Before installing anything, detect the repo's package manager from its lockfile ` +
     `(yarn.lock, bun.lock, pnpm-lock.yaml, package-lock.json, poetry.lock, uv.lock, ...) and ` +
     `stick to it — using the wrong one creates a stray lockfile you'll have to clean up. ` +
+    `\`uv\` is installed for Python work — prefer it over pip (e.g. \`uv pip install\`, ` +
+    `\`uv venv\`, \`uv run\`) unless the repo's existing tooling already commits to something else. ` +
     `Use report_progress for major steps. \`reply\` posts a quick note to the human immediately ` +
     `without ending your turn (unlike submit_for_review's reply, which only arrives once ` +
     `you're done) — it's optional and not needed before every big change; use it mainly when ` +
