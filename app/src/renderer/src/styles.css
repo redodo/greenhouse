@@ -79,10 +79,10 @@ samp {
   gap: 4px;
 }
 .rail-logo {
-  font-size: 24px;
-  text-align: center;
-  line-height: 1;
-  padding: 4px 0 10px;
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 10px;
+  color: var(--muted);
   user-select: none;
 }
 .rail-item {

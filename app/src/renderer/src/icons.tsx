@@ -3,6 +3,34 @@ import React from 'react';
 // Custom line icons for the nav rail. Stroke uses currentColor so each icon
 // inherits its rail-item's state color (muted → text on hover/active).
 
+// App mark: a greenhouse pane (rounded glass panel) with a sprout growing
+// inside — replaces the old plain 🌱 emoji with a bespoke vector logo in the
+// same line-icon language as the rest of the rail.
+export function LogoIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="22"
+      height="22"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* glasshouse pane */}
+      <path d="M12 2.5 21 8v13H3V8Z" />
+      {/* roof ridge / center mullion */}
+      <path d="M12 2.5V9" />
+      {/* sprout: stem + two curling leaves */}
+      <path d="M12 21v-8" />
+      <path d="M12 15c0-2.2 1.8-4 4-4-0.4 2.4-2 4-4 4Z" />
+      <path d="M12 17c0-2.2-1.8-4-4-4 0.4 2.4 2 4 4 4Z" />
+    </svg>
+  );
+}
+
 // Requests: a request/document arriving into an inbox tray (incoming arrow +
 // tray with an open "mouth"). Mirrors the old 📥 semantics, bespoke to the app.
 export function RequestsIcon(): React.ReactElement {

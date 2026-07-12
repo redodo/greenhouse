@@ -4,7 +4,7 @@ import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import TaskDetail from './TaskDetail';
 import { LIFECYCLE_COLORS } from './lifecycle';
-import { RequestsIcon, GearIcon } from './icons';
+import { RequestsIcon, GearIcon, LogoIcon } from './icons';
 
 // Gmail-inbox-style timestamp: time if today, "Mon D" if this year, else date.
 function fmtWhen(ts: number): string {
@@ -154,7 +154,9 @@ export default function App(): React.ReactElement {
   return (
     <div className="layout">
       <nav className="nav-rail">
-        <div className="rail-logo" title="Greenhouse">🌱</div>
+        <div className="rail-logo" title="Greenhouse">
+          <LogoIcon />
+        </div>
         <button
           className={`rail-item ${nav === 'requests' ? 'active' : ''}`}
           title="Requests"
