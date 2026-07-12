@@ -241,6 +241,10 @@ samp {
   /* scroll anchoring would fight the scroll-driven header shrink (it adjusts
      scrollTop when the header's height changes → feedback loop / jump-back) */
   overflow-anchor: none;
+  /* lets the files-changed rail respond to *this pane's* width (the task-list
+     sidebar next to it also eats into the window, so a viewport media query
+     would be wrong) rather than the whole window's */
+  container-type: inline-size;
 }
 .detail > .detail-pane,
 .detail > .banner {
@@ -696,6 +700,33 @@ samp {
   /* M3 scrim fade-in */
   animation: scrim-in 140ms linear;
 }
+/* files-changed tree sheet slides in from the left instead of the right */
+.sheet-backdrop.from-left {
+  justify-content: flex-start;
+}
+.file-rail.sheet {
+  position: static;
+  width: 280px;
+  max-width: 85vw;
+  height: 100vh;
+  max-height: 100vh;
+  border-right: 1px solid var(--border);
+  box-shadow: 8px 0 24px rgba(0, 0, 0, 0.4);
+  animation: sheet-in-left 200ms cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+.file-rail.sheet.closing {
+  animation: sheet-out-left 140ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+}
+@keyframes sheet-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes sheet-out-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
 .activity-sheet {
   width: 440px;
   max-width: 92vw;
@@ -737,7 +768,8 @@ samp {
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet-backdrop,
-  .activity-sheet {
+  .activity-sheet,
+  .file-rail.sheet {
     animation: none;
   }
 }
@@ -1231,9 +1263,17 @@ samp {
 .review-cols {
   display: flex;
   align-items: flex-start;
+  position: relative;
 }
-.commit-rail {
-  flex: 0 0 220px;
+/* Files-changed sidebar: a directory tree of the files in the current diff
+   (GitHub-PR-style), replacing the old per-commit rail — commits already have
+   their own tab. Docked + sticky at normal widths; the user can pin it closed
+   (.collapsed, replaced by a slim expand tab) at any width, and it gives up
+   its column entirely on narrow containers in favor of a from-left overlay
+   sheet (see .sheet-backdrop.from-left / .file-rail.sheet below). */
+.file-rail {
+  flex: 0 0 260px;
+  width: 260px;
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -1243,36 +1283,121 @@ samp {
   align-self: flex-start;
   z-index: 2;
   background: var(--panel); /* solid, so nothing shows through while stuck */
+  max-height: calc(100vh - var(--head-h, 0px) - var(--bar-h, 48px));
+  overflow-y: auto;
 }
-.commit-item {
+.rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+.rail-icon-btn {
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px 7px;
+  font-size: 13px;
+  border-radius: 5px;
+  line-height: 1.4;
+}
+.rail-icon-btn:hover {
+  background: var(--panel2);
+  color: var(--text);
+}
+/* slim strip shown in place of the docked rail when the user collapses it */
+.rail-expand-tab {
+  flex: 0 0 auto;
+  align-self: stretch;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 4px;
+  position: sticky;
+  top: calc(var(--head-h, 0px) + var(--bar-h, 48px));
+}
+.rail-expand-tab:hover {
+  background: var(--panel2);
+  color: var(--text);
+}
+.rail-toggle-row {
+  display: none;
+}
+.rail-toggle-mobile {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+/* narrow container (e.g. window shrunk with the task list still open beside
+   this panel): the docked tree/expand-tab give up their column; the toggle
+   row opens the tree as an overlay sheet instead. Keyed off the .detail
+   scroll container's inline size, not the viewport, since the task-list
+   sidebar's width also eats into the space actually available here. */
+@container (max-width: 820px) {
+  .file-rail:not(.sheet),
+  .rail-expand-tab {
+    display: none;
+  }
+  .rail-toggle-row {
+    display: block;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+}
+.tree-dir-row,
+.tree-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
   text-align: left;
   border: none;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: var(--panel);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  background: none;
+  padding: 4px 8px;
+  font-size: 12.5px;
   cursor: pointer;
+  color: var(--text);
 }
-.commit-item:hover {
+.tree-dir-row:hover,
+.tree-file:hover {
   background: var(--panel2);
 }
-.commit-item.active {
+.tree-file.active {
   background: var(--panel2);
   border-left: 3px solid var(--accent);
-  padding-left: 7px;
+  padding-left: 5px;
 }
-.commit-item .ci-title {
-  font-size: 13px;
+.tree-caret {
+  flex: 0 0 auto;
+  width: 10px;
+  color: var(--muted);
+}
+.tree-dir-name {
+  font-weight: 600;
+  color: var(--muted);
+}
+.tree-file-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.commit-item .ci-meta {
+.tree-file-stat {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
   font-size: 11px;
-  color: var(--muted);
 }
 /* GitHub-style commit page header: message + body, meta row, prev/next nav */
 .commit-head-card {
@@ -1281,6 +1406,22 @@ samp {
   background: var(--panel);
   margin-bottom: 12px;
   overflow: clip;
+}
+.chc-all {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 12px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.chc-all:hover {
+  color: var(--text);
 }
 .chc-top {
   display: flex;
@@ -1352,6 +1493,9 @@ samp {
   /* clip (not hidden): rounds the corners without creating a scroll container,
      so the sticky .file-head keeps sticking against the .detail scroller */
   overflow: clip;
+  /* so scrollIntoView (from a file-tree click) stops below the sticky
+     request header + review bar instead of tucking underneath them */
+  scroll-margin-top: calc(var(--head-h, 0px) + var(--bar-h, 48px) + 8px);
 }
 .file.viewed .file-head code {
   color: var(--muted);

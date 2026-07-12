@@ -71,11 +71,13 @@ function CommitHeader({
   commits,
   sha,
   onNav,
+  onAllChanges,
   readOnly,
 }: {
   commits: Commit[];
   sha: string;
   onNav: (sha: string) => void;
+  onAllChanges: () => void;
   readOnly?: boolean;
 }): React.ReactElement | null {
   const idx = commits.findIndex((c) => c.sha === sha);
@@ -83,6 +85,9 @@ function CommitHeader({
   if (!c) return null;
   return (
     <div className="commit-head-card">
+      <button className="chc-all" onClick={onAllChanges} title="Back to the full diff">
+        ← All changes
+      </button>
       <div className="chc-top">
         <div className="chc-msg">
           <div className="chc-subject">{c.subject}</div>
@@ -154,6 +159,153 @@ function DiffSummary({
   );
 }
 
+// ---- Files-changed sidebar: a directory tree of the current diff's files ---
+// (GitHub-PR-style), replacing the old per-commit rail — commits already have
+// their own tab, so there's no need to duplicate that listing here.
+type TreeDir = { kind: 'dir'; name: string; path: string; children: TreeEntry[] };
+type TreeLeaf = { kind: 'file'; name: string; path: string; file: DiffFile };
+type TreeEntry = TreeDir | TreeLeaf;
+
+function buildFileTree(files: DiffFile[]): TreeEntry[] {
+  const root: TreeEntry[] = [];
+  const dirs = new Map<string, TreeDir>(); // full dir path -> node
+  for (const f of files) {
+    const parts = f.path.split('/');
+    let siblings = root;
+    let prefix = '';
+    for (let i = 0; i < parts.length - 1; i++) {
+      prefix = prefix ? `${prefix}/${parts[i]}` : parts[i];
+      let dir = dirs.get(prefix);
+      if (!dir) {
+        dir = { kind: 'dir', name: parts[i], path: prefix, children: [] };
+        dirs.set(prefix, dir);
+        siblings.push(dir);
+      }
+      siblings = dir.children;
+    }
+    siblings.push({ kind: 'file', name: parts[parts.length - 1], path: f.path, file: f });
+  }
+  const sortEntries = (entries: TreeEntry[]) => {
+    entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1));
+    for (const e of entries) if (e.kind === 'dir') sortEntries(e.children);
+  };
+  sortEntries(root);
+  return root;
+}
+
+const fileDomId = (path: string) => `file:${path}`;
+
+function TreeNode({
+  entry,
+  depth,
+  activePath,
+  onSelect,
+}: {
+  entry: TreeEntry;
+  depth: number;
+  activePath: string | null;
+  onSelect: (path: string) => void;
+}): React.ReactElement {
+  const [open, setOpen] = useState(true);
+  const pad = 8 + depth * 14;
+  if (entry.kind === 'dir') {
+    return (
+      <div className="tree-dir">
+        <button className="tree-dir-row" style={{ paddingLeft: pad }} onClick={() => setOpen((o) => !o)}>
+          <span className="tree-caret">{open ? '▾' : '▸'}</span>
+          <span className="tree-dir-name">{entry.name}</span>
+        </button>
+        {open &&
+          entry.children.map((c) => (
+            <TreeNode key={c.path} entry={c} depth={depth + 1} activePath={activePath} onSelect={onSelect} />
+          ))}
+      </div>
+    );
+  }
+  const stat = fileStat(entry.file);
+  return (
+    <button
+      className={`tree-file ${activePath === entry.path ? 'active' : ''}`}
+      style={{ paddingLeft: pad }}
+      onClick={() => onSelect(entry.path)}
+      title={entry.path}
+    >
+      <span className={`fstatus ${entry.file.status}`}>{entry.file.status[0].toUpperCase()}</span>
+      <span className="tree-file-name">{entry.name}</span>
+      <span className="tree-file-stat">
+        {stat.add > 0 && <span className="adds">+{stat.add}</span>}
+        {stat.del > 0 && <span className="dels">−{stat.del}</span>}
+      </span>
+    </button>
+  );
+}
+
+function FileTree({
+  files,
+  activePath,
+  onSelect,
+}: {
+  files: DiffFile[];
+  activePath: string | null;
+  onSelect: (path: string) => void;
+}): React.ReactElement {
+  const tree = useMemo(() => buildFileTree(files), [files]);
+  return (
+    <div className="file-tree">
+      {tree.map((e) => (
+        <TreeNode key={e.path} entry={e} depth={0} activePath={activePath} onSelect={onSelect} />
+      ))}
+    </div>
+  );
+}
+
+// From-left overlay variant of the tree, shown on narrow containers (see the
+// `@container` rule in styles.css) — same close-on-Escape/backdrop pattern as
+// ActivitySheet, just sliding in from the opposite side.
+function FileRailSheet({
+  files,
+  activePath,
+  onSelect,
+  onClose,
+}: {
+  files: DiffFile[];
+  activePath: string | null;
+  onSelect: (path: string) => void;
+  onClose: () => void;
+}): React.ReactElement {
+  const [closing, setClosing] = useState(false);
+  const requestClose = () => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(onClose, 140);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <div className={`sheet-backdrop from-left ${closing ? 'closing' : ''}`} onClick={requestClose}>
+      <aside className={`file-rail sheet ${closing ? 'closing' : ''}`} onClick={(e) => e.stopPropagation()}>
+        <div className="rail-head">
+          <span>Files changed</span>
+          <button className="rail-icon-btn" onClick={requestClose} title="Close">
+            ✕
+          </button>
+        </div>
+        <FileTree
+          files={files}
+          activePath={activePath}
+          onSelect={(p) => {
+            onSelect(p);
+            requestClose();
+          }}
+        />
+      </aside>
+    </div>
+  );
+}
+
 export type ReviewTab = 'conversation' | 'commits' | 'checks' | 'files';
 export type ReviewMeta = {
   commits: number;
@@ -192,6 +344,19 @@ export default function ReviewView({
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
   const seededCollapse = useRef(false);
+  // Files-changed sidebar: user-pinned collapse (persisted) + the narrow-
+  // container overlay sheet (see .file-rail / .file-rail.sheet in styles.css).
+  const [railCollapsed, setRailCollapsedState] = useState(() => localStorage.getItem('filesRailCollapsed') === '1');
+  const [railSheetOpen, setRailSheetOpen] = useState(false);
+  const [activeFile, setActiveFile] = useState<string | null>(null);
+  const setRailCollapsed = (v: boolean) => {
+    localStorage.setItem('filesRailCollapsed', v ? '1' : '0');
+    setRailCollapsedState(v);
+  };
+  const selectFile = (path: string) => {
+    setActiveFile(path);
+    document.getElementById(fileDomId(path))?.scrollIntoView({ block: 'start' });
+  };
   // Rendering the diff (highlight every line of every file) is expensive. Apply
   // the fetched data inside a transition so that render is interruptible and
   // doesn't lock up input — a new task selection can preempt it.
@@ -541,33 +706,47 @@ export default function ReviewView({
         ) : null)}
       {review.diffError && <div className="banner">diff error: {review.diffError}</div>}
 
+      <div className="rail-toggle-row">
+        <button className="rail-toggle-mobile" onClick={() => setRailSheetOpen(true)} title="Show files changed">
+          ☰ {files.length} file{files.length === 1 ? '' : 's'} changed
+        </button>
+      </div>
+
+      {railSheetOpen && (
+        <FileRailSheet
+          files={files}
+          activePath={activeFile}
+          onSelect={selectFile}
+          onClose={() => setRailSheetOpen(false)}
+        />
+      )}
+
       <div className="review-cols">
-        <div className="commit-rail">
-          <button
-            className={`commit-item ${view === 'ALL' ? 'active' : ''}`}
-            onClick={() => setView('ALL')}
-          >
-            <span className="ci-title">All changes</span>
-            <span className="ci-meta">{review.commits.length} commits</span>
+        {railCollapsed ? (
+          <button className="rail-expand-tab" onClick={() => setRailCollapsed(false)} title="Show file tree">
+            ›
           </button>
-          {review.commits.map((c) => (
-            <button
-              key={c.sha}
-              className={`commit-item ${view === c.sha ? 'active' : ''}`}
-              onClick={() => setView(c.sha)}
-              title={`${c.author} · ${c.date}`}
-            >
-              <span className="ci-title">{c.subject}</span>
-              <span className="ci-meta">
-                <code>{c.shortSha}</code> {c.author} · {c.date}
-              </span>
-            </button>
-          ))}
-        </div>
+        ) : (
+          <div className="file-rail">
+            <div className="rail-head">
+              <span>Files changed</span>
+              <button className="rail-icon-btn" onClick={() => setRailCollapsed(true)} title="Collapse sidebar">
+                ‹
+              </button>
+            </div>
+            <FileTree files={files} activePath={activeFile} onSelect={selectFile} />
+          </div>
+        )}
 
         <div className="diff">
           {view !== 'ALL' && (
-            <CommitHeader commits={review.commits} sha={view} onNav={setView} readOnly={readOnly} />
+            <CommitHeader
+              commits={review.commits}
+              sha={view}
+              onNav={setView}
+              onAllChanges={() => setView('ALL')}
+              readOnly={readOnly}
+            />
           )}
           <DiffSummary files={files} viewedCount={viewedCount} showViewed={view === 'ALL'} />
           {files.length === 0 && <p className="empty">No changes.</p>}
@@ -680,7 +859,7 @@ function FileDiff({
     drag && drag.side === side && line >= Math.min(drag.a, drag.b) && line <= Math.max(drag.a, drag.b);
 
   return (
-    <div className={`file ${viewed ? 'viewed' : ''}`}>
+    <div id={fileDomId(file.path)} className={`file ${viewed ? 'viewed' : ''}`}>
       <div className="file-head">
         <button className="collapse-toggle" onClick={onToggleCollapse} title={collapsed ? 'Expand' : 'Collapse'}>
           {collapsed ? '▸' : '▾'}
