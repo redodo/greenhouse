@@ -45,6 +45,7 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'submitReview', { taskId, note }),
   adoptTask: (taskId: string, branch?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'adoptTask', { taskId, branch }),
+  mergeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'mergeTask', { taskId }),
   refreshUpstream: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'refreshUpstream', { taskId }),
   rebaseWithAgent: (taskId: string) =>

@@ -22,6 +22,7 @@ import {
   structuredDiff,
   mergeability,
   adopt,
+  mergeToBase,
   migrateLine,
   commitList,
   commitDiff,
@@ -492,6 +493,31 @@ export class Orchestrator extends EventEmitter {
       lifecycle: 'ADOPTED',
       adopted_branch: result.branch,
       adopted_sha: result.sha,
+      adopted_base_sha: baseSha,
+    });
+    await this.destroyTask(taskId);
+    this.emit('task:updated', this.getTask(taskId));
+    return result;
+  }
+
+  // Merge to base: integrate the task's work directly into the host repo's base
+  // branch (advances base), then destroy the task. For small projects where a
+  // separate branch + PR is overkill. The recorded refs let the diff be
+  // recomputed from the host repo afterward (same as Adopt).
+  async mergeTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const baseSha = git(this.cloneRepoDir(task), ['rev-parse', task.base_branch]).out || null;
+    const result = mergeToBase({
+      hostRepoDir: this.hostRepoDir(task),
+      cloneRepoDir: this.cloneRepoDir(task),
+      taskBranch: `task/${task.id}`,
+      base: task.base_branch,
+    });
+    this.updateTask(taskId, {
+      lifecycle: 'MERGED',
+      adopted_branch: result.branch,
+      adopted_sha: result.taskSha,
       adopted_base_sha: baseSha,
     });
     await this.destroyTask(taskId);

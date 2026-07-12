@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS task (
   docker_enabled INTEGER NOT NULL DEFAULT 0, -- vestigial: every task now runs DinD unconditionally
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
   viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
-  lifecycle      TEXT NOT NULL,            -- QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|ABANDONED|FAILED
+  lifecycle      TEXT NOT NULL,            -- QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
   run_state      TEXT NOT NULL,            -- idle|running|blocked
   waiting_for    TEXT,                     -- human|slot|NULL
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',

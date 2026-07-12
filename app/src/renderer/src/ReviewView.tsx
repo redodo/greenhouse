@@ -325,6 +325,17 @@ export default function ReviewView({
       setBusy('');
     }
   };
+  const mergeToBase = async () => {
+    if (!confirm(`Merge this work into ${base} in your repo? This advances ${base} directly.`)) return;
+    setBusy('merging');
+    try {
+      await window.api.mergeTask(taskId);
+    } catch (e: any) {
+      alert('Merge failed: ' + (e?.message || e));
+    } finally {
+      setBusy('');
+    }
+  };
   const refresh = async () => {
     setBusy('refreshing');
     try {
@@ -381,7 +392,9 @@ export default function ReviewView({
               <span className="check-name">Mergeability</span>
               <span className="check-desc">
                 {review.adopted
-                  ? `adopted as ${review.adoptedBranch}`
+                  ? review.task.lifecycle === 'MERGED'
+                    ? `merged into ${review.adoptedBranch}`
+                    : `adopted as ${review.adoptedBranch}`
                   : merge === 'CLEAN'
                     ? `merges cleanly into ${base}`
                     : merge === 'CONFLICTS'
@@ -430,7 +443,9 @@ export default function ReviewView({
       <div className="review-bar" ref={barRef}>
         {readOnly ? (
           <>
-            <span className="merge ADOPTED">adopted → {review.adoptedBranch}</span>
+            <span className="merge ADOPTED">
+              {review.task.lifecycle === 'MERGED' ? 'merged' : 'adopted'} → {review.adoptedBranch}
+            </span>
             <span className="ro-note">Read-only history — {review.commits.length} commit(s)</span>
           </>
         ) : (
@@ -476,7 +491,19 @@ export default function ReviewView({
               disabled={!!busy || working}
               title={working ? 'Wait for the agent to finish' : 'Import as a new branch'}
             >
-              Adopt…
+              Adopt as branch…
+            </button>
+            <button
+              className="adopt"
+              onClick={mergeToBase}
+              disabled={!!busy || working || review.mergeability === 'CONFLICTS'}
+              title={
+                review.mergeability === 'CONFLICTS'
+                  ? `Resolve conflicts with ${base} first`
+                  : `Merge this work into ${base} in your repo`
+              }
+            >
+              {busy === 'merging' ? 'Merging…' : `Merge to ${base}`}
             </button>
           </>
         )}

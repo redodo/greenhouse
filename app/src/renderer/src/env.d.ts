@@ -143,6 +143,7 @@ declare global {
       setThreadStatus(taskId: string, threadId: string, status: 'open' | 'resolved'): Promise<void>;
       submitReview(taskId: string, note?: string): Promise<void>;
       adoptTask(taskId: string, branch?: string): Promise<{ branch: string; sha: string }>;
+      mergeTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
       refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
       rebaseWithAgent(taskId: string): Promise<void>;
       destroyTask(taskId: string): Promise<boolean>;

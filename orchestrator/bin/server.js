@@ -51,6 +51,7 @@ const handlers = {
   setThreadStatus: (args) => orch.setThreadStatus(args),
   submitReview: ({ taskId, note }) => orch.submitReview(taskId, note),
   adoptTask: ({ taskId, branch }) => orch.adoptTask(taskId, branch),
+  mergeTask: ({ taskId }) => orch.mergeTask(taskId),
   refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),
   rebaseWithAgent: ({ taskId }) => orch.rebaseWithAgent(taskId),
   destroyTask: async ({ taskId }) => {

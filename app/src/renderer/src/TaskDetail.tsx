@@ -101,6 +101,8 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
             ? { label: 'Awaiting review', spin: false }
             : task.lifecycle === 'ADOPTED'
               ? { label: 'Adopted', spin: false }
+              : task.lifecycle === 'MERGED'
+              ? { label: 'Merged', spin: false }
               : task.lifecycle === 'FAILED'
                 ? { label: 'Failed', spin: false }
                 : { label: 'Idle', spin: false };
@@ -110,6 +112,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const inReview =
     task.lifecycle === 'AWAITING_REVIEW' ||
     task.lifecycle === 'ADOPTED' ||
+    task.lifecycle === 'MERGED' ||
     (['WORKING', 'REBASING'].includes(task.lifecycle) && !!task.head_commit);
 
   const doDelete = async () => {
@@ -186,7 +189,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
         )}
 
         <div className="detail-subhead">
-          {!['ADOPTED', 'ABANDONED'].includes(task.lifecycle) &&
+          {!['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle) &&
             (task.paused ? (
               <button
                 className="pause-btn"
@@ -332,6 +335,13 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               </section>
             )}
 
+            {task.lifecycle === 'MERGED' && (
+              <section className="adopted">
+                ✓ Merged into <code>{task.adopted_branch}</code> in your repo (the diff in Files
+                changed is read-only).
+              </section>
+            )}
+
             {/* Agent's markdown summary of the submitted work */}
             <Summary source={task.summary} />
 
@@ -359,7 +369,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                       thread={t}
                       taskId={task.id}
                       onReload={() => {}}
-                      readOnly={task.lifecycle === 'ADOPTED'}
+                      readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
                     />
                   </div>
                 ))}
