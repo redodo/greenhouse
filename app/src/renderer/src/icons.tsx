@@ -79,6 +79,53 @@ export function GearIcon(): React.ReactElement {
   );
 }
 
+// Token nav-rail icon: a key, for when a valid Claude token is present.
+export function TokenIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="19"
+      height="19"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="15" r="3.5" />
+      <path d="M10.5 12.5 19 4" />
+      <path d="M16 7l2.5 2.5" />
+      <path d="M19 4l2 2" />
+    </svg>
+  );
+}
+
+// Token nav-rail icon: a triangular alert, for when no valid Claude token is
+// set — same key silhouette would read as "fine", so this swaps to a
+// distinct warning mark instead of just recoloring one glyph.
+export function TokenMissingIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="19"
+      height="19"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3.5 21.5 20h-19Z" />
+      <path d="M12 9.5v5" />
+      <circle cx="12" cy="17.2" r="0.15" fill="currentColor" />
+    </svg>
+  );
+}
+
 // Folder-picker button icon, used next to path inputs to open the OS directory
 // chooser.
 export function FolderIcon(): React.ReactElement {

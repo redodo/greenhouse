@@ -4,7 +4,7 @@ import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import TaskDetail from './TaskDetail';
 import { LIFECYCLE_COLORS } from './lifecycle';
-import { RequestsIcon, GearIcon, LogoIcon } from './icons';
+import { RequestsIcon, GearIcon, LogoIcon, TokenIcon, TokenMissingIcon } from './icons';
 
 // Gmail-inbox-style timestamp: time if today, "Mon D" if this year, else date.
 function fmtWhen(ts: number): string {
@@ -173,7 +173,7 @@ export default function App(): React.ReactElement {
           title={tokenOk ? 'Claude token' : 'No valid Claude token — click to set one'}
           onClick={() => setShowToken(true)}
         >
-          <span className="rail-icon">{tokenOk ? '🔑' : '⚠'}</span>
+          <span className="rail-icon">{tokenOk ? <TokenIcon /> : <TokenMissingIcon />}</span>
           <span className="rail-label">Token</span>
         </button>
         <button
