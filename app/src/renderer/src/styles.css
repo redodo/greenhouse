@@ -668,7 +668,7 @@ samp {
   background: var(--surface-alt);
   cursor: pointer;
   padding: 8px 12px;
-  margin-bottom: 12px;
+  margin: 12px;
   font-size: 13px;
   color: var(--muted);
   text-align: left;
