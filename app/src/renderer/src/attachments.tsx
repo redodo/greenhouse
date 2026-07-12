@@ -51,22 +51,7 @@ export function useAttachments() {
     if (images.length === 0) return t;
     return `${t}${t ? '\n\n' : ''}${images.map((a) => `![screenshot](${a.url})`).join('\n')}\n`;
   };
-  const inputRef = useRef<HTMLInputElement>(null);
-  const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    addFiles(e.target.files ?? []);
-    e.target.value = '';
-  };
-  return {
-    images,
-    isEmpty: images.length === 0,
-    addFiles,
-    remove,
-    clear,
-    withAttachments,
-    pick: () => inputRef.current?.click(),
-    inputRef,
-    onPick,
-  };
+  return { images, isEmpty: images.length === 0, addFiles, remove, clear, withAttachments };
 }
 
 export type Attachments = ReturnType<typeof useAttachments>;
@@ -91,29 +76,5 @@ export function AttachmentStrip({ attach }: { attach: Attachments }): React.Reac
         </div>
       ))}
     </div>
-  );
-}
-
-export function AttachImageButton({
-  attach,
-  title = 'Attach a screenshot',
-}: {
-  attach: Attachments;
-  title?: string;
-}): React.ReactElement {
-  return (
-    <>
-      <button type="button" className="attach-img-btn" title={title} onClick={attach.pick}>
-        📷
-      </button>
-      <input
-        ref={attach.inputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        style={{ display: 'none' }}
-        onChange={attach.onPick}
-      />
-    </>
   );
 }

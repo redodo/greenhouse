@@ -1926,11 +1926,6 @@ tr.hunk td.code {
 .composer button {
   margin-right: 6px;
 }
-.attach-img-btn {
-  font-size: 13px;
-  padding: 4px 8px;
-  line-height: 1;
-}
 
 /* Slack-style rich comment box (contentEditable; Markdown on the wire).
    Mirrors the shared input/textarea look below. */

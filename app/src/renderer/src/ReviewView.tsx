@@ -3,7 +3,7 @@ import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine } from './highlight';
-import { AttachImageButton, AttachmentStrip, useAttachments, type Attachments } from './attachments';
+import { AttachmentStrip, useAttachments, type Attachments } from './attachments';
 import RichTextArea from './richtext';
 
 // Stable hash of a file's diff content, so "viewed" auto-clears when it changes.
@@ -966,7 +966,6 @@ function FileDiff({
                                   : 'Add comment'}
                               </button>
                               <button onClick={() => setComposing(null)}>Cancel</button>
-                              <AttachImageButton attach={draftAttach} />
                             </div>
                           </div>
                         </td>
@@ -1064,7 +1063,6 @@ export function ThreadCard({
             ) : (
               <button onClick={() => setStatus('resolved')}>Resolve</button>
             )}
-            <AttachImageButton attach={replyAttach} />
           </div>
         </div>
       )}

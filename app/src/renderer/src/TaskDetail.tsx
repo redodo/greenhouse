@@ -4,7 +4,7 @@ import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './Revie
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
-import { AttachImageButton, AttachmentStrip, useAttachments } from './attachments';
+import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 
 // The task's linear conversation: backfills from getConversation, then appends
@@ -627,7 +627,6 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                           ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
                           : 'Reply'}
                   </button>
-                  <AttachImageButton attach={answerAttach} />
                 </div>
               </section>
             )}
