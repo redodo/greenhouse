@@ -32,6 +32,16 @@ function image(s: string): string {
     .replace(
       /!\[([^\]]*)\]\((data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/g,
       (_m, alt, u) => `<img src="${u}" alt="${alt}" loading="lazy" />`,
+    )
+    // A `sandbox-file:` reference (mcp-contract.md §7) that never got rewritten
+    // into a data: URI — that rewrite is supposed to happen host-side, in
+    // applySignal, before the text is ever stored, so seeing this here means
+    // that step was skipped (e.g. an older orchestrator build handled the
+    // signal, or the agent used the shortcut in a field that doesn't support
+    // it). Show a clear notice instead of the raw, meaningless markdown syntax.
+    .replace(
+      /!\[([^\]]*)\]\(sandbox-file:[^)\s]*\)/g,
+      () => '<span class="md-broken-img">⚠ screenshot reference could not be resolved</span>',
     );
 }
 
