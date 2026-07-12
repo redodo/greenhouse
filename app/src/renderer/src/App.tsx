@@ -20,6 +20,10 @@ function fmtWhen(ts: number): string {
   return d.toLocaleDateString([], { year: '2-digit', month: 'numeric', day: 'numeric' });
 }
 
+function taskDomId(id: string): string {
+  return `task:${id}`;
+}
+
 function stateLabel(t: Task): string {
   if (t.paused) return 'paused';
   if (t.run_state === 'running') return 'working…';
@@ -113,6 +117,13 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, [tasks]);
 
+  // Keep the selected request visible in the sidebar list, e.g. after j/k or
+  // Ctrl+↑/↓ moves the selection off-screen. No smooth animation — instant jump.
+  useEffect(() => {
+    if (!selected) return;
+    document.getElementById(taskDomId(selected))?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
+
   // Keyboard: 'r' opens a new request (ignored while typing), Ctrl/⌘-W closes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -199,6 +210,7 @@ export default function App(): React.ReactElement {
           {list.map((t) => (
             <li
               key={t.id}
+              id={taskDomId(t.id)}
               className={`task-item ${selected === t.id ? 'active' : ''}`}
               title="Ctrl/⌘-click or middle-click to open in a new window"
               onClick={(e) => {
