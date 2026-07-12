@@ -9,6 +9,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git ca-certificates unzip python3 \
     && rm -rf /var/lib/apt/lists/*
 
+# Playwright (headless browser automation), so the agent can take screenshots
+# and run browser tests. Browsers are cached under a fixed system path rather
+# than the default $HOME/.cache/ms-playwright, since the entrypoint rewrites
+# HOME to the workspace bind mount at runtime (this build stage runs as root
+# with HOME=/root) — a fixed path keeps the install found regardless of HOME.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+RUN npm install -g playwright @playwright/test \
+    && npx playwright install --with-deps chromium
+
 # Real runs install Claude Code (needs network at build):
 #   podman build --build-arg INSTALL_CLAUDE=true -t adoption-agent:real ...
 ARG INSTALL_CLAUDE=false
