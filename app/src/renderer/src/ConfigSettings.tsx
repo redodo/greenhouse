@@ -9,6 +9,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
   const [baseDir, setBaseDir] = useState('');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
+  const [maxConcurrent, setMaxConcurrent] = useState('');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -17,6 +18,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
       setBaseDir(c.settings.baseDir);
       setModel(c.settings.model);
       setEffort(c.settings.effort);
+      setMaxConcurrent(c.settings.maxConcurrent);
     };
     window.api.getConfig().then(apply);
     // Keep in sync if saved from another open window (modal + popout at once).
@@ -26,7 +28,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
   }, []);
 
   const save = async () => {
-    const c = await window.api.saveSettings({ baseDir, model, effort });
+    const c = await window.api.saveSettings({ baseDir, model, effort, maxConcurrent });
     setConfig(c);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
@@ -70,6 +72,17 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
           </select>
         </label>
       </div>
+
+      <label className="field-label">Maximum concurrent agents</label>
+      <p className="hint">How many task turns the orchestrator will run at the same time.</p>
+      <input
+        type="number"
+        min={1}
+        step={1}
+        value={maxConcurrent}
+        onChange={(e) => setMaxConcurrent(e.target.value)}
+        placeholder={`default${config ? ` (${config.defaultMaxConcurrent})` : ''}`}
+      />
 
       <div className="compose-actions">
         {saved && <span className="note">Saved.</span>}

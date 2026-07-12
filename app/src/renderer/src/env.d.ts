@@ -118,12 +118,14 @@ export type AppSettings = {
   baseDir: string;
   model: string;
   effort: string;
+  maxConcurrent: string;
 };
 
 export type Config = {
   defaultModel: string | null;
   models: string[];
   efforts: string[];
+  defaultMaxConcurrent: number;
   settings: AppSettings;
 };
 

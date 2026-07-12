@@ -3,7 +3,7 @@ import path from 'node:path';
 
 // User-configurable app defaults (Configuration modal), persisted as a small
 // JSON file — analogous to the token file, but for non-secret preferences.
-const DEFAULTS = { baseDir: '', model: '', effort: '' };
+const DEFAULTS = { baseDir: '', model: '', effort: '', maxConcurrent: '' };
 
 export function readSettings(settingsFile) {
   try {

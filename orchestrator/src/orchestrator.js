@@ -176,8 +176,16 @@ export class Orchestrator extends EventEmitter {
       defaultModel: model,
       models: ['opus', 'sonnet', 'haiku', 'fable'],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultMaxConcurrent: this.config.maxConcurrent,
       settings: readSettings(this.config.settingsFile),
     };
+  }
+
+  // Effective concurrency cap: the Configuration-modal override if it's a
+  // valid positive integer, else the app's configured default.
+  maxConcurrent() {
+    const n = Number(readSettings(this.config.settingsFile).maxConcurrent);
+    return Number.isInteger(n) && n > 0 ? n : this.config.maxConcurrent;
   }
 
   // Persist Configuration-modal edits (base dir / model / effort defaults).
@@ -804,7 +812,7 @@ export class Orchestrator extends EventEmitter {
 
   tick() {
     this.unblockElapsed();
-    while (this.runningCount() < this.config.maxConcurrent) {
+    while (this.runningCount() < this.maxConcurrent()) {
       const turn = this.nextQueuedTurn();
       if (!turn) break;
       // mark running synchronously so the loop won't re-pick this task
