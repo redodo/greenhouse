@@ -134,8 +134,10 @@ Cosmetic status ping for the fire-and-forget inbox. No state transition.
 ### 4.3 `reply` — non-terminal
 
 A quick conversational reply to the human, posted to the request conversation
-immediately, **without ending the turn** — e.g. to acknowledge a request or flag
-that a big change is coming before spending a long time on it. Unlike
+immediately, **without ending the turn**. Optional — not expected before every
+big change, just where it earns its keep: mainly when the request was, or
+raised, a question the agent already knows the answer to, so the human gets
+that answer right away instead of waiting for the whole change to land. Unlike
 `submit_for_review`'s `reply` (which arrives once, at the end of the turn, with
 that turn's whole activity attached), this can be called at any point mid-turn;
 the agent keeps working right after.
@@ -251,7 +253,7 @@ Notes:
 
 ```
 resume(prompt = task + clarification answers) → agent works
-  ↳ reply("This touches auth, so it'll take a while — starting now.") [non-terminal]
+  ↳ reply("Yes, this can reuse the existing session store — no new table needed.") [non-terminal]
   ↳ report_progress("scaffolding")                 [non-terminal]
   ↳ report_progress("testing", pct=0.8)            [non-terminal]
   ↳ submit_for_review(reason="initial")            [TERMINAL] → AWAITING_REVIEW, freeze, slot freed

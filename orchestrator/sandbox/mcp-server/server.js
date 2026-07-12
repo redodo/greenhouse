@@ -85,8 +85,9 @@ const TOOLS = [
   {
     name: 'reply',
     description:
-      'Post a quick conversational reply to the human right away, without ending your turn ' +
-      "— e.g. to acknowledge before commencing a big change. Non-terminal: keep working.",
+      'Post a quick conversational reply to the human right away, without ending your turn. ' +
+      'Optional — not needed before every big change; use it mainly when the request was, or ' +
+      "raised, a question you already know the answer to. Non-terminal: keep working.",
     inputSchema: {
       type: 'object',
       required: ['text'],
