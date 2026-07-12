@@ -665,7 +665,6 @@ samp {
 /* the agent's preparation work, folded into its comment */
 .turn-activity {
   display: block;
-  width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-alt);
