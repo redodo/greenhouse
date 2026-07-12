@@ -1,13 +1,13 @@
 :root {
-  /* gruvbox foreground on the custom dark-green background from the vim setup.
+  /* dark purple theme with gruvbox-style foreground.
      Surfaces are spaced apart in luminance so panels separate clearly; border
      and muted are brightened for legibility. */
-  --bg: #001800; /* base, deepened so panels read as raised */
-  --panel: #0b320b; /* sidebar / cards — clearly above bg */
-  --panel2: #164816; /* raised: headers, hover/active, code */
+  --bg: #0a0415; /* base, darkened purple */
+  --panel: #1a0d32; /* sidebar / cards — clearly above bg */
+  --panel2: #2a1a4d; /* raised: headers, hover/active, code */
   --text: #f2e5c2; /* gruvbox fg, slightly brighter */
   --muted: #a6c197; /* brighter sage — readable secondary text */
-  --border: #3a643a; /* brighter dividers */
+  --border: #4a2a6a; /* brighter purple dividers */
   --accent: #fe8019; /* gruvbox orange (matches Visual #773300) */
   --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -35,7 +35,7 @@
   border: 2px solid var(--bg); /* inset the thumb for a padded look */
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4d804d; /* brighter green on hover */
+  background: #6a4a8a; /* brighter purple on hover */
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
@@ -67,7 +67,7 @@ samp {
 .nav-rail {
   flex: 0 0 64px;
   width: 64px;
-  background: #113c11; /* slightly lighter than the sidebar (--panel) */
+  background: #20122a; /* slightly lighter than the sidebar (--panel) */
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -95,12 +95,12 @@ samp {
   cursor: pointer;
 }
 .rail-item:hover:not(:disabled) {
-  background: #1f5a1f; /* lighter than the rail so it stands out */
+  background: #2a1a4d; /* lighter than the rail so it stands out */
   border-color: transparent;
   color: var(--text);
 }
 .rail-item.active {
-  background: #1f5a1f;
+  background: #2a1a4d;
   color: var(--text);
 }
 .rail-icon {
@@ -1292,7 +1292,7 @@ samp {
   text-decoration: line-through;
 }
 .file-head {
-  background: #041e04;
+  background: #0f0625;
   padding: 7px 10px;
   display: flex;
   gap: 8px;
@@ -1382,22 +1382,22 @@ samp {
 .fstatus.deleted {
   background: #8a3030;
 }
-/* gruvbox dark (medium) diff palette */
-/* gruvbox syntax on the dark-green base */
+/* gruvbox dark (medium) diff palette on purple base */
+/* gruvbox syntax on the dark-purple base */
 .lines {
   width: 100%;
   border-collapse: collapse;
   font: 12px/1.5 var(--font-mono);
-  background: #002800;
+  background: #0d082a;
   color: #ebdbb2;
 }
 .lines td.ln {
   width: 40px;
   text-align: right;
   padding: 0 8px;
-  color: #8a9a7a;
+  color: #7a7a9a;
   user-select: none;
-  background: #001a00;
+  background: #09041f;
   border-right: 1px solid var(--border);
   vertical-align: top;
 }
@@ -1411,21 +1411,21 @@ samp {
                          so it can't paint over the sticky review bar */
 }
 .row.add td.code {
-  background: #0d3d0d;
+  background: #0d2a1a;
 }
 .row.add td.ln {
-  background: #0b360b;
+  background: #09211a;
 }
 .row.del td.code {
-  background: #3c1a1a;
+  background: #3c1a2a;
 }
 .row.del td.ln {
   background: #341515;
 }
 .row.hunk td,
 tr.hunk td.code {
-  background: #001a00;
-  color: #83a598;
+  background: #09041f;
+  color: #9a9aaa;
 }
 /* range-comment selection (drag from a +, or the open composer's range) —
    placed after the add/del rules so the selection tint wins */
