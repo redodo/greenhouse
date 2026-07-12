@@ -7,9 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Adoption Agent** (desktop app title: **Greenhouse**) is a desktop tool where a
 human files a feature request, a sandboxed Claude Code agent works on it in an
 isolated container/clone, and the human reviews the result in a GitHub-PR-style
-view before explicitly **adopting** the branch into their real repo. Agents never
-touch the human's working tree directly and never commit as the human — the only
-write-back into the host repo is the explicit, conflict-gated **Adopt** action.
+view before explicitly integrating it into their real repo — either by
+**adopting** it as a new branch, or **merging it directly into the base branch**.
+Agents never touch the human's working tree directly and never commit as the
+human — the only write-back into the host repo is one of these two explicit,
+human-triggered actions.
 
 This repo is self-hosting: it uses its own tool to develop itself. Commits named
 `Merge branch '<topic>' into main` on `main` are branches produced by this same
@@ -164,11 +166,23 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   artifact under each task's workspace dir (not this repo's own root — if you
   see `.agent/signals.jsonl` untracked at the repo root, that's this very repo
   being worked on as a live task; don't add it to git).
-- The only path that writes back into the host repo is **Adopt**: rebase the
-  task branch onto the current base tip in the clone, fast-forward the host's
-  base branch, then destroy the container + workspace. Mergeability
-  (`CLEAN`/`CONFLICTS`, via `git merge-tree`) gates the Adopt button and is
-  recomputed after every `submit_for_review`.
+- The only paths that write back into the host repo are **Adopt** and **Merge
+  to base** (`orchestrator/src/git.js`'s `adopt`/`mergeToBase`, wired up as
+  `Orchestrator#adoptTask`/`#mergeTask`); both destroy the container + workspace
+  afterward. They differ in what they touch: **Adopt** fetches the task branch's
+  objects into the host repo and creates a **new branch** pointing at its tip —
+  it never touches `base_branch` and isn't gated by mergeability (there's
+  nothing to conflict with). **Merge to base** integrates the work directly
+  into `base_branch` — advancing it — via `merge --no-ff` (if `base_branch` is
+  checked out in the host working tree, which must be clean) or a fast-forward
+  /synthetic merge commit via `git merge-tree` otherwise; this path *is* gated
+  by mergeability (blocked on `CONFLICTS`). This is a case where the code has
+  outgrown `design/orchestrator.md` §2/§8, which only documents the
+  rebase+fast-forward Adopt flow and doesn't mention Merge-to-base or the
+  `MERGED` lifecycle state at all — the design doc's Adopt description (rebase
+  onto current base tip, then fast-forward) doesn't match what `adopt()`
+  actually does either. Mergeability (`CLEAN`/`CONFLICTS`, via `git
+  merge-tree`) is recomputed after every `submit_for_review`.
 
 ### Review view
 
