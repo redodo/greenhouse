@@ -1868,6 +1868,7 @@ tr.hunk td.code {
 }
 .msg-md .md {
   font-size: inherit;
+  margin-top: 0;
 }
 .msg-md .md > :first-child {
   margin-top: 0;
