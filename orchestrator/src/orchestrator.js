@@ -852,12 +852,15 @@ export class Orchestrator extends EventEmitter {
       // event and persist it so timestamps survive reloads/backfill.
       const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
 
-      // Live token/cost accounting for the task, updated as the turn streams.
-      // Claude emits one 'assistant' event per content block, all sharing a
-      // message id + usage, so we count each message id once. Tokens exclude
+      // Live token/cost accounting, updated as the turn streams. Claude emits
+      // one 'assistant' event per content block, all sharing a message id +
+      // usage, so we count each message id once. Tokens exclude
       // cache_read_input_tokens (the same context re-read on every step, ~20x
       // the real ingestion/generation). Cost only arrives on the terminal
-      // 'result' event — assistant events carry none.
+      // 'result' event — assistant events carry none. Tracked both on the task
+      // (cumulative, for the live "agent working" display) and on the turn
+      // (this turn's own share, so a finished turn's message reports only what
+      // it actually used instead of the task's running total).
       const countedMsgs = new Set();
       const addUsage = (tokens, cost) => {
         const cur = this.getTask(task.id);
@@ -865,6 +868,11 @@ export class Orchestrator extends EventEmitter {
         this.updateTask(task.id, {
           tokens_used: (cur.tokens_used || 0) + tokens,
           cost_usd: (cur.cost_usd || 0) + cost,
+        });
+        const curTurn = this.db.prepare(`SELECT tokens_used, cost_usd FROM turn WHERE id=?`).get(turn.id);
+        this.updateTurn(turn.id, {
+          tokens_used: (curTurn?.tokens_used || 0) + tokens,
+          cost_usd: (curTurn?.cost_usd || 0) + cost,
         });
         this.emit('task:updated', this.getTask(task.id));
       };
@@ -1107,7 +1115,13 @@ export class Orchestrator extends EventEmitter {
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
         // the agent's short reply to the human is a conversation message; the
         // turn's activity rides along via turn_id. Older agents (no `reply`
-        // param) fall back to a stock line per submit reason.
+        // param) fall back to a stock line per submit reason. Report this
+        // turn's own tokens/cost (not the task's running cumulative total) so
+        // a later turn's message doesn't show earlier turns' usage too.
+        const submitTurnId = this.runningTurnId(taskId);
+        const submitTurn = submitTurnId
+          ? this.db.prepare(`SELECT tokens_used, cost_usd FROM turn WHERE id=?`).get(submitTurnId)
+          : null;
         this.addMessage(taskId, {
           author: 'agent', kind: 'submission',
           body:
@@ -1117,8 +1131,11 @@ export class Orchestrator extends EventEmitter {
               : p.reason === 'rebased'
                 ? 'Rebased onto the base branch and re-submitted for review.'
                 : 'I finished the work and submitted it for review.'),
-          payload: { reason: p.reason, head_commit: head, commits: p.commits || [], tokens_used: cur.tokens_used, cost_usd: cur.cost_usd },
-          turnId: this.runningTurnId(taskId),
+          payload: {
+            reason: p.reason, head_commit: head, commits: p.commits || [],
+            tokens_used: submitTurn?.tokens_used || 0, cost_usd: submitTurn?.cost_usd || 0,
+          },
+          turnId: submitTurnId,
         });
         this.emit('task:ready_for_review', { taskId, summary: p.summary, commits: p.commits || [] });
         break;

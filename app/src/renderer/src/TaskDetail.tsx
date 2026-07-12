@@ -145,7 +145,11 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [sending, setSending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  // Which activity feed the side sheet shows: a specific past turn's (opened
+  // from that message's Activity box) or null to mean "not open". The live
+  // box passes looseActivity so the sheet never mixes a finished turn's steps
+  // with the one still streaming in.
+  const [sheetItems, setSheetItems] = useState<ActivityItem[] | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [tab, setTab] = useState<ReviewTab>('conversation');
@@ -209,7 +213,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     setAnswer('');
     answerAttach.clear();
     setConfirmingDelete(false);
-    setSheetOpen(false);
+    setSheetItems(null);
     setEditingTitle(false);
     setTab('conversation');
     setCommitView('ALL');
@@ -424,7 +428,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           layout height stays constant — prevents scroll feedback/jump-back */}
       <div className="head-spacer" ref={spacerRef} aria-hidden />
 
-      {sheetOpen && <ActivitySheet items={activity} onClose={() => setSheetOpen(false)} />}
+      {sheetItems && <ActivitySheet items={sheetItems} onClose={() => setSheetItems(null)} />}
 
       {confirmingDelete && (
         <div className="confirm-backdrop" onClick={() => !deleting && setConfirmingDelete(false)}>
@@ -458,18 +462,21 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               )}
             </div>
 
-            {messages.map((m) => (
-              <MessageCard
-                key={m.id}
-                msg={m}
-                activity={(m.turn_id && activityByTurn.get(m.turn_id)) || []}
-                threads={meta?.threads ?? []}
-                taskId={task.id}
-                readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
-                onOpenFiles={() => setTab('files')}
-                onOpenActivity={() => setSheetOpen(true)}
-              />
-            ))}
+            {messages.map((m) => {
+              const turnActivity = (m.turn_id && activityByTurn.get(m.turn_id)) || [];
+              return (
+                <MessageCard
+                  key={m.id}
+                  msg={m}
+                  activity={turnActivity}
+                  threads={meta?.threads ?? []}
+                  taskId={task.id}
+                  readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
+                  onOpenFiles={() => setTab('files')}
+                  onOpenActivity={() => setSheetItems(turnActivity)}
+                />
+              );
+            })}
 
             {/* the agent's in-progress comment: its activity so far, live */}
             {showLive && (
@@ -480,7 +487,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                   spin={status.spin}
                   tokens={task.tokens_used}
                   cost={task.cost_usd}
-                  onOpen={() => setSheetOpen(true)}
+                  onOpen={() => setSheetItems(looseActivity)}
                 />
               </div>
             )}

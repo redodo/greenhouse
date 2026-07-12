@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS turn (
   status       TEXT NOT NULL,              -- queued|running|done|failed
   enqueued_at  INTEGER NOT NULL,
   started_at   INTEGER,
-  ended_at     INTEGER
+  ended_at     INTEGER,
+  tokens_used  INTEGER NOT NULL DEFAULT 0, -- this turn's own agent tokens (not cumulative)
+  cost_usd     REAL NOT NULL DEFAULT 0     -- this turn's own agent cost (USD, not cumulative)
 );
 
 CREATE TABLE IF NOT EXISTS signal (
@@ -128,6 +130,8 @@ const MIGRATIONS = [
   ['task', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['thread', 'anchor_start_line', 'INTEGER'], // range comments: first line (null = single-line)
+  ['turn', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
+  ['turn', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
 ];
 
 function migrate(db) {
