@@ -136,16 +136,16 @@ export function ActivityPeek({
               {fmtCost(cost)}
             </span>
           )}
-          {items.length} events ›
+          {items.length > 0 && `${items.length} events ›`}
         </span>
       </div>
-      <div className="peek-body">
-        {tail.length === 0 ? (
-          <span className="empty">No activity yet.</span>
-        ) : (
-          tail.map((it, i) => <ActItem key={i} it={it} />)
-        )}
-      </div>
+      {tail.length > 0 && (
+        <div className="peek-body">
+          {tail.map((it, i) => (
+            <ActItem key={i} it={it} />
+          ))}
+        </div>
+      )}
     </button>
   );
 }
@@ -186,7 +186,6 @@ export function ActivitySheet({
           <button onClick={requestClose}>✕</button>
         </div>
         <div className="activity-feed">
-          {items.length === 0 && <p className="empty">No activity yet.</p>}
           {items.map((it, i) => (
             <ActItem key={i} it={it} />
           ))}
