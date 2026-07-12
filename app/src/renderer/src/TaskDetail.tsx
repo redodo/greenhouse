@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ActivityItem, Message, Task, Thread } from './env';
-import ReviewView, { Summary, ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
+import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
@@ -134,9 +134,8 @@ function MessageCard({
 }
 
 // Right-pane detail for the selected task, organized in GitHub-PR-style tabs:
-// Conversation (the linear time-stamped exchange with the agent), Summary (the
-// agent's change-set rationale), Commits, Checks, and Files changed (the
-// review diff).
+// Conversation (the linear time-stamped exchange with the agent), Commits,
+// Checks, and Files changed (the review diff).
 export default function TaskDetail({ task }: { task: Task }): React.ReactElement {
   const [answer, setAnswer] = useState('');
   const answerAttach = useAttachments();
@@ -444,7 +443,6 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
         {(
           [
             ['conversation', 'Conversation', null],
-            ['summary', 'Summary', null],
             ['commits', 'Commits', meta?.commits ?? null],
             ['checks', 'Checks', null],
             ['files', 'Files changed', meta?.files ?? null],
@@ -604,16 +602,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           </div>
         )}
 
-        {tab === 'summary' &&
-          (task.summary?.trim() ? (
-            <Summary source={task.summary} />
-          ) : (
-            <p className="empty tab-empty">
-              No summary yet — the agent writes one when it submits work for review.
-            </p>
-          ))}
-
-        {tab !== 'conversation' && tab !== 'summary' && !inReview && (
+        {tab !== 'conversation' && !inReview && (
           <p className="empty tab-empty">
             Nothing here yet — the agent hasn’t submitted work for review.
           </p>

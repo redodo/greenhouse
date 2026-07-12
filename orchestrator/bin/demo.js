@@ -43,8 +43,8 @@ async function main() {
   orch.on('task:needs_clarification', ({ taskId, questions }) =>
     console.log(`  [${taskId}] ASK_HUMAN: ${questions.map((q) => q.text).join(' | ')}`),
   );
-  orch.on('task:ready_for_review', ({ taskId, summary }) =>
-    console.log(`  [${taskId}] READY_FOR_REVIEW: ${summary}`),
+  orch.on('task:ready_for_review', ({ taskId, commits }) =>
+    console.log(`  [${taskId}] READY_FOR_REVIEW: ${commits.map((c) => c.subject).join(', ')}`),
   );
 
   const done = new Promise((resolve, reject) => {

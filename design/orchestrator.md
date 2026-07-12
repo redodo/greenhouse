@@ -247,7 +247,7 @@ Orchestrator → renderer (push), so the inbox and review view stay live:
 
 - `task:updated` (lifecycle / run_state / mergeability / progress)
 - `task:needs_clarification` (questions payload)
-- `task:ready_for_review` (AR summary + commit range)
+- `task:ready_for_review` (commit range)
 - `thread:updated` (agent reply/dispute/resolve; re-anchor results)
 - `task:blocked` (rate-limit + wake time)
 - `task:failed` (error detail)

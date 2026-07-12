@@ -88,25 +88,16 @@ const TOOLS = [
       'Hand off the branch for review. Terminal: end your turn after calling.',
     inputSchema: {
       type: 'object',
-      required: ['summary', 'base_branch', 'head_commit', 'reason'],
+      required: ['base_branch', 'head_commit', 'reason'],
       properties: {
         reply: {
           type: 'string',
           description:
             'Short conversational reply (1–3 sentences) addressed directly to the human, ' +
             'posted as your comment in the request conversation. Speak to them ("I did X ' +
-            'because Y — take a look at Z"), separate from the formal summary. Text only — ' +
-            'do NOT embed a screenshot here; put screenshots in `summary` instead.',
-        },
-        summary: {
-          type: 'string',
-          description:
-            'Markdown summary of the ENTIRE change-set on this branch (everything since the ' +
-            'base, not just the latest turn): what you changed and WHY (rationale, key ' +
-            'decisions, trade-offs). Headings/bullets/code welcome. Shown to the reviewer. ' +
-            'When re-submitting after only replying to comments, re-send it unchanged. For UI ' +
-            'changes, consider embedding before/after screenshots as Markdown images with a ' +
-            'data: URI, e.g. `![before](data:image/png;base64,...)`.',
+            'because Y — take a look at Z"). Keep it brief; the diff and commits speak for ' +
+            'themselves. May embed a screenshot as a Markdown image with a data: URI, e.g. ' +
+            '`![before](data:image/png;base64,...)`.',
         },
         base_branch: { type: 'string' },
         head_commit: { type: 'string' },
@@ -135,7 +126,8 @@ const TOOLS = [
         text: {
           type: 'string',
           description:
-            'Markdown reply. May embed a screenshot as a Markdown image with a data: URI.',
+            'Short Markdown reply — a sentence or two, like a human author replying inline. ' +
+            'May embed a screenshot as a Markdown image with a data: URI.',
         },
       },
     },
@@ -151,7 +143,8 @@ const TOOLS = [
         reasoning: {
           type: 'string',
           description:
-            'Markdown reasoning. May embed a screenshot as a Markdown image with a data: URI.',
+            'Short Markdown reasoning — a sentence or two. May embed a screenshot as a ' +
+            'Markdown image with a data: URI.',
         },
       },
     },
@@ -168,8 +161,8 @@ const TOOLS = [
         text: {
           type: 'string',
           description:
-            'Markdown explanation of the fix. May embed a before/after screenshot as a ' +
-            'Markdown image with a data: URI.',
+            'Short Markdown explanation of the fix — a sentence or two. May embed a ' +
+            'before/after screenshot as a Markdown image with a data: URI.',
         },
         commits: { type: 'array', items: { type: 'string' } },
       },

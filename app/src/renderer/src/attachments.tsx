@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
 
 // Downscale + re-encode a picked/pasted screenshot so it stays well under the
-// exec argv limit once base64-encoded and embedded in a comment/summary (the
-// text ends up as a `claude -p` CLI argument — see orchestrator/src/podman.js).
+// exec argv limit once base64-encoded and embedded in a comment (the text
+// ends up as a `claude -p` CLI argument — see orchestrator/src/podman.js).
 export async function fileToDataUrl(file: File, maxDim = 1600): Promise<string> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));

@@ -62,7 +62,7 @@ Do exactly this, then stop:
 1. Append a line "reviewed by the adoption agent" to app.txt.
 2. Commit it with a clear message (you are on the task branch; do not touch main).
 3. Call the submit_for_review MCP tool with:
-   - summary: one sentence describing the change
+   - reply: one short sentence describing the change
    - base_branch: "main"
    - head_commit: output of `git rev-parse HEAD`
    - commits: a list with that commit's sha and subject

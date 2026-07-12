@@ -397,7 +397,6 @@ export class Orchestrator extends EventEmitter {
       headCommit: task.head_commit,
       adopted: refs.adopted,
       adoptedBranch: task.adopted_branch,
-      summary: task.summary,
       viewedFiles: JSON.parse(task.viewed_files || '{}'),
     };
   }
@@ -1138,16 +1137,10 @@ export class Orchestrator extends EventEmitter {
         this.emit('task:needs_clarification', { taskId, questions: p.questions || [], context: p.context });
         break;
       case 'submit_for_review': {
-        // The summary describes the change-set, not the turn: only replace it
-        // when the code actually changed (head advanced) — a turn that merely
-        // replies to review comments keeps the existing summary.
-        const cur = this.getTask(taskId);
         const head = p.head_commit || null;
-        const headChanged = head !== cur.head_commit;
         this.updateTask(taskId, {
           lifecycle: 'AWAITING_REVIEW', waiting_for: null,
           head_commit: head, pending_payload: JSON.stringify(p),
-          summary: p.summary && (headChanged || !cur.summary) ? p.summary : cur.summary,
           updated_at: now(), // turn-take: ai -> human
         });
         this.recomputeMergeability(taskId);
@@ -1176,7 +1169,7 @@ export class Orchestrator extends EventEmitter {
           },
           turnId: submitTurnId,
         });
-        this.emit('task:ready_for_review', { taskId, summary: p.summary, commits: p.commits || [] });
+        this.emit('task:ready_for_review', { taskId, commits: p.commits || [] });
         break;
       }
       case 'reply_to_comment':

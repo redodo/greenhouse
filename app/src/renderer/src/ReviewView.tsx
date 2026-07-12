@@ -14,17 +14,6 @@ function fileHash(file: DiffFile): string {
   return String(h >>> 0);
 }
 
-// Agent's markdown rationale (shown in the Summary tab).
-export function Summary({ source }: { source: string | null }): React.ReactElement | null {
-  if (!source?.trim()) return null;
-  return (
-    <details className="review-summary" open>
-      <summary className="rs-toggle">Summary</summary>
-      <Markdown source={source} />
-    </details>
-  );
-}
-
 const slug = (s: string) =>
   (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
 
@@ -308,7 +297,7 @@ function FileRailSheet({
   );
 }
 
-export type ReviewTab = 'conversation' | 'summary' | 'commits' | 'checks' | 'files';
+export type ReviewTab = 'conversation' | 'commits' | 'checks' | 'files';
 export type ReviewMeta = {
   commits: number;
   files: number;
@@ -409,9 +398,9 @@ export default function ReviewView({
     if (viewed.size) setCollapsed(viewed);
   }, [review]);
 
-  // Conversation and Summary render nothing (their UI lives in TaskDetail);
-  // bail before the loading box so it never flashes on those tabs.
-  if (tab === 'conversation' || tab === 'summary') return <></>;
+  // Conversation renders nothing (its UI lives in TaskDetail); bail before
+  // the loading box so it never flashes on that tab.
+  if (tab === 'conversation') return <></>;
   if (!review) return <div className="review-panel">Loading…</div>;
 
   const files = view === 'ALL' ? review.diff.files : (viewFiles ?? []);

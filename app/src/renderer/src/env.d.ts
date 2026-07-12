@@ -64,7 +64,6 @@ export type Review = {
   headCommit: string | null;
   adopted: boolean;
   adoptedBranch: string | null;
-  summary: string | null;
   viewedFiles: Record<string, string>;
 };
 export type DiffResult = { ref: string; files: DiffFile[]; error?: string };
@@ -107,7 +106,6 @@ export type Task = {
   context_dirs: string | null;
   model: string | null;
   effort: string | null;
-  summary: string | null;
   paused: number;
   adopted_branch: string | null;
   created_at: number;

@@ -139,10 +139,9 @@ comments, and after a rebase.
 // input
 {
   "reply": "string?",               // short conversational reply to the human
-                                    // (posted as the agent's comment in the
-                                    // request conversation, with the turn's
-                                    // activity attached)
-  "summary": "string",              // human-readable what/why
+                                    // (1-3 sentences, posted as the agent's
+                                    // comment in the request conversation,
+                                    // with the turn's activity attached)
   "base_branch": "string",          // base this was built on
   "head_commit": "string",          // task branch tip sha
   "commits": [{ "sha": "string", "subject": "string" }],
@@ -169,6 +168,8 @@ calling one tool per comment **at its own discretion**, then ends the round with
 > The agent is **not** required to act on every comment. It decides per comment
 > whether to change code, reply, dispute, or leave it — just like a human author
 > handling a review. No coverage validation, no re-prompting for stragglers.
+> `text`/`reasoning` are expected to be short (a sentence or two), like a human
+> author's inline reply — not a report.
 
 ```jsonc
 // reply_to_comment — threads a reply, no code change
@@ -243,7 +244,7 @@ human clicks Adopt (mergeability CLEAN)
 
 ## 7. Screenshots
 
-Any free-text field in §4 (`ask_human.context`, `submit_for_review.summary`,
+Any free-text field in §4 (`ask_human.context`, `submit_for_review.reply`,
 `reply_to_comment.text`, `dispute_comment.reasoning`, `resolve_comment.text`,
 and the human's comment/note/answer text on the review side) MAY embed a
 screenshot as a standard Markdown image with a `data:` URI:
@@ -254,13 +255,12 @@ screenshot as a standard Markdown image with a `data:` URI:
 ```
 
 No new tool parameter or signal shape: this rides in the same string the field
-already carries, so it works everywhere text does — a before/after visual diff
-in a `submit_for_review` summary, a UI bug screenshot in a review comment, a
-human's sketch of the expected result in an `ask_human` answer. The renderer
-recognizes `data:image/*;base64,...` Markdown images and displays them inline;
-plain `http(s)` image URLs are intentionally **not** rendered (no network
-fetch from the review UI — matches §1's local-only guarantee) and remain a
-literal link.
+already carries, so it works everywhere text does — a UI bug screenshot in a
+review comment, a human's sketch of the expected result in an `ask_human`
+answer. The renderer recognizes `data:image/*;base64,...` Markdown images and
+displays them inline; plain `http(s)` image URLs are intentionally **not**
+rendered (no network fetch from the review UI — matches §1's local-only
+guarantee) and remain a literal link.
 
 Guidance for the agent: keep screenshots reasonably small (downscale to
 ~1600px on the long edge; a few hundred KB base64 per image). The prompt text

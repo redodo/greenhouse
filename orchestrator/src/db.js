@@ -23,7 +23,6 @@ CREATE TABLE IF NOT EXISTS task (
   adopted_branch TEXT,                     -- set on Adopt (for read-only history)
   adopted_sha    TEXT,
   adopted_base_sha TEXT,
-  summary        TEXT,                     -- agent's markdown summary from submit_for_review
   activity_log   TEXT,                     -- JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
   docker_enabled INTEGER NOT NULL DEFAULT 0, -- vestigial: every task now runs DinD unconditionally
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
@@ -122,7 +121,6 @@ const MIGRATIONS = [
   ['task', 'adopted_branch', 'TEXT'],
   ['task', 'adopted_sha', 'TEXT'],
   ['task', 'adopted_base_sha', 'TEXT'],
-  ['task', 'summary', 'TEXT'],
   ['task', 'activity_log', 'TEXT'],
   ['task', 'docker_enabled', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'paused', 'INTEGER NOT NULL DEFAULT 0'],

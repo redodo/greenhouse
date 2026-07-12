@@ -1290,17 +1290,6 @@ samp {
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
-.review-summary {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-}
-.rs-toggle {
-  cursor: pointer;
-  font-size: 12px;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
 .md {
   font-size: 13px;
   line-height: 1.6;
