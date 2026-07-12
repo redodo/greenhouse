@@ -292,9 +292,39 @@ displays them inline; plain `http(s)` image URLs are intentionally **not**
 rendered (no network fetch from the review UI — matches §1's local-only
 guarantee) and remain a literal link.
 
-Guidance for the agent: keep screenshots reasonably small (downscale to
-~1600px on the long edge; a few hundred KB base64 per image). The prompt text
-carrying them becomes a single `claude -p`/exec argument on replay
+**Agent-only shortcut: `sandbox-file:`.** Typing out a full `data:` URI means
+the agent has to *generate the entire base64 blob as output tokens* — for a
+sizeable PNG that's tens of thousands of tokens of pure noise, dominating the
+turn's latency. Instead, the agent can save the file anywhere under its own
+workspace (e.g. a Playwright screenshot written to
+`.agent/attachments/foo.png`) and reference it by path relative to the repo
+root:
+
+```
+![state](sandbox-file:.agent/attachments/foo.png)
+```
+
+The orchestrator resolves this **host-side**, in `applySignal`, at the moment
+the signal is processed — reading the file straight off the task's workspace
+bind mount (`container-sandbox.md` §4, already how `signals.jsonl` itself is
+read) and rewriting the reference into the same inline `data:` URI shown
+above before the text is ever stored. This has to happen synchronously on
+signal arrival, not lazily on render, because the workspace is exactly what
+Adopt/Merge destroy and Abandon may prune (§9) — once resolved, the stored
+comment/message is just as self-contained and durable as an inline `data:`
+URI always was. Everything downstream (DB, renderer, exec-argv replay) is
+unchanged and unaware of the shortcut; `sandbox-file:` only exists on the
+agent→orchestrator leg, since only the agent has a workspace to reference.
+Unreadable files, non-image extensions, and paths escaping the workspace
+resolve to an inline `(attachment error: ...)` string rather than failing the
+signal. There's a generous (15MB) size ceiling as a safety net, but no
+prescriptive downscaling — that guidance existed to bound what the agent
+typed out by hand, which no longer applies once the file itself carries the
+bytes.
+
+Plain inline `data:` URIs (no sandbox file to point at — e.g. the human's own
+attachments from the review UI) still carry the same caution as before: the
+prompt text carrying them becomes a single `claude -p`/exec argument on replay
 (orchestrator.md §5), so very large or numerous embedded images risk hitting
 OS argv-size limits.
 

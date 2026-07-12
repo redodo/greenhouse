@@ -63,8 +63,10 @@ const TOOLS = [
         context: {
           type: 'string',
           description:
-            'Optional: why you are blocked. May embed a screenshot as a Markdown image ' +
-            'with a data: URI, e.g. `![state](data:image/png;base64,...)`.',
+            'Optional: why you are blocked. May include a screenshot: fastest is ' +
+            '`![state](sandbox-file:relative/path.png)` — a path to a file you already ' +
+            'saved in your own workspace — or embed one inline as ' +
+            '`![state](data:image/png;base64,...)`.',
         },
       },
     },
@@ -95,8 +97,9 @@ const TOOLS = [
         text: {
           type: 'string',
           description:
-            'Short Markdown reply (1–2 sentences), addressed directly to the human. May embed ' +
-            'a screenshot as a Markdown image with a data: URI.',
+            'Short Markdown reply (1–2 sentences), addressed directly to the human. May include ' +
+            'a screenshot: `![caption](sandbox-file:relative/path.png)` for a file already saved ' +
+            'in your workspace (fastest), or an inline `data:` URI.',
         },
       },
     },
@@ -115,8 +118,9 @@ const TOOLS = [
             'Short conversational reply (1–3 sentences) addressed directly to the human, ' +
             'posted as your comment in the request conversation. Speak to them ("I did X ' +
             'because Y — take a look at Z"). Keep it brief; the diff and commits speak for ' +
-            'themselves. May embed a screenshot as a Markdown image with a data: URI, e.g. ' +
-            '`![before](data:image/png;base64,...)`.',
+            'themselves. May include a screenshot: `![before](sandbox-file:relative/path.png)` ' +
+            'for a file already saved in your workspace (fastest — no need to inline it ' +
+            'yourself), or an inline `data:` URI, e.g. `![before](data:image/png;base64,...)`.',
         },
         base_branch: { type: 'string' },
         head_commit: { type: 'string' },
@@ -146,7 +150,8 @@ const TOOLS = [
           type: 'string',
           description:
             'Short Markdown reply — a sentence or two, like a human author replying inline. ' +
-            'May embed a screenshot as a Markdown image with a data: URI.',
+            'May include a screenshot: `![state](sandbox-file:relative/path.png)` for a file ' +
+            'already saved in your workspace (fastest), or an inline `data:` URI.',
         },
       },
     },
@@ -162,8 +167,9 @@ const TOOLS = [
         reasoning: {
           type: 'string',
           description:
-            'Short Markdown reasoning — a sentence or two. May embed a screenshot as a ' +
-            'Markdown image with a data: URI.',
+            'Short Markdown reasoning — a sentence or two. May include a screenshot: ' +
+            '`![state](sandbox-file:relative/path.png)` for a file already saved in your ' +
+            'workspace (fastest), or an inline `data:` URI.',
         },
       },
     },
@@ -180,8 +186,9 @@ const TOOLS = [
         text: {
           type: 'string',
           description:
-            'Short Markdown explanation of the fix — a sentence or two. May embed a ' +
-            'before/after screenshot as a Markdown image with a data: URI.',
+            'Short Markdown explanation of the fix — a sentence or two. May include a ' +
+            'before/after screenshot: `![after](sandbox-file:relative/path.png)` for a file ' +
+            'already saved in your workspace (fastest), or an inline `data:` URI.',
         },
         commits: { type: 'array', items: { type: 'string' } },
       },

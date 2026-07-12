@@ -31,9 +31,22 @@ import {
   listBranches as gitListBranches,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
+import { resolveAttachments } from './attachments.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
+
+// Which free-text field of each signal type may carry a `sandbox-file:`
+// attachment reference (mcp-contract.md §7) — resolved in applySignal before
+// the payload is ever stored.
+const ATTACHMENT_FIELDS = {
+  ask_human: 'context',
+  submit_for_review: 'reply',
+  reply: 'text',
+  reply_to_comment: 'text',
+  dispute_comment: 'reasoning',
+  resolve_comment: 'text',
+};
 
 // How long a terminal signal (ask_human/submit_for_review) gives the `claude`
 // process to exit on its own — and flush its cost-bearing 'result' stream
@@ -1105,8 +1118,13 @@ export class Orchestrator extends EventEmitter {
   // ---- signal → state transition (mcp-contract.md §6) ----------------------
 
   applySignal(taskId, sig) {
-    this.insertSignal(taskId, sig);
     const p = sig.payload || {};
+    const attachmentField = ATTACHMENT_FIELDS[sig.type];
+    if (attachmentField && typeof p[attachmentField] === 'string') {
+      const task = this.getTask(taskId);
+      if (task) p[attachmentField] = resolveAttachments(p[attachmentField], this.cloneRepoDir(task));
+    }
+    this.insertSignal(taskId, sig);
     // Terminal signals (mcp-contract.md §2) end the turn. Kill the in-flight
     // `claude` process instead of letting it keep running indefinitely —
     // previously nothing did this, so an agent could keep calling tools
