@@ -229,7 +229,36 @@ human clicks Adopt (mergeability CLEAN)
 
 ---
 
-## 7. Open items
+## 7. Screenshots
+
+Any free-text field in §4 (`ask_human.context`, `submit_for_review.summary`,
+`reply_to_comment.text`, `dispute_comment.reasoning`, `resolve_comment.text`,
+and the human's comment/note/answer text on the review side) MAY embed a
+screenshot as a standard Markdown image with a `data:` URI:
+
+```
+![before](data:image/png;base64,iVBORw0KGgo...)
+![after](data:image/png;base64,iVBORw0KGgo...)
+```
+
+No new tool parameter or signal shape: this rides in the same string the field
+already carries, so it works everywhere text does — a before/after visual diff
+in a `submit_for_review` summary, a UI bug screenshot in a review comment, a
+human's sketch of the expected result in an `ask_human` answer. The renderer
+recognizes `data:image/*;base64,...` Markdown images and displays them inline;
+plain `http(s)` image URLs are intentionally **not** rendered (no network
+fetch from the review UI — matches §1's local-only guarantee) and remain a
+literal link.
+
+Guidance for the agent: keep screenshots reasonably small (downscale to
+~1600px on the long edge; a few hundred KB base64 per image). The prompt text
+carrying them becomes a single `claude -p`/exec argument on replay
+(orchestrator.md §5), so very large or numerous embedded images risk hitting
+OS argv-size limits.
+
+---
+
+## 8. Open items
 
 - **Comment `defer` state (optional):** since the agent may leave a comment
   untouched, the UI may want to distinguish "agent explicitly left this open"

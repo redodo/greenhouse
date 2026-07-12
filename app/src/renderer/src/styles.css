@@ -1218,6 +1218,13 @@ samp {
 .md a {
   color: var(--accent);
 }
+.md img {
+  max-width: 100%;
+  display: block;
+  margin: 6px 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
 .md-table {
   border-collapse: collapse;
   margin: 10px 0;
@@ -1795,6 +1802,17 @@ tr.hunk td.code {
 }
 .composer button {
   margin-right: 6px;
+}
+.attach-img-btn {
+  font-size: 13px;
+  padding: 4px 8px;
+  line-height: 1;
+}
+.clarify-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
 }
 h2 {
   font-size: 13px;

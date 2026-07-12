@@ -4,7 +4,8 @@ import React from 'react';
 // summaries. The whole source is HTML-escaped FIRST, so the only tags in the
 // output are the ones we insert; combined with the renderer CSP (script-src
 // 'self') this is safe to inject. Supports: fenced code, #/##/### headings,
-// bold, italic, inline code, http(s) links, -/1. lists, and GFM tables.
+// bold, italic, inline code, http(s) links, data: URI images (screenshots —
+// see mcp-contract.md "Screenshots"), -/1. lists, and GFM tables.
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
@@ -13,8 +14,20 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+// Screenshots travel as Markdown images with a data: URI (see mcp-contract.md
+// "Screenshots") so they ride along in the same free-text fields as everything
+// else — no separate attachment channel. Matched before the link syntax below
+// (which would otherwise treat `![alt](url)` as a stray `!` plus a link).
+// data: only (matching the renderer's img-src CSP) — no remote image loading.
+function image(s: string): string {
+  return s.replace(
+    /!\[([^\]]*)\]\((data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/g,
+    (_m, alt, u) => `<img src="${u}" alt="${alt}" loading="lazy" />`,
+  );
+}
+
 function inline(s: string): string {
-  return s
+  return image(s)
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       (_m, t, u) => `<a href="${u}" target="_blank" rel="noreferrer">${t}</a>`,

@@ -60,7 +60,12 @@ const TOOLS = [
             },
           },
         },
-        context: { type: 'string' },
+        context: {
+          type: 'string',
+          description:
+            'Optional: why you are blocked. May embed a screenshot as a Markdown image ' +
+            'with a data: URI, e.g. `![state](data:image/png;base64,...)`.',
+        },
       },
     },
   },
@@ -91,7 +96,9 @@ const TOOLS = [
             'Markdown summary of the ENTIRE change-set on this branch (everything since the ' +
             'base, not just the latest turn): what you changed and WHY (rationale, key ' +
             'decisions, trade-offs). Headings/bullets/code welcome. Shown to the reviewer. ' +
-            'When re-submitting after only replying to comments, re-send it unchanged.',
+            'When re-submitting after only replying to comments, re-send it unchanged. For UI ' +
+            'changes, consider embedding before/after screenshots as Markdown images with a ' +
+            'data: URI, e.g. `![before](data:image/png;base64,...)`.',
         },
         base_branch: { type: 'string' },
         head_commit: { type: 'string' },
@@ -117,7 +124,11 @@ const TOOLS = [
       required: ['comment_id', 'text'],
       properties: {
         comment_id: { type: 'string' },
-        text: { type: 'string' },
+        text: {
+          type: 'string',
+          description:
+            'Markdown reply. May embed a screenshot as a Markdown image with a data: URI.',
+        },
       },
     },
   },
@@ -129,7 +140,11 @@ const TOOLS = [
       required: ['comment_id', 'reasoning'],
       properties: {
         comment_id: { type: 'string' },
-        reasoning: { type: 'string' },
+        reasoning: {
+          type: 'string',
+          description:
+            'Markdown reasoning. May embed a screenshot as a Markdown image with a data: URI.',
+        },
       },
     },
   },
@@ -142,7 +157,12 @@ const TOOLS = [
       required: ['comment_id', 'text', 'commits'],
       properties: {
         comment_id: { type: 'string' },
-        text: { type: 'string' },
+        text: {
+          type: 'string',
+          description:
+            'Markdown explanation of the fix. May embed a before/after screenshot as a ' +
+            'Markdown image with a data: URI.',
+        },
         commits: { type: 'array', items: { type: 'string' } },
       },
     },

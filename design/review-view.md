@@ -21,7 +21,10 @@ agent responds to. This document defines the persistent data model and the
 - **Thread** — an anchored conversation. Created by a human comment; replies
   (human or agent) append. Carries an **immutable anchor** and a derived
   **display position**.
-- **Comment** — one message in a thread. Author is `human` or `agent`.
+- **Comment** — one message in a thread. Author is `human` or `agent`. `body`
+  is Markdown and may embed screenshots as `data:` URI images — see
+  `mcp-contract.md` §7. No separate attachment table: an image is just part of
+  the same text.
 - **Review** — a batch of comments the human composes together and submits in one
   action (GitHub "review" semantics). Submitting a review is what thaws the
   container and resumes the agent with the batch.

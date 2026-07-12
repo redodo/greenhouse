@@ -3,12 +3,14 @@ import type { Task } from './env';
 import ReviewView, { Summary, ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
+import { AttachImageButton, useImageAttach } from './attachments';
 
 // Right-pane detail for the selected task, organized in GitHub-PR-style tabs:
 // Conversation (request, activity, clarification, summary), Commits, Checks,
 // and Files changed (the review diff).
 export default function TaskDetail({ task }: { task: Task }): React.ReactElement {
   const [answer, setAnswer] = useState('');
+  const answerAttach = useImageAttach(answer, setAnswer);
   const [sending, setSending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -318,13 +320,18 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                 </ul>
                 <textarea
                   rows={3}
-                  placeholder="Your answers…"
+                  placeholder="Your answers… (paste a screenshot or sketch to attach it)"
                   value={answer}
                   onChange={(e) => setAnswer(e.target.value)}
+                  onPaste={answerAttach.onPaste}
+                  onDrop={answerAttach.onDrop}
                 />
-                <button className="primary" onClick={sendAnswers} disabled={sending || !answer.trim()}>
-                  {sending ? 'Sending…' : 'Send answers'}
-                </button>
+                <div className="clarify-actions">
+                  <button className="primary" onClick={sendAnswers} disabled={sending || !answer.trim()}>
+                    {sending ? 'Sending…' : 'Send answers'}
+                  </button>
+                  <AttachImageButton attach={answerAttach} />
+                </div>
               </section>
             )}
 

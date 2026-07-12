@@ -3,6 +3,7 @@ import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine } from './highlight';
+import { AttachImageButton, useImageAttach } from './attachments';
 
 // Stable hash of a file's diff content, so "viewed" auto-clears when it changes.
 function fileHash(file: DiffFile): string {
@@ -340,6 +341,7 @@ export default function ReviewView({
   const [draft, setDraft] = useState('');
   const barRef = useBarHeightRef();
   const [note, setNote] = useState('');
+  const noteAttach = useImageAttach(note, setNote);
   const [busy, setBusy] = useState('');
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
@@ -641,9 +643,10 @@ export default function ReviewView({
             )}
             <input
               className="note"
-              placeholder="Overall review note (optional)"
+              placeholder="Overall review note (optional) — paste a screenshot to attach it"
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              onPaste={noteAttach.onPaste}
             />
             <button onClick={submit} disabled={!!busy || (pendingCount === 0 && !note)}>
               {busy === 'submitting'
@@ -818,6 +821,7 @@ function FileDiff({
   );
   const stat = useMemo(() => fileStat(file), [file]);
   const renamed = file.oldPath && file.oldPath !== file.path;
+  const draftAttach = useImageAttach(draft, setDraft);
 
   // GitHub-style range selection: press on a line's + and drag over further
   // lines (same side) to select a range; release to open the composer.
@@ -951,6 +955,8 @@ function FileDiff({
                                   : `Comment on line ${line}…`
                               }
                               onChange={(e) => setDraft(e.target.value)}
+                              onPaste={draftAttach.onPaste}
+                              onDrop={draftAttach.onDrop}
                             />
                             <div>
                               <button onClick={onAdd}>
@@ -959,6 +965,7 @@ function FileDiff({
                                   : 'Add comment'}
                               </button>
                               <button onClick={() => setComposing(null)}>Cancel</button>
+                              <AttachImageButton attach={draftAttach} />
                             </div>
                           </div>
                         </td>
@@ -989,6 +996,7 @@ export function ThreadCard({
 }): React.ReactElement {
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
+  const replyAttach = useImageAttach(reply, setReply);
 
   const sendReply = async () => {
     if (!reply.trim()) return;
@@ -1038,9 +1046,11 @@ export function ThreadCard({
         <div className="thread-reply">
           <textarea
             rows={1}
-            placeholder="Reply…"
+            placeholder="Reply… (paste a screenshot to attach it)"
             value={reply}
             onChange={(e) => setReply(e.target.value)}
+            onPaste={replyAttach.onPaste}
+            onDrop={replyAttach.onDrop}
           />
           <div className="thread-actions">
             <button onClick={sendReply} disabled={replying || !reply.trim()}>
@@ -1051,6 +1061,7 @@ export function ThreadCard({
             ) : (
               <button onClick={() => setStatus('resolved')}>Resolve</button>
             )}
+            <AttachImageButton attach={replyAttach} />
           </div>
         </div>
       )}
