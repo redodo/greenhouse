@@ -1345,6 +1345,15 @@ samp {
   border-radius: 8px;
   border: 1px solid var(--border);
 }
+.md-broken-img {
+  display: inline-block;
+  margin: 6px 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-style: italic;
+}
 .md-table {
   border-collapse: collapse;
   margin: 10px 0;

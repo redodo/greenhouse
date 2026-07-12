@@ -20,10 +20,19 @@ function escapeHtml(s: string): string {
 // (which would otherwise treat `![alt](url)` as a stray `!` plus a link).
 // data: only (matching the renderer's img-src CSP) — no remote image loading.
 function image(s: string): string {
-  return s.replace(
-    /!\[([^\]]*)\]\((data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/g,
-    (_m, alt, u) => `<img src="${u}" alt="${alt}" loading="lazy" />`,
-  );
+  return s
+    // An image opened but never closed — e.g. the agent got cut off mid-
+    // base64 — has no ')' left to match, so it would otherwise fall through
+    // to inline() and dump tens of KB of raw base64 as visible text. Catch it
+    // first and show a short notice instead.
+    .replace(
+      /!\[([^\]]*)\]\(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]*$/,
+      () => '<span class="md-broken-img">⚠ image was cut off and can’t be shown</span>',
+    )
+    .replace(
+      /!\[([^\]]*)\]\((data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/g,
+      (_m, alt, u) => `<img src="${u}" alt="${alt}" loading="lazy" />`,
+    );
 }
 
 function inline(s: string): string {

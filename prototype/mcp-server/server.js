@@ -95,7 +95,8 @@ const TOOLS = [
           description:
             'Short conversational reply (1–3 sentences) addressed directly to the human, ' +
             'posted as your comment in the request conversation. Speak to them ("I did X ' +
-            'because Y — take a look at Z"), separate from the formal summary.',
+            'because Y — take a look at Z"), separate from the formal summary. Text only — ' +
+            'do NOT embed a screenshot here; put screenshots in `summary` instead.',
         },
         summary: {
           type: 'string',
