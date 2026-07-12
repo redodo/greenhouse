@@ -204,6 +204,15 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 
 ## Conventions
 
+- **Visual changes to `app/`** (renderer components, styling, layout) must be
+  verified and shown, not just described: build and capture a screenshot —
+  `cd app && bun run build && bash scripts/screenshot.sh /tmp/out.png` (~2s,
+  headless via Xvfb + CDP, no Playwright — see `app/README.md`'s
+  "Screenshotting the app" section and the `run` skill for the mechanics) —
+  then embed the resulting PNG inline as a base64
+  `data:image/png;base64,...` Markdown image in your reply. Plain `http(s)`
+  image links are intentionally not fetched/rendered by the review UI (see
+  "Review view" above), so it has to be inline base64, not a path or URL.
 - **Commit messages** use a `<area>: <what>` prefix matching the top-level dir
   or subsystem touched — `app:`, `orchestrator:`, `conversation:`, `sandbox:`,
   `new-request:`, etc. — imperative mood, no period. Task branches are merged to
