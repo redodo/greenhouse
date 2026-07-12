@@ -75,7 +75,10 @@ function PathAutocomplete({
               } else {
                 onEnter?.();
               }
-            } else if (e.key === 'Escape') {
+            } else if (e.key === 'Escape' && open) {
+              // Only swallow Escape while our dropdown is showing — otherwise
+              // it must bubble up to close the compose window as usual.
+              e.stopPropagation();
               setOpen(false);
             }
           }}
@@ -173,7 +176,8 @@ function BranchAutocomplete({
           } else if (e.key === 'Enter' && open && filtered[highlight]) {
             e.preventDefault();
             choose(filtered[highlight]);
-          } else if (e.key === 'Escape') {
+          } else if (e.key === 'Escape' && open) {
+            e.stopPropagation();
             setOpen(false);
           }
         }}
