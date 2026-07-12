@@ -1,0 +1,120 @@
+import React, { useEffect, useState } from 'react';
+import type { Config } from './env';
+import PathAutocomplete from './PathAutocomplete';
+
+// Shared form content for the Configuration modal/popout: app-level defaults
+// that prefill (but never lock in) fields on the new-request form.
+function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
+  const [config, setConfig] = useState<Config | null>(null);
+  const [baseDir, setBaseDir] = useState('');
+  const [model, setModel] = useState('');
+  const [effort, setEffort] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    const apply = (c: Config) => {
+      setConfig(c);
+      setBaseDir(c.settings.baseDir);
+      setModel(c.settings.model);
+      setEffort(c.settings.effort);
+    };
+    window.api.getConfig().then(apply);
+    // Keep in sync if saved from another open window (modal + popout at once).
+    return window.api.onEvent(({ name, data }) => {
+      if (name === 'config:updated') apply(data as Config);
+    });
+  }, []);
+
+  const save = async () => {
+    const c = await window.api.saveSettings({ baseDir, model, effort });
+    setConfig(c);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1500);
+  };
+
+  return (
+    <>
+      <div className="modal-head">
+        <h2>Configuration</h2>
+        <button onClick={onClose}>✕</button>
+      </div>
+
+      <label className="field-label">Default base directory</label>
+      <p className="hint">
+        Prefills the repository path and context directories on a new request — you can still
+        change them there.
+      </p>
+      <PathAutocomplete value={baseDir} onChange={setBaseDir} placeholder="/home/you/proj" />
+
+      <div className="grid">
+        <label className="field">
+          <span>Default model</span>
+          <select value={model} onChange={(e) => setModel(e.target.value)}>
+            <option value="">default{config?.defaultModel ? ` (${config.defaultModel})` : ''}</option>
+            {config?.models.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Default effort</span>
+          <select value={effort} onChange={(e) => setEffort(e.target.value)}>
+            <option value="">default</option>
+            {config?.efforts.map((e2) => (
+              <option key={e2} value={e2}>
+                {e2}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="compose-actions">
+        {saved && <span className="note">Saved.</span>}
+        <button className="primary" onClick={save}>
+          Save
+        </button>
+      </div>
+    </>
+  );
+}
+
+// In-app modal, opened from the nav rail's Configuration button.
+export default function ConfigSettings({ onClose }: { onClose: () => void }): React.ReactElement {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <ConfigForm onClose={onClose} />
+      </div>
+    </div>
+  );
+}
+
+// Standalone popout window — opened via ctrl/⌘-click or middle-click on the
+// nav-rail button. Same form, no backdrop (the OS window is the frame).
+export function ConfigWindow(): React.ReactElement {
+  useEffect(() => {
+    document.title = 'Configuration';
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
+        e.preventDefault();
+        window.close();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <div className="config-window">
+      <div className="modal">
+        <ConfigForm onClose={() => window.close()} />
+      </div>
+    </div>
+  );
+}

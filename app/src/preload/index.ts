@@ -6,8 +6,11 @@ const api = {
   listTasks: () => ipcRenderer.invoke('orchestrator:cmd', 'listTasks', {}),
   getTask: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getTask', { id }),
   getConfig: () => ipcRenderer.invoke('orchestrator:cmd', 'getConfig', {}),
+  saveSettings: (patch: Record<string, string>) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveSettings', patch),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
   openNewRequest: () => ipcRenderer.send('open-new-request'),
+  openConfigWindow: () => ipcRenderer.send('open-config-window'),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
   listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
   checkHostRepo: (hostGitDir: string) =>

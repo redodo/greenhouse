@@ -17,6 +17,7 @@ import {
   extractToken,
   extractUrl,
 } from './token.js';
+import { readSettings, writeSettings } from './settings.js';
 import {
   git,
   structuredDiff,
@@ -158,8 +159,9 @@ export class Orchestrator extends EventEmitter {
     this.emit('task:updated', this.getTask(taskId));
   }
 
-  // Defaults/options for the request-creation form: the configured default
-  // model and the valid model/effort choices.
+  // Defaults/options for the request-creation form: Claude Code's own
+  // configured model (informational), the valid model/effort choices, and the
+  // user's app-level defaults (Configuration modal) that prefill new requests.
   getConfig() {
     let model = null;
     try {
@@ -172,7 +174,18 @@ export class Orchestrator extends EventEmitter {
       defaultModel: model,
       models: ['opus', 'sonnet', 'haiku', 'fable'],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      settings: readSettings(this.config.settingsFile),
     };
+  }
+
+  // Persist Configuration-modal edits (base dir / model / effort defaults).
+  // Broadcasts so every open window (main + any popout config window) stays
+  // in sync.
+  saveSettings(patch) {
+    writeSettings(this.config.settingsFile, patch);
+    const cfg = this.getConfig();
+    this.emit('config:updated', cfg);
+    return cfg;
   }
 
   answerClarification(taskId, answers) {

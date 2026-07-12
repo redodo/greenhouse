@@ -282,6 +282,14 @@ samp {
   height: 100vh;
   width: 100%;
 }
+/* Configuration popout window: center the modal card, no backdrop overlay */
+.config-window {
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
 
 /* detail pane */
 /* GitHub-style sticky request header: title + tabs stick to the scroller top
@@ -1835,7 +1843,8 @@ section {
 .compose-window h2 {
   margin: 0 0 12px;
 }
-.compose-window .grid {
+.compose-window .grid,
+.modal .grid {
   display: grid;
   grid-template-columns: 1fr 160px;
   gap: 10px;

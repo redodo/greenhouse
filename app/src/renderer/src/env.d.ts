@@ -101,10 +101,17 @@ export type Task = {
   updated_at: number;
 };
 
+export type AppSettings = {
+  baseDir: string;
+  model: string;
+  effort: string;
+};
+
 export type Config = {
   defaultModel: string | null;
   models: string[];
   efforts: string[];
+  settings: AppSettings;
 };
 
 declare global {
@@ -113,8 +120,10 @@ declare global {
       listTasks(): Promise<Task[]>;
       getTask(id: string): Promise<Task | undefined>;
       getConfig(): Promise<Config>;
+      saveSettings(patch: Partial<AppSettings>): Promise<Config>;
       openTaskWindow(taskId: string): void;
       openNewRequest(): void;
+      openConfigWindow(): void;
       pickDirectory(): Promise<string | null>;
       listDirs(partial: string): Promise<string[]>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;

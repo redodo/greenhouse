@@ -1,9 +1,10 @@
 import React, { useDeferredValue, useEffect, useState } from 'react';
 import type { Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
+import ConfigSettings from './ConfigSettings';
 import TaskDetail from './TaskDetail';
 import { LIFECYCLE_COLORS } from './lifecycle';
-import { RequestsIcon } from './icons';
+import { RequestsIcon, GearIcon } from './icons';
 
 // Gmail-inbox-style timestamp: time if today, "Mon D" if this year, else date.
 function fmtWhen(ts: number): string {
@@ -31,6 +32,7 @@ export default function App(): React.ReactElement {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [showToken, setShowToken] = useState(false);
+  const [showConfig, setShowConfig] = useState(false);
   // Active nav-rail section. Only 'requests' exists today; the rail is here so
   // future sections (e.g. a discover/improvements layer) can slot in.
   const [nav, setNav] = useState<'requests'>('requests');
@@ -161,6 +163,23 @@ export default function App(): React.ReactElement {
           <span className="rail-icon">{tokenOk ? '🔑' : '⚠'}</span>
           <span className="rail-label">Token</span>
         </button>
+        <button
+          className="rail-item"
+          title="Configuration (Ctrl/⌘-click or middle-click to open in a new window)"
+          onClick={(e) => {
+            if (e.ctrlKey || e.metaKey) window.api.openConfigWindow();
+            else setShowConfig(true);
+          }}
+          onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+          onAuxClick={(e) => {
+            if (e.button === 1) window.api.openConfigWindow();
+          }}
+        >
+          <span className="rail-icon">
+            <GearIcon />
+          </span>
+          <span className="rail-label">Config</span>
+        </button>
       </nav>
 
       <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
@@ -229,6 +248,7 @@ export default function App(): React.ReactElement {
       </main>
 
       {showToken && <TokenSettings onClose={() => setShowToken(false)} />}
+      {showConfig && <ConfigSettings onClose={() => setShowConfig(false)} />}
     </div>
   );
 }

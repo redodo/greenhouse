@@ -133,6 +133,12 @@ function openNewRequestWindow(): void {
   spawnWindow(600, 720, 'New request', 'new');
 }
 
+// Configuration modal, popped out into its own window (ctrl/middle-click on
+// the nav-rail button).
+function openConfigWindow(): void {
+  spawnWindow(600, 520, 'Configuration', 'config');
+}
+
 // Fire a native OS notification when a request transitions to AWAITING_REVIEW.
 // The orchestrator re-emits task:ready_for_review after every submit (initial,
 // addressed-comments, rebased), so this fires each time a request is waiting on
@@ -170,6 +176,7 @@ app.whenReady().then(() => {
   ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) => client!.request(cmd, args));
   ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));
   ipcMain.on('open-new-request', () => openNewRequestWindow());
+  ipcMain.on('open-config-window', () => openConfigWindow());
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
   ipcMain.handle('pick-directory', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;

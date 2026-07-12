@@ -1,116 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { Config } from './env';
-import { FolderIcon } from './icons';
-
-// Directory-path input: OS folder picker icon + type-ahead autocomplete of
-// child/sibling directories from the local filesystem. Shared by the host repo
-// path and the extra-context-dir fields.
-function PathAutocomplete({
-  value,
-  onChange,
-  placeholder,
-  onEnter,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-  onEnter?: () => void;
-}): React.ReactElement {
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [open, setOpen] = useState(false);
-  const [highlight, setHighlight] = useState(0);
-
-  useEffect(() => {
-    if (!value) {
-      setSuggestions([]);
-      return;
-    }
-    let cancelled = false;
-    const t = setTimeout(() => {
-      window.api.listDirs(value).then((dirs) => {
-        if (!cancelled) setSuggestions(dirs);
-      });
-    }, 120);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [value]);
-
-  const pick = async () => {
-    const dir = await window.api.pickDirectory();
-    if (dir) onChange(dir);
-    setOpen(false);
-  };
-
-  const choose = (s: string) => {
-    onChange(s);
-    setOpen(false);
-  };
-
-  return (
-    <div className="path-field">
-      <div className="path-input-row">
-        <input
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-            setOpen(true);
-            setHighlight(0);
-          }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 120)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' && suggestions.length) {
-              e.preventDefault();
-              setHighlight((h) => Math.min(h + 1, suggestions.length - 1));
-            } else if (e.key === 'ArrowUp' && suggestions.length) {
-              e.preventDefault();
-              setHighlight((h) => Math.max(h - 1, 0));
-            } else if (e.key === 'Enter') {
-              if (open && suggestions[highlight]) {
-                e.preventDefault();
-                choose(suggestions[highlight]);
-              } else {
-                onEnter?.();
-              }
-            } else if (e.key === 'Escape' && open) {
-              // Only swallow Escape while our dropdown is showing — otherwise
-              // it must bubble up to close the compose window as usual.
-              e.stopPropagation();
-              setOpen(false);
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="path-pick"
-          title="Choose directory…"
-          onClick={pick}
-        >
-          <FolderIcon />
-        </button>
-      </div>
-      {open && suggestions.length > 0 && (
-        <ul className="path-suggestions">
-          {suggestions.map((s, i) => (
-            <li
-              key={s}
-              className={i === highlight ? 'active' : ''}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(s);
-              }}
-            >
-              {s}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+import PathAutocomplete from './PathAutocomplete';
 
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
@@ -218,9 +108,26 @@ export default function NewRequestWindow(): React.ReactElement {
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [confirmClose, setConfirmClose] = useState(false);
+  // The Configuration modal's defaults, applied once below — kept around so
+  // `dirty` can tell "still at the prefilled default" apart from "user typed
+  // something", rather than treating every prefilled field as unsaved.
+  const [defaults, setDefaults] = useState({ hostGitDir: '', ctxDraft: '', model: '', effort: '' });
 
   useEffect(() => {
-    window.api.getConfig().then(setConfig);
+    window.api.getConfig().then((c) => {
+      setConfig(c);
+      const d = {
+        hostGitDir: c.settings.baseDir || '',
+        ctxDraft: c.settings.baseDir || '',
+        model: c.settings.model || '',
+        effort: c.settings.effort || '',
+      };
+      setDefaults(d);
+      setHostGitDir((v) => v || d.hostGitDir);
+      setCtxDraft((v) => v || d.ctxDraft);
+      setModel((v) => v || d.model);
+      setEffort((v) => v || d.effort);
+    });
     document.title = 'New request';
   }, []);
 
@@ -243,15 +150,16 @@ export default function NewRequestWindow(): React.ReactElement {
     };
   }, [hostGitDir]);
 
-  // Any deviation from the initial empty form counts as unsaved changes.
+  // Any deviation from the initial form (config-prefilled defaults included)
+  // counts as unsaved changes.
   const dirty =
     !!title ||
     !!requestText ||
-    !!hostGitDir ||
-    !!ctxDraft ||
+    hostGitDir !== defaults.hostGitDir ||
+    ctxDraft !== defaults.ctxDraft ||
     contextDirs.length > 0 ||
-    !!model ||
-    !!effort ||
+    model !== defaults.model ||
+    effort !== defaults.effort ||
     baseBranch !== 'origin/master';
 
   // Escape closes the window, confirming first if there are unsaved changes.

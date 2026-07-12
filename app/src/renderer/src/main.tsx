@@ -8,18 +8,21 @@ import '@fontsource/ibm-plex-mono/500.css';
 import App from './App';
 import TaskWindow from './TaskWindow';
 import NewRequestWindow from './NewRequestWindow';
+import { ConfigWindow } from './ConfigSettings';
 import { installTouchpadScroll } from './touchpad-scroll';
 import './styles.css';
 
 // Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
 installTouchpadScroll();
 
-// Window routing by URL hash: #new = compose window, #task=<id> = task popout,
-// otherwise the main app (sidebar + detail).
+// Window routing by URL hash: #new = compose window, #config = configuration
+// popout, #task=<id> = task popout, otherwise the main app (sidebar + detail).
 const hash = window.location.hash.replace(/^#/, '');
 const taskMatch = hash.match(/^task=([\w-]+)$/);
 const root = hash === 'new' ? (
   <NewRequestWindow />
+) : hash === 'config' ? (
+  <ConfigWindow />
 ) : taskMatch ? (
   <TaskWindow taskId={taskMatch[1]} />
 ) : (
