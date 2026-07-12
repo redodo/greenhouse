@@ -18,10 +18,21 @@ export function buildPrompt(reason, task, extra = {}) {
         `use it for context but you cannot modify it. `
       : '') +
     `Docker is available: a dockerd is running in this sandbox, so you can use ` +
-    `\`docker\` and \`docker compose\` to build/run/test the project. ` +
+    `\`docker\` and \`docker compose\` to build/run/test the project — fall back to it if ` +
+    `the repo's normal toolchain keeps failing to install/build rather than retrying the ` +
+    `same broken command. ` +
     `You have network access (e.g. to fetch dependencies or documentation) — ` +
-    `don't waste a turn probing for connectivity, just use it. ` +
-    `Use report_progress for major steps. `;
+    `don't waste a turn probing for connectivity, just use it; prefer a package's real docs ` +
+    `over reverse-engineering its (possibly minified) source. ` +
+    `Before installing anything, detect the repo's package manager from its lockfile ` +
+    `(yarn.lock, bun.lock, pnpm-lock.yaml, package-lock.json, poetry.lock, uv.lock, ...) and ` +
+    `stick to it — using the wrong one creates a stray lockfile you'll have to clean up. ` +
+    `Use report_progress for major steps. ` +
+    `ask_human and submit_for_review end your turn — after calling either one, stop ` +
+    `immediately and make no further tool calls, and never call either again without new ` +
+    `input from the human in between (the tool result confirming success is not new input). ` +
+    `Never fabricate evidence (e.g. screenshotting a hand-made mockup and presenting it as ` +
+    `the real app) — if you can't verify something, say so plainly instead. `;
 
   switch (reason) {
     case 'initial':
@@ -29,9 +40,15 @@ export function buildPrompt(reason, task, extra = {}) {
         guardrails +
         `\n\nFeature request:\n${task.request_text}\n\n` +
         `Do this:\n` +
-        `1. If the request is ambiguous enough that proceeding risks the wrong result, ` +
-        `call the ask_human MCP tool with specific questions and STOP.\n` +
-        `2. Otherwise implement it with minimal, focused changes and commit on the task branch.\n` +
+        `1. Look at the relevant code before deciding whether to ask anything. If the request ` +
+        `is ambiguous in a way that's costly to guess wrong (scope, data model, breaking ` +
+        `behavior), call the ask_human MCP tool with specific, code-grounded questions and ` +
+        `STOP. For subjective/cosmetic ambiguity with no functional stakes (e.g. an exact ` +
+        `shade of a color), just pick a reasonable interpretation, note it in your summary/reply, ` +
+        `and proceed — don't spend a round-trip on it.\n` +
+        `2. Otherwise implement it with minimal, focused changes and commit on the task branch. ` +
+        `If the request is about performance/efficiency, measure it (before vs after) and include ` +
+        `the numbers in your summary — don't wait for the reviewer to ask.\n` +
         `3. When done, call submit_for_review with: a **Markdown** \`summary\` that explains ` +
         `WHAT you changed and WHY (rationale, key decisions, notable trade-offs, anything the ` +
         `reviewer should know) — it must cover the ENTIRE change-set on the branch, and on any ` +
