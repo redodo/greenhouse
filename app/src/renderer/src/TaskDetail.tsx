@@ -284,20 +284,31 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   }
 
   // Group activity under the turn that produced it: each agent message shows
-  // its own turn's activity; items from the in-flight (or otherwise
-  // unattributed) turn feed the live "agent is working" comment.
+  // its own turn's activity. Only the newest turn's unclaimed activity feeds
+  // the live "agent is working" comment — an older turn that never got a
+  // reply (e.g. it crashed and was retried under a fresh turn id) is dropped
+  // here instead of leaking into a later turn's live box.
   const referencedTurns = new Set(messages.map((m) => m.turn_id).filter(Boolean));
   const activityByTurn = new Map<string, ActivityItem[]>();
   const looseActivity: ActivityItem[] = [];
+  const latestTurn = activity.length ? activity[activity.length - 1].turn : undefined;
   for (const it of activity) {
     if (it.turn && referencedTurns.has(it.turn)) {
       (activityByTurn.get(it.turn) ?? activityByTurn.set(it.turn, []).get(it.turn)!).push(it);
-    } else {
+    } else if (!it.turn || it.turn === latestTurn) {
       looseActivity.push(it);
     }
   }
+  // The running turn already replied (its message exists in the conversation)
+  // once it has no loose activity left of its own — run_state just hasn't
+  // flipped back to idle yet because the CLI process is still exiting. Without
+  // this check, that reply's message card and a redundant "still working" box
+  // briefly show at the same time for the same turn.
+  const latestMessage = messages[messages.length - 1];
+  const currentTurnAlreadyReplied =
+    latestMessage?.author === 'agent' && !!latestMessage.turn_id && looseActivity.length === 0;
   const showLive =
-    running ||
+    (running && !currentTurnAlreadyReplied) ||
     !!task.paused ||
     task.run_state === 'blocked' ||
     task.lifecycle === 'FAILED' ||
