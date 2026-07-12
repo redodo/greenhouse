@@ -321,8 +321,11 @@ samp {
 .detail-sticky .detail-title,
 .detail-sticky .title-edit {
   font-size: calc(22px - 7px * var(--shrink, 0));
-  /* Ease the resize slightly so it glides instead of snapping per scroll tick. */
-  transition: font-size 0.12s ease-out;
+  /* No transition here: the JS measures this element's height synchronously
+     right after writing --shrink to size the head-spacer. A lagging
+     transition would make that measurement stale, so the header keeps
+     shrinking for a moment after scrolling stops with no matching spacer
+     update — visible as the margin snapping smaller then bouncing back. */
 }
 .detail-sticky .detail-subhead {
   overflow: clip; /* collapse cleanly; clipped areas don't hit-test */
