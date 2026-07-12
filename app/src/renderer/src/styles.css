@@ -610,6 +610,15 @@ samp {
 .msg-card.live .activity-peek {
   margin-bottom: 0;
 }
+/* the activity card itself (.turn-activity / .activity-peek) supplies its
+   own border/background — this wrapper only exists so it sits in the
+   timeline flow like any other card */
+.msg-card.activity {
+  background: none;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+}
 .msg-card-head {
   display: flex;
   align-items: baseline;
@@ -662,15 +671,17 @@ samp {
   margin-bottom: 0;
 }
 
-/* the agent's preparation work, folded into its comment */
+/* a finished turn's activity: its own standalone card in the timeline,
+   collapsed to just the summary header (full steps live in the side sheet) */
 .turn-activity {
   display: block;
+  width: 100%;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--surface-alt);
   cursor: pointer;
   padding: 0;
-  margin: 12px;
+  margin: 0;
   font-size: 13px;
   color: var(--muted);
   text-align: left;

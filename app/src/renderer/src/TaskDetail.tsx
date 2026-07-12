@@ -46,36 +46,36 @@ const KIND_LABEL: Record<Message['kind'], string> = {
   submission: 'submitted for review',
 };
 
-// One time-stamped comment in the conversation. Agent messages carry the
-// activity that prepared the reply; review messages carry their code threads.
+function parsePayload(msg?: Message): any {
+  if (!msg) return {};
+  try {
+    return JSON.parse(msg.payload || '{}');
+  } catch {
+    return {};
+  }
+}
+
+// One time-stamped comment in the conversation. The activity that prepared an
+// agent's reply is its own standalone card in the timeline (see the 'activity'
+// branch in the render loop below), not nested in here; review messages still
+// carry their code threads.
 function MessageCard({
   msg,
-  activity,
   threads,
   taskId,
   readOnly,
   onOpenFiles,
-  onOpenActivity,
 }: {
   msg: Message;
-  activity: ActivityItem[];
   threads: Thread[];
   taskId: string;
   readOnly: boolean;
   onOpenFiles: () => void;
-  onOpenActivity?: () => void;
 }): React.ReactElement {
-  let payload: any = {};
-  try {
-    payload = JSON.parse(msg.payload || '{}');
-  } catch {
-    /* ignore */
-  }
+  const payload = parsePayload(msg);
   const questions: { id: string; text: string }[] = payload.questions || [];
   const commits: { sha?: string; subject?: string }[] = payload.commits || [];
   const msgThreads = threads.filter((t) => (payload.threadIds || []).includes(t.id));
-  const msgTokens: number = payload.tokens_used ?? 0;
-  const msgCost: number = payload.cost_usd ?? 0;
   return (
     <div className={`msg-card ${msg.author}`}>
       <div className="msg-card-head">
@@ -85,8 +85,6 @@ function MessageCard({
           {fmtStamp(msg.created_at)}
         </span>
       </div>
-      {/* the agent's work is preparation for its reply — it rides inside the comment */}
-      {msg.author === 'agent' && <TurnActivity items={activity} tokens={msgTokens} cost={msgCost} onOpen={onOpenActivity} />}
       {msg.body?.trim() ? (
         <div className="msg-card-body msg-md">
           <Markdown source={msg.body} />
@@ -315,6 +313,34 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // legacy tasks: no turn-linked messages at all → show the whole feed
     (looseActivity.length > 0 && referencedTurns.size === 0);
 
+  // The finished timeline, merged from two independent sources (messages and
+  // per-turn activity) and sorted by when each entry was actually created —
+  // an activity card sorts at the time its turn *started* (its first item's
+  // ts), so the reply that turn produced (created later) always lands right
+  // after it, not folded inside it.
+  const messageByTurn = new Map<string, Message>();
+  for (const m of messages) if (m.turn_id) messageByTurn.set(m.turn_id, m);
+  const convoEntries: (
+    | { type: 'message'; ts: number; msg: Message }
+    | { type: 'activity'; ts: number; turn: string; items: ActivityItem[]; tokens: number; cost: number }
+  )[] = [
+    ...messages.map((m) => ({ type: 'message' as const, ts: m.created_at, msg: m })),
+    ...Array.from(activityByTurn.entries())
+      .filter(([, items]) => items.length > 0)
+      .map(([turn, items]) => {
+        const relatedMsg = messageByTurn.get(turn);
+        const payload = parsePayload(relatedMsg);
+        return {
+          type: 'activity' as const,
+          ts: items[0]?.ts ?? relatedMsg?.created_at ?? 0,
+          turn,
+          items,
+          tokens: payload.tokens_used ?? 0,
+          cost: payload.cost_usd ?? 0,
+        };
+      }),
+  ].sort((a, b) => a.ts - b.ts);
+
   // The conversation composer: replying hands the turn to the agent. While
   // CLARIFYING the reply answers the questions; while AWAITING_REVIEW it goes
   // out as a review (overall note + any pending code comments).
@@ -473,21 +499,27 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               )}
             </div>
 
-            {messages.map((m) => {
-              const turnActivity = (m.turn_id && activityByTurn.get(m.turn_id)) || [];
-              return (
+            {convoEntries.map((entry) =>
+              entry.type === 'message' ? (
                 <MessageCard
-                  key={m.id}
-                  msg={m}
-                  activity={turnActivity}
+                  key={entry.msg.id}
+                  msg={entry.msg}
                   threads={meta?.threads ?? []}
                   taskId={task.id}
                   readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
                   onOpenFiles={() => setTab('files')}
-                  onOpenActivity={() => setSheetItems(turnActivity)}
                 />
-              );
-            })}
+              ) : (
+                <div className="msg-card agent activity" key={`activity-${entry.turn}`}>
+                  <TurnActivity
+                    items={entry.items}
+                    tokens={entry.tokens}
+                    cost={entry.cost}
+                    onOpen={() => setSheetItems(entry.items)}
+                  />
+                </div>
+              )
+            )}
 
             {/* the agent's in-progress comment: its activity so far, live */}
             {showLive && (
