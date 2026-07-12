@@ -27,7 +27,10 @@ export function buildPrompt(reason, task, extra = {}) {
     `Before installing anything, detect the repo's package manager from its lockfile ` +
     `(yarn.lock, bun.lock, pnpm-lock.yaml, package-lock.json, poetry.lock, uv.lock, ...) and ` +
     `stick to it — using the wrong one creates a stray lockfile you'll have to clean up. ` +
-    `Use report_progress for major steps. ` +
+    `Use report_progress for major steps. If you're about to commence a big change, call ` +
+    `reply first with a quick note (it posts immediately and doesn't end your turn — unlike ` +
+    `submit_for_review's reply, which only arrives once you're done) so the human isn't left ` +
+    `wondering why nothing's happening. ` +
     `ask_human and submit_for_review end your turn — after calling either one, stop ` +
     `immediately and make no further tool calls, and never call either again without new ` +
     `input from the human in between (the tool result confirming success is not new input). ` +

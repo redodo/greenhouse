@@ -43,6 +43,7 @@ const KIND_LABEL: Record<Message['kind'], string> = {
   review: 'reviewed',
   rebase: 'requested a rebase',
   questions: 'needs clarification',
+  reply: 'replied',
   submission: 'submitted for review',
 };
 
@@ -284,8 +285,15 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   // its own turn's activity. Only the newest turn's unclaimed activity feeds
   // the live "agent is working" comment — an older turn that never got a
   // reply (e.g. it crashed and was retried under a fresh turn id) is dropped
-  // here instead of leaking into a later turn's live box.
-  const referencedTurns = new Set(messages.map((m) => m.turn_id).filter(Boolean));
+  // here instead of leaking into a later turn's live box. A turn is only
+  // "referenced" (done, gets a static card) once it has a message that ends a
+  // turn (questions/submission) — a quick `reply` posted mid-turn doesn't end
+  // it, so the turn's *later* activity (the big change the reply preceded)
+  // must keep streaming into the live box instead of getting swept into a
+  // finished card ahead of when it actually happened.
+  const referencedTurns = new Set(
+    messages.filter((m) => m.kind !== 'reply').map((m) => m.turn_id).filter(Boolean),
+  );
   const activityByTurn = new Map<string, ActivityItem[]>();
   const looseActivity: ActivityItem[] = [];
   const latestTurn = activity.length ? activity[activity.length - 1].turn : undefined;
@@ -316,9 +324,21 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   // per-turn activity) and sorted by when each entry was actually created —
   // an activity card sorts at the time its turn *started* (its first item's
   // ts), so the reply that turn produced (created later) always lands right
-  // after it, not folded inside it.
+  // after it, not folded inside it. A turn that posted one or more quick
+  // `reply` messages before its terminal one splits its activity around them
+  // instead: the steps up to a reply's timestamp become their own card right
+  // before it, so a reply sent ahead of a big change still reads as coming
+  // first, with that change's activity landing after it.
   const messageByTurn = new Map<string, Message>();
-  for (const m of messages) if (m.turn_id) messageByTurn.set(m.turn_id, m);
+  const replyMessagesByTurn = new Map<string, Message[]>();
+  for (const m of messages) {
+    if (!m.turn_id) continue;
+    if (m.kind === 'reply') {
+      (replyMessagesByTurn.get(m.turn_id) ?? replyMessagesByTurn.set(m.turn_id, []).get(m.turn_id)!).push(m);
+    } else {
+      messageByTurn.set(m.turn_id, m);
+    }
+  }
   const convoEntries: (
     | { type: 'message'; ts: number; msg: Message }
     | { type: 'activity'; ts: number; turn: string; items: ActivityItem[]; tokens: number; cost: number }
@@ -326,17 +346,29 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     ...messages.map((m) => ({ type: 'message' as const, ts: m.created_at, msg: m })),
     ...Array.from(activityByTurn.entries())
       .filter(([, items]) => items.length > 0)
-      .map(([turn, items]) => {
+      .flatMap(([turn, items]) => {
         const relatedMsg = messageByTurn.get(turn);
         const payload = parsePayload(relatedMsg);
-        return {
+        const replies = (replyMessagesByTurn.get(turn) ?? [])
+          .slice()
+          .sort((a, b) => a.created_at - b.created_at);
+        const segments: ActivityItem[][] = [];
+        let cursor = 0;
+        for (const r of replies) {
+          let end = cursor;
+          while (end < items.length && (items[end].ts ?? 0) <= r.created_at) end++;
+          if (end > cursor) segments.push(items.slice(cursor, end));
+          cursor = end;
+        }
+        if (cursor < items.length) segments.push(items.slice(cursor));
+        return segments.map((seg, i) => ({
           type: 'activity' as const,
-          ts: items[0]?.ts ?? relatedMsg?.created_at ?? 0,
-          turn,
-          items,
-          tokens: payload.tokens_used ?? 0,
-          cost: payload.cost_usd ?? 0,
-        };
+          ts: seg[0]?.ts ?? relatedMsg?.created_at ?? 0,
+          turn: segments.length > 1 ? `${turn}#${i}` : turn,
+          items: seg,
+          tokens: i === segments.length - 1 ? (payload.tokens_used ?? 0) : 0,
+          cost: i === segments.length - 1 ? (payload.cost_usd ?? 0) : 0,
+        }));
       }),
   ].sort((a, b) => a.ts - b.ts);
 

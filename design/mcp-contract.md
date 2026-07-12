@@ -52,6 +52,7 @@ Tools split into two kinds:
 | `ask_human`          | terminal     |
 | `submit_for_review`  | terminal     |
 | `report_progress`    | non-terminal |
+| `reply`              | non-terminal |
 | `reply_to_comment`   | non-terminal |
 | `dispute_comment`    | non-terminal |
 | `resolve_comment`    | non-terminal |
@@ -130,7 +131,33 @@ Cosmetic status ping for the fire-and-forget inbox. No state transition.
 
 ---
 
-### 4.3 `submit_for_review` — terminal
+### 4.3 `reply` — non-terminal
+
+A quick conversational reply to the human, posted to the request conversation
+immediately, **without ending the turn** — e.g. to acknowledge a request or flag
+that a big change is coming before spending a long time on it. Unlike
+`submit_for_review`'s `reply` (which arrives once, at the end of the turn, with
+that turn's whole activity attached), this can be called at any point mid-turn;
+the agent keeps working right after.
+
+```jsonc
+// input
+{ "text": "string" }   // short, conversational (1-3 sentences); may embed a
+                        // screenshot as a Markdown image with a data: URI
+// result
+{ "ok": true }
+```
+
+**Orchestrator:** append the text as a time-stamped agent message
+(`kind: "reply"`) in the task conversation right away. Because it doesn't end
+the turn, the activity generated *after* this call keeps streaming into the
+live "agent is working" view rather than being folded into the turn's
+already-rendered history — so in the finished timeline this reply always
+renders **before** the activity for the work it preceded, not after it.
+
+---
+
+### 4.4 `submit_for_review` — terminal
 
 The single hand-off tool for all three cases: first submission, after addressing
 comments, and after a rebase.
@@ -158,7 +185,7 @@ time-stamped message.
 
 ---
 
-### 4.4 Review-reply tools — non-terminal
+### 4.5 Review-reply tools — non-terminal
 
 On **Submit Review**, the orchestrator thaws the container and resumes the
 session with the comment batch + referenced hunks. The agent walks the comments,
@@ -224,6 +251,7 @@ Notes:
 
 ```
 resume(prompt = task + clarification answers) → agent works
+  ↳ reply("This touches auth, so it'll take a while — starting now.") [non-terminal]
   ↳ report_progress("scaffolding")                 [non-terminal]
   ↳ report_progress("testing", pct=0.8)            [non-terminal]
   ↳ submit_for_review(reason="initial")            [TERMINAL] → AWAITING_REVIEW, freeze, slot freed
@@ -245,9 +273,9 @@ human clicks Adopt (mergeability CLEAN)
 ## 7. Screenshots
 
 Any free-text field in §4 (`ask_human.context`, `submit_for_review.reply`,
-`reply_to_comment.text`, `dispute_comment.reasoning`, `resolve_comment.text`,
-and the human's comment/note/answer text on the review side) MAY embed a
-screenshot as a standard Markdown image with a `data:` URI:
+`reply.text`, `reply_to_comment.text`, `dispute_comment.reasoning`,
+`resolve_comment.text`, and the human's comment/note/answer text on the review
+side) MAY embed a screenshot as a standard Markdown image with a `data:` URI:
 
 ```
 ![before](data:image/png;base64,iVBORw0KGgo...)

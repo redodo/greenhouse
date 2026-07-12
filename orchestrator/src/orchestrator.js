@@ -1133,6 +1133,16 @@ export class Orchestrator extends EventEmitter {
       case 'report_progress':
         this.updateTask(taskId, { progress: p.state + fmtPct(p.pct) });
         break;
+      case 'reply':
+        // Non-terminal: posted mid-turn, so the turn keeps running (and its
+        // later activity keeps streaming into the live view) instead of
+        // being folded into a finished turn's card — see TaskDetail.tsx's
+        // convoEntries build for why that keeps this reply ahead of the
+        // activity it precedes.
+        this.addMessage(taskId, {
+          author: 'agent', kind: 'reply', body: p.text || '', turnId: this.runningTurnId(taskId),
+        });
+        break;
       case 'ask_human':
         this.updateTask(taskId, {
           lifecycle: 'CLARIFYING', waiting_for: 'human', pending_payload: JSON.stringify(p),
@@ -1205,7 +1215,7 @@ export class Orchestrator extends EventEmitter {
     this.updateTask(taskId, { mergeability: m });
   }
 
-  // Persist an agent review-reply signal (mcp-contract.md §4.4) onto its thread.
+  // Persist an agent review-reply signal (mcp-contract.md §4.5) onto its thread.
   recordAgentReply(taskId, commentId, action, text, commits) {
     const th = this.db.prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(commentId, taskId);
     if (!th) return; // unknown comment_id — ignore rather than crash

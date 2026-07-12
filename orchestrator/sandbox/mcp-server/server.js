@@ -83,6 +83,24 @@ const TOOLS = [
     },
   },
   {
+    name: 'reply',
+    description:
+      'Post a quick conversational reply to the human right away, without ending your turn ' +
+      "— e.g. to acknowledge before commencing a big change. Non-terminal: keep working.",
+    inputSchema: {
+      type: 'object',
+      required: ['text'],
+      properties: {
+        text: {
+          type: 'string',
+          description:
+            'Short Markdown reply (1–2 sentences), addressed directly to the human. May embed ' +
+            'a screenshot as a Markdown image with a data: URI.',
+        },
+      },
+    },
+  },
+  {
     name: 'submit_for_review',
     description:
       'Hand off the branch for review. Terminal: end your turn after calling.',
