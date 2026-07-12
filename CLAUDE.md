@@ -1,0 +1,200 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+**Adoption Agent** (desktop app title: **Greenhouse**) is a desktop tool where a
+human files a feature request, a sandboxed Claude Code agent works on it in an
+isolated container/clone, and the human reviews the result in a GitHub-PR-style
+view before explicitly **adopting** the branch into their real repo. Agents never
+touch the human's working tree directly and never commit as the human — the only
+write-back into the host repo is the explicit, conflict-gated **Adopt** action.
+
+This repo is self-hosting: it uses its own tool to develop itself. Commits named
+`Merge branch '<topic>' into main` on `main` are branches produced by this same
+agent/orchestrator flow and adopted back in.
+
+## Layout
+
+- **`design/`** — the spec, read this first. `design/README.md` is the overview
+  and lifecycle diagram; `mcp-contract.md` (agent↔orchestrator protocol),
+  `container-sandbox.md` (isolation mechanics), `orchestrator.md` (task schema +
+  scheduler), `review-view.md` (review data model + line-migration algorithm) are
+  the detailed companion docs. Read `README.md` → the others.
+- **`orchestrator/`** — the real, running implementation of `design/orchestrator.md`:
+  task lifecycle, turn scheduler, SQLite persistence, Podman driving, git ops
+  (mergeability/adopt/rebase). Plain ESM Node, **zero npm dependencies** (uses
+  `node:sqlite`, not `better-sqlite3` as the design doc's schema comment
+  suggests — the doc's SQL is a reference shape, not the literal source).
+- **`app/`** — the Electron + React + TypeScript desktop UI (inbox, clarify chat,
+  review view). Talks to the orchestrator over a child-process stdio protocol,
+  not by importing it directly (see Architecture below).
+- **`prototype/`** — an earlier, standalone de-risking exercise: a minimal
+  container + entrypoint + stub MCP server that proved the sandbox guarantees
+  (read-only host `.git`, forced commit identity, host-visible signal file)
+  before the real orchestrator/app existed. Still useful as the smallest
+  reproduction of the sandbox mechanics and as `scripts/run-real-turn.sh`, which
+  drives one real Claude Code turn end-to-end.
+
+There is no root `package.json` — `app/` and `orchestrator/` are independent
+projects with their own lockfiles/toolchains (see below), not an npm workspace.
+
+## Commands
+
+### App (`app/`) — Electron + React, package manager is **Bun**
+
+```sh
+cd app
+bun install
+bun run dev          # launch the Electron window (electron-vite dev)
+bun run build        # bundle main/preload/renderer, no display needed
+bun run preview      # preview a production build
+```
+
+If `bun run dev` fails with "Electron uninstall" (a Node ≥26 extraction bug),
+run `bash scripts/fix-electron-install.sh` once after install (see the script's
+header for why, and `app/README.md`'s "Toolchain notes" for the fuller story of
+why app tooling runs under Bun while the orchestrator server runs under system
+Node).
+
+Creating a task via the UI needs a **host repo `.git` path** (absolute). Runtime
+data (tasks, DB, settings, token) lives in `~/.adoption/`, shared between the app
+and the orchestrator CLI demo.
+
+### Orchestrator (`orchestrator/`) — plain Node, no build step
+
+```sh
+cd orchestrator
+node bin/demo.js                 # bin: adoption-demo; needs node >=22.5
+# or: npm run demo
+```
+
+`bin/demo.js` is the closest thing to an integration test: it spins up a scratch
+git repo + a real `Orchestrator`, creates a task against the real
+`adoption-agent:real` container image, and asserts the task reaches
+`AWAITING_REVIEW` with the agent's commit landed under its own identity. There is
+**no unit test suite and no lint/format config** in this repo (no
+jest/vitest/eslint/prettier configs) — verification is these demo/integration
+scripts plus manual runs through the app.
+
+Requires: system `node` on PATH (the orchestrator server is spawned by the app
+under system Node, not Electron's bundled one, because it needs `node:sqlite`),
+rootless Podman configured, and the `adoption-agent:real` image built (see
+`prototype/`).
+
+### Prototype (`prototype/`) — container sandbox de-risking
+
+```sh
+cd prototype
+bash scripts/build.sh              # build the adoption-agent image
+bash scripts/demo.sh               # offline end-to-end sandbox-guarantee check (stub MCP, no network)
+bash scripts/test-mcp.sh           # drive the stub MCP server standalone
+bash scripts/run-real-turn.sh      # build w/ real Claude Code, drive ONE real turn (needs network + host OAuth cred)
+```
+
+One-time host setup for rootless Podman (if `/etc/subuid` is empty):
+
+```sh
+sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
+podman system migrate
+```
+
+## Architecture
+
+### Process topology
+
+```
+Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Electron, app/src/main)
+      ▲                                                          │  spawns (system node)
+      └──────────────── 'orchestrator:event' ───────────────────┤
+                                                                  ▼
+                                       orchestrator server (orchestrator/bin/server.js)
+                                       ├── Orchestrator (orchestrator/src/orchestrator.js)
+                                       │     — task lifecycle, scheduler, SignalWatcher, GitHost ops
+                                       ├── SQLite (node:sqlite, orchestrator/src/db.js)
+                                       └── podman.js — spawns/execs one container per task
+```
+
+- The renderer never touches git/Podman/the DB directly; everything is IPC to
+  main, which forwards to the orchestrator process. `app/src/preload/index.ts`
+  is the entire surface the renderer sees (`window.api`); `app/src/main/index.ts`
+  wires IPC handlers and owns app-level windowing/notifications;
+  `app/src/main/orchestrator-client.ts` bridges the newline-JSON stdio protocol
+  (`{id,cmd,args}` → `{type:'reply'|'event',...}`) into promises + an event
+  emitter.
+- The orchestrator runs under **system Node** (spawned with
+  `--experimental-sqlite`) rather than Electron's bundled Node, purely because it
+  needs `node:sqlite`. This is why the app/orchestrator split exists as two
+  separate processes instead of one in-process module.
+- `orchestrator/src/orchestrator.js` (`Orchestrator` class, ~1300 lines) is the
+  center of gravity: task CRUD, the turn scheduler/semaphore (`tick()`), signal
+  application (`applySignal`), review/comment plumbing, and the git-host
+  operations (mergeability, rebase-with-agent, adopt) all live here. Read
+  `design/orchestrator.md` first for the conceptual model, then this file for
+  the concrete implementation (columns and states mostly match 1:1, with some
+  implementation-only extras like `pending_payload`, `tokens_used`, `paused`).
+
+### The sandbox contract (per task)
+
+- Each task gets **one container**, running its own full clone. The host repo's
+  `.git` is bind-mounted **read-only** as the `origin` remote — the kernel, not
+  application logic, enforces that agents can't write to the host repo.
+  `/workspace` itself is a **host bind mount** (not a named volume) so the
+  orchestrator can tail the signal file and run git directly against the clone
+  without entering the container.
+- The agent commits under a **forced identity** (`agent@adoption.local`), backed
+  up by `pre-commit`/`pre-push` hooks that reject commits to protected branches
+  (`master`/`main`/`trunk`) or non-agent identities. See `prototype/hooks/` for
+  the actual hook scripts and `design/container-sandbox.md` §6 for the guarantee
+  table (G1–G7).
+- **One task = one long-lived Claude Code session**, driven turn-by-turn via
+  `podman exec ... claude -r <session_id>`. A turn ends on a **terminal** MCP
+  tool call (`ask_human`, `submit_for_review`) or process exit; the orchestrator
+  then frees the concurrency slot and later resumes with `-r`. Non-terminal
+  tools (`report_progress`, `reply_to_comment`, `dispute_comment`,
+  `resolve_comment`) return immediately within the same turn. This resume model
+  is *why* a task waiting on a human holds no concurrency slot — see
+  `design/mcp-contract.md` §2 and `orchestrator/src/prompts.js` for how a resumed
+  turn's prompt is built per `reason`.
+- Every MCP tool call appends one JSON line to
+  `<workspace>/repo/.agent/signals.jsonl`; the orchestrator's `SignalWatcher`
+  (`orchestrator/src/signals.js`) tails it and calls `applySignal`. This file
+  doubles as the audit log and is **never committed** — it's a per-task runtime
+  artifact under each task's workspace dir (not this repo's own root — if you
+  see `.agent/signals.jsonl` untracked at the repo root, that's this very repo
+  being worked on as a live task; don't add it to git).
+- The only path that writes back into the host repo is **Adopt**: rebase the
+  task branch onto the current base tip in the clone, fast-forward the host's
+  base branch, then destroy the container + workspace. Mergeability
+  (`CLEAN`/`CONFLICTS`, via `git merge-tree`) gates the Adopt button and is
+  recomputed after every `submit_for_review`.
+
+### Review view
+
+- A submitted task's diff (`base_tip...head_commit`) gets threaded comments
+  anchored immutably to `(commit, file, side, line-range)`; the **display**
+  position is *derived* and re-migrated forward whenever `head_commit` advances
+  (agent commits, rebase) — see `design/review-view.md` §5 for the line-mapping
+  algorithm and `orchestrator/src/git.js`'s `migrateLine` for the implementation.
+  A bad migration is a display bug only; the anchor is never lost.
+- Free-text fields anywhere in the protocol (summaries, replies, comments) may
+  embed screenshots as inline `data:image/...;base64,...` Markdown images; plain
+  `http(s)` image URLs are intentionally not fetched/rendered (no network calls
+  from the review UI).
+
+## Conventions
+
+- **Commit messages** use a `<area>: <what>` prefix matching the top-level dir
+  or subsystem touched — `app:`, `orchestrator:`, `conversation:`, `sandbox:`,
+  `new-request:`, etc. — imperative mood, no period. Task branches are merged to
+  `main` with `Merge branch '<topic>' into main`.
+- **Don't commit** `package-lock.json` (the app uses `bun.lock`; a stray
+  `package-lock.json` has been accidentally committed and reverted before) or
+  any `.agent/signals.jsonl` / other `~/.adoption`-style runtime state.
+- Design docs describe the target model and sometimes lead the implementation
+  (e.g. `better-sqlite3` in `design/orchestrator.md`'s schema vs. the actual
+  `node:sqlite` in `orchestrator/src/db.js`) — when the two disagree, the code
+  under `orchestrator/src/` and `app/src/` is the source of truth; treat
+  `design/*.md` as the rationale/intent layer, and update it if you deliberately
+  change behavior it documents.
