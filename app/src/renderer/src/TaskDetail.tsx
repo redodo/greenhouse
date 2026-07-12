@@ -4,7 +4,8 @@ import ReviewView, { Summary, ThreadCard, type ReviewTab, type ReviewMeta } from
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
-import { AttachImageButton, useImageAttach } from './attachments';
+import { AttachImageButton, AttachmentStrip, useAttachments } from './attachments';
+import RichTextArea from './richtext';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events.
@@ -140,7 +141,7 @@ function MessageCard({
 // review diff).
 export default function TaskDetail({ task }: { task: Task }): React.ReactElement {
   const [answer, setAnswer] = useState('');
-  const answerAttach = useImageAttach(answer, setAnswer);
+  const answerAttach = useAttachments();
   const [sending, setSending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -206,6 +207,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   // reset transient state when switching tasks
   useEffect(() => {
     setAnswer('');
+    answerAttach.clear();
     setConfirmingDelete(false);
     setSheetOpen(false);
     setEditingTitle(false);
@@ -304,15 +306,20 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const pendingComments = meta?.pending ?? 0;
   const composerMode: 'answer' | 'review' | null =
     task.lifecycle === 'CLARIFYING' ? 'answer' : task.lifecycle === 'AWAITING_REVIEW' ? 'review' : null;
-  const canSend = composerMode === 'review' ? !!answer.trim() || pendingComments > 0 : !!answer.trim();
+  const canSend =
+    composerMode === 'review'
+      ? !!answer.trim() || pendingComments > 0 || !answerAttach.isEmpty
+      : !!answer.trim() || !answerAttach.isEmpty;
 
   const sendMessage = async () => {
     if (!composerMode || !canSend) return;
     setSending(true);
     try {
-      if (composerMode === 'answer') await window.api.answerClarification(task.id, answer);
-      else await window.api.submitReview(task.id, answer.trim() || undefined);
+      const body = answerAttach.withAttachments(answer);
+      if (composerMode === 'answer') await window.api.answerClarification(task.id, body);
+      else await window.api.submitReview(task.id, body || undefined);
       setAnswer('');
+      answerAttach.clear();
     } finally {
       setSending(false);
     }
@@ -518,18 +525,18 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
             {/* replying hands the turn back to the agent */}
             {composerMode && (
               <section className="convo-composer">
-                <textarea
-                  rows={3}
+                <RichTextArea
+                  minRows={3}
                   placeholder={
                     composerMode === 'answer'
                       ? 'Answer the agent… (paste a screenshot or sketch to attach it)'
                       : 'Reply to the agent… sends any pending review comments and hands it the turn'
                   }
                   value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  onPaste={answerAttach.onPaste}
-                  onDrop={answerAttach.onDrop}
+                  onChange={setAnswer}
+                  onImageFiles={answerAttach.addFiles}
                 />
+                <AttachmentStrip attach={answerAttach} />
                 <div className="clarify-actions">
                   <button className="primary" onClick={sendMessage} disabled={sending || !canSend}>
                     {sending

@@ -3,7 +3,8 @@ import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine } from './highlight';
-import { AttachImageButton, useImageAttach } from './attachments';
+import { AttachImageButton, AttachmentStrip, useAttachments, type Attachments } from './attachments';
+import RichTextArea from './richtext';
 
 // Stable hash of a file's diff content, so "viewed" auto-clears when it changes.
 function fileHash(file: DiffFile): string {
@@ -339,9 +340,12 @@ export default function ReviewView({
   const [viewFiles, setViewFiles] = useState<DiffFile[] | null>(null); // per-commit diff
   const [composing, setComposing] = useState<Composing | null>(null);
   const [draft, setDraft] = useState('');
+  // Attachments live here (not in FileDiff) so they follow the single open
+  // composer and clear together with the draft on send.
+  const draftAttach = useAttachments();
   const barRef = useBarHeightRef();
   const [note, setNote] = useState('');
-  const noteAttach = useImageAttach(note, setNote);
+  const noteAttach = useAttachments();
   const [busy, setBusy] = useState('');
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
@@ -438,7 +442,8 @@ export default function ReviewView({
   const readOnly = review.adopted; // adopted → history view, no editing
 
   const addComment = async () => {
-    if (!draft.trim() || !composing) return;
+    const body = draftAttach.withAttachments(draft);
+    if (!body.trim() || !composing) return;
     // Anchor to the viewed commit; 'ALL' → default (head). Range comments
     // anchor at the END line with startLine marking the range start.
     await window.api.addComment({
@@ -446,11 +451,12 @@ export default function ReviewView({
       file: composing.file,
       line: composing.end,
       side: composing.side,
-      body: draft,
+      body,
       commit: view === 'ALL' ? undefined : view,
       startLine: composing.start < composing.end ? composing.start : undefined,
     });
     setDraft('');
+    draftAttach.clear();
     setComposing(null);
     load();
   };
@@ -472,8 +478,9 @@ export default function ReviewView({
   const submit = async () => {
     setBusy('submitting');
     try {
-      await window.api.submitReview(taskId, note || undefined);
+      await window.api.submitReview(taskId, noteAttach.withAttachments(note) || undefined);
       setNote('');
+      noteAttach.clear();
     } finally {
       setBusy('');
       load();
@@ -641,14 +648,17 @@ export default function ReviewView({
                 <span className="spinner">●</span> rendering…
               </span>
             )}
-            <input
-              className="note"
-              placeholder="Overall review note (optional) — paste a screenshot to attach it"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              onPaste={noteAttach.onPaste}
-            />
-            <button onClick={submit} disabled={!!busy || (pendingCount === 0 && !note)}>
+            <div className="note-wrap">
+              <RichTextArea
+                className="note"
+                placeholder="Overall review note (optional) — paste a screenshot to attach it"
+                value={note}
+                onChange={setNote}
+                onImageFiles={noteAttach.addFiles}
+              />
+              <AttachmentStrip attach={noteAttach} />
+            </div>
+            <button onClick={submit} disabled={!!busy || (pendingCount === 0 && !note && noteAttach.isEmpty)}>
               {busy === 'submitting'
                 ? 'Submitting…'
                 : `Submit review${pendingCount ? ` (${pendingCount})` : ''}`}
@@ -770,6 +780,7 @@ export default function ReviewView({
               setComposing={setComposing}
               draft={draft}
               setDraft={setDraft}
+              draftAttach={draftAttach}
               onAdd={addComment}
             />
           ))}
@@ -794,6 +805,7 @@ function FileDiff({
   setComposing,
   draft,
   setDraft,
+  draftAttach,
   onAdd,
 }: {
   file: DiffFile;
@@ -810,6 +822,7 @@ function FileDiff({
   setComposing: (c: Composing | null) => void;
   draft: string;
   setDraft: (s: string) => void;
+  draftAttach: Attachments;
   onAdd: () => void;
 }): React.ReactElement {
   // Precompute syntax-highlighted HTML per line once per file (not on every
@@ -821,7 +834,6 @@ function FileDiff({
   );
   const stat = useMemo(() => fileStat(file), [file]);
   const renamed = file.oldPath && file.oldPath !== file.path;
-  const draftAttach = useImageAttach(draft, setDraft);
 
   // GitHub-style range selection: press on a line's + and drag over further
   // lines (same side) to select a range; release to open the composer.
@@ -945,19 +957,19 @@ function FileDiff({
                         <td className="ln" colSpan={2} />
                         <td className="code">
                           <div className="composer">
-                            <textarea
+                            <RichTextArea
                               autoFocus
-                              rows={2}
+                              minRows={2}
                               value={draft}
                               placeholder={
                                 composing!.start < composing!.end
                                   ? `Comment on lines ${composing!.start}–${composing!.end}…`
                                   : `Comment on line ${line}…`
                               }
-                              onChange={(e) => setDraft(e.target.value)}
-                              onPaste={draftAttach.onPaste}
-                              onDrop={draftAttach.onDrop}
+                              onChange={setDraft}
+                              onImageFiles={draftAttach.addFiles}
                             />
+                            <AttachmentStrip attach={draftAttach} />
                             <div>
                               <button onClick={onAdd}>
                                 {composing!.start < composing!.end
@@ -996,14 +1008,16 @@ export function ThreadCard({
 }): React.ReactElement {
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
-  const replyAttach = useImageAttach(reply, setReply);
+  const replyAttach = useAttachments();
 
   const sendReply = async () => {
-    if (!reply.trim()) return;
+    const body = replyAttach.withAttachments(reply);
+    if (!body.trim()) return;
     setReplying(true);
     try {
-      await window.api.replyToThread(taskId, thread.id, reply);
+      await window.api.replyToThread(taskId, thread.id, body);
       setReply('');
+      replyAttach.clear();
     } finally {
       setReplying(false);
       onReload();
@@ -1044,16 +1058,16 @@ export function ThreadCard({
 
       {!readOnly && (
         <div className="thread-reply">
-          <textarea
-            rows={1}
+          <RichTextArea
+            minRows={1}
             placeholder="Reply… (paste a screenshot to attach it)"
             value={reply}
-            onChange={(e) => setReply(e.target.value)}
-            onPaste={replyAttach.onPaste}
-            onDrop={replyAttach.onDrop}
+            onChange={setReply}
+            onImageFiles={replyAttach.addFiles}
           />
+          <AttachmentStrip attach={replyAttach} />
           <div className="thread-actions">
-            <button onClick={sendReply} disabled={replying || !reply.trim()}>
+            <button onClick={sendReply} disabled={replying || (!reply.trim() && replyAttach.isEmpty)}>
               {replying ? 'Replying…' : 'Reply'}
             </button>
             {thread.status === 'resolved' ? (

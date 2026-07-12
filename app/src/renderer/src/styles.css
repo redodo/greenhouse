@@ -1126,9 +1126,20 @@ samp {
   top: var(--head-h, 0px); /* below the sticky request header */
   z-index: 30;
 }
-.review-bar .note {
+.review-bar .note-wrap {
   flex: 1;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+}
+.review-bar .rich-input.note {
   margin: 0;
+  padding: 6px 10px;
+  font-size: 13px;
+  max-height: 20vh;
+}
+.review-bar .note-wrap .attach-strip {
+  margin: 6px 0 0;
 }
 .review-bar .adopt {
   background: #2f7d4f;
@@ -1944,6 +1955,97 @@ tr.hunk td.code {
   font-size: 13px;
   padding: 4px 8px;
   line-height: 1;
+}
+
+/* Slack-style rich comment box (contentEditable; Markdown on the wire).
+   Mirrors the shared input/textarea look below. */
+.rich-input {
+  width: 100%;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font: inherit;
+  margin-bottom: 10px;
+  max-height: 45vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.rich-input:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  opacity: 0.7;
+  pointer-events: none;
+}
+/* the box shares --panel2 with the global code background — outline the chip */
+.rich-input code {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: 0.92em;
+}
+/* diff composer + thread replies live inside the mono diff table */
+.composer .rich-input,
+.thread-reply .rich-input {
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.composer .rich-input {
+  margin-bottom: 6px;
+}
+.thread-reply .rich-input {
+  margin: 0;
+}
+.thread-reply .attach-strip {
+  margin: 0;
+}
+.convo-composer .rich-input {
+  margin-bottom: 0;
+}
+.convo-composer .attach-strip {
+  margin: 8px 0 0;
+}
+
+/* Slack-style attachment previews below the comment box */
+.attach-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.attach-thumb {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--panel2);
+}
+.attach-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.attach-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid var(--border);
+  color: #fff;
 }
 .clarify-actions {
   display: flex;

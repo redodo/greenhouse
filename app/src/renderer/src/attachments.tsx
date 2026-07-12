@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 
 // Downscale + re-encode a picked/pasted screenshot so it stays well under the
 // exec argv limit once base64-encoded and embedded in a comment/summary (the
@@ -18,7 +18,7 @@ export async function fileToDataUrl(file: File, maxDim = 1600): Promise<string> 
   return canvas.toDataURL(type, 0.85);
 }
 
-function imageFilesFrom(list: DataTransferItemList | FileList | null | undefined): File[] {
+export function imageFilesFrom(list: DataTransferItemList | FileList | null | undefined): File[] {
   if (!list) return [];
   const files: File[] = [];
   for (const item of Array.from(list as Iterable<DataTransferItem | File>)) {
@@ -28,40 +28,77 @@ function imageFilesFrom(list: DataTransferItemList | FileList | null | undefined
   return files;
 }
 
-// Paste/drop/pick a screenshot into a comment box: converts it to a
-// (downscaled) data URL and appends it as a Markdown image to the text, so it
-// rides along in the same free-text field as everything else (mcp-contract.md
-// "Screenshots" convention).
-export function useImageAttach(text: string, setText: (s: string) => void) {
-  const append = async (file: File) => {
-    const url = await fileToDataUrl(file);
-    setText(`${text}${text.trim() ? '\n\n' : ''}![screenshot](${url})\n`);
+export type Attachment = { id: number; url: string };
+
+// Slack-style attachments for a comment box: pasted/dropped/picked images
+// collect in a list previewed below the box (AttachmentStrip), not inline in
+// the text, and are appended to the outgoing text as Markdown data: images
+// only on send (mcp-contract.md §7 "Screenshots" convention — the wire format
+// is unchanged, only the composing UX moved from inline to attached).
+export function useAttachments() {
+  const [images, setImages] = useState<Attachment[]>([]);
+  const seq = useRef(1);
+  const addFiles = (files: File[] | FileList) => {
+    for (const f of Array.from(files)) {
+      fileToDataUrl(f).then((url) => setImages((prev) => [...prev, { id: seq.current++, url }]));
+    }
   };
-  const onPaste = (e: React.ClipboardEvent) => {
-    const files = imageFilesFrom(e.clipboardData?.items);
-    if (!files.length) return;
-    e.preventDefault();
-    files.forEach(append);
-  };
-  const onDrop = (e: React.DragEvent) => {
-    const files = imageFilesFrom(e.dataTransfer?.files);
-    if (!files.length) return;
-    e.preventDefault();
-    files.forEach(append);
+  const remove = (id: number) => setImages((prev) => prev.filter((a) => a.id !== id));
+  const clear = () => setImages([]);
+  // The outgoing text: body first, attachments after it (below the comment).
+  const withAttachments = (text: string) => {
+    const t = text.trim();
+    if (images.length === 0) return t;
+    return `${t}${t ? '\n\n' : ''}${images.map((a) => `![screenshot](${a.url})`).join('\n')}\n`;
   };
   const inputRef = useRef<HTMLInputElement>(null);
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    Array.from(e.target.files ?? []).forEach(append);
+    addFiles(e.target.files ?? []);
     e.target.value = '';
   };
-  return { onPaste, onDrop, pick: () => inputRef.current?.click(), inputRef, onPick };
+  return {
+    images,
+    isEmpty: images.length === 0,
+    addFiles,
+    remove,
+    clear,
+    withAttachments,
+    pick: () => inputRef.current?.click(),
+    inputRef,
+    onPick,
+  };
+}
+
+export type Attachments = ReturnType<typeof useAttachments>;
+
+// The Slack-style preview row under a comment box: one thumbnail per attached
+// image, each with a remove button.
+export function AttachmentStrip({ attach }: { attach: Attachments }): React.ReactElement | null {
+  if (attach.isEmpty) return null;
+  return (
+    <div className="attach-strip">
+      {attach.images.map((a) => (
+        <div className="attach-thumb" key={a.id}>
+          <img src={a.url} alt="attached screenshot" />
+          <button
+            type="button"
+            className="attach-remove"
+            title="Remove attachment"
+            onClick={() => attach.remove(a.id)}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function AttachImageButton({
   attach,
   title = 'Attach a screenshot',
 }: {
-  attach: ReturnType<typeof useImageAttach>;
+  attach: Attachments;
   title?: string;
 }): React.ReactElement {
   return (

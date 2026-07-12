@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import type { Config } from './env';
 import PathAutocomplete from './PathAutocomplete';
+import RichTextArea from './richtext';
+import { AttachmentStrip, useAttachments } from './attachments';
 
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
@@ -100,6 +102,7 @@ export default function NewRequestWindow(): React.ReactElement {
 
   const [title, setTitle] = useState('');
   const [requestText, setRequestText] = useState('');
+  const requestAttach = useAttachments();
   const [baseBranch, setBaseBranch] = useState('origin/master');
   const [hostGitDir, setHostGitDir] = useState('');
   const [repoCheck, setRepoCheck] = useState<{ valid: boolean; error?: string } | null>(null);
@@ -164,6 +167,7 @@ export default function NewRequestWindow(): React.ReactElement {
   const dirty =
     !!title ||
     !!requestText ||
+    !requestAttach.isEmpty ||
     hostGitDir !== defaults.hostGitDir ||
     ctxDraft !== defaults.ctxDraft ||
     contextDirs.length > 0 ||
@@ -216,7 +220,7 @@ export default function NewRequestWindow(): React.ReactElement {
     try {
       await window.api.createTask({
         title: title || 'Untitled',
-        requestText,
+        requestText: requestAttach.withAttachments(requestText),
         baseBranch,
         hostGitDir,
         contextDirs,
@@ -253,12 +257,14 @@ export default function NewRequestWindow(): React.ReactElement {
         <BranchAutocomplete value={baseBranch} onChange={setBaseBranch} hostGitDir={hostGitDir} />
       </div>
 
-      <textarea
-        placeholder="Describe the feature to implement…"
+      <RichTextArea
+        placeholder="Describe the feature to implement… (paste a screenshot to attach it)"
         value={requestText}
-        rows={5}
-        onChange={(e) => setRequestText(e.target.value)}
+        minRows={5}
+        onChange={setRequestText}
+        onImageFiles={requestAttach.addFiles}
       />
+      <AttachmentStrip attach={requestAttach} />
 
       <label className="field-label">Extra context directories (read-only)</label>
       {contextDirs.map((d) => (
