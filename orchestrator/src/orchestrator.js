@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { config as defaultConfig } from './config.js';
 import { openDb } from './db.js';
-import { run, isRunning, stop, rm, execRepo, pause, unpause, isPaused } from './podman.js';
+import { run, isRunning, stop, rm, execRepo, pause, unpause, isPaused, ensureImage } from './podman.js';
 import { SignalWatcher } from './signals.js';
 import { buildPrompt } from './prompts.js';
 import {
@@ -1038,6 +1038,14 @@ export class Orchestrator extends EventEmitter {
     } else {
       if (!this.token) {
         throw new Error('no Claude token configured — set one in Settings (Get token / paste)');
+      }
+      // Rebuild the sandbox image first if its sources (Containerfile, hooks,
+      // stub MCP server, ...) changed since it was last built, so a new task
+      // never runs against a stale image. Skipped when imageDir doesn't point
+      // at a real Containerfile (e.g. a packaged deployment that pre-builds
+      // the image and doesn't ship prototype/ alongside the orchestrator).
+      if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+        await ensureImage(this.config.image, this.config.imageDir);
       }
       fs.mkdirSync(task.workspace_dir, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
