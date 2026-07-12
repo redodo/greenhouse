@@ -30,7 +30,7 @@ export function buildPrompt(reason, task, extra = {}) {
     `Use report_progress for major steps. \`reply\` posts a quick note to the human immediately ` +
     `without ending your turn (unlike submit_for_review's reply, which only arrives once ` +
     `you're done) — it's optional and not needed before every big change; use it mainly when ` +
-    `the request was, or turned on, a question you already know the answer to, so the human ` +
+    `the request was, or raised, a question you already know the answer to, so the human ` +
     `gets that answer right away instead of waiting for the whole change to land. ` +
     `ask_human and submit_for_review end your turn — after calling either one, stop ` +
     `immediately and make no further tool calls, and never call either again without new ` +
