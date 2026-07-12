@@ -36,6 +36,15 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 RUN npm install -g playwright @playwright/test \
     && npx playwright install --with-deps chromium
 
+# A couple of shared libs Electron apps need that aren't already pulled in by
+# Playwright's chromium `--with-deps` above (which covers most of the same
+# GTK/NSS/DRM stack, but not these two) — baked in so an agent asked to
+# screenshot an Electron app (e.g. this repo's own app/) doesn't have to
+# apt-get install them mid-task every time.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libgtk-3-0 libxss1 \
+    && rm -rf /var/lib/apt/lists/*
+
 # Real runs install Claude Code (needs network at build):
 #   podman build --build-arg INSTALL_CLAUDE=true -t adoption-agent:real ...
 ARG INSTALL_CLAUDE=false

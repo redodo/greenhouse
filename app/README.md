@@ -69,6 +69,23 @@ orchestrator CLI demo).
 npm run build
 ```
 
+## Screenshotting the app (headless)
+
+```sh
+bun run build                      # if out/ doesn't exist yet
+bash scripts/screenshot.sh out.png # ~2s
+```
+
+Launches the built app under a throwaway Xvfb display and captures a PNG
+straight over the Chrome DevTools Protocol (`Page.captureScreenshot`) using
+Node's built-in `http`/`WebSocket` — no Playwright/browser-automation
+dependency to install, and no `app.close()` handshake to hang on (the sandbox
+image doesn't have a dbus/session bus, which makes Electron slow to shut down
+cleanly; this script just `kill -9`s the whole process group instead of
+waiting for it). A prior attempt at "screenshot the app as-is" drove this via
+`playwright-core`'s Electron driver and took ~8 minutes, mostly stuck waiting
+on a hung shutdown; this path takes ~2 seconds.
+
 ## Token (subscription auth)
 
 Header **🔑 Token** opens the token panel (a banner also nags if none is set):
