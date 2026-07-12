@@ -19,6 +19,8 @@ export function buildPrompt(reason, task, extra = {}) {
       : '') +
     `Docker is available: a dockerd is running in this sandbox, so you can use ` +
     `\`docker\` and \`docker compose\` to build/run/test the project. ` +
+    `You have network access (e.g. to fetch dependencies or documentation) — ` +
+    `don't waste a turn probing for connectivity, just use it. ` +
     `Use report_progress for major steps. `;
 
   switch (reason) {
