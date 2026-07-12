@@ -4,7 +4,7 @@ import React from 'react';
 // summaries. The whole source is HTML-escaped FIRST, so the only tags in the
 // output are the ones we insert; combined with the renderer CSP (script-src
 // 'self') this is safe to inject. Supports: fenced code, #/##/### headings,
-// bold, italic, inline code, http(s) links, data: URI images (screenshots —
+// bold, italic, strikethrough, inline code, http(s) links, data: URI images (screenshots —
 // see mcp-contract.md "Screenshots"), -/1. lists, and GFM tables.
 function escapeHtml(s: string): string {
   return s
@@ -34,7 +34,8 @@ function inline(s: string): string {
     )
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+    .replace(/~~([^~]+)~~/g, '<del>$1</del>');
 }
 
 // --- GFM tables -----------------------------------------------------------
