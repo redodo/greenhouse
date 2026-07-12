@@ -34,13 +34,14 @@ work-in-progress narration and ignored for control flow.
 
 Tools split into two kinds:
 
-- **Terminal** — the agent calls it, then ends its turn. The orchestrator frees
-  the concurrency slot and later resumes the session with `-r`. No container
-  parks idle holding a slot. **Caveat (see §8): the orchestrator does not
-  actually kill the `claude` process on seeing a terminal signal** — it just
-  awaits the process's own exit. Ending the turn promptly after a terminal
-  call is currently enforced only by instructing the agent to stop
-  (`orchestrator/src/prompts.js`), not by the host.
+- **Terminal** — the agent calls it, then ends its turn. The orchestrator kills
+  the running `claude` process the moment the signal lands (`applySignal` in
+  `orchestrator/src/orchestrator.js`, via a handle handed back by
+  `podman.js`'s `run({ onSpawn })`) and frees the concurrency slot, later
+  resuming the session with `-r`. No container parks idle holding a slot. The
+  agent is also told to stop immediately after a terminal call
+  (`orchestrator/src/prompts.js`) as a second line of defense, but the host no
+  longer merely hopes the model complies.
 - **Non-terminal** — returns immediately; the agent keeps working in the same
   turn.
 
@@ -273,17 +274,19 @@ OS argv-size limits.
   untouched, the UI may want to distinguish "agent explicitly left this open"
   from "not yet processed". Currently modeled implicitly (no reply = untouched).
 - **`ts` stamping:** confirmed host-side; agent never stamps time.
-- **No host-side process termination on terminal signal:** `SignalWatcher`
-  (`orchestrator/src/signals.js`) polls `signals.jsonl` and `applySignal`
-  (`orchestrator/src/orchestrator.js`) updates lifecycle/DB state, but neither
-  kills the running `podman exec`/`claude` process — `runTurn` just `await`s
-  the process's own exit (`orchestrator.js`, the `run(claudeArgs(...))` call).
-  In practice this let agents keep calling tools (including a second
-  `submit_for_review`) after a terminal call, since nothing stops them but
-  their own judgment. Prompt text now tells the agent to stop immediately
-  after a terminal call; a more robust fix would have the orchestrator
-  actually terminate the process the moment a terminal signal lands, with the
-  exit-code classification in `runTurn` updated to treat "killed right after a
-  terminal signal" as success rather than failure.
+- **Host-side process termination on terminal signal (fixed):** `applySignal`
+  now calls `.kill('SIGTERM')` on the turn's `podman exec` process as soon as
+  an `ask_human`/`submit_for_review` signal lands, instead of only updating
+  DB/lifecycle state and waiting for the CLI to exit on its own. `runTurn`'s
+  exit classification is lifecycle-based (`sawTerminal`), not exit-code-based,
+  so the non-zero/null code a SIGTERM produces isn't misread as failure.
+  Verified against a stub `podman` binary that the killed process's promise
+  resolves promptly with the streamed output captured so far (see the commit
+  that landed this). **Residual uncertainty:** this kills the local `podman
+  exec` client; whether Podman promptly propagates that into the actual
+  `claude` process running inside the container (vs. leaving a short-lived
+  orphan until it next tries to write to its now-closed stdout) hasn't been
+  verified against a real container — worth confirming with `prototype/`'s
+  real-turn script.
 - **Signal file rotation/GC:** `signals.jsonl` is destroyed with the clone on
   Adopt; for `ABANDONED` it lives until manual prune (acceptable as audit log).

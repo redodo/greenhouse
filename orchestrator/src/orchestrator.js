@@ -68,6 +68,10 @@ export class Orchestrator extends EventEmitter {
       pollMs: this.config.signalPollMs,
       onSignal: (taskId, sig) => this.applySignal(taskId, sig),
     });
+    // taskId -> in-flight `podman exec ... claude` child process for the
+    // task's current turn, so a terminal signal (mcp-contract.md §2) can end
+    // the turn immediately instead of waiting for the CLI to exit on its own.
+    this.runningProcs = new Map();
   }
 
   start() {
@@ -906,25 +910,32 @@ export class Orchestrator extends EventEmitter {
         }
       };
 
-      let { code, err } = await run(claudeArgs(!!t.session_started), { outFile: logFile, onLine });
+      const onSpawn = (proc) => this.runningProcs.set(task.id, proc);
+      let { code, err } = await run(claudeArgs(!!t.session_started), { outFile: logFile, onLine, onSpawn });
+      this.runningProcs.delete(task.id);
 
       // Self-heal: if we used --session-id but the session already exists, the
       // flag was stale (e.g. a failed first attempt created it) — resume instead.
       if (code !== 0 && !t.session_started && /already in use/i.test(err)) {
         this.updateTask(task.id, { session_started: 1 });
-        ({ code, err } = await run(claudeArgs(true), { outFile: logFile, onLine }));
+        ({ code, err } = await run(claudeArgs(true), { outFile: logFile, onLine, onSpawn }));
+        this.runningProcs.delete(task.id);
       }
       // Any run that got far enough to talk to the API created the session.
       if (fs.existsSync(logFile) && fs.statSync(logFile).size > 0) {
         this.updateTask(task.id, { session_started: 1 });
       }
 
-      // Signals were applied live by the watcher; classify the exit.
+      // Signals were applied live by the watcher; classify the exit. sawTerminal
+      // is lifecycle-based, not exit-code-based: applySignal now kills the
+      // process the moment a terminal signal lands (below), so `code` is
+      // frequently non-zero/null (SIGTERM) on a perfectly successful turn —
+      // that's expected, not a failure.
       const fresh = this.getTask(task.id);
       if (!fresh) return; // task was deleted mid-turn — nothing to classify
       const sawTerminal = ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
       const rl = this.detectRateLimit(logFile);
-      if (code === 0 && sawTerminal) {
+      if (sawTerminal) {
         this.updateTurn(turn.id, { status: 'done', ended_at: now() });
       } else if (rl) {
         // Rate-limited (orchestrator.md §7): BLOCKED + auto-requeue. Keep the
@@ -947,6 +958,7 @@ export class Orchestrator extends EventEmitter {
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
       }
     } finally {
+      this.runningProcs.delete(task.id);
       const fresh = this.getTask(task.id);
       if (fresh) {
         // don't clobber a 'blocked' run_state set by rate-limit classification.
@@ -1083,6 +1095,16 @@ export class Orchestrator extends EventEmitter {
   applySignal(taskId, sig) {
     this.insertSignal(taskId, sig);
     const p = sig.payload || {};
+    // Terminal signals (mcp-contract.md §2) end the turn. Kill the in-flight
+    // `claude` process right here instead of letting it keep running until it
+    // decides to stop on its own — previously nothing did this, so an agent
+    // could keep calling tools (including a second ask_human/submit_for_review)
+    // after already ending its turn. The exit code this produces (SIGTERM,
+    // non-zero/null) is expected; runTurn's classification is lifecycle-based,
+    // not exit-code-based, so it isn't misread as a failure.
+    if (sig.type === 'ask_human' || sig.type === 'submit_for_review') {
+      this.runningProcs.get(taskId)?.kill('SIGTERM');
+    }
     switch (sig.type) {
       case 'report_progress':
         this.updateTask(taskId, { progress: p.state + fmtPct(p.pct) });

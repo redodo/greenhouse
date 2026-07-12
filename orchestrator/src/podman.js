@@ -3,9 +3,12 @@ import fs from 'node:fs';
 
 // Thin Podman wrapper. run() collects output (or streams to a file); execRepo()
 // runs a shell command inside the task clone and returns trimmed stdout.
-export function run(args, { outFile, onLine } = {}) {
+// onSpawn (optional): handed the child process synchronously after spawn, so a
+// caller can kill it before it exits on its own (e.g. to end a turn early).
+export function run(args, { outFile, onLine, onSpawn } = {}) {
   return new Promise((resolve) => {
     const p = spawn('podman', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    if (onSpawn) onSpawn(p);
     let out = '';
     let err = '';
     let lineBuf = '';
