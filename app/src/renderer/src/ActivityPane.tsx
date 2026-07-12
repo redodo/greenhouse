@@ -83,16 +83,11 @@ export function TurnActivity({
   return (
     <button className="activity-peek" onClick={onOpen} title="Open activity">
       <div className="peek-head">
-        <span>🔧 Activity</span>
+        <span>Agent has worked{cost > 0 && <> — {fmtCost(cost)}</>}</span>
         <span className="peek-open">
           {tokens > 0 && (
             <span className="peek-stat" title="Tokens used (excludes cache reads)">
               {fmtTokens(tokens)} tokens
-            </span>
-          )}
-          {cost > 0 && (
-            <span className="peek-stat" title="Cost">
-              {fmtCost(cost)}
             </span>
           )}
           {items.length} step{items.length === 1 ? '' : 's'} ›
