@@ -73,6 +73,8 @@ function MessageCard({
   const questions: { id: string; text: string }[] = payload.questions || [];
   const commits: { sha?: string; subject?: string }[] = payload.commits || [];
   const msgThreads = threads.filter((t) => (payload.threadIds || []).includes(t.id));
+  const msgTokens: number = payload.tokens_used ?? 0;
+  const msgCost: number = payload.cost_usd ?? 0;
   return (
     <div className={`msg-card ${msg.author}`}>
       <div className="msg-card-head">
@@ -83,7 +85,7 @@ function MessageCard({
         </span>
       </div>
       {/* the agent's work is preparation for its reply — it rides inside the comment */}
-      {msg.author === 'agent' && <TurnActivity items={activity} onOpen={onOpenActivity} />}
+      {msg.author === 'agent' && <TurnActivity items={activity} tokens={msgTokens} cost={msgCost} onOpen={onOpenActivity} />}
       {msg.body?.trim() ? (
         <div className="msg-card-body msg-md">
           <Markdown source={msg.body} />

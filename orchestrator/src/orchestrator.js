@@ -1109,7 +1109,7 @@ export class Orchestrator extends EventEmitter {
               : p.reason === 'rebased'
                 ? 'Rebased onto the base branch and re-submitted for review.'
                 : 'I finished the work and submitted it for review.'),
-          payload: { reason: p.reason, head_commit: head, commits: p.commits || [] },
+          payload: { reason: p.reason, head_commit: head, commits: p.commits || [], tokens_used: cur.tokens_used, cost_usd: cur.cost_usd },
           turnId: this.runningTurnId(taskId),
         });
         this.emit('task:ready_for_review', { taskId, summary: p.summary, commits: p.commits || [] });

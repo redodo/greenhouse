@@ -69,15 +69,35 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
 // clicking opens the activity side sheet with full details.
 export function TurnActivity({
   items,
+  tokens = 0,
+  cost = 0,
   onOpen,
 }: {
   items: ActivityItem[];
+  tokens?: number;
+  cost?: number;
   onOpen?: () => void;
 }): React.ReactElement | null {
   if (items.length === 0) return null;
   return (
     <button className="turn-activity" onClick={onOpen} title="Open activity">
-      🔧 Activity — {items.length} step{items.length === 1 ? '' : 's'}
+      <div className="activity-summary">
+        <span>
+          🔧 Activity — {items.length} step{items.length === 1 ? '' : 's'}
+        </span>
+        <span className="activity-stats">
+          {tokens > 0 && (
+            <span className="stat" title="Tokens used (excludes cache reads)">
+              {fmtTokens(tokens)} tokens
+            </span>
+          )}
+          {cost > 0 && (
+            <span className="stat" title="Cost">
+              {fmtCost(cost)}
+            </span>
+          )}
+        </span>
+      </div>
     </button>
   );
 }

@@ -667,7 +667,7 @@ samp {
   border-radius: 8px;
   background: var(--surface-alt);
   cursor: pointer;
-  padding: 8px 12px;
+  padding: 0;
   margin: 12px;
   font-size: 13px;
   color: var(--muted);
@@ -678,6 +678,29 @@ samp {
   border-color: var(--accent);
   color: var(--text);
   background: var(--surface);
+}
+.activity-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  gap: 16px;
+}
+.activity-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.activity-stats .stat {
+  padding-right: 8px;
+  border-right: 1px solid var(--border);
+}
+.activity-stats .stat:last-child {
+  padding-right: 0;
+  border-right: none;
 }
 
 /* the reply box that hands the turn back to the agent */
