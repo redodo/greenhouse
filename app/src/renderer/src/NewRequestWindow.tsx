@@ -103,6 +103,11 @@ export default function NewRequestWindow(): React.ReactElement {
   const [baseBranch, setBaseBranch] = useState('origin/master');
   const [hostGitDir, setHostGitDir] = useState('');
   const [repoCheck, setRepoCheck] = useState<{ valid: boolean; error?: string } | null>(null);
+  const [validating, setValidating] = useState(false);
+  // Whether the user has actively edited the path field (vs. it just having
+  // been prefilled from config defaults) — gates the as-you-type validation
+  // below so the default path doesn't flash a check the instant it appears.
+  const [pathTouched, setPathTouched] = useState(false);
   const [contextDirs, setContextDirs] = useState<string[]>([]);
   const [ctxDraft, setCtxDraft] = useState('');
   const [model, setModel] = useState('');
@@ -132,8 +137,12 @@ export default function NewRequestWindow(): React.ReactElement {
   }, []);
 
   // Validate the host path resolves to a git repo as the user types (debounced
-  // so we're not shelling out to `git` on every keystroke).
+  // so we're not shelling out to `git` on every keystroke). Skipped until the
+  // user actually edits the field, so the config-prefilled default doesn't
+  // get validated the instant the window opens; it's still checked in full
+  // right before task creation below.
   useEffect(() => {
+    if (!pathTouched) return;
     if (!hostGitDir.trim()) {
       setRepoCheck(null);
       return;
@@ -148,7 +157,7 @@ export default function NewRequestWindow(): React.ReactElement {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [hostGitDir]);
+  }, [hostGitDir, pathTouched]);
 
   // Any deviation from the initial form (config-prefilled defaults included)
   // counts as unsaved changes.
@@ -193,7 +202,16 @@ export default function NewRequestWindow(): React.ReactElement {
   const canCreate = requestText.trim() && hostGitDir.trim() && repoCheck?.valid !== false;
 
   const create = async () => {
-    if (!canCreate) return;
+    if (!canCreate || validating) return;
+    // Always re-validate the repo path right before creating, even if the
+    // user never touched the field (e.g. the prefilled default) or an
+    // earlier check is stale — the button stays disabled below if this fails.
+    setValidating(true);
+    const check = await window.api.checkHostRepo(hostGitDir);
+    setRepoCheck(check);
+    setValidating(false);
+    if (!check.valid) return;
+
     setCreating(true);
     try {
       await window.api.createTask({
@@ -218,7 +236,10 @@ export default function NewRequestWindow(): React.ReactElement {
       <label className="field-label">Host repo path</label>
       <PathAutocomplete
         value={hostGitDir}
-        onChange={setHostGitDir}
+        onChange={(v) => {
+          setPathTouched(true);
+          setHostGitDir(v);
+        }}
         placeholder="Host repo path (e.g. /home/you/proj)"
       />
       {repoCheck && (
@@ -285,8 +306,8 @@ export default function NewRequestWindow(): React.ReactElement {
 
       <div className="compose-actions">
         <button onClick={requestClose}>Cancel</button>
-        <button className="primary" onClick={create} disabled={creating || !canCreate}>
-          {creating ? 'Creating…' : 'Create task'}
+        <button className="primary" onClick={create} disabled={creating || validating || !canCreate}>
+          {creating ? 'Creating…' : validating ? 'Validating…' : 'Create task'}
         </button>
       </div>
 
