@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS task (
   viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
   lifecycle      TEXT NOT NULL,            -- QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
   run_state      TEXT NOT NULL,            -- idle|running|blocked
+  phase          TEXT,                     -- sub-status while run_state='running': building_image|launching|NULL (agent engaged)
   waiting_for    TEXT,                     -- human|slot|NULL
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
   progress       TEXT,
@@ -130,6 +131,7 @@ const MIGRATIONS = [
   ['thread', 'anchor_start_line', 'INTEGER'], // range comments: first line (null = single-line)
   ['turn', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
   ['turn', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['task', 'phase', 'TEXT'],
 ];
 
 function migrate(db) {

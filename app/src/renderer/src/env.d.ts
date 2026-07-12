@@ -95,6 +95,7 @@ export type Task = {
   base_branch: string;
   lifecycle: string;
   run_state: string;
+  phase: string | null; // sub-status while run_state='running': building_image|launching|null (agent engaged)
   waiting_for: string | null;
   mergeability: string;
   progress: string | null;

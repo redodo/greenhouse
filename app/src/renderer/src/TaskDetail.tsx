@@ -229,7 +229,11 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const status: { label: string; spin: boolean } = task.paused
     ? { label: 'Agent is paused', spin: false }
     : task.run_state === 'running'
-      ? { label: 'Agent is working…', spin: true }
+      ? task.phase === 'building_image'
+        ? { label: 'Building podman container…', spin: true }
+        : task.phase === 'launching'
+          ? { label: 'Launching agent…', spin: true }
+          : { label: 'Agent is working…', spin: true }
       : task.run_state === 'blocked'
         ? { label: 'Rate-limited — waiting', spin: false }
         : task.waiting_for === 'human'

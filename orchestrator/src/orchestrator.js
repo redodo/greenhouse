@@ -837,7 +837,7 @@ export class Orchestrator extends EventEmitter {
       const turn = this.nextQueuedTurn();
       if (!turn) break;
       // mark running synchronously so the loop won't re-pick this task
-      this.updateTask(turn.task_id, { run_state: 'running' });
+      this.updateTask(turn.task_id, { run_state: 'running', phase: null });
       this.runTurn(turn); // async, fire-and-forget
     }
   }
@@ -898,12 +898,23 @@ export class Orchestrator extends EventEmitter {
         this.emit('task:updated', this.getTask(task.id));
       };
 
+      let engaged = false;
       const onLine = (line) => {
         let ev;
         try {
           ev = JSON.parse(line);
         } catch {
           return;
+        }
+        // first line of output means claude is actually running the turn, not
+        // just being launched — drop the building/launching sub-status.
+        if (!engaged) {
+          engaged = true;
+          const cur = this.getTask(task.id);
+          if (cur?.phase) {
+            this.updateTask(task.id, { phase: null });
+            this.emit('task:updated', this.getTask(task.id));
+          }
         }
         if (ev.type === 'assistant' && ev.message?.id && !countedMsgs.has(ev.message.id)) {
           countedMsgs.add(ev.message.id);
@@ -979,7 +990,7 @@ export class Orchestrator extends EventEmitter {
       const fresh = this.getTask(task.id);
       if (fresh) {
         // don't clobber a 'blocked' run_state set by rate-limit classification.
-        if (fresh.run_state === 'running') this.updateTask(task.id, { run_state: 'idle' });
+        if (fresh.run_state === 'running') this.updateTask(task.id, { run_state: 'idle', phase: null });
         const t2 = this.getTask(task.id);
         // freeze the container between turns while idle/blocked (releases the slot).
         if (
@@ -1047,6 +1058,8 @@ export class Orchestrator extends EventEmitter {
   async ensureContainer(task) {
     const name = task.container || `adoption-${task.id}`;
     if (task.container) {
+      this.updateTask(task.id, { phase: 'launching' });
+      this.emit('task:updated', this.getTask(task.id));
       if (!(await isRunning(name))) await run(['start', name]); // thaw
     } else {
       if (!this.token) {
@@ -1058,8 +1071,12 @@ export class Orchestrator extends EventEmitter {
       // at a real Containerfile (e.g. a packaged deployment that pre-builds
       // the image and doesn't ship sandbox/ alongside the orchestrator).
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+        this.updateTask(task.id, { phase: 'building_image' });
+        this.emit('task:updated', this.getTask(task.id));
         await ensureImage(this.config.image, this.config.imageDir);
       }
+      this.updateTask(task.id, { phase: 'launching' });
+      this.emit('task:updated', this.getTask(task.id));
       fs.mkdirSync(task.workspace_dir, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
       fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${this.token}\n`, { mode: 0o600 });
