@@ -8,6 +8,12 @@ const api = {
   getConfig: () => ipcRenderer.invoke('orchestrator:cmd', 'getConfig', {}),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
   openNewRequest: () => ipcRenderer.send('open-new-request'),
+  pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
+  listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
+  checkHostRepo: (hostGitDir: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'checkHostRepo', { hostGitDir }),
+  listBranches: (hostGitDir: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'listBranches', { hostGitDir }) as Promise<string[]>,
   createTask: (args: {
     title: string;
     requestText: string;

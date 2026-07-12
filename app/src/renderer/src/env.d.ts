@@ -115,6 +115,10 @@ declare global {
       getConfig(): Promise<Config>;
       openTaskWindow(taskId: string): void;
       openNewRequest(): void;
+      pickDirectory(): Promise<string | null>;
+      listDirs(partial: string): Promise<string[]>;
+      checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
+      listBranches(hostGitDir: string): Promise<string[]>;
       createTask(a: {
         title: string;
         requestText: string;

@@ -1032,6 +1032,72 @@ samp {
 .ctx-add input {
   margin: 0;
 }
+.ctx-add .path-field {
+  flex: 1;
+}
+
+/* path/branch autocomplete (new-request form) */
+.path-field {
+  position: relative;
+}
+.path-input-row {
+  display: flex;
+  gap: 6px;
+}
+.path-input-row input {
+  flex: 1;
+}
+.path-field input {
+  margin-bottom: 0;
+}
+.path-pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+.path-suggestions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 2px 0 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.path-suggestions li {
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.path-suggestions li:hover,
+.path-suggestions li.active {
+  background: var(--panel2);
+}
+.repo-check {
+  font-size: 12px;
+  margin: -4px 0 10px;
+}
+.repo-check.ok {
+  color: #8fce6a;
+}
+.repo-check.bad {
+  color: #e06c75;
+}
 .field {
   display: flex;
   flex-direction: column;

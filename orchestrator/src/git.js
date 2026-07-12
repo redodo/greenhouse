@@ -28,6 +28,16 @@ function gitOrThrow(repoDir, args) {
   return r.out;
 }
 
+// --- branches (new-request form autocomplete) -------------------------------
+// Local + remote-tracking branch names, deduped and sorted, excluding symbolic
+// refs like "origin/HEAD".
+export function listBranches(repoDir) {
+  const r = git(repoDir, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']);
+  if (r.code !== 0 || !r.out) return [];
+  const names = r.out.split('\n').map((s) => s.trim()).filter(Boolean);
+  return [...new Set(names)].filter((n) => !n.endsWith('/HEAD')).sort();
+}
+
 // --- structured diff --------------------------------------------------------
 // Parse `git diff --no-color -U3 base...head` into files -> hunks -> lines,
 // carrying old/new line numbers so the UI can render a two-column diff and

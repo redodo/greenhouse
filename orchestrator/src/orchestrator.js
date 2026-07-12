@@ -27,6 +27,7 @@ import {
   commitList,
   commitDiff,
   resolveHostRepoDir,
+  listBranches as gitListBranches,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
 
@@ -124,6 +125,30 @@ export class Orchestrator extends EventEmitter {
     this.emit('task:updated', task);
     this.tick();
     return id;
+  }
+
+  // Validate a candidate host repo path for the new-request form: does it
+  // resolve to a git repo (worktree, its .git dir, or a bare repo)? Never
+  // throws — the form just wants a yes/no plus a reason to show.
+  checkHostRepo(hostGitDir) {
+    try {
+      const dir = resolveHostRepoDir(path.resolve(hostGitDir || ''));
+      return { valid: true, dir };
+    } catch (e) {
+      return { valid: false, error: e.message };
+    }
+  }
+
+  // Branch names for the new-request form's base-branch autocomplete.
+  // Returns [] (rather than throwing) whenever the path isn't a git repo yet —
+  // the user may still be mid-typing it.
+  listBranches(hostGitDir) {
+    try {
+      const dir = resolveHostRepoDir(path.resolve(hostGitDir || ''));
+      return gitListBranches(dir);
+    } catch {
+      return [];
+    }
   }
 
   renameTask(taskId, title) {

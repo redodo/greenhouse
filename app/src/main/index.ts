@@ -1,5 +1,8 @@
-import { app, BrowserWindow, ipcMain, Menu, Notification } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification } from 'electron';
 import { join } from 'path';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { OrchestratorClient } from './orchestrator-client';
 
 app.setName('Greenhouse');
@@ -39,6 +42,36 @@ function loadRenderer(win: BrowserWindow, hash = ''): void {
   } else {
     win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined);
   }
+}
+
+// Directory autocomplete for the new-request form's path fields: given a
+// (possibly partial) path, list sibling/child directories whose name matches
+// what's typed after the last slash. Never throws — an unreadable/nonexistent
+// dir just yields no suggestions.
+function listDirs(partial: string): string[] {
+  const expanded = partial.startsWith('~') ? partial.replace(/^~/, os.homedir()) : partial;
+  const endsWithSep = expanded.endsWith(path.sep) || expanded === '';
+  const base = endsWithSep ? expanded || os.homedir() : expanded;
+  const dir = path.resolve(endsWithSep ? base : path.dirname(base));
+  const prefix = endsWithSep ? '' : path.basename(base);
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((n) => (prefix ? n.toLowerCase().startsWith(prefix.toLowerCase()) : !n.startsWith('.')))
+    .filter((n) => {
+      try {
+        return fs.statSync(path.join(dir, n)).isDirectory();
+      } catch {
+        return false;
+      }
+    })
+    .sort()
+    .slice(0, 50)
+    .map((n) => path.join(dir, n));
 }
 
 let mainWin: BrowserWindow | null = null;
@@ -137,6 +170,14 @@ app.whenReady().then(() => {
   ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) => client!.request(cmd, args));
   ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));
   ipcMain.on('open-new-request', () => openNewRequestWindow());
+  ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
+  ipcMain.handle('pick-directory', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
+    const result = win
+      ? await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })
+      : await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  });
 
   createWindow();
   app.on('activate', () => {
