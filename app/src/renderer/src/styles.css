@@ -957,6 +957,7 @@ samp {
 }
 .act-md .md {
   font-size: inherit;
+  margin-top: 0;
 }
 .act-md .md > :first-child {
   margin-top: 0;
