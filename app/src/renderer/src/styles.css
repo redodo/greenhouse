@@ -582,7 +582,112 @@ samp {
   padding: 4px 10px;
 }
 
-/* Conversation tab: review threads as a timeline */
+/* Conversation tab: the linear time-stamped conversation */
+.convo-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 860px;
+}
+.convo-timeline .req-meta {
+  margin: 0;
+}
+.msg-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.msg-card.live {
+  background: none;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+}
+.msg-card.live .activity-peek {
+  margin-bottom: 0;
+}
+.msg-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--panel2);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.msg-card-who {
+  font-weight: 600;
+}
+.msg-card-who.agent {
+  color: #9cc2f0;
+}
+.msg-card-kind {
+  color: var(--muted);
+  font-size: 12px;
+}
+.msg-card-time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.msg-card-body {
+  padding: 10px 12px;
+}
+.msg-card-body.empty {
+  font-size: 13px;
+}
+.msg-card-questions {
+  margin: 0;
+  padding: 0 12px 10px 30px;
+}
+.msg-card-questions li {
+  margin: 3px 0;
+}
+.msg-card-commits {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 12px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.msg-card-threads {
+  padding: 0 12px 10px;
+}
+.msg-card-threads .convo-item:last-child {
+  margin-bottom: 0;
+}
+
+/* the agent's preparation work, folded into its comment */
+.turn-activity {
+  border-bottom: 1px solid var(--border);
+}
+.turn-activity summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.turn-activity summary:hover {
+  color: var(--text);
+}
+.turn-activity-feed {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 2px 12px 8px;
+}
+
+/* the reply box that hands the turn back to the agent */
+.convo-composer {
+  margin-bottom: 0;
+}
+.convo-composer textarea {
+  margin-bottom: 0;
+}
+
+/* Conversation: review threads as a timeline */
 .convo-item {
   margin-bottom: 14px;
 }

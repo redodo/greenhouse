@@ -1,13 +1,139 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Task } from './env';
+import type { ActivityItem, Message, Task, Thread } from './env';
 import ReviewView, { Summary, ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
-import { useActivity, ActivityPeek, ActivitySheet } from './ActivityPane';
+import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
+import { Markdown } from './markdown';
 import { AttachImageButton, useImageAttach } from './attachments';
 
+// The task's linear conversation: backfills from getConversation, then appends
+// 'message:added' events.
+function useConversation(taskId: string): Message[] {
+  const [messages, setMessages] = useState<Message[]>([]);
+  useEffect(() => {
+    let alive = true;
+    setMessages([]);
+    window.api.getConversation(taskId).then((r) => alive && setMessages(r.messages));
+    const off = window.api.onEvent(({ name, data }) => {
+      if (name === 'message:added' && data.taskId === taskId) {
+        setMessages((prev) => [...prev, data.message as Message]);
+      }
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [taskId]);
+  return messages;
+}
+
+const fmtStamp = (ts: number): string =>
+  new Date(ts).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+const KIND_LABEL: Record<Message['kind'], string> = {
+  request: 'requested',
+  answer: 'answered',
+  review: 'reviewed',
+  rebase: 'requested a rebase',
+  questions: 'needs clarification',
+  submission: 'submitted for review',
+};
+
+// One time-stamped comment in the conversation. Agent messages carry the
+// activity that prepared the reply; review messages carry their code threads.
+function MessageCard({
+  msg,
+  activity,
+  threads,
+  taskId,
+  readOnly,
+  onOpenFiles,
+}: {
+  msg: Message;
+  activity: ActivityItem[];
+  threads: Thread[];
+  taskId: string;
+  readOnly: boolean;
+  onOpenFiles: () => void;
+}): React.ReactElement {
+  let payload: any = {};
+  try {
+    payload = JSON.parse(msg.payload || '{}');
+  } catch {
+    /* ignore */
+  }
+  const questions: { id: string; text: string }[] = payload.questions || [];
+  const commits: { sha?: string; subject?: string }[] = payload.commits || [];
+  const msgThreads = threads.filter((t) => (payload.threadIds || []).includes(t.id));
+  return (
+    <div className={`msg-card ${msg.author}`}>
+      <div className="msg-card-head">
+        <span className={`msg-card-who ${msg.author}`}>{msg.author === 'human' ? 'You' : 'Agent'}</span>
+        <span className="msg-card-kind">{KIND_LABEL[msg.kind] ?? msg.kind}</span>
+        <span className="msg-card-time" title={new Date(msg.created_at).toLocaleString()}>
+          {fmtStamp(msg.created_at)}
+        </span>
+      </div>
+      {/* the agent's work is preparation for its reply — it rides inside the comment */}
+      {msg.author === 'agent' && <TurnActivity items={activity} />}
+      {msg.body?.trim() ? (
+        <div className="msg-card-body msg-md">
+          <Markdown source={msg.body} />
+        </div>
+      ) : msgThreads.length === 0 && questions.length === 0 ? (
+        <div className="msg-card-body empty">
+          {msg.kind === 'review' ? 'Submitted review comments.' : '—'}
+        </div>
+      ) : null}
+      {questions.length > 0 && (
+        <ul className="msg-card-questions">
+          {questions.map((q) => (
+            <li key={q.id}>{q.text}</li>
+          ))}
+        </ul>
+      )}
+      {commits.length > 0 && (
+        <div className="msg-card-commits">
+          {commits.map((c, i) => (
+            <span key={c.sha ?? i}>
+              <code>{(c.sha || '').slice(0, 7)}</code> {c.subject}
+            </span>
+          ))}
+        </div>
+      )}
+      {msgThreads.length > 0 && (
+        <div className="msg-card-threads">
+          {msgThreads.map((t) => (
+            <div className="convo-item" key={t.id}>
+              <button className="convo-loc" onClick={onOpenFiles} title="Open in Files changed">
+                <code>{t.anchor_file}</code>
+                <span>
+                  {t.anchor_start_line != null
+                    ? `lines ${t.anchor_start_line}–${t.anchor_line}`
+                    : `line ${t.anchor_line}`}
+                  {t.anchor_side === 'LEFT' ? ' (old)' : ''}
+                </span>
+              </button>
+              {/* refreshes ride the thread:updated events ReviewView already handles */}
+              <ThreadCard thread={t} taskId={taskId} onReload={() => {}} readOnly={readOnly} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Right-pane detail for the selected task, organized in GitHub-PR-style tabs:
-// Conversation (request, activity, clarification, summary), Commits, Checks,
-// and Files changed (the review diff).
+// Conversation (the linear time-stamped exchange with the agent), Summary (the
+// agent's change-set rationale), Commits, Checks, and Files changed (the
+// review diff).
 export default function TaskDetail({ task }: { task: Task }): React.ReactElement {
   const [answer, setAnswer] = useState('');
   const answerAttach = useImageAttach(answer, setAnswer);
@@ -21,6 +147,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   const activity = useActivity(task.id);
+  const messages = useConversation(task.id);
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
   // shrink continuously with scroll position. A scroll handler maps the first
@@ -128,23 +255,59 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     }
   };
 
-  let questions: { id: string; text: string }[] = [];
-  let context: string | undefined;
-  if (task.lifecycle === 'CLARIFYING' && task.pending_payload) {
+  // Legacy fallback: tasks that went CLARIFYING before the conversation
+  // existed have their questions only in pending_payload, not as a message.
+  let legacyQuestions: { id: string; text: string }[] = [];
+  let legacyContext: string | undefined;
+  if (
+    task.lifecycle === 'CLARIFYING' &&
+    task.pending_payload &&
+    !messages.some((m) => m.kind === 'questions')
+  ) {
     try {
       const p = JSON.parse(task.pending_payload);
-      questions = p.questions || [];
-      context = p.context;
+      legacyQuestions = p.questions || [];
+      legacyContext = p.context;
     } catch {
       /* ignore */
     }
   }
 
-  const sendAnswers = async () => {
-    if (!answer.trim()) return;
+  // Group activity under the turn that produced it: each agent message shows
+  // its own turn's activity; items from the in-flight (or otherwise
+  // unattributed) turn feed the live "agent is working" comment.
+  const referencedTurns = new Set(messages.map((m) => m.turn_id).filter(Boolean));
+  const activityByTurn = new Map<string, ActivityItem[]>();
+  const looseActivity: ActivityItem[] = [];
+  for (const it of activity) {
+    if (it.turn && referencedTurns.has(it.turn)) {
+      (activityByTurn.get(it.turn) ?? activityByTurn.set(it.turn, []).get(it.turn)!).push(it);
+    } else {
+      looseActivity.push(it);
+    }
+  }
+  const showLive =
+    running ||
+    !!task.paused ||
+    task.run_state === 'blocked' ||
+    task.lifecycle === 'FAILED' ||
+    // legacy tasks: no turn-linked messages at all → show the whole feed
+    (looseActivity.length > 0 && referencedTurns.size === 0);
+
+  // The conversation composer: replying hands the turn to the agent. While
+  // CLARIFYING the reply answers the questions; while AWAITING_REVIEW it goes
+  // out as a review (overall note + any pending code comments).
+  const pendingComments = meta?.pending ?? 0;
+  const composerMode: 'answer' | 'review' | null =
+    task.lifecycle === 'CLARIFYING' ? 'answer' : task.lifecycle === 'AWAITING_REVIEW' ? 'review' : null;
+  const canSend = composerMode === 'review' ? !!answer.trim() || pendingComments > 0 : !!answer.trim();
+
+  const sendMessage = async () => {
+    if (!composerMode || !canSend) return;
     setSending(true);
     try {
-      await window.api.answerClarification(task.id, answer);
+      if (composerMode === 'answer') await window.api.answerClarification(task.id, answer);
+      else await window.api.submitReview(task.id, answer.trim() || undefined);
       setAnswer('');
     } finally {
       setSending(false);
@@ -229,6 +392,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
         {(
           [
             ['conversation', 'Conversation', null],
+            ['summary', 'Summary', null],
             ['commits', 'Commits', meta?.commits ?? null],
             ['checks', 'Checks', null],
             ['files', 'Files changed', meta?.files ?? null],
@@ -274,28 +438,39 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
 
       <div className="detail-body">
         {tab === 'conversation' && (
-          <>
-            <section className="request">
-              <h3>Request</h3>
-              <p>{task.request_text}</p>
-              <div className="req-meta">
-                {task.model && <span>model: {task.model}</span>}
-                {task.effort && <span>effort: {task.effort}</span>}
-                {contextDirs.length > 0 && (
-                  <span title={contextDirs.join('\n')}>context: {contextDirs.length} dir(s)</span>
-                )}
-              </div>
-            </section>
+          <div className="convo-timeline">
+            <div className="req-meta">
+              {task.model && <span>model: {task.model}</span>}
+              {task.effort && <span>effort: {task.effort}</span>}
+              {contextDirs.length > 0 && (
+                <span title={contextDirs.join('\n')}>context: {contextDirs.length} dir(s)</span>
+              )}
+            </div>
 
-            {(activity.length > 0 || running || task.paused) && (
-              <ActivityPeek
-                items={activity}
-                status={status.label}
-                spin={status.spin}
-                tokens={task.tokens_used}
-                cost={task.cost_usd}
-                onOpen={() => setSheetOpen(true)}
+            {messages.map((m) => (
+              <MessageCard
+                key={m.id}
+                msg={m}
+                activity={(m.turn_id && activityByTurn.get(m.turn_id)) || []}
+                threads={meta?.threads ?? []}
+                taskId={task.id}
+                readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
+                onOpenFiles={() => setTab('files')}
               />
+            ))}
+
+            {/* the agent's in-progress comment: its activity so far, live */}
+            {showLive && (
+              <div className="msg-card agent live">
+                <ActivityPeek
+                  items={looseActivity}
+                  status={status.label}
+                  spin={status.spin}
+                  tokens={task.tokens_used}
+                  cost={task.cost_usd}
+                  onOpen={() => setSheetOpen(true)}
+                />
+              </div>
             )}
 
             {(task.progress || task.error) && (
@@ -309,29 +484,15 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               </section>
             )}
 
-            {task.lifecycle === 'CLARIFYING' && (
+            {legacyQuestions.length > 0 && (
               <section className="clarify">
                 <h3>The agent needs clarification</h3>
-                {context && <p className="ctx">{context}</p>}
+                {legacyContext && <p className="ctx">{legacyContext}</p>}
                 <ul>
-                  {questions.map((q) => (
+                  {legacyQuestions.map((q) => (
                     <li key={q.id}>{q.text}</li>
                   ))}
                 </ul>
-                <textarea
-                  rows={3}
-                  placeholder="Your answers… (paste a screenshot or sketch to attach it)"
-                  value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  onPaste={answerAttach.onPaste}
-                  onDrop={answerAttach.onDrop}
-                />
-                <div className="clarify-actions">
-                  <button className="primary" onClick={sendAnswers} disabled={sending || !answer.trim()}>
-                    {sending ? 'Sending…' : 'Send answers'}
-                  </button>
-                  <AttachImageButton attach={answerAttach} />
-                </div>
               </section>
             )}
 
@@ -349,43 +510,48 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               </section>
             )}
 
-            {/* Agent's markdown summary of the submitted work */}
-            <Summary source={task.summary} />
-
-            {/* Review threads as a GitHub-style conversation timeline */}
-            {meta && meta.threads.length > 0 && (
-              <section className="convo">
-                <h3>Review conversations</h3>
-                {meta.threads.map((t) => (
-                  <div className="convo-item" key={t.id}>
-                    <button
-                      className="convo-loc"
-                      onClick={() => setTab('files')}
-                      title="Open in Files changed"
-                    >
-                      <code>{t.anchor_file}</code>
-                      <span>
-                        {t.anchor_start_line != null
-                          ? `lines ${t.anchor_start_line}–${t.anchor_line}`
-                          : `line ${t.anchor_line}`}
-                        {t.anchor_side === 'LEFT' ? ' (old)' : ''}
-                      </span>
-                    </button>
-                    {/* refreshes ride the thread:updated events ReviewView already handles */}
-                    <ThreadCard
-                      thread={t}
-                      taskId={task.id}
-                      onReload={() => {}}
-                      readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
-                    />
-                  </div>
-                ))}
+            {/* replying hands the turn back to the agent */}
+            {composerMode && (
+              <section className="convo-composer">
+                <textarea
+                  rows={3}
+                  placeholder={
+                    composerMode === 'answer'
+                      ? 'Answer the agent… (paste a screenshot or sketch to attach it)'
+                      : 'Reply to the agent… sends any pending review comments and hands it the turn'
+                  }
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  onPaste={answerAttach.onPaste}
+                  onDrop={answerAttach.onDrop}
+                />
+                <div className="clarify-actions">
+                  <button className="primary" onClick={sendMessage} disabled={sending || !canSend}>
+                    {sending
+                      ? 'Sending…'
+                      : composerMode === 'answer'
+                        ? 'Send answers'
+                        : pendingComments > 0
+                          ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
+                          : 'Reply'}
+                  </button>
+                  <AttachImageButton attach={answerAttach} />
+                </div>
               </section>
             )}
-          </>
+          </div>
         )}
 
-        {tab !== 'conversation' && !inReview && (
+        {tab === 'summary' &&
+          (task.summary?.trim() ? (
+            <Summary source={task.summary} />
+          ) : (
+            <p className="empty tab-empty">
+              No summary yet — the agent writes one when it submits work for review.
+            </p>
+          ))}
+
+        {tab !== 'conversation' && tab !== 'summary' && !inReview && (
           <p className="empty tab-empty">
             Nothing here yet — the agent hasn’t submitted work for review.
           </p>

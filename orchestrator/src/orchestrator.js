@@ -122,6 +122,8 @@ export class Orchestrator extends EventEmitter {
         JSON.stringify(ctx), model || null, effort || null, t, t,
       );
     const task = this.getTask(id);
+    // the request is nothing special: it's the first message of the conversation
+    this.addMessage(id, { author: 'human', kind: 'request', body: requestText, ts: t });
     this.enqueueTurn(id, 'initial', buildPrompt('initial', task));
     this.emit('task:updated', task);
     this.tick();
@@ -190,6 +192,7 @@ export class Orchestrator extends EventEmitter {
 
   answerClarification(taskId, answers) {
     const task = this.getTask(taskId);
+    this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });
     this.enqueueTurn(taskId, 'clarify_answers', buildPrompt('clarify_answers', task, { answers }));
     this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
     this.emit('task:updated', this.getTask(taskId));
@@ -233,6 +236,62 @@ export class Orchestrator extends EventEmitter {
     this.enqueueTurn(taskId, last.reason, last.prompt);
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
+  }
+
+  // ---- conversation ---------------------------------------------------------
+
+  // Append one time-stamped message to the task's linear conversation. Agent
+  // messages pass turnId so the UI can attach that turn's activity to the reply.
+  addMessage(taskId, { author, kind, body, payload, turnId, ts }) {
+    const id = randomUUID().slice(0, 8);
+    this.db
+      .prepare(
+        `INSERT INTO message (id,task_id,author,kind,body,payload,turn_id,created_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        id, taskId, author, kind, body || '',
+        payload ? JSON.stringify(payload) : null, turnId || null, ts ?? now(),
+      );
+    const message = this.db.prepare(`SELECT * FROM message WHERE id=?`).get(id);
+    this.emit('message:added', { taskId, message });
+    return id;
+  }
+
+  // The turn currently executing for this task (agent replies born from a
+  // signal are attributed to it). If the signal lands just after the turn row
+  // left 'running' (watcher poll race), the newest turn is the right owner.
+  runningTurnId(taskId) {
+    const t =
+      this.db
+        .prepare(
+          `SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`,
+        )
+        .get(taskId) ||
+      this.db
+        .prepare(`SELECT id FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
+        .get(taskId);
+    return t ? t.id : null;
+  }
+
+  // The task's conversation, oldest first. Tasks created before the message
+  // table existed get their request synthesized from the task row so the
+  // conversation always opens with the first human message.
+  getConversation(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    let messages = this.db
+      .prepare(`SELECT * FROM message WHERE task_id=? ORDER BY created_at, rowid`)
+      .all(taskId);
+    if (!messages.length) {
+      messages = [
+        {
+          id: `${taskId}-request`, task_id: taskId, author: 'human', kind: 'request',
+          body: task.request_text, payload: null, turn_id: null, created_at: task.created_at,
+        },
+      ];
+    }
+    return { messages };
   }
 
   // ---- review view (review-view.md) ----------------------------------------
@@ -499,6 +558,11 @@ export class Orchestrator extends EventEmitter {
       lines.join('\n');
 
     this.db.prepare(`UPDATE thread SET submitted=1 WHERE task_id=? AND submitted=0`).run(taskId);
+    // a review is a conversation message: the overall note plus the code threads
+    this.addMessage(taskId, {
+      author: 'human', kind: 'review', body: note || '',
+      payload: { threadIds: pending.map((th) => th.id) },
+    });
     this.enqueueTurn(taskId, 'review_batch', buildPrompt('review_batch', task, { comments }));
     this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
     this.emit('thread:updated', { taskId });
@@ -538,6 +602,10 @@ export class Orchestrator extends EventEmitter {
   rebaseWithAgent(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
+    this.addMessage(taskId, {
+      author: 'human', kind: 'rebase',
+      body: `Please rebase onto \`${task.base_branch}\` — the base has moved.`,
+    });
     this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', task));
     this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
     this.emit('task:updated', this.getTask(taskId));
@@ -810,7 +878,9 @@ export class Orchestrator extends EventEmitter {
           addUsage(0, ev.total_cost_usd);
         }
         for (const base of distillEvent(ev)) {
-          const item = { ...base, ts: now() };
+          // stamp the turn so the UI can attach this activity to the agent's
+          // conversation reply for that turn
+          const item = { ...base, ts: now(), turn: turn.id };
           try {
             fs.appendFileSync(activityFile, JSON.stringify(item) + '\n');
           } catch {
@@ -1006,6 +1076,10 @@ export class Orchestrator extends EventEmitter {
           lifecycle: 'CLARIFYING', waiting_for: 'human', pending_payload: JSON.stringify(p),
           updated_at: now(), // turn-take: ai -> human
         });
+        this.addMessage(taskId, {
+          author: 'agent', kind: 'questions', body: p.context || '',
+          payload: { questions: p.questions || [] }, turnId: this.runningTurnId(taskId),
+        });
         this.emit('task:needs_clarification', { taskId, questions: p.questions || [], context: p.context });
         break;
       case 'submit_for_review': {
@@ -1023,6 +1097,21 @@ export class Orchestrator extends EventEmitter {
         });
         this.recomputeMergeability(taskId);
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
+        // the agent's short reply to the human is a conversation message; the
+        // turn's activity rides along via turn_id. Older agents (no `reply`
+        // param) fall back to a stock line per submit reason.
+        this.addMessage(taskId, {
+          author: 'agent', kind: 'submission',
+          body:
+            p.reply ||
+            (p.reason === 'addressed_comments'
+              ? 'I addressed the review comments and re-submitted for review.'
+              : p.reason === 'rebased'
+                ? 'Rebased onto the base branch and re-submitted for review.'
+                : 'I finished the work and submitted it for review.'),
+          payload: { reason: p.reason, head_commit: head, commits: p.commits || [] },
+          turnId: this.runningTurnId(taskId),
+        });
         this.emit('task:ready_for_review', { taskId, summary: p.summary, commits: p.commits || [] });
         break;
       }
@@ -1096,6 +1185,7 @@ export class Orchestrator extends EventEmitter {
     const delComments = this.db.prepare(`DELETE FROM comment WHERE thread_id=?`);
     for (const { id } of threadIds) delComments.run(id);
     this.db.prepare(`DELETE FROM thread WHERE task_id=?`).run(taskId);
+    this.db.prepare(`DELETE FROM message WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM signal WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM turn WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);

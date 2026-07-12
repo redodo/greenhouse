@@ -90,6 +90,13 @@ const TOOLS = [
       type: 'object',
       required: ['summary', 'base_branch', 'head_commit', 'reason'],
       properties: {
+        reply: {
+          type: 'string',
+          description:
+            'Short conversational reply (1–3 sentences) addressed directly to the human, ' +
+            'posted as your comment in the request conversation. Speak to them ("I did X ' +
+            'because Y — take a look at Z"), separate from the formal summary.',
+        },
         summary: {
           type: 'string',
           description:

@@ -37,6 +37,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'setFileViewed', { taskId, file, hash }),
   getActivity: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getActivity', { taskId }),
+  getConversation: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'getConversation', { taskId }),
   addComment: (args: {
     taskId: string;
     file: string;

@@ -74,6 +74,19 @@ export type ActivityItem = {
   text: string;
   error?: boolean;
   ts?: number;
+  turn?: string; // the turn that produced it (groups activity under the agent's reply)
+};
+
+// One entry in the task's linear conversation (Conversation tab).
+export type Message = {
+  id: string;
+  task_id: string;
+  author: 'human' | 'agent';
+  kind: 'request' | 'answer' | 'review' | 'rebase' | 'questions' | 'submission';
+  body: string;
+  payload: string | null; // JSON extras: questions, threadIds, commits…
+  turn_id: string | null; // agent messages: the turn whose activity prepared this reply
+  created_at: number;
 };
 
 export type Task = {
@@ -143,6 +156,7 @@ declare global {
       getDiff(taskId: string, ref: string): Promise<DiffResult>;
       setFileViewed(taskId: string, file: string, hash: string | null): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
+      getConversation(taskId: string): Promise<{ messages: Message[] }>;
       addComment(a: {
         taskId: string;
         file: string;

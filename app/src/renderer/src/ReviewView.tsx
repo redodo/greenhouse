@@ -13,7 +13,7 @@ function fileHash(file: DiffFile): string {
   return String(h >>> 0);
 }
 
-// Agent's markdown rationale (shown in the Conversation tab).
+// Agent's markdown rationale (shown in the Summary tab).
 export function Summary({ source }: { source: string | null }): React.ReactElement | null {
   if (!source?.trim()) return null;
   return (
@@ -307,7 +307,7 @@ function FileRailSheet({
   );
 }
 
-export type ReviewTab = 'conversation' | 'commits' | 'checks' | 'files';
+export type ReviewTab = 'conversation' | 'summary' | 'commits' | 'checks' | 'files';
 export type ReviewMeta = {
   commits: number;
   files: number;
@@ -405,9 +405,9 @@ export default function ReviewView({
     if (viewed.size) setCollapsed(viewed);
   }, [review]);
 
-  // Conversation renders nothing (the request/timeline UI lives in TaskDetail);
-  // bail before the loading box so it never flashes on that tab.
-  if (tab === 'conversation') return <></>;
+  // Conversation and Summary render nothing (their UI lives in TaskDetail);
+  // bail before the loading box so it never flashes on those tabs.
+  if (tab === 'conversation' || tab === 'summary') return <></>;
   if (!review) return <div className="review-panel">Loading…</div>;
 
   const files = view === 'ALL' ? review.diff.files : (viewFiles ?? []);

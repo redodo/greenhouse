@@ -34,14 +34,17 @@ export function buildPrompt(reason, task, extra = {}) {
         `WHAT you changed and WHY (rationale, key decisions, notable trade-offs, anything the ` +
         `reviewer should know) — it must cover the ENTIRE change-set on the branch, and on any ` +
         `later re-submission still describe all the work, not just the latest changes; ` +
-        `use headings/bullets/code as helpful; base_branch "${base}", ` +
+        `use headings/bullets/code as helpful; a short \`reply\` (1–3 sentences) addressed ` +
+        `directly to the human — it is posted as your comment in the conversation; ` +
+        `base_branch "${base}", ` +
         `head_commit (\`git rev-parse HEAD\`), commits (sha+subject list), reason "initial".`
       );
     case 'clarify_answers':
       return (
         guardrails +
         `\n\nThe human answered your questions:\n${extra.answers}\n\n` +
-        `Continue: implement the request, commit, then call submit_for_review (reason "initial").`
+        `Continue: implement the request, commit, then call submit_for_review (reason "initial", ` +
+        `with a Markdown summary and a short \`reply\` addressed to the human).`
       );
     case 'review_batch':
       return (
@@ -49,7 +52,8 @@ export function buildPrompt(reason, task, extra = {}) {
         `\n\nThe human submitted review comments:\n${extra.comments}\n\n` +
         `For each comment, at your discretion: reply_to_comment, dispute_comment, or ` +
         `make a change and resolve_comment (with the fixing commit shas). You need not act ` +
-        `on every comment. When done, call submit_for_review (reason "addressed_comments"). ` +
+        `on every comment. When done, call submit_for_review (reason "addressed_comments") ` +
+        `including a short \`reply\` to the human summarizing how you handled their review. ` +
         `The summary describes the ENTIRE change-set on this branch — everything done since ` +
         `the base, not just this turn's changes. If you changed code, update it so it still ` +
         `covers all the work including the new changes; if you only replied to comments, ` +
@@ -60,7 +64,8 @@ export function buildPrompt(reason, task, extra = {}) {
         guardrails +
         `\n\nThe base "${base}" has moved. Run \`git fetch origin\`, then ` +
         `\`git rebase ${base}\` (rebase your task branch onto the base), resolve any ` +
-        `conflicts, verify the build/tests, then call submit_for_review (reason "rebased").`
+        `conflicts, verify the build/tests, then call submit_for_review (reason "rebased", ` +
+        `with a short \`reply\` to the human).`
       );
     default:
       throw new Error(`unknown turn reason: ${reason}`);

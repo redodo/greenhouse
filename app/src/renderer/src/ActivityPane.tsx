@@ -45,7 +45,7 @@ export function useActivity(taskId: string): ActivityItem[] {
   return items;
 }
 
-function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
+export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
   return (
     <div className={`act ${it.kind} ${it.error ? 'error' : ''}`}>
       <span className="act-icon">{ICON[it.kind] ?? '·'}</span>
@@ -62,6 +62,24 @@ function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
       </div>
       {it.ts ? <span className="act-time">{fmtTime(it.ts)}</span> : null}
     </div>
+  );
+}
+
+// Collapsed activity attached to an agent conversation message: the work the
+// agent did to prepare that reply, expandable in place.
+export function TurnActivity({ items }: { items: ActivityItem[] }): React.ReactElement | null {
+  if (items.length === 0) return null;
+  return (
+    <details className="turn-activity">
+      <summary>
+        🔧 Activity — {items.length} step{items.length === 1 ? '' : 's'}
+      </summary>
+      <div className="turn-activity-feed">
+        {items.map((it, i) => (
+          <ActItem key={i} it={it} />
+        ))}
+      </div>
+    </details>
   );
 }
 

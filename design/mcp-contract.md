@@ -131,6 +131,10 @@ comments, and after a rebase.
 ```jsonc
 // input
 {
+  "reply": "string?",               // short conversational reply to the human
+                                    // (posted as the agent's comment in the
+                                    // request conversation, with the turn's
+                                    // activity attached)
   "summary": "string",              // human-readable what/why
   "base_branch": "string",          // base this was built on
   "head_commit": "string",          // task branch tip sha
@@ -143,7 +147,8 @@ comments, and after a rebase.
 
 **Orchestrator:** `WORKING`/`REBASING` → `AWAITING_REVIEW`; recompute
 **mergeability** against the current base tip; freeze the container; update the
-Adoption Request view.
+Adoption Request view; append the agent's `reply` to the task conversation as a
+time-stamped message.
 
 ---
 

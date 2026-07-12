@@ -89,6 +89,21 @@ CREATE TABLE IF NOT EXISTS comment (
   created_at     INTEGER NOT NULL
 );
 
+-- The task's linear conversation: every human→agent hand-off (request, answers,
+-- review) and every agent reply is one time-stamped message. Agent messages
+-- link the turn whose activity prepared them (turn_id).
+CREATE TABLE IF NOT EXISTS message (
+  id         TEXT PRIMARY KEY,
+  task_id    TEXT NOT NULL,
+  author     TEXT NOT NULL,        -- human | agent
+  kind       TEXT NOT NULL,        -- request | answer | review | rebase | questions | submission
+  body       TEXT NOT NULL,        -- markdown
+  payload    TEXT,                 -- JSON extras (questions, thread ids, …)
+  turn_id    TEXT,                 -- agent messages: the turn that produced this reply
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_message_task ON message(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
 CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
