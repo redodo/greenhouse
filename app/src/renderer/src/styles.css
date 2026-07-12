@@ -309,6 +309,8 @@ samp {
 .detail-sticky .detail-title,
 .detail-sticky .title-edit {
   font-size: calc(22px - 7px * var(--shrink, 0));
+  /* Ease the resize slightly so it glides instead of snapping per scroll tick. */
+  transition: font-size 0.12s ease-out;
 }
 .detail-sticky .detail-subhead {
   overflow: clip; /* collapse cleanly; clipped areas don't hit-test */

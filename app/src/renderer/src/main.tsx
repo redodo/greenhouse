@@ -8,7 +8,11 @@ import '@fontsource/ibm-plex-mono/500.css';
 import App from './App';
 import TaskWindow from './TaskWindow';
 import NewRequestWindow from './NewRequestWindow';
+import { installTouchpadScroll } from './touchpad-scroll';
 import './styles.css';
+
+// Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
+installTouchpadScroll();
 
 // Window routing by URL hash: #new = compose window, #task=<id> = task popout,
 // otherwise the main app (sidebar + detail).
