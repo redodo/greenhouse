@@ -7,6 +7,15 @@ import { OrchestratorClient } from './orchestrator-client';
 
 app.setName('Greenhouse');
 
+// A second launch (e.g. double-clicking the icon while the first instance is
+// still starting up) would otherwise spawn its own orchestrator server against
+// the same ~/.adoption SQLite DB — two schedulers racing on the same queued
+// turn can both pick it and start two claude sessions on one task. Refuse the
+// second instance outright and focus the first one's window instead.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
 let client: OrchestratorClient | null = null;
 
 // Ctrl+= / Ctrl+- / Ctrl+0 zoom (the native menu that normally provides these
@@ -245,6 +254,13 @@ async function notifyReadyForReview(taskId: string): Promise<void> {
   n.on('click', () => openTaskWindow(taskId));
   n.show();
 }
+
+app.on('second-instance', () => {
+  if (mainWin) {
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.focus();
+  }
+});
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null); // hide the default File/Edit/View… menu

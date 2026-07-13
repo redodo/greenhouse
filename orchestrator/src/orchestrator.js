@@ -123,9 +123,30 @@ export class Orchestrator extends EventEmitter {
     }
     if (stale.length) this.emit('reconciled', { count: stale.length });
   }
+
+  // Kill every in-flight `podman exec ... claude` turn and wait for it to
+  // actually exit before returning. reconcile() assumes a task left
+  // 'running' died with the previous process — that's only true if this
+  // actually kills them; otherwise the orphaned exec (reparented, not a
+  // child of this process anymore) keeps driving the session to completion
+  // while the next boot's reconcile() replays the same turn via `--resume`,
+  // producing two live claude processes on one session (seen in practice).
   async stop() {
     this.watcher.stop();
     if (this.wakeTimer) clearInterval(this.wakeTimer);
+    await Promise.all(
+      [...this.runningProcs.values()].map(
+        (proc) =>
+          new Promise((resolve) => {
+            const t = setTimeout(() => proc.kill('SIGKILL'), TERMINAL_SIGNAL_GRACE_MS);
+            proc.once('exit', () => {
+              clearTimeout(t);
+              resolve();
+            });
+            proc.kill('SIGTERM');
+          }),
+      ),
+    );
   }
 
   // ---- public API (mirrors the IPC commands in orchestrator.md §10) --------
@@ -1024,6 +1045,25 @@ export class Orchestrator extends EventEmitter {
           this.emit('agent:activity', { taskId: task.id, item });
         }
       };
+
+      // Belt-and-suspenders against a stray claude process already running in
+      // this container: stop() (above) kills tracked runningProcs on graceful
+      // shutdown, but a hard crash (SIGKILL/OOM/power loss) skips that
+      // entirely, and an orphaned exec would otherwise keep the old session
+      // alive alongside the one we're about to start. session_id is unique
+      // per task/container, so this can only ever match this task's own
+      // previous process. pkill exits 1 (nothing to kill) in the normal case.
+      const { code: staleCode } = await run(['exec', t.container, 'pkill', '-f', t.session_id]);
+      if (staleCode === 0) {
+        for (
+          let i = 0;
+          i < 20 && (await run(['exec', t.container, 'pgrep', '-f', t.session_id])).code === 0;
+          i++
+        ) {
+          await sleep(TERMINAL_SIGNAL_GRACE_MS / 20);
+        }
+        await run(['exec', t.container, 'pkill', '-9', '-f', t.session_id]);
+      }
 
       const onSpawn = (proc) => this.runningProcs.set(task.id, proc);
       let { code, err } = await run(claudeArgs(!!t.session_started), { outFile: logFile, onLine, onSpawn });
