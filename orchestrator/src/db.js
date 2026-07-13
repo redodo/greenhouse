@@ -12,11 +12,12 @@ const SCHEMA = `
 -- §2a). Deliberately minimal for now: a name + a repo path; the natural place
 -- to later hang per-project Containerfiles/toolchain config.
 CREATE TABLE IF NOT EXISTS project (
-  id             TEXT PRIMARY KEY,
-  name           TEXT NOT NULL,
-  host_gitdir    TEXT NOT NULL,            -- absolute path to the repo (worktree, its .git, or bare)
-  created_at     INTEGER NOT NULL,
-  updated_at     INTEGER NOT NULL
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  host_gitdir      TEXT NOT NULL,          -- absolute path to the repo (worktree, its .git, or bare)
+  last_used_branch TEXT,                   -- base branch of the last request created for this project
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS task (
@@ -149,6 +150,7 @@ const MIGRATIONS = [
   // ALTER TABLE ADD COLUMN can't apply a NOT NULL constraint retroactively to a
   // dynamically-generated id — migrateProjects() below backfills it instead.
   ['task', 'project_id', 'TEXT'],
+  ['project', 'last_used_branch', 'TEXT'],
 ];
 
 function migrate(db) {

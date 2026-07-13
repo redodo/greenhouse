@@ -92,6 +92,7 @@ export type Project = {
   id: string;
   name: string;
   host_gitdir: string;
+  last_used_branch: string | null;
   created_at: number;
   updated_at: number;
 };

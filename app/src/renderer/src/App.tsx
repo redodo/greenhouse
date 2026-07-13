@@ -134,6 +134,9 @@ export default function App(): React.ReactElement {
         const p = data as Project;
         setProjects((prev) => ({ ...prev, [p.id]: p }));
         setSelectedProject((cur) => cur ?? p.id);
+      } else if (name === 'project:updated') {
+        const p = data as Project;
+        setProjects((prev) => ({ ...prev, [p.id]: p }));
       }
     });
     return off;

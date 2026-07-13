@@ -4,11 +4,6 @@ import PathAutocomplete from './PathAutocomplete';
 import RichTextArea from './richtext';
 import { AttachmentStrip, useAttachments } from './attachments';
 
-// The base branch a project's requests were last created with, so the next
-// request against the same project defaults to it instead of always
-// falling back to origin/master.
-const lastBranchKey = (projectId: string): string => `newRequest.lastBranch.${projectId}`;
-
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
 // resolves to a git repo, there's nothing to suggest.
@@ -137,12 +132,14 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
       setModel((v) => v || d.model);
       setEffort((v) => v || d.effort);
     });
-    window.api.getProject(projectId).then((p) => setProject(p ?? null));
-    const remembered = projectId ? localStorage.getItem(lastBranchKey(projectId)) : null;
-    if (remembered) {
-      setDefaults((prev) => ({ ...prev, baseBranch: remembered }));
-      setBaseBranch((v) => (v === 'origin/master' ? remembered : v));
-    }
+    window.api.getProject(projectId).then((p) => {
+      setProject(p ?? null);
+      const remembered = p?.last_used_branch;
+      if (remembered) {
+        setDefaults((prev) => ({ ...prev, baseBranch: remembered }));
+        setBaseBranch((v) => (v === 'origin/master' ? remembered : v));
+      }
+    });
     document.title = 'New request';
     titleRef.current?.focus();
   }, [projectId]);
@@ -203,7 +200,6 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         model: model || undefined,
         effort: effort || undefined,
       });
-      localStorage.setItem(lastBranchKey(project.id), baseBranch);
       window.close(); // task shows up in the main inbox via the broadcast
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : String(e));

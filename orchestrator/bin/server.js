@@ -32,6 +32,7 @@ for (const ev of [
   'token:updated',
   'config:updated',
   'project:created',
+  'project:updated',
 ]) {
   orch.on(ev, (data) => send({ type: 'event', name: ev, data }));
 }

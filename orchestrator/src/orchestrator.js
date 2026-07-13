@@ -196,11 +196,16 @@ export class Orchestrator extends EventEmitter {
         id, title, requestText, baseBranch, project.host_gitdir, projectId, uuid, ws,
         JSON.stringify(ctx), effectiveModel, effectiveEffort, t, t,
       );
+    // Remembered so the new-request form can default to it next time (per project).
+    this.db
+      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
+      .run(baseBranch, t, projectId);
     const task = this.getTask(id);
     // the request is nothing special: it's the first message of the conversation
     this.addMessage(id, { author: 'human', kind: 'request', body: requestText, ts: t });
     this.enqueueTurn(id, 'initial', buildPrompt('initial', task));
     this.emit('task:updated', task);
+    this.emit('project:updated', this.getProject(projectId));
     this.tick();
     return id;
   }
