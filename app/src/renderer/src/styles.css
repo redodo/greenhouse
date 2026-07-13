@@ -1919,6 +1919,13 @@ samp {
 .fstatus.deleted {
   background: #8a3030;
 }
+/* Reserves a not-yet-mounted file's height (see FileDiff/estimateFileHeight
+   in ReviewView.tsx) so the page's scroll height/scrollbar stay accurate
+   before its real table exists. Same background as `.lines` so promoting it
+   to the real table never flashes a different color underneath. */
+.file-placeholder {
+  background: #0d082a;
+}
 /* gruvbox dark (medium) diff palette on purple base */
 /* gruvbox syntax on the dark-purple base */
 .lines {

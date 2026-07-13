@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!--
+  Before/after benchmark for the Files-changed virtualization fix in
+  ReviewView.tsx: FileDiff used to unconditionally syntax-highlight every
+  line of every file and mount a full <table> for each, even for files
+  scrolled far off screen, which is what makes a large diff slow to render.
+
+  Same house style as bench-review-typing.html/bench-scroll.html — a
+  from-scratch reproduction using real React (UMD build, no bundler/JSX)
+  rather than a pixel-perfect clone of FileDiff, at the same synthetic-diff
+  scale those harnesses use:
+    "old" — every file's table is built and mounted unconditionally on
+      first render (today's FileDiff: the `html` useMemo and the <table>
+      are both unconditional).
+    "new" — mirrors the actual fix: files are pre-sorted into an "eager"
+      set (cumulative estimated height < EAGER_BUDGET_PX, computed from line
+      counts alone, same constants as ReviewView.tsx's estimateFileHeight/
+      eagerPaths) that mount their real table; everything else mounts a
+      plain height-matched placeholder div instead of doing any per-line
+      work. (IntersectionObserver promotion as the user scrolls is a
+      scroll-time behavior, not part of the initial-mount cost this bench
+      is measuring, so it's left out here.)
+
+  Driven by scripts/bench-files-changed.sh over CDP, comparing Chromium's
+  own Performance.getMetrics deltas for a fresh mount of each variant.
+-->
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<div id="old-root"></div>
+<div id="new-root"></div>
+<script src="../node_modules/react/umd/react.development.js"></script>
+<script src="../node_modules/react-dom/umd/react-dom.development.js"></script>
+<script>
+const h = React.createElement;
+
+// A genuinely large real-world diff, same order of magnitude bench-scroll.html
+// calls out for its "large diff" reference, scaled up: 120 files x 250 lines.
+const FILE_COUNT = 120;
+const LINES_PER_FILE = 250;
+const FILES = Array.from({ length: FILE_COUNT }, (_, fi) => ({
+  path: `src/module-${fi}.ts`,
+  lines: Array.from({ length: LINES_PER_FILE }, (_, li) =>
+    `  const line_${fi}_${li} = doSomething(${li}, "${fi}"); // context line ${li}`),
+}));
+
+// Stand-in for highlight.js's per-line tokenizing cost (real highlightLine
+// does real language-aware lexing, so this likely *understates* the actual
+// win) — CPU-bound work proportional to line count, kept bundler-free.
+function fakeHighlight(text) {
+  return text.split(/(\s+)/).map((tok) => `<span>${tok}</span>`).join('');
+}
+
+const LINE_PX = 18; // matches ReviewView.tsx's estimateFileHeight
+function estimateHeight(file) {
+  return Math.max(file.lines.length * LINE_PX, 40);
+}
+const EAGER_BUDGET_PX = 3200; // matches ReviewView.tsx's eagerPaths budget
+function computeEager(files) {
+  let total = 0;
+  const set = new Set();
+  for (const f of files) {
+    if (total >= EAGER_BUDGET_PX) break;
+    set.add(f.path);
+    total += estimateHeight(f);
+  }
+  return set;
+}
+
+function renderTable(file) {
+  const html = file.lines.map(fakeHighlight);
+  return h('table', null, h('tbody', null,
+    file.lines.map((l, i) => h('tr', { key: i }, h('td', { dangerouslySetInnerHTML: { __html: html[i] } })))
+  ));
+}
+
+function FileDiffOld({ file }) {
+  return h('div', { className: 'file' }, renderTable(file));
+}
+function OldReview() {
+  return h('div', null, FILES.map((f) => h(FileDiffOld, { key: f.path, file: f })));
+}
+
+function FileDiffNew({ file, eager }) {
+  const [visible] = React.useState(eager);
+  return h('div', { className: 'file' },
+    visible ? renderTable(file) : h('div', { style: { height: estimateHeight(file) } }));
+}
+function NewReview() {
+  const eager = React.useMemo(() => computeEager(FILES), []);
+  return h('div', null, FILES.map((f) => h(FileDiffNew, { key: f.path, file: f, eager: eager.has(f.path) })));
+}
+
+const oldRoot = ReactDOM.createRoot(document.getElementById('old-root'));
+const newRoot = ReactDOM.createRoot(document.getElementById('new-root'));
+
+// Unmount then remount so each timed phase pays a genuine fresh-mount cost
+// instead of React bailing out on an unchanged tree.
+async function mountFresh(root, Comp) {
+  root.render(null);
+  await new Promise(requestAnimationFrame);
+  const t0 = performance.now();
+  root.render(h(Comp));
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  return performance.now() - t0;
+}
+
+window.__runPhase = async (which) => {
+  const root = which === 'old' ? oldRoot : newRoot;
+  const Comp = which === 'old' ? OldReview : NewReview;
+  const wallMs = await mountFresh(root, Comp);
+  const domCount = document.getElementById(`${which}-root`).querySelectorAll('*').length;
+  return { wallMs, domCount };
+};
+
+window.__ready = true;
+</script>
+</body>
+</html>

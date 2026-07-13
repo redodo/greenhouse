@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { flushSync } from 'react-dom';
 import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine } from './highlight';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
+
+const EMPTY_FILES: DiffFile[] = [];
 
 // Stable hash of a file's diff content, so "viewed" auto-clears when it changes.
 function fileHash(file: DiffFile): string {
@@ -41,6 +44,25 @@ function useBarHeightRef(): React.RefCallback<HTMLDivElement> {
     ro.current.observe(el);
     apply();
   };
+}
+
+// ---- Files-changed virtualization ------------------------------------------
+// Large diffs (thousands of lines) are slow to mount: every FileDiff eagerly
+// syntax-highlights and renders a <tr> per line regardless of whether it's on
+// screen. Rather than a row-virtualizing list (which fights this page's
+// per-file sticky headers, variable-height thread/composer rows, and
+// scrollIntoView-based file-tree navigation — see the FileDiff comment
+// below), each file lazily mounts its own <table> only once it's near the
+// viewport, and — once shown — never un-mounts again, so nothing the user
+// has already scrolled past can shrink back down and yank the scroll
+// position. A file not yet shown reserves its place with a height estimate
+// (cheap to compute from the diff data, no rendering required) so the
+// scrollbar/scroll-to-file math stays accurate before it ever mounts.
+const LINE_PX = 18; // matches `.lines { font: 12px/1.5 }`
+function estimateFileHeight(file: DiffFile): number {
+  let rows = file.hunks.length; // one "@@ ... @@" header row per hunk
+  for (const h of file.hunks) rows += h.lines.length;
+  return Math.max(rows * LINE_PX, 40);
 }
 
 // Added/deleted line counts for a file's diff (GitHub-style +X −Y stats).
@@ -348,8 +370,22 @@ export default function ReviewView({
     localStorage.setItem('filesRailCollapsed', v ? '1' : '0');
     setRailCollapsedState(v);
   };
+  // Each mounted FileDiff registers a "reveal" callback (its own setVisible)
+  // here, keyed by path — a plain ref, not state, so wiring it up never
+  // busts FileDiff's memoization. Jumping to a file from the tree/rail needs
+  // its real content mounted *before* scrollIntoView measures the page, or
+  // an unmounted-vs-mounted height mismatch would yank the scroll position
+  // right after landing — flushSync forces that render to commit first.
+  const revealFns = useRef(new Map<string, () => void>());
+  const registerReveal = useCallback((path: string, reveal: () => void) => {
+    revealFns.current.set(path, reveal);
+    return () => {
+      if (revealFns.current.get(path) === reveal) revealFns.current.delete(path);
+    };
+  }, []);
   const selectFile = (path: string) => {
     setActiveFile(path);
+    flushSync(() => revealFns.current.get(path)?.());
     document.getElementById(fileDomId(path))?.scrollIntoView({ block: 'start' });
   };
   // Rendering the diff (highlight every line of every file) is expensive. Apply
@@ -492,12 +528,35 @@ export default function ReviewView({
     });
   }, [taskId]);
 
+  // Computed before the early returns below (and the eager-paths useMemo
+  // right after) so hook order stays identical across tabs/loading states —
+  // `files`'s identity is otherwise stable (review.diff.files/viewFiles
+  // don't change reference except on an actual reload), so it's a fine
+  // useMemo dependency.
+  const files = review ? (view === 'ALL' ? review.diff.files : (viewFiles ?? [])) : EMPTY_FILES;
+  // Which files default to fully rendered on first mount, instead of a
+  // lazy placeholder: everything up to a few screens' worth of estimated
+  // height. Below that, a file only mounts once IntersectionObserver
+  // reports it's nearing the viewport (see FileDiff) — otherwise the very
+  // first file of a huge diff would flash a placeholder before its own
+  // observer fires.
+  const eagerPaths = useMemo(() => {
+    const EAGER_BUDGET_PX = 3200;
+    const set = new Set<string>();
+    let total = 0;
+    for (const f of files) {
+      if (total >= EAGER_BUDGET_PX) break;
+      set.add(f.path);
+      total += estimateFileHeight(f);
+    }
+    return set;
+  }, [files]);
+
   // Conversation renders nothing (its UI lives in TaskDetail); bail before
   // the loading box so it never flashes on that tab.
   if (tab === 'conversation') return <></>;
   if (!review) return <div className="review-panel">Loading…</div>;
 
-  const files = view === 'ALL' ? review.diff.files : (viewFiles ?? []);
   const pendingCount = review.threads.filter((t) => t.submitted === 0).length;
   const viewedCount = files.filter((f) => review.viewedFiles[f.path] === fileHash(f)).length;
   const working = review.task.run_state === 'running' || review.task.run_state === 'blocked';
@@ -792,6 +851,8 @@ export default function ReviewView({
               composing={composing}
               setComposing={setComposing}
               onAdd={addComment}
+              eager={eagerPaths.has(f.path)}
+              registerReveal={registerReveal}
             />
           ))}
         </div>
@@ -820,6 +881,8 @@ const FileDiff = React.memo(function FileDiff({
   composing,
   setComposing,
   onAdd,
+  eager,
+  registerReveal,
 }: {
   file: DiffFile;
   taskId: string;
@@ -834,15 +897,48 @@ const FileDiff = React.memo(function FileDiff({
   composing: Composing | null;
   setComposing: (c: Composing | null) => void;
   onAdd: (body: string) => void;
+  eager: boolean;
+  registerReveal: (path: string, reveal: () => void) => () => void;
 }): React.ReactElement {
+  // Lazily mount this file's line table: `visible` starts true only for
+  // files near the top of a large diff (`eager`, computed once by the
+  // caller); everything else starts as a placeholder and is promoted by the
+  // IntersectionObserver below once it nears the viewport. Promotion is
+  // one-way — a file already shown never goes back to a placeholder — so
+  // nothing the user has scrolled past can shrink later and move the
+  // scroll position around underneath them.
+  const [visible, setVisible] = useState(eager);
+  const fileElRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => registerReveal(file.path, () => setVisible(true)), [file.path, registerReveal]);
+
+  useEffect(() => {
+    if (visible || collapsed) return;
+    const el = fileElRef.current;
+    if (!el) return;
+    const root = el.closest('.detail');
+    // Generous overscan (well beyond typical viewport/fling distance) so a
+    // file finishes mounting before it ever scrolls into view — the user
+    // should never see a placeholder pop over into real content.
+    const io = new IntersectionObserver(
+      ([entry]) => entry.isIntersecting && setVisible(true),
+      { root, rootMargin: '1600px 0px 1600px 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible, collapsed]);
+
   // Precompute syntax-highlighted HTML per line once per file (not on every
-  // keystroke in the comment composer).
+  // keystroke in the comment composer) — and only once actually shown, since
+  // highlighting every line of every file up front is the expensive part a
+  // large diff's off-screen files can skip entirely.
   const lang = useMemo(() => langFor(file.path), [file.path]);
   const html = useMemo(
-    () => file.hunks.map((h) => h.lines.map((l) => highlightLine(l.text, lang))),
-    [file, lang],
+    () => (visible ? file.hunks.map((h) => h.lines.map((l) => highlightLine(l.text, lang))) : null),
+    [file, lang, visible],
   );
   const stat = useMemo(() => fileStat(file), [file]);
+  const estHeight = useMemo(() => estimateFileHeight(file), [file]);
   const renamed = file.oldPath && file.oldPath !== file.path;
 
   // GitHub-style range selection: press on a line's + and drag over further
@@ -885,7 +981,7 @@ const FileDiff = React.memo(function FileDiff({
     drag && drag.side === side && line >= Math.min(drag.a, drag.b) && line <= Math.max(drag.a, drag.b);
 
   return (
-    <div id={fileDomId(file.path)} className={`file ${viewed ? 'viewed' : ''}`}>
+    <div id={fileDomId(file.path)} className={`file ${viewed ? 'viewed' : ''}`} ref={fileElRef}>
       <div className="file-head">
         <button className="collapse-toggle" onClick={() => onToggleCollapse(file.path)} title={collapsed ? 'Expand' : 'Collapse'}>
           {collapsed ? '▸' : '▾'}
@@ -901,7 +997,8 @@ const FileDiff = React.memo(function FileDiff({
           Viewed
         </label>
       </div>
-      {!collapsed && (
+      {!collapsed && !visible && <div className="file-placeholder" style={{ height: estHeight }} />}
+      {!collapsed && visible && (
       <table className={`lines ${drag ? 'dragging' : ''}`}>
         <tbody>
           {file.hunks.map((h, hi) => (
