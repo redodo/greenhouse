@@ -243,6 +243,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         minRows={5}
         onChange={setRequestText}
         onImageFiles={requestAttach.addFiles}
+        onSubmit={create}
       />
       <AttachmentStrip attach={requestAttach} />
 
