@@ -286,8 +286,12 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   // ever produced a reviewable head, `meta` keeps reflecting that diff (it
   // doesn't reset just because the agent is back to WORKING for another round
   // of comments), so this only fires for a genuinely empty diff, never for
-  // pre-existing changes mid re-work.
-  const noDiff = !inReview || (meta != null && meta.commits === 0 && meta.files === 0);
+  // pre-existing changes mid re-work. A failed diff/commit-list computation
+  // (meta.diffError) also reports commits===0 && files===0, but that's not an
+  // empty diff — it's a bug the reviewer needs to see, so it must not be
+  // treated the same as "nothing to show" (which would hide the diffError
+  // banner behind a disabled tab).
+  const noDiff = !inReview || (meta != null && meta.commits === 0 && meta.files === 0 && !meta.diffError);
   // if the diff empties out from under an open Commits/Checks/Files tab, fall
   // back to Conversation rather than leave a disabled tab showing as active
   useEffect(() => {

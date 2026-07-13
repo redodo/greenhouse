@@ -303,6 +303,7 @@ export type ReviewMeta = {
   files: number;
   pending: number;
   threads: Thread[]; // full threads, rendered as the Conversation timeline
+  diffError: string | null; // set when the diff/commit-list computation failed
 };
 
 // GitHub-PR-style review of an Adoption Request, rendered per tab (owned by
@@ -364,6 +365,7 @@ export default function ReviewView({
         files: r.diff.files.length,
         pending: r.threads.filter((t) => t.submitted === 0).length,
         threads: r.threads,
+        diffError: r.diffError,
       });
       startRender(() => setReview(r));
     });
