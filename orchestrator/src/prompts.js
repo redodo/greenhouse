@@ -80,14 +80,23 @@ export function buildPrompt(reason, task, extra = {}) {
         `"addressed_comments") including a short \`reply\` to the human summarizing how you ` +
         `handled their review.`
       );
-    case 'rebase':
+    case 'rebase': {
+      const isRemote = base.startsWith('origin/');
+      const upstream = isRemote ? base : `origin/${base}`;
+      const warning = isRemote
+        ? ''
+        : ` — NOT \`git rebase ${base}\`: this clone also has a local branch literally named ` +
+          `"${base}" left over from when it was first cloned, which never moves and will look ` +
+          `like the base hasn't changed even after you fetch. \`${upstream}\` is the ref that ` +
+          `\`git fetch origin\` actually updates`;
       return (
         guardrails +
         `\n\nThe base "${base}" has moved. Run \`git fetch origin\`, then ` +
-        `\`git rebase ${base}\` (rebase your task branch onto the base), resolve any ` +
-        `conflicts, verify the build/tests, then call submit_for_review (reason "rebased", ` +
-        `with a short \`reply\` to the human).`
+        `\`git rebase ${upstream}\` (rebase your task branch onto the base's real upstream ` +
+        `ref)${warning}. Resolve any conflicts, verify the build/tests, then call ` +
+        `submit_for_review (reason "rebased", with a short \`reply\` to the human).`
       );
+    }
     default:
       throw new Error(`unknown turn reason: ${reason}`);
   }
