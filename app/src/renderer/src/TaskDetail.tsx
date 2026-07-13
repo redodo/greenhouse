@@ -182,12 +182,19 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     let h0 = 0; // expanded (p=0) header height
 
     const measureExpanded = () => {
-      pane.style.setProperty('--shrink', '0');
+      sticky.style.setProperty('--shrink', '0');
       h0 = sticky.getBoundingClientRect().height;
     };
     const apply = () => {
       const p = Math.min(1, Math.max(0, scroller.scrollTop / RANGE));
-      pane.style.setProperty('--shrink', String(p));
+      // Written on `sticky` (the small header), not `pane` (the ancestor of
+      // the whole tab body, including a potentially huge files-changed
+      // diff): an inherited custom property forces a style recalc of its
+      // *entire* subtree on every change, so scoping it to the header's own
+      // (tiny) subtree keeps that cost independent of diff size. --head-h
+      // does need to reach the review rail/file headers below, so it stays
+      // on `pane`.
+      sticky.style.setProperty('--shrink', String(p));
       const h = sticky.getBoundingClientRect().height;
       // -1px: tuck the next sticky layer 1px underneath so rounding can't open a seam
       pane.style.setProperty('--head-h', `${h - 1}px`);
@@ -204,10 +211,23 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       }
     });
     ro.observe(sticky);
-    scroller.addEventListener('scroll', apply, { passive: true });
+    // rAF-coalesce: touchpad-scroll.ts applies scrollTop 1:1 per wheel
+    // event, which can fire well above 60Hz — without this, apply()'s
+    // write-then-measure forces a synchronous layout on every one of those
+    // events instead of once per painted frame.
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        apply();
+      });
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       ro.disconnect();
-      scroller.removeEventListener('scroll', apply);
+      scroller.removeEventListener('scroll', onScroll);
+      if (raf) cancelAnimationFrame(raf);
     };
   }, [task.id]);
 
