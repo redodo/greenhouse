@@ -663,9 +663,11 @@ export default function ReviewView({
               </span>
               {!review.adopted && merge === 'CONFLICTS' && (
                 <span className="check-hint">
-                  This rechecks live against the current tip of {base} — if the agent last verified
-                  mergeability before this task was submitted for review, {base} may have moved since
-                  (e.g. another task merged) without the agent knowing. Rebase to bring it up to date.
+                  This rechecks live against the current tip of {base} every time. The agent's clone
+                  has read-only live access to the real {base} too, but it only looks by running git
+                  itself during its own turn — nothing re-checks after the turn ends, so if {base} moves
+                  afterward (e.g. another task merges) the agent's belief goes stale until you trigger a
+                  rebase, even though the data was never hidden from it.
                 </span>
               )}
             </div>
