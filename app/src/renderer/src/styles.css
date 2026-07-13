@@ -7,7 +7,8 @@
   --panel2: #2a1a4d; /* raised: headers, hover/active, code */
   --text: #f2e5c2; /* gruvbox fg, slightly brighter */
   --muted: #a6c197; /* brighter sage — readable secondary text */
-  --muted-purple: #7a6296; /* low-contrast purple — for de-emphasized rows (e.g. done tasks), not a gray */
+  --muted-purple: #9683b8; /* low-contrast purple — for de-emphasized rows (e.g. done tasks), not a gray */
+  --muted-purple-dim: #5c4a73; /* darker still — secondary line on done rows, so the title stays the most prominent thing */
   --border: #4a2a6a; /* brighter purple dividers */
   --accent: #fe8019; /* gruvbox orange (matches Visual #773300) */
   --activity-bg: #3a2414; /* dark faded orange — sets activity boxes apart from comment cards */
@@ -302,7 +303,13 @@ samp {
   color: var(--muted-purple);
 }
 .task-item.resolved .ti-date {
-  color: var(--muted-purple);
+  color: var(--muted-purple-dim);
+}
+/* the state/cost/progress line reads more prominent than a dimmed title if
+   left at the default --muted brightness — push it dimmer still so the
+   title (what the row is actually about) stays the eye's first stop */
+.task-item.resolved .ti-row2 {
+  color: var(--muted-purple-dim);
 }
 /* compact mode: only attention-worthy states get a colored chip, everything
    else stays quiet (the dot already carries the lifecycle color) */
