@@ -468,6 +468,8 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           </span>
           <code className="id">{task.id}</code>
           <span className="base">base: {task.base_branch}</span>
+          {task.model && <span className="base">model: {task.model}</span>}
+          {task.effort && <span className="base">effort: {task.effort}</span>}
           <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
             Delete
           </button>
@@ -525,13 +527,11 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       <div className="detail-body">
         {tab === 'conversation' && (
           <div className="convo-timeline">
-            <div className="req-meta">
-              {task.model && <span>model: {task.model}</span>}
-              {task.effort && <span>effort: {task.effort}</span>}
-              {contextDirs.length > 0 && (
+            {contextDirs.length > 0 && (
+              <div className="req-meta">
                 <span title={contextDirs.join('\n')}>context: {contextDirs.length} dir(s)</span>
-              )}
-            </div>
+              </div>
+            )}
 
             {convoEntries.map((entry) =>
               entry.type === 'message' ? (
