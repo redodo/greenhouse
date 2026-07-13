@@ -281,6 +281,19 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     task.lifecycle === 'MERGED' ||
     (['WORKING', 'REBASING'].includes(task.lifecycle) && !!task.head_commit);
 
+  // Commits/Checks/Files changed have nothing to show until there's a diff —
+  // disable them rather than let them open to an empty tab. Once the task has
+  // ever produced a reviewable head, `meta` keeps reflecting that diff (it
+  // doesn't reset just because the agent is back to WORKING for another round
+  // of comments), so this only fires for a genuinely empty diff, never for
+  // pre-existing changes mid re-work.
+  const noDiff = !inReview || (meta != null && meta.commits === 0 && meta.files === 0);
+  // if the diff empties out from under an open Commits/Checks/Files tab, fall
+  // back to Conversation rather than leave a disabled tab showing as active
+  useEffect(() => {
+    if (noDiff && tab !== 'conversation') setTab('conversation');
+  }, [noDiff]);
+
   const doDelete = async () => {
     setDeleting(true);
     try {
@@ -505,16 +518,18 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       <nav className="req-tabs">
         {(
           [
-            ['conversation', 'Conversation', null],
-            ['commits', 'Commits', meta?.commits ?? null],
-            ['checks', 'Checks', null],
-            ['files', 'Files changed', meta?.files ?? null],
-          ] as [ReviewTab, string, number | null][]
-        ).map(([id, label, count]) => (
+            ['conversation', 'Conversation', null, false],
+            ['commits', 'Commits', meta?.commits ?? null, noDiff],
+            ['checks', 'Checks', null, noDiff],
+            ['files', 'Files changed', meta?.files ?? null, noDiff],
+          ] as [ReviewTab, string, number | null, boolean][]
+        ).map(([id, label, count, disabled]) => (
           <button
             key={id}
             className={`req-tab ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
+            disabled={disabled}
+            title={disabled ? 'No diff yet' : undefined}
           >
             {label}
             {count != null && <span className="tab-count">{count}</span>}

@@ -496,6 +496,10 @@ samp {
   border-color: transparent;
   color: var(--text);
 }
+.req-tab:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .req-tab.active,
 .req-tab.active:hover:not(:disabled) {
   color: #fff;
