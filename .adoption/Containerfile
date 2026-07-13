@@ -1,8 +1,16 @@
+# This file is NOT a standalone Containerfile — the orchestrator appends it
+# after a synthesized `FROM <base sandbox image>` (design/container-sandbox.md
+# §3.1), so it can't declare its own base or otherwise redefine the image's
+# identity: `FROM`, `USER`, `ENTRYPOINT`, `CMD`, `COPY`, `ADD` are all rejected
+# by validateProjectContainerfile (orchestrator/src/podman.js) before build.
+# Only instructions that layer software/config on top of the base image are
+# allowed: `RUN`, `ENV`, `ARG`, `LABEL`.
+#
 # This repo is self-hosting (CLAUDE.md), so it's also a "project" under its
 # own tool: app/ needs Bun, which isn't a general-purpose sandbox capability,
 # so it's layered here instead of baked into the shared base image everyone
-# else's tasks would otherwise pay for (design/container-sandbox.md §3.1).
-# Fixed system path since the entrypoint rewrites HOME to the workspace bind
-# mount at runtime, same reasoning as uv/Playwright in the base image.
+# else's tasks would otherwise pay for. Fixed system path since the
+# entrypoint rewrites HOME to the workspace bind mount at runtime, same
+# reasoning as uv/Playwright in the base image.
 ENV BUN_INSTALL=/usr/local
 RUN curl -fsSL https://bun.sh/install | bash
