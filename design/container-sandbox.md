@@ -106,6 +106,27 @@ Adopt/Merge, and cross-task package state has no reproducibility story (a
 package the agent happened to install for task A silently leaking into task
 B for the same repo, with no record of why it's there).
 
+**Security considerations.** Base-branch gating and the instruction
+whitelist stop the two threats they're aimed at — the agent altering its own
+sandbox mid-task, and a project instruction overriding the identity/
+entrypoint/user G4/G5 depend on. They do **not** make `.adoption/Containerfile`
+safe to accept from an untrusted contributor: `RUN` is arbitrary shell, so
+anyone who can get it merged into `base_branch` can run arbitrary code on the
+orchestrator's host the next time a task starts against that repo — no
+different in kind from merging any other code a human will eventually build
+or run locally, but this path runs automatically at task start rather than
+under a human's explicit "yes, run this now." Neither this build nor the
+pre-existing base-image build (`ensureImage`) apply a network egress
+allowlist or CPU/memory caps — G6 (§8) and the resource caps in §4 are
+implemented for the running *task* container only in this design doc's
+intent, not in the current code for either container or build (no
+`--network`/`--cpus`/`--memory` flags exist yet anywhere in
+`orchestrator/src/`), so a `RUN` line here has the same unrestricted
+network/resource footprint the base-image build already had — this feature
+doesn't newly introduce that gap, but it does hand it to every project's repo
+instead of just this repo's own maintainers. Treat "who can merge to
+`base_branch`" as equivalent to "who can run arbitrary code on this machine."
+
 ---
 
 ## 4. Runtime invocation
