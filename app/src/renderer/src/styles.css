@@ -233,6 +233,7 @@ samp {
 }
 .task-item .ti-title {
   flex: 1;
+  font-size: 13px;
   font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
