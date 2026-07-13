@@ -32,6 +32,7 @@ Agents never touch `master` and never commit as the human.
 | [`review-view.md`](./review-view.md) | The PR-style review surface: comment/thread schema, immutable anchors, and the live line-migration algorithm that keeps comments pinned as commits land. |
 | [`container-sandbox.md`](./container-sandbox.md) | Isolation: Podman rootless, the read-only `.git` mount, the RW bind-mounted clone, forced commit identity + hooks, credential injection, egress allowlist. |
 | [`orchestrator.md`](./orchestrator.md) | The Electron main-process spine: task schema, turn scheduling under a semaphore, signal→transition mapping, rate-limit handling, host-side git (mergeability, rebase, Adopt). |
+| [`observability.md`](./observability.md) | Proposed **Insights** project page: vendor-neutral usage-metric ingestion/storage and turning an anomaly into a pre-filled Request. |
 
 Read them in that order for the first pass; `orchestrator.md` ties the others
 together.
@@ -94,6 +95,9 @@ to push code anywhere else.
   servers, and a request inherits its project's repo instead of asking for one.
 - **Adoption Request (AR)** — the review artifact for a task; analogous to a PR,
   but it advances a branch in your repo rather than merging to trunk.
+- **Insights** — proposed third project page (alongside `Requests`/`Codebase`)
+  surfacing usage metrics from the deployed app to seed new Requests; see
+  `observability.md`.
 - **Adopt** — import a task's branch into the host repo (rebase + fast-forward),
   consuming the task.
 - **Base branch** — the host branch a task builds on (default `master`, or any

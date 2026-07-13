@@ -7,14 +7,25 @@ import TaskDetail from './TaskDetail';
 import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
 import { LIFECYCLE_COLORS } from './lifecycle';
-import { CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, TokenIcon, TokenMissingIcon } from './icons';
+import {
+  CodeIcon,
+  GearIcon,
+  InboxIcon,
+  LogoIcon,
+  PlusIcon,
+  PulseIcon,
+  TokenIcon,
+  TokenMissingIcon
+} from './icons';
 
 // The project's pages, navigable via a tab strip under the project title.
-// Only 'requests' has real content today — 'codebase' is a placeholder for a
-// future page (design/README.md's "other pages within a project" direction).
+// Only 'requests' has real content today — 'codebase' and 'insights' are
+// placeholders for future pages (see design/README.md's Glossary and
+// design/observability.md for the Insights proposal).
 const PROJECT_PAGES = [
   { key: 'requests', label: 'Requests', icon: InboxIcon },
   { key: 'codebase', label: 'Codebase', icon: CodeIcon },
+  { key: 'insights', label: 'Insights', icon: PulseIcon }
 ] as const;
 type ProjectPage = (typeof PROJECT_PAGES)[number]['key'];
 
@@ -491,6 +502,13 @@ export default function App(): React.ReactElement {
 
         {projectPage === 'codebase' && (
           <CodebaseTree projectId={selectedProject} selectedFile={codebaseFile} onSelectFile={setCodebaseFile} />
+        )}
+
+        {projectPage === 'insights' && (
+          <div className="project-page-placeholder">
+            Insights — coming soon. Usage metrics from your deployed app, surfaced here to help
+            draft new requests (see design/observability.md).
+          </div>
         )}
 
         {projectPage === 'requests' && (

@@ -160,6 +160,25 @@ export function InboxIcon(): React.ReactElement {
   );
 }
 
+// Project-tab icon: a heartbeat/pulse line, for the "Insights" page.
+export function PulseIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 12h4l2-6 4 12 2-6h6" />
+    </svg>
+  );
+}
+
 // Folder-picker button icon, used next to path inputs to open the OS directory
 // chooser. Also the Codebase tree's collapsed-directory glyph.
 export function FolderIcon(): React.ReactElement {
