@@ -208,7 +208,10 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   verified and shown, not just described: build and capture a screenshot —
   `cd app && bun run build && bash scripts/screenshot.sh` (~2s, headless via
   Xvfb + CDP, no Playwright — see `app/README.md`'s "Screenshotting the app"
-  section and the `run` skill for the mechanics). The default output path
+  section and the `run` skill for the mechanics). Capturing it locally isn't
+  enough — the screenshot must actually be attached to the review (the
+  `reply` on `submit_for_review`, or an inline `reply`/comment) so the human
+  can see the result without checking out the branch themselves. The default output path
   (`.agent/attachments/screenshot.png`, repo-root-relative) is deliberate —
   don't redirect it to `/tmp`: `/tmp` is a per-container tmpfs (see
   `design/container-sandbox.md`), invisible to the host, so a screenshot
