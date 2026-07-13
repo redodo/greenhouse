@@ -86,6 +86,21 @@ waiting for it). A prior attempt at "screenshot the app as-is" drove this via
 `playwright-core`'s Electron driver and took ~8 minutes, mostly stuck waiting
 on a hung shutdown; this path takes ~2 seconds.
 
+## Benchmarking scroll jank (headless)
+
+```sh
+bash scripts/bench-scroll.sh
+```
+
+Same headless CDP approach as `screenshot.sh` (throwaway Xvfb + Electron +
+`--remote-debugging-port`, no Playwright), but loads a synthetic
+`bench-scroll.html` harness instead of the built app, so it doesn't need
+`bun run build` first. Drives the pre-fix and current `TaskDetail.tsx`
+sticky-header shrink patterns over a large fake diff and diffs Chromium's own
+`Performance.getMetrics` recalc/layout counters between them — a regression
+check if that scroll effect gets touched again (see its fixing commit for the
+original numbers).
+
 ## Token (subscription auth)
 
 Header **🔑 Token** opens the token panel (a banner also nags if none is set):

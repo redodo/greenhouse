@@ -223,6 +223,13 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   base64 `data:image/png;base64,...` Markdown image. Plain `http(s)` image
   links are intentionally not fetched/rendered by the review UI (see "Review
   view" above), so it has to be one of those two, not a path or URL.
+- **Performance changes to `app/`** touching scroll/render jank should be
+  measured the same headless way: `cd app && bash scripts/bench-scroll.sh`
+  (~2s, same Xvfb + CDP mechanism as `screenshot.sh`, see `app/README.md`'s
+  "Benchmarking scroll jank" section) drives the `TaskDetail.tsx` sticky-header
+  shrink effect over a synthetic large diff and reports Chromium's own
+  recalc/layout counters before vs. after — include those numbers in the
+  review reply rather than describing the improvement qualitatively.
 - **Commit messages** use a `<area>: <what>` prefix matching the top-level dir
   or subsystem touched — `app:`, `orchestrator:`, `conversation:`, `sandbox:`,
   `new-request:`, etc. — imperative mood, no period. Task branches are merged to
