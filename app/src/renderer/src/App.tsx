@@ -194,7 +194,7 @@ export default function App(): React.ReactElement {
       title="Ctrl/⌘-click or middle-click to open in a new window"
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) window.api.openTaskWindow(t.id);
-        else setSelected(t.id);
+        else setSelected((cur) => (cur === t.id ? null : t.id));
       }}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
       onAuxClick={(e) => {
