@@ -116,19 +116,17 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
   // The Configuration modal's defaults, applied once below — kept around so
   // `dirty` can tell "still at the prefilled default" apart from "user typed
   // something", rather than treating every prefilled field as unsaved.
-  const [defaults, setDefaults] = useState({ ctxDraft: '', model: '', effort: '', baseBranch: 'origin/master' });
+  const [defaults, setDefaults] = useState({ model: '', effort: '', baseBranch: 'origin/master' });
   const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     window.api.getConfig().then((c) => {
       setConfig(c);
       const d = {
-        ctxDraft: c.settings.baseDir || '',
         model: c.settings.model || '',
         effort: c.settings.effort || '',
       };
       setDefaults((prev) => ({ ...prev, ...d }));
-      setCtxDraft((v) => v || d.ctxDraft);
       setModel((v) => v || d.model);
       setEffort((v) => v || d.effort);
     });
@@ -150,7 +148,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
     !!title ||
     !!requestText ||
     !requestAttach.isEmpty ||
-    ctxDraft !== defaults.ctxDraft ||
+    !!ctxDraft ||
     contextDirs.length > 0 ||
     model !== defaults.model ||
     effort !== defaults.effort ||
