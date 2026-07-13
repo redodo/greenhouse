@@ -33,6 +33,9 @@ function useConversation(taskId: string): Message[] {
   return messages;
 }
 
+// Tab order for the GitHub-PR-style nav, shared with the h/l shortcut below.
+const REVIEW_TABS: ReviewTab[] = ['conversation', 'commits', 'checks', 'files'];
+
 const fmtStamp = (ts: number): string =>
   new Date(ts).toLocaleString([], {
     month: 'short',
@@ -307,6 +310,25 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   useEffect(() => {
     if (noDiff && tab !== 'conversation') setTab('conversation');
   }, [noDiff]);
+
+  // h/l step to the previous/next tab (vim-style), skipping disabled ones.
+  // Ignored while typing in a comment/note field or with a modifier held.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'h' && e.key !== 'l') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      const enabled = REVIEW_TABS.filter((id) => id === 'conversation' || !noDiff);
+      const idx = enabled.indexOf(tab);
+      if (idx < 0) return;
+      const dir = e.key === 'l' ? 1 : -1;
+      setTab(enabled[(idx + dir + enabled.length) % enabled.length]);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, noDiff]);
 
   const doDelete = async () => {
     setDeleting(true);
