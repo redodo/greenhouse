@@ -235,6 +235,7 @@ samp {
   white-space: nowrap;
 }
 .detail {
+  position: relative;
   flex: 1;
   overflow-y: auto;
   /* no TOP padding on the scroll container: a sticky child with top:0 would
@@ -261,14 +262,17 @@ samp {
   pointer-events: none;
 }
 .detail-loading {
-  position: sticky;
+  /* absolute (not sticky/static) so it overlays the dimmed content instead of
+     taking up space in the flow, which would otherwise push it down */
+  position: absolute;
   top: 20px;
+  left: 24px;
+  right: 24px;
   z-index: 40;
   display: flex;
   align-items: center;
   gap: 8px;
   justify-content: center;
-  margin-top: 20px;
   color: var(--muted);
   font-size: 13px;
 }
