@@ -11,12 +11,18 @@ import RichTextArea from './richtext';
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
 // questions/submission message's cost getting filled in once the turn's own
 // total_cost_usd is actually known — see finalizeTurnCost in the orchestrator).
-function useConversation(taskId: string): Message[] {
+function useConversation(taskId: string): { messages: Message[]; loading: boolean } {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     let alive = true;
     setMessages([]);
-    window.api.getConversation(taskId).then((r) => alive && setMessages(r.messages));
+    setLoading(true);
+    window.api.getConversation(taskId).then((r) => {
+      if (!alive) return;
+      setMessages(r.messages);
+      setLoading(false);
+    });
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'message:added' && data.taskId === taskId) {
         setMessages((prev) => [...prev, data.message as Message]);
@@ -30,7 +36,7 @@ function useConversation(taskId: string): Message[] {
       off();
     };
   }, [taskId]);
-  return messages;
+  return { messages, loading };
 }
 
 // Tab order for the GitHub-PR-style nav, shared with the h/l shortcut below.
@@ -162,7 +168,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   const activity = useActivity(task.id);
-  const messages = useConversation(task.id);
+  const { messages, loading: conversationLoading } = useConversation(task.id);
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
   // shrink continuously with scroll position. A scroll handler maps the first
@@ -607,6 +613,12 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               <div className="req-meta">
                 <span title={contextDirs.join('\n')}>context: {contextDirs.length} dir(s)</span>
               </div>
+            )}
+
+            {conversationLoading && (
+              <section className="status-line convo-loading">
+                <span className="spinner">●</span> Loading conversation…
+              </section>
             )}
 
             {convoEntries.map((entry) =>
