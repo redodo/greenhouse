@@ -9,10 +9,17 @@
 # done. Requires `bun run build` to have produced `out/` already.
 #
 # Usage: scripts/screenshot.sh [output.png]
+#
+# Default output lands under the repo's .agent/attachments/ (not /tmp): /tmp
+# is a per-container tmpfs, invisible to the host, so a screenshot written
+# there can never be picked up by the `sandbox-file:` attachment shortcut
+# (mcp-contract.md §7) — only paths under the repo checkout are host-visible.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+REPO_ROOT="$(cd .. && pwd)"
 
-OUT="${1:-/tmp/greenhouse-screenshot.png}"
+OUT="${1:-$REPO_ROOT/.agent/attachments/screenshot.png}"
+mkdir -p "$(dirname "$OUT")"
 DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
 PORT=$(( (RANDOM % 5000) + 20000 ))
 

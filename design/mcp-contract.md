@@ -322,6 +322,18 @@ prescriptive downscaling — that guidance existed to bound what the agent
 typed out by hand, which no longer applies once the file itself carries the
 bytes.
 
+A path escaping the workspace is not just a wrong prefix to retry with: the
+resolution happens **host-side**, reading only the task's `/workspace` bind
+mount, and nothing outside it is visible from there — in particular, `/tmp`
+inside the container is its own tmpfs (`container-sandbox.md` §4), never
+bind-mounted, so a file saved under `/tmp` is gone the moment the signal
+fires and can never be resolved by any retry; it has to be saved under the
+repo checkout in the first place. The path passed to `sandbox-file:` is
+relative to the repo checkout root, so if the file lives in a subdirectory
+(e.g. a screenshot tool that `cd`s into `app/` first) the reference needs
+that prefix too — `sandbox-file:app/.agent/attachments/foo.png`, not
+`sandbox-file:.agent/attachments/foo.png`.
+
 Plain inline `data:` URIs (no sandbox file to point at — e.g. the human's own
 attachments from the review UI) still carry the same caution as before: the
 prompt text carrying them becomes a single `claude -p`/exec argument on replay

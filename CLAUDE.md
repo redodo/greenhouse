@@ -206,13 +206,20 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 
 - **Visual changes to `app/`** (renderer components, styling, layout) must be
   verified and shown, not just described: build and capture a screenshot —
-  `cd app && bun run build && bash scripts/screenshot.sh /tmp/out.png` (~2s,
-  headless via Xvfb + CDP, no Playwright — see `app/README.md`'s
-  "Screenshotting the app" section and the `run` skill for the mechanics) —
-  then embed the resulting PNG inline as a base64
-  `data:image/png;base64,...` Markdown image in your reply. Plain `http(s)`
-  image links are intentionally not fetched/rendered by the review UI (see
-  "Review view" above), so it has to be inline base64, not a path or URL.
+  `cd app && bun run build && bash scripts/screenshot.sh` (~2s, headless via
+  Xvfb + CDP, no Playwright — see `app/README.md`'s "Screenshotting the app"
+  section and the `run` skill for the mechanics). The default output path
+  (`.agent/attachments/screenshot.png`, repo-root-relative) is deliberate —
+  don't redirect it to `/tmp`: `/tmp` is a per-container tmpfs (see
+  `design/container-sandbox.md`), invisible to the host, so a screenshot
+  written there can never be attached afterwards. If you're a sandboxed task
+  agent, reference the file with the `sandbox-file:` shortcut (e.g.
+  `![state](sandbox-file:.agent/attachments/screenshot.png)`,
+  `design/mcp-contract.md` §7) rather than hand-typing the base64 — the
+  orchestrator inlines it host-side. Otherwise embed the PNG inline as a
+  base64 `data:image/png;base64,...` Markdown image. Plain `http(s)` image
+  links are intentionally not fetched/rendered by the review UI (see "Review
+  view" above), so it has to be one of those two, not a path or URL.
 - **Commit messages** use a `<area>: <what>` prefix matching the top-level dir
   or subsystem touched — `app:`, `orchestrator:`, `conversation:`, `sandbox:`,
   `new-request:`, etc. — imperative mood, no period. Task branches are merged to
