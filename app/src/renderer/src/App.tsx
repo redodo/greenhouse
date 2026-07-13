@@ -202,7 +202,13 @@ export default function App(): React.ReactElement {
       }}
     >
       <div className="ti-row1">
-        <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
+        {(density === 'compact' || density === 'grouped') && t.run_state === 'running' && !t.paused ? (
+          <span className="spinner dot-spinner" aria-hidden>
+            ●
+          </span>
+        ) : (
+          <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
+        )}
         <span className={`ti-title ${t.unread ? 'unread' : ''}`}>{t.title}</span>
         {density === 'compact' && needsAttention(t) && (
           <span className="ti-chip" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }}>
