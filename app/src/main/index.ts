@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, screen } from 'electron';
 import { join } from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -76,17 +76,78 @@ function listDirs(partial: string): string[] {
 
 let mainWin: BrowserWindow | null = null;
 
+interface MainWindowState {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  isMaximized: boolean;
+  isMinimized: boolean;
+}
+
+const mainWindowStateFile = (): string => path.join(app.getPath('userData'), 'window-state.json');
+
+// Best-effort: a missing/corrupt file (first launch, or an older app version)
+// just falls back to the built-in default size below.
+function loadMainWindowState(): MainWindowState | null {
+  try {
+    const state = JSON.parse(fs.readFileSync(mainWindowStateFile(), 'utf-8')) as Partial<MainWindowState>;
+    if (typeof state.width !== 'number' || typeof state.height !== 'number') return null;
+    // Discard a saved position that no longer lands on any connected display
+    // (e.g. a monitor was unplugged) so Electron falls back to centering it.
+    if (typeof state.x === 'number' && typeof state.y === 'number') {
+      const onScreen = screen.getAllDisplays().some((d) => {
+        const b = d.bounds;
+        return state.x! >= b.x && state.y! >= b.y && state.x! < b.x + b.width && state.y! < b.y + b.height;
+      });
+      if (!onScreen) {
+        delete state.x;
+        delete state.y;
+      }
+    }
+    return { width: state.width, height: state.height, x: state.x, y: state.y, isMaximized: !!state.isMaximized, isMinimized: !!state.isMinimized };
+  } catch {
+    return null;
+  }
+}
+
+function saveMainWindowState(win: BrowserWindow): void {
+  // getNormalBounds() gives the restored (non-maximized/minimized) geometry
+  // even while the window is currently maximized or minimized.
+  const bounds = win.getNormalBounds();
+  const state: MainWindowState = {
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    isMaximized: win.isMaximized(),
+    isMinimized: win.isMinimized(),
+  };
+  try {
+    fs.mkdirSync(path.dirname(mainWindowStateFile()), { recursive: true });
+    fs.writeFileSync(mainWindowStateFile(), JSON.stringify(state));
+  } catch {
+    // best-effort: losing the saved window state isn't worth surfacing an error for
+  }
+}
+
 function createWindow(): void {
+  const saved = loadMainWindowState();
   mainWin = new BrowserWindow({
-    width: 1100,
-    height: 780,
+    x: saved?.x,
+    y: saved?.y,
+    width: saved?.width ?? 1100,
+    height: saved?.height ?? 780,
     minWidth: 600,
     minHeight: 300,
     title: 'Greenhouse',
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false },
   });
+  if (saved?.isMaximized) mainWin.maximize();
+  else if (saved?.isMinimized) mainWin.minimize();
   enableZoom(mainWin);
   loadRenderer(mainWin);
+  mainWin.on('close', () => saveMainWindowState(mainWin!));
   // Closing the main window closes all spawned (popout/compose) windows too.
   mainWin.on('closed', () => {
     mainWin = null;
