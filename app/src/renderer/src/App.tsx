@@ -292,7 +292,8 @@ export default function App(): React.ReactElement {
     );
   }, [selected, selectedProject]);
 
-  // Keyboard: 'r' opens a new request (ignored while typing), Ctrl/⌘-W closes.
+  // Keyboard: 'r' opens a new request, 'c' opens the Config panel (both
+  // ignored while typing), Ctrl/⌘-W closes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
@@ -300,11 +301,12 @@ export default function App(): React.ReactElement {
         window.close();
         return;
       }
-      if (e.key !== 'r' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.key !== 'r' && e.key !== 'c') || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       e.preventDefault();
-      requestNewTask();
+      if (e.key === 'r') requestNewTask();
+      else setShowConfig(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
