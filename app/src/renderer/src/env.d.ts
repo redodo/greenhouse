@@ -169,6 +169,8 @@ declare global {
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
+      recordMetricEvent(a: { projectId: string; name: string; properties?: Record<string, unknown> }): Promise<void>;
+      getInsights(projectId: string): Promise<{ name: string; count: number; last_at: number }[]>;
       createTask(a: {
         title: string;
         requestText: string;

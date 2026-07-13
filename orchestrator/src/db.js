@@ -120,11 +120,24 @@ CREATE TABLE IF NOT EXISTS message (
   created_at INTEGER NOT NULL
 );
 
+-- Proof-of-concept for design/observability.md: opaque usage events scoped to
+-- a project. For now the app itself is the only producer (App.tsx/
+-- NewRequestWindow.tsx dogfooding their own UI actions) rather than an
+-- externally-deployed app over the HTTP ingestion path that doc proposes.
+CREATE TABLE IF NOT EXISTS metric_event (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  name       TEXT NOT NULL,        -- e.g. 'project.viewed', 'request.created'
+  properties TEXT,                 -- opaque JSON blob
+  created_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_message_task ON message(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
 CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_metric_event_project ON metric_event(project_id, name, created_at);
 `;
 
 // Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS

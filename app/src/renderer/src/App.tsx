@@ -167,6 +167,50 @@ const TaskRow = React.memo(function TaskRow({
   );
 });
 
+// Proof-of-concept for design/observability.md's Insights page: rather than
+// an externally-deployed app's usage feeding this via HTTP ingestion, the app
+// dogfoods its own event stream (recorded alongside `project.viewed` /
+// `project.tab_viewed` / `request.created` below) so there's a real, live
+// data source to look at before building anything more.
+function InsightsPanel({ projectId }: { projectId: string | null }): React.ReactElement {
+  const [rows, setRows] = useState<{ name: string; count: number; last_at: number }[] | null>(null);
+
+  useEffect(() => {
+    if (!projectId) {
+      setRows(null);
+      return;
+    }
+    window.api.getInsights(projectId).then(setRows);
+  }, [projectId]);
+
+  if (!projectId) return <div className="project-page-placeholder">Select a project to see its insights.</div>;
+  if (!rows) return <div className="project-page-placeholder">Loading…</div>;
+  if (rows.length === 0) {
+    return (
+      <div className="project-page-placeholder">
+        No events recorded yet — this fills in as you use the app (see design/observability.md).
+      </div>
+    );
+  }
+  return (
+    <div className="insights-panel">
+      <div className="project-page-placeholder">
+        Usage events recorded by this app itself, dogfooding design/observability.md — a
+        deployed app's real usage would feed the same table.
+      </div>
+      <ul className="insights-list">
+        {rows.map((r) => (
+          <li key={r.name} className="insights-row">
+            <span className="insights-name">{r.name}</span>
+            <span className="insights-count">{r.count}</span>
+            <span className="insights-last">{fmtWhen(r.last_at)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function App(): React.ReactElement {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
   const [selected, setSelected] = useState<string | null>(null);
@@ -233,6 +277,7 @@ export default function App(): React.ReactElement {
     const remembered = lastSelectedByProject[id];
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
     setCodebaseFile(null);
+    window.api.recordMetricEvent({ projectId: id, name: 'project.viewed' });
   };
 
   useEffect(() => {
@@ -492,7 +537,16 @@ export default function App(): React.ReactElement {
               key={p.key}
               className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
               title={p.label}
-              onClick={() => setProjectPage(p.key)}
+              onClick={() => {
+                setProjectPage(p.key);
+                if (selectedProject) {
+                  window.api.recordMetricEvent({
+                    projectId: selectedProject,
+                    name: 'project.tab_viewed',
+                    properties: { tab: p.key },
+                  });
+                }
+              }}
             >
               <p.icon />
               <span className="project-tab-label">{p.label}</span>
@@ -504,12 +558,7 @@ export default function App(): React.ReactElement {
           <CodebaseTree projectId={selectedProject} selectedFile={codebaseFile} onSelectFile={setCodebaseFile} />
         )}
 
-        {projectPage === 'insights' && (
-          <div className="project-page-placeholder">
-            Insights — coming soon. Usage metrics from your deployed app, surfaced here to help
-            draft new requests (see design/observability.md).
-          </div>
-        )}
+        {projectPage === 'insights' && <InsightsPanel projectId={selectedProject} />}
 
         {projectPage === 'requests' && (
           <ul className={`task-list density-${density}`} ref={listRef}>

@@ -198,6 +198,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         model: model || undefined,
         effort: effort || undefined,
       });
+      window.api.recordMetricEvent({ projectId: project.id, name: 'request.created' });
       window.close(); // task shows up in the main inbox via the broadcast
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : String(e));
