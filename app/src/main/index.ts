@@ -146,9 +146,13 @@ function openTaskWindow(taskId: string): void {
 // Compose a new request in its own window, scoped to the given project (the
 // request inherits that project's repository — see NewRequestWindow). Sized
 // (as content size, so OS window-frame chrome doesn't eat into it) to fit the
-// request form without scrollbars, and centered over the main window.
+// request form without scrollbars, and centered over the main window. The
+// base size fits the form at zoom level 0; scale it by the current zoom
+// factor (shared across windows via Electron's per-origin zoom) so a zoomed-in
+// user doesn't get a window too small for its own (zoomed) content.
 function openNewRequestWindow(projectId: string): void {
-  spawnWindow(640, 620, 'New request', `new?project=${projectId}`, {
+  const zoomFactor = (BrowserWindow.getFocusedWindow() ?? mainWin)?.webContents.getZoomFactor() ?? 1;
+  spawnWindow(Math.round(640 * zoomFactor), Math.round(620 * zoomFactor), 'New request', `new?project=${projectId}`, {
     centerOnMain: true,
     contentSize: true,
   });
