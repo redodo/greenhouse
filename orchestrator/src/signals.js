@@ -12,8 +12,22 @@ export class SignalWatcher {
     this.timer = null;
   }
 
+  // Registering a task's file starts the tail at its CURRENT size, not byte 0:
+  // this.files only lives in memory, so an orchestrator restart wipes it, and
+  // the file itself (a task's signals.jsonl, appended across turns) survives
+  // the restart. Starting at 0 on re-registration would replay every signal
+  // from earlier turns that a previous process instance already applied
+  // (e.g. re-inserting the same submission message when a later turn — like
+  // a review batch — re-triggers ensureContainer/watch on this task).
   watch(taskId, filePath) {
-    if (!this.files.has(taskId)) this.files.set(taskId, { path: filePath, offset: 0 });
+    if (this.files.has(taskId)) return;
+    let offset = 0;
+    try {
+      offset = fs.statSync(filePath).size;
+    } catch {
+      /* file doesn't exist yet — nothing written, start at 0 */
+    }
+    this.files.set(taskId, { path: filePath, offset });
   }
 
   unwatch(taskId) {
