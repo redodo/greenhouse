@@ -1,8 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Config, Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import RichTextArea from './richtext';
 import { AttachmentStrip, useAttachments } from './attachments';
+
+// The base branch a project's requests were last created with, so the next
+// request against the same project defaults to it instead of always
+// falling back to origin/master.
+const lastBranchKey = (projectId: string): string => `newRequest.lastBranch.${projectId}`;
 
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
@@ -116,7 +121,8 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
   // The Configuration modal's defaults, applied once below — kept around so
   // `dirty` can tell "still at the prefilled default" apart from "user typed
   // something", rather than treating every prefilled field as unsaved.
-  const [defaults, setDefaults] = useState({ ctxDraft: '', model: '', effort: '' });
+  const [defaults, setDefaults] = useState({ ctxDraft: '', model: '', effort: '', baseBranch: 'origin/master' });
+  const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     window.api.getConfig().then((c) => {
@@ -126,13 +132,19 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         model: c.settings.model || '',
         effort: c.settings.effort || '',
       };
-      setDefaults(d);
+      setDefaults((prev) => ({ ...prev, ...d }));
       setCtxDraft((v) => v || d.ctxDraft);
       setModel((v) => v || d.model);
       setEffort((v) => v || d.effort);
     });
     window.api.getProject(projectId).then((p) => setProject(p ?? null));
+    const remembered = projectId ? localStorage.getItem(lastBranchKey(projectId)) : null;
+    if (remembered) {
+      setDefaults((prev) => ({ ...prev, baseBranch: remembered }));
+      setBaseBranch((v) => (v === 'origin/master' ? remembered : v));
+    }
     document.title = 'New request';
+    titleRef.current?.focus();
   }, [projectId]);
 
   // Any deviation from the initial form (config-prefilled defaults included)
@@ -145,7 +157,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
     contextDirs.length > 0 ||
     model !== defaults.model ||
     effort !== defaults.effort ||
-    baseBranch !== 'origin/master';
+    baseBranch !== defaults.baseBranch;
 
   // Escape closes the window, confirming first if there are unsaved changes.
   const requestClose = () => {
@@ -191,6 +203,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         model: model || undefined,
         effort: effort || undefined,
       });
+      localStorage.setItem(lastBranchKey(project.id), baseBranch);
       window.close(); // task shows up in the main inbox via the broadcast
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : String(e));
@@ -215,7 +228,12 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
       </div>
 
       <div className="grid">
-        <input placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input
+          ref={titleRef}
+          placeholder="Title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
         <BranchAutocomplete
           value={baseBranch}
           onChange={setBaseBranch}

@@ -96,25 +96,40 @@ function createWindow(): void {
 
 // Open a secondary window cascaded on top of the currently-focused window (or
 // OS-centered if there isn't one), then show + focus it so it appears on top.
-function spawnWindow(width: number, height: number, title: string, hash: string): void {
+// `centerOnMain` instead centers it over the main window (still just an
+// initial position — the user can move it afterward); `contentSize` makes
+// width/height describe the web content area rather than the outer frame, so
+// callers can size a window to fit specific content regardless of OS chrome.
+function spawnWindow(
+  width: number,
+  height: number,
+  title: string,
+  hash: string,
+  opts: { centerOnMain?: boolean; contentSize?: boolean } = {},
+): void {
   const parent = BrowserWindow.getFocusedWindow();
-  const opts: Electron.BrowserWindowConstructorOptions = {
+  const winOpts: Electron.BrowserWindowConstructorOptions = {
     width,
     height,
     minWidth: 600,
     minHeight: 300,
     title,
     show: false,
+    useContentSize: opts.contentSize,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false },
   };
-  if (parent) {
+  if (opts.centerOnMain && mainWin) {
+    const b = mainWin.getBounds();
+    winOpts.x = Math.round(b.x + (b.width - width) / 2);
+    winOpts.y = Math.round(b.y + (b.height - height) / 2);
+  } else if (parent) {
     const b = parent.getBounds();
-    opts.x = b.x + 40;
-    opts.y = b.y + 40;
+    winOpts.x = b.x + 40;
+    winOpts.y = b.y + 40;
   } else {
-    opts.center = true;
+    winOpts.center = true;
   }
-  const win = new BrowserWindow(opts);
+  const win = new BrowserWindow(winOpts);
   enableZoom(win);
   win.once('ready-to-show', () => {
     win.show();
@@ -129,9 +144,14 @@ function openTaskWindow(taskId: string): void {
 }
 
 // Compose a new request in its own window, scoped to the given project (the
-// request inherits that project's repository — see NewRequestWindow).
+// request inherits that project's repository — see NewRequestWindow). Sized
+// (as content size, so OS window-frame chrome doesn't eat into it) to fit the
+// request form without scrollbars, and centered over the main window.
 function openNewRequestWindow(projectId: string): void {
-  spawnWindow(600, 720, 'New request', `new?project=${projectId}`);
+  spawnWindow(640, 620, 'New request', `new?project=${projectId}`, {
+    centerOnMain: true,
+    contentSize: true,
+  });
 }
 
 // Configuration modal, popped out into its own window (ctrl/middle-click on
