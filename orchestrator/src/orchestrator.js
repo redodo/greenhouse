@@ -27,6 +27,7 @@ import {
   mergeability,
   adopt,
   mergeToBase,
+  MergeConflictError,
   migrateLine,
   commitList,
   commitDiff,
@@ -784,12 +785,31 @@ export class Orchestrator extends EventEmitter {
     if (!task) throw new Error('no such task');
     const cloneDir = this.cloneRepoDir(task);
     const baseSha = git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out || null;
-    const result = mergeToBase({
-      hostRepoDir: this.hostRepoDir(task),
-      cloneRepoDir: this.cloneRepoDir(task),
-      taskBranch: `task/${task.id}`,
-      base: task.base_branch,
-    });
+    let result;
+    try {
+      result = mergeToBase({
+        hostRepoDir: this.hostRepoDir(task),
+        cloneRepoDir: this.cloneRepoDir(task),
+        taskBranch: `task/${task.id}`,
+        base: task.base_branch,
+      });
+    } catch (e) {
+      if (!(e instanceof MergeConflictError)) throw e;
+      // The Checks-tab mergeability can go stale between when it was last
+      // computed and this real merge attempt (the base moved in the
+      // meantime) — that's exactly the "check said clean, merge failed"
+      // case. Rather than just surfacing the raw git error, refresh the
+      // check against the base's now-current tip and, since the agent's
+      // clone `origin` is a live bind mount of the host repo, have it pull
+      // that tip and rebase onto it — same flow as clicking "Rebase onto
+      // {base}" manually, just triggered automatically by the failure.
+      this.recomputeMergeability(taskId);
+      this.rebaseWithAgent(taskId);
+      throw new Error(
+        `${task.base_branch} moved and now conflicts with this work — asked the agent to ` +
+        `rebase onto the latest ${task.base_branch}. (${e.message})`,
+      );
+    }
     this.updateTask(taskId, {
       lifecycle: 'MERGED',
       adopted_branch: result.branch,
@@ -1383,12 +1403,25 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Host-side `git merge-tree` of the task branch onto the base (orchestrator.md §8).
+  // Resolves the base exactly the way the real merge (git.js's mergeToBase)
+  // does — `rev-parse <base>` against the host repo directly — and pulls that
+  // exact commit into the clone by SHA before diffing. This deliberately
+  // avoids checking against the clone's own `origin/<base>`/local `<base>`
+  // ref: those only mirror the host's branch state as of the last clone or
+  // explicit refresh, so a base that has since moved (e.g. another task
+  // merged into it) left this check reporting a false CLEAN right up until
+  // the real merge hit the now-current, actually-conflicting tip.
   recomputeMergeability(taskId) {
     const task = this.getTask(taskId);
     let m = 'UNKNOWN';
     try {
+      const hostRepo = this.hostRepoDir(task);
       const repo = this.cloneRepoDir(task);
-      m = mergeability(repo, resolveRef(repo, task.base_branch), `task/${task.id}`);
+      const baseSha = git(hostRepo, ['rev-parse', task.base_branch]).out;
+      if (baseSha) {
+        git(repo, ['fetch', '--quiet', hostRepo, baseSha]);
+        m = mergeability(repo, baseSha, `task/${task.id}`);
+      }
     } catch {
       /* leave UNKNOWN */
     }

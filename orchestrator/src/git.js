@@ -178,6 +178,11 @@ export function adopt({ hostRepoDir, cloneRepoDir, taskBranch, newBranch }) {
   return { branch: newBranch, sha };
 }
 
+// Thrown specifically when the merge itself conflicts (as opposed to setup
+// problems like a missing base branch or a dirty working tree) — callers use
+// this to tell "the work needs a rebase" apart from "fix your repo state".
+export class MergeConflictError extends Error {}
+
 // --- Merge to base -----------------------------------------------------------
 // Integrate the task's work directly into the host repo's base branch. Unlike
 // adopt, this DOES advance the base branch — for small projects where a
@@ -210,7 +215,7 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
     const r = git(hostRepoDir, ['merge', '--no-ff', '-m', `Merge ${taskBranch} into ${base}`, sha]);
     if (r.code !== 0) {
       git(hostRepoDir, ['merge', '--abort']);
-      throw new Error(`merge into ${base} failed: ${r.err || r.out}`);
+      throw new MergeConflictError(`merge into ${base} failed: ${r.err || r.out}`);
     }
   } else if (git(hostRepoDir, ['merge-base', '--is-ancestor', baseSha, sha]).code === 0) {
     // base isn't checked out and the work is ahead — fast-forward the ref.
@@ -219,7 +224,7 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
     // base isn't checked out and the histories diverged — write a merge commit
     // from the merged tree without touching any worktree.
     const t = git(hostRepoDir, ['merge-tree', '--write-tree', baseSha, sha]);
-    if (t.code !== 0) throw new Error(`merge into ${base} has conflicts — resolve them manually`);
+    if (t.code !== 0) throw new MergeConflictError(`merge into ${base} has conflicts — resolve them manually`);
     const tree = t.out.split('\n')[0];
     const commit = gitOrThrow(hostRepoDir, [
       'commit-tree', tree, '-p', baseSha, '-p', sha, '-m', `Merge ${taskBranch} into ${base}`,

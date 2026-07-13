@@ -235,15 +235,25 @@ on the volume, a requeue is just "run this turn again."
 All run on the **host**, against the bind-mounted clone and the real host repo —
 no container exec needed.
 
-- **Mergeability** (after every `submit_for_review`, and when the base moves):
-  compute whether `task/<id>` applies onto the current `origin/<base>` tip with no
-  conflicts. Use `git merge-tree --write-tree` (conflict detection without
-  touching any working tree/ref) against the current base tip → `CLEAN` /
-  `CONFLICTS`. Store on `task.mergeability`; gates the Adopt button.
-- **Rebase with agent** (human trigger, only allowed in `AWAITING_REVIEW`): enqueue
-  a `rebase` turn. The agent, inside the container, `git fetch origin` +
-  `git rebase origin/<base>`, resolves, verifies, and calls `submit_for_review`
-  (`reason='rebased'`). Host then recomputes mergeability and re-anchors threads.
+- **Mergeability** (after every `submit_for_review`, on manual refresh, and
+  whenever a real merge attempt hits a conflict — see below): resolve the base
+  by `rev-parse <base>` against the **host repo directly** (the same
+  resolution the real merge uses), fetch that exact commit into the clone by
+  SHA, then `git merge-tree --write-tree` `task/<id>` onto it (conflict
+  detection without touching any working tree/ref) → `CLEAN` / `CONFLICTS`.
+  Store on `task.mergeability`; gates the Adopt/Merge-to-base buttons.
+  Deliberately does *not* check against the clone's own `origin/<base>` or
+  local `<base>` ref — those only reflect the host's base branch as of the
+  last clone or explicit refresh, so a base that moved since (e.g. a sibling
+  task merged into it) would otherwise read back a false `CLEAN` right up
+  until a real merge hit the now-current, actually-conflicting tip.
+- **Rebase with agent** (triggered by a human clicking "Rebase onto `<base>`",
+  or automatically when a Merge-to-base attempt fails with a real conflict):
+  enqueue a `rebase` turn. The agent, inside the container — whose `origin` is
+  a live bind mount of the host repo, so this is always current — `git fetch
+  origin` + `git rebase origin/<base>`, resolves, verifies, and calls
+  `submit_for_review` (`reason='rebased'`). Host then recomputes mergeability
+  and re-anchors threads.
 - **Adopt** (human trigger, only when `mergeability='CLEAN'`):
   1. rebase `task/<id>` onto the current base tip in the clone (clean by
      precondition);
@@ -295,9 +305,14 @@ review, rebase-with-agent, adopt, abandon, prune.
   merge --ff-only` in the host repo when safe).
 - **`merge-tree` availability.** Requires a recent git; confirm the host git
   version, else fall back to a throwaway-worktree rebase probe for mergeability.
-- **Base-moved notification.** When a sibling Adopt advances a shared base, which
-  open ARs get their mergeability recomputed, and how eagerly (on Adopt of the
-  sibling vs. lazily when the AR is opened)?
+- ~~**Base-moved notification.**~~ Resolved: mergeability is always resolved
+  against the host's *current* base tip on demand (see §8), so it's never
+  stale when it runs, regardless of which sibling task last advanced the base
+  or when. The remaining gap is purely cosmetic — the Checks-tab display can
+  still lag behind a base moving until the next recompute — but a real merge
+  attempt can no longer succeed-wrongly or fail with no recourse: a
+  Merge-to-base that hits an actual conflict now auto-triggers rebase-with-agent
+  instead of just surfacing a raw git error.
 - **Turn priority / starvation.** FIFO for now; revisit if long rebase turns
   starve quick clarifications.
 - **Setting surface.** `MAX_CONCURRENT`, backoff curve, and retry N all belong
