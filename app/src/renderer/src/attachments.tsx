@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import ImageModal from './ImageModal';
 
 // Downscale + re-encode a picked/pasted screenshot so it stays well under the
 // exec argv limit once base64-encoded and embedded in a comment (the text
@@ -59,12 +60,13 @@ export type Attachments = ReturnType<typeof useAttachments>;
 // The Slack-style preview row under a comment box: one thumbnail per attached
 // image, each with a remove button.
 export function AttachmentStrip({ attach }: { attach: Attachments }): React.ReactElement | null {
+  const [enlarged, setEnlarged] = useState<string | null>(null);
   if (attach.isEmpty) return null;
   return (
     <div className="attach-strip">
       {attach.images.map((a) => (
         <div className="attach-thumb" key={a.id}>
-          <img src={a.url} alt="attached screenshot" />
+          <img src={a.url} alt="attached screenshot" onClick={() => setEnlarged(a.url)} />
           <button
             type="button"
             className="attach-remove"
@@ -75,6 +77,7 @@ export function AttachmentStrip({ attach }: { attach: Attachments }): React.Reac
           </button>
         </div>
       ))}
+      {enlarged && <ImageModal src={enlarged} onClose={() => setEnlarged(null)} />}
     </div>
   );
 }

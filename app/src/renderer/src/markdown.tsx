@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import ImageModal from './ImageModal';
 
 // Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
 // summaries. The whole source is HTML-escaped FIRST, so the only tags in the
@@ -177,5 +178,18 @@ export function mdToHtml(src: string): string {
 }
 
 export function Markdown({ source }: { source: string }): React.ReactElement {
-  return <div className="md" dangerouslySetInnerHTML={{ __html: mdToHtml(source) }} />;
+  const [enlarged, setEnlarged] = useState<string | null>(null);
+  return (
+    <>
+      <div
+        className="md"
+        onClick={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.tagName === 'IMG') setEnlarged((target as HTMLImageElement).src);
+        }}
+        dangerouslySetInnerHTML={{ __html: mdToHtml(source) }}
+      />
+      {enlarged && <ImageModal src={enlarged} onClose={() => setEnlarged(null)} />}
+    </>
+  );
 }

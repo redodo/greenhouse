@@ -1030,6 +1030,23 @@ samp {
   color: var(--muted);
   font-size: 16px;
 }
+/* click-to-enlarge lightbox for attached/embedded images */
+.img-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+  cursor: zoom-out;
+}
+.img-modal {
+  max-width: 90vw;
+  max-height: 90vh;
+  border-radius: 8px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+}
 .token-status {
   margin: 8px 0 4px;
   font-size: 13px;
@@ -1337,6 +1354,7 @@ samp {
   margin: 6px 0;
   border-radius: 8px;
   border: 1px solid var(--border);
+  cursor: zoom-in;
 }
 .md-broken-img {
   display: inline-block;
@@ -2001,6 +2019,7 @@ tr.hunk td.code {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  cursor: zoom-in;
 }
 .attach-remove {
   position: absolute;
