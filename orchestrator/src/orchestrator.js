@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { config as defaultConfig } from './config.js';
 import { openDb } from './db.js';
-import { run, isRunning, stop, rm, execRepo, pause, unpause, isPaused, ensureImage } from './podman.js';
+import { run, isRunning, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused, ensureImage } from './podman.js';
 import { SignalWatcher } from './signals.js';
 import { buildPrompt } from './prompts.js';
 import {
@@ -1287,7 +1287,7 @@ export class Orchestrator extends EventEmitter {
     if (!task) return;
     this.watcher.unwatch(taskId);
     if (task.container) await rm(task.container).catch(() => {});
-    fs.rmSync(task.workspace_dir, { recursive: true, force: true });
+    await rmWorkspace(task.workspace_dir);
   }
 
   // Fully delete a task: resources AND all its DB rows (task/turn/signal/

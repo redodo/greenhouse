@@ -72,6 +72,17 @@ export async function rm(container) {
   await run(['rm', '-f', container]);
 }
 
+// Every task runs Docker-in-Docker (orchestrator.js's ensureContainer), so a
+// task's workspace can contain files created by a UID other than container-root
+// (e.g. a postgres container running as uid 999) — that UID maps into our own
+// rootless userns to a subuid range the host user doesn't own, so a plain host
+// `rm` gets EACCES. `podman unshare` re-enters that same userns as its root,
+// which can see and remove files owned by any UID mapped into it.
+export async function rmWorkspace(dir) {
+  const { code, err } = await run(['unshare', 'rm', '-rf', '--', dir]);
+  if (code !== 0) throw new Error(`podman unshare rm failed: ${err}`);
+}
+
 // Hash every file that feeds the image build (Containerfile + everything it
 // COPYs in), so a stale cached image can be told apart from a fresh one.
 function hashImageSources(imageDir) {
