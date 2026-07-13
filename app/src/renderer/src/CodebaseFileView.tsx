@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { CodebaseFile } from './env';
-import { highlightLine, langFor } from './highlight';
+import { highlightAllLines, langFor } from './highlight';
 
 function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -11,9 +11,10 @@ function fmtBytes(n: number): string {
 // Main-content pane for the Codebase tab: fetches one file's raw content and
 // renders it as a line-numbered, syntax-highlighted table — same `.lines`
 // styling as ReviewView's diff table, minus the diff/comment machinery.
-// Highlighting is per-line (via the same `highlightLine` the diff view uses),
-// which loses cross-line context (multi-line strings/comments); accepted
-// there for the same reason, see highlight.ts.
+// Unlike the diff view (which highlights per-line), this has the whole file
+// up front, so it highlights the full content in one pass via
+// `highlightAllLines` — preserving cross-line grammar state such as
+// multi-line comments/strings and JS embedded in <script> tags.
 export default function CodebaseFileView({
   projectId,
   filePath,
@@ -41,7 +42,10 @@ export default function CodebaseFileView({
     const content = data.content.endsWith('\n') ? data.content.slice(0, -1) : data.content;
     return content.length ? content.split('\n') : [];
   }, [data]);
-  const html = useMemo(() => lines.map((l) => highlightLine(l, lang)), [lines, lang]);
+  const html = useMemo(
+    () => (lines.length ? highlightAllLines(lines.join('\n'), lang) : []),
+    [lines, lang],
+  );
 
   if (!filePath) return <div className="placeholder">Select a file to view its contents.</div>;
   if (!data) return <div className="placeholder">Loading…</div>;

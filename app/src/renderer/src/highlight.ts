@@ -50,11 +50,23 @@ const EXT_LANG: Record<string, string> = {
   dockerfile: 'dockerfile',
 };
 
+// Filenames matched by exact (lowercased) basename rather than extension —
+// either because they have no useful extension (Containerfile) or because
+// their extension (.lock) is shared across ecosystems with different actual
+// grammars.
+const FILENAME_LANG: Record<string, string> = {
+  dockerfile: 'dockerfile',
+  containerfile: 'dockerfile',
+  'bun.lock': 'json', // Bun's text lockfile is JSON-with-comments/trailing-commas
+  'composer.lock': 'json',
+  'cargo.lock': 'ini', // TOML; hljs bundles TOML support under the 'ini' grammar
+  'yarn.lock': 'yaml', // not real YAML, but close enough for highlighting
+};
+
 export function langFor(filePath: string): string | null {
-  const base = filePath.split('/').pop() || '';
-  if (/^dockerfile$/i.test(base)) return 'dockerfile';
-  const ext = base.includes('.') ? base.split('.').pop()!.toLowerCase() : '';
-  const lang = EXT_LANG[ext];
+  const base = (filePath.split('/').pop() || '').toLowerCase();
+  const ext = base.includes('.') ? base.split('.').pop()! : '';
+  const lang = FILENAME_LANG[base] || EXT_LANG[ext];
   return lang && hljs.getLanguage(lang) ? lang : null;
 }
 
@@ -72,4 +84,46 @@ export function highlightLine(code: string, lang: string | null): string {
   } catch {
     return escapeHtml(code);
   }
+}
+
+// Highlight a whole file's content in one pass (preserving cross-line grammar
+// state — multi-line comments/strings, and notably the 'xml'/'html' grammar's
+// sub-language rule that highlights JS inside <script>...</script> as
+// javascript) and split the result back into one HTML string per source line.
+// A naive split on '\n' would leave <span> tags unbalanced wherever a
+// highlighted run crosses a line break, so open tags are closed at each break
+// and reopened at the start of the next line.
+export function highlightAllLines(text: string, lang: string | null): string[] {
+  if (!lang) return text.split('\n').map(escapeHtml);
+  let html: string;
+  try {
+    html = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+  } catch {
+    return text.split('\n').map(escapeHtml);
+  }
+  const lines: string[] = [];
+  const openTags: string[] = [];
+  let line = '';
+  let i = 0;
+  while (i < html.length) {
+    const ch = html[i];
+    if (ch === '<') {
+      const end = html.indexOf('>', i);
+      const tag = html.slice(i, end + 1);
+      if (tag.startsWith('</')) openTags.pop();
+      else if (tag.startsWith('<span')) openTags.push(tag);
+      line += tag;
+      i = end + 1;
+    } else if (ch === '\n') {
+      line += '</span>'.repeat(openTags.length);
+      lines.push(line);
+      line = openTags.join('');
+      i++;
+    } else {
+      line += ch;
+      i++;
+    }
+  }
+  lines.push(line);
+  return lines;
 }
