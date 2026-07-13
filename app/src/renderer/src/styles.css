@@ -2383,6 +2383,7 @@ code {
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
+  border-left: 3px solid transparent; /* reserved so .active recoloring it doesn't shift content — same technique as .task-item's active border */
   cursor: pointer;
   color: var(--text);
   white-space: nowrap;
@@ -2392,7 +2393,7 @@ code {
 }
 .tree-row.tree-file.active {
   background: var(--panel2);
-  box-shadow: inset 3px 0 0 var(--accent);
+  border-left-color: var(--accent);
 }
 .tree-chevron {
   flex: 0 0 auto;
