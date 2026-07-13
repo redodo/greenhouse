@@ -28,6 +28,7 @@ import {
   commitList,
   commitDiff,
   resolveHostRepoDir,
+  resolveRef,
   listBranches as gitListBranches,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
@@ -430,9 +431,10 @@ export class Orchestrator extends EventEmitter {
         adopted: true,
       };
     }
+    const repo = this.cloneRepoDir(task);
     return {
-      repo: this.cloneRepoDir(task),
-      base: task.base_branch,
+      repo,
+      base: resolveRef(repo, task.base_branch),
       head: `task/${task.id}`,
       adopted: false,
     };
@@ -714,7 +716,8 @@ export class Orchestrator extends EventEmitter {
     const newBranch = (branch && branch.trim()) || this.defaultBranchName(task);
     // capture the base tip the work sits on (from the clone) before destroy, so
     // the adopted diff can be recomputed from the host repo afterward.
-    const baseSha = git(this.cloneRepoDir(task), ['rev-parse', task.base_branch]).out || null;
+    const cloneDir = this.cloneRepoDir(task);
+    const baseSha = git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out || null;
     const result = adopt({
       hostRepoDir: this.hostRepoDir(task),
       cloneRepoDir: this.cloneRepoDir(task),
@@ -740,7 +743,8 @@ export class Orchestrator extends EventEmitter {
   async mergeTask(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
-    const baseSha = git(this.cloneRepoDir(task), ['rev-parse', task.base_branch]).out || null;
+    const cloneDir = this.cloneRepoDir(task);
+    const baseSha = git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out || null;
     const result = mergeToBase({
       hostRepoDir: this.hostRepoDir(task),
       cloneRepoDir: this.cloneRepoDir(task),
@@ -1310,7 +1314,8 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     let m = 'UNKNOWN';
     try {
-      m = mergeability(this.cloneRepoDir(task), task.base_branch, `task/${task.id}`);
+      const repo = this.cloneRepoDir(task);
+      m = mergeability(repo, resolveRef(repo, task.base_branch), `task/${task.id}`);
     } catch {
       /* leave UNKNOWN */
     }

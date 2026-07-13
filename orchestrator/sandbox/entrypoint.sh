@@ -38,8 +38,18 @@ if [ ! -d "$REPO/.git" ]; then
   git config core.hooksPath /opt/git-hooks
 
   # Branch the task off the base ref (a local branch, or a remote ref like
-  # origin/master). Never work on the base itself.
-  git checkout -b "task/$TASK_ID" "$BASE_BRANCH"
+  # origin/master). Never work on the base itself. `git clone` only ever
+  # creates a local branch for the source repo's checked-out HEAD at clone
+  # time, so a bare BASE_BRANCH naming any other branch (the common case —
+  # the host repo is rarely sitting on exactly that branch) only exists here
+  # as origin/$BASE_BRANCH. `checkout -b <new> <start>` doesn't DWIM its
+  # start-point the way plain `checkout <branch>` does, so it fails outright
+  # on a bare name that isn't already local — resolve it ourselves first.
+  BASE_REF="$BASE_BRANCH"
+  if ! git rev-parse --verify --quiet "$BASE_REF" >/dev/null; then
+    BASE_REF="origin/$BASE_BRANCH"
+  fi
+  git checkout -b "task/$TASK_ID" "$BASE_REF"
 
   mkdir -p "$REPO/.agent"                   # MCP signal channel lives here
   : > "$REPO/.agent/signals.jsonl"

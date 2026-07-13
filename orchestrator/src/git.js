@@ -28,6 +28,22 @@ function gitOrThrow(repoDir, args) {
   return r.out;
 }
 
+// Resolve a base-branch ref against a task's clone, falling back to the
+// remote-tracking equivalent. `git clone` only ever creates a local branch
+// for the source repo's checked-out HEAD at clone time — any other branch
+// (which is the common case for a task's base branch, since the host repo is
+// rarely sitting on exactly that branch when the task is created) only
+// exists as `origin/<name>` in the clone. Callers pass the bare
+// `task.base_branch` string straight through to `git diff`/`log`/`merge-tree`,
+// so without this fallback those commands fail with "unknown revision"
+// whenever the base isn't also the clone's default branch.
+export function resolveRef(repoDir, ref) {
+  if (git(repoDir, ['rev-parse', '--verify', '--quiet', ref]).code === 0) return ref;
+  const remote = `origin/${ref}`;
+  if (git(repoDir, ['rev-parse', '--verify', '--quiet', remote]).code === 0) return remote;
+  return ref; // neither resolves — let the caller's own git call surface the error
+}
+
 // --- branches (new-request form autocomplete) -------------------------------
 // Local + remote-tracking branch names, deduped and sorted, excluding symbolic
 // refs like "origin/HEAD".
