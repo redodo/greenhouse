@@ -318,6 +318,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   }, [noDiff]);
 
   // h/l step to the previous/next tab (vim-style), skipping disabled ones.
+  // Stops at the first/last tab rather than wrapping around.
   // Ignored while typing in a comment/note field or with a modifier held.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -330,7 +331,9 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       const idx = enabled.indexOf(tab);
       if (idx < 0) return;
       const dir = e.key === 'l' ? 1 : -1;
-      setTab(enabled[(idx + dir + enabled.length) % enabled.length]);
+      const next = idx + dir;
+      if (next < 0 || next >= enabled.length) return;
+      setTab(enabled[next]);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
