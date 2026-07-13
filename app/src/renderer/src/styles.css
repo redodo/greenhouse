@@ -194,8 +194,7 @@ samp {
 .density-row {
   display: flex;
   gap: 4px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
+  margin: 4px 0 10px;
 }
 .density-btn {
   flex: 1;

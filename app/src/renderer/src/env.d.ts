@@ -131,6 +131,7 @@ export type AppSettings = {
   model: string;
   effort: string;
   maxConcurrent: string;
+  inboxDensity: string;
 };
 
 export type Config = {

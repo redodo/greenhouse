@@ -2,6 +2,12 @@ import React, { useEffect, useState } from 'react';
 import type { Config } from './env';
 import PathAutocomplete from './PathAutocomplete';
 
+const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
+  { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
+  { key: 'cozy', label: 'Cozy', hint: 'Two lines with cost/progress — more detail per request' },
+  { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first' },
+];
+
 // Shared form content for the Configuration modal/popout: app-level defaults
 // that prefill (but never lock in) fields on the new-request form.
 function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
@@ -10,6 +16,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
+  const [inboxDensity, setInboxDensity] = useState('cozy');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -19,6 +26,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
       setModel(c.settings.model);
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
+      setInboxDensity(c.settings.inboxDensity || 'cozy');
     };
     window.api.getConfig().then(apply);
     // Keep in sync if saved from another open window (modal + popout at once).
@@ -28,10 +36,18 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
   }, []);
 
   const save = async () => {
-    const c = await window.api.saveSettings({ baseDir, model, effort, maxConcurrent });
+    const c = await window.api.saveSettings({ baseDir, model, effort, maxConcurrent, inboxDensity });
     setConfig(c);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
+  };
+
+  // Applies immediately (no Save click needed) since it's cosmetic, not a
+  // task-affecting default like the fields above.
+  const chooseDensity = async (d: string) => {
+    setInboxDensity(d);
+    const c = await window.api.saveSettings({ inboxDensity: d });
+    setConfig(c);
   };
 
   return (
@@ -83,6 +99,22 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
         onChange={(e) => setMaxConcurrent(e.target.value)}
         placeholder={`default${config ? ` (${config.defaultMaxConcurrent})` : ''}`}
       />
+
+      <label className="field-label">Request list layout</label>
+      <p className="hint">How requests are laid out in the inbox list. Applies immediately.</p>
+      <div className="density-row" role="tablist" aria-label="Listing density">
+        {DENSITY_OPTIONS.map((d) => (
+          <button
+            key={d.key}
+            type="button"
+            className={`density-btn ${inboxDensity === d.key ? 'active' : ''}`}
+            title={d.hint}
+            onClick={() => chooseDensity(d.key)}
+          >
+            {d.label}
+          </button>
+        ))}
+      </div>
 
       <div className="compose-actions">
         {saved && <span className="note">Saved.</span>}

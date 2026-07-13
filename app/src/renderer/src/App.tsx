@@ -1,5 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import type { Project, Task, TokenStatus } from './env';
+import type { Config, Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
@@ -68,12 +68,6 @@ function fmtCost(t: Task): string | null {
 
 type Density = 'compact' | 'cozy' | 'grouped';
 
-const DENSITY_OPTIONS: { key: Density; label: string; hint: string }[] = [
-  { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
-  { key: 'cozy', label: 'Cozy', hint: 'Two lines with cost/progress — more detail per request' },
-  { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first' },
-];
-
 const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
   { key: 'attn', label: 'Needs you', filter: needsAttention },
   { key: 'active', label: 'In progress', filter: (t) => !needsAttention(t) && !isResolved(t) },
@@ -98,14 +92,9 @@ export default function App(): React.ReactElement {
     const v = Number(localStorage.getItem('sidebarW'));
     return v >= 220 && v <= 600 ? v : 300;
   });
-  const [density, setDensity] = useState<Density>(() => {
-    const v = localStorage.getItem('inboxDensity');
-    return v === 'compact' || v === 'cozy' || v === 'grouped' ? v : 'cozy';
-  });
-  const setDensityPersist = (d: Density) => {
-    setDensity(d);
-    localStorage.setItem('inboxDensity', d);
-  };
+  // Configured on the Configuration screen (Config settings), not here — it's
+  // an app-level preference shared across popout windows, same as baseDir/model.
+  const [density, setDensity] = useState<Density>('cozy');
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -154,9 +143,15 @@ export default function App(): React.ReactElement {
       setSelectedProject((cur) => cur ?? list[0]?.id ?? null);
     });
     window.api.tokenStatus().then(setToken);
+    const applyDensity = (c: Config) => {
+      const d = c.settings.inboxDensity;
+      if (d === 'compact' || d === 'cozy' || d === 'grouped') setDensity(d);
+    };
+    window.api.getConfig().then(applyDensity);
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated') upsert(data as Task);
       else if (name === 'token:updated') setToken(data as TokenStatus);
+      else if (name === 'config:updated') applyDensity(data as Config);
       else if (name === 'task:deleted') {
         setTasks((prev) => {
           const n = { ...prev };
@@ -385,19 +380,6 @@ export default function App(): React.ReactElement {
           >
             + New request
           </button>
-        </div>
-
-        <div className="density-row" role="tablist" aria-label="Listing density">
-          {DENSITY_OPTIONS.map((d) => (
-            <button
-              key={d.key}
-              className={`density-btn ${density === d.key ? 'active' : ''}`}
-              title={d.hint}
-              onClick={() => setDensityPersist(d.key)}
-            >
-              {d.label}
-            </button>
-          ))}
         </div>
 
         <ul className={`task-list density-${density}`}>
