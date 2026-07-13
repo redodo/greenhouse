@@ -71,7 +71,40 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 - **No credentials, no repo, no task data** in the image — it is generic and
   reusable across tasks and repos.
 - Per-project toolchain (compilers, test runners) is layered on top per repo, or
-  the base image is parameterized per project.
+  the base image is parameterized per project (see "Per-project Containerfile
+  extension" below).
+
+### Per-project Containerfile extension
+
+A repo can pre-install its own packages on top of the shared base image by
+committing `.adoption/Containerfile` at its root. It is **not** a standalone
+Containerfile: it has no `FROM` of its own, and is only ever appended after a
+synthesized `FROM <base image>`, so a project never has to know or declare
+anything about agent internals (git/uv/Playwright/Claude Code/the MCP
+server/the enforced hooks) just to add a package — it only adds to what's
+already there. Consequently only instructions that layer software/config on
+top are allowed — `RUN`, `ENV`, `ARG`, `LABEL` — and anything that could
+override the base image's identity, entrypoint, or user (`FROM`,
+`ENTRYPOINT`, `USER`, `CMD`, `COPY`, `ADD`, ...) is rejected outright, since
+G4/G5 (§2) depend on those staying put.
+
+The orchestrator reads this file from the **base branch tip only** (never the
+task branch or the clone) before creating a task's container — see
+`orchestrator/src/git.js`'s `readProjectContainerfile` and
+`orchestrator/src/orchestrator.js`'s `ensureContainer`. This means the agent
+cannot change its own sandbox mid-task; a change only takes effect once a
+human merges it into base, the same trust boundary as G4/G5. The derived
+image (`orchestrator/src/podman.js`'s `ensureProjectImage`) is tagged from a
+hash of the base image + file content, so unrelated repos/tasks share a
+cached build whenever their extension is byte-identical, and an edited file
+triggers exactly one rebuild.
+
+A **warm/long-lived container with agent-installed packages** was considered
+as an alternative and rejected for now: it conflicts with "one container per
+task" and "image is prebuilt" above, containers are destroyed after
+Adopt/Merge, and cross-task package state has no reproducibility story (a
+package the agent happened to install for task A silently leaking into task
+B for the same repo, with no record of why it's there).
 
 ---
 
@@ -262,9 +295,6 @@ ABANDON          → container stopped; bind mount kept until manual prune
 
 ## 10. Open items
 
-- **Per-project image layering.** How the base image acquires each repo's
-  toolchain (parameterized build arg? per-project derived image? mounted
-  toolchain cache?). Decide when wiring the first real repo.
 - **`file://` vs. gitdir clone from a `.git` mount.** `git clone file:///origin.git`
   from a non-bare `.git` works; confirm behavior when the host repo is mid-`gc`
   (the low-probability concurrent-read risk noted earlier). A host-maintained bare

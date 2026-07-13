@@ -229,6 +229,16 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
   return { branch: base, baseSha, taskSha: sha };
 }
 
+// --- project Containerfile extension (container-sandbox.md §3) -------------
+// Read `.adoption/Containerfile` from the BASE branch tip only — never the
+// task branch/clone — so the agent can extend its own sandbox only by getting
+// a change merged into base first, not unilaterally mid-task. Returns null if
+// the branch or file doesn't exist.
+export function readProjectContainerfile(repoDir, baseBranch) {
+  const r = git(repoDir, ['show', `${baseBranch}:.adoption/Containerfile`]);
+  return r.code === 0 ? r.out : null;
+}
+
 // --- live line migration (review-view.md §5) --------------------------------
 // Map a line number anchored at commit A to its position at commit B by walking
 // the hunks of the diff of `filePath` between A and B. Returns the new line, or

@@ -7,7 +7,10 @@ import path from 'node:path';
 
 import { config as defaultConfig } from './config.js';
 import { openDb } from './db.js';
-import { run, isRunning, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused, ensureImage } from './podman.js';
+import {
+  run, isRunning, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused,
+  ensureImage, ensureProjectImage, validateProjectContainerfile,
+} from './podman.js';
 import { SignalWatcher } from './signals.js';
 import { buildPrompt } from './prompts.js';
 import {
@@ -30,6 +33,7 @@ import {
   resolveHostRepoDir,
   resolveRef,
   listBranches as gitListBranches,
+  readProjectContainerfile,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
 import { resolveAttachments } from './attachments.js';
@@ -127,9 +131,11 @@ export class Orchestrator extends EventEmitter {
   // ---- public API (mirrors the IPC commands in orchestrator.md §10) --------
 
   // Projects group requests under one git repository (design/orchestrator.md
-  // §2a) — deliberately just a name + repo path for now, the natural future
-  // home for per-project Containerfiles. Requests are created within a
-  // project and inherit its repo, so the new-request form never asks for one.
+  // §2a) — deliberately just a name + repo path. Per-project sandbox
+  // toolchain layering lives in the repo itself, not here — see
+  // ensureContainer's `.adoption/Containerfile` handling. Requests are
+  // created within a project and inherit its repo, so the new-request form
+  // never asks for one.
   createProject({ name, hostGitDir }) {
     const n = String(name || '').trim();
     if (!n) throw new Error('project name required');
@@ -1152,6 +1158,21 @@ export class Orchestrator extends EventEmitter {
         this.emit('task:updated', this.getTask(task.id));
         await ensureImage(this.config.image, this.config.imageDir);
       }
+
+      // Projects can pre-install their own packages on top of the shared base
+      // image via a `.adoption/Containerfile` — read from the BASE branch tip
+      // only (git.js's readProjectContainerfile), never the task branch, so the
+      // agent can't alter its own sandbox without a human merging the change
+      // into base first. Falls back to the plain base image when absent.
+      let image = this.config.image;
+      const projectContainerfile = readProjectContainerfile(this.hostRepoDir(task), task.base_branch);
+      if (projectContainerfile) {
+        validateProjectContainerfile(projectContainerfile);
+        this.updateTask(task.id, { phase: 'building_image' });
+        this.emit('task:updated', this.getTask(task.id));
+        image = await ensureProjectImage(this.config.image, projectContainerfile);
+      }
+
       this.updateTask(task.id, { phase: 'launching' });
       this.emit('task:updated', this.getTask(task.id));
       fs.mkdirSync(task.workspace_dir, { recursive: true });
@@ -1171,7 +1192,7 @@ export class Orchestrator extends EventEmitter {
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
         ...ctxMounts,
-        this.config.image,
+        image,
       ]);
       if (code !== 0) throw new Error(`podman run failed: ${err}`);
       this.updateTask(task.id, { container: name });

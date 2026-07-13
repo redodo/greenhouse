@@ -114,9 +114,10 @@ since so much of the git-ops path (`ensureContainer`, `hostRepoDir`,
 The nav rail shows projects the way Discord shows servers — one icon per
 project, with an always-present "add project" action below the list — and the
 request sidebar shows whichever project is currently selected. Deliberately
-minimal for now (just a name + a repo path); this is also the natural future
-home for the per-project Containerfile/toolchain layering noted in §11 and
-`container-sandbox.md` §10, once that lands.
+minimal for now (just a name + a repo path). Per-project toolchain layering
+lives in the repo itself (`.adoption/Containerfile`, see
+`container-sandbox.md`'s "Per-project Containerfile extension"), not here —
+projects stay a thin repo-path grouping.
 
 ---
 
@@ -299,5 +300,8 @@ review, rebase-with-agent, adopt, abandon, prune.
   sibling vs. lazily when the AR is opened)?
 - **Turn priority / starvation.** FIFO for now; revisit if long rebase turns
   starve quick clarifications.
-- **Setting surface.** `MAX_CONCURRENT`, backoff curve, retry N, and per-project
-  image all belong in a settings store the orchestrator reads.
+- **Setting surface.** `MAX_CONCURRENT`, backoff curve, and retry N all belong
+  in a settings store the orchestrator reads. (Per-project image customization
+  went a different route — a repo-committed `.adoption/Containerfile` read
+  from the base branch, not an orchestrator setting; see
+  `container-sandbox.md`'s "Per-project Containerfile extension".)

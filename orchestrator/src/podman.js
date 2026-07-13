@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 // Thin Podman wrapper. run() collects output (or streams to a file); execRepo()
@@ -128,4 +129,69 @@ export async function ensureImage(image, imageDir, { installClaude = true } = {}
     imageDir,
   ]);
   if (code !== 0) throw new Error(`podman build failed (image ${image}): ${err}`);
+}
+
+// A project's `.adoption/Containerfile` (git.js's readProjectContainerfile)
+// only ever gets appended after a synthesized `FROM <base image>` — it can't
+// declare its own base, agent internals (git/uv/Claude Code/the MCP server/
+// the enforced hooks) are never its concern. Restricted to instructions that
+// just layer software/config on top; anything that could override the base
+// image's identity, entrypoint, or user — which the sandbox guarantees in
+// container-sandbox.md §2 (G4/G5) depend on — is rejected outright.
+const ALLOWED_PROJECT_INSTRUCTIONS = new Set(['RUN', 'ENV', 'ARG', 'LABEL']);
+
+export function validateProjectContainerfile(content) {
+  const lines = content.split('\n');
+  let continued = false; // previous line ended with a line-continuation backslash
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (continued) {
+      continued = line.endsWith('\\');
+      continue;
+    }
+    if (!line || line.startsWith('#')) continue;
+    const instruction = line.split(/\s+/)[0].toUpperCase();
+    if (!ALLOWED_PROJECT_INSTRUCTIONS.has(instruction)) {
+      throw new Error(
+        `.adoption/Containerfile line ${i + 1}: "${instruction}" is not allowed here (only ` +
+        `${[...ALLOWED_PROJECT_INSTRUCTIONS].join(', ')} — it extends the base sandbox image and ` +
+        `can't redefine its FROM/ENTRYPOINT/USER/CMD/COPY)`,
+      );
+    }
+    continued = line.endsWith('\\');
+  }
+}
+
+// Build (or reuse a cached) derived image = `baseImage` + a project's
+// `.adoption/Containerfile` body layered on top. Tagged deterministically from
+// a hash of both, so unchanged (baseImage, containerfileBody) pairs skip the
+// build — same caching shape as ensureImage above, but keyed per project
+// instead of baked into the shared base image. Returns the resolved image tag
+// to run. Caller must have already validated `containerfileBody`
+// (validateProjectContainerfile).
+export async function ensureProjectImage(baseImage, containerfileBody) {
+  const hash = crypto.createHash('sha256').update(baseImage).update(containerfileBody).digest('hex').slice(0, 16);
+  const [repo, tag = 'latest'] = baseImage.split(':');
+  const projectImage = `${repo}:${tag}-project-${hash}`;
+
+  const { code: inspectCode, out } = await run([
+    'inspect', '-f', '{{index .Config.Labels "adoption.projecthash"}}', projectImage,
+  ]);
+  if (inspectCode === 0 && out.trim() === hash) return projectImage; // already up to date
+
+  const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-project-image-'));
+  try {
+    fs.writeFileSync(path.join(buildDir, 'Containerfile'), `FROM ${baseImage}\n${containerfileBody}\n`);
+    const { code, err } = await run([
+      'build',
+      '--label', `adoption.projecthash=${hash}`,
+      '-t', projectImage,
+      '-f', path.join(buildDir, 'Containerfile'),
+      buildDir,
+    ]);
+    if (code !== 0) throw new Error(`podman build failed (project image ${projectImage}): ${err}`);
+  } finally {
+    fs.rmSync(buildDir, { recursive: true, force: true });
+  }
+  return projectImage;
 }
