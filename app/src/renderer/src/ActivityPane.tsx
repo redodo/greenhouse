@@ -136,7 +136,7 @@ export function ActivityPeek({
               {fmtCost(cost)}
             </span>
           )}
-          {items.length > 0 && `${items.length} events ›`}
+          {items.length > 0 && `${items.length} step${items.length === 1 ? '' : 's'} ›`}
         </span>
       </div>
       {tail.length > 0 && (
