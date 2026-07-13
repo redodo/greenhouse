@@ -14,3 +14,20 @@
 # reasoning as uv/Playwright in the base image.
 ENV BUN_INSTALL=/usr/local
 RUN curl -fsSL https://bun.sh/install | bash
+
+# app/'s `electron` devDependency triggers a ~100MB platform-binary download
+# from GitHub on every fresh `bun install` in app/ — one per task, since each
+# task gets its own clone/container. Electron's installer (@electron/get) skips
+# that download if it finds a matching zip in a cache dir named by
+# `electron_config_cache`, so warm that cache once here at image-build time
+# instead of paying for it on every task. Pinned to the exact resolved version
+# in app/bun.lock (not the `^33.2.0` package.json range) — if that version
+# bumps, this just goes stale and silently falls back to a normal download
+# until the pin below is updated to match, no breakage either way. Fixed
+# system path rather than the installer's default $HOME/.cache/electron, same
+# reasoning as Bun/uv/Playwright: the entrypoint rewrites HOME to the
+# workspace bind mount at runtime.
+ENV electron_config_cache=/opt/electron-cache
+RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null \
+    && npm install electron@33.4.11 --no-save --loglevel=error \
+    && cd / && rm -rf /tmp/electron-warm
