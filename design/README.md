@@ -89,6 +89,9 @@ to push code anywhere else.
 
 ## Glossary
 
+- **Project** — groups requests under one git repository (a name + repo path,
+  `orchestrator.md` §2a); the nav rail shows projects the way Discord shows
+  servers, and a request inherits its project's repo instead of asking for one.
 - **Adoption Request (AR)** — the review artifact for a task; analogous to a PR,
   but it advances a branch in your repo rather than merging to trunk.
 - **Adopt** — import a task's branch into the host repo (rebase + fast-forward),

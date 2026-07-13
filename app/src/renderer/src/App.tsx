@@ -1,10 +1,11 @@
-import React, { useDeferredValue, useEffect, useState } from 'react';
-import type { Task, TokenStatus } from './env';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import type { Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
+import NewProjectModal from './NewProjectModal';
 import TaskDetail from './TaskDetail';
 import { LIFECYCLE_COLORS } from './lifecycle';
-import { RequestsIcon, GearIcon, LogoIcon, TokenIcon, TokenMissingIcon } from './icons';
+import { GearIcon, LogoIcon, PlusIcon, TokenIcon, TokenMissingIcon } from './icons';
 
 // Gmail-inbox-style timestamp: time if today, "Mon D" if this year, else date.
 function fmtWhen(ts: number): string {
@@ -22,6 +23,15 @@ function fmtWhen(ts: number): string {
 
 function taskDomId(id: string): string {
   return `task:${id}`;
+}
+
+// Discord-style server-avatar initials: first letter of each of the first two
+// words, or the first two letters of a single-word name.
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '?';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
 }
 
 // Active requests first, adopted/merged ones sink to the bottom; each group
@@ -49,9 +59,11 @@ export default function App(): React.ReactElement {
   const [selected, setSelected] = useState<string | null>(null);
   const [showToken, setShowToken] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
-  // Active nav-rail section. Only 'requests' exists today; the rail is here so
-  // future sections (e.g. a discover/improvements layer) can slot in.
-  const [nav, setNav] = useState<'requests'>('requests');
+  const [showNewProject, setShowNewProject] = useState(false);
+  // Projects are the nav rail's sections (Discord-server style); the
+  // requests sidebar shows whichever project is selected here.
+  const [projects, setProjects] = useState<Record<string, Project>>({});
+  const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [token, setToken] = useState<TokenStatus | null>(null);
   const [sidebarW, setSidebarW] = useState<number>(() => {
     const v = Number(localStorage.getItem('sidebarW'));
@@ -82,11 +94,25 @@ export default function App(): React.ReactElement {
 
   const upsert = (t: Task) => setTasks((prev) => ({ ...prev, [t.id]: t }));
 
+  // Switching projects: the previously-selected task belongs to the old
+  // project and would otherwise keep showing in the detail pane even though
+  // it's no longer in the (now differently-scoped) sidebar list.
+  const selectProject = (id: string) => {
+    setSelectedProject(id);
+    setSelected(null);
+  };
+
   useEffect(() => {
     window.api.listTasks().then((list) => {
       const map: Record<string, Task> = {};
       for (const t of list) map[t.id] = t;
       setTasks(map);
+    });
+    window.api.listProjects().then((list) => {
+      const map: Record<string, Project> = {};
+      for (const p of list) map[p.id] = p;
+      setProjects(map);
+      setSelectedProject((cur) => cur ?? list[0]?.id ?? null);
     });
     window.api.tokenStatus().then(setToken);
     const off = window.api.onEvent(({ name, data }) => {
@@ -99,10 +125,26 @@ export default function App(): React.ReactElement {
           return n;
         });
         setSelected((cur) => (cur === data.taskId ? null : cur));
+      } else if (name === 'project:created') {
+        const p = data as Project;
+        setProjects((prev) => ({ ...prev, [p.id]: p }));
+        setSelectedProject((cur) => cur ?? p.id);
       }
     });
     return off;
   }, []);
+
+  const projectList = Object.values(projects).sort((a, b) => a.created_at - b.created_at);
+  // The current project's requests, inbox-ordered — shared by the sidebar
+  // list and the keyboard-navigation effect below (kept in sync by construction
+  // instead of each re-deriving its own filtered/sorted copy of `tasks`).
+  const list = useMemo(
+    () => Object.values(tasks).filter((t) => t.project_id === selectedProject).sort(byInboxOrder),
+    [tasks, selectedProject],
+  );
+  const requestNewTask = () => {
+    if (selectedProject) window.api.openNewRequest(selectedProject);
+  };
 
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓, or vim-style j/k (the latter ignored while typing in a field).
@@ -116,9 +158,7 @@ export default function App(): React.ReactElement {
         if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
         dir = e.key === 'j' ? 1 : -1;
       } else return;
-      const ids = Object.values(tasks)
-        .sort(byInboxOrder)
-        .map((t) => t.id);
+      const ids = list.map((t) => t.id);
       if (ids.length === 0) return;
       e.preventDefault();
       setSelected((cur) => {
@@ -129,7 +169,7 @@ export default function App(): React.ReactElement {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [tasks]);
+  }, [list]);
 
   // Keep the selected request visible in the sidebar list, e.g. after j/k or
   // Ctrl+↑/↓ moves the selection off-screen. No smooth animation — instant jump.
@@ -150,13 +190,12 @@ export default function App(): React.ReactElement {
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       e.preventDefault();
-      window.api.openNewRequest();
+      requestNewTask();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [selectedProject]);
 
-  const list = Object.values(tasks).sort(byInboxOrder);
   const tokenOk = token?.present && token.validPrefix;
   // The sidebar highlight tracks `selected` urgently; the detail pane renders
   // off a deferred copy so the (heavy) TaskDetail re-render doesn't block the
@@ -171,16 +210,29 @@ export default function App(): React.ReactElement {
         <div className="rail-logo" title="Greenhouse">
           <LogoIcon />
         </div>
-        <button
-          className={`rail-item ${nav === 'requests' ? 'active' : ''}`}
-          title="Requests"
-          onClick={() => setNav('requests')}
-        >
-          <span className="rail-icon">
-            <RequestsIcon />
-          </span>
-          <span className="rail-label">Requests</span>
-        </button>
+        <div className="rail-projects">
+          {projectList.map((p) => (
+            <button
+              key={p.id}
+              className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}`}
+              title={p.name}
+              onClick={() => selectProject(p.id)}
+            >
+              <span className="rail-avatar">{initials(p.name)}</span>
+              <span className="rail-label">{p.name}</span>
+            </button>
+          ))}
+          <button
+            className="rail-item project-item"
+            title="Add project"
+            onClick={() => setShowNewProject(true)}
+          >
+            <span className="rail-avatar rail-avatar-add">
+              <PlusIcon />
+            </span>
+            <span className="rail-label">Add</span>
+          </button>
+        </div>
         <div className="rail-spacer" />
         <button
           className="rail-item"
@@ -211,18 +263,23 @@ export default function App(): React.ReactElement {
 
       <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
         <div className="side-head">
-          <span className="brand">Requests</span>
+          <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
           <button
             className="new-btn"
             title="New request (press r)"
-            onClick={() => window.api.openNewRequest()}
+            disabled={!selectedProject}
+            onClick={requestNewTask}
           >
             + New request
           </button>
         </div>
 
         <ul className="task-list">
-          {list.length === 0 && <li className="empty">No tasks yet.</li>}
+          {list.length === 0 && (
+            <li className="empty">
+              {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
+            </li>
+          )}
           {list.map((t) => (
             <li
               key={t.id}
@@ -272,11 +329,24 @@ export default function App(): React.ReactElement {
 
         {current && <TaskDetail key={current.id} task={current} />}
 
-        {!current && <div className="placeholder">Select a task, or create a new request.</div>}
+        {!current && (
+          <div className="placeholder">
+            {selectedProject ? 'Select a task, or create a new request.' : 'Create a project to get started.'}
+          </div>
+        )}
       </main>
 
       {showToken && <TokenSettings onClose={() => setShowToken(false)} />}
       {showConfig && <ConfigSettings onClose={() => setShowConfig(false)} />}
+      {showNewProject && (
+        <NewProjectModal
+          onClose={() => setShowNewProject(false)}
+          onCreated={(id) => {
+            selectProject(id);
+            setShowNewProject(false);
+          }}
+        />
+      )}
     </div>
   );
 }

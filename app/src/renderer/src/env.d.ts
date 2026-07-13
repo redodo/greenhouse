@@ -88,11 +88,20 @@ export type Message = {
   created_at: number;
 };
 
+export type Project = {
+  id: string;
+  name: string;
+  host_gitdir: string;
+  created_at: number;
+  updated_at: number;
+};
+
 export type Task = {
   id: string;
   title: string;
   request_text: string;
   base_branch: string;
+  project_id: string;
   lifecycle: string;
   run_state: string;
   phase: string | null; // sub-status while run_state='running': building_image|launching|null (agent engaged)
@@ -138,17 +147,20 @@ declare global {
       getConfig(): Promise<Config>;
       saveSettings(patch: Partial<AppSettings>): Promise<Config>;
       openTaskWindow(taskId: string): void;
-      openNewRequest(): void;
+      openNewRequest(projectId: string): void;
       openConfigWindow(): void;
       pickDirectory(): Promise<string | null>;
       listDirs(partial: string): Promise<string[]>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
+      listProjects(): Promise<Project[]>;
+      getProject(id: string): Promise<Project | undefined>;
+      createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
       createTask(a: {
         title: string;
         requestText: string;
         baseBranch: string;
-        hostGitDir: string;
+        projectId: string;
         contextDirs?: string[];
         model?: string;
         effort?: string;

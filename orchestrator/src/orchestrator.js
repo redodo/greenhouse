@@ -125,7 +125,47 @@ export class Orchestrator extends EventEmitter {
 
   // ---- public API (mirrors the IPC commands in orchestrator.md §10) --------
 
-  createTask({ title, requestText, baseBranch, hostGitDir, contextDirs, model, effort }) {
+  // Projects group requests under one git repository (design/orchestrator.md
+  // §2a) — deliberately just a name + repo path for now, the natural future
+  // home for per-project Containerfiles. Requests are created within a
+  // project and inherit its repo, so the new-request form never asks for one.
+  createProject({ name, hostGitDir }) {
+    const n = String(name || '').trim();
+    if (!n) throw new Error('project name required');
+    // Check the raw input, not path.resolve(hostGitDir || '') — path.resolve('')
+    // returns this process's cwd (never falsy), so that check would never fire.
+    if (!String(hostGitDir || '').trim()) throw new Error('repository path required');
+    const dir = path.resolve(hostGitDir);
+    resolveHostRepoDir(dir); // throws if it's not a git repo — surfaced to the New Project form
+    const id = randomUUID().slice(0, 8);
+    const t = now();
+    this.db
+      .prepare(`INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES (?,?,?,?,?)`)
+      .run(id, n, dir, t, t);
+    const project = this.getProject(id);
+    this.emit('project:created', project);
+    return project;
+  }
+
+  listProjects() {
+    return this.db.prepare(`SELECT * FROM project ORDER BY created_at ASC`).all();
+  }
+
+  getProject(id) {
+    return this.db.prepare(`SELECT * FROM project WHERE id=?`).get(id);
+  }
+
+  createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort }) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    // Re-validate the project's repo still resolves — it was only checked once,
+    // at project-creation time, and may have since moved/been deleted/unmounted
+    // (mirrors the old new-request form's re-check right before every task).
+    try {
+      resolveHostRepoDir(project.host_gitdir);
+    } catch (e) {
+      throw new Error(`project repository no longer resolves: ${e.message}`);
+    }
     const uuid = randomUUID(); // Claude Code --session-id must be a valid UUID
     const id = uuid.slice(0, 8); // short id for display/paths
     const ws = path.join(this.config.tasksRoot, id);
@@ -141,12 +181,12 @@ export class Orchestrator extends EventEmitter {
     const effectiveEffort = effort || settings.effort || null;
     this.db
       .prepare(
-        `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,session_id,
+        `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
            workspace_dir,context_dirs,model,effort,lifecycle,run_state,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
       )
       .run(
-        id, title, requestText, baseBranch, path.resolve(hostGitDir), uuid, ws,
+        id, title, requestText, baseBranch, project.host_gitdir, projectId, uuid, ws,
         JSON.stringify(ctx), effectiveModel, effectiveEffort, t, t,
       );
     const task = this.getTask(id);
@@ -158,7 +198,7 @@ export class Orchestrator extends EventEmitter {
     return id;
   }
 
-  // Validate a candidate host repo path for the new-request form: does it
+  // Validate a candidate host repo path for the New Project form: does it
   // resolve to a git repo (worktree, its .git dir, or a bare repo)? Never
   // throws — the form just wants a yes/no plus a reason to show.
   checkHostRepo(hostGitDir) {

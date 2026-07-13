@@ -120,6 +120,36 @@ samp {
 .rail-label {
   font-size: 9px;
   letter-spacing: 0.02em;
+  max-width: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Discord-server-style project list: scrolls independently of the pinned
+   token/config buttons below (pushed down by .rail-spacer). */
+.rail-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.rail-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--panel2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+}
+.project-item.active .rail-avatar {
+  background: var(--accent);
+  color: var(--bg);
+}
+.rail-avatar-add {
+  color: var(--muted);
 }
 .rail-spacer {
   flex: 1;

@@ -9,7 +9,7 @@ const api = {
   saveSettings: (patch: Record<string, string>) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveSettings', patch),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
-  openNewRequest: () => ipcRenderer.send('open-new-request'),
+  openNewRequest: (projectId: string) => ipcRenderer.send('open-new-request', projectId),
   openConfigWindow: () => ipcRenderer.send('open-config-window'),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
   listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
@@ -17,11 +17,15 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'checkHostRepo', { hostGitDir }),
   listBranches: (hostGitDir: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listBranches', { hostGitDir }) as Promise<string[]>,
+  listProjects: () => ipcRenderer.invoke('orchestrator:cmd', 'listProjects', {}),
+  getProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getProject', { id }),
+  createProject: (args: { name: string; hostGitDir: string }) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'createProject', args),
   createTask: (args: {
     title: string;
     requestText: string;
     baseBranch: string;
-    hostGitDir: string;
+    projectId: string;
     contextDirs?: string[];
     model?: string;
     effort?: string;

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { Config } from './env';
+import type { Config, Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import RichTextArea from './richtext';
 import { AttachmentStrip, useAttachments } from './attachments';
@@ -95,72 +95,45 @@ function BranchAutocomplete({
 }
 
 // Full-window compose form for a new request (its own OS window). Creates the
-// task and closes the window; the task then appears in the main inbox.
-export default function NewRequestWindow(): React.ReactElement {
+// task and closes the window; the task then appears in the main inbox. Scoped
+// to a project — the request inherits that project's repository, so there's
+// no host-repo-path field here (contrast NewProjectModal, which has one).
+export default function NewRequestWindow({ projectId }: { projectId: string }): React.ReactElement {
   const [config, setConfig] = useState<Config | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
   const [creating, setCreating] = useState(false);
 
   const [title, setTitle] = useState('');
   const [requestText, setRequestText] = useState('');
   const requestAttach = useAttachments();
   const [baseBranch, setBaseBranch] = useState('origin/master');
-  const [hostGitDir, setHostGitDir] = useState('');
-  const [repoCheck, setRepoCheck] = useState<{ valid: boolean; error?: string } | null>(null);
-  const [validating, setValidating] = useState(false);
-  // Whether the user has actively edited the path field (vs. it just having
-  // been prefilled from config defaults) — gates the as-you-type validation
-  // below so the default path doesn't flash a check the instant it appears.
-  const [pathTouched, setPathTouched] = useState(false);
   const [contextDirs, setContextDirs] = useState<string[]>([]);
   const [ctxDraft, setCtxDraft] = useState('');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [confirmClose, setConfirmClose] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   // The Configuration modal's defaults, applied once below — kept around so
   // `dirty` can tell "still at the prefilled default" apart from "user typed
   // something", rather than treating every prefilled field as unsaved.
-  const [defaults, setDefaults] = useState({ hostGitDir: '', ctxDraft: '', model: '', effort: '' });
+  const [defaults, setDefaults] = useState({ ctxDraft: '', model: '', effort: '' });
 
   useEffect(() => {
     window.api.getConfig().then((c) => {
       setConfig(c);
       const d = {
-        hostGitDir: c.settings.baseDir || '',
         ctxDraft: c.settings.baseDir || '',
         model: c.settings.model || '',
         effort: c.settings.effort || '',
       };
       setDefaults(d);
-      setHostGitDir((v) => v || d.hostGitDir);
       setCtxDraft((v) => v || d.ctxDraft);
       setModel((v) => v || d.model);
       setEffort((v) => v || d.effort);
     });
+    window.api.getProject(projectId).then((p) => setProject(p ?? null));
     document.title = 'New request';
-  }, []);
-
-  // Validate the host path resolves to a git repo as the user types (debounced
-  // so we're not shelling out to `git` on every keystroke). Skipped until the
-  // user actually edits the field, so the config-prefilled default doesn't
-  // get validated the instant the window opens; it's still checked in full
-  // right before task creation below.
-  useEffect(() => {
-    if (!pathTouched) return;
-    if (!hostGitDir.trim()) {
-      setRepoCheck(null);
-      return;
-    }
-    let cancelled = false;
-    const t = setTimeout(() => {
-      window.api.checkHostRepo(hostGitDir).then((r) => {
-        if (!cancelled) setRepoCheck(r);
-      });
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [hostGitDir, pathTouched]);
+  }, [projectId]);
 
   // Any deviation from the initial form (config-prefilled defaults included)
   // counts as unsaved changes.
@@ -168,7 +141,6 @@ export default function NewRequestWindow(): React.ReactElement {
     !!title ||
     !!requestText ||
     !requestAttach.isEmpty ||
-    hostGitDir !== defaults.hostGitDir ||
     ctxDraft !== defaults.ctxDraft ||
     contextDirs.length > 0 ||
     model !== defaults.model ||
@@ -203,31 +175,25 @@ export default function NewRequestWindow(): React.ReactElement {
     setCtxDraft('');
   };
 
-  const canCreate = requestText.trim() && hostGitDir.trim() && repoCheck?.valid !== false;
+  const canCreate = requestText.trim() && !!project;
 
   const create = async () => {
-    if (!canCreate || validating) return;
-    // Always re-validate the repo path right before creating, even if the
-    // user never touched the field (e.g. the prefilled default) or an
-    // earlier check is stale — the button stays disabled below if this fails.
-    setValidating(true);
-    const check = await window.api.checkHostRepo(hostGitDir);
-    setRepoCheck(check);
-    setValidating(false);
-    if (!check.valid) return;
-
+    if (!canCreate || creating || !project) return;
     setCreating(true);
+    setCreateError(null);
     try {
       await window.api.createTask({
         title: title || 'Untitled',
         requestText: requestAttach.withAttachments(requestText),
         baseBranch,
-        hostGitDir,
+        projectId: project.id,
         contextDirs,
         model: model || undefined,
         effort: effort || undefined,
       });
       window.close(); // task shows up in the main inbox via the broadcast
+    } catch (e) {
+      setCreateError(e instanceof Error ? e.message : String(e));
     } finally {
       setCreating(false);
     }
@@ -237,24 +203,24 @@ export default function NewRequestWindow(): React.ReactElement {
     <div className="compose-window">
       <h2>New request</h2>
 
-      <label className="field-label">Host repo path</label>
-      <PathAutocomplete
-        value={hostGitDir}
-        onChange={(v) => {
-          setPathTouched(true);
-          setHostGitDir(v);
-        }}
-        placeholder="Host repo path (e.g. /home/you/proj)"
-      />
-      {repoCheck && (
-        <div className={`repo-check ${repoCheck.valid ? 'ok' : 'bad'}`}>
-          {repoCheck.valid ? '✓ git repository' : `✕ ${repoCheck.error || 'not a git repository'}`}
-        </div>
-      )}
+      <label className="field-label">Project</label>
+      <div className="repo-check ok">
+        {project ? (
+          <>
+            ✓ {project.name} — <code>{project.host_gitdir}</code>
+          </>
+        ) : (
+          'Loading…'
+        )}
+      </div>
 
       <div className="grid">
         <input placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <BranchAutocomplete value={baseBranch} onChange={setBaseBranch} hostGitDir={hostGitDir} />
+        <BranchAutocomplete
+          value={baseBranch}
+          onChange={setBaseBranch}
+          hostGitDir={project?.host_gitdir ?? ''}
+        />
       </div>
 
       <RichTextArea
@@ -310,10 +276,11 @@ export default function NewRequestWindow(): React.ReactElement {
         </label>
       </div>
 
+      {createError && <div className="repo-check bad">✕ {createError}</div>}
       <div className="compose-actions">
         <button onClick={requestClose}>Cancel</button>
-        <button className="primary" onClick={create} disabled={creating || validating || !canCreate}>
-          {creating ? 'Creating…' : validating ? 'Validating…' : 'Create task'}
+        <button className="primary" onClick={create} disabled={creating || !canCreate}>
+          {creating ? 'Creating…' : 'Create task'}
         </button>
       </div>
 

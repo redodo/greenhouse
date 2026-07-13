@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -7,12 +8,24 @@ import path from 'node:path';
 // signal audit table. review-view.md tables (thread/comment) are out of scope
 // for the skeleton.
 const SCHEMA = `
+-- A project groups requests under one git repository (design/orchestrator.md
+-- §2a). Deliberately minimal for now: a name + a repo path; the natural place
+-- to later hang per-project Containerfiles/toolchain config.
+CREATE TABLE IF NOT EXISTS project (
+  id             TEXT PRIMARY KEY,
+  name           TEXT NOT NULL,
+  host_gitdir    TEXT NOT NULL,            -- absolute path to the repo (worktree, its .git, or bare)
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS task (
   id             TEXT PRIMARY KEY,
   title          TEXT NOT NULL,
   request_text   TEXT NOT NULL,
   base_branch    TEXT NOT NULL,
   host_gitdir    TEXT NOT NULL,            -- absolute path to <repo>/.git (RO mount source)
+  project_id     TEXT NOT NULL,            -- REFERENCES project(id) — the request's repository
   session_id     TEXT NOT NULL,
   session_started INTEGER NOT NULL DEFAULT 0, -- 0 = use --session-id, 1 = --resume
   container      TEXT,
@@ -132,6 +145,10 @@ const MIGRATIONS = [
   ['turn', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
   ['turn', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['task', 'phase', 'TEXT'],
+  // Nullable here (unlike the NOT NULL fresh-schema declaration above) because
+  // ALTER TABLE ADD COLUMN can't apply a NOT NULL constraint retroactively to a
+  // dynamically-generated id — migrateProjects() below backfills it instead.
+  ['task', 'project_id', 'TEXT'],
 ];
 
 function migrate(db) {
@@ -143,11 +160,32 @@ function migrate(db) {
   }
 }
 
+// One-time data migration: the Projects layer didn't exist when this repo's
+// earlier tasks were created, so they have no project_id. Fold every orphaned
+// task into a single synthesized "Orchard" project (this repo's own working
+// project at the time Projects was introduced) rather than leaving them
+// unreachable from the new project-scoped nav.
+function migrateProjects(db) {
+  const orphans = db.prepare(`SELECT id FROM task WHERE project_id IS NULL OR project_id = ''`).all();
+  if (!orphans.length) return;
+  let project = db.prepare(`SELECT id FROM project WHERE name = ?`).get('Orchard');
+  if (!project) {
+    const id = randomUUID().slice(0, 8);
+    const t = Date.now();
+    db.prepare(
+      `INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES (?,?,?,?,?)`,
+    ).run(id, 'Orchard', '/home/jane/Projects/orchard/', t, t);
+    project = { id };
+  }
+  db.prepare(`UPDATE task SET project_id=? WHERE project_id IS NULL OR project_id=''`).run(project.id);
+}
+
 export function openDb(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
   migrate(db);
+  migrateProjects(db);
   return db;
 }

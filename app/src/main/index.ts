@@ -128,9 +128,10 @@ function openTaskWindow(taskId: string): void {
   spawnWindow(920, 800, 'Request', `task=${taskId}`);
 }
 
-// Compose a new request in its own window.
-function openNewRequestWindow(): void {
-  spawnWindow(600, 720, 'New request', 'new');
+// Compose a new request in its own window, scoped to the given project (the
+// request inherits that project's repository — see NewRequestWindow).
+function openNewRequestWindow(projectId: string): void {
+  spawnWindow(600, 720, 'New request', `new?project=${projectId}`);
 }
 
 // Configuration modal, popped out into its own window (ctrl/middle-click on
@@ -175,7 +176,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) => client!.request(cmd, args));
   ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));
-  ipcMain.on('open-new-request', () => openNewRequestWindow());
+  ipcMain.on('open-new-request', (_e, projectId: string) => openNewRequestWindow(projectId));
   ipcMain.on('open-config-window', () => openConfigWindow());
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
   ipcMain.handle('pick-directory', async (e) => {

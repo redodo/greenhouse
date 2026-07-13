@@ -43,8 +43,8 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
 
       <label className="field-label">Default base directory</label>
       <p className="hint">
-        Prefills the repository path and context directories on a new request — you can still
-        change them there.
+        Prefills the repository path on a new project, and the context directories on a new
+        request — you can still change them there.
       </p>
       <PathAutocomplete value={baseDir} onChange={setBaseDir} placeholder="/home/you/proj" />
 

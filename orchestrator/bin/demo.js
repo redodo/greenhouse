@@ -57,6 +57,10 @@ async function main() {
     setTimeout(() => rej(new Error('timed out after 240s')), 240_000),
   );
 
+  console.log('\n== create project ==');
+  const project = orch.createProject({ name: 'demo', hostGitDir: path.join(hostRepo, '.git') });
+  console.log(`created project ${project.id} (${project.name})`);
+
   console.log('\n== create task ==');
   const taskId = orch.createTask({
     title: 'Add a greeting file',
@@ -64,7 +68,7 @@ async function main() {
       'Add a new file GREETING.txt at the repo root containing exactly the line: ' +
       'hello from the adoption agent',
     baseBranch: 'main',
-    hostGitDir: path.join(hostRepo, '.git'),
+    projectId: project.id,
   });
   console.log(`created task ${taskId}\n== transitions ==`);
 

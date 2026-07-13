@@ -90,6 +90,36 @@ parked on `ask_human` frees its slot immediately (resume model).
 
 ---
 
+## 2a. Projects
+
+Every task belongs to a **project**, which groups requests under one git
+repository so the new-request form doesn't have to ask for a repo path every
+time — it inherits the project's:
+
+```sql
+CREATE TABLE project (
+  id             TEXT PRIMARY KEY,
+  name           TEXT NOT NULL,
+  host_gitdir    TEXT NOT NULL,          -- absolute path to the repo (worktree, its .git, or bare)
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL
+);
+```
+
+`task.project_id` references it; `task.host_gitdir` is still populated (copied
+from the project at task-creation time) rather than joined on every read,
+since so much of the git-ops path (`ensureContainer`, `hostRepoDir`,
+`refreshUpstream`, Adopt/Merge) already keys off `task.host_gitdir` directly.
+
+The nav rail shows projects the way Discord shows servers — one icon per
+project, with an always-present "add project" action below the list — and the
+request sidebar shows whichever project is currently selected. Deliberately
+minimal for now (just a name + a repo path); this is also the natural future
+home for the per-project Containerfile/toolchain layering noted in §11 and
+`container-sandbox.md` §10, once that lands.
+
+---
+
 ## 3. Turns — the unit of scheduling
 
 Everything the agent does is a **turn**: one `claude -r` invocation that runs

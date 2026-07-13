@@ -31,33 +31,6 @@ export function LogoIcon(): React.ReactElement {
   );
 }
 
-// Requests: a request/document arriving into an inbox tray (incoming arrow +
-// tray with an open "mouth"). Mirrors the old 📥 semantics, bespoke to the app.
-export function RequestsIcon(): React.ReactElement {
-  return (
-    <svg
-      className="rail-svg"
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {/* tray body */}
-      <path d="M20 13v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4" />
-      {/* tray mouth: flaps dipping to the opening */}
-      <path d="M4 13h4l1.5 2.5h5L16 13h4" />
-      {/* incoming arrow dropping in */}
-      <path d="M12 3v7" />
-      <path d="M9 7l3 3 3-3" />
-    </svg>
-  );
-}
-
 // Configuration nav-rail icon: a gear.
 export function GearIcon(): React.ReactElement {
   return (
@@ -122,6 +95,27 @@ export function TokenMissingIcon(): React.ReactElement {
       <path d="M12 3.5 21.5 20h-19Z" />
       <path d="M12 9.5v5" />
       <circle cx="12" cy="17.2" r="0.15" fill="currentColor" />
+    </svg>
+  );
+}
+
+// Add-project nav-rail icon: a plain plus, Discord-style "add a server".
+export function PlusIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
     </svg>
   );
 }

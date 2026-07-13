@@ -15,12 +15,14 @@ import './styles.css';
 // Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
 installTouchpadScroll();
 
-// Window routing by URL hash: #new = compose window, #config = configuration
-// popout, #task=<id> = task popout, otherwise the main app (sidebar + detail).
+// Window routing by URL hash: #new(?project=<id>) = compose window,
+// #config = configuration popout, #task=<id> = task popout, otherwise the
+// main app (sidebar + detail).
 const hash = window.location.hash.replace(/^#/, '');
 const taskMatch = hash.match(/^task=([\w-]+)$/);
-const root = hash === 'new' ? (
-  <NewRequestWindow />
+const newMatch = hash.match(/^new(?:\?project=([\w-]+))?$/);
+const root = newMatch ? (
+  <NewRequestWindow projectId={newMatch[1] ?? ''} />
 ) : hash === 'config' ? (
   <ConfigWindow />
 ) : taskMatch ? (

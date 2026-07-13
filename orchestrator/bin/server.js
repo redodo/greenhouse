@@ -31,6 +31,7 @@ for (const ev of [
   'token:setup',
   'token:updated',
   'config:updated',
+  'project:created',
 ]) {
   orch.on(ev, (data) => send({ type: 'event', name: ev, data }));
 }
@@ -40,6 +41,9 @@ const handlers = {
   getTask: ({ id }) => orch.getTask(id),
   getConfig: () => orch.getConfig(),
   saveSettings: (args) => orch.saveSettings(args),
+  listProjects: () => orch.listProjects(),
+  getProject: ({ id }) => orch.getProject(id),
+  createProject: (args) => orch.createProject(args),
   createTask: (args) => orch.createTask(args),
   checkHostRepo: ({ hostGitDir }) => orch.checkHostRepo(hostGitDir),
   listBranches: ({ hostGitDir }) => orch.listBranches(hostGitDir),
