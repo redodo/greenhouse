@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine } from './highlight';
-import { AttachmentStrip, useAttachments, type Attachments } from './attachments';
+import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 
 // Stable hash of a file's diff content, so "viewed" auto-clears when it changes.
@@ -328,14 +328,13 @@ export default function ReviewView({
 }): React.ReactElement {
   const [review, setReview] = useState<Review | null>(null);
   const [viewFiles, setViewFiles] = useState<DiffFile[] | null>(null); // per-commit diff
+  // Only *which* line is being composed on lives here (needed to render the
+  // selection highlight/single-composer-at-a-time behavior across files); the
+  // draft text itself lives in CommentComposer's own state below so typing
+  // doesn't re-render this component (and every file's diff table with it —
+  // see the comment on CommentComposer).
   const [composing, setComposing] = useState<Composing | null>(null);
-  const [draft, setDraft] = useState('');
-  // Attachments live here (not in FileDiff) so they follow the single open
-  // composer and clear together with the draft on send.
-  const draftAttach = useAttachments();
   const barRef = useBarHeightRef();
-  const [note, setNote] = useState('');
-  const noteAttach = useAttachments();
   const [busy, setBusy] = useState('');
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
@@ -358,7 +357,9 @@ export default function ReviewView({
   // doesn't lock up input — a new task selection can preempt it.
   const [rendering, startRender] = useTransition();
 
-  const load = () =>
+  // Stable identity (deps: taskId/onMeta rarely change) so it can be handed to
+  // memoized FileDiff children as onReload without busting their memoization.
+  const load = useCallback(() => {
     window.api.getReview(taskId).then((r) => {
       onMeta?.({
         commits: r.commits.length,
@@ -369,6 +370,7 @@ export default function ReviewView({
       });
       startRender(() => setReview(r));
     });
+  }, [taskId, onMeta]);
 
   useEffect(() => {
     load();
@@ -421,78 +423,91 @@ export default function ReviewView({
     if (viewed.size) setCollapsed(viewed);
   }, [review]);
 
-  // Conversation renders nothing (its UI lives in TaskDetail); bail before
-  // the loading box so it never flashes on that tab.
-  if (tab === 'conversation') return <></>;
-  if (!review) return <div className="review-panel">Loading…</div>;
-
-  const files = view === 'ALL' ? review.diff.files : (viewFiles ?? []);
   // In ALL view show every thread on its (migrated) display line; in a commit
   // view show only threads anchored to that commit, on their anchor line.
   // Key threads by file + side + line so comments on deleted (LEFT) lines show
   // too. Migration only moves RIGHT-side anchors, so LEFT anchors use their
   // original line.
-  const threadsByLine = new Map<string, Thread[]>();
-  // Lines covered by a range thread's span (excluding its end line, where the
-  // thread card itself renders) — highlighted with a marker in the gutter.
-  const rangeCovered = new Set<string>();
-  for (const t of review.threads) {
-    if (view !== 'ALL' && t.anchor_commit !== view) continue;
-    const line =
-      t.anchor_side === 'RIGHT' && view === 'ALL' ? (t.display_line ?? t.anchor_line) : t.anchor_line;
-    const key = `${t.anchor_file}:${t.anchor_side}:${line}`;
-    (threadsByLine.get(key) ?? threadsByLine.set(key, []).get(key)!).push(t);
-    if (t.anchor_start_line != null) {
-      const start = line - (t.anchor_line - t.anchor_start_line); // range moves rigidly with the anchor
-      for (let ln = start; ln < line; ln++) rangeCovered.add(`${t.anchor_file}:${t.anchor_side}:${ln}`);
+  // Memoized (keyed on review/view, not recomputed on every unrelated
+  // re-render) so the Map/Set identity stays stable and memoized FileDiff
+  // children below can actually bail out on it.
+  const { threadsByLine, rangeCovered } = useMemo(() => {
+    const threadsByLine = new Map<string, Thread[]>();
+    // Lines covered by a range thread's span (excluding its end line, where
+    // the thread card itself renders) — highlighted with a marker in the
+    // gutter.
+    const rangeCovered = new Set<string>();
+    if (!review) return { threadsByLine, rangeCovered };
+    for (const t of review.threads) {
+      if (view !== 'ALL' && t.anchor_commit !== view) continue;
+      const line =
+        t.anchor_side === 'RIGHT' && view === 'ALL' ? (t.display_line ?? t.anchor_line) : t.anchor_line;
+      const key = `${t.anchor_file}:${t.anchor_side}:${line}`;
+      (threadsByLine.get(key) ?? threadsByLine.set(key, []).get(key)!).push(t);
+      if (t.anchor_start_line != null) {
+        const start = line - (t.anchor_line - t.anchor_start_line); // range moves rigidly with the anchor
+        for (let ln = start; ln < line; ln++) rangeCovered.add(`${t.anchor_file}:${t.anchor_side}:${ln}`);
+      }
     }
-  }
-  const pendingCount = review.threads.filter((t) => t.submitted === 0).length;
-  const viewedCount = files.filter((f) => review.viewedFiles[f.path] === fileHash(f)).length;
-  const working = review.task.run_state === 'running' || review.task.run_state === 'blocked';
-  const base = review.task.base_branch;
-  const readOnly = review.adopted; // adopted → history view, no editing
+    return { threadsByLine, rangeCovered };
+  }, [review, view]);
 
-  const addComment = async () => {
-    const body = draftAttach.withAttachments(draft);
-    if (!body.trim() || !composing) return;
-    // Anchor to the viewed commit; 'ALL' → default (head). Range comments
-    // anchor at the END line with startLine marking the range start.
-    await window.api.addComment({
-      taskId,
-      file: composing.file,
-      line: composing.end,
-      side: composing.side,
-      body,
-      commit: view === 'ALL' ? undefined : view,
-      startLine: composing.start < composing.end ? composing.start : undefined,
-    });
-    setDraft('');
-    draftAttach.clear();
-    setComposing(null);
-    load();
-  };
-  const toggleCollapse = (path: string) =>
-    setCollapsed((prev) => {
-      const n = new Set(prev);
-      n.has(path) ? n.delete(path) : n.add(path);
-      return n;
-    });
-  const toggleViewed = (file: DiffFile, viewed: boolean) => {
+  // Stable identities so memoized FileDiff children only re-render for files
+  // they actually apply to, not on every unrelated state change (collapsing a
+  // different file, opening a composer elsewhere, etc).
+  const addComment = useCallback(
+    async (body: string) => {
+      if (!body.trim() || !composing) return;
+      // Anchor to the viewed commit; 'ALL' → default (head). Range comments
+      // anchor at the END line with startLine marking the range start.
+      await window.api.addComment({
+        taskId,
+        file: composing.file,
+        line: composing.end,
+        side: composing.side,
+        body,
+        commit: view === 'ALL' ? undefined : view,
+        startLine: composing.start < composing.end ? composing.start : undefined,
+      });
+      setComposing(null);
+      load();
+    },
+    [composing, view, taskId, load],
+  );
+  const toggleCollapse = useCallback(
+    (path: string) =>
+      setCollapsed((prev) => {
+        const n = new Set(prev);
+        n.has(path) ? n.delete(path) : n.add(path);
+        return n;
+      }),
+    [],
+  );
+  const toggleViewed = useCallback((file: DiffFile, viewed: boolean) => {
     window.api.setFileViewed(taskId, file.path, viewed ? fileHash(file) : null);
     setCollapsed((prev) => {
       const n = new Set(prev);
       viewed ? n.add(file.path) : n.delete(file.path); // viewing collapses; unviewing expands
       return n;
     });
-  };
+  }, [taskId]);
 
-  const submit = async () => {
+  // Conversation renders nothing (its UI lives in TaskDetail); bail before
+  // the loading box so it never flashes on that tab.
+  if (tab === 'conversation') return <></>;
+  if (!review) return <div className="review-panel">Loading…</div>;
+
+  const files = view === 'ALL' ? review.diff.files : (viewFiles ?? []);
+  const pendingCount = review.threads.filter((t) => t.submitted === 0).length;
+  const viewedCount = files.filter((f) => review.viewedFiles[f.path] === fileHash(f)).length;
+  const working = review.task.run_state === 'running' || review.task.run_state === 'blocked';
+  const base = review.task.base_branch;
+  const readOnly = review.adopted; // adopted → history view, no editing
+
+  const submit = async (note: string | undefined) => {
     setBusy('submitting');
     try {
-      await window.api.submitReview(taskId, noteAttach.withAttachments(note) || undefined);
-      setNote('');
-      noteAttach.clear();
+      await window.api.submitReview(taskId, note);
     } finally {
       setBusy('');
       load();
@@ -660,24 +675,7 @@ export default function ReviewView({
                 <span className="spinner">●</span> rendering…
               </span>
             )}
-            <div className="note-wrap">
-              <RichTextArea
-                className="note"
-                placeholder="Overall review note (optional) — paste a screenshot to attach it"
-                value={note}
-                onChange={setNote}
-                onImageFiles={noteAttach.addFiles}
-                onSubmit={() => {
-                  if (!busy && (pendingCount > 0 || note || !noteAttach.isEmpty)) submit();
-                }}
-              />
-              <AttachmentStrip attach={noteAttach} />
-            </div>
-            <button onClick={submit} disabled={!!busy || (pendingCount === 0 && !note && noteAttach.isEmpty)}>
-              {busy === 'submitting'
-                ? 'Submitting…'
-                : `Submit review${pendingCount ? ` (${pendingCount})` : ''}`}
-            </button>
+            <ReviewNoteBox pendingCount={pendingCount} busy={!!busy} busyLabel={busy} onSubmit={submit} />
             <button
               className="adopt"
               onClick={() => setAdoptBranch(`feature/${slug(review.task.title)}`)}
@@ -787,15 +785,12 @@ export default function ReviewView({
               readOnly={readOnly}
               collapsed={collapsed.has(f.path)}
               viewed={review.viewedFiles[f.path] === fileHash(f)}
-              onToggleCollapse={() => toggleCollapse(f.path)}
-              onToggleViewed={(v) => toggleViewed(f, v)}
+              onToggleCollapse={toggleCollapse}
+              onToggleViewed={toggleViewed}
               threadsByLine={threadsByLine}
               rangeCovered={rangeCovered}
               composing={composing}
               setComposing={setComposing}
-              draft={draft}
-              setDraft={setDraft}
-              draftAttach={draftAttach}
               onAdd={addComment}
             />
           ))}
@@ -805,7 +800,13 @@ export default function ReviewView({
   );
 }
 
-function FileDiff({
+// Memoized: on a large diff, ReviewView re-renders far more often than any
+// individual file's content changes (toggling collapse/viewed on one file,
+// opening a composer, an unrelated busy/adopt-form state change, …). Without
+// this, every one of those re-mounts and re-diffs every file's full hunk
+// table. Props are kept referentially stable by the caller (useCallback/
+// useMemo above) specifically so this bails out in the common case.
+const FileDiff = React.memo(function FileDiff({
   file,
   taskId,
   onReload,
@@ -818,9 +819,6 @@ function FileDiff({
   rangeCovered,
   composing,
   setComposing,
-  draft,
-  setDraft,
-  draftAttach,
   onAdd,
 }: {
   file: DiffFile;
@@ -829,16 +827,13 @@ function FileDiff({
   readOnly: boolean;
   collapsed: boolean;
   viewed: boolean;
-  onToggleCollapse: () => void;
-  onToggleViewed: (viewed: boolean) => void;
+  onToggleCollapse: (path: string) => void;
+  onToggleViewed: (file: DiffFile, viewed: boolean) => void;
   threadsByLine: Map<string, Thread[]>;
   rangeCovered: Set<string>;
   composing: Composing | null;
   setComposing: (c: Composing | null) => void;
-  draft: string;
-  setDraft: (s: string) => void;
-  draftAttach: Attachments;
-  onAdd: () => void;
+  onAdd: (body: string) => void;
 }): React.ReactElement {
   // Precompute syntax-highlighted HTML per line once per file (not on every
   // keystroke in the comment composer).
@@ -892,7 +887,7 @@ function FileDiff({
   return (
     <div id={fileDomId(file.path)} className={`file ${viewed ? 'viewed' : ''}`}>
       <div className="file-head">
-        <button className="collapse-toggle" onClick={onToggleCollapse} title={collapsed ? 'Expand' : 'Collapse'}>
+        <button className="collapse-toggle" onClick={() => onToggleCollapse(file.path)} title={collapsed ? 'Expand' : 'Collapse'}>
           {collapsed ? '▸' : '▾'}
         </button>
         <span className={`fstatus ${file.status}`}>{file.status[0].toUpperCase()}</span>
@@ -902,7 +897,7 @@ function FileDiff({
           {stat.del > 0 && <span className="dels">−{stat.del}</span>}
         </span>
         <label className="viewed-toggle" title="Mark file as viewed">
-          <input type="checkbox" checked={viewed} onChange={(e) => onToggleViewed(e.target.checked)} />
+          <input type="checkbox" checked={viewed} onChange={(e) => onToggleViewed(file, e.target.checked)} />
           Viewed
         </label>
       </div>
@@ -971,30 +966,20 @@ function FileDiff({
                       <tr className="thread-row">
                         <td className="ln" colSpan={2} />
                         <td className="code">
-                          <div className="composer">
-                            <RichTextArea
-                              autoFocus
-                              minRows={2}
-                              value={draft}
-                              placeholder={
-                                composing!.start < composing!.end
-                                  ? `Comment on lines ${composing!.start}–${composing!.end}…`
-                                  : `Comment on line ${line}…`
-                              }
-                              onChange={setDraft}
-                              onImageFiles={draftAttach.addFiles}
-                              onSubmit={onAdd}
-                            />
-                            <AttachmentStrip attach={draftAttach} />
-                            <div>
-                              <button onClick={onAdd}>
-                                {composing!.start < composing!.end
-                                  ? `Comment on lines ${composing!.start}–${composing!.end}`
-                                  : 'Add comment'}
-                              </button>
-                              <button onClick={() => setComposing(null)}>Cancel</button>
-                            </div>
-                          </div>
+                          <CommentComposer
+                            placeholder={
+                              composing!.start < composing!.end
+                                ? `Comment on lines ${composing!.start}–${composing!.end}…`
+                                : `Comment on line ${line}…`
+                            }
+                            buttonLabel={
+                              composing!.start < composing!.end
+                                ? `Comment on lines ${composing!.start}–${composing!.end}`
+                                : 'Add comment'
+                            }
+                            onAdd={onAdd}
+                            onCancel={() => setComposing(null)}
+                          />
                         </td>
                       </tr>
                     )}
@@ -1007,6 +992,94 @@ function FileDiff({
       </table>
       )}
     </div>
+  );
+});
+
+// A single inline line-comment composer. Its draft text is local state, not
+// lifted to ReviewView/FileDiff: on a large diff, lifting it there meant every
+// keystroke re-rendered the entire file list (hundreds/thousands of diff rows)
+// just to update one small textarea. Scoping it here means a keystroke only
+// re-renders this component.
+function CommentComposer({
+  placeholder,
+  buttonLabel,
+  onAdd,
+  onCancel,
+}: {
+  placeholder: string;
+  buttonLabel: string;
+  onAdd: (body: string) => void;
+  onCancel: () => void;
+}): React.ReactElement {
+  const [draft, setDraft] = useState('');
+  const draftAttach = useAttachments();
+  const send = () => {
+    const body = draftAttach.withAttachments(draft);
+    if (!body.trim()) return;
+    onAdd(body);
+  };
+  return (
+    <div className="composer">
+      <RichTextArea
+        autoFocus
+        minRows={2}
+        value={draft}
+        placeholder={placeholder}
+        onChange={setDraft}
+        onImageFiles={draftAttach.addFiles}
+        onSubmit={send}
+      />
+      <AttachmentStrip attach={draftAttach} />
+      <div>
+        <button onClick={send}>{buttonLabel}</button>
+        <button onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+// The overall review-note textarea + submit button. Same reasoning as
+// CommentComposer: the note text is local state so typing it doesn't re-render
+// ReviewView (and with it every file's diff table).
+function ReviewNoteBox({
+  pendingCount,
+  busy,
+  busyLabel,
+  onSubmit,
+}: {
+  pendingCount: number;
+  busy: boolean;
+  busyLabel: string;
+  onSubmit: (note: string | undefined) => void;
+}): React.ReactElement {
+  const [note, setNote] = useState('');
+  const noteAttach = useAttachments();
+  const send = () => {
+    onSubmit(noteAttach.withAttachments(note) || undefined);
+    setNote('');
+    noteAttach.clear();
+  };
+  return (
+    <>
+      <div className="note-wrap">
+        <RichTextArea
+          className="note"
+          placeholder="Overall review note (optional) — paste a screenshot to attach it"
+          value={note}
+          onChange={setNote}
+          onImageFiles={noteAttach.addFiles}
+          onSubmit={() => {
+            if (!busy && (pendingCount > 0 || note || !noteAttach.isEmpty)) send();
+          }}
+        />
+        <AttachmentStrip attach={noteAttach} />
+      </div>
+      <button onClick={send} disabled={busy || (pendingCount === 0 && !note && noteAttach.isEmpty)}>
+        {busyLabel === 'submitting'
+          ? 'Submitting…'
+          : `Submit review${pendingCount ? ` (${pendingCount})` : ''}`}
+      </button>
+    </>
   );
 }
 

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<!--
+  Before/after benchmark for the ReviewView.tsx typing-lag fix (the overall
+  review note and the inline per-line comment composer used to hold their
+  text as ReviewView state, so every keystroke re-rendered every file's full
+  diff table).
+
+  This is a from-scratch reproduction of just that mechanism using real
+  React (UMD build, no bundler/JSX needed) — like bench-scroll.html, not a
+  pixel-perfect clone of ReviewView/FileDiff, just the same shape: a synthetic
+  diff of N files x M rows each, and two variants of "type into a box that
+  sits above the file list":
+    "old" — the textarea's value is state on the SAME component that maps
+      over the files, mirroring ReviewView before the fix: no React.memo on
+      the file component, and fresh handler/Map/Set props built every render.
+    "new" — the textarea's value is local state on its own child component
+      (mirroring the extracted ReviewNoteBox/CommentComposer), and the file
+      component is React.memo'd with stable props, mirroring the fix.
+
+  Driven by scripts/bench-review-typing.sh over CDP, comparing Chromium's own
+  Performance.getMetrics deltas while typing a run of characters into each
+  variant's box.
+-->
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<div id="old-root"></div>
+<div id="new-root"></div>
+<script src="../node_modules/react/umd/react.development.js"></script>
+<script src="../node_modules/react-dom/umd/react-dom.development.js"></script>
+<script>
+const h = React.createElement;
+
+// Synthetic diff at the same ~7k-row scale bench-scroll.html uses as its
+// "large diff" reference (the request behind it was 23 files/~1200 changed
+// lines — this pads each file out with context rows so the total node count
+// is big enough for a full unmemoized re-render to be measurable at all).
+const FILES = Array.from({ length: 24 }, (_, fi) => ({
+  path: `src/module-${fi}.ts`,
+  lines: Array.from({ length: 300 }, (_, li) => `  const line_${fi}_${li} = doSomething(${li}); // context`),
+}));
+
+const renderCounts = { old: 0, new: 0 };
+
+// FileDiff-equivalent: one <table> of rows per file, each row wrapping its
+// text in a nested <span> (stand-in for the real syntax-highlight markup).
+function makeFileDiff(memoize, counterKey) {
+  const FileDiff = ({ file, collapsed, onToggle }) => {
+    renderCounts[counterKey]++;
+    return h('div', null,
+      h('button', { onClick: () => onToggle(file.path) }, collapsed ? 'expand' : 'collapse'),
+      !collapsed && h('table', null, h('tbody', null,
+        file.lines.map((l, i) => h('tr', { key: i }, h('td', null, h('span', null, l))))
+      ))
+    );
+  };
+  return memoize ? React.memo(FileDiff) : FileDiff;
+}
+const FileDiffOld = makeFileDiff(false, 'old');
+const FileDiffNew = makeFileDiff(true, 'new');
+
+// ---- OLD: note text is state on the same component that renders the file list ----
+function OldReview() {
+  const [note, setNote] = React.useState('');
+  const [collapsed, setCollapsed] = React.useState(() => new Set());
+  const toggleCollapse = (path) => setCollapsed(prev => {
+    const n = new Set(prev);
+    n.has(path) ? n.delete(path) : n.add(path);
+    return n;
+  });
+  return h('div', null,
+    h('textarea', { id: 'old-note', value: note, onChange: e => setNote(e.target.value) }),
+    FILES.map(f => h(FileDiffOld, {
+      key: f.path,
+      file: f,
+      collapsed: collapsed.has(f.path),
+      // fresh closure every render, same as the pre-fix onToggleCollapse={() => toggleCollapse(f.path)}
+      onToggle: () => toggleCollapse(f.path),
+    }))
+  );
+}
+
+// ---- NEW: note text is local state on its own child; file list is memoized with stable props ----
+function NoteBox() {
+  const [note, setNote] = React.useState('');
+  return h('textarea', { id: 'new-note', value: note, onChange: e => setNote(e.target.value) });
+}
+function NewReview() {
+  const [collapsed, setCollapsed] = React.useState(() => new Set());
+  const toggleCollapse = React.useCallback((path) => setCollapsed(prev => {
+    const n = new Set(prev);
+    n.has(path) ? n.delete(path) : n.add(path);
+    return n;
+  }), []);
+  return h('div', null,
+    h(NoteBox, null),
+    FILES.map(f => h(FileDiffNew, {
+      key: f.path,
+      file: f,
+      collapsed: collapsed.has(f.path),
+      onToggle: toggleCollapse,
+    }))
+  );
+}
+
+const oldRoot = ReactDOM.createRoot(document.getElementById('old-root'));
+const newRoot = ReactDOM.createRoot(document.getElementById('new-root'));
+oldRoot.render(h(OldReview));
+newRoot.render(h(NewReview));
+
+// Type `text` into `#id` one character at a time via the same path a real
+// keystroke takes: set .value, then dispatch a native 'input' event so
+// React's delegated listener picks it up, yielding a frame between
+// characters so each keystroke gets its own commit+paint like real typing
+// does. Must go through the ORIGINAL (unpatched) HTMLTextAreaElement
+// prototype setter, not `el.value +=` directly — React patches that setter
+// to track the last value it rendered, so a plain assignment looks like a
+// no-op to its change detection and `onChange` never fires (same trick React
+// Testing Library uses to simulate typing into a controlled input).
+const nativeSetValue = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+async function typeInto(id, text) {
+  const el = document.getElementById(id);
+  el.focus();
+  for (const ch of text) {
+    nativeSetValue.call(el, el.value + ch);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(requestAnimationFrame);
+  }
+}
+
+window.__runPhase = async (which) => {
+  renderCounts[which] = 0;
+  const t0 = performance.now();
+  if (which === 'old') await typeInto('old-note', 'the quick brown fox jumps over');
+  else await typeInto('new-note', 'the quick brown fox jumps over');
+  return { wallMs: performance.now() - t0, fileRenders: renderCounts[which] };
+};
+
+window.__ready = true;
+</script>
+</body>
+</html>
