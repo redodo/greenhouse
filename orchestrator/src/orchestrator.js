@@ -133,6 +133,12 @@ export class Orchestrator extends EventEmitter {
     const ctx = Array.isArray(contextDirs)
       ? contextDirs.map((d) => path.resolve(d)).filter(Boolean)
       : [];
+    // If the caller didn't specify model/effort (e.g. the new-request form's
+    // "default" option), fall back to the Configuration-modal defaults so the
+    // task is actually created with them rather than silently landing null.
+    const settings = readSettings(this.config.settingsFile);
+    const effectiveModel = model || settings.model || null;
+    const effectiveEffort = effort || settings.effort || null;
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,session_id,
@@ -141,7 +147,7 @@ export class Orchestrator extends EventEmitter {
       )
       .run(
         id, title, requestText, baseBranch, path.resolve(hostGitDir), uuid, ws,
-        JSON.stringify(ctx), model || null, effort || null, t, t,
+        JSON.stringify(ctx), effectiveModel, effectiveEffort, t, t,
       );
     const task = this.getTask(id);
     // the request is nothing special: it's the first message of the conversation
