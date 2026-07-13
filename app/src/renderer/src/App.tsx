@@ -54,6 +54,32 @@ function stateLabel(t: Task): string {
   return t.lifecycle.replace(/_/g, ' ').toLowerCase();
 }
 
+// The only cases worth spending contrast on: everything else relies on the
+// (already-present) muted dot/text, so color stays scarce and meaningful.
+function needsAttention(t: Task): boolean {
+  return t.waiting_for === 'human' || t.lifecycle === 'FAILED' || t.run_state === 'blocked';
+}
+
+function fmtCost(t: Task): string | null {
+  if (!t.tokens_used) return null;
+  const tok = t.tokens_used >= 1000 ? `${Math.round(t.tokens_used / 1000)}k tok` : `${t.tokens_used} tok`;
+  return `$${t.cost_usd.toFixed(2)} · ${tok}`;
+}
+
+type Density = 'compact' | 'cozy' | 'grouped';
+
+const DENSITY_OPTIONS: { key: Density; label: string; hint: string }[] = [
+  { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
+  { key: 'cozy', label: 'Cozy', hint: 'Two lines with cost/progress — more detail per request' },
+  { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first' },
+];
+
+const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
+  { key: 'attn', label: 'Needs you', filter: needsAttention },
+  { key: 'active', label: 'In progress', filter: (t) => !needsAttention(t) && !isResolved(t) },
+  { key: 'done', label: 'Done', filter: (t) => !needsAttention(t) && isResolved(t) },
+];
+
 export default function App(): React.ReactElement {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
   const [selected, setSelected] = useState<string | null>(null);
@@ -72,6 +98,14 @@ export default function App(): React.ReactElement {
     const v = Number(localStorage.getItem('sidebarW'));
     return v >= 220 && v <= 600 ? v : 300;
   });
+  const [density, setDensity] = useState<Density>(() => {
+    const v = localStorage.getItem('inboxDensity');
+    return v === 'compact' || v === 'cozy' || v === 'grouped' ? v : 'cozy';
+  });
+  const setDensityPersist = (d: Density) => {
+    setDensity(d);
+    localStorage.setItem('inboxDensity', d);
+  };
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -153,6 +187,50 @@ export default function App(): React.ReactElement {
   const requestNewTask = () => {
     if (selectedProject) window.api.openNewRequest(selectedProject);
   };
+
+  // Shared row markup across the three density modes; only what's shown
+  // beyond the title/date changes (chip vs. state+meta line vs. nothing —
+  // grouped mode leans on its section header for status instead of per-row color).
+  const renderTaskRow = (t: Task) => (
+    <li
+      key={t.id}
+      id={taskDomId(t.id)}
+      className={`task-item ${selected === t.id ? 'active' : ''}`}
+      title="Ctrl/⌘-click or middle-click to open in a new window"
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey) window.api.openTaskWindow(t.id);
+        else setSelected(t.id);
+      }}
+      onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
+      onAuxClick={(e) => {
+        if (e.button === 1) window.api.openTaskWindow(t.id);
+      }}
+    >
+      <div className="ti-row1">
+        <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
+        <span className={`ti-title ${t.unread ? 'unread' : ''}`}>{t.title}</span>
+        {density === 'compact' && needsAttention(t) && (
+          <span className="ti-chip" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }}>
+            {stateLabel(t)}
+          </span>
+        )}
+        <span className="ti-date">{fmtWhen(t.updated_at)}</span>
+      </div>
+      {density === 'cozy' && (
+        <div className="ti-row2">
+          <span
+            className={`ti-state ${needsAttention(t) ? 'attn' : ''}`}
+            style={needsAttention(t) ? { background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' } : undefined}
+          >
+            {t.run_state === 'running' && !t.paused && <span className="spinner">●</span>}{' '}
+            {stateLabel(t)}
+          </span>
+          {fmtCost(t) && <span className="ti-cost">{fmtCost(t)}</span>}
+          {t.progress && <span className="ti-progress">{t.progress}</span>}
+        </div>
+      )}
+    </li>
+  );
 
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓, or vim-style j/k (the latter ignored while typing in a field).
@@ -309,41 +387,37 @@ export default function App(): React.ReactElement {
           </button>
         </div>
 
-        <ul className="task-list">
+        <div className="density-row" role="tablist" aria-label="Listing density">
+          {DENSITY_OPTIONS.map((d) => (
+            <button
+              key={d.key}
+              className={`density-btn ${density === d.key ? 'active' : ''}`}
+              title={d.hint}
+              onClick={() => setDensityPersist(d.key)}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+
+        <ul className={`task-list density-${density}`}>
           {list.length === 0 && (
             <li className="empty">
               {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
             </li>
           )}
-          {list.map((t) => (
-            <li
-              key={t.id}
-              id={taskDomId(t.id)}
-              className={`task-item ${selected === t.id ? 'active' : ''}`}
-              title="Ctrl/⌘-click or middle-click to open in a new window"
-              onClick={(e) => {
-                if (e.ctrlKey || e.metaKey) window.api.openTaskWindow(t.id);
-                else setSelected(t.id);
-              }}
-              onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
-              onAuxClick={(e) => {
-                if (e.button === 1) window.api.openTaskWindow(t.id);
-              }}
-            >
-              <div className="ti-row1">
-                <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
-                <span className={`ti-title ${t.unread ? 'unread' : ''}`}>{t.title}</span>
-                <span className="ti-date">{fmtWhen(t.updated_at)}</span>
-              </div>
-              <div className="ti-row2">
-                <span className="ti-state">
-                  {t.run_state === 'running' && !t.paused && <span className="spinner">●</span>}{' '}
-                  {stateLabel(t)}
-                </span>
-                {t.progress && <span className="ti-progress">{t.progress}</span>}
-              </div>
-            </li>
-          ))}
+          {density === 'grouped'
+            ? GROUPS.map((g) => {
+                const items = list.filter(g.filter);
+                if (!items.length) return null;
+                return (
+                  <React.Fragment key={g.key}>
+                    <li className="task-group-header">{g.label}</li>
+                    {items.map(renderTaskRow)}
+                  </React.Fragment>
+                );
+              })
+            : list.map(renderTaskRow)}
         </ul>
       </aside>
 
