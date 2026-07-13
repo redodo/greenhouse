@@ -389,6 +389,27 @@ export default function ReviewView({
     window.api.getDiff(taskId, view).then((d) => startRender(() => setViewFiles(d.files)));
   }, [view, taskId, review?.headCommit]);
 
+  // Keyboard shortcuts on Files changed with a specific commit selected: n/p
+  // step to the next/previous commit, mirroring CommitHeader's Prev/Next
+  // buttons (oldest → newest). Ignored while typing in a comment/note field.
+  useEffect(() => {
+    if (tab !== 'files' || view === 'ALL' || !review) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'n' && e.key !== 'p') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      const commits = review.commits;
+      const idx = commits.findIndex((c) => c.sha === view);
+      if (idx < 0) return;
+      if (e.key === 'n' && idx < commits.length - 1) setView(commits[idx + 1].sha);
+      else if (e.key === 'p' && idx > 0) setView(commits[idx - 1].sha);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, view, review, setView]);
+
   // Seed collapse state once: files already marked viewed start collapsed.
   useEffect(() => {
     if (!review || seededCollapse.current) return;
