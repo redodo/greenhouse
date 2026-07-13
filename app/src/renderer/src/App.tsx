@@ -5,7 +5,16 @@ import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
 import TaskDetail from './TaskDetail';
 import { LIFECYCLE_COLORS } from './lifecycle';
-import { GearIcon, LogoIcon, PlusIcon, TokenIcon, TokenMissingIcon } from './icons';
+import { CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, TokenIcon, TokenMissingIcon } from './icons';
+
+// The project's pages, navigable via a tab strip under the project title.
+// Only 'requests' has real content today — 'codebase' is a placeholder for a
+// future page (design/README.md's "other pages within a project" direction).
+const PROJECT_PAGES = [
+  { key: 'requests', label: 'Requests', icon: InboxIcon },
+  { key: 'codebase', label: 'Codebase', icon: CodeIcon },
+] as const;
+type ProjectPage = (typeof PROJECT_PAGES)[number]['key'];
 
 // Gmail-inbox-style timestamp: time if today, "Mon D" if this year, else date.
 function fmtWhen(ts: number): string {
@@ -166,6 +175,8 @@ export default function App(): React.ReactElement {
   // Configured on the Configuration screen (Config settings), not here — it's
   // an app-level preference shared across popout windows, same as baseDir/model.
   const [density, setDensity] = useState<Density>('cozy');
+  // Which project page the tab strip under the project title has selected.
+  const [projectPage, setProjectPage] = useState<ProjectPage>('requests');
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -436,43 +447,61 @@ export default function App(): React.ReactElement {
           </button>
         </div>
 
-        <ul className={`task-list density-${density}`}>
-          {list.length === 0 && (
-            <li className="empty">
-              {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
-            </li>
-          )}
-          {density === 'grouped'
-            ? GROUPS.map((g) => {
-                const items = groupedList[g.key];
-                if (!items.length) return null;
-                return (
-                  <React.Fragment key={g.key}>
-                    <li className="task-group-header">{g.label}</li>
-                    {items.map((t) => (
-                      <TaskRow
-                        key={t.id}
-                        task={t}
-                        isSelected={selected === t.id}
-                        density={density}
-                        onSelect={selectRow}
-                        onOpenWindow={openRowWindow}
-                      />
-                    ))}
-                  </React.Fragment>
-                );
-              })
-            : list.map((t) => (
-                <TaskRow
-                  key={t.id}
-                  task={t}
-                  isSelected={selected === t.id}
-                  density={density}
-                  onSelect={selectRow}
-                  onOpenWindow={openRowWindow}
-                />
-              ))}
-        </ul>
+        <div className="project-tabs">
+          {PROJECT_PAGES.map((p) => (
+            <button
+              key={p.key}
+              className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
+              title={p.label}
+              onClick={() => setProjectPage(p.key)}
+            >
+              <p.icon />
+              <span className="project-tab-label">{p.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {projectPage === 'codebase' && <div className="project-page-placeholder">Codebase — coming soon.</div>}
+
+        {projectPage === 'requests' && (
+          <ul className={`task-list density-${density}`}>
+            {list.length === 0 && (
+              <li className="empty">
+                {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
+              </li>
+            )}
+            {density === 'grouped'
+              ? GROUPS.map((g) => {
+                  const items = groupedList[g.key];
+                  if (!items.length) return null;
+                  return (
+                    <React.Fragment key={g.key}>
+                      <li className="task-group-header">{g.label}</li>
+                      {items.map((t) => (
+                        <TaskRow
+                          key={t.id}
+                          task={t}
+                          isSelected={selected === t.id}
+                          density={density}
+                          onSelect={selectRow}
+                          onOpenWindow={openRowWindow}
+                        />
+                      ))}
+                    </React.Fragment>
+                  );
+                })
+              : list.map((t) => (
+                  <TaskRow
+                    key={t.id}
+                    task={t}
+                    isSelected={selected === t.id}
+                    density={density}
+                    onSelect={selectRow}
+                    onOpenWindow={openRowWindow}
+                  />
+                ))}
+          </ul>
+        )}
       </aside>
 
       <div className="resizer" onMouseDown={startResize} title="Drag to resize" />

@@ -120,6 +120,46 @@ export function PlusIcon(): React.ReactElement {
   );
 }
 
+// Project-tab icon: angle brackets, for the "Codebase" page.
+export function CodeIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 6 3 12l6 6" />
+      <path d="M15 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+// Project-tab icon: an inbox tray, for the "Requests" page.
+export function InboxIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 12h4l2 3h4l2-3h4" />
+      <path d="M4 12 5.5 5h13L20 12v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z" />
+    </svg>
+  );
+}
+
 // Folder-picker button icon, used next to path inputs to open the OS directory
 // chooser.
 export function FolderIcon(): React.ReactElement {

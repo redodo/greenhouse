@@ -193,6 +193,54 @@ samp {
   font-size: 12px;
   padding: 5px 10px;
 }
+/* Project-page tab strip: GitHub-PR-style underline tabs (reuses .req-tab's
+   visual language, styles.css:557) sized to always fit the sidebar's width
+   (never a horizontal scrollbar) — each tab shrinks evenly, and once the
+   strip gets too narrow for labels a container query drops to icon-only
+   rather than truncating or scrolling. */
+.project-tabs {
+  container-type: inline-size;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+.project-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  padding: 8px 6px;
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.project-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (max-width: 260px) {
+  .project-tab-label {
+    display: none;
+  }
+}
+.project-tab:hover {
+  color: var(--text);
+}
+.project-tab.active {
+  color: #fff;
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.project-page-placeholder {
+  padding: 24px 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .density-row {
   display: flex;
   gap: 4px;
