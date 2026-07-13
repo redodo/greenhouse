@@ -101,6 +101,8 @@ export type Task = {
   progress: string | null;
   tokens_used: number;
   cost_usd: number;
+  current_turn_tokens_used: number | null; // running turn's own usage; null when no turn is running
+  current_turn_cost_usd: number | null;
   head_commit: string | null;
   pending_payload: string | null;
   error: string | null;

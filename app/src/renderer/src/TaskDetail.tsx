@@ -8,7 +8,9 @@ import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 
 // The task's linear conversation: backfills from getConversation, then appends
-// 'message:added' events.
+// 'message:added' events and applies 'message:updated' ones in place (e.g. a
+// questions/submission message's cost getting filled in once the turn's own
+// total_cost_usd is actually known — see finalizeTurnCost in the orchestrator).
 function useConversation(taskId: string): Message[] {
   const [messages, setMessages] = useState<Message[]>([]);
   useEffect(() => {
@@ -18,6 +20,9 @@ function useConversation(taskId: string): Message[] {
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'message:added' && data.taskId === taskId) {
         setMessages((prev) => [...prev, data.message as Message]);
+      } else if (name === 'message:updated' && data.taskId === taskId) {
+        const updated = data.message as Message;
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
       }
     });
     return () => {
@@ -562,8 +567,8 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                   items={looseActivity}
                   status={status.label}
                   spin={status.spin}
-                  tokens={task.tokens_used}
-                  cost={task.cost_usd}
+                  tokens={task.current_turn_tokens_used ?? 0}
+                  cost={task.current_turn_cost_usd ?? 0}
                   onOpen={() => setSheetItems(looseActivity)}
                 />
               </div>

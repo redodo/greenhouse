@@ -26,6 +26,7 @@ for (const ev of [
   'task:deleted',
   'thread:updated',
   'message:added',
+  'message:updated',
   'agent:activity',
   'token:setup',
   'token:updated',

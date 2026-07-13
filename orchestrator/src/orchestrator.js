@@ -294,6 +294,25 @@ export class Orchestrator extends EventEmitter {
     return id;
   }
 
+  // Patch the turn's questions/submission message with this turn's final own
+  // tokens_used/cost_usd (see the sawTerminal branch in runTurn for why this
+  // can't just be set when the message is created).
+  finalizeTurnCost(taskId, turnId) {
+    const t = this.db.prepare(`SELECT tokens_used, cost_usd FROM turn WHERE id=?`).get(turnId);
+    const msg = this.db
+      .prepare(`SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission')`)
+      .get(turnId);
+    if (!t || !msg) return;
+    const payload = {
+      ...(msg.payload ? JSON.parse(msg.payload) : {}),
+      tokens_used: t.tokens_used || 0,
+      cost_usd: t.cost_usd || 0,
+    };
+    this.db.prepare(`UPDATE message SET payload=? WHERE id=?`).run(JSON.stringify(payload), msg.id);
+    const message = this.db.prepare(`SELECT * FROM message WHERE id=?`).get(msg.id);
+    this.emit('message:updated', { taskId, message });
+  }
+
   // The turn currently executing for this task (agent replies born from a
   // signal are attributed to it). If the signal lands just after the turn row
   // left 'running' (watcher poll race), the newest turn is the right owner.
@@ -971,6 +990,14 @@ export class Orchestrator extends EventEmitter {
       const rl = this.detectRateLimit(logFile);
       if (sawTerminal) {
         this.updateTurn(turn.id, { status: 'done', ended_at: now() });
+        // Only now (the process has actually exited, so every stream line —
+        // including the trailing 'result' event, the sole source of
+        // total_cost_usd — has been through onLine/addUsage) is turn.cost_usd
+        // final. The questions/submission message was created earlier, the
+        // instant the terminal signal landed, so it needs a follow-up patch
+        // to actually carry this turn's cost instead of whatever had arrived
+        // by then (usually nothing).
+        this.finalizeTurnCost(task.id, turn.id);
       } else if (rl) {
         // Rate-limited (orchestrator.md §7): BLOCKED + auto-requeue. Keep the
         // turn 'queued' so the scheduler replays it once the limit clears.
@@ -1206,13 +1233,10 @@ export class Orchestrator extends EventEmitter {
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
         // the agent's short reply to the human is a conversation message; the
         // turn's activity rides along via turn_id. Older agents (no `reply`
-        // param) fall back to a stock line per submit reason. Report this
-        // turn's own tokens/cost (not the task's running cumulative total) so
-        // a later turn's message doesn't show earlier turns' usage too.
-        const submitTurnId = this.runningTurnId(taskId);
-        const submitTurn = submitTurnId
-          ? this.db.prepare(`SELECT tokens_used, cost_usd FROM turn WHERE id=?`).get(submitTurnId)
-          : null;
+        // param) fall back to a stock line per submit reason. tokens_used/
+        // cost_usd aren't known yet at this point (cost in particular only
+        // arrives once the process actually exits) — finalizeTurnCost patches
+        // them in once runTurn classifies this turn as done.
         this.addMessage(taskId, {
           author: 'agent', kind: 'submission',
           body:
@@ -1222,11 +1246,8 @@ export class Orchestrator extends EventEmitter {
               : p.reason === 'rebased'
                 ? 'Rebased onto the base branch and re-submitted for review.'
                 : 'I finished the work and submitted it for review.'),
-          payload: {
-            reason: p.reason, head_commit: head, commits: p.commits || [],
-            tokens_used: submitTurn?.tokens_used || 0, cost_usd: submitTurn?.cost_usd || 0,
-          },
-          turnId: submitTurnId,
+          payload: { reason: p.reason, head_commit: head, commits: p.commits || [] },
+          turnId: this.runningTurnId(taskId),
         });
         this.emit('task:ready_for_review', { taskId, commits: p.commits || [] });
         break;
@@ -1311,8 +1332,21 @@ export class Orchestrator extends EventEmitter {
 
   // ---- db helpers ----------------------------------------------------------
 
+  // current_turn_* are this task's currently-running turn's own tokens/cost
+  // (turn.tokens_used/cost_usd, not the task's lifetime cumulative total) —
+  // what the live "agent is working" view should show, since that total
+  // includes every earlier turn's usage too.
   getTask(id) {
-    return this.db.prepare(`SELECT * FROM task WHERE id=?`).get(id);
+    return this.db
+      .prepare(
+        `SELECT task.*,
+                (SELECT tokens_used FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_tokens_used,
+                (SELECT cost_usd FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cost_usd
+         FROM task WHERE id = ?`,
+      )
+      .get(id);
   }
 
   listTasks() {

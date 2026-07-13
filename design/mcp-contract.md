@@ -361,7 +361,7 @@ OS argv-size limits.
   from "not yet processed". Currently modeled implicitly (no reply = untouched).
 - **`ts` stamping:** confirmed host-side; agent never stamps time.
 - **Host-side process termination on terminal signal (fixed, then
-  cost-regression fixed):** `applySignal` calls `.kill('SIGTERM')` on the
+  cost-regression fixed twice):** `applySignal` calls `.kill('SIGTERM')` on the
   turn's `podman exec` process when an `ask_human`/`submit_for_review` signal
   lands, instead of only updating DB/lifecycle state and waiting for the CLI
   to exit on its own. `runTurn`'s exit classification is lifecycle-based
@@ -372,13 +372,29 @@ OS argv-size limits.
   turn's own cost silently came out `0`, even though the task's cumulative
   `cost_usd` (used by the live "still working" view) kept whatever total it
   had accrued *before* this behavior shipped, which is why some running
-  activities appeared to show cost while finished ones never did. Fixed by
-  giving the process `TERMINAL_SIGNAL_GRACE_MS` (5s) to exit on its own before
-  force-killing it. **Residual uncertainty:** this kills the local `podman
-  exec` client; whether Podman promptly propagates that into the actual
-  `claude` process running inside the container (vs. leaving a short-lived
-  orphan until it next tries to write to its now-closed stdout) hasn't been
-  verified against a real container — worth confirming with `orchestrator/sandbox/`'s
-  real-turn script.
+  activities appeared to show cost while finished ones never did. Giving the
+  process `TERMINAL_SIGNAL_GRACE_MS` (5s) to exit on its own before
+  force-killing it only fixed this halfway: it lets `result` reach
+  `turn.cost_usd` in the DB eventually, but the `questions`/`submission`
+  message for that turn is created synchronously the instant the signal
+  lands — before the grace period even starts — so its `payload` still
+  snapshotted a cost of `0` most of the time. Actually fixed by not writing
+  `tokens_used`/`cost_usd` into that payload at creation at all; once
+  `runTurn` observes the process actually exit and classifies the turn as
+  `sawTerminal`, `finalizeTurnCost` re-reads the now-final `turn` row and
+  patches the message's `payload` in place, emitting `message:updated` so the
+  UI (which applies it in-place instead of only appending, see
+  `TaskDetail.tsx`'s `useConversation`) picks up the real number a few seconds
+  later. Separately, the live "still working" view was changed to read a new
+  `current_turn_tokens_used`/`current_turn_cost_usd` pair off `getTask` (a
+  correlated subquery against the running turn) instead of the task's
+  lifetime-cumulative `tokens_used`/`cost_usd` — otherwise every in-progress
+  turn visually inherited the sum of all prior turns' cost. **Residual
+  uncertainty:** this kills the local `podman exec` client; whether Podman
+  promptly propagates that into the actual `claude` process running inside
+  the container (vs. leaving a short-lived orphan until it next tries to
+  write to its now-closed stdout) hasn't been verified against a real
+  container — worth confirming with `orchestrator/sandbox/`'s real-turn
+  script.
 - **Signal file rotation/GC:** `signals.jsonl` is destroyed with the clone on
   Adopt; for `ABANDONED` it lives until manual prune (acceptable as audit log).
