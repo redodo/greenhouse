@@ -101,7 +101,7 @@ const TaskRow = React.memo(function TaskRow({
   return (
     <li
       id={taskDomId(t.id)}
-      className={`task-item ${isSelected ? 'active' : ''}`}
+      className={`task-item ${isSelected ? 'active' : ''} ${isResolved(t) ? 'resolved' : ''}`}
       title="Ctrl/⌘-click or middle-click to open in a new window"
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) onOpenWindow(t.id);

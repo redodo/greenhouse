@@ -7,6 +7,7 @@
   --panel2: #2a1a4d; /* raised: headers, hover/active, code */
   --text: #f2e5c2; /* gruvbox fg, slightly brighter */
   --muted: #a6c197; /* brighter sage — readable secondary text */
+  --muted-purple: #7a6296; /* low-contrast purple — for de-emphasized rows (e.g. done tasks), not a gray */
   --border: #4a2a6a; /* brighter purple dividers */
   --accent: #fe8019; /* gruvbox orange (matches Visual #773300) */
   --activity-bg: #3a2414; /* dark faded orange — sets activity boxes apart from comment cards */
@@ -294,6 +295,14 @@ samp {
   flex: 0 0 auto;
   color: var(--muted);
   font-size: 11px;
+}
+/* done tasks sink visually against the background — same purple hue as the
+   theme, not a generic gray, so they read as "quiet" rather than "disabled" */
+.task-item.resolved .ti-title {
+  color: var(--muted-purple);
+}
+.task-item.resolved .ti-date {
+  color: var(--muted-purple);
 }
 /* compact mode: only attention-worthy states get a colored chip, everything
    else stays quiet (the dot already carries the lifecycle color) */
