@@ -24,6 +24,18 @@ function taskDomId(id: string): string {
   return `task:${id}`;
 }
 
+// Active requests first, adopted/merged ones sink to the bottom; each group
+// stays newest-first by updated_at.
+function isResolved(t: Task): boolean {
+  return t.lifecycle === 'ADOPTED' || t.lifecycle === 'MERGED';
+}
+
+function byInboxOrder(a: Task, b: Task): number {
+  const r = Number(isResolved(a)) - Number(isResolved(b));
+  if (r !== 0) return r;
+  return (b.updated_at ?? 0) - (a.updated_at ?? 0);
+}
+
 function stateLabel(t: Task): string {
   if (t.paused) return 'paused';
   if (t.run_state === 'running') return 'working…';
@@ -90,7 +102,7 @@ export default function App(): React.ReactElement {
     return off;
   }, []);
 
-  // Move the selection through the (updated-at sorted) request list:
+  // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓, or vim-style j/k (the latter ignored while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -103,7 +115,7 @@ export default function App(): React.ReactElement {
         dir = e.key === 'j' ? 1 : -1;
       } else return;
       const ids = Object.values(tasks)
-        .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
+        .sort(byInboxOrder)
         .map((t) => t.id);
       if (ids.length === 0) return;
       e.preventDefault();
@@ -142,7 +154,7 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const list = Object.values(tasks).sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
+  const list = Object.values(tasks).sort(byInboxOrder);
   const tokenOk = token?.present && token.validPrefix;
   // The sidebar highlight tracks `selected` urgently; the detail pane renders
   // off a deferred copy so the (heavy) TaskDetail re-render doesn't block the
