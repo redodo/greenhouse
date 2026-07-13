@@ -208,15 +208,16 @@ samp {
   min-width: 0;
   background: none;
   border: none;
+  border-radius: 0;
   border-bottom: 2px solid transparent;
   color: var(--muted);
-  padding: 8px 6px;
-  font-size: 12px;
+  padding: 6px 8px;
+  font-size: 11px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
 }
 .project-tab-label {
   overflow: hidden;
@@ -229,6 +230,7 @@ samp {
   }
 }
 .project-tab:hover {
+  background: var(--panel2);
   color: var(--text);
 }
 .project-tab.active {
