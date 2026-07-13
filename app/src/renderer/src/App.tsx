@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type { Config, Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
@@ -73,6 +73,77 @@ const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
   { key: 'active', label: 'In progress', filter: (t) => !needsAttention(t) && !isResolved(t) },
   { key: 'done', label: 'Done', filter: (t) => !needsAttention(t) && isResolved(t) },
 ];
+
+// One row of the request list. Memoized: `task:updated` events (frequent
+// while an agent is running — a token-usage tick fires one per streamed
+// output chunk) replace the *whole* `tasks` record in App, but reuse the
+// object reference for every task that didn't change. Without this, every
+// such event re-renders every row in the sidebar, not just the one that
+// changed. Props are kept referentially stable by the caller (useCallback
+// above, plus `isSelected` narrowed to a bool) specifically so this bails
+// out in the common case; shared markup across the three density modes —
+// only what's shown beyond the title/date changes (chip vs. state+meta line
+// vs. nothing — grouped mode leans on its section header for status instead
+// of per-row color).
+const TaskRow = React.memo(function TaskRow({
+  task: t,
+  isSelected,
+  density,
+  onSelect,
+  onOpenWindow,
+}: {
+  task: Task;
+  isSelected: boolean;
+  density: Density;
+  onSelect: (id: string) => void;
+  onOpenWindow: (id: string) => void;
+}): React.ReactElement {
+  return (
+    <li
+      id={taskDomId(t.id)}
+      className={`task-item ${isSelected ? 'active' : ''}`}
+      title="Ctrl/⌘-click or middle-click to open in a new window"
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey) onOpenWindow(t.id);
+        else onSelect(t.id);
+      }}
+      onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
+      onAuxClick={(e) => {
+        if (e.button === 1) onOpenWindow(t.id);
+      }}
+    >
+      <div className="ti-row1">
+        {(density === 'compact' || density === 'grouped') && t.run_state === 'running' && !t.paused ? (
+          <span className="spinner dot-spinner" aria-hidden>
+            ●
+          </span>
+        ) : (
+          <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
+        )}
+        <span className={`ti-title ${t.unread ? 'unread' : ''}`}>{t.title}</span>
+        {density === 'compact' && needsAttention(t) && (
+          <span className="ti-chip" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }}>
+            {stateLabel(t)}
+          </span>
+        )}
+        <span className="ti-date">{fmtWhen(t.updated_at)}</span>
+      </div>
+      {density === 'cozy' && (
+        <div className="ti-row2">
+          <span
+            className={`ti-state ${needsAttention(t) ? 'attn' : ''}`}
+            style={needsAttention(t) ? { background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' } : undefined}
+          >
+            {t.run_state === 'running' && !t.paused && <span className="spinner">●</span>}{' '}
+            {stateLabel(t)}
+          </span>
+          {fmtCost(t) && <span className="ti-cost">{fmtCost(t)}</span>}
+          {t.progress && <span className="ti-progress">{t.progress}</span>}
+        </div>
+      )}
+    </li>
+  );
+});
 
 export default function App(): React.ReactElement {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
@@ -183,55 +254,19 @@ export default function App(): React.ReactElement {
     if (selectedProject) window.api.openNewRequest(selectedProject);
   };
 
-  // Shared row markup across the three density modes; only what's shown
-  // beyond the title/date changes (chip vs. state+meta line vs. nothing —
-  // grouped mode leans on its section header for status instead of per-row color).
-  const renderTaskRow = (t: Task) => (
-    <li
-      key={t.id}
-      id={taskDomId(t.id)}
-      className={`task-item ${selected === t.id ? 'active' : ''}`}
-      title="Ctrl/⌘-click or middle-click to open in a new window"
-      onClick={(e) => {
-        if (e.ctrlKey || e.metaKey) window.api.openTaskWindow(t.id);
-        else setSelected((cur) => (cur === t.id ? null : t.id));
-      }}
-      onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
-      onAuxClick={(e) => {
-        if (e.button === 1) window.api.openTaskWindow(t.id);
-      }}
-    >
-      <div className="ti-row1">
-        {(density === 'compact' || density === 'grouped') && t.run_state === 'running' && !t.paused ? (
-          <span className="spinner dot-spinner" aria-hidden>
-            ●
-          </span>
-        ) : (
-          <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
-        )}
-        <span className={`ti-title ${t.unread ? 'unread' : ''}`}>{t.title}</span>
-        {density === 'compact' && needsAttention(t) && (
-          <span className="ti-chip" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }}>
-            {stateLabel(t)}
-          </span>
-        )}
-        <span className="ti-date">{fmtWhen(t.updated_at)}</span>
-      </div>
-      {density === 'cozy' && (
-        <div className="ti-row2">
-          <span
-            className={`ti-state ${needsAttention(t) ? 'attn' : ''}`}
-            style={needsAttention(t) ? { background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' } : undefined}
-          >
-            {t.run_state === 'running' && !t.paused && <span className="spinner">●</span>}{' '}
-            {stateLabel(t)}
-          </span>
-          {fmtCost(t) && <span className="ti-cost">{fmtCost(t)}</span>}
-          {t.progress && <span className="ti-progress">{t.progress}</span>}
-        </div>
-      )}
-    </li>
-  );
+  // Stable identities so memoized TaskRow children below only re-render for
+  // the task they actually apply to (see TaskRow's comment).
+  const selectRow = useCallback((id: string) => setSelected((cur) => (cur === id ? null : id)), []);
+  const openRowWindow = useCallback((id: string) => window.api.openTaskWindow(id), []);
+
+  // Grouped density re-buckets the whole list into 3 groups; memoized so a
+  // task update elsewhere doesn't re-filter it (list itself only changes
+  // when tasks/selectedProject do — see the `list` useMemo above).
+  const groupedList = useMemo(() => {
+    const out: Record<string, Task[]> = {};
+    for (const g of GROUPS) out[g.key] = list.filter(g.filter);
+    return out;
+  }, [list]);
 
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓, or vim-style j/k (the latter ignored while typing in a field).
@@ -398,16 +433,34 @@ export default function App(): React.ReactElement {
           )}
           {density === 'grouped'
             ? GROUPS.map((g) => {
-                const items = list.filter(g.filter);
+                const items = groupedList[g.key];
                 if (!items.length) return null;
                 return (
                   <React.Fragment key={g.key}>
                     <li className="task-group-header">{g.label}</li>
-                    {items.map(renderTaskRow)}
+                    {items.map((t) => (
+                      <TaskRow
+                        key={t.id}
+                        task={t}
+                        isSelected={selected === t.id}
+                        density={density}
+                        onSelect={selectRow}
+                        onOpenWindow={openRowWindow}
+                      />
+                    ))}
                   </React.Fragment>
                 );
               })
-            : list.map(renderTaskRow)}
+            : list.map((t) => (
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  isSelected={selected === t.id}
+                  density={density}
+                  onSelect={selectRow}
+                  onOpenWindow={openRowWindow}
+                />
+              ))}
         </ul>
       </aside>
 

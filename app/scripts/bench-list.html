@@ -1,0 +1,167 @@
+<!doctype html>
+<!--
+  Synthetic harness for the sidebar request-list row rendering
+  (src/renderer/src/App.tsx's TaskRow/renderTaskRow). Reproduces the same
+  per-row markup/helpers over a large synthetic task set, so it can be driven
+  headlessly without a real orchestrator. Not a pixel-perfect clone of
+  styles.css — enough structure to reproduce what's being measured: how much
+  React work one `task:updated` event costs when it replaces a single entry
+  in the `tasks` record.
+
+  Exposes window.__runPhase('old' | 'new') so scripts/bench-list.sh can drive
+  both the pre-fix pattern (inline unmemoized row closure, list.map'd fresh
+  every render) and the current one (TaskRow wrapped in React.memo, stable
+  onSelect/onOpenWindow identities) and compare React's own per-commit
+  actualDuration (via Profiler) plus Chromium's recalc/layout counters.
+-->
+<html><head><style>
+  html,body{margin:0;height:100%;background:#111;color:#eee;font:13px monospace}
+  ul{list-style:none;margin:0;padding:0;height:100vh;overflow-y:auto}
+  .task-item{padding:6px 10px;border-bottom:1px solid #222;cursor:default}
+  .task-item.active{background:#243}
+  .ti-row1{display:flex;align-items:center;gap:6px}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .ti-title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ti-date{color:#888;font-size:11px}
+  .ti-row2{display:flex;gap:8px;color:#aaa;font-size:11px;margin-top:2px}
+</style></head>
+<body>
+<div id="root"></div>
+<script src="../node_modules/react/umd/react.development.js"></script>
+<script src="../node_modules/react-dom/umd/react-dom.development.js"></script>
+<script>
+const h = React.createElement;
+
+// --- per-task helpers, mirroring App.tsx's module-level functions ---
+const LIFECYCLE_COLORS = { RUNNING: '#4a9', AWAITING_REVIEW: '#e9a23b', FAILED: '#e55', ADOPTED: '#666', MERGED: '#666' };
+function fmtWhen(ts) {
+  const d = new Date(ts);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+function stateLabel(t) {
+  if (t.paused) return 'paused';
+  if (t.run_state === 'running') return 'working…';
+  if (t.run_state === 'blocked') return 'rate-limited';
+  if (t.waiting_for === 'human') return 'needs you';
+  return t.lifecycle.replace(/_/g, ' ').toLowerCase();
+}
+function needsAttention(t) {
+  return t.waiting_for === 'human' || t.lifecycle === 'FAILED' || t.run_state === 'blocked';
+}
+function fmtCost(t) {
+  if (!t.tokens_used) return null;
+  const tok = t.tokens_used >= 1000 ? `${Math.round(t.tokens_used / 1000)}k tok` : `${t.tokens_used} tok`;
+  return `$${t.cost_usd.toFixed(2)} · ${tok}`;
+}
+function byInboxOrder(a, b) { return (b.updated_at ?? 0) - (a.updated_at ?? 0); }
+
+// --- N synthetic tasks (~ a heavily-used inbox with history) ---
+const N = 500;
+function makeTasks() {
+  const out = {};
+  for (let i = 0; i < N; i++) {
+    const id = `t${i}`;
+    out[id] = {
+      id, title: `Feature request number ${i} with a reasonably long title`,
+      lifecycle: i % 7 === 0 ? 'AWAITING_REVIEW' : i % 11 === 0 ? 'FAILED' : 'RUNNING',
+      run_state: i % 3 === 0 ? 'running' : 'idle',
+      waiting_for: i % 13 === 0 ? 'human' : null,
+      paused: false, unread: i % 5 === 0,
+      tokens_used: 1000 + i, cost_usd: 0.01 * i,
+      progress: i % 4 === 0 ? 'writing tests' : null,
+      updated_at: Date.now() - i * 1000,
+    };
+  }
+  return out;
+}
+
+// --- row body, identical markup for both variants ---
+function rowChildren(t, isSelected) {
+  return [
+    h('div', { className: 'ti-row1', key: 'r1' }, [
+      h('span', { className: 'dot', key: 'dot', style: { background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' } }),
+      h('span', { className: 'ti-title', key: 'title' }, t.title),
+      h('span', { className: 'ti-date', key: 'date' }, fmtWhen(t.updated_at)),
+    ]),
+    h('div', { className: 'ti-row2', key: 'r2' }, [
+      h('span', { key: 'state', className: needsAttention(t) ? 'attn' : '' }, stateLabel(t)),
+      fmtCost(t) && h('span', { key: 'cost' }, fmtCost(t)),
+      t.progress && h('span', { key: 'progress' }, t.progress),
+    ]),
+  ];
+}
+
+// OLD: inline unmemoized closure, re-created and re-invoked for every row on
+// every render of the list (the pre-fix App.tsx pattern).
+function OldList({ tasks, selected, onSelect }) {
+  const list = Object.values(tasks).sort(byInboxOrder);
+  const renderTaskRow = (t) =>
+    h('li', {
+      key: t.id,
+      className: `task-item ${selected === t.id ? 'active' : ''}`,
+      onClick: () => onSelect(t.id),
+    }, rowChildren(t, selected === t.id));
+  return h('ul', null, list.map(renderTaskRow));
+}
+
+// NEW: TaskRow extracted + React.memo'd, receiving a narrowed `isSelected`
+// bool and a stable onSelect identity (the actual App.tsx fix).
+const TaskRow = React.memo(function TaskRow({ task: t, isSelected, onSelect }) {
+  return h('li', {
+    className: `task-item ${isSelected ? 'active' : ''}`,
+    onClick: () => onSelect(t.id),
+  }, rowChildren(t, isSelected));
+});
+function NewList({ tasks, selected, onSelect }) {
+  const list = React.useMemo(() => Object.values(tasks).sort(byInboxOrder), [tasks]);
+  return h('ul', null, list.map((t) =>
+    h(TaskRow, { key: t.id, task: t, isSelected: selected === t.id, onSelect })));
+}
+
+// Harness App: holds `tasks`/`selected` state exactly like App.tsx, drives
+// `window.__runPhase` by re-upserting one task at a time (mirroring a stream
+// of `task:updated` events for a single running task).
+let commitTotal = 0;
+function onProfilerRender(id, phase, actualDuration) { commitTotal += actualDuration; }
+
+function Harness({ which }) {
+  const [tasks, setTasks] = React.useState(makeTasks);
+  const [selected, setSelected] = React.useState(null);
+  const onSelect = React.useCallback((id) => setSelected((cur) => (cur === id ? null : id)), []);
+  window.__upsertOne = (id, patch) =>
+    setTasks((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+  const List = which === 'old' ? OldList : NewList;
+  return h(React.Profiler, { id: 'list', onRender: onProfilerRender },
+    h(List, { tasks, selected, onSelect }));
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+let currentWhich = null;
+
+async function simulateUpdates() {
+  const STEPS = 150;
+  const t0 = performance.now();
+  for (let i = 0; i < STEPS; i++) {
+    const id = `t${i % N}`;
+    window.__upsertOne(id, { tokens_used: 2000 + i, progress: `step ${i}` });
+    // flush this commit before firing the next update, so each is measured
+    // as its own commit rather than batched together.
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }
+  const t1 = performance.now();
+  return t1 - t0;
+}
+
+window.__runPhase = async function (which) {
+  commitTotal = 0;
+  currentWhich = which;
+  await new Promise((resolve) => {
+    root.render(h(Harness, { which, key: which }));
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+  const wallMs = await simulateUpdates();
+  return { wallMs, commitTotal: +commitTotal.toFixed(3) };
+};
+window.__ready = true;
+</script>
+</body></html>
