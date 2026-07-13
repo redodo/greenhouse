@@ -17,17 +17,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV UV_INSTALL_DIR=/usr/local/bin
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Bun — this is only here because THIS project (app/) uses Bun as its package
-# manager; it's not a general-purpose sandbox capability like uv/git/Playwright
-# above. Projects now have a real way to layer their own toolchain instead of
-# everyone paying for everyone else's stack (see design/container-sandbox.md
-# §3.1, `.adoption/Containerfile`) — migrating Bun off the shared base image
-# onto that mechanism, self-hostingly, is a reasonable followup, just not
-# bundled into the change that introduced the mechanism. Installed to a fixed
-# system path for the same HOME-rewrite reason as uv/Playwright above.
-ENV BUN_INSTALL=/usr/local
-RUN curl -fsSL https://bun.sh/install | bash
-
 # Playwright (headless browser automation), so the agent can take screenshots
 # and run browser tests. Browsers are cached under a fixed system path rather
 # than the default $HOME/.cache/ms-playwright, since the entrypoint rewrites
