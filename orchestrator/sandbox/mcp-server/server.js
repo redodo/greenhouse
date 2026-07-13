@@ -21,6 +21,58 @@ const PROTOCOL_VERSION = '2024-11-05';
 
 let seq = 0;
 
+// --- sandbox-file: pre-validation (mcp-contract.md §7) ----------------------
+// The host re-resolves sandbox-file: refs into data: URIs in applySignal —
+// that stays the canonical resolver. But since this server runs in-container
+// with the same workspace bind mount, it can also check refs *before* ever
+// writing the signal, so a bad path comes back as a normal tool error the
+// agent can see and retry within the same turn, instead of silently landing
+// as "(attachment error: ...)" text only the human discovers later.
+const ATTACHMENT_EXT_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+};
+const ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
+const SANDBOX_FILE_RE = /sandbox-file:([^)\s]+)/g;
+const REPO_ROOT = path.resolve(path.dirname(SIGNAL_FILE), '..');
+
+function validateAttachments(args) {
+  if (!args) return;
+  for (const value of Object.values(args)) {
+    if (typeof value !== 'string' || !value.includes('sandbox-file:')) continue;
+    for (const [, relPath] of value.matchAll(SANDBOX_FILE_RE)) {
+      const mime = ATTACHMENT_EXT_MIME[path.extname(relPath).toLowerCase()];
+      if (!mime) {
+        throw { code: -32602, message: `attachment error: unsupported file type "${relPath}"` };
+      }
+      const abs = path.resolve(REPO_ROOT, relPath);
+      if (abs !== REPO_ROOT && !abs.startsWith(REPO_ROOT + path.sep)) {
+        throw {
+          code: -32602,
+          message:
+            `attachment error: path escapes workspace "${relPath}" — sandbox-file: paths must ` +
+            `be relative to the repo root (${REPO_ROOT}), not an absolute path like /tmp/...`,
+        };
+      }
+      let stat;
+      try {
+        stat = fs.statSync(abs);
+      } catch {
+        throw {
+          code: -32602,
+          message: `attachment error: file not found "${relPath}" — save it under the repo checkout first`,
+        };
+      }
+      if (stat.size > ATTACHMENT_MAX_BYTES) {
+        throw { code: -32602, message: `attachment error: file too large "${relPath}"` };
+      }
+    }
+  }
+}
+
 function writeSignal(type, payload) {
   fs.mkdirSync(path.dirname(SIGNAL_FILE), { recursive: true });
   const line = JSON.stringify({
@@ -201,6 +253,7 @@ function callTool(name, args) {
   if (!TOOL_NAMES.has(name)) {
     throw { code: -32602, message: `unknown tool: ${name}` };
   }
+  validateAttachments(args);
   writeSignal(name, args || {});
   const result = TERMINAL.has(name)
     ? { status: name === 'ask_human' ? 'parked' : 'submitted', end_turn: true }

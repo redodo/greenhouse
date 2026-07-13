@@ -334,6 +334,18 @@ relative to the repo checkout root, so if the file lives in a subdirectory
 that prefix too — `sandbox-file:app/.agent/attachments/foo.png`, not
 `sandbox-file:.agent/attachments/foo.png`.
 
+Because that host-side resolution only happens after the signal is written —
+too late for a terminal tool call to be retried in the same turn — the
+in-container MCP server (`orchestrator/sandbox/mcp-server/server.js`) also
+pre-validates every `sandbox-file:` reference (extension, workspace-relative
+path, existence, size) *before* writing the signal, using the same bind
+mount. A bad reference comes back as an ordinary MCP tool error instead of a
+signal, so the agent sees it immediately and can fix the path and retry
+within the turn — including for `ask_human`/`submit_for_review`, since no
+signal means the turn never actually ended. This is a fast, best-effort gate
+only; `applySignal`'s host-side `resolveAttachments` stays the canonical
+resolver of record.
+
 Plain inline `data:` URIs (no sandbox file to point at — e.g. the human's own
 attachments from the review UI) still carry the same caution as before: the
 prompt text carrying them becomes a single `claude -p`/exec argument on replay
