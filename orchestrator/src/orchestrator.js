@@ -35,6 +35,7 @@ import {
   resolveRef,
   listBranches as gitListBranches,
   readProjectContainerfile,
+  listTrackedFiles,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
 import { resolveAttachments } from './attachments.js';
@@ -58,6 +59,10 @@ const ATTACHMENT_FIELDS = {
 // process to exit on its own — and flush its cost-bearing 'result' stream
 // event — before applySignal force-kills it. See the comment at the kill site.
 const TERMINAL_SIGNAL_GRACE_MS = 5000;
+
+// Codebase tab's file viewer refuses to load anything bigger than this —
+// keeps a stray binary/log file from freezing the renderer on hljs/DOM work.
+const MAX_CODEBASE_FILE_SIZE = 2 * 1024 * 1024;
 
 // Format a report_progress `pct` into a ` (NN%)` suffix. Agents inconsistently
 // send either a 0–1 fraction or a 0–100 percentage; accept both (≤1 → fraction)
@@ -254,6 +259,38 @@ export class Orchestrator extends EventEmitter {
     } catch {
       return [];
     }
+  }
+
+  // --- Codebase tab: browse the project's host repo working tree -----------
+  // Flat file list (tracked + untracked-but-not-ignored); the renderer builds
+  // the nested directory tree client-side.
+  listCodebaseFiles(projectId) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    return listTrackedFiles(dir);
+  }
+
+  // Raw file content for the Codebase tab's viewer. Reads straight off disk
+  // (not `git show HEAD:path`) so uncommitted edits show up too — this
+  // browses the live working tree, not a fixed commit.
+  readCodebaseFile(projectId, filePath) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const rel = String(filePath || '');
+    const abs = path.resolve(dir, rel);
+    // Reachable from the renderer with an arbitrary string — confine it to
+    // the repo rather than trusting the caller not to send '../../etc/passwd'.
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes repository');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    if (stat.size > MAX_CODEBASE_FILE_SIZE) {
+      return { path: rel, size: stat.size, truncated: true, binary: false, content: '' };
+    }
+    const buf = fs.readFileSync(abs);
+    const binary = buf.subarray(0, 8000).includes(0);
+    return { path: rel, size: stat.size, truncated: false, binary, content: binary ? '' : buf.toString('utf8') };
   }
 
   renameTask(taskId, title) {

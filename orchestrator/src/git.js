@@ -244,6 +244,16 @@ export function readProjectContainerfile(repoDir, baseBranch) {
   return r.code === 0 ? r.out : null;
 }
 
+// --- codebase browser --------------------------------------------------
+// Tracked + untracked-but-not-ignored files, relative to repoDir — lets the
+// Codebase tab's directory tree reuse git's own .gitignore handling instead
+// of reimplementing it. -z / NUL-split survives filenames with newlines.
+export function listTrackedFiles(repoDir) {
+  const r = git(repoDir, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']);
+  if (r.code !== 0 || !r.out) return [];
+  return r.out.split('\0').filter(Boolean).sort();
+}
+
 // --- live line migration (review-view.md §5) --------------------------------
 // Map a line number anchored at commit A to its position at commit B by walking
 // the hunks of the diff of `filePath` between A and B. Returns the new line, or

@@ -4,6 +4,8 @@ import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
 import TaskDetail from './TaskDetail';
+import CodebaseTree from './CodebaseTree';
+import CodebaseFileView from './CodebaseFileView';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, TokenIcon, TokenMissingIcon } from './icons';
 
@@ -177,6 +179,9 @@ export default function App(): React.ReactElement {
   const [density, setDensity] = useState<Density>('cozy');
   // Which project page the tab strip under the project title has selected.
   const [projectPage, setProjectPage] = useState<ProjectPage>('requests');
+  // Selected file in the Codebase tab's directory tree (main pane shows its
+  // contents) — reset whenever the project switches, same as `selected`.
+  const [codebaseFile, setCodebaseFile] = useState<string | null>(null);
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -210,6 +215,7 @@ export default function App(): React.ReactElement {
     setSelectedProject(id);
     const remembered = lastSelectedByProject[id];
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
+    setCodebaseFile(null);
   };
 
   useEffect(() => {
@@ -461,7 +467,9 @@ export default function App(): React.ReactElement {
           ))}
         </div>
 
-        {projectPage === 'codebase' && <div className="project-page-placeholder">Codebase — coming soon.</div>}
+        {projectPage === 'codebase' && (
+          <CodebaseTree projectId={selectedProject} selectedFile={codebaseFile} onSelectFile={setCodebaseFile} />
+        )}
 
         {projectPage === 'requests' && (
           <ul className={`task-list density-${density}`}>
@@ -513,18 +521,26 @@ export default function App(): React.ReactElement {
           </div>
         )}
 
-        {switching && (
-          <div className="detail-loading" aria-hidden>
-            <span className="spinner">●</span> Loading…
-          </div>
+        {projectPage === 'codebase' && (
+          <CodebaseFileView projectId={selectedProject} filePath={codebaseFile} />
         )}
 
-        {current && <TaskDetail key={current.id} task={current} />}
+        {projectPage === 'requests' && (
+          <>
+            {switching && (
+              <div className="detail-loading" aria-hidden>
+                <span className="spinner">●</span> Loading…
+              </div>
+            )}
 
-        {!current && (
-          <div className="placeholder">
-            {selectedProject ? 'Select a task, or create a new request.' : 'Create a project to get started.'}
-          </div>
+            {current && <TaskDetail key={current.id} task={current} />}
+
+            {!current && (
+              <div className="placeholder">
+                {selectedProject ? 'Select a task, or create a new request.' : 'Create a project to get started.'}
+              </div>
+            )}
+          </>
         )}
       </main>
 

@@ -126,6 +126,14 @@ export type Task = {
   updated_at: number;
 };
 
+export type CodebaseFile = {
+  path: string;
+  size: number;
+  truncated: boolean;
+  binary: boolean;
+  content: string;
+};
+
 export type AppSettings = {
   baseDir: string;
   model: string;
@@ -156,6 +164,8 @@ declare global {
       listDirs(partial: string): Promise<string[]>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
+      listCodebaseFiles(projectId: string): Promise<string[]>;
+      readCodebaseFile(projectId: string, filePath: string): Promise<CodebaseFile>;
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;

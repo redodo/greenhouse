@@ -161,7 +161,7 @@ export function InboxIcon(): React.ReactElement {
 }
 
 // Folder-picker button icon, used next to path inputs to open the OS directory
-// chooser.
+// chooser. Also the Codebase tree's collapsed-directory glyph.
 export function FolderIcon(): React.ReactElement {
   return (
     <svg
@@ -176,6 +176,113 @@ export function FolderIcon(): React.ReactElement {
       aria-hidden="true"
     >
       <path d="M4 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6Z" />
+    </svg>
+  );
+}
+
+// Codebase tree's expanded-directory glyph — same folder silhouette, drawn
+// with the front flap swung open so an expanded row reads differently from a
+// collapsed one at a glance (not just via the chevron).
+export function FolderOpenIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1v1H7l-2.5 8H3V6Z" />
+      <path d="M4.5 9h16l-2 8H2.5Z" />
+    </svg>
+  );
+}
+
+// Codebase tree's expand/collapse toggle — a plain right-pointing chevron,
+// rotated 90° via the `.open` CSS class instead of swapping icons.
+export function ChevronIcon(props: { className?: string }): React.ReactElement {
+  return (
+    <svg
+      className={props.className}
+      viewBox="0 0 24 24"
+      width="12"
+      height="12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+// Codebase tree's generic file glyph — a dog-eared page, for any file whose
+// extension doesn't map to a more specific icon below.
+export function FileIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />
+      <path d="M14 2.5V7h4" />
+    </svg>
+  );
+}
+
+// Codebase tree file glyph for images (png/jpg/svg/…): a framed landscape.
+export function FileImageIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />
+      <path d="M14 2.5V7h4" />
+      <circle cx="10" cy="12" r="1.2" />
+      <path d="M6.5 18.5 10 14l2.5 2.8L15 14l3.5 4.5" />
+    </svg>
+  );
+}
+
+// Codebase tree file glyph for prose/docs (md/txt/…): a page with text rules.
+export function FileTextIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />
+      <path d="M14 2.5V7h4" />
+      <path d="M8 13h8M8 16.5h8M8 9.5h4" />
     </svg>
   );
 }
