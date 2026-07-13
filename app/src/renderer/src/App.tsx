@@ -64,6 +64,9 @@ export default function App(): React.ReactElement {
   // requests sidebar shows whichever project is selected here.
   const [projects, setProjects] = useState<Record<string, Project>>({});
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
+  // Remembers, per project, which request was last open, so switching back
+  // to a project re-selects it instead of always landing on the placeholder.
+  const [lastSelectedByProject, setLastSelectedByProject] = useState<Record<string, string>>({});
   const [token, setToken] = useState<TokenStatus | null>(null);
   const [sidebarW, setSidebarW] = useState<number>(() => {
     const v = Number(localStorage.getItem('sidebarW'));
@@ -96,10 +99,12 @@ export default function App(): React.ReactElement {
 
   // Switching projects: the previously-selected task belongs to the old
   // project and would otherwise keep showing in the detail pane even though
-  // it's no longer in the (now differently-scoped) sidebar list.
+  // it's no longer in the (now differently-scoped) sidebar list. Restore
+  // whichever request was last open in the target project, if it's still around.
   const selectProject = (id: string) => {
     setSelectedProject(id);
-    setSelected(null);
+    const remembered = lastSelectedByProject[id];
+    setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
   };
 
   useEffect(() => {
@@ -177,6 +182,15 @@ export default function App(): React.ReactElement {
     if (!selected) return;
     document.getElementById(taskDomId(selected))?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
+
+  // Remember the current request as "last open" for its project, so switching
+  // away and back re-selects it (see `selectProject` above).
+  useEffect(() => {
+    if (!selected || !selectedProject) return;
+    setLastSelectedByProject((prev) =>
+      prev[selectedProject] === selected ? prev : { ...prev, [selectedProject]: selected },
+    );
+  }, [selected, selectedProject]);
 
   // Keyboard: 'r' opens a new request (ignored while typing), Ctrl/⌘-W closes.
   useEffect(() => {
