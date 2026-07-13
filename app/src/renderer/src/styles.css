@@ -340,7 +340,7 @@ samp {
   opacity: calc(1 - var(--shrink, 0));
 }
 .detail-sticky .req-tabs {
-  margin: calc(14px - 10px * var(--shrink, 0)) 0 calc(18px * (1 - var(--shrink, 0)));
+  margin: 0 0 calc(18px * (1 - var(--shrink, 0)));
 }
 .detail-head {
   display: flex;
@@ -446,7 +446,7 @@ samp {
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--border);
-  margin: 14px 0 18px;
+  margin: 0 0 18px;
 }
 .req-tab {
   background: none;
