@@ -242,9 +242,16 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     setCommitView('ALL');
     setMeta(null);
   }, [task.id]);
+  // Only mark read on opening this task (task.id changing remounts this
+  // component, since it's keyed by id in App.tsx). Depending on task.unread
+  // too would re-fire the instant a *live* update flips it to unread while
+  // already open — e.g. the agent calling ask_human/submit_for_review while
+  // you're watching this exact task — clearing it again before the sidebar's
+  // bold state is ever visible.
   useEffect(() => {
     if (task.unread) window.api.markTaskRead(task.id);
-  }, [task.id, task.unread]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.id]);
   // keep the rename draft in sync without resetting the tab on rename
   useEffect(() => {
     setEditingTitle(false);

@@ -289,7 +289,7 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });
     this.enqueueTurn(taskId, 'clarify_answers', buildPrompt('clarify_answers', task, { answers }));
-    this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
+    this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
   }
@@ -327,7 +327,7 @@ export class Orchestrator extends EventEmitter {
       .prepare(`SELECT * FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
       .get(taskId);
     if (!last) throw new Error('no turn to retry');
-    this.updateTask(taskId, { error: null, updated_at: now() }); // turn-take: human -> ai
+    this.updateTask(taskId, { error: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.enqueueTurn(taskId, last.reason, last.prompt);
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
@@ -678,7 +678,7 @@ export class Orchestrator extends EventEmitter {
       payload: { threadIds: pending.map((th) => th.id) },
     });
     this.enqueueTurn(taskId, 'review_batch', buildPrompt('review_batch', task, { comments }));
-    this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
+    this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.emit('thread:updated', { taskId });
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
@@ -721,7 +721,7 @@ export class Orchestrator extends EventEmitter {
       body: `Please rebase onto \`${task.base_branch}\` — the base has moved.`,
     });
     this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', task));
-    this.updateTask(taskId, { updated_at: now() }); // turn-take: human -> ai
+    this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
   }
