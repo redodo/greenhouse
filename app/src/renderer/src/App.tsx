@@ -176,6 +176,24 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, [list]);
 
+  // Switch the current project with Ctrl+j / Ctrl+k, walking the nav rail in
+  // the same (created_at) order it's rendered in — the project-axis analog of
+  // j/k for requests above.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'j' && e.key !== 'k')) return;
+      const ids = projectList.map((p) => p.id);
+      if (ids.length === 0) return;
+      e.preventDefault();
+      const i = selectedProject ? ids.indexOf(selectedProject) : -1;
+      const dir = e.key === 'j' ? 1 : -1;
+      const next = dir === 1 ? ids[Math.min(ids.length - 1, i + 1)] : ids[Math.max(0, i - 1)];
+      if (next !== selectedProject) selectProject(next);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [projectList, selectedProject, lastSelectedByProject, tasks]);
+
   // Keep the selected request visible in the sidebar list, e.g. after j/k or
   // Ctrl+↑/↓ moves the selection off-screen. No smooth animation — instant jump.
   useEffect(() => {
