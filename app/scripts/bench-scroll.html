@@ -1,0 +1,152 @@
+<!doctype html>
+<!--
+  Synthetic harness for the TaskDetail sticky-header shrink effect
+  (src/renderer/src/TaskDetail.tsx's scroll useLayoutEffect). Reproduces just
+  the CSS custom-property shape (--shrink/--head-h) and a large diff-sized
+  DOM, so it can be driven headlessly without a real task/container. Not a
+  pixel-perfect clone of styles.css — enough structure to reproduce the perf
+  characteristics that matter: an inherited custom property forces a style
+  recalc of its whole subtree on change, so where you set it (and how often)
+  is what's being measured here, not the exact shrink math.
+
+  Exposes window.__runPhase('old' | 'new') so scripts/bench-scroll.sh can
+  drive both the pre-fix pattern (write --shrink on the ancestor of the whole
+  body, un-throttled scroll listener) and the current one (write --shrink on
+  the header only, rAF-coalesced) and compare Chromium's own recalc/layout
+  counters between them.
+-->
+<html><head><style>
+  html,body{margin:0;height:100%;background:#111;color:#eee;font:13px monospace}
+  .detail{height:100vh;overflow-y:auto}
+  .detail-pane{margin-top:20px}
+  .detail-sticky{position:sticky;top:0;z-index:40;background:#111;display:flex;flex-direction:column;
+    box-shadow: 0 2px 8px rgba(0,0,0,calc(0.35 * var(--shrink,0)));}
+  .detail-head{display:flex;flex-direction:column;
+    gap: calc(10px * (1 - var(--shrink,0)));
+    margin-bottom: calc(16px * (1 - var(--shrink,0)));
+    padding-top: calc(8px * var(--shrink,0));}
+  .detail-title{font-size: calc(22px - 7px * var(--shrink,0)); margin:0;}
+  .detail-subhead{overflow:clip; max-height: calc(40px * (1 - var(--shrink,0))); opacity: calc(1 - var(--shrink,0));}
+  .req-tabs{margin: 0 0 calc(18px * (1 - var(--shrink,0)));}
+  .head-spacer{height:0}
+  .file{border:1px solid #333;margin-bottom:8px}
+  .file-head{position:sticky; top: calc(var(--head-h,0px) + 48px); background:#222; padding:4px 8px;}
+  .line{padding:0 8px; white-space:pre;}
+</style></head>
+<body>
+<div class="detail">
+  <div class="detail-pane" id="pane">
+    <div class="detail-sticky" id="sticky">
+      <div class="detail-head">
+        <h2 class="detail-title" id="title">Some feature request title that is reasonably long</h2>
+        <div class="detail-subhead">subhead stuff badge badge badge</div>
+      </div>
+      <nav class="req-tabs">Conversation Commits Checks Files-changed</nav>
+    </div>
+    <div class="head-spacer" id="spacer"></div>
+    <div class="detail-body" id="body"></div>
+  </div>
+</div>
+<script>
+// A large synthetic diff: N files x M lines (~7k DOM nodes, in the ballpark
+// of a genuinely large real-world diff).
+const body = document.getElementById('body');
+const N_FILES = 60, LINES_PER_FILE = 120;
+let html = '';
+for (let f = 0; f < N_FILES; f++) {
+  html += `<div class="file"><div class="file-head">file_${f}.ts</div>`;
+  for (let l = 0; l < LINES_PER_FILE; l++) {
+    html += `<div class="line">+ const x${l} = doSomething(${l}); // line ${l} of file ${f} some content padding padding</div>`;
+  }
+  html += `</div>`;
+}
+body.innerHTML = html;
+window.__domCount = document.querySelectorAll('*').length;
+
+// Pre-fix pattern: --shrink written on `pane`, the ancestor of the entire
+// tab body (including the diff), scroll listener un-throttled.
+function setupOld(pane, sticky, spacer, scroller) {
+  const RANGE = 120;
+  let h0 = 0;
+  const measureExpanded = () => {
+    pane.style.setProperty('--shrink', '0');
+    h0 = sticky.getBoundingClientRect().height;
+  };
+  const apply = () => {
+    const p = Math.min(1, Math.max(0, scroller.scrollTop / RANGE));
+    pane.style.setProperty('--shrink', String(p));
+    const h = sticky.getBoundingClientRect().height;
+    pane.style.setProperty('--head-h', `${h - 1}px`);
+    spacer.style.height = `${Math.max(0, h0 - h)}px`;
+  };
+  measureExpanded();
+  apply();
+  scroller.addEventListener('scroll', apply, { passive: true });
+  return () => scroller.removeEventListener('scroll', apply);
+}
+
+// Current pattern: --shrink scoped to `sticky` (the small header only),
+// scroll listener rAF-coalesced. See TaskDetail.tsx's apply()/onScroll.
+function setupNew(pane, sticky, spacer, scroller) {
+  const RANGE = 120;
+  let h0 = 0;
+  const measureExpanded = () => {
+    sticky.style.setProperty('--shrink', '0');
+    h0 = sticky.getBoundingClientRect().height;
+  };
+  const apply = () => {
+    const p = Math.min(1, Math.max(0, scroller.scrollTop / RANGE));
+    sticky.style.setProperty('--shrink', String(p));
+    const h = sticky.getBoundingClientRect().height;
+    pane.style.setProperty('--head-h', `${h - 1}px`);
+    spacer.style.height = `${Math.max(0, h0 - h)}px`;
+  };
+  measureExpanded();
+  apply();
+  let raf = 0;
+  const onScroll = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; apply(); });
+  };
+  scroller.addEventListener('scroll', onScroll, { passive: true });
+  return () => { scroller.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf); };
+}
+
+// Simulates a touchpad fling from the top: many scrollTop bumps in quick
+// succession (touchpad-scroll.ts applies scrollTop 1:1 per wheel event,
+// which can fire well above 60Hz), covering the 0..120px shrink RANGE plus
+// a bit more.
+async function simulateScroll(scroller) {
+  scroller.scrollTop = 0;
+  await new Promise(r => setTimeout(r, 30));
+  const STEPS = 200;
+  const TOTAL_PX = 400;
+  const t0 = performance.now();
+  for (let i = 1; i <= STEPS; i++) {
+    scroller.scrollTop = Math.round((i / STEPS) * TOTAL_PX);
+    scroller.dispatchEvent(new Event('scroll'));
+    // yield occasionally (not every frame) to mimic sub-frame wheel bursts
+    if (i % 7 === 0) await new Promise(r => requestAnimationFrame(r));
+  }
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const t1 = performance.now();
+  return t1 - t0;
+}
+
+window.__runPhase = async function(which) {
+  const pane = document.getElementById('pane');
+  const sticky = document.getElementById('sticky');
+  const spacer = document.getElementById('spacer');
+  const scroller = document.querySelector('.detail');
+  pane.style.removeProperty('--shrink');
+  pane.style.removeProperty('--head-h');
+  sticky.style.removeProperty('--shrink');
+  scroller.scrollTop = 0;
+  const teardown = which === 'old' ? setupOld(pane, sticky, spacer, scroller) : setupNew(pane, sticky, spacer, scroller);
+  const ms = await simulateScroll(scroller);
+  teardown();
+  return ms;
+};
+window.__ready = true;
+</script>
+</body></html>
