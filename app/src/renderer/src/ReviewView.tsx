@@ -644,6 +644,9 @@ export default function ReviewView({
                 value={note}
                 onChange={setNote}
                 onImageFiles={noteAttach.addFiles}
+                onSubmit={() => {
+                  if (!busy && (pendingCount > 0 || note || !noteAttach.isEmpty)) submit();
+                }}
               />
               <AttachmentStrip attach={noteAttach} />
             </div>
@@ -957,6 +960,7 @@ function FileDiff({
                               }
                               onChange={setDraft}
                               onImageFiles={draftAttach.addFiles}
+                              onSubmit={onAdd}
                             />
                             <AttachmentStrip attach={draftAttach} />
                             <div>
@@ -1052,6 +1056,9 @@ export function ThreadCard({
             value={reply}
             onChange={setReply}
             onImageFiles={replyAttach.addFiles}
+            onSubmit={() => {
+              if (!replying && (reply.trim() || !replyAttach.isEmpty)) sendReply();
+            }}
           />
           <AttachmentStrip attach={replyAttach} />
           <div className="thread-actions">

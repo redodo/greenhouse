@@ -75,6 +75,7 @@ export default function RichTextArea({
   autoFocus,
   minRows = 1,
   onImageFiles,
+  onSubmit,
 }: {
   value: string;
   onChange: (md: string) => void;
@@ -83,6 +84,8 @@ export default function RichTextArea({
   autoFocus?: boolean;
   minRows?: number;
   onImageFiles?: (files: File[]) => void;
+  // Ctrl/Cmd-Enter submits (e.g. posting a comment) without adding a newline.
+  onSubmit?: () => void;
 }): React.ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef<string | null>(null); // last value we emitted/rendered
@@ -154,6 +157,13 @@ export default function RichTextArea({
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
+    if (!e.shiftKey && k === 'enter') {
+      if (onSubmit) {
+        e.preventDefault();
+        onSubmit();
+      }
+      return;
+    }
     if (!e.shiftKey && k === 'b') {
       e.preventDefault();
       exec('bold');
