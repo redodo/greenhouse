@@ -120,6 +120,7 @@ export type Task = {
   model: string | null;
   effort: string | null;
   paused: number;
+  unread: number;
   adopted_branch: string | null;
   created_at: number;
   updated_at: number;
@@ -167,6 +168,7 @@ declare global {
         effort?: string;
       }): Promise<string>;
       renameTask(taskId: string, title: string): Promise<void>;
+      markTaskRead(taskId: string): Promise<void>;
       answerClarification(taskId: string, answers: string): Promise<void>;
       getReview(taskId: string): Promise<Review>;
       getDiff(taskId: string, ref: string): Promise<DiffResult>;

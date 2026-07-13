@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS task (
   activity_log   TEXT,                     -- JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
   docker_enabled INTEGER NOT NULL DEFAULT 0, -- vestigial: every task now runs DinD unconditionally
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
+  unread         INTEGER NOT NULL DEFAULT 0, -- set on ai->human turn-take, cleared by markTaskRead
   viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
   lifecycle      TEXT NOT NULL,            -- QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
   run_state      TEXT NOT NULL,            -- idle|running|blocked
@@ -151,6 +152,7 @@ const MIGRATIONS = [
   // dynamically-generated id — migrateProjects() below backfills it instead.
   ['task', 'project_id', 'TEXT'],
   ['project', 'last_used_branch', 'TEXT'],
+  ['task', 'unread', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 function migrate(db) {

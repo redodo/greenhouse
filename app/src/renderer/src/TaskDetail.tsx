@@ -242,6 +242,9 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     setCommitView('ALL');
     setMeta(null);
   }, [task.id]);
+  useEffect(() => {
+    if (task.unread) window.api.markTaskRead(task.id);
+  }, [task.id, task.unread]);
   // keep the rename draft in sync without resetting the tab on rename
   useEffect(() => {
     setEditingTitle(false);

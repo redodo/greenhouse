@@ -32,6 +32,8 @@ const api = {
   }) => ipcRenderer.invoke('orchestrator:cmd', 'createTask', args),
   renameTask: (taskId: string, title: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'renameTask', { taskId, title }),
+  markTaskRead: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'markTaskRead', { taskId }),
   answerClarification: (taskId: string, answers: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'answerClarification', { taskId, answers }),
   getReview: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'getReview', { taskId }),

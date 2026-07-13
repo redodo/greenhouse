@@ -241,6 +241,13 @@ export class Orchestrator extends EventEmitter {
     this.emit('task:updated', this.getTask(taskId));
   }
 
+  markTaskRead(taskId) {
+    const task = this.getTask(taskId);
+    if (!task || !task.unread) return;
+    this.updateTask(taskId, { unread: 0 });
+    this.emit('task:updated', this.getTask(taskId));
+  }
+
   // Defaults/options for the request-creation form: Claude Code's own
   // configured model (informational), the valid model/effort choices, and the
   // user's app-level defaults (Configuration modal) that prefill new requests.
@@ -1065,12 +1072,12 @@ export class Orchestrator extends EventEmitter {
         const why = code !== 0
           ? `claude exit ${code}${err ? `: ${err.split('\n').slice(-3).join(' ')}` : ''}`
           : 'no terminal signal';
-        this.updateTask(task.id, { lifecycle: 'FAILED', error: why, updated_at: now() }); // turn-take: ai -> human
+        this.updateTask(task.id, { lifecycle: 'FAILED', error: why, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
       }
     } catch (e) {
       if (this.getTask(task.id)) {
-        this.updateTask(task.id, { lifecycle: 'FAILED', error: String(e), updated_at: now() }); // turn-take: ai -> human
+        this.updateTask(task.id, { lifecycle: 'FAILED', error: String(e), updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
       }
     } finally {
@@ -1284,7 +1291,7 @@ export class Orchestrator extends EventEmitter {
       case 'ask_human':
         this.updateTask(taskId, {
           lifecycle: 'CLARIFYING', waiting_for: 'human', pending_payload: JSON.stringify(p),
-          updated_at: now(), // turn-take: ai -> human
+          updated_at: now(), unread: 1, // turn-take: ai -> human
         });
         this.addMessage(taskId, {
           author: 'agent', kind: 'questions', body: p.context || '',
@@ -1297,7 +1304,7 @@ export class Orchestrator extends EventEmitter {
         this.updateTask(taskId, {
           lifecycle: 'AWAITING_REVIEW', waiting_for: null,
           head_commit: head, pending_payload: JSON.stringify(p),
-          updated_at: now(), // turn-take: ai -> human
+          updated_at: now(), unread: 1, // turn-take: ai -> human
         });
         this.recomputeMergeability(taskId);
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors

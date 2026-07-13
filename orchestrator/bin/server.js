@@ -49,6 +49,7 @@ const handlers = {
   checkHostRepo: ({ hostGitDir }) => orch.checkHostRepo(hostGitDir),
   listBranches: ({ hostGitDir }) => orch.listBranches(hostGitDir),
   renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
+  markTaskRead: ({ taskId }) => orch.markTaskRead(taskId),
   answerClarification: ({ taskId, answers }) => orch.answerClarification(taskId, answers),
   retryTask: ({ taskId }) => orch.retryTask(taskId),
   pauseTask: ({ taskId }) => orch.pauseTask(taskId),

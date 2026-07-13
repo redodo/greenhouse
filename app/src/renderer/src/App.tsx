@@ -332,7 +332,7 @@ export default function App(): React.ReactElement {
             >
               <div className="ti-row1">
                 <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
-                <span className="ti-title">{t.title}</span>
+                <span className={`ti-title ${t.unread ? 'unread' : ''}`}>{t.title}</span>
                 <span className="ti-date">{fmtWhen(t.updated_at)}</span>
               </div>
               <div className="ti-row2">

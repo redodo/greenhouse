@@ -233,10 +233,13 @@ samp {
 }
 .task-item .ti-title {
   flex: 1;
-  font-weight: 600;
+  font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.task-item .ti-title.unread {
+  font-weight: 700;
 }
 .task-item .ti-date {
   flex: 0 0 auto;
