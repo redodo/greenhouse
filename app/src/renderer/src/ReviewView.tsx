@@ -661,6 +661,13 @@ export default function ReviewView({
                       ? `has conflicts with ${base}`
                       : `not checked against ${base} yet`}
               </span>
+              {!review.adopted && merge === 'CONFLICTS' && (
+                <span className="check-hint">
+                  This rechecks live against the current tip of {base} — if the agent last verified
+                  mergeability before this task was submitted for review, {base} may have moved since
+                  (e.g. another task merged) without the agent knowing. Rebase to bring it up to date.
+                </span>
+              )}
             </div>
             {!readOnly && (
               <div className="check-actions">
