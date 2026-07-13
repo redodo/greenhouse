@@ -268,6 +268,17 @@ export default function App(): React.ReactElement {
     return out;
   }, [list]);
 
+  // In grouped density, the screen shows each GROUPS bucket in turn (Needs
+  // you, then In progress, then Done) rather than one flat time-sorted list —
+  // so navigation has to walk that same bucketed order, or j/k can jump to a
+  // task that isn't visually adjacent whenever a later-timestamped task sits
+  // in an earlier-rendered bucket. Reuses the memoized groupedList so the
+  // per-group filtering isn't repeated here.
+  const displayOrder = useMemo(
+    () => (density === 'grouped' ? GROUPS.flatMap((g) => groupedList[g.key]) : list),
+    [list, groupedList, density],
+  );
+
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓, or vim-style j/k (the latter ignored while typing in a field).
   useEffect(() => {
@@ -280,7 +291,7 @@ export default function App(): React.ReactElement {
         if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
         dir = e.key === 'j' ? 1 : -1;
       } else return;
-      const ids = list.map((t) => t.id);
+      const ids = displayOrder.map((t) => t.id);
       if (ids.length === 0) return;
       e.preventDefault();
       setSelected((cur) => {
@@ -291,7 +302,7 @@ export default function App(): React.ReactElement {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [list]);
+  }, [displayOrder]);
 
   // Switch the current project with Ctrl+j / Ctrl+k, walking the nav rail in
   // the same (created_at) order it's rendered in — the project-axis analog of
