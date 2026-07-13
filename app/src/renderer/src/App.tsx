@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Config, Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
@@ -182,6 +182,12 @@ export default function App(): React.ReactElement {
   // Selected file in the Codebase tab's directory tree (main pane shows its
   // contents) — reset whenever the project switches, same as `selected`.
   const [codebaseFile, setCodebaseFile] = useState<string | null>(null);
+  // Per-project scroll offset of the request list, restored below whenever
+  // the Requests tab (re)mounts it — the list fully unmounts while the
+  // Codebase tab is active, and is shared across projects, so without this
+  // switching projects or back from Codebase always lands at the top.
+  const listRef = useRef<HTMLUListElement>(null);
+  const listScrollMemory = useRef<Record<string, number>>({});
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -346,6 +352,22 @@ export default function App(): React.ReactElement {
     document.getElementById(taskDomId(selected))?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
 
+  // Restore/track the request list's scroll offset for the current project.
+  // Runs whenever the list (re)mounts (entering the Requests tab) or the
+  // project changes — both cases where the scroller would otherwise start at
+  // the top instead of where this project's list was left.
+  useLayoutEffect(() => {
+    if (projectPage !== 'requests' || !selectedProject) return;
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTop = listScrollMemory.current[selectedProject] ?? 0;
+    const onScroll = () => {
+      listScrollMemory.current[selectedProject] = el.scrollTop;
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [projectPage, selectedProject]);
+
   // Remember the current request as "last open" for its project, so switching
   // away and back re-selects it (see `selectProject` above).
   useEffect(() => {
@@ -472,7 +494,7 @@ export default function App(): React.ReactElement {
         )}
 
         {projectPage === 'requests' && (
-          <ul className={`task-list density-${density}`}>
+          <ul className={`task-list density-${density}`} ref={listRef}>
             {list.length === 0 && (
               <li className="empty">
                 {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}

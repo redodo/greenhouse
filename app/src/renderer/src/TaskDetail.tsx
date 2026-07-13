@@ -42,6 +42,13 @@ function useConversation(taskId: string): { messages: Message[]; loading: boolea
 // Tab order for the GitHub-PR-style nav, shared with the h/l shortcut below.
 const REVIEW_TABS: ReviewTab[] = ['conversation', 'commits', 'checks', 'files'];
 
+// Per-task scroll offset of the `.detail` scroller, so switching back to a
+// request restores where you left off instead of wherever the previously
+// viewed task happened to leave the (shared, never-unmounted) scroller.
+// Module-level rather than component state: it's write-heavy (every scroll
+// tick) and read only on mount, so it doesn't need to trigger re-renders.
+const scrollMemory = new Map<string, number>();
+
 const fmtStamp = (ts: number): string =>
   new Date(ts).toLocaleString([], {
     month: 'short',
@@ -190,6 +197,11 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     const RANGE = 120; // scroll distance over which the header collapses
     let h0 = 0; // expanded (p=0) header height
 
+    // Restore this task's remembered scroll offset before the first
+    // measure/apply below, so the sticky header's shrink amount matches
+    // immediately instead of snapping once the next scroll event fires.
+    scroller.scrollTop = scrollMemory.get(task.id) ?? 0;
+
     const measureExpanded = () => {
       sticky.style.setProperty('--shrink', '0');
       h0 = sticky.getBoundingClientRect().height;
@@ -226,6 +238,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // events instead of once per painted frame.
     let raf = 0;
     const onScroll = () => {
+      scrollMemory.set(task.id, scroller.scrollTop);
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -239,6 +252,19 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       if (raf) cancelAnimationFrame(raf);
     };
   }, [task.id]);
+
+  // The mount-time restore above can lose the race with useConversation's
+  // async fetch: if the pane is still short (conversation not loaded yet)
+  // when it runs, the browser clamps scrollTop before there's anything to
+  // scroll to, and nothing else reapplies it once the content grows. Once
+  // loading finishes and the messages have rendered, try again.
+  useEffect(() => {
+    if (conversationLoading) return;
+    const target = scrollMemory.get(task.id);
+    if (!target) return;
+    const scroller = paneRef.current?.closest('.detail') as HTMLElement | null;
+    if (scroller) scroller.scrollTop = target;
+  }, [task.id, conversationLoading]);
 
   // reset transient state when switching tasks
   useEffect(() => {
