@@ -60,8 +60,10 @@ export default function App(): React.ReactElement {
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarW;
     const onMove = (ev: MouseEvent) => {
-      const w = Math.min(600, Math.max(220, ev.clientX));
+      const w = Math.min(600, Math.max(220, startW + (ev.clientX - startX)));
       setSidebarW(w);
     };
     const onUp = () => {
