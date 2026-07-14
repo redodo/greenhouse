@@ -483,6 +483,7 @@ samp {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: #fff;
 }
 .task-item .ti-title.unread {
   font-weight: 700;
@@ -505,6 +506,10 @@ samp {
    title (what the row is actually about) stays the eye's first stop */
 .task-item.resolved .ti-row2 {
   color: var(--muted-purple-dim);
+}
+/* selected row stays white regardless of done-dimming above */
+.task-item.active .ti-title {
+  color: #fff;
 }
 /* compact mode: only attention-worthy states get a colored chip, everything
    else stays quiet (the dot already carries the lifecycle color) */
