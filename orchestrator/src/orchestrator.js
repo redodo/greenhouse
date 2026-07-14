@@ -213,18 +213,38 @@ export class Orchestrator extends EventEmitter {
       .all(projectId);
   }
 
-  // Recent 'task.failed' events for a project's Insights page, most recent
-  // first — the raw error text behind the aggregate count in getInsights(),
-  // so a human (or a future agent) has enough to act on rather than just a
-  // number.
+  // Deliberately its own table, not a metric_event — errors want a richer,
+  // task-independent shape (stack trace, free-form diagnostic context) than
+  // the generic UI-event stream, and a task link that's informative but
+  // optional rather than load-bearing (design/observability.md's error
+  // concept is a per-event flag; this is closer to a dedicated crash log).
+  recordError({ projectId, taskId, source, message, stack, context }) {
+    if (!projectId || !message) return;
+    const id = randomUUID().slice(0, 8);
+    this.db
+      .prepare(
+        `INSERT INTO error_event (id,project_id,task_id,source,message,stack,context,created_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      )
+      .run(id, projectId, taskId || null, source, message, stack || null, context ? JSON.stringify(context) : null, now());
+  }
+
+  // Recent errors for a project's Insights page, most recent first, with
+  // enough detail (message, stack, context) for a human — or eventually an
+  // agent asked to fix them — to act on rather than just a count. Joins the
+  // task for its title only for display; the error survives the task's
+  // deletion.
   getRecentErrors(projectId, limit = 20) {
     return this.db
       .prepare(
-        `SELECT id, properties, created_at FROM metric_event
-         WHERE project_id=? AND name='task.failed' ORDER BY created_at DESC LIMIT ?`,
+        `SELECT error_event.id, error_event.task_id as taskId, task.title as taskTitle,
+                error_event.source, error_event.message, error_event.stack, error_event.context,
+                error_event.created_at
+         FROM error_event LEFT JOIN task ON task.id = error_event.task_id
+         WHERE error_event.project_id=? ORDER BY error_event.created_at DESC LIMIT ?`,
       )
       .all(projectId, limit)
-      .map((r) => ({ id: r.id, created_at: r.created_at, ...JSON.parse(r.properties) }));
+      .map((r) => ({ ...r, context: r.context ? JSON.parse(r.context) : null }));
   }
 
   createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort }) {
@@ -1232,10 +1252,16 @@ export class Orchestrator extends EventEmitter {
           : 'no terminal signal';
         this.updateTask(task.id, { lifecycle: 'FAILED', error: why, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
-        this.recordMetricEvent({
+        this.recordError({
           projectId: task.project_id,
-          name: 'task.failed',
-          properties: { taskId: task.id, taskTitle: task.title, error: why },
+          taskId: task.id,
+          source: 'turn',
+          message: why,
+          context: {
+            turnReason: turn.reason,
+            exitCode: code,
+            stderrTail: err ? err.split('\n').slice(-20).join('\n') : null,
+          },
         });
       }
     } catch (e) {
@@ -1243,10 +1269,13 @@ export class Orchestrator extends EventEmitter {
         const error = String(e);
         this.updateTask(task.id, { lifecycle: 'FAILED', error, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
-        this.recordMetricEvent({
+        this.recordError({
           projectId: task.project_id,
-          name: 'task.failed',
-          properties: { taskId: task.id, taskTitle: task.title, error },
+          taskId: task.id,
+          source: 'turn',
+          message: error,
+          stack: e && e.stack,
+          context: { turnReason: turn.reason },
         });
       }
     } finally {

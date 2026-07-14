@@ -181,7 +181,15 @@ function InsightsPanel({
 }): React.ReactElement {
   const [rows, setRows] = useState<{ name: string; count: number; last_at: number }[] | null>(null);
   const [errors, setErrors] = useState<
-    { id: string; created_at: number; taskId: string; taskTitle: string; error: string }[] | null
+    | {
+        id: string;
+        created_at: number;
+        taskId: string | null;
+        taskTitle: string | null;
+        message: string;
+        stack: string | null;
+      }[]
+    | null
   >(null);
 
   useEffect(() => {
@@ -220,14 +228,18 @@ function InsightsPanel({
       </ul>
       {errors && errors.length > 0 && (
         <>
-          <div className="insights-errors-heading">Recent task failures</div>
+          <div className="insights-errors-heading">Recent errors</div>
           <ul className="insights-errors-list">
             {errors.map((e) => (
-              <li key={e.id} className="insights-error-row">
-                <button className="insights-error-task" onClick={() => onOpenTask(e.taskId)}>
-                  {e.taskTitle}
-                </button>
-                <span className="insights-error-message">{e.error}</span>
+              <li key={e.id} className="insights-error-row" title={e.stack || undefined}>
+                {e.taskId ? (
+                  <button className="insights-error-task" onClick={() => onOpenTask(e.taskId!)}>
+                    {e.taskTitle || e.taskId}
+                  </button>
+                ) : (
+                  <span className="insights-error-task insights-error-task-unlinked">—</span>
+                )}
+                <span className="insights-error-message">{e.message}</span>
                 <span className="insights-last">{fmtWhen(e.created_at)}</span>
               </li>
             ))}

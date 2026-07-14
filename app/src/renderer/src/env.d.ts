@@ -171,9 +171,18 @@ declare global {
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
       recordMetricEvent(a: { projectId: string; name: string; properties?: Record<string, unknown> }): Promise<void>;
       getInsights(projectId: string): Promise<{ name: string; count: number; last_at: number }[]>;
-      getRecentErrors(
-        projectId: string,
-      ): Promise<{ id: string; created_at: number; taskId: string; taskTitle: string; error: string }[]>;
+      getRecentErrors(projectId: string): Promise<
+        {
+          id: string;
+          created_at: number;
+          taskId: string | null;
+          taskTitle: string | null;
+          source: string;
+          message: string;
+          stack: string | null;
+          context: Record<string, unknown> | null;
+        }[]
+      >;
       createTask(a: {
         title: string;
         requestText: string;

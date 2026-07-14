@@ -298,6 +298,11 @@ samp {
   text-decoration: underline;
   flex-shrink: 0;
 }
+.insights-error-task-unlinked {
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
+}
 .insights-error-message {
   flex: 1;
   color: var(--text);
