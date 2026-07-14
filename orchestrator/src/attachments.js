@@ -41,3 +41,39 @@ export function resolveAttachments(text, repoRoot) {
     return `data:${mime};base64,${buf.toString('base64')}`;
   });
 }
+
+// The mirror image of resolveAttachments above, for the other direction: a
+// turn's prompt text (built from the human's request/comments/answers) may
+// itself carry inline `data:image/...;base64,...` screenshots the human
+// pasted into the review UI. Sent as-is, that base64 becomes literal prompt
+// *text* handed to the model — tens of thousands of tokens of noise for a
+// sizeable PNG, same waste `sandbox-file:` exists to spare the agent on the
+// way out. Since the workspace is a real directory the container already has
+// mounted, we can spare the model that too: write each embedded image out as
+// a real file under the task's own workspace and swap the data: URI for a
+// plain relative-path Markdown image the agent can view with its own file
+// tools. Unlike resolveAttachments, this never has to run before storage —
+// the DB/review UI keep the original inline `data:` URI forever (that's what
+// renders the human's comment); this only rewrites the text actually handed
+// to `claude -p`, computed fresh each turn from workspace files that are
+// themselves recreated every turn, so it's safe to call repeatedly (retries,
+// resumed turns) without needing to dedupe against earlier writes.
+const DATA_URI_RE = /data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+/=]+)/gi;
+const MIME_EXT = Object.fromEntries(Object.entries(EXT_MIME).map(([ext, mime]) => [mime, ext]));
+
+export function mountEmbeddedImages(text, repoRoot, keyPrefix) {
+  if (!text || !repoRoot || !text.includes('data:image/')) return text;
+  let n = 0;
+  return text.replace(DATA_URI_RE, (match, mime, b64) => {
+    const ext = MIME_EXT[mime.toLowerCase()] || '.png';
+    const relPath = path.join('.agent', 'review-attachments', `${keyPrefix}-${n++}${ext}`);
+    try {
+      const abs = path.join(repoRoot, relPath);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, Buffer.from(b64, 'base64'));
+    } catch {
+      return match; // best-effort: fall back to the inline data URI, still correct, just costs tokens
+    }
+    return relPath;
+  });
+}

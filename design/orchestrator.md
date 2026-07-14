@@ -174,7 +174,8 @@ start_turn(turn):
            claude -r <task.session_id> -p \
                   --output-format stream-json \
                   --mcp-config /opt/adoption-agent/mcp.json
-  proc.stdin.write(turn.prompt); proc.stdin.end()  # not an argv element — see §8/mcp-contract.md §7
+  prompt = mount_embedded_images(turn.prompt, clone_dir(task))  # inline data: URIs → real files; mcp-contract.md §7
+  proc.stdin.write(prompt); proc.stdin.end()  # not an argv element — see §8/mcp-contract.md §7
 
   # SignalWatcher tails <workspace>/repo/.agent/signals.jsonl concurrently.
   on each signal line:

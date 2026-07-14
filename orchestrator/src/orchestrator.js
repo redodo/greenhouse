@@ -38,7 +38,7 @@ import {
   listTrackedFiles,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
-import { resolveAttachments } from './attachments.js';
+import { resolveAttachments, mountEmbeddedImages } from './attachments.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -1157,9 +1157,17 @@ export class Orchestrator extends EventEmitter {
         await run(['exec', t.container, 'pkill', '-9', '-f', t.session_id]);
       }
 
+      // The stored turn.prompt keeps any inline `data:image/...;base64,...`
+      // screenshot exactly as the human typed/pasted it (that's what the DB
+      // and review UI render forever); only the text actually handed to
+      // `claude -p` swaps those for real files under the now-guaranteed-to-
+      // exist clone, so the model isn't forced to read the image back out of
+      // its own base64 as prompt text (attachments.js's mountEmbeddedImages).
+      const promptForStdin = mountEmbeddedImages(turn.prompt, this.cloneRepoDir(t), turn.id);
+
       const onSpawn = (proc) => this.runningProcs.set(task.id, proc);
       let { code, err } = await run(claudeArgs(!!t.session_started), {
-        outFile: logFile, onLine, onSpawn, input: turn.prompt,
+        outFile: logFile, onLine, onSpawn, input: promptForStdin,
       });
       this.runningProcs.delete(task.id);
 
@@ -1168,7 +1176,7 @@ export class Orchestrator extends EventEmitter {
       if (code !== 0 && !t.session_started && /already in use/i.test(err)) {
         this.updateTask(task.id, { session_started: 1 });
         ({ code, err } = await run(claudeArgs(true), {
-          outFile: logFile, onLine, onSpawn, input: turn.prompt,
+          outFile: logFile, onLine, onSpawn, input: promptForStdin,
         }));
         this.runningProcs.delete(task.id);
       }

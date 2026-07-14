@@ -360,6 +360,29 @@ the prompt to `claude -p` over stdin instead (`podman exec -i`,
 orchestrator.md §5) — argv now only ever holds fixed flags, so prompt size no
 longer matters.
 
+**The other direction: mounting instead of inlining.** Removing the argv
+ceiling didn't remove the waste — a human-pasted screenshot embedded as a
+`data:` URI in `task.request_text` or a review comment still becomes literal
+base64 *prompt text* the model has to read token-by-token, the same tens-of-
+thousands-of-tokens cost `sandbox-file:` exists to spare the agent on the way
+out. `orchestrator/src/attachments.js`'s `mountEmbeddedImages` is the mirror
+image of `resolveAttachments`: right before a turn actually runs (`runTurn`,
+after `ensureContainer` has guaranteed the clone exists — doing this any
+earlier, e.g. at enqueue time, would race the entrypoint's `git clone`, which
+requires an empty target directory), it rewrites every inline `data:image/
+...;base64,...` URI in that turn's prompt into a real file under
+`.agent/review-attachments/<turn-id>-<n>.<ext>` on the workspace bind mount,
+swapping the URI for a plain relative path the agent reads like any other
+file in its checkout. Unlike `sandbox-file:`, this never touches what gets
+*stored*: `turn.prompt` in the DB and the human's comment/request text keep
+the original inline `data:` URI forever (that's what the review UI renders),
+only the text actually piped to `claude -p`'s stdin is rewritten, computed
+fresh from workspace files that themselves only need to exist for that one
+`claude -p` invocation — so it's harmless to recompute on every retry or
+resumed turn. A write failure (e.g. a still-thawing workspace) falls back to
+the original inline URI rather than erroring — correct either way, just back
+to paying the token cost.
+
 ---
 
 ## 8. Open items
