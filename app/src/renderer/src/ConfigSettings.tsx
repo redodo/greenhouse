@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Config } from './env';
 import PathAutocomplete from './PathAutocomplete';
+import { MONO_FONTS, resolveMonoFont } from './monoFonts';
 
 const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
@@ -17,6 +18,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [inboxDensity, setInboxDensity] = useState('cozy');
+  const [monoFont, setMonoFont] = useState('');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -27,6 +29,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setInboxDensity(c.settings.inboxDensity || 'cozy');
+      setMonoFont(c.settings.monoFont || '');
     };
     window.api.getConfig().then(apply);
     // Keep in sync if saved from another open window (modal + popout at once).
@@ -47,6 +50,14 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
   const chooseDensity = async (d: string) => {
     setInboxDensity(d);
     const c = await window.api.saveSettings({ inboxDensity: d });
+    setConfig(c);
+  };
+
+  // Also cosmetic + apply-immediately: the global --font-mono var updates as
+  // soon as the orchestrator broadcasts config:updated (see App.tsx).
+  const chooseMonoFont = async (f: string) => {
+    setMonoFont(f);
+    const c = await window.api.saveSettings({ monoFont: f });
     setConfig(c);
   };
 
@@ -114,6 +125,26 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
           </button>
         ))}
       </div>
+
+      <label className="field-label">Monospace font</label>
+      <p className="hint">
+        Font for code, diffs, paths, and other monospace text. Uses fonts already installed on
+        your system — falls back to the default if the chosen one isn&apos;t available. Applies
+        immediately.
+      </p>
+      <label className="field">
+        <select
+          value={monoFont}
+          onChange={(e) => chooseMonoFont(e.target.value)}
+          style={{ fontFamily: resolveMonoFont(monoFont) }}
+        >
+          {MONO_FONTS.map((f) => (
+            <option key={f.label} value={f.stack} style={{ fontFamily: resolveMonoFont(f.stack) }}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </label>
 
       <div className="compose-actions">
         {saved && <span className="note">Saved.</span>}

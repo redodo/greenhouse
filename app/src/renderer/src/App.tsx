@@ -8,6 +8,7 @@ import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
 import CodebaseSearch from './CodebaseSearch';
 import { LIFECYCLE_COLORS } from './lifecycle';
+import { resolveMonoFont } from './monoFonts';
 import {
   CodeIcon,
   GearIcon,
@@ -400,11 +401,20 @@ export default function App(): React.ReactElement {
       const d = c.settings.inboxDensity;
       if (d === 'compact' || d === 'cozy' || d === 'grouped') setDensity(d);
     };
-    window.api.getConfig().then(applyDensity);
+    const applyMonoFont = (c: Config) => {
+      document.documentElement.style.setProperty('--font-mono', resolveMonoFont(c.settings.monoFont));
+    };
+    window.api.getConfig().then((c) => {
+      applyDensity(c);
+      applyMonoFont(c);
+    });
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated') upsert(data as Task);
       else if (name === 'token:updated') setToken(data as TokenStatus);
-      else if (name === 'config:updated') applyDensity(data as Config);
+      else if (name === 'config:updated') {
+        applyDensity(data as Config);
+        applyMonoFont(data as Config);
+      }
       else if (name === 'task:deleted') {
         setTasks((prev) => {
           const n = { ...prev };
