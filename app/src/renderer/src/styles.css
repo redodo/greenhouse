@@ -1013,6 +1013,7 @@ samp {
 .msg-card-questions {
   margin: 0;
   padding: 0 12px 10px 30px;
+  color: #fff; /* match the white comment body text (.msg-md) */
 }
 .msg-card-questions li {
   margin: 3px 0;
