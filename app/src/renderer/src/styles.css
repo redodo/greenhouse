@@ -620,6 +620,9 @@ samp {
   padding: 20px;
   display: flex;
   flex-direction: column;
+  /* match the modal card's surface so text keeps the same contrast it had
+     against the modal background (rather than the darker window --bg) */
+  background: var(--panel);
 }
 
 /* detail pane */

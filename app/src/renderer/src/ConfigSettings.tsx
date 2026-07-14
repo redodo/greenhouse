@@ -11,7 +11,13 @@ const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
 
 // Shared form content for the Configuration modal/popout: app-level defaults
 // that prefill (but never lock in) fields on the new-request form.
-function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
+function ConfigForm({
+  onClose,
+  showClose = true,
+}: {
+  onClose: () => void;
+  showClose?: boolean;
+}): React.ReactElement {
   const [config, setConfig] = useState<Config | null>(null);
   const [baseDir, setBaseDir] = useState('');
   const [model, setModel] = useState('');
@@ -65,7 +71,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
     <>
       <div className="modal-head">
         <h2>Configuration</h2>
-        <button onClick={onClose}>✕</button>
+        {showClose && <button onClick={onClose}>✕</button>}
       </div>
 
       <label className="field-label">Default base directory</label>
@@ -201,7 +207,7 @@ export function ConfigWindow(): React.ReactElement {
 
   return (
     <div className="config-window">
-      <ConfigForm onClose={() => window.close()} />
+      <ConfigForm onClose={() => window.close()} showClose={false} />
     </div>
   );
 }
