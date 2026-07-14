@@ -183,6 +183,11 @@ if [ ! -d /workspace/repo/.git ]; then
   git clone --branch "$BASE_BRANCH" "file:///origin.git" /workspace/repo
   cd /workspace/repo
   git remote rename origin host                   # see naming note below
+  # Also surface the host's own real upstream (e.g. GitHub), if it has one, as
+  # a second remote literally named `origin` — read-only snapshot, no network.
+  url="$(git --git-dir=/origin.git config --get remote.origin.url || true)"
+  [ -n "$url" ] && git remote add origin "$url" && \
+    git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*"
   git config core.hooksPath /opt/git-hooks        # G4/G5 hooks
   git checkout -b "task/$TASK_ID"                 # never work on the base branch
 else
@@ -194,12 +199,12 @@ fi
 exec sleep infinity
 ```
 
-The clone's single remote, `host`, is `file:///origin.git` — this is what lets
-the agent `git fetch host $BASE_BRANCH` and `git rebase FETCH_HEAD` itself
-during `WORKING` (see `mcp-contract.md` §5) — not `git rebase host/$BASE_BRANCH`,
-since that mirrored ref can itself be stale (see `orchestrator.md` §8) even
-though the mount underneath it is live. It is a **local file mount**, not a
-network remote, and it is read-only → G3.
+The clone's remote for the bind mount, `host`, is `file:///origin.git` — this
+is what lets the agent `git fetch host $BASE_BRANCH` and `git rebase
+FETCH_HEAD` itself during `WORKING` (see `mcp-contract.md` §5) — not `git
+rebase host/$BASE_BRANCH`, since that mirrored ref can itself be stale (see
+`orchestrator.md` §8) even though the mount underneath it is live. It is a
+**local file mount**, not a network remote, and it is read-only → G3.
 
 It's named `host`, not `origin` (`git clone` names it `origin` by default; the
 entrypoint renames it), specifically to keep it distinct from `origin`
@@ -208,9 +213,16 @@ Reusing the name `origin` for the bind-mounted host repo previously invited a
 bug where the two "origins" got conflated: code that meant to mirror the
 host's own upstream into the clone was pointed at the same ref namespace the
 clone's own bind-mount remote used for the host's local branches, silently
-clobbering the fresher one. See `Orchestrator#refreshUpstream`
-(`orchestrator/src/orchestrator.js`) for the (now non-colliding) upstream-mirror
-path.
+clobbering the fresher one.
+
+With that freed up, the clone also gets a genuine second remote named
+`origin` (only if the host repo itself has one configured) pointing at the
+host's real upstream URL, seeded with a one-time snapshot of the host's own
+`refs/remotes/origin/*` — sourced from the read-only `host` mount, never the
+network. The agent can inspect it (URL, refs) for future integration, but it
+has no credentials and no egress to actually fetch/push there itself; kept
+current later via `Orchestrator#refreshUpstream` (`orchestrator/src/orchestrator.js`),
+which re-syncs that same namespace without touching `host/*`.
 
 ---
 

@@ -783,8 +783,10 @@ export class Orchestrator extends EventEmitter {
   // frozen — all host-side against the on-disk clone. Deliberately writes into
   // the clone's `refs/remotes/origin/*` namespace — distinct from the clone's
   // `host` remote (the read-only bind mount, see entrypoint.sh), which mirrors
-  // the host repo's own *local* branches instead. Keeping these under separate
-  // names lets both be resolved unambiguously.
+  // the host repo's own *local* branches instead. `origin/*` is already seeded
+  // once at container creation (entrypoint.sh, if the host repo has a real
+  // origin configured); this just brings that snapshot forward on demand.
+  // Keeping these under separate names lets both be resolved unambiguously.
   refreshUpstream(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');

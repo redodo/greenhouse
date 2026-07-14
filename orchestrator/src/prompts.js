@@ -46,7 +46,8 @@ export function buildPrompt(reason, task, extra = {}) {
     `initial clone that never moves, and its mirrored \`host/${base}\` is only refreshed when ` +
     `something explicitly re-fetches it — either one can silently look like the base hasn't ` +
     `changed. (\`host\` is this clone's remote for the read-only host repo — not \`origin\`, ` +
-    `which if present instead mirrors the *host's own* upstream, a different thing.) ` +
+    `which if present instead mirrors the *host's own* upstream, e.g. GitHub — a different, ` +
+    `network-unreachable-from-here thing, so never rebase onto that either.) ` +
     `\`git fetch host ${base}\` always resolves "${base}" the same way the host repo itself ` +
     `would and fetches its true current tip into FETCH_HEAD, so rebasing onto FETCH_HEAD is ` +
     `the only way to be sure you're not rebasing onto a stale snapshot. `;

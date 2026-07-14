@@ -35,10 +35,24 @@ if [ ! -d "$REPO/.git" ]; then
   # branch commonly outruns what they've pushed to their own origin/master).
   # The rename keeps both meanings available under distinct, unambiguous names:
   # `host/<branch>` mirrors the host repo's local branches (see the default
-  # refspec below, left untouched), and a bare `origin/<branch>` (only ever
-  # populated by the orchestrator's explicit "refresh upstream" step, see
-  # `Orchestrator#refreshUpstream`) means the host's own real upstream mirror.
+  # refspec below, left untouched), and a bare `origin/<branch>` means the
+  # host's own real upstream mirror (see below) — refreshable later via the
+  # orchestrator's "refresh upstream" step (`Orchestrator#refreshUpstream`)
+  # without needing to touch `host/*`.
   git remote rename origin host
+
+  # Surface the HOST repo's own real upstream (e.g. GitHub) as `origin` too, if
+  # it has one — the agent can't reach it over the network itself (no
+  # credentials, egress-restricted), but seeing its URL and a snapshot of its
+  # refs is useful context (and future integration may want to fetch/push
+  # there for real). This only ever reads from the read-only host .git mount,
+  # never the network — a one-time snapshot of whatever the host had already
+  # fetched as of container creation, kept fresh later by refreshUpstream.
+  HOST_ORIGIN_URL="$(git --git-dir=/origin.git config --get remote.origin.url 2>/dev/null || true)"
+  if [ -n "$HOST_ORIGIN_URL" ]; then
+    git remote add origin "$HOST_ORIGIN_URL"
+    git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*" 2>/dev/null || true
+  fi
 
   # Enforced identity + hooks (G4/G5 in container-sandbox.md).
   git config user.name  "$AGENT_NAME"
