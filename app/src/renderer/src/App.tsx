@@ -172,15 +172,26 @@ const TaskRow = React.memo(function TaskRow({
 // dogfoods its own event stream (recorded alongside `project.viewed` /
 // `project.tab_viewed` / `request.created` below) so there's a real, live
 // data source to look at before building anything more.
-function InsightsPanel({ projectId }: { projectId: string | null }): React.ReactElement {
+function InsightsPanel({
+  projectId,
+  onOpenTask,
+}: {
+  projectId: string | null;
+  onOpenTask: (taskId: string) => void;
+}): React.ReactElement {
   const [rows, setRows] = useState<{ name: string; count: number; last_at: number }[] | null>(null);
+  const [errors, setErrors] = useState<
+    { id: string; created_at: number; taskId: string; taskTitle: string; error: string }[] | null
+  >(null);
 
   useEffect(() => {
     if (!projectId) {
       setRows(null);
+      setErrors(null);
       return;
     }
     window.api.getInsights(projectId).then(setRows);
+    window.api.getRecentErrors(projectId).then(setErrors);
   }, [projectId]);
 
   if (!projectId) return <div className="project-page-placeholder">Select a project to see its insights.</div>;
@@ -207,6 +218,22 @@ function InsightsPanel({ projectId }: { projectId: string | null }): React.React
           </li>
         ))}
       </ul>
+      {errors && errors.length > 0 && (
+        <>
+          <div className="insights-errors-heading">Recent task failures</div>
+          <ul className="insights-errors-list">
+            {errors.map((e) => (
+              <li key={e.id} className="insights-error-row">
+                <button className="insights-error-task" onClick={() => onOpenTask(e.taskId)}>
+                  {e.taskTitle}
+                </button>
+                <span className="insights-error-message">{e.error}</span>
+                <span className="insights-last">{fmtWhen(e.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }
@@ -558,7 +585,15 @@ export default function App(): React.ReactElement {
           <CodebaseTree projectId={selectedProject} selectedFile={codebaseFile} onSelectFile={setCodebaseFile} />
         )}
 
-        {projectPage === 'insights' && <InsightsPanel projectId={selectedProject} />}
+        {projectPage === 'insights' && (
+          <InsightsPanel
+            projectId={selectedProject}
+            onOpenTask={(taskId) => {
+              setProjectPage('requests');
+              setSelected(taskId);
+            }}
+          />
+        )}
 
         {projectPage === 'requests' && (
           <ul className={`task-list density-${density}`} ref={listRef}>

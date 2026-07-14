@@ -213,6 +213,20 @@ export class Orchestrator extends EventEmitter {
       .all(projectId);
   }
 
+  // Recent 'task.failed' events for a project's Insights page, most recent
+  // first — the raw error text behind the aggregate count in getInsights(),
+  // so a human (or a future agent) has enough to act on rather than just a
+  // number.
+  getRecentErrors(projectId, limit = 20) {
+    return this.db
+      .prepare(
+        `SELECT id, properties, created_at FROM metric_event
+         WHERE project_id=? AND name='task.failed' ORDER BY created_at DESC LIMIT ?`,
+      )
+      .all(projectId, limit)
+      .map((r) => ({ id: r.id, created_at: r.created_at, ...JSON.parse(r.properties) }));
+  }
+
   createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort }) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
@@ -1218,11 +1232,22 @@ export class Orchestrator extends EventEmitter {
           : 'no terminal signal';
         this.updateTask(task.id, { lifecycle: 'FAILED', error: why, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
+        this.recordMetricEvent({
+          projectId: task.project_id,
+          name: 'task.failed',
+          properties: { taskId: task.id, taskTitle: task.title, error: why },
+        });
       }
     } catch (e) {
       if (this.getTask(task.id)) {
-        this.updateTask(task.id, { lifecycle: 'FAILED', error: String(e), updated_at: now(), unread: 1 }); // turn-take: ai -> human
+        const error = String(e);
+        this.updateTask(task.id, { lifecycle: 'FAILED', error, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
+        this.recordMetricEvent({
+          projectId: task.project_id,
+          name: 'task.failed',
+          properties: { taskId: task.id, taskTitle: task.title, error },
+        });
       }
     } finally {
       this.runningProcs.delete(task.id);

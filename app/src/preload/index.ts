@@ -29,6 +29,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'recordMetricEvent', args),
   getInsights: (projectId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getInsights', { projectId }),
+  getRecentErrors: (projectId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'getRecentErrors', { projectId }),
   createTask: (args: {
     title: string;
     requestText: string;

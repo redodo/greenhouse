@@ -47,6 +47,7 @@ const handlers = {
   createProject: (args) => orch.createProject(args),
   recordMetricEvent: (args) => orch.recordMetricEvent(args),
   getInsights: ({ projectId }) => orch.getInsights(projectId),
+  getRecentErrors: ({ projectId }) => orch.getRecentErrors(projectId),
   createTask: (args) => orch.createTask(args),
   checkHostRepo: ({ hostGitDir }) => orch.checkHostRepo(hostGitDir),
   listBranches: ({ hostGitDir }) => orch.listBranches(hostGitDir),
