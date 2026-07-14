@@ -23,6 +23,7 @@ const api = {
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
   openNewRequest: (projectId: string) => ipcRenderer.send('open-new-request', projectId),
   openConfigWindow: () => ipcRenderer.send('open-config-window'),
+  zoomBy: (delta: number) => ipcRenderer.send('zoom-by', delta),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
   listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
   checkHostRepo: (hostGitDir: string) =>

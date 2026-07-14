@@ -10,10 +10,13 @@ import TaskWindow from './TaskWindow';
 import NewRequestWindow from './NewRequestWindow';
 import { ConfigWindow } from './ConfigSettings';
 import { installTouchpadScroll } from './touchpad-scroll';
+import { installZoomWheel } from './zoom-wheel';
 import './styles.css';
 
 // Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
 installTouchpadScroll();
+// Ctrl+scroll zooms the window, matching Ctrl+=/Ctrl+-.
+installZoomWheel();
 
 // Window routing by URL hash: #new(?project=<id>) = compose window,
 // #config = configuration popout, #task=<id> = task popout, otherwise the

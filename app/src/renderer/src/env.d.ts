@@ -187,6 +187,7 @@ declare global {
       openTaskWindow(taskId: string): void;
       openNewRequest(projectId: string): void;
       openConfigWindow(): void;
+      zoomBy(delta: number): void;
       pickDirectory(): Promise<string | null>;
       listDirs(partial: string): Promise<string[]>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;

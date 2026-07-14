@@ -19,7 +19,7 @@ if (!app.requestSingleInstanceLock()) {
 let client: OrchestratorClient | null = null;
 
 // Ctrl+= / Ctrl+- / Ctrl+0 zoom (the native menu that normally provides these
-// accelerators is hidden), applied per window.
+// accelerators is hidden), plus Ctrl+scroll, applied per window.
 function enableZoom(win: BrowserWindow): void {
   const wc = win.webContents;
   wc.on('before-input-event', (event, input) => {
@@ -279,6 +279,13 @@ app.whenReady().then(() => {
   ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));
   ipcMain.on('open-new-request', (_e, projectId: string) => openNewRequestWindow(projectId));
   ipcMain.on('open-config-window', () => openConfigWindow());
+  // Ctrl+scroll zoom: the renderer detects ctrl+wheel (see zoom-wheel.ts) and
+  // reports a step here, mirroring enableZoom's Ctrl+=/- keyboard handling.
+  ipcMain.on('zoom-by', (e, delta: number) => {
+    const wc = e.sender;
+    const clamped = Math.max(-8, Math.min(9, wc.getZoomLevel() + delta));
+    wc.setZoomLevel(clamped);
+  });
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
   ipcMain.handle('pick-directory', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
