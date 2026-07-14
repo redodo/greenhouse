@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { CodebaseSearchResponse, CodebaseSearchResult } from './env';
 import { SearchIcon } from './icons';
+import { langFor, highlightLine } from './highlight';
 
 type FileGroup = { path: string; matches: CodebaseSearchResult[] };
 
@@ -18,27 +20,61 @@ function groupByFile(results: CodebaseSearchResult[]): FileGroup[] {
   return [...map.values()];
 }
 
-// Renders a hit's line, its indentation trimmed for density, with the matched
-// spans wrapped in <mark>. Ranges are char indices into the untrimmed text, so
-// they're shifted by the amount of leading whitespace we drop.
-function renderHit(m: CodebaseSearchResult): React.ReactNode {
+// Wraps `<mark>` around the given plaintext char ranges within already
+// hljs-highlighted HTML. Walks the HTML tracking a plaintext offset (tags pass
+// through untouched, HTML entities count as one plaintext char each) so marks
+// land on the right characters regardless of the hljs `<span>`s straddling
+// them; nesting a `<mark>` inside/around those spans is valid HTML, so unlike
+// per-line splitting this needs no tag-balancing.
+function markRanges(html: string, ranges: [number, number][]): string {
+  if (!ranges.length) return html;
+  let out = '';
+  let pos = 0;
+  let ri = 0;
+  let inMark = false;
+  let i = 0;
+  while (i < html.length) {
+    const ch = html[i];
+    if (ch === '<') {
+      const end = html.indexOf('>', i);
+      out += html.slice(i, end + 1);
+      i = end + 1;
+      continue;
+    }
+    let charLen = 1;
+    if (ch === '&') {
+      const end = html.indexOf(';', i);
+      if (end !== -1) charLen = end - i + 1;
+    }
+    if (!inMark && ri < ranges.length && pos === ranges[ri][0]) {
+      out += '<mark>';
+      inMark = true;
+    }
+    out += html.slice(i, i + charLen);
+    pos++;
+    i += charLen;
+    if (inMark && pos === ranges[ri][1]) {
+      out += '</mark>';
+      inMark = false;
+      ri++;
+    }
+  }
+  if (inMark) out += '</mark>';
+  return out;
+}
+
+// Renders a hit's line, its indentation trimmed for density, syntax-highlighted
+// per the file's language with the matched spans wrapped in <mark>. Ranges are
+// char indices into the untrimmed text, so they're shifted by the amount of
+// leading whitespace we drop.
+function renderHit(m: CodebaseSearchResult, lang: string | null): string {
   const lead = m.text.length - m.text.trimStart().length;
   const text = m.text.slice(lead);
   const ranges = (m.ranges || [])
     .map(([s, e]) => [Math.max(0, s - lead), Math.max(0, e - lead)] as [number, number])
     .filter(([s, e]) => e > s)
     .sort((a, b) => a[0] - b[0]);
-  if (!ranges.length) return text;
-  const out: React.ReactNode[] = [];
-  let pos = 0;
-  ranges.forEach(([s, e], i) => {
-    const start = Math.max(pos, s);
-    if (start > pos) out.push(<React.Fragment key={`p${i}`}>{text.slice(pos, start)}</React.Fragment>);
-    if (e > start) out.push(<mark key={`m${i}`}>{text.slice(start, e)}</mark>);
-    pos = Math.max(pos, e);
-  });
-  if (pos < text.length) out.push(<React.Fragment key="tail">{text.slice(pos)}</React.Fragment>);
-  return out;
+  return markRanges(highlightLine(text, lang), ranges);
 }
 
 // The results list, split into its own memoized component so that typing —
@@ -78,27 +114,33 @@ const ResultsList = React.memo(function ResultsList({
             {result.truncated ? '+' : ''} {total === 1 ? 'match' : 'matches'} in {groups.length}{' '}
             {groups.length === 1 ? 'file' : 'files'}
           </div>
-          {groups.map((g) => (
-            <div className="codebase-results-file" key={g.path}>
-              <div className="codebase-results-path" title={g.path}>
-                {g.path}
+          {groups.map((g) => {
+            const lang = langFor(g.path);
+            return (
+              <div className="codebase-results-file" key={g.path}>
+                <div className="codebase-results-path" title={g.path}>
+                  {g.path}
+                </div>
+                {g.matches.map((m, i) => {
+                  const key = `${g.path}:${m.line}`;
+                  return (
+                    <div
+                      className={`codebase-results-hit ${selected === key ? 'active' : ''}`}
+                      key={i}
+                      title={key}
+                      onClick={() => onSelect(g.path, m.line)}
+                    >
+                      <span className="codebase-results-ln">{m.line}</span>
+                      <span
+                        className="codebase-results-text"
+                        dangerouslySetInnerHTML={{ __html: renderHit(m, lang) }}
+                      />
+                    </div>
+                  );
+                })}
               </div>
-              {g.matches.map((m, i) => {
-                const key = `${g.path}:${m.line}`;
-                return (
-                  <div
-                    className={`codebase-results-hit ${selected === key ? 'active' : ''}`}
-                    key={i}
-                    title={key}
-                    onClick={() => onSelect(g.path, m.line)}
-                  >
-                    <span className="codebase-results-ln">{m.line}</span>
-                    <span className="codebase-results-text">{renderHit(m)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+            );
+          })}
         </>
       )}
     </div>

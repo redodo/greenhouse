@@ -384,8 +384,8 @@ samp {
   color: var(--text);
 }
 .codebase-results-text mark {
-  background: var(--accent);
-  color: var(--bg);
+  background: #773300; /* same as ::selection, so a match reads like a text selection */
+  color: #ebdbb2;
   border-radius: 2px;
 }
 .density-row {
