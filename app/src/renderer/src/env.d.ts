@@ -16,7 +16,9 @@ export type DiffLine = {
 };
 export type DiffHunk = {
   oldStart: number;
+  oldCount: number;
   newStart: number;
+  newCount: number;
   header: string;
   lines: DiffLine[];
 };
@@ -195,6 +197,13 @@ declare global {
       answerClarification(taskId: string, answers: string): Promise<void>;
       getReview(taskId: string): Promise<Review>;
       getDiff(taskId: string, ref: string): Promise<DiffResult>;
+      getDiffContext(
+        taskId: string,
+        ref: string,
+        filePath: string,
+        fromLine: number,
+        count: number,
+      ): Promise<{ lines: string[] }>;
       setFileViewed(taskId: string, file: string, hash: string | null): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
       getConversation(taskId: string): Promise<{ messages: Message[] }>;

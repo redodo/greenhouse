@@ -1974,6 +1974,37 @@ tr.hunk td.code {
   background: #09041f;
   color: #9a9aaa;
 }
+/* expand-context row (GitHub-style arrows to reveal hidden diff context) */
+.row.expand td {
+  background: #120c33;
+}
+.expand-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.expand-btn {
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--accent);
+  cursor: pointer;
+}
+.expand-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+.expand-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.expand-label {
+  font-size: 11px;
+  color: var(--muted);
+}
 /* range-comment selection (drag from a +, or the open composer's range) —
    placed after the add/del rules so the selection tint wins */
 .row.sel td.code,

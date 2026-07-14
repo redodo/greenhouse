@@ -59,6 +59,7 @@ const handlers = {
   resumeTask: ({ taskId }) => orch.resumeTask(taskId),
   getReview: ({ taskId }) => orch.getReview(taskId),
   getDiff: (args) => orch.getDiff(args),
+  getDiffContext: (args) => orch.getDiffContext(args),
   setFileViewed: (args) => orch.setFileViewed(args),
   getActivity: (args) => orch.getActivity(args),
   getConversation: ({ taskId }) => orch.getConversation(taskId),

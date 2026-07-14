@@ -78,6 +78,96 @@ function fileStat(f: DiffFile): { add: number; del: number } {
   return { add, del };
 }
 
+// ---- Expand-context (GitHub-style "look around a diff") -------------------
+// A gap is a run of hidden unchanged lines the diff's -U3 context didn't
+// include: before the first hunk, between two hunks, or after the last hunk.
+// `rangeStart`/`rangeEnd` are 1-based new-line numbers (rangeEnd === null for
+// the trailing gap, since we don't know the file's total length without a
+// fetch). `hasHead`/`hasTail` say which directions have a hunk to expand
+// from — the top gap only expands upward (toward line 1, no hunk above it to
+// grow away from), the bottom gap only downward, a mid-file gap both ways
+// (matching GitHub's stacked up/down arrows between two hunks).
+type Gap = {
+  id: string;
+  before: number | null; // hunk index this gap renders before; null = after the last hunk
+  rangeStart: number;
+  rangeEnd: number | null;
+  hasHead: boolean;
+  hasTail: boolean;
+  offset: number; // newNo - oldNo, constant across the gap (content is unchanged there)
+};
+
+const EXPAND_CHUNK = 20; // lines revealed per arrow click, matching GitHub
+
+function computeGaps(file: DiffFile): Gap[] {
+  if (file.status === 'added' || file.status === 'deleted') return [];
+  const hunks = file.hunks;
+  if (hunks.length === 0) return [];
+  const gaps: Gap[] = [];
+  if (hunks[0].newStart > 1) {
+    gaps.push({ id: 'gap-top', before: 0, rangeStart: 1, rangeEnd: hunks[0].newStart - 1, hasHead: false, hasTail: true, offset: 0 });
+  }
+  for (let i = 1; i < hunks.length; i++) {
+    const prev = hunks[i - 1];
+    const prevNewEnd = prev.newStart + prev.newCount - 1;
+    const nextStart = hunks[i].newStart;
+    if (nextStart > prevNewEnd + 1) {
+      gaps.push({
+        id: `gap-${i}`,
+        before: i,
+        rangeStart: prevNewEnd + 1,
+        rangeEnd: nextStart - 1,
+        hasHead: true,
+        hasTail: true,
+        offset: prevNewEnd - (prev.oldStart + prev.oldCount - 1),
+      });
+    }
+  }
+  const last = hunks[hunks.length - 1];
+  const lastNewEnd = last.newStart + last.newCount - 1;
+  gaps.push({
+    id: 'gap-bottom',
+    before: null,
+    rangeStart: lastNewEnd + 1,
+    rangeEnd: null,
+    hasHead: true,
+    hasTail: false,
+    offset: lastNewEnd - (last.oldStart + last.oldCount - 1),
+  });
+  return gaps;
+}
+
+// Client-side expansion state for one gap: `start`/`end` shrink inward from
+// the initial `rangeStart`/`rangeEnd` as chunks are revealed; `headLines`
+// (revealed expanding downward, appended) and `tailLines` (revealed expanding
+// upward, prepended) are already in file order, so rendering is just
+// `headLines` then the control (if anything remains) then `tailLines`.
+type GapExpansion = {
+  start: number;
+  end: number | null;
+  headLines: DiffLine[];
+  tailLines: DiffLine[];
+  loading?: 'head' | 'tail';
+  exhausted?: boolean; // trailing gap only: a fetch came back short, so EOF is confirmed
+};
+
+function gapRemaining(gap: Gap, state: GapExpansion | undefined): number | null {
+  const end = state ? state.end : gap.rangeEnd;
+  if (end == null) return state?.exhausted ? 0 : null;
+  const start = state ? state.start : gap.rangeStart;
+  return end - start + 1;
+}
+
+// Turn fetched raw text into DiffLines, computing oldNo from the gap's fixed
+// offset — valid because a gap is by definition identical content on both
+// sides of the diff.
+function toContextLines(texts: string[], fromNewLine: number, offset: number): DiffLine[] {
+  return texts.map((text, i) => {
+    const newNo = fromNewLine + i;
+    return { type: 'context', oldNo: newNo - offset, newNo, text };
+  });
+}
+
 // GitHub-style commit page header: full commit message, author/date/sha, and
 // Prev/Next navigation stepping through the branch's commits (oldest → newest).
 function CommitHeader({
@@ -840,6 +930,7 @@ export default function ReviewView({
               key={f.path}
               file={f}
               taskId={taskId}
+              diffRef={view}
               onReload={load}
               readOnly={readOnly}
               collapsed={collapsed.has(f.path)}
@@ -870,6 +961,7 @@ export default function ReviewView({
 const FileDiff = React.memo(function FileDiff({
   file,
   taskId,
+  diffRef,
   onReload,
   readOnly,
   collapsed,
@@ -886,6 +978,7 @@ const FileDiff = React.memo(function FileDiff({
 }: {
   file: DiffFile;
   taskId: string;
+  diffRef: string; // 'ALL' or a commit sha — which side of the diff to fetch expanded context from
   onReload: () => void;
   readOnly: boolean;
   collapsed: boolean;
@@ -980,6 +1073,167 @@ const FileDiff = React.memo(function FileDiff({
   const inDragRange = (side: string, line: number) =>
     drag && drag.side === side && line >= Math.min(drag.a, drag.b) && line <= Math.max(drag.a, drag.b);
 
+  // Expand-context: which gaps this file has, and how far each has been
+  // expanded so far (reset whenever the diff itself changes underneath us).
+  const gaps = useMemo(() => computeGaps(file), [file]);
+  const [gapState, setGapState] = useState<Record<string, GapExpansion>>({});
+  useEffect(() => setGapState({}), [file]);
+
+  const expandGap = (gap: Gap, direction: 'head' | 'tail') => {
+    const cur: GapExpansion = gapState[gap.id] ?? { start: gap.rangeStart, end: gap.rangeEnd, headLines: [], tailLines: [] };
+    if (cur.loading) return;
+    const remaining = gapRemaining(gap, cur);
+    if (remaining === 0) return;
+    const count = remaining != null ? Math.min(EXPAND_CHUNK, remaining) : EXPAND_CHUNK;
+    const fromLine = direction === 'head' ? cur.start : cur.end! - count + 1;
+    setGapState((prev) => ({ ...prev, [gap.id]: { ...cur, loading: direction } }));
+    window.api.getDiffContext(taskId, diffRef, file.path, fromLine, count).then(({ lines: texts }) => {
+      const revealed = toContextLines(texts, fromLine, gap.offset);
+      setGapState((prev) => {
+        const c = prev[gap.id] ?? cur;
+        if (direction === 'head') {
+          return {
+            ...prev,
+            [gap.id]: {
+              ...c,
+              start: c.start + texts.length,
+              headLines: [...c.headLines, ...revealed],
+              loading: undefined,
+              exhausted: gap.rangeEnd == null && texts.length < count ? true : c.exhausted,
+            },
+          };
+        }
+        return {
+          ...prev,
+          [gap.id]: { ...c, end: c.end! - texts.length, tailLines: [...revealed, ...c.tailLines], loading: undefined },
+        };
+      });
+    });
+  };
+
+  // Shared row renderer for both a hunk's own lines and expanded-context
+  // lines — same thread/composer/drag-select behavior either way, since
+  // threads key on (file, side, line) regardless of how a line got rendered.
+  const renderLine = (l: DiffLine, key: string, lineHtml: string) => {
+    const side = l.type === 'del' ? 'LEFT' : 'RIGHT';
+    const line = side === 'LEFT' ? l.oldNo! : l.newNo!;
+    const tKey = `${file.path}:${side}:${line}`;
+    const threads = threadsByLine.get(tKey);
+    const selected = inDragRange(side, line) || inComposeRange(side, line);
+    const covered = rangeCovered.has(tKey);
+    const composerHere =
+      composing && composing.file === file.path && composing.side === side && composing.end === line;
+    return (
+      <React.Fragment key={key}>
+        <tr
+          className={`row ${l.type}${selected ? ' sel' : ''}${covered ? ' thr-range' : ''}`}
+          onMouseEnter={drag && drag.side === side ? () => setDrag({ ...drag, b: line }) : undefined}
+        >
+          <td className="ln">{l.oldNo ?? ''}</td>
+          <td className="ln">{l.newNo ?? ''}</td>
+          <td className="code">
+            <div className="cell">
+              {!readOnly && (
+                <button
+                  className="add-comment"
+                  title="Comment on this line — drag to select a range"
+                  onMouseDown={(e) => {
+                    e.preventDefault(); // no text selection while dragging
+                    setDrag({ side, a: line, b: line });
+                  }}
+                >
+                  +
+                </button>
+              )}
+              <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
+              <span dangerouslySetInnerHTML={{ __html: lineHtml }} />
+            </div>
+          </td>
+        </tr>
+        {threads?.map((t) => (
+          <tr key={t.id} className="thread-row">
+            <td className="ln" colSpan={2} />
+            <td className="code">
+              <ThreadCard thread={t} taskId={taskId} onReload={onReload} readOnly={readOnly} />
+            </td>
+          </tr>
+        ))}
+        {composerHere && (
+          <tr className="thread-row">
+            <td className="ln" colSpan={2} />
+            <td className="code">
+              <CommentComposer
+                placeholder={
+                  composing!.start < composing!.end
+                    ? `Comment on lines ${composing!.start}–${composing!.end}…`
+                    : `Comment on line ${line}…`
+                }
+                buttonLabel={
+                  composing!.start < composing!.end
+                    ? `Comment on lines ${composing!.start}–${composing!.end}`
+                    : 'Add comment'
+                }
+                onAdd={onAdd}
+                onCancel={() => setComposing(null)}
+              />
+            </td>
+          </tr>
+        )}
+      </React.Fragment>
+    );
+  };
+
+  // Renders a gap's already-revealed lines plus its control row (arrows to
+  // reveal more), or nothing once fully expanded and closed.
+  const renderGap = (gap: Gap) => {
+    const state = gapState[gap.id];
+    const remaining = gapRemaining(gap, state);
+    return (
+      <React.Fragment key={gap.id}>
+        {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, highlightLine(l.text, lang)))}
+        {remaining !== 0 && (
+          <tr className="row expand">
+            <td className="ln" colSpan={2} />
+            <td className="code">
+              <div className="expand-controls">
+                {gap.hasHead && (
+                  <button
+                    className="expand-btn"
+                    disabled={!!state?.loading}
+                    title="Expand down"
+                    onClick={() => expandGap(gap, 'head')}
+                  >
+                    ⇊
+                  </button>
+                )}
+                <span className="expand-label">
+                  {remaining != null ? `${remaining} hidden line${remaining === 1 ? '' : 's'}` : ''}
+                </span>
+                {gap.hasTail && (
+                  <button
+                    className="expand-btn"
+                    disabled={!!state?.loading}
+                    title="Expand up"
+                    onClick={() => expandGap(gap, 'tail')}
+                  >
+                    ⇈
+                  </button>
+                )}
+              </div>
+            </td>
+          </tr>
+        )}
+        {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, highlightLine(l.text, lang)))}
+      </React.Fragment>
+    );
+  };
+  const gapBefore = useMemo(() => {
+    const m = new Map<number, Gap>();
+    for (const g of gaps) if (g.before != null) m.set(g.before, g);
+    return m;
+  }, [gaps]);
+  const bottomGap = gaps.find((g) => g.before == null);
+
   return (
     <div id={fileDomId(file.path)} className={`file ${viewed ? 'viewed' : ''}`} ref={fileElRef}>
       <div className="file-head">
@@ -1003,88 +1257,16 @@ const FileDiff = React.memo(function FileDiff({
         <tbody>
           {file.hunks.map((h, hi) => (
             <React.Fragment key={hi}>
+              {gapBefore.has(hi) && renderGap(gapBefore.get(hi)!)}
               <tr className="hunk">
                 <td className="ln" />
                 <td className="ln" />
                 <td className="code">{`@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`}</td>
               </tr>
-              {h.lines.map((l: DiffLine, li) => {
-                // deleted lines are LEFT-side (old line no); add/context are
-                // RIGHT-side (new line no). Threads attach per side.
-                const side = l.type === 'del' ? 'LEFT' : 'RIGHT';
-                const line = side === 'LEFT' ? l.oldNo! : l.newNo!;
-                const key = `${file.path}:${side}:${line}`;
-                const threads = threadsByLine.get(key);
-                const selected = inDragRange(side, line) || inComposeRange(side, line);
-                const covered = rangeCovered.has(key);
-                const composerHere =
-                  composing &&
-                  composing.file === file.path &&
-                  composing.side === side &&
-                  composing.end === line;
-                return (
-                  <React.Fragment key={li}>
-                    <tr
-                      className={`row ${l.type}${selected ? ' sel' : ''}${covered ? ' thr-range' : ''}`}
-                      onMouseEnter={
-                        drag && drag.side === side ? () => setDrag({ ...drag, b: line }) : undefined
-                      }
-                    >
-                      <td className="ln">{l.oldNo ?? ''}</td>
-                      <td className="ln">{l.newNo ?? ''}</td>
-                      <td className="code">
-                        <div className="cell">
-                          {!readOnly && (
-                            <button
-                              className="add-comment"
-                              title="Comment on this line — drag to select a range"
-                              onMouseDown={(e) => {
-                                e.preventDefault(); // no text selection while dragging
-                                setDrag({ side, a: line, b: line });
-                              }}
-                            >
-                              +
-                            </button>
-                          )}
-                          <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
-                          <span dangerouslySetInnerHTML={{ __html: html[hi][li] }} />
-                        </div>
-                      </td>
-                    </tr>
-                    {threads?.map((t) => (
-                      <tr key={t.id} className="thread-row">
-                        <td className="ln" colSpan={2} />
-                        <td className="code">
-                          <ThreadCard thread={t} taskId={taskId} onReload={onReload} readOnly={readOnly} />
-                        </td>
-                      </tr>
-                    ))}
-                    {composerHere && (
-                      <tr className="thread-row">
-                        <td className="ln" colSpan={2} />
-                        <td className="code">
-                          <CommentComposer
-                            placeholder={
-                              composing!.start < composing!.end
-                                ? `Comment on lines ${composing!.start}–${composing!.end}…`
-                                : `Comment on line ${line}…`
-                            }
-                            buttonLabel={
-                              composing!.start < composing!.end
-                                ? `Comment on lines ${composing!.start}–${composing!.end}`
-                                : 'Add comment'
-                            }
-                            onAdd={onAdd}
-                            onCancel={() => setComposing(null)}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
+              {h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
             </React.Fragment>
           ))}
+          {bottomGap && renderGap(bottomGap)}
         </tbody>
       </table>
       )}

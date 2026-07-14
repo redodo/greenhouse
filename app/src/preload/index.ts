@@ -45,6 +45,8 @@ const api = {
   getReview: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'getReview', { taskId }),
   getDiff: (taskId: string, ref: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getDiff', { taskId, ref }),
+  getDiffContext: (taskId: string, ref: string, filePath: string, fromLine: number, count: number) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'getDiffContext', { taskId, ref, filePath, fromLine, count }),
   setFileViewed: (taskId: string, file: string, hash: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'setFileViewed', { taskId, file, hash }),
   getActivity: (taskId: string) =>

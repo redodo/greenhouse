@@ -148,6 +148,27 @@ export function commitDiff(repoDir, sha) {
   return parseDiff(raw);
 }
 
+// --- expand context (review view's GitHub-style "look around a diff") ------
+// Up to `count` lines of `filePath` as of `commit`, 1-based inclusive from
+// `fromLine`, in that commit's own line numbering. Used to reveal hidden
+// unchanged context around a hunk on demand: a gap between hunks is by
+// definition identical on both sides of the diff, so reading it once at the
+// diff's "new" commit (whichever commit `structuredDiff`/`commitDiff` diffed
+// as the head side) is enough. Returns fewer lines than requested at EOF; not
+// `git()` (which trims stdout) since a real file's leading/trailing blank
+// lines would then throw off the line numbering.
+export function fileLinesAtCommit(repoDir, commit, filePath, fromLine, count) {
+  const r = spawnSync('git', ['-C', repoDir, 'show', `${commit}:${filePath}`], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status !== 0) throw new Error(`cannot read ${filePath} at ${commit}: ${(r.stderr || '').trim()}`);
+  const lines = (r.stdout || '').split('\n');
+  if (lines.length && lines[lines.length - 1] === '') lines.pop(); // trailing-newline artifact
+  const start = Math.max(1, fromLine);
+  return lines.slice(start - 1, start - 1 + Math.max(0, count));
+}
+
 // --- mergeability (orchestrator.md §8) --------------------------------------
 // CLEAN if head applies onto base with no conflicts. `merge-tree --write-tree`
 // exits non-zero on conflict without touching any ref/worktree. Requires git

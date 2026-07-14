@@ -31,6 +31,7 @@ import {
   migrateLine,
   commitList,
   commitDiff,
+  fileLinesAtCommit,
   resolveHostRepoDir,
   resolveRef,
   listBranches as gitListBranches,
@@ -623,6 +624,18 @@ export class Orchestrator extends EventEmitter {
     } catch (e) {
       return { ref: ref || 'ALL', files: [], error: String(e.message || e) };
     }
+  }
+
+  // Reveal hidden unchanged context around a hunk (the review view's
+  // GitHub-style expand arrows) — reads from the same commit `getDiff` used as
+  // the diff's head side for `ref`, since a gap between hunks is identical
+  // content on both sides of the diff.
+  getDiffContext({ taskId, ref, filePath, fromLine, count }) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const refs = this.reviewRefs(task);
+    const commit = !ref || ref === 'ALL' ? refs.head : ref;
+    return { lines: fileLinesAtCommit(refs.repo, commit, filePath, fromLine, count) };
   }
 
   // Distilled activity feed for the task's newest turn (backfills the pane when
