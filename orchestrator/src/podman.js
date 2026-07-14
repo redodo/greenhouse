@@ -64,7 +64,8 @@ export async function isRunning(container) {
 // when the orchestrator explicitly execs `claude -r`. Used to bring a task's
 // live-preview port back after it was frozen for review.
 export async function start(container) {
-  return (await run(['start', container])).code === 0;
+  const { code, err } = await run(['start', container]);
+  return { ok: code === 0, err };
 }
 
 // Host port a published container port maps to (we bind the preview range to

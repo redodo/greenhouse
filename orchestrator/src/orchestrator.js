@@ -1480,9 +1480,19 @@ export class Orchestrator extends EventEmitter {
     return t;
   }
 
-  async ensureContainer(task) {
+  async ensureContainer(task, { recreate = false } = {}) {
     const name = task.container || `adoption-${task.id}`;
-    if (task.container) {
+    if (recreate && task.container) {
+      // Tear the existing (unstartable) container down so the create branch
+      // below rebuilds it fresh under the SAME name and /workspace bind mount:
+      // the clone + Claude session live on that mount, not in the container, so
+      // nothing the agent produced is lost — only new host-port bindings are
+      // acquired (the reconstruct-from-the-mount property reconcile() relies
+      // on). Used to recover a frozen container that can no longer thaw because
+      // a task created after it was frozen grabbed one of its published ports.
+      await rm(name).catch(() => {});
+    }
+    if (task.container && !recreate) {
       this.updateTask(task.id, { phase: 'launching' });
       this.emit('task:updated', this.getTask(task.id));
       if (!(await isRunning(name))) await run(['start', name]); // thaw
@@ -1795,7 +1805,7 @@ export class Orchestrator extends EventEmitter {
   // the port is already live (a prior launch), it skips straight to returning
   // the URL. See design/live-preview.md.
   async launchPreview({ taskId, previewId }) {
-    const task = this.getTask(taskId);
+    let task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     if (task.adopted_sha || ['ADOPTED', 'MERGED'].includes(task.lifecycle)) {
       throw new Error('the demo container was removed when this request was adopted/merged');
@@ -1808,8 +1818,31 @@ export class Orchestrator extends EventEmitter {
     // the entrypoint (git clone is skipped since the clone exists; it just
     // idles) but does NOT exec `claude`, so the agent session stays parked.
     if (!(await isRunning(task.container))) {
-      const ok = await start(task.container);
-      if (!ok) throw new Error('could not start the container (it may have been removed)');
+      let { ok, err } = await start(task.container);
+      if (!ok) {
+        // A frozen container can refuse to thaw when a task created *after* it
+        // was frozen was handed one of its published host ports: the preview
+        // port range is assigned at `podman run` time and isn't held while the
+        // container is stopped, so podman can't re-bind it on start ("address
+        // already in use"). Retry once for a transient rootlessport race, then
+        // recreate the container with fresh ports — safe because the clone and
+        // Claude session live on the /workspace bind mount, so the submitted
+        // work is untouched. This also self-heals a container that really was
+        // removed out from under us.
+        await sleep(500);
+        ({ ok, err } = await start(task.container));
+        if (!ok) {
+          try {
+            await this.ensureContainer(task, { recreate: true });
+          } catch (e) {
+            throw new Error(
+              `could not start the demo container (podman: ${err || 'unknown error'}) ` +
+              `and recreating it failed: ${(e && e.message) || e}`,
+            );
+          }
+          task = this.getTask(taskId);
+        }
+      }
     }
 
     const hostPort = await publishedPort(task.container, preview.port);
