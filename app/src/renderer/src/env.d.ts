@@ -141,7 +141,6 @@ export type Task = {
   phase: string | null; // sub-status while run_state='running': building_image|launching|null (agent engaged)
   waiting_for: string | null;
   mergeability: string;
-  progress: string | null;
   tokens_used: number;
   cost_usd: number;
   current_turn_tokens_used: number | null; // running turn's own usage; null when no turn is running

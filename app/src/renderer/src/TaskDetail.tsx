@@ -790,11 +790,10 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               </div>
             )}
 
-            {(task.progress || task.error) && (
+            {task.error && (
               <section className="status-line">
                 {running && !task.paused && <span className="spinner">●</span>}
-                {task.progress && <span>{task.progress}</span>}
-                {task.error && <span className="err">{task.error}</span>}
+                <span className="err">{task.error}</span>
                 {task.lifecycle === 'FAILED' && (
                   <button onClick={() => window.api.retryTask(task.id)}>Retry</button>
                 )}

@@ -6,7 +6,7 @@ import { MAIN_FONTS, resolveMainFont } from './mainFonts';
 
 const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
-  { key: 'cozy', label: 'Cozy', hint: 'Two lines with cost/progress — more detail per request' },
+  { key: 'cozy', label: 'Cozy', hint: 'Two lines with status and cost — more detail per request' },
   { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first' },
 ];
 

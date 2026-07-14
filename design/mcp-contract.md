@@ -53,7 +53,6 @@ Tools split into two kinds:
 |----------------------|--------------|
 | `ask_human`          | terminal     |
 | `submit_for_review`  | terminal     |
-| `report_progress`    | non-terminal |
 | `reply`              | non-terminal |
 | `serve_preview`      | non-terminal |
 | `reply_to_comment`   | non-terminal |
@@ -122,20 +121,7 @@ stdin (not an argv element — see §7).
 
 ---
 
-### 4.2 `report_progress` — non-terminal
-
-Cosmetic status ping for the fire-and-forget inbox. No state transition.
-
-```jsonc
-// input
-{ "state": "string", "note": "string?", "pct": "number?" }   // e.g. state:"testing", pct:0.6
-// result
-{ "ok": true }
-```
-
----
-
-### 4.3 `reply` — non-terminal
+### 4.2 `reply` — non-terminal
 
 A quick conversational reply to the human, posted to the request conversation
 immediately, **without ending the turn**. Optional — not expected before every
@@ -163,7 +149,7 @@ renders **before** the activity for the work it preceded, not after it.
 
 ---
 
-### 4.4a `serve_preview` — non-terminal
+### 4.3a `serve_preview` — non-terminal
 
 Advertise a runnable **live preview** of the work that the human can launch and
 interact with from the review (rendered as a click-to-open iframe next to the
@@ -198,7 +184,7 @@ re-run `command`, health-check the port, hand the iframe a
 
 ---
 
-### 4.4 `submit_for_review` — terminal
+### 4.3 `submit_for_review` — terminal
 
 The single hand-off tool for all three cases: first submission, after addressing
 comments, and after a rebase.
@@ -226,7 +212,7 @@ time-stamped message.
 
 ---
 
-### 4.5 Review-reply tools — non-terminal
+### 4.4 Review-reply tools — non-terminal
 
 On **Submit Review**, the orchestrator thaws the container and resumes the
 session with the comment batch + referenced hunks. The agent walks the comments,
@@ -293,8 +279,6 @@ Notes:
 ```
 resume(prompt = task + clarification answers) → agent works
   ↳ reply("Yes, this can reuse the existing session store — no new table needed.") [non-terminal]
-  ↳ report_progress("scaffolding")                 [non-terminal]
-  ↳ report_progress("testing", pct=0.8)            [non-terminal]
   ↳ submit_for_review(reason="initial")            [TERMINAL] → AWAITING_REVIEW, freeze, slot freed
 
 human reviews, submits 3 comments

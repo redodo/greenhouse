@@ -29,7 +29,7 @@ export function buildPrompt(reason, task, extra = {}) {
     `stick to it — using the wrong one creates a stray lockfile you'll have to clean up. ` +
     `\`uv\` is installed for Python work — prefer it over pip (e.g. \`uv pip install\`, ` +
     `\`uv venv\`, \`uv run\`) unless the repo's existing tooling already commits to something else. ` +
-    `Use report_progress for major steps. \`reply\` posts a quick note to the human immediately ` +
+    `\`reply\` posts a quick note to the human immediately ` +
     `without ending your turn (unlike submit_for_review's reply, which only arrives once ` +
     `you're done) — it's optional and not needed before every big change; use it mainly when ` +
     `the request was, or raised, a question you already know the answer to, so the human ` +

@@ -130,19 +130,6 @@ const TOOLS = [
     },
   },
   {
-    name: 'report_progress',
-    description: 'Cosmetic status ping. Non-terminal; keep working.',
-    inputSchema: {
-      type: 'object',
-      required: ['state'],
-      properties: {
-        state: { type: 'string' },
-        note: { type: 'string' },
-        pct: { type: 'number', description: 'Completion 0–100 (percent). Optional.' },
-      },
-    },
-  },
-  {
     name: 'reply',
     description:
       'Post a quick conversational reply to the human right away, without ending your turn. ' +

@@ -161,7 +161,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `podman exec ... claude -r <session_id>`. A turn ends on a **terminal** MCP
   tool call (`ask_human`, `submit_for_review`) or process exit; the orchestrator
   then frees the concurrency slot and later resumes with `-r`. Non-terminal
-  tools (`report_progress`, `reply_to_comment`, `dispute_comment`,
+  tools (`reply`, `reply_to_comment`, `dispute_comment`,
   `resolve_comment`) return immediately within the same turn. This resume model
   is *why* a task waiting on a human holds no concurrency slot — see
   `design/mcp-contract.md` §2 and `orchestrator/src/prompts.js` for how a resumed

@@ -225,7 +225,6 @@ Applied as each line lands in `signals.jsonl` (envelope from `mcp-contract.md` �
 
 | signal `type`        | effect on state                                                                 |
 |----------------------|---------------------------------------------------------------------------------|
-| `report_progress`    | update a transient status field; push to UI. No lifecycle change.               |
 | `ask_human`          | `lifecycle=CLARIFYING`, `waiting_for='human'`; store questions; notify inbox. Turn ends on exit. |
 | `submit_for_review`  | advance `head_commit`; `lifecycle=AWAITING_REVIEW`; **recompute mergeability** (§8); re-anchor open threads (`review-view.md` §5); notify. |
 | `reply_to_comment`   | insert agent `comment`; `thread.agent_action='reply'`.                          |

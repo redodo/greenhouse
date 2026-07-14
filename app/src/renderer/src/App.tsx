@@ -175,7 +175,6 @@ const TaskRow = React.memo(function TaskRow({
             {stateLabel(t)}
           </span>
           {fmtCost(t) && <span className="ti-cost">{fmtCost(t)}</span>}
-          {t.progress && <span className="ti-progress">{t.progress}</span>}
         </div>
       )}
     </li>

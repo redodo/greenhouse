@@ -86,18 +86,6 @@ const MAX_CODEBASE_FILE_SIZE = 2 * 1024 * 1024;
 // useful, small enough to keep the stdio reply and the rendered list bounded.
 const MAX_SEARCH_RESULTS = 500;
 
-// Format a report_progress `pct` into a ` (NN%)` suffix. Agents inconsistently
-// send either a 0–1 fraction or a 0–100 percentage; accept both (≤1 → fraction)
-// and clamp to 0–100 so we never render nonsense like "9500%".
-const fmtPct = (pct) => {
-  if (pct == null) return '';
-  let v = Number(pct);
-  if (!Number.isFinite(v)) return '';
-  if (v > 0 && v <= 1) v *= 100; // 0–1 fraction → percentage
-  v = Math.max(0, Math.min(100, v));
-  return ` (${Math.round(v)}%)`;
-};
-
 const START_LIFECYCLE = {
   initial: 'WORKING',
   clarify_answers: 'WORKING',
@@ -1657,9 +1645,6 @@ export class Orchestrator extends EventEmitter {
       }
     }
     switch (sig.type) {
-      case 'report_progress':
-        this.updateTask(taskId, { progress: p.state + fmtPct(p.pct) });
-        break;
       case 'reply':
         // Non-terminal: posted mid-turn, so the turn keeps running (and its
         // later activity keeps streaming into the live view) instead of
@@ -1928,8 +1913,8 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Note: does NOT touch `updated_at` — that only advances on a turn-take
-  // (human -> ai / ai -> human), not on every field write (progress ticks,
-  // token counters, container bookkeeping, …). Callers that mark a turn-take
+  // (human -> ai / ai -> human), not on every field write (token counters,
+  // container bookkeeping, …). Callers that mark a turn-take
   // pass `updated_at: now()` explicitly alongside their other fields.
   updateTask(id, fields) {
     const keys = Object.keys(fields);

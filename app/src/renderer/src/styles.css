@@ -559,11 +559,6 @@ samp {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
-.ti-row2 .ti-progress {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .detail {
   position: relative;
   flex: 1;

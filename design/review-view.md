@@ -126,7 +126,7 @@ CREATE INDEX idx_thread_task   ON thread(task_id, status);
 CREATE INDEX idx_comment_thread ON comment(thread_id, created_at);
 ```
 
-Mapping to MCP tools (`mcp-contract.md` §4.5):
+Mapping to MCP tools (`mcp-contract.md` §4.4):
 
 | Tool                | Effect                                                                   |
 |---------------------|--------------------------------------------------------------------------|

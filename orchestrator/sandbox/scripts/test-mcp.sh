@@ -9,7 +9,7 @@ msgs=(
 '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"demo","version":"0"}}}'
 '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"report_progress","arguments":{"state":"testing","pct":0.5}}}'
+'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"reply","arguments":{"text":"Working on it."}}}'
 '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"ask_human","arguments":{"questions":[{"id":"q1","text":"Which database?","kind":"choice","options":["postgres","sqlite"]}],"context":"schema is ambiguous"}}}'
 )
 

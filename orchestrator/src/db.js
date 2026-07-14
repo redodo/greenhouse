@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // Schema is the skeleton subset of design/orchestrator.md §2 plus a few columns
-// used by the signal handlers (progress, head_commit, pending_payload) and a
-// signal audit table. review-view.md tables (thread/comment) are out of scope
-// for the skeleton.
+// used by the signal handlers (head_commit, pending_payload) and a signal audit
+// table. review-view.md tables (thread/comment) are out of scope for the
+// skeleton.
 const SCHEMA = `
 -- A project groups requests under one git repository (design/orchestrator.md
 -- §2a). Deliberately minimal for now: a name + a repo path; the natural place
@@ -48,7 +48,6 @@ CREATE TABLE IF NOT EXISTS task (
   phase          TEXT,                     -- sub-status while run_state='running': building_image|launching|NULL (agent engaged)
   waiting_for    TEXT,                     -- human|slot|NULL
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
-  progress       TEXT,
   tokens_used    INTEGER NOT NULL DEFAULT 0, -- cumulative agent tokens (in+out+cache_creation) across turns
   cost_usd       REAL NOT NULL DEFAULT 0,     -- cumulative agent cost (USD) across turns
   head_commit    TEXT,
