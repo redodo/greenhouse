@@ -1380,7 +1380,7 @@ function ReviewNoteBox({
       <div className="note-wrap">
         <RichTextArea
           className="note"
-          placeholder="Overall review note (optional) — paste a screenshot to attach it"
+          placeholder="Optional review note"
           value={note}
           onChange={setNote}
           onImageFiles={noteAttach.addFiles}

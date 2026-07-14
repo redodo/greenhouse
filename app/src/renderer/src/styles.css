@@ -1438,12 +1438,20 @@ samp {
 }
 .review-bar .rich-input.note {
   margin: 0;
-  padding: 6px 10px;
-  font-size: 13px;
+  /* match the small header buttons' height so the box isn't taller than them */
+  min-height: 0 !important;
+  padding: 4px 10px;
+  font-size: 12px;
   max-height: 20vh;
 }
 .review-bar .note-wrap .attach-strip {
   margin: 6px 0 0;
+}
+/* compact the header action buttons (Submit, Adopt, Merge) */
+.review-bar button {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
 }
 .review-bar .adopt {
   background: #2f7d4f;
