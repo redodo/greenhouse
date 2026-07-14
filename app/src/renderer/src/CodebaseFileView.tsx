@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { CodebaseFile } from './env';
 import { highlightAllLines, langFor } from './highlight';
 
@@ -18,11 +18,18 @@ function fmtBytes(n: number): string {
 export default function CodebaseFileView({
   projectId,
   filePath,
+  initialScrollTop,
 }: {
   projectId: string | null;
   filePath: string | null;
+  // Persisted scrollTop for whichever file was open at last restart — only
+  // consulted the first time this (project, file) pair is shown this
+  // session; scrollMemory below takes over for any file revisited afterward.
+  initialScrollTop?: number | null;
 }): React.ReactElement {
   const [data, setData] = useState<CodebaseFile | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrollMemory = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     setData(null);
@@ -35,6 +42,31 @@ export default function CodebaseFileView({
       cancelled = true;
     };
   }, [projectId, filePath]);
+
+  // Restore this file's scroll offset once its content has actually
+  // rendered (before that, the pane is too short for scrollTop to take), and
+  // remember further scrolling per (project, file) so switching files and
+  // back within the session doesn't reset to the top. Shares the `.detail`
+  // scroller with TaskDetail/ReviewView — same debounce-then-persist policy.
+  useEffect(() => {
+    if (!projectId || !filePath || !data) return;
+    const scroller = rootRef.current?.closest('.detail') as HTMLElement | null;
+    if (!scroller) return;
+    const key = `${projectId}:${filePath}`;
+    const mem = scrollMemory.current.get(key) ?? initialScrollTop ?? 0;
+    scroller.scrollTop = mem;
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    const onScroll = () => {
+      scrollMemory.current.set(key, scroller.scrollTop);
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => window.api.saveCodebaseScroll(projectId, scroller.scrollTop), 500);
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      if (saveTimer) clearTimeout(saveTimer);
+    };
+  }, [projectId, filePath, data, initialScrollTop]);
 
   const lang = filePath ? langFor(filePath) : null;
   const lines = useMemo(() => {
@@ -55,7 +87,7 @@ export default function CodebaseFileView({
   }
 
   return (
-    <div className="codebase-file">
+    <div className="codebase-file" ref={rootRef}>
       <div className="codebase-file-head">{filePath}</div>
       <div className="codebase-file-body">
         <table className="lines codebase-lines">

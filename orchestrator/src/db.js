@@ -178,6 +178,9 @@ const MIGRATIONS = [
   ['task', 'scroll_top', 'INTEGER'], // review-pane scrollTop, this task (renamed from scroll_gap — was bottom-anchored, now top-anchored, see orchestrator.md)
   ['project', 'list_scroll', 'INTEGER'], // request-list scrollTop, this project
   ['project', 'last_selected_task_id', 'TEXT'], // last request open in this project
+  ['project', 'codebase_expanded_dirs', 'TEXT'], // JSON array of expanded dir paths, Codebase tab tree
+  ['project', 'codebase_active_file', 'TEXT'], // last file selected in the Codebase tab
+  ['project', 'codebase_scroll_top', 'INTEGER'], // codebase file viewer scrollTop, this project's active file
 ];
 
 function migrate(db) {

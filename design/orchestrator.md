@@ -127,7 +127,12 @@ one blob:
   pane, an absolute top-anchored offset — not distance-from-bottom, which
   would keep shifting an already-scrolled view whenever content anywhere in
   the pane expands), `project.list_scroll` (request list),
-  `project.last_selected_task_id` (per `last_used_branch`'s precedent). They
+  `project.last_selected_task_id` (per `last_used_branch`'s precedent). The
+  Codebase tab's own "where you left off" — expanded directories in the tree,
+  the active file, and its scroll offset — follows the same rule, also on the
+  project row: `project.codebase_expanded_dirs` (JSON array of expanded dir
+  paths), `project.codebase_active_file`, `project.codebase_scroll_top`
+  (reset to 0 whenever the active file changes). They
   arrive for free the next time that row is fetched (`getTask`/`listTasks`,
   `getProject`/`listProjects`), so there's no separate read to race against
   the row's own load.

@@ -29,6 +29,18 @@ const PROJECT_PAGES = [
 ] as const;
 type ProjectPage = (typeof PROJECT_PAGES)[number]['key'];
 
+// Parses a project's persisted codebase_expanded_dirs column (JSON array of
+// dir paths, or null before the first toggle) into the Set CodebaseTree wants.
+function parseExpandedDirs(raw: string | null | undefined): Set<string> {
+  if (!raw) return new Set();
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
 // Gmail-inbox-style timestamp: time if today, "Mon D" if this year, else date.
 function fmtWhen(ts: number): string {
   if (!ts) return '';
@@ -277,8 +289,11 @@ export default function App(): React.ReactElement {
   // Which project page the tab strip under the project title has selected.
   const [projectPage, setProjectPage] = useState<ProjectPage>('requests');
   // Selected file in the Codebase tab's directory tree (main pane shows its
-  // contents) — reset whenever the project switches, same as `selected`.
+  // contents) — restored per project below, same as `selected`.
   const [codebaseFile, setCodebaseFile] = useState<string | null>(null);
+  // Which directories are expanded in the Codebase tab's tree, per project —
+  // lifted up from CodebaseTree so it can be restored/persisted the same way.
+  const [codebaseExpanded, setCodebaseExpanded] = useState<Set<string>>(new Set());
   // Insights tab: the project's recent errors, and which one (if any) has its
   // full detail (stack trace, context) open in the main pane — same
   // list/detail split as the Requests tab's task list + TaskDetail.
@@ -327,7 +342,8 @@ export default function App(): React.ReactElement {
     setSelectedProject(id);
     const remembered = projects[id]?.last_selected_task_id;
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
-    setCodebaseFile(null);
+    setCodebaseFile(projects[id]?.codebase_active_file ?? null);
+    setCodebaseExpanded(parseExpandedDirs(projects[id]?.codebase_expanded_dirs));
   };
 
   useEffect(() => {
@@ -366,6 +382,10 @@ export default function App(): React.ReactElement {
         }
         if (restoredProject && pmap[restoredProject].list_scroll != null) {
           listScrollMemory.current[restoredProject] = pmap[restoredProject].list_scroll!;
+        }
+        if (restoredProject) {
+          setCodebaseFile(pmap[restoredProject].codebase_active_file ?? null);
+          setCodebaseExpanded(parseExpandedDirs(pmap[restoredProject].codebase_expanded_dirs));
         }
         settingsLoaded.current = true;
       },
@@ -527,6 +547,40 @@ export default function App(): React.ReactElement {
     window.api.saveLastSelectedTask(selectedProject, selected);
   }, [selected, selectedProject]);
 
+  // Same idea for the Codebase tab's active file — remember it on the
+  // project row so an app restart reopens the same file, not just the same
+  // project/tab.
+  useEffect(() => {
+    if (!codebaseFile || !selectedProject) return;
+    setProjects((prev) => {
+      const p = prev[selectedProject];
+      if (!p || p.codebase_active_file === codebaseFile) return prev;
+      // Mirrors the DB write below, which resets codebase_scroll_top to 0
+      // for the newly-active file — keep local state in sync so a stale
+      // scroll offset can't leak from the previous file into this one.
+      return { ...prev, [selectedProject]: { ...p, codebase_active_file: codebaseFile, codebase_scroll_top: 0 } };
+    });
+    window.api.saveCodebaseActiveFile(selectedProject, codebaseFile);
+  }, [codebaseFile, selectedProject]);
+
+  // Toggle one directory's expanded state in the Codebase tab's tree and
+  // persist the whole set immediately — a discrete click, not a
+  // high-frequency event, so no debounce is needed (unlike the scroll saves
+  // above).
+  const toggleCodebaseDir = useCallback(
+    (path: string) => {
+      if (!selectedProject) return;
+      setCodebaseExpanded((prev) => {
+        const next = new Set(prev);
+        if (next.has(path)) next.delete(path);
+        else next.add(path);
+        window.api.saveCodebaseExpanded(selectedProject, [...next]);
+        return next;
+      });
+    },
+    [selectedProject],
+  );
+
   // Persist which project/tab is open — the one part of "the opened page"
   // that isn't any single task/project's own data (see settings.js) — gated
   // on settingsLoaded so this doesn't overwrite the persisted values with
@@ -650,7 +704,13 @@ export default function App(): React.ReactElement {
         </div>
 
         {projectPage === 'codebase' && (
-          <CodebaseTree projectId={selectedProject} selectedFile={codebaseFile} onSelectFile={setCodebaseFile} />
+          <CodebaseTree
+            projectId={selectedProject}
+            selectedFile={codebaseFile}
+            onSelectFile={setCodebaseFile}
+            expanded={codebaseExpanded}
+            onToggle={toggleCodebaseDir}
+          />
         )}
 
         {projectPage === 'insights' && (
@@ -713,7 +773,11 @@ export default function App(): React.ReactElement {
         )}
 
         {projectPage === 'codebase' && (
-          <CodebaseFileView projectId={selectedProject} filePath={codebaseFile} />
+          <CodebaseFileView
+            projectId={selectedProject}
+            filePath={codebaseFile}
+            initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
+          />
         )}
 
         {projectPage === 'requests' && (

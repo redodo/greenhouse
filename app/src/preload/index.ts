@@ -14,6 +14,12 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'saveProjectScroll', { projectId, scrollTop }),
   saveLastSelectedTask: (projectId: string, taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveLastSelectedTask', { projectId, taskId }),
+  saveCodebaseExpanded: (projectId: string, expandedDirs: string[]) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseExpanded', { projectId, expandedDirs }),
+  saveCodebaseActiveFile: (projectId: string, filePath: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseActiveFile', { projectId, filePath }),
+  saveCodebaseScroll: (projectId: string, scrollTop: number) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseScroll', { projectId, scrollTop }),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
   openNewRequest: (projectId: string) => ipcRenderer.send('open-new-request', projectId),
   openConfigWindow: () => ipcRenderer.send('open-config-window'),

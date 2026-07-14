@@ -399,6 +399,23 @@ export class Orchestrator extends EventEmitter {
     this.db.prepare(`UPDATE project SET last_selected_task_id=? WHERE id=?`).run(taskId, projectId);
   }
 
+  // Codebase tab "where you left off": which directories are expanded in the
+  // tree, which file is open, and that file's scroll offset — same
+  // row-column, no-separate-read approach as the scroll/last-open state above.
+  saveCodebaseExpanded(projectId, expandedDirs) {
+    this.db
+      .prepare(`UPDATE project SET codebase_expanded_dirs=? WHERE id=?`)
+      .run(JSON.stringify(expandedDirs), projectId);
+  }
+
+  saveCodebaseActiveFile(projectId, filePath) {
+    this.db.prepare(`UPDATE project SET codebase_active_file=?, codebase_scroll_top=0 WHERE id=?`).run(filePath, projectId);
+  }
+
+  saveCodebaseScroll(projectId, scrollTop) {
+    this.db.prepare(`UPDATE project SET codebase_scroll_top=? WHERE id=?`).run(scrollTop, projectId);
+  }
+
   answerClarification(taskId, answers) {
     const task = this.getTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });

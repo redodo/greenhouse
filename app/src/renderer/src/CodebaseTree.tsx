@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronIcon, CodeIcon, FileIcon, FileImageIcon, FileTextIcon, FolderIcon, FolderOpenIcon } from './icons';
 import { langFor } from './highlight';
 
@@ -107,21 +107,26 @@ function TreeRow({
 // Sidebar directory tree for the Codebase tab — lists the project's host repo
 // working tree (tracked + untracked-but-not-ignored files) and lets the user
 // drill into a file, which CodebaseFileView then renders in the main pane.
+// `expanded`/`onToggle` are lifted to the caller (App.tsx) rather than owned
+// locally, so which directories are open can be restored across restarts —
+// same project.codebase_* row-column persistence as the active file/scroll.
 export default function CodebaseTree({
   projectId,
   selectedFile,
   onSelectFile,
+  expanded,
+  onToggle,
 }: {
   projectId: string | null;
   selectedFile: string | null;
   onSelectFile: (path: string) => void;
+  expanded: Set<string>;
+  onToggle: (path: string) => void;
 }): React.ReactElement {
   const [files, setFiles] = useState<string[] | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     setFiles(null);
-    setExpanded(new Set());
     if (!projectId) return;
     let cancelled = false;
     window.api.listCodebaseFiles(projectId).then((list) => {
@@ -133,15 +138,6 @@ export default function CodebaseTree({
   }, [projectId]);
 
   const tree = useMemo(() => buildTree(files ?? []), [files]);
-
-  const toggle = useCallback((path: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  }, []);
 
   if (!projectId) return <div className="project-page-placeholder">Select a project.</div>;
   if (files === null) return <div className="project-page-placeholder">Loading files…</div>;
@@ -155,7 +151,7 @@ export default function CodebaseTree({
           node={n}
           depth={0}
           expanded={expanded}
-          onToggle={toggle}
+          onToggle={onToggle}
           selectedFile={selectedFile}
           onSelectFile={onSelectFile}
         />
