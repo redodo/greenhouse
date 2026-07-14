@@ -12,20 +12,37 @@ export class SignalWatcher {
     this.timer = null;
   }
 
-  // Registering a task's file starts the tail at its CURRENT size, not byte 0:
-  // this.files only lives in memory, so an orchestrator restart wipes it, and
-  // the file itself (a task's signals.jsonl, appended across turns) survives
-  // the restart. Starting at 0 on re-registration would replay every signal
-  // from earlier turns that a previous process instance already applied
-  // (e.g. re-inserting the same submission message when a later turn — like
-  // a review batch — re-triggers ensureContainer/watch on this task).
-  watch(taskId, filePath) {
+  // Registering a task's file resumes the tail right AFTER the signals already
+  // applied — not at byte 0, and not at EOF. this.files only lives in memory,
+  // so an orchestrator restart wipes it while the file itself (a task's
+  // signals.jsonl, appended across turns) survives. Starting at 0 would replay
+  // every already-applied signal (e.g. re-inserting a submission message when a
+  // later turn re-triggers ensureContainer/watch); but starting at EOF — what
+  // this used to do — silently *drops* any signal a prior process appended but
+  // hadn't ingested yet when it went down. That loses terminal signals: an
+  // agent that called submit_for_review just as the orchestrator was killed/
+  // restarted has its work stranded, the turn is misclassified "no terminal
+  // signal", and the task dies in FAILED holding a real, reviewable commit.
+  // `applied` (the count of this task's signals already persisted to the DB —
+  // one row per line, in append order) tells us exactly how many leading lines
+  // to skip, so we replay nothing yet still pick up the un-ingested tail.
+  watch(taskId, filePath, applied = 0) {
     if (this.files.has(taskId)) return;
     let offset = 0;
     try {
-      offset = fs.statSync(filePath).size;
+      if (applied > 0) {
+        // Skip exactly `applied` newline-terminated lines, then start there.
+        const buf = fs.readFileSync(filePath);
+        let seen = 0;
+        let i = 0;
+        for (; i < buf.length && seen < applied; i++) {
+          if (buf[i] === 0x0a) seen++;
+        }
+        offset = i; // byte just past the applied-th '\n' (EOF if fewer exist)
+      }
     } catch {
       /* file doesn't exist yet — nothing written, start at 0 */
+      offset = 0;
     }
     this.files.set(taskId, { path: filePath, offset });
   }

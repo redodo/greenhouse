@@ -1351,6 +1351,13 @@ export class Orchestrator extends EventEmitter {
         this.updateTask(task.id, { session_started: 1 });
       }
 
+      // Drain the signal file synchronously before classifying. The watcher
+      // polls on an interval, so a terminal signal the agent wrote in the last
+      // instant before the process exited may not have been read yet — without
+      // this flush we'd misread that as "no terminal signal" and fail a turn
+      // whose submit_for_review is already sitting on disk.
+      this.watcher.tick();
+
       // Signals were applied live by the watcher; classify the exit. sawTerminal
       // is lifecycle-based, not exit-code-based: applySignal now kills the
       // process the moment a terminal signal lands (below), so `code` is
@@ -1540,10 +1547,18 @@ export class Orchestrator extends EventEmitter {
       if (code !== 0) throw new Error(`podman run failed: ${err}`);
       this.updateTask(task.id, { container: name });
     }
-    // (re)register the signal tail on the host bind-mount path.
+    // (re)register the signal tail on the host bind-mount path. Pass how many
+    // of this task's signals we've already applied (persisted to `signal`) so a
+    // fresh process (restart) resumes the tail after them instead of at EOF —
+    // otherwise a terminal signal a prior process appended but never ingested
+    // is lost and the submitted work strands in FAILED (see SignalWatcher.watch).
+    const applied = this.db
+      .prepare(`SELECT COUNT(*) AS c FROM signal WHERE task_id=?`)
+      .get(task.id).c;
     this.watcher.watch(
       task.id,
       path.join(task.workspace_dir, 'repo', '.agent', 'signals.jsonl'),
+      applied,
     );
     // wait for the entrypoint to finish cloning.
     let cloned = false;
