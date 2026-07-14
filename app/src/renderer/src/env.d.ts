@@ -166,6 +166,9 @@ export type CodebaseSearchResponse = {
   truncated: boolean;
   // Set instead of results when ripgrep couldn't run (bad regex, rg missing).
   error?: string;
+  // Set when this search was superseded by a newer one and its rg was killed;
+  // the renderer ignores it (its request id is already stale anyway).
+  aborted?: boolean;
 };
 
 export type AppSettings = {

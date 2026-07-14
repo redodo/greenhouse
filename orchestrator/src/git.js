@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 // Resolve a directory git can operate in from whatever the user gave as the
@@ -285,48 +285,76 @@ export function listTrackedFiles(repoDir) {
 // the stdio channel. Each match carries char-index `ranges` (converted from
 // rg's byte offsets) so the renderer can highlight the matched span directly.
 const MAX_MATCH_LINE = 400;
-export function searchWorkingTree(repoDir, query, maxResults = 500) {
+// Async so it never blocks the orchestrator's event loop while rg runs — a slow
+// search on a huge tree can't stall task scheduling or a later keystroke's
+// search. Pass `signal` (an AbortSignal) to kill an in-flight rg when a newer
+// search supersedes it; a killed search resolves as `{ aborted: true }` and the
+// caller ignores it. Returns a Promise; the shape is otherwise unchanged.
+export function searchWorkingTree(repoDir, query, maxResults = 500, { signal } = {}) {
   const q = String(query || '');
-  if (!q.trim()) return { results: [], truncated: false };
-  const r = spawnSync('rg', ['--json', '--smart-case', '--', q, '.'], {
-    cwd: repoDir,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  // rg exit codes: 0 = matches found, 1 = no matches, 2 = error (e.g. bad regex).
-  if (r.error) {
-    const msg = r.error.code === 'ENOENT' ? 'ripgrep (rg) is not installed on the host' : String(r.error.message || r.error);
-    return { results: [], truncated: false, error: msg };
-  }
-  if (r.status === 2) return { results: [], truncated: false, error: (r.stderr || '').trim() || 'search failed' };
+  if (!q.trim()) return Promise.resolve({ results: [], truncated: false });
+  if (signal?.aborted) return Promise.resolve({ results: [], truncated: false, aborted: true });
 
-  const results = [];
-  let truncated = false;
-  for (const line of (r.stdout || '').split('\n')) {
-    if (!line) continue;
-    let evt;
-    try { evt = JSON.parse(line); } catch { continue; }
-    if (evt.type !== 'match') continue;
-    if (results.length >= maxResults) { truncated = true; break; }
-    const d = evt.data;
-    const raw = d.lines?.text ?? '';
-    const text = raw.endsWith('\n') ? raw.slice(0, -1) : raw;
-    // rg reports submatch offsets in bytes; map them to JS string (char)
-    // indices via a Buffer so highlighting stays correct for multibyte lines.
-    const buf = Buffer.from(text, 'utf8');
-    const byteToChar = (off) => buf.subarray(0, off).toString('utf8').length;
-    let ranges = (d.submatches || []).map((s) => [byteToChar(s.start), byteToChar(s.end)]);
-    let clipped = text;
-    if (clipped.length > MAX_MATCH_LINE) {
-      clipped = clipped.slice(0, MAX_MATCH_LINE);
-      ranges = ranges.filter(([s]) => s < MAX_MATCH_LINE).map(([s, e]) => [s, Math.min(e, MAX_MATCH_LINE)]);
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn('rg', ['--json', '--smart-case', '--', q, '.'], { cwd: repoDir, signal });
+    } catch (e) {
+      resolve({ results: [], truncated: false, error: String((e && e.message) || e) });
+      return;
     }
-    // Searching '.' prefixes paths with './'; drop it so they match the
-    // repo-relative paths listTrackedFiles/the file tree use.
-    const relPath = (d.path?.text ?? '').replace(/^\.\//, '');
-    results.push({ path: relPath, line: d.line_number ?? 0, text: clipped, ranges });
-  }
-  return { results, truncated };
+    const MAX_BYTES = 64 * 1024 * 1024;
+    const outChunks = [];
+    const errChunks = [];
+    let outBytes = 0;
+    child.stdout.on('data', (d) => {
+      if (outBytes < MAX_BYTES) outChunks.push(d);
+      outBytes += d.length;
+    });
+    child.stderr.on('data', (d) => errChunks.push(d));
+
+    child.on('error', (err) => {
+      if (err.name === 'AbortError') return resolve({ results: [], truncated: false, aborted: true });
+      const msg = err.code === 'ENOENT' ? 'ripgrep (rg) is not installed on the host' : String(err.message || err);
+      resolve({ results: [], truncated: false, error: msg });
+    });
+
+    child.on('close', (code) => {
+      if (signal?.aborted) return resolve({ results: [], truncated: false, aborted: true });
+      // rg exit codes: 0 = matches found, 1 = no matches, 2 = error (e.g. bad regex).
+      if (code === 2) {
+        return resolve({ results: [], truncated: false, error: Buffer.concat(errChunks).toString('utf8').trim() || 'search failed' });
+      }
+      const stdout = Buffer.concat(outChunks).toString('utf8');
+      const results = [];
+      let truncated = false;
+      for (const line of stdout.split('\n')) {
+        if (!line) continue;
+        let evt;
+        try { evt = JSON.parse(line); } catch { continue; }
+        if (evt.type !== 'match') continue;
+        if (results.length >= maxResults) { truncated = true; break; }
+        const d = evt.data;
+        const raw = d.lines?.text ?? '';
+        const text = raw.endsWith('\n') ? raw.slice(0, -1) : raw;
+        // rg reports submatch offsets in bytes; map them to JS string (char)
+        // indices via a Buffer so highlighting stays correct for multibyte lines.
+        const buf = Buffer.from(text, 'utf8');
+        const byteToChar = (off) => buf.subarray(0, off).toString('utf8').length;
+        let ranges = (d.submatches || []).map((s) => [byteToChar(s.start), byteToChar(s.end)]);
+        let clipped = text;
+        if (clipped.length > MAX_MATCH_LINE) {
+          clipped = clipped.slice(0, MAX_MATCH_LINE);
+          ranges = ranges.filter(([s]) => s < MAX_MATCH_LINE).map(([s, e]) => [s, Math.min(e, MAX_MATCH_LINE)]);
+        }
+        // Searching '.' prefixes paths with './'; drop it so they match the
+        // repo-relative paths listTrackedFiles/the file tree use.
+        const relPath = (d.path?.text ?? '').replace(/^\.\//, '');
+        results.push({ path: relPath, line: d.line_number ?? 0, text: clipped, ranges });
+      }
+      resolve({ results, truncated });
+    });
+  });
 }
 
 // --- live line migration (review-view.md §5) --------------------------------

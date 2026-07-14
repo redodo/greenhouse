@@ -107,6 +107,9 @@ export class Orchestrator extends EventEmitter {
     // task's current turn, so a terminal signal (mcp-contract.md §2) can end
     // the turn immediately instead of waiting for the CLI to exit on its own.
     this.runningProcs = new Map();
+    // projectId -> AbortController for that project's in-flight codebase search,
+    // so a newer real-time search kills the rg still running for the last one.
+    this.searchAborters = new Map();
   }
 
   start() {
@@ -336,11 +339,20 @@ export class Orchestrator extends EventEmitter {
   // Ripgrep search across the project's host repo working tree. Same working-
   // tree + .gitignore semantics as listCodebaseFiles, so hits line up with the
   // file tree; `query` is a ripgrep regex.
-  searchCodebase(projectId, query) {
+  async searchCodebase(projectId, query) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
-    return searchWorkingTree(dir, query, MAX_SEARCH_RESULTS);
+    // Real-time search fires one call per keystroke; abort the project's
+    // previous in-flight rg so a stale search can't hold CPU or outrace this one.
+    this.searchAborters.get(projectId)?.abort();
+    const ac = new AbortController();
+    this.searchAborters.set(projectId, ac);
+    try {
+      return await searchWorkingTree(dir, query, MAX_SEARCH_RESULTS, { signal: ac.signal });
+    } finally {
+      if (this.searchAborters.get(projectId) === ac) this.searchAborters.delete(projectId);
+    }
   }
 
   renameTask(taskId, title) {
