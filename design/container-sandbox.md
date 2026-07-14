@@ -194,9 +194,11 @@ exec sleep infinity
 ```
 
 The clone's single remote `origin` is `file:///origin.git` — this is what lets
-the agent `git fetch origin` and `git rebase origin/$BASE_BRANCH` itself during
-`WORKING` (see `mcp-contract.md` §5). It is a **local file mount**, not a network
-remote, and it is read-only → G3.
+the agent `git fetch origin $BASE_BRANCH` and `git rebase FETCH_HEAD` itself
+during `WORKING` (see `mcp-contract.md` §5) — not `git rebase origin/$BASE_BRANCH`,
+since that mirrored ref can itself be stale (see `orchestrator.md` §8) even
+though the mount underneath it is live. It is a **local file mount**, not a
+network remote, and it is read-only → G3.
 
 ---
 

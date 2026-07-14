@@ -81,20 +81,21 @@ export function buildPrompt(reason, task, extra = {}) {
         `handled their review.`
       );
     case 'rebase': {
-      const isRemote = base.startsWith('origin/');
-      const upstream = isRemote ? base : `origin/${base}`;
-      const warning = isRemote
-        ? ''
-        : ` — NOT \`git rebase ${base}\`: this clone also has a local branch literally named ` +
-          `"${base}" left over from when it was first cloned, which never moves and will look ` +
-          `like the base hasn't changed even after you fetch. \`${upstream}\` is the ref that ` +
-          `\`git fetch origin\` actually updates`;
+      const upstream = base.startsWith('origin/') ? base : `origin/${base}`;
+      const stalePaths = upstream === base ? `\`git rebase ${base}\`` : `\`git rebase ${base}\` or \`git rebase ${upstream}\``;
       return (
         guardrails +
-        `\n\nThe base "${base}" has moved. Run \`git fetch origin\`, then ` +
-        `\`git rebase ${upstream}\` (rebase your task branch onto the base's real upstream ` +
-        `ref)${warning}. Resolve any conflicts, verify the build/tests, then call ` +
-        `submit_for_review (reason "rebased", with a short \`reply\` to the human).`
+        `\n\nThe base "${base}" has moved. Run \`git fetch origin ${base}\`, then ` +
+        `\`git rebase FETCH_HEAD\` — do NOT run a plain \`git fetch origin\` followed by ` +
+        `${stalePaths}: this clone has a local branch named "${base}" left over from the ` +
+        `initial clone that never moves, and its mirrored \`${upstream}\` can itself lag ` +
+        `behind the base's real current tip depending on how the host repo's own remotes are ` +
+        `set up — either one can silently look like the base hasn't changed. \`git fetch ` +
+        `origin ${base}\` always resolves "${base}" the same way the host repo itself would ` +
+        `and fetches its true current tip into FETCH_HEAD, so rebasing onto FETCH_HEAD is the ` +
+        `only way to be sure you're not rebasing onto a stale snapshot. Resolve any conflicts, ` +
+        `verify the build/tests, then call submit_for_review (reason "rebased", with a short ` +
+        `\`reply\` to the human).`
       );
     }
     default:

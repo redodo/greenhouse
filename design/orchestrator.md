@@ -134,7 +134,7 @@ Turn triggers (each creates a `turn` row with `status='queued'`):
 | Task created                       | `initial`         | the feature request                     | `WORKING`* |
 | Human answered `ask_human`         | `clarify_answers` | formatted answers                       | `WORKING` |
 | Human clicked **Submit Review**    | `review_batch`    | comments + referenced hunks             | `AWAITING_REVIEW`→(work) |
-| Human clicked **Rebase with agent**| `rebase`          | "rebase onto origin/<base>, resolve"    | `REBASING` |
+| Human clicked **Rebase with agent**| `rebase`          | "fetch <base> fresh, rebase onto FETCH_HEAD, resolve" | `REBASING` |
 
 \* The first turn starts in `WORKING`; if the agent calls `ask_human`, lifecycle
 moves to `CLARIFYING` and the task goes idle `waiting_for='human'`.
@@ -250,10 +250,15 @@ no container exec needed.
 - **Rebase with agent** (triggered by a human clicking "Rebase onto `<base>`",
   or automatically when a Merge-to-base attempt fails with a real conflict):
   enqueue a `rebase` turn. The agent, inside the container — whose `origin` is
-  a live bind mount of the host repo, so this is always current — `git fetch
-  origin` + `git rebase origin/<base>`, resolves, verifies, and calls
-  `submit_for_review` (`reason='rebased'`). Host then recomputes mergeability
-  and re-anchors threads.
+  a live bind mount of the host repo, so the *data* is always current — must
+  not rebase onto the clone's own `<base>` or `origin/<base>` refs: as noted
+  above, both can be stale (a one-time snapshot from the initial clone, or a
+  mirror of the host's own possibly-lagging remote-tracking ref) even though
+  the underlying mount is live. Instead: `git fetch origin <base>` +
+  `git rebase FETCH_HEAD` — this resolves `<base>` the same way the host repo
+  itself would and always lands on its true current tip. Agent resolves,
+  verifies, and calls `submit_for_review` (`reason='rebased'`). Host then
+  recomputes mergeability and re-anchors threads.
 - **Adopt** (human trigger, only when `mergeability='CLEAN'`):
   1. rebase `task/<id>` onto the current base tip in the clone (clean by
      precondition);
