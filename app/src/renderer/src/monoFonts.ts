@@ -8,6 +8,11 @@
 // dropdown with no typography-chooser complexity.
 export const DEFAULT_MONO = "'IBM Plex Mono', ui-monospace, monospace";
 
+// TODO: revisit a more proper, fully system-based font selection down the road
+// — e.g. enumerating the fonts actually installed on the host so the user isn't
+// limited to this hand-picked list. We're going with a curated dropdown for now
+// out of pragmatism (no font enumeration, no typography-chooser UI to build).
+
 // `stack` is what we store in settings and assign to the --font-mono CSS var.
 // An empty stack means "use the default" (the bundled IBM Plex Mono).
 export const MONO_FONTS: { label: string; stack: string }[] = [
