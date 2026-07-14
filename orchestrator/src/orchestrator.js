@@ -1825,6 +1825,15 @@ export class Orchestrator extends EventEmitter {
     })();
   }
 
+  // Emit a step-by-step diagnostic line for the preview-launch path. Goes to the
+  // orchestrator server's stderr (inherited by the app's main process — see
+  // orchestrator-client.ts), so a failed launch can be traced without a
+  // debugger; terminal failures additionally record an error_event that shows
+  // up on the Insights page.
+  logPreview(taskId, msg) {
+    process.stderr.write(`[preview ${taskId}] ${msg}\n`);
+  }
+
   // Launch (or re-attach to) a live preview the agent advertised: thaw the
   // frozen container (start only — never resumes the Claude session), re-run
   // the variant's command to bring its server back up, and return the host URL
@@ -1841,48 +1850,96 @@ export class Orchestrator extends EventEmitter {
     if (!preview) throw new Error('no such preview');
     if (!task.container) throw new Error('this request has no container yet');
 
-    // Thaw if frozen. This is `podman start` (mcp-contract.md §2) — it re-runs
-    // the entrypoint (git clone is skipped since the clone exists; it just
-    // idles) but does NOT exec `claude`, so the agent session stays parked.
+    const fail = (message, context) => {
+      this.logPreview(taskId, `FAILED: ${message}`);
+      this.recordError({ projectId: task.project_id, taskId, source: 'preview', message, context });
+      return new Error(message);
+    };
+
+    this.logPreview(
+      taskId,
+      `launch: preview=${previewId} container=${task.container} port=${preview.port} ` +
+      `host_port_base=${task.host_port_base ?? 'null(legacy)'} cmd=${JSON.stringify(preview.command)}`,
+    );
+
+    // Bring the container up with its preview ports bound (mcp-contract.md §2 —
+    // `podman start` un-freezes it and re-runs the entrypoint, which idles since
+    // the clone already exists; it does NOT exec `claude`, so the session stays
+    // parked). Only if it's frozen — a container left running by an earlier
+    // launch is reused as-is so we never interrupt a turn that might be using it.
     if (!(await isRunning(task.container))) {
-      let { ok, err } = await start(task.container);
-      if (!ok) {
-        // Containers created since the fixed-host-port change (ensureContainer's
-        // allocateHostPortBase) re-bind the same collision-free ports every
-        // thaw, so this is now a safety net rather than the common path: it
-        // still catches a container that was genuinely removed, and upgrades a
-        // legacy container created before the fix (whose ephemeral host port
-        // may have been stolen while it was frozen) — recreating it assigns a
-        // proper unique block. Retry once for a transient rootlessport race,
-        // then recreate — safe because the clone and Claude session live on the
-        // /workspace bind mount, so the submitted work is untouched.
-        await sleep(500);
-        ({ ok, err } = await start(task.container));
+      if (task.host_port_base == null) {
+        // LEGACY container: created before the fixed-host-port change, so its
+        // preview range was published on EPHEMERAL host ports that podman does
+        // not hold while the container is stopped. Thawing such a container is
+        // unreliable in a way the start-failure safety net below can't catch:
+        // `podman start` may fail to re-bind a stolen port, but it can also
+        // "succeed" (exit 0) while rootlessport silently fails to forward it —
+        // leaving the demo unreachable with no error to trigger a recreate, and
+        // the launch then dies 45s later at the health-check with a misleading
+        // "did the server bind 0.0.0.0?" hint. This is exactly the case that
+        // survived an earlier fix. So don't rely on observing a start
+        // failure: deterministically recreate the container to give it a unique,
+        // persistent host-port block first. Safe — the clone and Claude session
+        // live on the /workspace bind mount, so no submitted work is touched.
+        this.logPreview(taskId, 'legacy container (no persistent host-port block) — recreating to upgrade before launch');
+        try {
+          await this.ensureContainer(task, { recreate: true });
+        } catch (e) {
+          throw fail(
+            `could not upgrade this request's older demo container: ${(e && e.message) || e}`,
+            { previewId, containerPort: preview.port, stack: e && e.stack },
+          );
+        }
+        task = this.getTask(taskId);
+        this.logPreview(taskId, `recreated with host_port_base=${task.host_port_base}`);
+      } else {
+        // Post-fix container: thaw with `podman start` — it re-binds the exact
+        // same collision-free ports every time. Keep the retry-once-then-recreate
+        // net for a transient rootlessport race or a container removed out from
+        // under us; recreating assigns a fresh block, again safe via the mount.
+        this.logPreview(taskId, 'container frozen — thawing (podman start)');
+        let { ok, err } = await start(task.container);
         if (!ok) {
+          this.logPreview(taskId, `start failed (${err || 'no stderr'}) — retrying once after 500ms`);
+          await sleep(500);
+          ({ ok, err } = await start(task.container));
+        }
+        if (!ok) {
+          this.logPreview(taskId, `start failed again (${err || 'no stderr'}) — recreating container`);
           try {
             await this.ensureContainer(task, { recreate: true });
           } catch (e) {
-            throw new Error(
+            throw fail(
               `could not start the demo container (podman: ${err || 'unknown error'}) ` +
               `and recreating it failed: ${(e && e.message) || e}`,
+              { previewId, containerPort: preview.port, startStderr: err, stack: e && e.stack },
             );
           }
           task = this.getTask(taskId);
+          this.logPreview(taskId, 'recreated after failed thaw');
+        } else {
+          this.logPreview(taskId, 'thaw succeeded');
         }
       }
+    } else {
+      this.logPreview(taskId, 'container already running — reusing');
     }
 
     const hostPort = await publishedPort(task.container, preview.port);
+    this.logPreview(taskId, `published host port for container port ${preview.port} = ${hostPort ?? 'none'}`);
     if (!hostPort) {
-      throw new Error(
+      throw fail(
         `container port ${preview.port} is not published — this request's container predates ` +
         `live-preview support (only requests created after this update can serve demos)`,
+        { previewId, containerPort: preview.port, hostPortBase: task.host_port_base },
       );
     }
     const url = `http://127.0.0.1:${hostPort}${preview.path && preview.path.startsWith('/') ? preview.path : '/' + (preview.path || '')}`;
 
     // Already serving from an earlier launch? Don't spawn a duplicate.
     if (await this.waitForPort(hostPort, 400)) {
+      this.logPreview(taskId, `already serving on host port ${hostPort} — reusing`);
       this.emit('preview:launched', { taskId, previewId, url });
       return { url, hostPort, port: preview.port };
     }
@@ -1890,16 +1947,24 @@ export class Orchestrator extends EventEmitter {
     // (Re)start the server. Detached so it outlives this exec; HOST/PORT are
     // provided for frameworks that read them, but the command is expected to
     // bind 0.0.0.0:<port> itself (a localhost bind is unreachable via publish).
-    await execDetached(task.container, preview.command, { HOST: '0.0.0.0', PORT: String(preview.port) });
+    this.logPreview(taskId, `starting server on container port ${preview.port} (detached)`);
+    const { code: execCode, err: execErr } = await execDetached(
+      task.container, preview.command, { HOST: '0.0.0.0', PORT: String(preview.port) },
+    );
+    if (execCode !== 0) {
+      this.logPreview(taskId, `execDetached exited ${execCode}${execErr ? `: ${execErr}` : ''}`);
+    }
 
     const up = await this.waitForPort(hostPort, 45000);
     if (!up) {
-      throw new Error(
+      throw fail(
         `the demo did not come up on port ${preview.port} within 45s — check the command starts ` +
         `a server bound to 0.0.0.0:${preview.port} (a localhost/127.0.0.1 bind is unreachable ` +
         `through the published port)`,
+        { previewId, containerPort: preview.port, hostPort, command: preview.command, execCode, execErr },
       );
     }
+    this.logPreview(taskId, `up on host port ${hostPort} → ${url}`);
     this.emit('preview:launched', { taskId, previewId, url });
     return { url, hostPort, port: preview.port };
   }

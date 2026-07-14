@@ -88,12 +88,24 @@ localhost bind (the port never answers) and says so.
 ## 4. Launch / stop (`orchestrator.js`)
 
 - `launchPreview({taskId, previewId})`: refuse if the task was adopted/merged
-  (container gone); thaw the container with `podman start` if frozen (**never**
-  execs `claude`); read the host port the container port maps to
-  (`podman port`); if the port is already answering (a prior launch) return its
-  URL; otherwise `podman exec -d` the command and poll the host port until it
-  accepts (up to 45s) or fail with a bind-to-`0.0.0.0` hint. Returns
-  `http://127.0.0.1:<hostPort><path>`.
+  (container gone); bring the container up if frozen (**never** execs `claude`);
+  read the host port the container port maps to (`podman port`); if the port is
+  already answering (a prior launch) return its URL; otherwise `podman exec -d`
+  the command and poll the host port until it accepts (up to 45s) or fail with a
+  bind-to-`0.0.0.0` hint. Returns `http://127.0.0.1:<hostPort><path>`.
+  - **Legacy containers** (`host_port_base` is null — created before the
+    fixed-host-port block, so their preview range was published on *ephemeral*
+    host ports podman doesn't hold while stopped) are **recreated up-front**
+    rather than thawed with `podman start`. A plain thaw is unreliable for them
+    in a way the recreate-on-start-failure net can't catch: `podman start` may
+    fail to re-bind a stolen port, but it can also *succeed* (exit 0) while
+    rootlessport silently fails to forward it — the demo is then unreachable
+    with no error, and the launch dies 45s later at the health-check. Recreating
+    (via `ensureContainer({recreate})`) deterministically assigns the container a
+    unique, persistent port block. Safe because the clone + Claude session live
+    on the `/workspace` bind mount. Post-fix containers just `podman start`
+    (retry-once-then-recreate as a net). Every step is logged to the server's
+    stderr; terminal failures also record an `error_event` (Insights page).
 - `stopPreview({taskId})`: re-freeze the container (`podman stop` kills the dev
   server too), unless a real turn is currently using it. The clone/session
   persist on the bind mount, so a later launch or review round thaws cleanly.
