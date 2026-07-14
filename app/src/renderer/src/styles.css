@@ -1078,6 +1078,12 @@ samp {
 .status-line .err {
   color: #f08a8a;
 }
+/* the global .spinner rule sets margin-left: auto (used to right-align the
+   spinner in other contexts); here it would push the whole "Loading
+   conversation…" line to the right, so keep it left-aligned */
+.convo-loading .spinner {
+  margin-left: 0;
+}
 .working {
   color: var(--muted);
 }
