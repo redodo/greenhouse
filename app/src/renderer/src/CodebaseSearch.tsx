@@ -226,6 +226,34 @@ export default function CodebaseSearch({
 
   const active = query.trim() !== '';
 
+  // While search is active but the input isn't focused, j/k move the selection
+  // up/down through the flat result list and open each hit — the search-mode
+  // counterpart of the file tree's j/k. The field-focus guard is what makes it
+  // "active but not focused": with the input focused, j/k just type into it.
+  const flat = result?.error ? [] : result?.results ?? [];
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'j' && e.key !== 'k')) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (!flat.length) return;
+      e.preventDefault();
+      const i = selected ? flat.findIndex((m) => `${m.path}:${m.line}` === selected) : -1;
+      const next =
+        e.key === 'j' ? flat[Math.min(flat.length - 1, i + 1)] : flat[i <= 0 ? 0 : i - 1];
+      if (next) onSelect(next.path, next.line);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, flat, selected, onSelect]);
+
+  // Keep the selected hit in view when j/k walks it off-screen.
+  useEffect(() => {
+    if (!active || !selected) return;
+    document.querySelector('.codebase-results-hit.active')?.scrollIntoView({ block: 'nearest' });
+  }, [active, selected]);
+
   return (
     <>
       <div className="codebase-search">

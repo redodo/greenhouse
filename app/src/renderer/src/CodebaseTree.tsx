@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronIcon, CodeIcon, FileIcon, FileImageIcon, FileTextIcon, FolderIcon, FolderOpenIcon } from './icons';
 import { langFor } from './highlight';
 
@@ -36,6 +36,18 @@ function buildTree(paths: string[]): TreeNode[] {
   };
   sortRec(root);
   return root.children;
+}
+
+// Visible file paths in top-to-bottom display order — files whose every
+// ancestor directory is expanded — for j/k keyboard navigation. Directories
+// themselves aren't navigable targets (they're opened by click); j/k walks
+// the openable files the way the request list's j/k walks tasks.
+function flattenVisibleFiles(nodes: TreeNode[], expanded: Set<string>, out: string[] = []): string[] {
+  for (const n of nodes) {
+    if (n.type === 'file') out.push(n.path);
+    else if (expanded.has(n.path)) flattenVisibleFiles(n.children, expanded, out);
+  }
+  return out;
 }
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico', 'bmp']);
@@ -138,13 +150,45 @@ export default function CodebaseTree({
   }, [projectId]);
 
   const tree = useMemo(() => buildTree(files ?? []), [files]);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // j/k move the selection up/down through the visible files and open each,
+  // mirroring the request list's j/k. Ignored while a field is focused (so
+  // typing in the search box is unaffected). Only mounted when search is
+  // inactive — CodebaseSearch swaps this tree for its results list otherwise,
+  // which owns j/k there.
+  const visibleFiles = useMemo(() => flattenVisibleFiles(tree, expanded), [tree, expanded]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'j' && e.key !== 'k')) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (!visibleFiles.length) return;
+      e.preventDefault();
+      const i = selectedFile ? visibleFiles.indexOf(selectedFile) : -1;
+      const next =
+        e.key === 'j'
+          ? visibleFiles[Math.min(visibleFiles.length - 1, i + 1)]
+          : visibleFiles[i <= 0 ? 0 : i - 1];
+      if (next && next !== selectedFile) onSelectFile(next);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visibleFiles, selectedFile, onSelectFile]);
+
+  // Keep the selected file visible when j/k walks it off-screen (no-op when
+  // it's already in view). Instant jump, like the request list's.
+  useEffect(() => {
+    if (!selectedFile) return;
+    rootRef.current?.querySelector('.tree-file.active')?.scrollIntoView({ block: 'nearest' });
+  }, [selectedFile]);
 
   if (!projectId) return <div className="project-page-placeholder">Select a project.</div>;
   if (files === null) return <div className="project-page-placeholder">Loading files…</div>;
   if (files.length === 0) return <div className="project-page-placeholder">No files found.</div>;
 
   return (
-    <div className="tree">
+    <div className="tree" ref={rootRef}>
       {tree.map((n) => (
         <TreeRow
           key={n.path}

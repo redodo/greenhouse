@@ -479,7 +479,10 @@ export default function App(): React.ReactElement {
 
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓, or vim-style j/k (the latter ignored while typing in a field).
+  // Scoped to the Requests tab so the Codebase tab's own j/k (file tree /
+  // search-result navigation) is the only handler that fires there.
   useEffect(() => {
+    if (projectPage !== 'requests') return;
     const onKey = (e: KeyboardEvent) => {
       let dir = 0;
       if (e.ctrlKey && e.key === 'ArrowDown') dir = 1;
@@ -500,7 +503,7 @@ export default function App(): React.ReactElement {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [displayOrder]);
+  }, [displayOrder, projectPage]);
 
   // Switch the current project with Ctrl+j / Ctrl+k, walking the nav rail in
   // the same (created_at) order it's rendered in — the project-axis analog of
