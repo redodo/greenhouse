@@ -78,7 +78,7 @@ function ConfigForm({ onClose }: { onClose: () => void }): React.ReactElement {
         <label className="field">
           <span>Default effort</span>
           <select value={effort} onChange={(e) => setEffort(e.target.value)}>
-            <option value="">default</option>
+            <option value="">default (high)</option>
             {config?.efforts.map((e2) => (
               <option key={e2} value={e2}>
                 {e2}
