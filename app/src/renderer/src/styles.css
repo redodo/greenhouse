@@ -1974,20 +1974,23 @@ tr.hunk td.code {
   background: #09041f;
   color: #9a9aaa;
 }
-/* expand-context row (GitHub-style arrows to reveal hidden diff context) */
-.row.expand td {
-  background: #120c33;
+/* expand-context (GitHub-style arrows to reveal hidden diff context): the
+   button(s) sit in the same gutter columns a row's line numbers would
+   otherwise use — on the hunk-header row right after the gap, or (for the
+   trailing gap, with no hunk to borrow a header from) a minimal row of its
+   own — never a separate full-width row just to hold them. */
+tr.hunk.gap-only td {
+  background: #09041f;
 }
-.expand-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.ln.gap-gutter {
+  padding: 0;
+  text-align: center;
 }
 .expand-btn {
-  padding: 1px 6px;
-  font-size: 11px;
-  line-height: 1.4;
-  border-radius: 4px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 15px;
+  border-radius: 3px;
   border: 1px solid var(--border);
   background: var(--panel2);
   color: var(--accent);
@@ -2000,10 +2003,6 @@ tr.hunk td.code {
 .expand-btn:disabled {
   opacity: 0.5;
   cursor: default;
-}
-.expand-label {
-  font-size: 11px;
-  color: var(--muted);
 }
 /* range-comment selection (drag from a +, or the open composer's range) —
    placed after the add/del rules so the selection tint wins */

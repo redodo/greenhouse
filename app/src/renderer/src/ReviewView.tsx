@@ -1183,50 +1183,79 @@ const FileDiff = React.memo(function FileDiff({
     );
   };
 
-  // Renders a gap's already-revealed lines plus its control row (arrows to
-  // reveal more), or nothing once fully expanded and closed.
-  const renderGap = (gap: Gap) => {
-    const state = gapState[gap.id];
+  // Already-revealed context lines for a gap — real content rows, rendered
+  // like any other line (threads/composer/drag all work the same way).
+  const renderGapLines = (gap: Gap, state: GapExpansion | undefined) => (
+    <React.Fragment key={gap.id}>
+      {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, highlightLine(l.text, lang)))}
+      {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, highlightLine(l.text, lang)))}
+    </React.Fragment>
+  );
+
+  // The gap's still-open arrow button(s), sized to slot into the same two
+  // gutter <td>s a row's old/new line numbers would otherwise occupy — no
+  // separate row just to host them (GitHub puts them in the header row's own
+  // gutter). A one-directional gap (top/bottom) centers its single button
+  // across both columns; a two-directional gap (between hunks) gets one
+  // button per column. Returns null once the gap is fully expanded.
+  const renderGapGutter = (gap: Gap, state: GapExpansion | undefined): React.ReactElement | null => {
     const remaining = gapRemaining(gap, state);
+    if (remaining === 0) return null;
+    const label = remaining != null ? `${remaining} hidden line${remaining === 1 ? '' : 's'}` : 'more lines';
+    const headBtn = gap.hasHead ? (
+      <button
+        className="expand-btn"
+        disabled={!!state?.loading}
+        title={`Expand down — ${label}`}
+        onClick={() => expandGap(gap, 'head')}
+      >
+        ⇊
+      </button>
+    ) : null;
+    const tailBtn = gap.hasTail ? (
+      <button
+        className="expand-btn"
+        disabled={!!state?.loading}
+        title={`Expand up — ${label}`}
+        onClick={() => expandGap(gap, 'tail')}
+      >
+        ⇈
+      </button>
+    ) : null;
+    if (headBtn && tailBtn) {
+      return (
+        <>
+          <td className="ln gap-gutter">{headBtn}</td>
+          <td className="ln gap-gutter">{tailBtn}</td>
+        </>
+      );
+    }
+    return (
+      <td className="ln gap-gutter" colSpan={2}>
+        {headBtn || tailBtn}
+      </td>
+    );
+  };
+
+  // The trailing (after-the-last-hunk) gap has no following hunk header to
+  // borrow a gutter from, so it gets a minimal row of its own — still just
+  // the gutter button, no separate label row.
+  const renderTrailingGap = (gap: Gap) => {
+    const state = gapState[gap.id];
+    const cells = renderGapGutter(gap, state);
     return (
       <React.Fragment key={gap.id}>
-        {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, highlightLine(l.text, lang)))}
-        {remaining !== 0 && (
-          <tr className="row expand">
-            <td className="ln" colSpan={2} />
-            <td className="code">
-              <div className="expand-controls">
-                {gap.hasHead && (
-                  <button
-                    className="expand-btn"
-                    disabled={!!state?.loading}
-                    title="Expand down"
-                    onClick={() => expandGap(gap, 'head')}
-                  >
-                    ⇊
-                  </button>
-                )}
-                <span className="expand-label">
-                  {remaining != null ? `${remaining} hidden line${remaining === 1 ? '' : 's'}` : ''}
-                </span>
-                {gap.hasTail && (
-                  <button
-                    className="expand-btn"
-                    disabled={!!state?.loading}
-                    title="Expand up"
-                    onClick={() => expandGap(gap, 'tail')}
-                  >
-                    ⇈
-                  </button>
-                )}
-              </div>
-            </td>
+        {renderGapLines(gap, state)}
+        {cells && (
+          <tr className="hunk gap-only">
+            {cells}
+            <td className="code" />
           </tr>
         )}
-        {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, highlightLine(l.text, lang)))}
       </React.Fragment>
     );
   };
+
   const gapBefore = useMemo(() => {
     const m = new Map<number, Gap>();
     for (const g of gaps) if (g.before != null) m.set(g.before, g);
@@ -1255,18 +1284,26 @@ const FileDiff = React.memo(function FileDiff({
       {!collapsed && visible && (
       <table className={`lines ${drag ? 'dragging' : ''}`}>
         <tbody>
-          {file.hunks.map((h, hi) => (
-            <React.Fragment key={hi}>
-              {gapBefore.has(hi) && renderGap(gapBefore.get(hi)!)}
-              <tr className="hunk">
-                <td className="ln" />
-                <td className="ln" />
-                <td className="code">{`@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`}</td>
-              </tr>
-              {h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
-            </React.Fragment>
-          ))}
-          {bottomGap && renderGap(bottomGap)}
+          {file.hunks.map((h, hi) => {
+            const gap = gapBefore.get(hi);
+            const gapCells = gap ? renderGapGutter(gap, gapState[gap.id]) : null;
+            return (
+              <React.Fragment key={hi}>
+                {gap && renderGapLines(gap, gapState[gap.id])}
+                <tr className="hunk">
+                  {gapCells ?? (
+                    <>
+                      <td className="ln" />
+                      <td className="ln" />
+                    </>
+                  )}
+                  <td className="code">{`@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`}</td>
+                </tr>
+                {h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
+              </React.Fragment>
+            );
+          })}
+          {bottomGap && renderTrailingGap(bottomGap)}
         </tbody>
       </table>
       )}
