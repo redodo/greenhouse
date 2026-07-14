@@ -289,7 +289,11 @@ samp {
   outline: none;
   color: var(--text);
   font-size: 12px;
+  /* Reset the shared `input` rule's padding/margin (styles.css §inputs): its
+     10px margin-bottom would offset the text ~5px above center under the
+     field's align-items:center. */
   padding: 0;
+  margin: 0;
 }
 .codebase-search-input::placeholder {
   color: var(--muted);
