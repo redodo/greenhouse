@@ -204,12 +204,12 @@ samp {
   border-bottom: 1px solid var(--border);
 }
 .project-tab {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   background: none;
   border: none;
   border-radius: 0;
-  border-bottom: 2px solid transparent;
   color: var(--muted);
   padding: 6px 8px;
   font-size: 11px;
@@ -235,8 +235,17 @@ samp {
 }
 .project-tab.active {
   color: #fff;
-  border-bottom-color: var(--accent);
   font-weight: 600;
+}
+.project-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
 }
 .project-page-placeholder {
   padding: 24px 16px;
@@ -621,9 +630,9 @@ samp {
   margin: 0 0 18px;
 }
 .req-tab {
+  position: relative;
   background: none;
   border: none;
-  border-bottom: 2px solid transparent;
   border-radius: 6px 6px 0 0;
   color: var(--muted);
   padding: 8px 14px;
@@ -635,7 +644,6 @@ samp {
 }
 .req-tab:hover:not(:disabled) {
   background: var(--panel2);
-  border-color: transparent;
   color: var(--text);
 }
 .req-tab:disabled {
@@ -645,8 +653,17 @@ samp {
 .req-tab.active,
 .req-tab.active:hover:not(:disabled) {
   color: #fff;
-  border-bottom-color: var(--accent);
   font-weight: 600;
+}
+.req-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
 }
 .tab-count {
   background: var(--panel2);
