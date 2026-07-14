@@ -457,7 +457,15 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });
     this.enqueueTurn(taskId, 'clarify_answers', buildPrompt('clarify_answers', task, { answers }));
-    this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    // Clear waiting_for: the human just answered, so the agent (not the human)
+    // owes the next action. waiting_for='human' is set by ask_human and was
+    // previously cleared *only* by submit_for_review, so it survived the whole
+    // clarify_answers turn. That's normally invisible (stateLabel shows
+    // 'working…' while run_state='running'), but when that turn is requeued —
+    // e.g. a usage-limit hit parks it 'queued' while run_state cycles
+    // blocked -> idle and waits for a slot — the stale flag resurfaces as a
+    // spurious "needs you" even though nothing is required from the human.
+    this.updateTask(taskId, { waiting_for: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
   }
@@ -495,7 +503,7 @@ export class Orchestrator extends EventEmitter {
       .prepare(`SELECT * FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
       .get(taskId);
     if (!last) throw new Error('no turn to retry');
-    this.updateTask(taskId, { error: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.updateTask(taskId, { waiting_for: null, error: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.enqueueTurn(taskId, last.reason, last.prompt);
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
@@ -1313,7 +1321,7 @@ export class Orchestrator extends EventEmitter {
         const why = code !== 0
           ? `claude exit ${code}${err ? `: ${err.split('\n').slice(-3).join(' ')}` : ''}`
           : 'no terminal signal';
-        this.updateTask(task.id, { lifecycle: 'FAILED', error: why, updated_at: now(), unread: 1 }); // turn-take: ai -> human
+        this.updateTask(task.id, { lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
         this.recordError({
           projectId: task.project_id,
@@ -1330,7 +1338,7 @@ export class Orchestrator extends EventEmitter {
     } catch (e) {
       if (this.getTask(task.id)) {
         const error = String(e);
-        this.updateTask(task.id, { lifecycle: 'FAILED', error, updated_at: now(), unread: 1 }); // turn-take: ai -> human
+        this.updateTask(task.id, { lifecycle: 'FAILED', error, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
         this.recordError({
           projectId: task.project_id,
