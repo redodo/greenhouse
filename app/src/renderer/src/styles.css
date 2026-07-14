@@ -22,10 +22,18 @@
   color: #ebdbb2;
 }
 
-/* theme the scrollbars to match the dark-green palette */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent; /* Firefox: thumb, track */
+/* theme the scrollbars to match the dark-green palette.
+   The standard scrollbar-width/scrollbar-color properties, when set to a
+   non-auto value, OVERRIDE all ::-webkit-scrollbar-* rules in Chromium — which
+   silently kills the :hover/:active thumb states below (the thumb renders via
+   the standard path, one fixed color, no grabbed state). So gate the standard
+   properties to engines that DON'T support ::-webkit-scrollbar (Firefox); in
+   Chromium/Electron the webkit pseudo-elements win and :active applies. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent; /* Firefox: thumb, track */
+  }
 }
 ::-webkit-scrollbar {
   width: 11px;
