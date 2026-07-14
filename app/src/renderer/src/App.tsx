@@ -404,6 +404,10 @@ export default function App(): React.ReactElement {
     };
     const applyMonoFont = (c: Config) => {
       document.documentElement.style.setProperty('--font-mono', resolveMonoFont(c.settings.monoFont));
+      document.documentElement.style.setProperty(
+        '--mono-ligatures',
+        c.settings.monoLigatures === false ? 'none' : 'normal',
+      );
     };
     const applyMainFont = (c: Config) => {
       document.documentElement.style.setProperty('--font-sans', resolveMainFont(c.settings.mainFont));

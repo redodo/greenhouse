@@ -27,6 +27,7 @@ function ConfigForm({
   const [inboxDensity, setInboxDensity] = useState('cozy');
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
+  const [monoLigatures, setMonoLigatures] = useState(true);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -39,6 +40,7 @@ function ConfigForm({
       setInboxDensity(c.settings.inboxDensity || 'cozy');
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
+      setMonoLigatures(c.settings.monoLigatures !== false);
     };
     window.api.getConfig().then(apply);
     // Keep in sync if saved from another open window (modal + popout at once).
@@ -67,6 +69,14 @@ function ConfigForm({
   const chooseMonoFont = async (f: string) => {
     setMonoFont(f);
     const c = await window.api.saveSettings({ monoFont: f });
+    setConfig(c);
+  };
+
+  // Cosmetic + apply-immediately: toggles the global --mono-ligatures var so
+  // ligatures (e.g. Fira Code's `=>`, `!=`) can be turned off in mono text.
+  const chooseMonoLigatures = async (enabled: boolean) => {
+    setMonoLigatures(enabled);
+    const c = await window.api.saveSettings({ monoLigatures: enabled });
     setConfig(c);
   };
 
@@ -180,6 +190,22 @@ function ConfigForm({
             </option>
           ))}
         </select>
+      </label>
+
+      <label className="checkbox-field">
+        <input
+          type="checkbox"
+          checked={monoLigatures}
+          onChange={(e) => chooseMonoLigatures(e.target.checked)}
+        />
+        <span>
+          Monospace ligatures
+          <span className="hint">
+            Combine sequences like <code>=&gt;</code> or <code>!=</code> into single glyphs in code
+            and diffs (only in fonts that provide them). Uncheck to show every character
+            separately. Applies immediately.
+          </span>
+        </span>
       </label>
 
       <div className="compose-actions">

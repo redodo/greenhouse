@@ -16,6 +16,9 @@
   --activity-border: #6a4522; /* faded orange divider */
   --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  /* Toggled by the Monospace ligatures setting: `normal` (default) or `none`.
+     Applied alongside every `var(--font-mono)` so it only affects mono text. */
+  --mono-ligatures: normal;
 }
 ::selection {
   background: #773300; /* vim Visual */
@@ -71,6 +74,7 @@ pre,
 kbd,
 samp {
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
 }
 
 /* layout: nav rail + sidebar + detail */
@@ -346,6 +350,7 @@ samp {
   padding: 5px 12px 3px;
   color: var(--muted);
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -361,6 +366,7 @@ samp {
   border-left: 3px solid transparent; /* reserved so .active's border doesn't shift content — same as .tree-row */
   cursor: pointer;
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   white-space: pre;
   overflow: hidden;
 }
@@ -1290,12 +1296,14 @@ samp {
   color: var(--muted);
   font-size: 10px;
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   margin-left: 8px;
   white-space: nowrap;
 }
 .act.tool .act-text,
 .act.result .act-text {
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   color: var(--muted);
 }
 .act.text .act-text {
@@ -1614,6 +1622,7 @@ samp {
   border-radius: 6px;
   font-size: 13px;
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1659,6 +1668,27 @@ samp {
 .checkbox input {
   width: auto;
   margin: 0;
+}
+/* Checkbox with a label + wrapping hint underneath (Configuration modal). */
+.checkbox-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.checkbox-field input {
+  width: auto;
+  margin: 3px 0 0;
+}
+.checkbox-field .hint {
+  display: block;
+  margin: 2px 0 0;
+}
+.checkbox-field code {
+  font-size: 11px;
 }
 .merge.working {
   background: #223a5e;
@@ -1763,6 +1793,7 @@ samp {
   margin: 0;
   width: 240px;
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
 }
 .adopt-form .adopt-hint {
   color: var(--muted);
@@ -1950,6 +1981,7 @@ samp {
 .chc-body {
   margin: 8px 0 0;
   font: 12px/1.5 var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   color: var(--muted);
   white-space: pre-wrap;
   word-break: break-word;
@@ -2029,6 +2061,7 @@ samp {
   gap: 6px;
   font-size: 12px;
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
 }
 .adds {
   color: #6fcf97;
@@ -2044,6 +2077,7 @@ samp {
   font-size: 12px;
   color: var(--muted);
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
 }
 .viewed-progress {
   margin-left: auto;
@@ -2114,6 +2148,7 @@ samp {
   width: 100%;
   border-collapse: collapse;
   font: 12px/1.5 var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   background: #0d082a;
   color: #ebdbb2;
 }
@@ -2652,6 +2687,7 @@ code {
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   font-size: 12px;
   color: var(--muted);
 }
@@ -2716,6 +2752,7 @@ code {
   border-radius: 5px;
   background: var(--panel2);
   font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   font-size: 12px;
   line-height: 1.5;
   color: var(--text);

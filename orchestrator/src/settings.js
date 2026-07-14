@@ -15,6 +15,7 @@ const DEFAULTS = {
   inboxDensity: 'cozy',
   mainFont: '',
   monoFont: '',
+  monoLigatures: true,
   lastProjectId: '',
   lastProjectPage: 'requests',
 };

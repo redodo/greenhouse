@@ -179,6 +179,7 @@ export type AppSettings = {
   inboxDensity: string;
   mainFont: string;
   monoFont: string;
+  monoLigatures: boolean;
   lastProjectId: string;
   lastProjectPage: string;
 };
