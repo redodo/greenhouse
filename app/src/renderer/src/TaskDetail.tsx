@@ -47,7 +47,11 @@ const REVIEW_TABS: ReviewTab[] = ['conversation', 'commits', 'checks', 'files'];
 // viewed task happened to leave the (shared, never-unmounted) scroller.
 // Module-level rather than component state: it's write-heavy (every scroll
 // tick) and read only on mount, so it doesn't need to trigger re-renders.
-const scrollMemory = new Map<string, number>();
+// `atBottom` additionally records whether the remembered offset was the very
+// bottom, so restoration can keep chasing the bottom as async content (e.g.
+// an embedded screenshot that hasn't finished decoding yet) keeps growing the
+// pane after the initial restore — see the ResizeObserver below.
+const scrollMemory = new Map<string, { top: number; atBottom: boolean }>();
 
 const fmtStamp = (ts: number): string =>
   new Date(ts).toLocaleString([], {
@@ -200,7 +204,8 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // Restore this task's remembered scroll offset before the first
     // measure/apply below, so the sticky header's shrink amount matches
     // immediately instead of snapping once the next scroll event fires.
-    scroller.scrollTop = scrollMemory.get(task.id) ?? 0;
+    const mem0 = scrollMemory.get(task.id);
+    scroller.scrollTop = mem0?.atBottom ? scroller.scrollHeight : (mem0?.top ?? 0);
 
     const measureExpanded = () => {
       sticky.style.setProperty('--shrink', '0');
@@ -238,7 +243,10 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // events instead of once per painted frame.
     let raf = 0;
     const onScroll = () => {
-      scrollMemory.set(task.id, scroller.scrollTop);
+      // Anything within 1px of the max counts as "at bottom" (fractional
+      // scrollHeight/zoom rounding), not just an exact match.
+      const atBottom = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1;
+      scrollMemory.set(task.id, { top: scroller.scrollTop, atBottom });
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -246,25 +254,26 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       });
     };
     scroller.addEventListener('scroll', onScroll, { passive: true });
+    // The restore above can lose the race with anything that grows the pane
+    // after mount — the conversation fetch resolving, or (further down the
+    // same race) a message's embedded screenshot finishing decode after the
+    // conversation itself has already rendered. Keep re-chasing the
+    // remembered offset (or, if it was the very bottom, the live bottom)
+    // every time the pane's content size changes, not just once.
+    const contentRo = new ResizeObserver(() => {
+      const mem = scrollMemory.get(task.id);
+      if (!mem) return;
+      if (mem.atBottom) scroller.scrollTop = scroller.scrollHeight;
+      else if (scroller.scrollTop < mem.top) scroller.scrollTop = mem.top;
+    });
+    contentRo.observe(pane);
     return () => {
       ro.disconnect();
+      contentRo.disconnect();
       scroller.removeEventListener('scroll', onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
   }, [task.id]);
-
-  // The mount-time restore above can lose the race with useConversation's
-  // async fetch: if the pane is still short (conversation not loaded yet)
-  // when it runs, the browser clamps scrollTop before there's anything to
-  // scroll to, and nothing else reapplies it once the content grows. Once
-  // loading finishes and the messages have rendered, try again.
-  useEffect(() => {
-    if (conversationLoading) return;
-    const target = scrollMemory.get(task.id);
-    if (!target) return;
-    const scroller = paneRef.current?.closest('.detail') as HTMLElement | null;
-    if (scroller) scroller.scrollTop = target;
-  }, [task.id, conversationLoading]);
 
   // reset transient state when switching tasks
   useEffect(() => {

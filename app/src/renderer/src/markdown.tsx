@@ -32,7 +32,12 @@ function image(s: string): string {
     )
     .replace(
       /!\[([^\]]*)\]\((data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/g,
-      (_m, alt, u) => `<img src="${u}" alt="${alt}" loading="lazy" />`,
+      // No `loading="lazy"`: these are data: URIs already fully inline in the
+      // DOM (no network fetch to defer), so lazy-loading only delays the
+      // decode until the element nears the viewport — which raced with
+      // scroll-position restoration in the conversation pane (the image's
+      // height was still unknown when we tried to restore scrollTop).
+      (_m, alt, u) => `<img src="${u}" alt="${alt}" />`,
     )
     // A `sandbox-file:` reference (mcp-contract.md §7) that never got rewritten
     // into a data: URI — that rewrite is supposed to happen host-side, in
