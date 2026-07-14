@@ -451,7 +451,9 @@ samp {
   background: var(--panel2);
 }
 .task-item.active {
-  background: var(--panel2);
+  /* lighter than the hover (--panel2) so the selected row reads as distinct
+     from a hovered one, not just by its accent border */
+  background: #3a2666;
   border-left-color: var(--accent);
 }
 .ti-row1 {
