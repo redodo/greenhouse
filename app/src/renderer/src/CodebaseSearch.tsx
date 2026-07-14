@@ -59,6 +59,9 @@ export default function CodebaseSearch({
   const [committed, setCommitted] = useState('');
   const [result, setResult] = useState<CodebaseSearchResponse | null>(null);
   const [searching, setSearching] = useState(false);
+  // The opened hit ('path:line'), so its row shows the same active-row
+  // treatment as the file tree's selected file.
+  const [selected, setSelected] = useState<string | null>(null);
   // Guards against an earlier search resolving after a later one (or a clear).
   const reqId = useRef(0);
 
@@ -68,6 +71,7 @@ export default function CodebaseSearch({
     const id = ++reqId.current;
     setSearching(true);
     setCommitted(q);
+    setSelected(null);
     const res = await window.api.searchCodebase(projectId, q);
     if (reqId.current !== id) return; // superseded
     setResult(res);
@@ -80,6 +84,7 @@ export default function CodebaseSearch({
     setCommitted('');
     setResult(null);
     setSearching(false);
+    setSelected(null);
   }, []);
 
   const active = committed !== '';
@@ -136,17 +141,23 @@ export default function CodebaseSearch({
                   <div className="codebase-results-path" title={g.path}>
                     {g.path}
                   </div>
-                  {g.matches.map((m, i) => (
-                    <div
-                      className="codebase-results-hit"
-                      key={i}
-                      title={`${g.path}:${m.line}`}
-                      onClick={() => onOpen(g.path, m.line)}
-                    >
-                      <span className="codebase-results-ln">{m.line}</span>
-                      <span className="codebase-results-text">{renderHit(m)}</span>
-                    </div>
-                  ))}
+                  {g.matches.map((m, i) => {
+                    const key = `${g.path}:${m.line}`;
+                    return (
+                      <div
+                        className={`codebase-results-hit ${selected === key ? 'active' : ''}`}
+                        key={i}
+                        title={key}
+                        onClick={() => {
+                          setSelected(key);
+                          onOpen(g.path, m.line);
+                        }}
+                      >
+                        <span className="codebase-results-ln">{m.line}</span>
+                        <span className="codebase-results-text">{renderHit(m)}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               ))}
             </>
