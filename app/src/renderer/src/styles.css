@@ -1694,6 +1694,37 @@ samp {
   padding: 8px 10px;
   font: inherit;
 }
+/* Segmented control: single-click switch between mutually-exclusive options
+   (e.g. the new-request Claude-account picker). */
+.toggle-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+}
+.toggle-group button {
+  flex: 1 1 auto;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 7px 12px;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.toggle-group button:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+.toggle-group button.active {
+  background: var(--accent);
+  color: #1a0d32;
+  font-weight: 600;
+}
 .checkbox {
   display: flex;
   align-items: center;

@@ -270,17 +270,27 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
       {config?.accounts && config.accounts.length > 0 && (
         <label className="field">
           <span>Claude account</span>
-          <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-            <option value="">
-              default{config.accounts[0] ? ` (${config.accounts[0].label})` : ''}
-            </option>
+          <div className="toggle-group" role="group">
+            <button
+              type="button"
+              className={accountId === '' ? 'active' : ''}
+              onClick={() => setAccountId('')}
+            >
+              Default{config.accounts[0] ? ` (${config.accounts[0].label})` : ''}
+            </button>
             {config.accounts.map((a) => (
-              <option key={a.id} value={a.id}>
+              <button
+                type="button"
+                key={a.id}
+                className={accountId === a.id ? 'active' : ''}
+                title={a.validPrefix ? undefined : 'token looks invalid'}
+                onClick={() => setAccountId(a.id)}
+              >
                 {a.label}
                 {a.validPrefix ? '' : ' ⚠'}
-              </option>
+              </button>
             ))}
-          </select>
+          </div>
         </label>
       )}
 
