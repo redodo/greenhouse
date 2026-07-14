@@ -2615,7 +2615,7 @@ code {
 .tree-row:hover {
   background: var(--panel2);
 }
-.tree-row.tree-file.active {
+.tree-row.active {
   background: var(--panel2);
   border-left-color: var(--accent);
 }
