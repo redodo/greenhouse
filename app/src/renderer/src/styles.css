@@ -1420,6 +1420,42 @@ samp {
 .token-status .warn {
   color: #f0b36f;
 }
+.account-list {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.account-row .ok {
+  color: #6fcf97;
+}
+.account-row .warn {
+  color: #f0b36f;
+}
+.account-row button {
+  flex: none;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.account-add-head {
+  margin: 16px 0 4px;
+  font-size: 13px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.account-label {
+  margin: 6px 0 10px;
+  width: 100%;
+}
 .hint {
   color: var(--muted);
   font-size: 12px;

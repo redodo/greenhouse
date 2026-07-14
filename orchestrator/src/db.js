@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS task (
   context_dirs   TEXT,                     -- JSON array of extra host dirs (RO context)
   model          TEXT,                     -- claude --model (null = default)
   effort         TEXT,                     -- claude --effort (null = default)
+  account_id     TEXT,                     -- chosen Claude subscription (accounts.js; null = default account)
   adopted_branch TEXT,                     -- set on Adopt (for read-only history)
   adopted_sha    TEXT,
   adopted_base_sha TEXT,
@@ -152,6 +153,7 @@ const MIGRATIONS = [
   ['task', 'context_dirs', 'TEXT'],
   ['task', 'model', 'TEXT'],
   ['task', 'effort', 'TEXT'],
+  ['task', 'account_id', 'TEXT'],
   ['task', 'adopted_branch', 'TEXT'],
   ['task', 'adopted_sha', 'TEXT'],
   ['task', 'adopted_base_sha', 'TEXT'],

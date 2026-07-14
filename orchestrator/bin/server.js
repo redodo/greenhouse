@@ -30,6 +30,7 @@ for (const ev of [
   'agent:activity',
   'token:setup',
   'token:updated',
+  'accounts:updated',
   'config:updated',
   'project:created',
   'project:updated',
@@ -85,7 +86,10 @@ const handlers = {
   deleteTask: async ({ taskId }) => orch.deleteTask(taskId),
   tokenStatus: () => orch.getTokenStatus(),
   saveToken: (args) => orch.saveToken(args),
-  beginTokenSetup: () => orch.beginTokenSetup(),
+  beginTokenSetup: (args) => orch.beginTokenSetup(args),
+  listAccounts: () => orch.listAccounts(),
+  addAccount: (args) => orch.addAccount(args),
+  removeAccount: (args) => orch.removeAccount(args),
 };
 
 const rl = readline.createInterface({ input: process.stdin });

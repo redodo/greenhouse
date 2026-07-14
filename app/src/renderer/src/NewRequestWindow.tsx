@@ -111,6 +111,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
   const [ctxDraft, setCtxDraft] = useState('');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
+  const [accountId, setAccountId] = useState('');
   const [confirmClose, setConfirmClose] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   // The Configuration modal's defaults, applied once below — kept around so
@@ -152,6 +153,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
     contextDirs.length > 0 ||
     model !== defaults.model ||
     effort !== defaults.effort ||
+    !!accountId ||
     baseBranch !== defaults.baseBranch;
 
   // Escape closes the window, confirming first if there are unsaved changes.
@@ -197,6 +199,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         contextDirs,
         model: model || undefined,
         effort: effort || undefined,
+        accountId: accountId || undefined,
       });
       window.close(); // task shows up in the main inbox via the broadcast
     } catch (e) {
@@ -263,6 +266,23 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
           Add
         </button>
       </div>
+
+      {config?.accounts && config.accounts.length > 0 && (
+        <label className="field">
+          <span>Claude account</span>
+          <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <option value="">
+              default{config.accounts[0] ? ` (${config.accounts[0].label})` : ''}
+            </option>
+            {config.accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+                {a.validPrefix ? '' : ' ⚠'}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <div className="grid">
         <label className="field">

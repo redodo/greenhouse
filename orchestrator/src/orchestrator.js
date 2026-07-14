@@ -14,12 +14,11 @@ import {
 import { SignalWatcher } from './signals.js';
 import { buildPrompt } from './prompts.js';
 import {
-  tokenStatus,
   validateToken,
-  writeToken,
   extractToken,
   extractUrl,
 } from './token.js';
+import { readAccounts, writeAccounts, newAccountId, publicAccount } from './accounts.js';
 import { readSettings, writeSettings } from './settings.js';
 import {
   git,
@@ -111,8 +110,8 @@ export class Orchestrator extends EventEmitter {
     super();
     this.config = { ...defaultConfig, ...cfg };
     this.db = openDb(this.config.dbPath);
-    this.token = '';
-    this.reloadToken(); // tolerant: empty if no token file yet (e.g. before setup)
+    this.accounts = [];
+    this.loadAccounts(); // tolerant: empty until the user configures a subscription
     this.watcher = new SignalWatcher({
       pollMs: this.config.signalPollMs,
       onSignal: (taskId, sig) => this.applySignal(taskId, sig),
@@ -246,7 +245,7 @@ export class Orchestrator extends EventEmitter {
       .map((r) => ({ ...r, context: r.context ? JSON.parse(r.context) : null }));
   }
 
-  createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort }) {
+  createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort, accountId }) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     // Re-validate the project's repo still resolves — it was only checked once,
@@ -274,15 +273,19 @@ export class Orchestrator extends EventEmitter {
     const settings = readSettings(this.config.settingsFile);
     const effectiveModel = model || settings.model || readClaudeDefaultModel();
     const effectiveEffort = effort || settings.effort || 'high';
+    // Which subscription this task authenticates as. If the caller named an
+    // account that no longer exists, drop it to null so it falls back to the
+    // default account at container-launch time (tokenForTask).
+    const acctId = accountId && this.accounts.some((a) => a.id === accountId) ? accountId : null;
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-           workspace_dir,context_dirs,model,effort,lifecycle,run_state,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
+           workspace_dir,context_dirs,model,effort,account_id,lifecycle,run_state,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
       )
       .run(
         id, title, requestText, baseBranch, project.host_gitdir, projectId, uuid, ws,
-        JSON.stringify(ctx), effectiveModel, effectiveEffort, t, t,
+        JSON.stringify(ctx), effectiveModel, effectiveEffort, acctId, t, t,
       );
     // Remembered so the new-request form can default to it next time (per project).
     this.db
@@ -397,6 +400,7 @@ export class Orchestrator extends EventEmitter {
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       defaultMaxConcurrent: this.config.maxConcurrent,
       settings: readSettings(this.config.settingsFile),
+      accounts: this.listAccounts(),
     };
   }
 
@@ -1020,37 +1024,95 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
-  // ---- token management (subscription auth) --------------------------------
+  // ---- account management (subscription auth) ------------------------------
+  //
+  // Multiple Claude subscriptions ("accounts"), each a labelled setup-token,
+  // live in config.accountsFile (see accounts.js). A task picks one at creation
+  // (task.account_id); ensureContainer bakes that account's token into the
+  // container env. The single-token file that predates this is migrated in once.
 
-  reloadToken() {
-    try {
-      this.token = fs.readFileSync(this.config.tokenFile, 'utf8').trim();
-    } catch {
-      this.token = '';
+  loadAccounts() {
+    this.accounts = readAccounts(this.config.accountsFile);
+    // One-time migration: fold the pre-multi-account single token file into a
+    // first labelled account so existing setups keep working untouched.
+    if (!this.accounts.length) {
+      try {
+        const legacy = fs.readFileSync(this.config.tokenFile, 'utf8').trim();
+        if (legacy) {
+          this.accounts = [{ id: newAccountId(), label: 'Default', token: legacy, savedAt: now() }];
+          writeAccounts(this.config.accountsFile, this.accounts);
+        }
+      } catch {
+        /* no legacy token file — start with no accounts */
+      }
     }
-    return this.token;
+    return this.accounts;
   }
 
+  persistAccounts() {
+    writeAccounts(this.config.accountsFile, this.accounts);
+    this.emit('accounts:updated', this.listAccounts());
+    this.emit('token:updated', this.getTokenStatus());
+  }
+
+  listAccounts() {
+    return this.accounts.map(publicAccount);
+  }
+
+  // The raw token a task should run under: its selected account if set (and
+  // still present), else the first account as a default. Empty when none.
+  tokenForTask(task) {
+    if (task && task.account_id) {
+      const a = this.accounts.find((x) => x.id === task.account_id);
+      if (a) return a.token;
+      // account was removed since the task was created — fall back to the
+      // default so the task can still run rather than hard-failing.
+    }
+    return this.accounts[0] ? this.accounts[0].token : '';
+  }
+
+  // Backward-compatible single-token status (App's "no token → tasks can't
+  // run" banner): reports the first/default account.
   getTokenStatus() {
-    return tokenStatus(this.config.tokenFile);
+    const a = this.accounts[0];
+    if (!a) return { present: false };
+    const p = publicAccount(a);
+    return { present: true, validPrefix: p.validPrefix, prefix: p.prefix, length: p.length, savedAt: p.savedAt };
   }
 
-  // Save a token the user pasted (paste fallback of the hybrid flow).
-  saveToken({ token }) {
+  addAccount({ label, token }) {
     const v = validateToken(token);
     if (!v.ok) throw new Error(v.error);
-    writeToken(this.config.tokenFile, v.token);
-    this.reloadToken();
-    const status = this.getTokenStatus();
-    this.emit('token:updated', status);
-    return status;
+    const acct = {
+      id: newAccountId(),
+      label: String(label || '').trim() || 'Untitled',
+      token: v.token,
+      savedAt: now(),
+    };
+    this.accounts.push(acct);
+    this.persistAccounts();
+    return this.listAccounts();
+  }
+
+  removeAccount({ id }) {
+    this.accounts = this.accounts.filter((a) => a.id !== id);
+    this.persistAccounts();
+    return this.listAccounts();
+  }
+
+  // Save a token the user pasted (paste fallback of the hybrid flow), as a new
+  // labelled account.
+  saveToken({ token, label }) {
+    this.addAccount({ label, token });
+    return this.getTokenStatus();
   }
 
   // One-click flow: spawn `claude setup-token` on the host. It auto-opens the
   // browser and, on completion, prints the token (as ANSI TUI output we scrape).
-  // Emits 'token:setup' events; on success saves + reloads. If no token is
-  // scraped, emits phase 'failed' so the UI can show the paste fallback.
-  beginTokenSetup() {
+  // Emits 'token:setup' events; on success saves the scraped token as a new
+  // account under `label`. If no token is scraped, emits phase 'failed' so the
+  // UI can show the paste fallback.
+  beginTokenSetup({ label } = {}) {
     if (this.tokenSetupProc) return { started: false, reason: 'already running' };
     const emit = (phase, extra = {}) => this.emit('token:setup', { phase, ...extra });
     let buf = '';
@@ -1078,10 +1140,8 @@ export class Orchestrator extends EventEmitter {
       const token = extractToken(buf);
       if (token) {
         try {
-          writeToken(this.config.tokenFile, token);
-          this.reloadToken();
+          this.addAccount({ label, token });
           emit('done', { status: this.getTokenStatus() });
-          this.emit('token:updated', this.getTokenStatus());
         } catch (e) {
           emit('failed', { error: String(e && e.message ? e.message : e) });
         }
@@ -1427,7 +1487,8 @@ export class Orchestrator extends EventEmitter {
       this.emit('task:updated', this.getTask(task.id));
       if (!(await isRunning(name))) await run(['start', name]); // thaw
     } else {
-      if (!this.token) {
+      const token = this.tokenForTask(task);
+      if (!token) {
         throw new Error('no Claude token configured — set one in Settings (Get token / paste)');
       }
       // Rebuild the sandbox image first if its sources (Containerfile, hooks,
@@ -1459,7 +1520,7 @@ export class Orchestrator extends EventEmitter {
       this.emit('task:updated', this.getTask(task.id));
       fs.mkdirSync(task.workspace_dir, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
-      fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${this.token}\n`, { mode: 0o600 });
+      fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${token}\n`, { mode: 0o600 });
       // Extra read-only context directories mounted under /context/<name>.
       const ctxMounts = this.contextMounts(task).flatMap((m) => ['-v', `${m.host}:${m.dest}:ro`]);
       // Every task runs Docker-in-Docker: container-root (no keep-id, so

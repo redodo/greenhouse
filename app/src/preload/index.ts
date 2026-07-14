@@ -50,6 +50,7 @@ const api = {
     contextDirs?: string[];
     model?: string;
     effort?: string;
+    accountId?: string;
   }) => ipcRenderer.invoke('orchestrator:cmd', 'createTask', args),
   renameTask: (taskId: string, title: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'renameTask', { taskId, title }),
@@ -98,9 +99,15 @@ const api = {
   pauseTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'pauseTask', { taskId }),
   resumeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'resumeTask', { taskId }),
   tokenStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'tokenStatus', {}),
-  saveToken: (token: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'saveToken', { token }),
-  beginTokenSetup: () => ipcRenderer.invoke('orchestrator:cmd', 'beginTokenSetup', {}),
+  saveToken: (token: string, label?: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveToken', { token, label }),
+  beginTokenSetup: (label?: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'beginTokenSetup', { label }),
+  listAccounts: () => ipcRenderer.invoke('orchestrator:cmd', 'listAccounts', {}),
+  addAccount: (label: string, token: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'addAccount', { label, token }),
+  removeAccount: (id: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'removeAccount', { id }),
   onEvent: (cb: (evt: { name: string; data: any }) => void) => {
     const listener = (_e: IpcRendererEvent, evt: { name: string; data: any }) => cb(evt);
     ipcRenderer.on('orchestrator:event', listener);

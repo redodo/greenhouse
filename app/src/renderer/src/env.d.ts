@@ -8,6 +8,17 @@ export type TokenStatus = {
   savedAt?: number;
 };
 
+// One authenticated Claude subscription. Never carries the raw token.
+export type Account = {
+  id: string;
+  label: string;
+  present: boolean;
+  validPrefix?: boolean;
+  prefix?: string;
+  length?: number;
+  savedAt?: number;
+};
+
 export type DiffLine = {
   type: 'context' | 'add' | 'del';
   oldNo: number | null;
@@ -190,6 +201,7 @@ export type Config = {
   efforts: string[];
   defaultMaxConcurrent: number;
   settings: AppSettings;
+  accounts: Account[];
 };
 
 declare global {
@@ -228,6 +240,7 @@ declare global {
         contextDirs?: string[];
         model?: string;
         effort?: string;
+        accountId?: string;
       }): Promise<string>;
       renameTask(taskId: string, title: string): Promise<void>;
       markTaskRead(taskId: string): Promise<void>;
@@ -266,8 +279,11 @@ declare global {
       pauseTask(taskId: string): Promise<void>;
       resumeTask(taskId: string): Promise<void>;
       tokenStatus(): Promise<TokenStatus>;
-      saveToken(token: string): Promise<TokenStatus>;
-      beginTokenSetup(): Promise<{ started: boolean; reason?: string }>;
+      saveToken(token: string, label?: string): Promise<TokenStatus>;
+      beginTokenSetup(label?: string): Promise<{ started: boolean; reason?: string }>;
+      listAccounts(): Promise<Account[]>;
+      addAccount(label: string, token: string): Promise<Account[]>;
+      removeAccount(id: string): Promise<Account[]>;
       onEvent(cb: (evt: { name: string; data: any }) => void): () => void;
     };
   }
