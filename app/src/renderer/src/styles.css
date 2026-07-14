@@ -759,13 +759,6 @@ samp {
   font-size: 12px;
   color: var(--muted);
 }
-.check-hint {
-  font-size: 12px;
-  color: var(--muted);
-  opacity: 0.8;
-  margin-top: 4px;
-  max-width: 60ch;
-}
 .check-actions {
   display: flex;
   gap: 6px;
