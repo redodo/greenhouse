@@ -47,11 +47,14 @@ const REVIEW_TABS: ReviewTab[] = ['conversation', 'commits', 'checks', 'files'];
 // viewed task happened to leave the (shared, never-unmounted) scroller.
 // Module-level rather than component state: it's write-heavy (every scroll
 // tick) and read only on mount, so it doesn't need to trigger re-renders.
-// `atBottom` additionally records whether the remembered offset was the very
-// bottom, so restoration can keep chasing the bottom as async content (e.g.
-// an embedded screenshot that hasn't finished decoding yet) keeps growing the
-// pane after the initial restore — see the ResizeObserver below.
-const scrollMemory = new Map<string, { top: number; atBottom: boolean }>();
+// Stored as the distance from the *bottom* (scrollHeight − clientHeight −
+// scrollTop), not an absolute top offset — restoring `scrollHeight − gap`
+// keeps working uniformly as async content (an embedded screenshot that
+// hasn't finished decoding yet, a conversation still loading, ...) keeps
+// growing the pane after the initial restore, with no "was this close enough
+// to the bottom" threshold: gap 0 always means the true bottom, at any pane
+// height. See the ResizeObserver below.
+const scrollMemory = new Map<string, number>();
 
 const fmtStamp = (ts: number): string =>
   new Date(ts).toLocaleString([], {
@@ -200,12 +203,17 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     if (!pane || !sticky || !spacer || !scroller) return;
     const RANGE = 120; // scroll distance over which the header collapses
     let h0 = 0; // expanded (p=0) header height
+    // scrollTop that puts the scroller `gap` pixels above its (current) max —
+    // the same formula restores an exact bottom (gap 0) or any other offset,
+    // and stays correct as scrollHeight keeps changing under it.
+    const scrollTopForGap = (gap: number): number =>
+      Math.max(0, scroller.scrollHeight - scroller.clientHeight - gap);
 
     // Restore this task's remembered scroll offset before the first
     // measure/apply below, so the sticky header's shrink amount matches
     // immediately instead of snapping once the next scroll event fires.
     const mem0 = scrollMemory.get(task.id);
-    scroller.scrollTop = mem0?.atBottom ? scroller.scrollHeight : (mem0?.top ?? 0);
+    scroller.scrollTop = mem0 == null ? 0 : scrollTopForGap(mem0);
 
     const measureExpanded = () => {
       sticky.style.setProperty('--shrink', '0');
@@ -243,10 +251,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // events instead of once per painted frame.
     let raf = 0;
     const onScroll = () => {
-      // Anything within 1px of the max counts as "at bottom" (fractional
-      // scrollHeight/zoom rounding), not just an exact match.
-      const atBottom = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1;
-      scrollMemory.set(task.id, { top: scroller.scrollTop, atBottom });
+      scrollMemory.set(task.id, scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -257,14 +262,12 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // The restore above can lose the race with anything that grows the pane
     // after mount — the conversation fetch resolving, or (further down the
     // same race) a message's embedded screenshot finishing decode after the
-    // conversation itself has already rendered. Keep re-chasing the
-    // remembered offset (or, if it was the very bottom, the live bottom)
-    // every time the pane's content size changes, not just once.
+    // conversation itself has already rendered. Keep re-chasing the same
+    // gap-from-bottom every time the pane's content size changes, not just
+    // once — for a gap of 0 that's just "stay pinned to the bottom".
     const contentRo = new ResizeObserver(() => {
-      const mem = scrollMemory.get(task.id);
-      if (!mem) return;
-      if (mem.atBottom) scroller.scrollTop = scroller.scrollHeight;
-      else if (scroller.scrollTop < mem.top) scroller.scrollTop = mem.top;
+      const gap = scrollMemory.get(task.id);
+      if (gap != null) scroller.scrollTop = scrollTopForGap(gap);
     });
     contentRo.observe(pane);
     return () => {
