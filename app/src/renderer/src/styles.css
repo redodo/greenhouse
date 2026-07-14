@@ -2270,6 +2270,7 @@ tr.hunk.gap-only td {
 .msg-md {
   min-width: 0;
   flex: 1;
+  color: #fff;
 }
 .msg-md .md {
   font-size: inherit;
