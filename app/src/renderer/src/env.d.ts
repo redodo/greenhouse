@@ -126,6 +126,17 @@ export type Task = {
   updated_at: number;
 };
 
+export type ErrorEvent = {
+  id: string;
+  created_at: number;
+  taskId: string | null;
+  taskTitle: string | null;
+  source: string;
+  message: string;
+  stack: string | null;
+  context: Record<string, unknown> | null;
+};
+
 export type CodebaseFile = {
   path: string;
   size: number;
@@ -169,18 +180,7 @@ declare global {
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
-      getRecentErrors(projectId: string): Promise<
-        {
-          id: string;
-          created_at: number;
-          taskId: string | null;
-          taskTitle: string | null;
-          source: string;
-          message: string;
-          stack: string | null;
-          context: Record<string, unknown> | null;
-        }[]
-      >;
+      getRecentErrors(projectId: string): Promise<ErrorEvent[]>;
       createTask(a: {
         title: string;
         requestText: string;

@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Config, Project, Task, TokenStatus } from './env';
+import type { Config, ErrorEvent, Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
@@ -167,55 +167,91 @@ const TaskRow = React.memo(function TaskRow({
   );
 });
 
+// One row of the error list — same task-item/ti-row1/ti-row2 markup as
+// TaskRow above (not just similar-looking CSS) so the two lists read as one
+// family: a dot, title + date, then a second line of context.
+const ErrorRow = React.memo(function ErrorRow({
+  error: e,
+  isSelected,
+  onSelect,
+}: {
+  error: ErrorEvent;
+  isSelected: boolean;
+  onSelect: (id: string) => void;
+}): React.ReactElement {
+  return (
+    <li className={`task-item ${isSelected ? 'active' : ''}`} onClick={() => onSelect(e.id)}>
+      <div className="ti-row1">
+        <span className="dot" style={{ background: LIFECYCLE_COLORS.FAILED }} />
+        <span className="ti-title">{e.message}</span>
+        <span className="ti-date">{fmtWhen(e.created_at)}</span>
+      </div>
+      <div className="ti-row2">
+        <span className="ti-state">{e.taskTitle || e.taskId || 'Unlinked'}</span>
+      </div>
+    </li>
+  );
+});
+
 function InsightsPanel({
   projectId,
-  onOpenTask,
+  errors,
+  selectedErrorId,
+  onSelectError,
 }: {
   projectId: string | null;
-  onOpenTask: (taskId: string) => void;
+  errors: ErrorEvent[] | null;
+  selectedErrorId: string | null;
+  onSelectError: (id: string) => void;
 }): React.ReactElement {
-  const [errors, setErrors] = useState<
-    | {
-        id: string;
-        created_at: number;
-        taskId: string | null;
-        taskTitle: string | null;
-        message: string;
-        stack: string | null;
-      }[]
-    | null
-  >(null);
-
-  useEffect(() => {
-    if (!projectId) {
-      setErrors(null);
-      return;
-    }
-    window.api.getRecentErrors(projectId).then(setErrors);
-  }, [projectId]);
-
   if (!projectId) return <div className="project-page-placeholder">Select a project to see its insights.</div>;
   if (!errors) return <div className="project-page-placeholder">Loading…</div>;
   if (errors.length === 0) {
     return <div className="project-page-placeholder">No errors recorded yet.</div>;
   }
   return (
-    <div className="insights-panel">
-      <ul className="insights-errors-list">
-        {errors.map((e) => (
-          <li key={e.id} className="insights-error-row" title={e.stack || undefined}>
-            {e.taskId ? (
-              <button className="insights-error-task" onClick={() => onOpenTask(e.taskId!)}>
-                {e.taskTitle || e.taskId}
-              </button>
-            ) : (
-              <span className="insights-error-task insights-error-task-unlinked">—</span>
-            )}
-            <span className="insights-error-message">{e.message}</span>
-            <span className="insights-last">{fmtWhen(e.created_at)}</span>
-          </li>
-        ))}
-      </ul>
+    <ul className="task-list density-cozy">
+      {errors.map((e) => (
+        <ErrorRow key={e.id} error={e} isSelected={selectedErrorId === e.id} onSelect={onSelectError} />
+      ))}
+    </ul>
+  );
+}
+
+// Main-pane detail for a selected error: the full message, its stack trace
+// (when the failure was a caught JS exception — see orchestrator.js's
+// recordError call sites) and whatever diagnostic context was captured,
+// plus a way back to the task it came from, if it's still linked to one.
+function ErrorDetail({
+  error: e,
+  onOpenTask,
+}: {
+  error: ErrorEvent;
+  onOpenTask: (taskId: string) => void;
+}): React.ReactElement {
+  return (
+    <div className="error-detail">
+      <div className="error-detail-head">
+        <span className="error-detail-message">{e.message}</span>
+        <span className="error-detail-date">{fmtWhen(e.created_at)}</span>
+      </div>
+      {e.taskId && (
+        <button className="error-detail-task-link" onClick={() => onOpenTask(e.taskId!)}>
+          View task: {e.taskTitle || e.taskId}
+        </button>
+      )}
+      {e.stack && (
+        <>
+          <div className="error-detail-subhead">Stack trace</div>
+          <pre className="error-detail-stack">{e.stack}</pre>
+        </>
+      )}
+      {e.context && (
+        <>
+          <div className="error-detail-subhead">Context</div>
+          <pre className="error-detail-stack">{JSON.stringify(e.context, null, 2)}</pre>
+        </>
+      )}
     </div>
   );
 }
@@ -246,6 +282,11 @@ export default function App(): React.ReactElement {
   // Selected file in the Codebase tab's directory tree (main pane shows its
   // contents) — reset whenever the project switches, same as `selected`.
   const [codebaseFile, setCodebaseFile] = useState<string | null>(null);
+  // Insights tab: the project's recent errors, and which one (if any) has its
+  // full detail (stack trace, context) open in the main pane — same
+  // list/detail split as the Requests tab's task list + TaskDetail.
+  const [errors, setErrors] = useState<ErrorEvent[] | null>(null);
+  const [selectedError, setSelectedError] = useState<string | null>(null);
   // Per-project scroll offset of the request list, restored below whenever
   // the Requests tab (re)mounts it — the list fully unmounts while the
   // Codebase tab is active, and is shared across projects, so without this
@@ -287,6 +328,15 @@ export default function App(): React.ReactElement {
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
     setCodebaseFile(null);
   };
+
+  useEffect(() => {
+    setSelectedError(null);
+    if (projectPage !== 'insights' || !selectedProject) {
+      setErrors(null);
+      return;
+    }
+    window.api.getRecentErrors(selectedProject).then(setErrors);
+  }, [projectPage, selectedProject]);
 
   useEffect(() => {
     window.api.listTasks().then((list) => {
@@ -468,6 +518,7 @@ export default function App(): React.ReactElement {
   const detailSelected = useDeferredValue(selected);
   const current = detailSelected ? tasks[detailSelected] : null;
   const switching = selected !== detailSelected;
+  const selectedErrorObj = selectedError ? errors?.find((e) => e.id === selectedError) ?? null : null;
 
   return (
     <div className="layout">
@@ -560,10 +611,9 @@ export default function App(): React.ReactElement {
         {projectPage === 'insights' && (
           <InsightsPanel
             projectId={selectedProject}
-            onOpenTask={(taskId) => {
-              setProjectPage('requests');
-              setSelected(taskId);
-            }}
+            errors={errors}
+            selectedErrorId={selectedError}
+            onSelectError={setSelectedError}
           />
         )}
 
@@ -634,6 +684,24 @@ export default function App(): React.ReactElement {
             {!current && (
               <div className="placeholder">
                 {selectedProject ? 'Select a task, or create a new request.' : 'Create a project to get started.'}
+              </div>
+            )}
+          </>
+        )}
+
+        {projectPage === 'insights' && (
+          <>
+            {selectedErrorObj ? (
+              <ErrorDetail
+                error={selectedErrorObj}
+                onOpenTask={(taskId) => {
+                  setProjectPage('requests');
+                  setSelected(taskId);
+                }}
+              />
+            ) : (
+              <div className="placeholder">
+                {errors && errors.length > 0 ? 'Select an error to see its details.' : 'No errors recorded yet.'}
               </div>
             )}
           </>
