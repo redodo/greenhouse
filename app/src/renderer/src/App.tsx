@@ -167,11 +167,6 @@ const TaskRow = React.memo(function TaskRow({
   );
 });
 
-// Proof-of-concept for design/observability.md's Insights page: rather than
-// an externally-deployed app's usage feeding this via HTTP ingestion, the app
-// dogfoods its own event stream (recorded alongside `project.viewed` /
-// `project.tab_viewed` / `request.created` below) so there's a real, live
-// data source to look at before building anything more.
 function InsightsPanel({
   projectId,
   onOpenTask,
@@ -179,7 +174,6 @@ function InsightsPanel({
   projectId: string | null;
   onOpenTask: (taskId: string) => void;
 }): React.ReactElement {
-  const [rows, setRows] = useState<{ name: string; count: number; last_at: number }[] | null>(null);
   const [errors, setErrors] = useState<
     | {
         id: string;
@@ -194,58 +188,34 @@ function InsightsPanel({
 
   useEffect(() => {
     if (!projectId) {
-      setRows(null);
       setErrors(null);
       return;
     }
-    window.api.getInsights(projectId).then(setRows);
     window.api.getRecentErrors(projectId).then(setErrors);
   }, [projectId]);
 
   if (!projectId) return <div className="project-page-placeholder">Select a project to see its insights.</div>;
-  if (!rows) return <div className="project-page-placeholder">Loading…</div>;
-  if (rows.length === 0) {
-    return (
-      <div className="project-page-placeholder">
-        No events recorded yet — this fills in as you use the app (see design/observability.md).
-      </div>
-    );
+  if (!errors) return <div className="project-page-placeholder">Loading…</div>;
+  if (errors.length === 0) {
+    return <div className="project-page-placeholder">No errors recorded yet.</div>;
   }
   return (
     <div className="insights-panel">
-      <div className="project-page-placeholder">
-        Usage events recorded by this app itself, dogfooding design/observability.md — a
-        deployed app's real usage would feed the same table.
-      </div>
-      <ul className="insights-list">
-        {rows.map((r) => (
-          <li key={r.name} className="insights-row">
-            <span className="insights-name">{r.name}</span>
-            <span className="insights-count">{r.count}</span>
-            <span className="insights-last">{fmtWhen(r.last_at)}</span>
+      <ul className="insights-errors-list">
+        {errors.map((e) => (
+          <li key={e.id} className="insights-error-row" title={e.stack || undefined}>
+            {e.taskId ? (
+              <button className="insights-error-task" onClick={() => onOpenTask(e.taskId!)}>
+                {e.taskTitle || e.taskId}
+              </button>
+            ) : (
+              <span className="insights-error-task insights-error-task-unlinked">—</span>
+            )}
+            <span className="insights-error-message">{e.message}</span>
+            <span className="insights-last">{fmtWhen(e.created_at)}</span>
           </li>
         ))}
       </ul>
-      {errors && errors.length > 0 && (
-        <>
-          <div className="insights-errors-heading">Recent errors</div>
-          <ul className="insights-errors-list">
-            {errors.map((e) => (
-              <li key={e.id} className="insights-error-row" title={e.stack || undefined}>
-                {e.taskId ? (
-                  <button className="insights-error-task" onClick={() => onOpenTask(e.taskId!)}>
-                    {e.taskTitle || e.taskId}
-                  </button>
-                ) : (
-                  <span className="insights-error-task insights-error-task-unlinked">—</span>
-                )}
-                <span className="insights-error-message">{e.message}</span>
-                <span className="insights-last">{fmtWhen(e.created_at)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
     </div>
   );
 }
@@ -316,7 +286,6 @@ export default function App(): React.ReactElement {
     const remembered = lastSelectedByProject[id];
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
     setCodebaseFile(null);
-    window.api.recordMetricEvent({ projectId: id, name: 'project.viewed' });
   };
 
   useEffect(() => {
@@ -576,16 +545,7 @@ export default function App(): React.ReactElement {
               key={p.key}
               className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
               title={p.label}
-              onClick={() => {
-                setProjectPage(p.key);
-                if (selectedProject) {
-                  window.api.recordMetricEvent({
-                    projectId: selectedProject,
-                    name: 'project.tab_viewed',
-                    properties: { tab: p.key },
-                  });
-                }
-              }}
+              onClick={() => setProjectPage(p.key)}
             >
               <p.icon />
               <span className="project-tab-label">{p.label}</span>

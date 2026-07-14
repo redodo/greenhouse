@@ -120,25 +120,12 @@ CREATE TABLE IF NOT EXISTS message (
   created_at INTEGER NOT NULL
 );
 
--- Proof-of-concept for design/observability.md: opaque usage events scoped to
--- a project. For now the app itself is the only producer (App.tsx/
--- NewRequestWindow.tsx dogfooding their own UI actions) rather than an
--- externally-deployed app over the HTTP ingestion path that doc proposes.
-CREATE TABLE IF NOT EXISTS metric_event (
-  id         TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL,
-  name       TEXT NOT NULL,        -- e.g. 'project.viewed', 'request.created'
-  properties TEXT,                 -- opaque JSON blob
-  created_at INTEGER NOT NULL
-);
-
 -- Errors (agent/turn crashes, and eventually other sources) get their own
--- table rather than piggybacking on metric_event: task_id is an optional
--- link (not a foreign key we depend on), so an error stays queryable even
--- if the task it came from is later deleted, and future error sources
--- don't need a task at all. stack/context are best-effort, populated when
--- the failure was a caught JS exception, null for a plain non-zero exit
--- with no exception object.
+-- table: task_id is an optional link (not a foreign key we depend on), so
+-- an error stays queryable even if the task it came from is later deleted,
+-- and future error sources don't need a task at all. stack/context are
+-- best-effort, populated when the failure was a caught JS exception, null
+-- for a plain non-zero exit with no exception object.
 CREATE TABLE IF NOT EXISTS error_event (
   id         TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,
@@ -155,7 +142,6 @@ CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
 CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_metric_event_project ON metric_event(project_id, name, created_at);
 CREATE INDEX IF NOT EXISTS idx_error_event_project ON error_event(project_id, created_at);
 `;
 
@@ -223,5 +209,9 @@ export function openDb(dbPath) {
   db.exec(SCHEMA);
   migrate(db);
   migrateProjects(db);
+  // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
+  // request.created) was ripped out as unused — drop any table a
+  // pre-existing DB already created for it.
+  db.exec('DROP TABLE IF EXISTS metric_event;');
   return db;
 }

@@ -189,33 +189,9 @@ export class Orchestrator extends EventEmitter {
     return this.db.prepare(`SELECT * FROM project WHERE id=?`).get(id);
   }
 
-  // Proof-of-concept for design/observability.md's Insights page: rather than
-  // standing up the HTTP ingestion path it proposes for an externally-deployed
-  // app, the app dogfoods its own event stream — App.tsx/NewRequestWindow.tsx
-  // call this on real UI actions (project viewed, tab switched, request
-  // created). Best-effort: a bad/missing projectId silently no-ops rather than
-  // failing the UI action it's attached to.
-  recordMetricEvent({ projectId, name, properties }) {
-    if (!projectId || !name) return;
-    const id = randomUUID().slice(0, 8);
-    this.db
-      .prepare(`INSERT INTO metric_event (id,project_id,name,properties,created_at) VALUES (?,?,?,?,?)`)
-      .run(id, projectId, name, properties ? JSON.stringify(properties) : null, now());
-  }
-
-  // Per-event-name counts for a project's Insights page, most frequent first.
-  getInsights(projectId) {
-    return this.db
-      .prepare(
-        `SELECT name, COUNT(*) as count, MAX(created_at) as last_at
-         FROM metric_event WHERE project_id=? GROUP BY name ORDER BY count DESC`,
-      )
-      .all(projectId);
-  }
-
-  // Deliberately its own table, not a metric_event — errors want a richer,
+  // Its own table, not a generic UI-event stream — errors want a richer,
   // task-independent shape (stack trace, free-form diagnostic context) than
-  // the generic UI-event stream, and a task link that's informative but
+  // a name+properties blob, and a task link that's informative but
   // optional rather than load-bearing (design/observability.md's error
   // concept is a per-event flag; this is closer to a dedicated crash log).
   recordError({ projectId, taskId, source, message, stack, context }) {

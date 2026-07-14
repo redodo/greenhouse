@@ -25,10 +25,6 @@ const api = {
   getProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getProject', { id }),
   createProject: (args: { name: string; hostGitDir: string }) =>
     ipcRenderer.invoke('orchestrator:cmd', 'createProject', args),
-  recordMetricEvent: (args: { projectId: string; name: string; properties?: Record<string, unknown> }) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'recordMetricEvent', args),
-  getInsights: (projectId: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'getInsights', { projectId }),
   getRecentErrors: (projectId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getRecentErrors', { projectId }),
   createTask: (args: {

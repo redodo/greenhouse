@@ -243,37 +243,9 @@ samp {
   color: var(--muted);
   font-size: 13px;
 }
-.insights-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 16px;
-}
-.insights-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-.insights-name {
-  flex: 1;
-  color: var(--text);
-}
-.insights-count {
-  color: var(--accent);
-  font-weight: 600;
-}
 .insights-last {
   color: var(--muted);
   font-size: 11px;
-}
-.insights-errors-heading {
-  padding: 16px 16px 4px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
 }
 .insights-errors-list {
   list-style: none;
