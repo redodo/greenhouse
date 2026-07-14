@@ -116,7 +116,8 @@ under-specified.
 
 **Orchestrator:** task → `needs-clarification`; render questions in the inbox;
 terminate the Claude process (slot freed). When the human answers, resume:
-`claude -r <session_id> -p "<answers formatted as text>"`.
+`claude -r <session_id> -p` with `<answers formatted as text>` written to
+stdin (not an argv element — see §7).
 
 ---
 
@@ -349,10 +350,15 @@ only; `applySignal`'s host-side `resolveAttachments` stays the canonical
 resolver of record.
 
 Plain inline `data:` URIs (no sandbox file to point at — e.g. the human's own
-attachments from the review UI) still carry the same caution as before: the
-prompt text carrying them becomes a single `claude -p`/exec argument on replay
-(orchestrator.md §5), so very large or numerous embedded images risk hitting
-OS argv-size limits.
+attachments from the review UI) used to carry a caution here: the prompt text
+carrying them became a single `claude -p`/exec argument on replay, and Linux
+caps any single execve() argument at MAX_ARG_STRLEN (128KiB) — a prompt with
+a large-enough embedded image blew past that well before total argv size was
+even a factor, failing the spawn with `E2BIG`. This actually happened (a ~300KB
+request_text with an inlined screenshot). Fixed by handing
+the prompt to `claude -p` over stdin instead (`podman exec -i`,
+orchestrator.md §5) — argv now only ever holds fixed flags, so prompt size no
+longer matters.
 
 ---
 

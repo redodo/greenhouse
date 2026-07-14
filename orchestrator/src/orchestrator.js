@@ -1053,9 +1053,14 @@ export class Orchestrator extends EventEmitter {
       // First turn creates the session (--session-id); every later turn resumes
       // it (--resume). mcp-contract.md §2. The flag persists in the DB so it's
       // correct across replays (rate-limit requeue) and app restarts.
+      // The prompt itself is handed to `claude -p` over stdin (podman.js's
+      // `run` `input` option), not as an argv element — a prompt embedding an
+      // inline screenshot (base64 data URI) can run past the kernel's argv
+      // size limit and fail the spawn with E2BIG. `-i` keeps stdin attached
+      // through podman exec so that pipe actually reaches the container.
       const claudeArgs = (resume) => [
-        'exec', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', t.container,
-        'claude', '-p', turn.prompt,
+        'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', t.container,
+        'claude', '-p',
         ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
         ...(t.model ? ['--model', t.model] : []),
         ...(t.effort ? ['--effort', t.effort] : []),
@@ -1153,14 +1158,18 @@ export class Orchestrator extends EventEmitter {
       }
 
       const onSpawn = (proc) => this.runningProcs.set(task.id, proc);
-      let { code, err } = await run(claudeArgs(!!t.session_started), { outFile: logFile, onLine, onSpawn });
+      let { code, err } = await run(claudeArgs(!!t.session_started), {
+        outFile: logFile, onLine, onSpawn, input: turn.prompt,
+      });
       this.runningProcs.delete(task.id);
 
       // Self-heal: if we used --session-id but the session already exists, the
       // flag was stale (e.g. a failed first attempt created it) — resume instead.
       if (code !== 0 && !t.session_started && /already in use/i.test(err)) {
         this.updateTask(task.id, { session_started: 1 });
-        ({ code, err } = await run(claudeArgs(true), { outFile: logFile, onLine, onSpawn }));
+        ({ code, err } = await run(claudeArgs(true), {
+          outFile: logFile, onLine, onSpawn, input: turn.prompt,
+        }));
         this.runningProcs.delete(task.id);
       }
       // Any run that got far enough to talk to the API created the session.

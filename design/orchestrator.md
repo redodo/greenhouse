@@ -170,10 +170,11 @@ start_turn(turn):
   ensure_container(task)                # podman run (first time) or podman start (thaw)
   set task.run_state='running', turn.status='running'
 
-  proc = podman exec <container> \
-           claude -r <task.session_id> -p <turn.prompt> \
+  proc = podman exec -i <container> \
+           claude -r <task.session_id> -p \
                   --output-format stream-json \
                   --mcp-config /opt/adoption-agent/mcp.json
+  proc.stdin.write(turn.prompt); proc.stdin.end()  # not an argv element — see §8/mcp-contract.md §7
 
   # SignalWatcher tails <workspace>/repo/.agent/signals.jsonl concurrently.
   on each signal line:

@@ -8,10 +8,17 @@ import path from 'node:path';
 // runs a shell command inside the task clone and returns trimmed stdout.
 // onSpawn (optional): handed the child process synchronously after spawn, so a
 // caller can kill it before it exits on its own (e.g. to end a turn early).
-export function run(args, { outFile, onLine, onSpawn } = {}) {
+// input (optional): written to the child's stdin then closed — the only way
+// to hand it arbitrarily large text (e.g. a turn prompt with an inlined
+// screenshot) without putting it on the command line: Linux caps any single
+// execve() argument at MAX_ARG_STRLEN (128KiB), so one long argv string blows
+// past it with `spawn E2BIG` well before total argv/env size is a factor —
+// see callers passing `input` instead of an argv element.
+export function run(args, { outFile, onLine, onSpawn, input } = {}) {
   return new Promise((resolve) => {
-    const p = spawn('podman', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn('podman', args, { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     if (onSpawn) onSpawn(p);
+    if (input != null) p.stdin.end(input);
     let out = '';
     let err = '';
     let lineBuf = '';

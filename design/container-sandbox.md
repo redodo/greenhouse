@@ -334,9 +334,11 @@ calls end the turn:
 
 ```
 create task      → podman run (entrypoint clones, checks out task/<id>)
-run a turn       → podman exec task-<id> \
-                     claude -r <session_id> -p "<prompt>" --output-format stream-json \
+run a turn       → podman exec -i task-<id> \
+                     claude -r <session_id> -p --output-format stream-json \
                             --mcp-config /opt/adoption-agent/mcp.json
+                   (prompt written to stdin, not passed as an argv element —
+                    avoids OS argv-size limits on prompts with inlined images)
 terminal signal  → orchestrator kills the exec'd claude process (slot freed)
 FREEZE           → podman stop task-<id>        # on AWAITING_REVIEW / terminal-pending
                    (memory/CPU released; bind mount + session state persist)
