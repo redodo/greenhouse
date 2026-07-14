@@ -174,11 +174,13 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [sending, setSending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  // Which activity feed the side sheet shows: a specific past turn's (opened
-  // from that message's Activity box) or null to mean "not open". The live
-  // box passes looseActivity so the sheet never mixes a finished turn's steps
-  // with the one still streaming in.
-  const [sheetItems, setSheetItems] = useState<ActivityItem[] | null>(null);
+  // Which activity box the side sheet is showing, as a *key* rather than a
+  // click-time copy of its steps: 'live' for the in-progress turn, or a
+  // finished turn's entry key, or null when closed. The actual steps are
+  // re-derived from the live sources every render (see sheetItems below), so
+  // an open live sheet keeps streaming new actions instead of freezing on the
+  // snapshot it had when clicked — while each box still shows only its own steps.
+  const [sheetKey, setSheetKey] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [tab, setTab] = useState<ReviewTab>('conversation');
@@ -330,7 +332,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     setAnswer('');
     answerAttach.clear();
     setConfirmingDelete(false);
-    setSheetItems(null);
+    setSheetKey(null);
     setEditingTitle(false);
     setTab('conversation');
     setCommitView('ALL');
@@ -544,6 +546,31 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       }),
   ].sort((a, b) => a.ts - b.ts);
 
+  // The steps the activity side sheet shows, re-derived from the live sources
+  // on every render so an open sheet tracks its box rather than a frozen
+  // click-time copy. 'live' follows the in-progress turn's loose steps (so new
+  // actions keep streaming in); a finished turn's key pins to just that turn's
+  // steps. Deriving here (never via a setState effect fed by looseActivity,
+  // which is a fresh array each render — that loops until React tears the app
+  // down) keeps it crash-safe: a key that no longer resolves — a finished
+  // turn that re-split around a new reply, or 'live' once the turn ended and
+  // its steps moved into a finished card — coalesces to null, closing the
+  // sheet instead of rendering undefined.
+  const openEntry =
+    sheetKey && sheetKey !== 'live'
+      ? convoEntries.find((e) => e.type === 'activity' && e.turn === sheetKey)
+      : undefined;
+  const sheetItems: ActivityItem[] | null =
+    sheetKey === null
+      ? null
+      : sheetKey === 'live'
+        ? looseActivity.length > 0
+          ? looseActivity
+          : null
+        : openEntry && openEntry.type === 'activity'
+          ? openEntry.items
+          : null;
+
   // The conversation composer: replying hands the turn to the agent. While
   // CLARIFYING the reply answers the questions; while AWAITING_REVIEW it goes
   // out as a review (overall note + any pending code comments).
@@ -671,7 +698,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           layout height stays constant — prevents scroll feedback/jump-back */}
       <div className="head-spacer" ref={spacerRef} aria-hidden />
 
-      {sheetItems && <ActivitySheet items={sheetItems} onClose={() => setSheetItems(null)} />}
+      {sheetItems && <ActivitySheet items={sheetItems} onClose={() => setSheetKey(null)} />}
 
       {confirmingDelete && (
         <div className="confirm-backdrop" onClick={() => !deleting && setConfirmingDelete(false)}>
@@ -725,7 +752,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                     items={entry.items}
                     tokens={entry.tokens}
                     cost={entry.cost}
-                    onOpen={() => setSheetItems(entry.items)}
+                    onOpen={() => setSheetKey(entry.turn)}
                   />
                 </div>
               )
@@ -740,7 +767,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                   spin={status.spin}
                   tokens={task.current_turn_tokens_used ?? 0}
                   cost={task.current_turn_cost_usd ?? 0}
-                  onOpen={() => setSheetItems(looseActivity)}
+                  onOpen={() => setSheetKey('live')}
                 />
               </div>
             )}
