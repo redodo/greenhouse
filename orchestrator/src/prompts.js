@@ -34,6 +34,13 @@ export function buildPrompt(reason, task, extra = {}) {
     `you're done) — it's optional and not needed before every big change; use it mainly when ` +
     `the request was, or raised, a question you already know the answer to, so the human ` +
     `gets that answer right away instead of waiting for the whole change to land. ` +
+    `If your work has a runnable UI/app, consider \`serve_preview\` (non-terminal, before ` +
+    `submit_for_review) to give the human a launchable live demo embedded in the review — ` +
+    `pass a \`command\` that starts a server bound to 0.0.0.0 on a port in 30000-30010 (that ` +
+    `range is published to the host; a localhost bind is unreachable), an optional \`path\`, ` +
+    `and ideally a \`poster\` screenshot. Call it once per variant if you built alternatives — ` +
+    `the human can launch and compare each. Don't rely on a server you started yourself ` +
+    `staying up (the container is frozen during review); the \`command\` is re-run on launch. ` +
     `ask_human and submit_for_review end your turn — after calling either one, stop ` +
     `immediately and make no further tool calls, and never call either again without new ` +
     `input from the human in between (the tool result confirming success is not new input). ` +

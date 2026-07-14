@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, screen } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, screen, shell } from 'electron';
 import { join } from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -287,6 +287,22 @@ app.whenReady().then(() => {
     wc.setZoomLevel(clamped);
   });
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
+  // Open a live-preview demo in the user's real browser. Restricted to the
+  // loopback http(s) origins the orchestrator publishes previews on, so a
+  // stray URL in agent-authored text can't turn this into an arbitrary opener.
+  ipcMain.handle('open-external', (_e, url: string) => {
+    try {
+      const u = new URL(url);
+      const loopback = u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+      if ((u.protocol === 'http:' || u.protocol === 'https:') && loopback) {
+        shell.openExternal(url);
+        return true;
+      }
+    } catch {
+      /* fall through */
+    }
+    return false;
+  });
   ipcMain.handle('pick-directory', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
     const result = win

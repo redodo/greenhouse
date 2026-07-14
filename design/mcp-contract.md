@@ -55,6 +55,7 @@ Tools split into two kinds:
 | `submit_for_review`  | terminal     |
 | `report_progress`    | non-terminal |
 | `reply`              | non-terminal |
+| `serve_preview`      | non-terminal |
 | `reply_to_comment`   | non-terminal |
 | `dispute_comment`    | non-terminal |
 | `resolve_comment`    | non-terminal |
@@ -159,6 +160,41 @@ the turn, the activity generated *after* this call keeps streaming into the
 live "agent is working" view rather than being folded into the turn's
 already-rendered history — so in the finished timeline this reply always
 renders **before** the activity for the work it preceded, not after it.
+
+---
+
+### 4.4a `serve_preview` — non-terminal
+
+Advertise a runnable **live preview** of the work that the human can launch and
+interact with from the review (rendered as a click-to-open iframe next to the
+submission). Full rationale + lifecycle in `design/live-preview.md`; the short
+version: the container is frozen during review, so this records *how to
+(re)start* a demo rather than keeping one running.
+
+```jsonc
+// input
+{
+  "label": "string",      // variant name on the card (e.g. "Dark mode")
+  "command": "string",    // shell cmd (in /workspace/repo) that starts the server
+                          //   in the FOREGROUND bound to 0.0.0.0:<port>; re-run on launch
+  "port": 30000,          // container port; must be in the published range (30000-30010)
+  "path": "string?",      // initial path the iframe opens (default "/")
+  "poster": "string?"     // optional sandbox-file:/data: screenshot (see §7), shown until
+                          //   launched and durable after Adopt (container gone)
+}
+// result
+{ "ok": true }
+```
+
+Call it once per variant (several are fine — the human compares them). It MUST
+bind `0.0.0.0` (a localhost bind is unreachable through the published port);
+out-of-range ports are rejected in-container immediately. **Orchestrator:**
+persist a `preview` row linked to the current turn (so it renders under that
+turn's submission card); resolve `poster` to an inline `data:` URI before
+storage (§7). Launch happens later, host-side and human-triggered
+(`launchPreview`): thaw the container (`podman start` — *not* a Claude resume),
+re-run `command`, health-check the port, hand the iframe a
+`http://127.0.0.1:<hostPort><path>` URL.
 
 ---
 

@@ -87,6 +87,15 @@ const api = {
   adoptTask: (taskId: string, branch?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'adoptTask', { taskId, branch }),
   mergeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'mergeTask', { taskId }),
+  launchPreview: (taskId: string, previewId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'launchPreview', { taskId, previewId }) as Promise<{
+      url: string;
+      hostPort: number;
+      port: number;
+    }>,
+  stopPreview: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'stopPreview', { taskId }),
+  openExternal: (url: string) => ipcRenderer.invoke('open-external', url) as Promise<boolean>,
   refreshUpstream: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'refreshUpstream', { taskId }),
   rebaseWithAgent: (taskId: string) =>

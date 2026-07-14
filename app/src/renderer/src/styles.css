@@ -2827,3 +2827,198 @@ code {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ---- live previews (design/live-preview.md) ---------------------------- */
+/* A strip of runnable demo variants under an agent's "submitted for review"
+   card: each shows a poster until launched, then a scaled-down live iframe. */
+.preview-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+.preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--panel);
+}
+.preview-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.preview-card-label {
+  font-weight: 600;
+  color: var(--text);
+}
+.preview-card-stop {
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--muted);
+  border-radius: 5px;
+  padding: 1px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.preview-card-stop:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+/* Poster / launch button: the still image with a "▶ Launch" overlay, or a
+   dashed placeholder when the agent didn't attach a screenshot. */
+.preview-poster {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--bg);
+  min-height: 120px;
+}
+.preview-poster.no-poster {
+  border-style: dashed;
+  min-height: 150px;
+}
+.preview-poster img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.preview-poster-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  text-align: center;
+  background: rgba(10, 4, 21, 0.35);
+  transition: background 0.12s ease;
+}
+.preview-poster:hover .preview-poster-overlay {
+  background: rgba(10, 4, 21, 0.55);
+}
+.preview-play {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 6px;
+  padding: 6px 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+}
+.preview-launching {
+  font-size: 12px;
+  color: var(--text);
+}
+.preview-error {
+  font-size: 11px;
+  color: #ff8a8a;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 5px;
+  padding: 6px 8px;
+  max-height: 100%;
+  overflow: auto;
+}
+/* Live thumbnail: a scaled-down, non-interactive iframe; clicking enlarges. */
+.preview-thumb {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: zoom-in;
+  background: #fff;
+}
+.preview-thumb-frame {
+  transform-origin: top left;
+  border: 0;
+  pointer-events: none; /* clicks enlarge instead of hitting the page */
+}
+.preview-thumb-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 3px 6px;
+  font-size: 10px;
+  text-align: center;
+  color: #fff;
+  background: rgba(10, 4, 21, 0.7);
+}
+/* Enlarged, interactive demo modal. */
+.preview-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+}
+.preview-modal {
+  display: flex;
+  flex-direction: column;
+  width: 92vw;
+  height: 90vh;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+}
+.preview-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel2);
+}
+.preview-modal-label {
+  font-weight: 600;
+  color: var(--text);
+  font-size: 13px;
+}
+.preview-modal-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 12px;
+  color: var(--muted);
+}
+.preview-modal-actions {
+  display: flex;
+  gap: 6px;
+}
+.preview-modal-actions button {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 5px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.preview-modal-actions button:hover {
+  border-color: var(--accent);
+}
+.preview-modal-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}

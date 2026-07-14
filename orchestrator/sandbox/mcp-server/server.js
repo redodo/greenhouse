@@ -86,6 +86,12 @@ function writeSignal(type, payload) {
   fs.appendFileSync(SIGNAL_FILE, line + '\n');
 }
 
+// Live-preview port range (design/live-preview.md). Kept in sync with
+// config.js's previewPortMin/Max; the container publishes exactly this range to
+// the host, so a serve_preview on a port outside it would never be reachable.
+const PREVIEW_PORT_MIN = 30000;
+const PREVIEW_PORT_MAX = 30010;
+
 // --- Tool definitions (schemas mirror design/mcp-contract.md §4) ------------
 const TERMINAL = new Set(['ask_human', 'submit_for_review']);
 
@@ -191,6 +197,52 @@ const TOOLS = [
     },
   },
   {
+    name: 'serve_preview',
+    description:
+      'Advertise a runnable live preview of your work that the human can launch and interact ' +
+      'with from the review (rendered as a click-to-open iframe next to your submission). ' +
+      'Non-terminal — call it (once per variant, several are fine, e.g. light/dark) before ' +
+      'submit_for_review, then keep working. The container is frozen while the human reviews, ' +
+      'so DON\'T rely on a server you started staying up: give a `command` that (re)starts it ' +
+      'from scratch, and it MUST bind 0.0.0.0 (not localhost/127.0.0.1) on a `port` in ' +
+      `${PREVIEW_PORT_MIN}-${PREVIEW_PORT_MAX} — only that range is published to the host, and a ` +
+      'localhost bind is unreachable through the published port. HOST=0.0.0.0 and PORT=<port> ' +
+      'are set in the command\'s env for frameworks that read them. Include a `poster` ' +
+      'screenshot so the human sees the result even before launching (and after adopt, when the ' +
+      'container is gone).',
+    inputSchema: {
+      type: 'object',
+      required: ['label', 'command', 'port'],
+      properties: {
+        label: {
+          type: 'string',
+          description: 'Short variant name shown on the card (e.g. "Dashboard", "Dark mode").',
+        },
+        command: {
+          type: 'string',
+          description:
+            'Shell command run in /workspace/repo that starts the server in the foreground, ' +
+            'binding 0.0.0.0:<port> (e.g. `bun run preview --host 0.0.0.0 --port 30000`). It is ' +
+            're-run each time the human launches the preview, so it must be repeatable.',
+        },
+        port: {
+          type: 'number',
+          description: `Container port the server listens on. Must be ${PREVIEW_PORT_MIN}-${PREVIEW_PORT_MAX}.`,
+        },
+        path: {
+          type: 'string',
+          description: 'Initial path the preview opens at (default "/"), e.g. "/dashboard".',
+        },
+        poster: {
+          type: 'string',
+          description:
+            'Optional screenshot shown until launched: `sandbox-file:relative/path.png` for a ' +
+            'file you already saved (fastest), or an inline `data:image/png;base64,...` URI.',
+        },
+      },
+    },
+  },
+  {
     name: 'reply_to_comment',
     description: 'Thread a reply to a review comment. Non-terminal.',
     inputSchema: {
@@ -249,10 +301,26 @@ const TOOLS = [
 ];
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 
+function validateServePreview(args) {
+  const port = args && args.port;
+  if (!Number.isInteger(port) || port < PREVIEW_PORT_MIN || port > PREVIEW_PORT_MAX) {
+    throw {
+      code: -32602,
+      message:
+        `serve_preview: port must be an integer in ${PREVIEW_PORT_MIN}-${PREVIEW_PORT_MAX} ` +
+        `(only that range is published to the host); got ${JSON.stringify(port)}`,
+    };
+  }
+  if (!args.command || typeof args.command !== 'string' || !args.command.trim()) {
+    throw { code: -32602, message: 'serve_preview: `command` is required and must be a non-empty string' };
+  }
+}
+
 function callTool(name, args) {
   if (!TOOL_NAMES.has(name)) {
     throw { code: -32602, message: `unknown tool: ${name}` };
   }
+  if (name === 'serve_preview') validateServePreview(args);
   validateAttachments(args);
   writeSignal(name, args || {});
   const result = TERMINAL.has(name)

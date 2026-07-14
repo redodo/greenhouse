@@ -1,0 +1,140 @@
+# Live Previews — Design
+
+Let a submitting agent hand the human a **runnable** demo of its UI work,
+embedded in the review, alongside (or instead of) a static screenshot. The
+human launches it on demand, interacts with the real app, and can open it in a
+normal browser. Multiple **variants** per submission are supported (the same way
+agents already attach several screenshots to compare options).
+
+> Companion to `mcp-contract.md` (the `serve_preview` tool + signal) and
+> `container-sandbox.md` (the published port range). This documents behavior
+> that exists in `orchestrator/src/` and `app/src/`, not a proposal.
+
+---
+
+## 1. The shape of it
+
+```
+agent turn (WORKING)                      human (AWAITING_REVIEW)
+  build the app                              sees the submission card with
+  screenshot it  ──poster──┐                 one card per variant: poster +
+  serve_preview(variant A) ─┼─► preview rows   "▶ Launch live demo"
+  serve_preview(variant B) ─┘                        │ click
+  submit_for_review ───────────► AWAITING_REVIEW      ▼
+       (container frozen)                     launchPreview: thaw container,
+                                              re-run the variant's command,
+                                              health-check the port, return URL
+                                                     │
+                                              sandboxed <iframe> (zoomed-out
+                                              thumbnail) → click → full modal,
+                                              "Open in browser"
+```
+
+Two facts about the sandbox lifecycle drive the whole design (see
+`container-sandbox.md` §9 and `mcp-contract.md` §2):
+
+1. **The container is frozen (`podman stop`) the moment a task enters review**,
+   and the agent isn't running then — so *nothing is listening* during review
+   unless we explicitly bring it back.
+2. **Published ports can only be set at `podman run` time.** A frozen container
+   can't gain a `-p` mapping on thaw, and Adopt/Merge destroy it entirely.
+
+So: the port range is **published up-front at container creation**, the demo is
+**relaunched on demand** by re-running the agent's command (thaw ≠ resuming the
+Claude session — `podman start` just un-freezes the container; the agent stays
+parked), and a **poster screenshot** is the durable artifact that still shows
+something after the container is gone.
+
+---
+
+## 2. What the agent declares — `serve_preview`
+
+A non-terminal MCP tool (`mcp-contract.md` §4.6), called once per variant before
+`submit_for_review`:
+
+| field     | meaning |
+|-----------|---------|
+| `label`   | variant name shown on the card (e.g. "Dark mode") |
+| `command` | shell command run in `/workspace/repo` that starts the server **in the foreground, bound to `0.0.0.0:<port>`**. Re-run on every launch, so it must be repeatable. `HOST=0.0.0.0`/`PORT=<port>` are set in its env for frameworks that read them. |
+| `port`    | container port it listens on — must be in `config.previewPortMin..Max` (default **30000–30010**), the only range published to the host |
+| `path`    | initial path the iframe opens (default `/`) |
+| `poster`  | optional `sandbox-file:`/`data:` screenshot, resolved to a durable `data:` URI (`mcp-contract.md` §7) — shown until launched, and forever after Adopt |
+
+**`0.0.0.0`, not localhost.** Published traffic arrives on the container's
+network interface, not its loopback — a server bound to `127.0.0.1` inside the
+container is unreachable through the publish. The in-container MCP server
+rejects out-of-range ports immediately; the launch health-check catches a
+localhost bind (the port never answers) and says so.
+
+---
+
+## 3. Storage & rendering
+
+- One row per variant in the `preview` table (`db.js`), linked to the task and
+  the `turn_id` of the submission it preceded. The poster is resolved to a
+  `data:` URI in `applySignal` **before storage** (same seam as `sandbox-file:`
+  screenshots), so it survives the workspace being destroyed on Adopt/Merge.
+- `getConversation` returns previews alongside messages; `TaskDetail`'s
+  `MessageCard` renders the variants (`PreviewStrip`/`PreviewCard`) under the
+  matching **submission** card — the "Agent submitted for review" message from
+  the wireframe.
+- Each card shows the poster (or a dashed placeholder if none) with a launch
+  overlay; once launched it becomes a scaled-down, non-interactive live iframe
+  thumbnail. Clicking it opens a full, interactive modal with the URL and an
+  "Open in browser" button.
+
+---
+
+## 4. Launch / stop (`orchestrator.js`)
+
+- `launchPreview({taskId, previewId})`: refuse if the task was adopted/merged
+  (container gone); thaw the container with `podman start` if frozen (**never**
+  execs `claude`); read the host port the container port maps to
+  (`podman port`); if the port is already answering (a prior launch) return its
+  URL; otherwise `podman exec -d` the command and poll the host port until it
+  accepts (up to 45s) or fail with a bind-to-`0.0.0.0` hint. Returns
+  `http://127.0.0.1:<hostPort><path>`.
+- `stopPreview({taskId})`: re-freeze the container (`podman stop` kills the dev
+  server too), unless a real turn is currently using it. The clone/session
+  persist on the bind mount, so a later launch or review round thaws cleanly.
+
+---
+
+## 5. Security posture
+
+- **Ports bind host loopback only** (`127.0.0.1::<port>`), never `0.0.0.0` on
+  the host — the demo is reachable from the app's iframe and a local browser,
+  never off-box.
+- **The iframe is sandboxed** (`allow-scripts allow-same-origin allow-forms
+  allow-popups allow-modals allow-pointer-lock`). Its origin
+  (`127.0.0.1:<hostPort>`) is never the app's own, so `allow-same-origin` only
+  grants the demo access to *itself*, not to Greenhouse's IPC/preload. Electron
+  gives subframes no node integration by default.
+- **CSP** gains `frame-src http://127.0.0.1:* http://localhost:*`
+  (`renderer/index.html`); `img-src` stays `'self' data:`. The deliberate
+  "no network fetch from the review UI" stance for `http(s)` *images*
+  (`mcp-contract.md` §7) is unchanged — this only frames a locally-published,
+  explicitly-launched demo.
+- **`open-external`** (main process) only opens loopback `http(s)` URLs, so a
+  stray URL in agent text can't become an arbitrary opener.
+
+Ports are published unconditionally at creation even for tasks that never serve
+a demo. That's the cost of the "can't add ports on thaw" constraint; the range
+is small and bound to loopback. This is inbound and orthogonal to the egress
+allowlist (G6), which remains this doc-family's unimplemented intent.
+
+---
+
+## 6. Open items / not done yet
+
+- **"Look over the shoulder"** (agent observes the human's interaction with the
+  live demo to catch issues) — explicitly deferred. Nothing here precludes it:
+  the container stays alive through an interaction session, so a future turn
+  could be handed a recording/log of it. Not built.
+- **One-at-a-time / eviction.** Launching leaves the container thawed until
+  `stopPreview`, Adopt/Merge, or the next turn's freeze. No cap on concurrently
+  thawed preview containers beyond the existing per-task model; revisit if it
+  bites.
+- **Pre-feature containers.** A container created before this change has no
+  published ports; `launchPreview` surfaces a clear "predates live-preview
+  support" error rather than hanging. Only tasks created afterward can serve.

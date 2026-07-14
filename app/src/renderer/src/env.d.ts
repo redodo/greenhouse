@@ -101,6 +101,21 @@ export type Message = {
   created_at: number;
 };
 
+// One runnable live-preview variant the agent advertised (design/live-preview.md).
+// `poster` is a resolved data: URI screenshot (or null); the demo itself is
+// launched on demand via launchPreview.
+export type Preview = {
+  id: string;
+  task_id: string;
+  turn_id: string | null;
+  label: string;
+  command: string;
+  port: number;
+  path: string;
+  poster: string | null;
+  created_at: number;
+};
+
 export type Project = {
   id: string;
   name: string;
@@ -256,7 +271,7 @@ declare global {
       ): Promise<{ lines: string[] }>;
       setFileViewed(taskId: string, file: string, hash: string | null): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
-      getConversation(taskId: string): Promise<{ messages: Message[] }>;
+      getConversation(taskId: string): Promise<{ messages: Message[]; previews?: Preview[] }>;
       addComment(a: {
         taskId: string;
         file: string;
@@ -271,6 +286,12 @@ declare global {
       submitReview(taskId: string, note?: string): Promise<void>;
       adoptTask(taskId: string, branch?: string): Promise<{ branch: string; sha: string }>;
       mergeTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
+      launchPreview(
+        taskId: string,
+        previewId: string,
+      ): Promise<{ url: string; hostPort: number; port: number }>;
+      stopPreview(taskId: string): Promise<{ stopped: boolean }>;
+      openExternal(url: string): Promise<boolean>;
       refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
       rebaseWithAgent(taskId: string): Promise<void>;
       destroyTask(taskId: string): Promise<boolean>;

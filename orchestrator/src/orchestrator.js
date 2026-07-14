@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,8 @@ import path from 'node:path';
 import { config as defaultConfig } from './config.js';
 import { openDb } from './db.js';
 import {
-  run, isRunning, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused,
+  run, isRunning, start, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused,
+  publishedPort, execDetached,
   ensureImage, ensureProjectImage, validateProjectContainerfile,
 } from './podman.js';
 import { SignalWatcher } from './signals.js';
@@ -67,6 +69,7 @@ const ATTACHMENT_FIELDS = {
   reply_to_comment: 'text',
   dispute_comment: 'reasoning',
   resolve_comment: 'text',
+  serve_preview: 'poster', // a `sandbox-file:`/`data:` screenshot poster (live-preview.md)
 };
 
 // How long a terminal signal (ask_human/submit_for_review) lets the `claude`
@@ -586,7 +589,9 @@ export class Orchestrator extends EventEmitter {
         },
       ];
     }
-    return { messages };
+    // Live-preview variants ride alongside the conversation so the renderer can
+    // attach each to the submission (turn_id) it was advertised under.
+    return { messages, previews: this.listPreviews(taskId) };
   }
 
   // ---- review view (review-view.md) ----------------------------------------
@@ -1535,10 +1540,22 @@ export class Orchestrator extends EventEmitter {
       // userns, NOT host root), with dockerd started by the entrypoint.
       // IS_SANDBOX lets Claude run --dangerously-skip-permissions as root.
       const isolation = ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1'];
+      // Publish the live-preview port range (design/live-preview.md) to host
+      // loopback, each container port to an ephemeral host port (avoids
+      // collisions across parallel tasks). Ports can only be mapped at `run`
+      // time — a frozen container can't gain them on thaw — so we always
+      // reserve the range even if this task never serves a demo. Bound to
+      // 127.0.0.1: the demo is reachable from the app iframe / a local browser,
+      // never off-host.
+      const previewPorts = [];
+      for (let p = this.config.previewPortMin; p <= this.config.previewPortMax; p++) {
+        previewPorts.push('-p', `127.0.0.1::${p}`);
+      }
       const { code, err } = await run([
         'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,
+        ...previewPorts,
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
         ...ctxMounts,
@@ -1703,6 +1720,12 @@ export class Orchestrator extends EventEmitter {
       case 'resolve_comment':
         this.recordAgentReply(taskId, p.comment_id, 'resolve', p.text, p.commits);
         break;
+      case 'serve_preview':
+        // Non-terminal: register a runnable demo variant, rendered under the
+        // submission it precedes (turn_id). The container is frozen for review,
+        // so nothing is served yet — launchPreview re-runs `command` on demand.
+        this.insertPreview(taskId, p);
+        break;
     }
     this.emit('task:updated', this.getTask(taskId));
   }
@@ -1755,6 +1778,100 @@ export class Orchestrator extends EventEmitter {
     this.emit('thread:updated', { taskId, threadId: th.id, action });
   }
 
+  // Poll a host TCP port until something is listening (the preview's server is
+  // up and reachable through the publish) or we give up. A successful connect
+  // is enough — we don't speak HTTP, just confirm the socket accepts.
+  waitForPort(hostPort, timeoutMs = 30000) {
+    const deadline = now() + timeoutMs;
+    const tryOnce = () =>
+      new Promise((resolve) => {
+        const sock = net.connect({ host: '127.0.0.1', port: hostPort });
+        const done = (ok) => {
+          sock.destroy();
+          resolve(ok);
+        };
+        sock.once('connect', () => done(true));
+        sock.once('error', () => done(false));
+        sock.setTimeout(1000, () => done(false));
+      });
+    return (async () => {
+      while (now() < deadline) {
+        if (await tryOnce()) return true;
+        await sleep(300);
+      }
+      return false;
+    })();
+  }
+
+  // Launch (or re-attach to) a live preview the agent advertised: thaw the
+  // frozen container (start only — never resumes the Claude session), re-run
+  // the variant's command to bring its server back up, and return the host URL
+  // the iframe/browser should load once the port answers. Idempotent-ish: if
+  // the port is already live (a prior launch), it skips straight to returning
+  // the URL. See design/live-preview.md.
+  async launchPreview({ taskId, previewId }) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.adopted_sha || ['ADOPTED', 'MERGED'].includes(task.lifecycle)) {
+      throw new Error('the demo container was removed when this request was adopted/merged');
+    }
+    const preview = this.db.prepare(`SELECT * FROM preview WHERE id=? AND task_id=?`).get(previewId, taskId);
+    if (!preview) throw new Error('no such preview');
+    if (!task.container) throw new Error('this request has no container yet');
+
+    // Thaw if frozen. This is `podman start` (mcp-contract.md §2) — it re-runs
+    // the entrypoint (git clone is skipped since the clone exists; it just
+    // idles) but does NOT exec `claude`, so the agent session stays parked.
+    if (!(await isRunning(task.container))) {
+      const ok = await start(task.container);
+      if (!ok) throw new Error('could not start the container (it may have been removed)');
+    }
+
+    const hostPort = await publishedPort(task.container, preview.port);
+    if (!hostPort) {
+      throw new Error(
+        `container port ${preview.port} is not published — this request's container predates ` +
+        `live-preview support (only requests created after this update can serve demos)`,
+      );
+    }
+    const url = `http://127.0.0.1:${hostPort}${preview.path && preview.path.startsWith('/') ? preview.path : '/' + (preview.path || '')}`;
+
+    // Already serving from an earlier launch? Don't spawn a duplicate.
+    if (await this.waitForPort(hostPort, 400)) {
+      this.emit('preview:launched', { taskId, previewId, url });
+      return { url, hostPort, port: preview.port };
+    }
+
+    // (Re)start the server. Detached so it outlives this exec; HOST/PORT are
+    // provided for frameworks that read them, but the command is expected to
+    // bind 0.0.0.0:<port> itself (a localhost bind is unreachable via publish).
+    await execDetached(task.container, preview.command, { HOST: '0.0.0.0', PORT: String(preview.port) });
+
+    const up = await this.waitForPort(hostPort, 45000);
+    if (!up) {
+      throw new Error(
+        `the demo did not come up on port ${preview.port} within 45s — check the command starts ` +
+        `a server bound to 0.0.0.0:${preview.port} (a localhost/127.0.0.1 bind is unreachable ` +
+        `through the published port)`,
+      );
+    }
+    this.emit('preview:launched', { taskId, previewId, url });
+    return { url, hostPort, port: preview.port };
+  }
+
+  // Tear the live preview down by re-freezing the container (podman stop kills
+  // the dev server too), returning the task to its normal frozen review state.
+  // The clone/session persist on the bind mount, so a later launch or review
+  // round thaws cleanly.
+  async stopPreview({ taskId }) {
+    const task = this.getTask(taskId);
+    if (!task || !task.container) return { stopped: false };
+    if (task.run_state === 'running') return { stopped: false }; // a turn is using it — leave it be
+    await stop(task.container).catch(() => {});
+    this.emit('preview:stopped', { taskId });
+    return { stopped: true };
+  }
+
   // ---- teardown ------------------------------------------------------------
 
   // Free the task's resources (container + workspace) but keep its DB rows.
@@ -1780,6 +1897,7 @@ export class Orchestrator extends EventEmitter {
     this.db.prepare(`DELETE FROM thread WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM message WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM signal WHERE task_id=?`).run(taskId);
+    this.db.prepare(`DELETE FROM preview WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM turn WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);
     this.emit('task:deleted', { taskId });
@@ -1843,5 +1961,37 @@ export class Orchestrator extends EventEmitter {
         `INSERT INTO signal (task_id,seq,ts,type,payload,created_at) VALUES (?,?,?,?,?,?)`,
       )
       .run(taskId, sig.seq ?? null, sig.ts ?? null, sig.type, JSON.stringify(sig.payload ?? {}), now());
+  }
+
+  // ---- live previews (design/live-preview.md) ------------------------------
+
+  // Persist one serve_preview advert. `poster` was already resolved from a
+  // sandbox-file:/data: ref to an inline data: URI in applySignal (before this
+  // runs), so it's durable once stored. Ports outside the published range are
+  // dropped defensively (the in-container MCP server already rejects them, so
+  // this only guards a hand-written/legacy signal).
+  insertPreview(taskId, p) {
+    const port = Number(p.port);
+    if (!Number.isInteger(port) || port < this.config.previewPortMin || port > this.config.previewPortMax) {
+      return; // out of the published range → unreachable; ignore
+    }
+    if (!p.command || typeof p.command !== 'string') return;
+    const id = randomUUID().slice(0, 8);
+    this.db
+      .prepare(
+        `INSERT INTO preview (id,task_id,turn_id,label,command,port,path,poster,created_at)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        id, taskId, this.runningTurnId(taskId), (p.label || 'Preview').trim() || 'Preview',
+        p.command, port, p.path || '/', typeof p.poster === 'string' ? p.poster : null, now(),
+      );
+    const preview = this.db.prepare(`SELECT * FROM preview WHERE id=?`).get(id);
+    this.emit('preview:added', { taskId, preview });
+    return id;
+  }
+
+  listPreviews(taskId) {
+    return this.db.prepare(`SELECT * FROM preview WHERE task_id=? ORDER BY created_at`).all(taskId);
   }
 }

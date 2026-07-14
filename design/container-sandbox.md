@@ -170,6 +170,19 @@ works transparently. See `orchestrator.md` §1.
 Resource caps matter because the fixed-concurrency queue (orchestrator) bounds
 *running* agents; caps bound each one's footprint.
 
+**Live-preview ports (`design/live-preview.md`).** The real `podman run`
+(`orchestrator/src/orchestrator.js`'s `ensureContainer`) additionally publishes
+a small port range — `config.previewPortMin..Max`, default `30000-30010` — to
+host **loopback**, each container port to an ephemeral host port
+(`-p 127.0.0.1::30000` … one per port). This is so a task's served demo is
+reachable from the review UI's iframe (and a local browser). It's published
+unconditionally at creation even for tasks that never serve one, because a
+frozen container can't gain a `-p` mapping on thaw (`podman start` can't add
+ports) — the range is small and loopback-only. This is **inbound** and
+orthogonal to the (still-unimplemented) egress allowlist below; a demo bound to
+`127.0.0.1` *inside* the container is unreachable through the publish, so
+serve_preview commands must bind `0.0.0.0`.
+
 ### `entrypoint.sh` (first spawn vs. resume)
 
 ```sh

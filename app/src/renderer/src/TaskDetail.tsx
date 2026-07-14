@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ActivityItem, Message, Task, Thread } from './env';
+import type { ActivityItem, Message, Preview, Task, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
+import { PreviewStrip } from './PreviewCard';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 
@@ -11,16 +12,23 @@ import RichTextArea from './richtext';
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
 // questions/submission message's cost getting filled in once the turn's own
 // total_cost_usd is actually known — see finalizeTurnCost in the orchestrator).
-function useConversation(taskId: string): { messages: Message[]; loading: boolean } {
+function useConversation(taskId: string): {
+  messages: Message[];
+  previews: Preview[];
+  loading: boolean;
+} {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [previews, setPreviews] = useState<Preview[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let alive = true;
     setMessages([]);
+    setPreviews([]);
     setLoading(true);
     window.api.getConversation(taskId).then((r) => {
       if (!alive) return;
       setMessages(r.messages);
+      setPreviews(r.previews ?? []);
       setLoading(false);
     });
     const off = window.api.onEvent(({ name, data }) => {
@@ -29,6 +37,8 @@ function useConversation(taskId: string): { messages: Message[]; loading: boolea
       } else if (name === 'message:updated' && data.taskId === taskId) {
         const updated = data.message as Message;
         setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      } else if (name === 'preview:added' && data.taskId === taskId) {
+        setPreviews((prev) => [...prev, data.preview as Preview]);
       }
     });
     return () => {
@@ -36,7 +46,7 @@ function useConversation(taskId: string): { messages: Message[]; loading: boolea
       off();
     };
   }, [taskId]);
-  return { messages, loading };
+  return { messages, previews, loading };
 }
 
 // Tab order for the GitHub-PR-style nav, shared with the h/l shortcut below.
@@ -94,12 +104,14 @@ function parsePayload(msg?: Message): any {
 function MessageCard({
   msg,
   threads,
+  previews,
   taskId,
   readOnly,
   onOpenFiles,
 }: {
   msg: Message;
   threads: Thread[];
+  previews: Preview[];
   taskId: string;
   readOnly: boolean;
   onOpenFiles: () => void;
@@ -142,6 +154,7 @@ function MessageCard({
           ))}
         </div>
       )}
+      <PreviewStrip previews={previews} taskId={taskId} />
       {msgThreads.length > 0 && (
         <div className="msg-card-threads">
           {msgThreads.map((t) => (
@@ -187,7 +200,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   const activity = useActivity(task.id);
-  const { messages, loading: conversationLoading } = useConversation(task.id);
+  const { messages, previews, loading: conversationLoading } = useConversation(task.id);
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
   // shrink continuously with scroll position. A scroll handler maps the first
@@ -742,6 +755,11 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                   key={entry.msg.id}
                   msg={entry.msg}
                   threads={meta?.threads ?? []}
+                  previews={
+                    entry.msg.kind === 'submission' && entry.msg.turn_id
+                      ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
+                      : []
+                  }
                   taskId={task.id}
                   readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
                   onOpenFiles={() => setTab('files')}

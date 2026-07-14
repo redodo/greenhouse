@@ -28,6 +28,9 @@ for (const ev of [
   'message:added',
   'message:updated',
   'agent:activity',
+  'preview:added',
+  'preview:launched',
+  'preview:stopped',
   'token:setup',
   'token:updated',
   'accounts:updated',
@@ -77,6 +80,8 @@ const handlers = {
   submitReview: ({ taskId, note }) => orch.submitReview(taskId, note),
   adoptTask: ({ taskId, branch }) => orch.adoptTask(taskId, branch),
   mergeTask: ({ taskId }) => orch.mergeTask(taskId),
+  launchPreview: (args) => orch.launchPreview(args),
+  stopPreview: (args) => orch.stopPreview(args),
   refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),
   rebaseWithAgent: ({ taskId }) => orch.rebaseWithAgent(taskId),
   destroyTask: async ({ taskId }) => {

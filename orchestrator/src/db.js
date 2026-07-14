@@ -121,6 +121,26 @@ CREATE TABLE IF NOT EXISTS message (
   created_at INTEGER NOT NULL
 );
 
+-- Live previews (design/live-preview.md): a submitting agent can advertise one
+-- or more runnable demo "variants" of its work — each a shell command that
+-- (re)starts a server on a published container port, an initial path, and an
+-- optional screenshot poster (resolved to a data: URI, mcp-contract.md §7, so
+-- it survives after the workspace is gone). The human launches one on demand;
+-- the orchestrator thaws the container and re-runs the command (NOT the Claude
+-- session) so the port comes back live. turn_id links the submission the
+-- variants belong to, so they render under that "submitted for review" card.
+CREATE TABLE IF NOT EXISTS preview (
+  id          TEXT PRIMARY KEY,
+  task_id     TEXT NOT NULL,
+  turn_id     TEXT,                 -- the turn that advertised it (submission card)
+  label       TEXT NOT NULL,        -- variant name shown on the card
+  command     TEXT NOT NULL,        -- shell command (in /workspace/repo) that (re)starts the server
+  port        INTEGER NOT NULL,     -- container port it listens on (config.previewPortMin..Max)
+  path        TEXT NOT NULL DEFAULT '/', -- initial path the iframe opens
+  poster      TEXT,                 -- resolved data: URI screenshot, or null
+  created_at  INTEGER NOT NULL
+);
+
 -- Errors (agent/turn crashes, and eventually other sources) get their own
 -- table: task_id is an optional link (not a foreign key we depend on), so
 -- an error stays queryable even if the task it came from is later deleted,
@@ -144,6 +164,7 @@ CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_error_event_project ON error_event(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
 `;
 
 // Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS

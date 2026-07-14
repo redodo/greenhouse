@@ -20,6 +20,13 @@ export const config = {
   dbPath: process.env.ADOPTION_DB || path.join(home, '.adoption/orchestrator.db'),
   maxConcurrent: Number(process.env.ADOPTION_MAX_CONCURRENT || 2),
   signalPollMs: Number(process.env.ADOPTION_SIGNAL_POLL_MS || 200),
+  // Live previews (design/live-preview.md): the inclusive container port range
+  // an agent may serve a demo on. Published to host loopback at container
+  // creation (ensureContainer) so a thawed container's demo is reachable from
+  // the app's iframe / any browser. Keep this in sync with the same bounds in
+  // orchestrator/sandbox/mcp-server/server.js (validated in-container too).
+  previewPortMin: Number(process.env.ADOPTION_PREVIEW_PORT_MIN || 30000),
+  previewPortMax: Number(process.env.ADOPTION_PREVIEW_PORT_MAX || 30010),
   agentName: 'Adoption Agent',
   agentEmail: 'agent@adoption.local',
   protectedBranches: ['master', 'main', 'trunk'],

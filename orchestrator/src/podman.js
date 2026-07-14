@@ -59,6 +59,34 @@ export async function isRunning(container) {
   return out === 'true';
 }
 
+// Thaw a stopped container without recreating it (freeze/thaw = stop/start;
+// mcp-contract.md §2). Does NOT resume the Claude session — that only happens
+// when the orchestrator explicitly execs `claude -r`. Used to bring a task's
+// live-preview port back after it was frozen for review.
+export async function start(container) {
+  return (await run(['start', container])).code === 0;
+}
+
+// Host port a published container port maps to (we bind the preview range to
+// 127.0.0.1 at `run`, so `podman port` reports e.g. "127.0.0.1:49153"). Returns
+// the host port number, or null if that container port isn't published (e.g. a
+// container created before live-preview support added the -p flags).
+export async function publishedPort(container, containerPort) {
+  const { code, out } = await run(['port', container, `${containerPort}/tcp`]);
+  if (code !== 0 || !out) return null;
+  const m = out.split('\n')[0].trim().match(/:(\d+)$/);
+  return m ? Number(m[1]) : null;
+}
+
+// Fire-and-forget a command inside the task clone (podman exec -d): the process
+// keeps running in the container after this returns. Used to (re)start a
+// preview's dev server; readiness is confirmed out-of-band by probing the
+// published host port, since -d gives us no completion signal.
+export async function execDetached(container, cmd, env = {}) {
+  const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
+  return run(['exec', '-d', ...envArgs, '-w', '/workspace/repo', container, 'bash', '-lc', cmd]);
+}
+
 export async function stop(container) {
   await run(['stop', '-t', '3', container]);
 }
