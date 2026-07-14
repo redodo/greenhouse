@@ -27,6 +27,14 @@ export const config = {
   // orchestrator/sandbox/mcp-server/server.js (validated in-container too).
   previewPortMin: Number(process.env.ADOPTION_PREVIEW_PORT_MIN || 30000),
   previewPortMax: Number(process.env.ADOPTION_PREVIEW_PORT_MAX || 30010),
+  // Host-side base for the per-task preview-port block. Each task is assigned a
+  // unique, persistent contiguous block of host ports here (ensureContainer's
+  // allocateHostPortBase), published explicitly as 127.0.0.1:<host>:<container>
+  // so a frozen container always re-binds the SAME host ports on thaw and no
+  // two live tasks ever share one. Kept below the kernel's ephemeral range
+  // (typically 32768+) so podman's own ephemeral picks for unrelated containers
+  // don't land on a block we've reserved.
+  hostPreviewPortBase: Number(process.env.ADOPTION_HOST_PREVIEW_PORT_BASE || 20000),
   agentName: 'Adoption Agent',
   agentEmail: 'agent@adoption.local',
   protectedBranches: ['master', 'main', 'trunk'],

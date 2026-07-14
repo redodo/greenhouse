@@ -102,7 +102,8 @@ localhost bind (the port never answers) and says so.
 
 ## 5. Security posture
 
-- **Ports bind host loopback only** (`127.0.0.1::<port>`), never `0.0.0.0` on
+- **Ports bind host loopback only** (`127.0.0.1:<host>:<port>`, a fixed
+  per-task-unique host block — see `container-sandbox.md`), never `0.0.0.0` on
   the host — the demo is reachable from the app's iframe and a local browser,
   never off-box.
 - **The iframe is sandboxed** (`allow-scripts allow-same-origin allow-forms

@@ -1480,6 +1480,29 @@ export class Orchestrator extends EventEmitter {
     return t;
   }
 
+  // Reserve (once) a unique, contiguous block of host ports for this task's
+  // preview range and persist it, so the block is stable across freeze/thaw and
+  // process restarts and never overlaps another live task's block. Returns the
+  // block's base host port; the container port previewPortMin+i maps to host
+  // base+i. Idempotent: a task that already has a base keeps it (so a recreated
+  // container re-binds the exact same host ports). A block is released back to
+  // the pool by destroyTask (host_port_base → null) when the container is gone.
+  allocateHostPortBase(task) {
+    if (task.host_port_base != null) return task.host_port_base;
+    const range = this.config.previewPortMax - this.config.previewPortMin + 1;
+    const used = this.db
+      .prepare(`SELECT host_port_base AS b FROM task WHERE host_port_base IS NOT NULL AND id != ?`)
+      .all(task.id)
+      .map((r) => r.b);
+    // A candidate base collides if its [base, base+range) window touches any
+    // reserved block's window — robust even if two blocks aren't range-aligned.
+    const collides = (p) => used.some((u) => Math.abs(u - p) < range);
+    let base = this.config.hostPreviewPortBase;
+    while (collides(base)) base += range;
+    this.updateTask(task.id, { host_port_base: base });
+    return base;
+  }
+
   async ensureContainer(task, { recreate = false } = {}) {
     const name = task.container || `adoption-${task.id}`;
     if (recreate && task.container) {
@@ -1539,15 +1562,19 @@ export class Orchestrator extends EventEmitter {
       // IS_SANDBOX lets Claude run --dangerously-skip-permissions as root.
       const isolation = ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1'];
       // Publish the live-preview port range (design/live-preview.md) to host
-      // loopback, each container port to an ephemeral host port (avoids
-      // collisions across parallel tasks). Ports can only be mapped at `run`
-      // time — a frozen container can't gain them on thaw — so we always
-      // reserve the range even if this task never serves a demo. Bound to
-      // 127.0.0.1: the demo is reachable from the app iframe / a local browser,
-      // never off-host.
+      // loopback. Ports can only be mapped at `run` time — a frozen container
+      // can't gain them on thaw — so we always reserve the range even if this
+      // task never serves a demo. Each container port is bound to a fixed,
+      // per-task-unique host port (allocateHostPortBase), NOT an ephemeral one:
+      // ephemeral host ports aren't held while a container is stopped, so a task
+      // created after this one was frozen could be handed one of its host ports
+      // and then `podman start` couldn't re-bind it on thaw. A persistent,
+      // collision-free block sidesteps that entirely. Bound to 127.0.0.1: the
+      // demo is reachable from the app iframe / a local browser, never off-host.
+      const portBase = this.allocateHostPortBase(task);
       const previewPorts = [];
       for (let p = this.config.previewPortMin; p <= this.config.previewPortMax; p++) {
-        previewPorts.push('-p', `127.0.0.1::${p}`);
+        previewPorts.push('-p', `127.0.0.1:${portBase + (p - this.config.previewPortMin)}:${p}`);
       }
       const { code, err } = await run([
         'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
@@ -1820,15 +1847,15 @@ export class Orchestrator extends EventEmitter {
     if (!(await isRunning(task.container))) {
       let { ok, err } = await start(task.container);
       if (!ok) {
-        // A frozen container can refuse to thaw when a task created *after* it
-        // was frozen was handed one of its published host ports: the preview
-        // port range is assigned at `podman run` time and isn't held while the
-        // container is stopped, so podman can't re-bind it on start ("address
-        // already in use"). Retry once for a transient rootlessport race, then
-        // recreate the container with fresh ports — safe because the clone and
-        // Claude session live on the /workspace bind mount, so the submitted
-        // work is untouched. This also self-heals a container that really was
-        // removed out from under us.
+        // Containers created since the fixed-host-port change (ensureContainer's
+        // allocateHostPortBase) re-bind the same collision-free ports every
+        // thaw, so this is now a safety net rather than the common path: it
+        // still catches a container that was genuinely removed, and upgrades a
+        // legacy container created before the fix (whose ephemeral host port
+        // may have been stolen while it was frozen) — recreating it assigns a
+        // proper unique block. Retry once for a transient rootlessport race,
+        // then recreate — safe because the clone and Claude session live on the
+        // /workspace bind mount, so the submitted work is untouched.
         await sleep(500);
         ({ ok, err } = await start(task.container));
         if (!ok) {
@@ -1899,6 +1926,9 @@ export class Orchestrator extends EventEmitter {
     if (!task) return;
     this.watcher.unwatch(taskId);
     if (task.container) await rm(task.container).catch(() => {});
+    // Release the task's host preview-port block back to the pool — its
+    // container is gone, so a future task can reuse the block.
+    if (task.host_port_base != null) this.updateTask(taskId, { host_port_base: null });
     await rmWorkspace(task.workspace_dir);
   }
 

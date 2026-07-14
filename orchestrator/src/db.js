@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS task (
   session_id     TEXT NOT NULL,
   session_started INTEGER NOT NULL DEFAULT 0, -- 0 = use --session-id, 1 = --resume
   container      TEXT,
+  host_port_base INTEGER,                  -- base of this task's unique host preview-port block (null = unassigned/freed)
   workspace_dir  TEXT NOT NULL,
   context_dirs   TEXT,                     -- JSON array of extra host dirs (RO context)
   model          TEXT,                     -- claude --model (null = default)
@@ -187,6 +188,7 @@ const MIGRATIONS = [
   ['turn', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
   ['turn', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['task', 'phase', 'TEXT'],
+  ['task', 'host_port_base', 'INTEGER'],
   // Nullable here (unlike the NOT NULL fresh-schema declaration above) because
   // ALTER TABLE ADD COLUMN can't apply a NOT NULL constraint retroactively to a
   // dynamically-generated id — migrateProjects() below backfills it instead.
