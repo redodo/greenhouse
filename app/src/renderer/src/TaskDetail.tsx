@@ -208,6 +208,26 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // and stays correct as scrollHeight keeps changing under it.
     const scrollTopForGap = (gap: number): number =>
       Math.max(0, scroller.scrollHeight - scroller.clientHeight - gap);
+    // onScroll (below) can't tell a real user scroll apart from a 'scroll'
+    // event that's merely a side effect of *this* mount settling in — and
+    // there are two distinct sources of those on every task switch: (a) our
+    // own restore write below, necessarily clamped to whatever tiny range
+    // exists before the conversation has even loaded, and (b) the *previous*
+    // task's tall content being torn down, which natively clamps the
+    // (shared, never-unmounted) scroller's scrollTop before this task's
+    // content is even in the DOM — and because 'scroll' events dispatch
+    // asynchronously, that clamp's event can arrive *after* this task's own
+    // listener below is already attached, misattributing a stale reading to
+    // the new task.id. Both land within the same "settle" window right after
+    // mount, so rather than guess a pixel/time threshold for "trustworthy",
+    // don't trust scrollMemory writes at all until one animation frame has
+    // passed — by then every already-queued 'scroll' event from this
+    // transition has fired (dispatching before rAF callbacks run), so
+    // anything reaching onScroll afterward is a genuine, live scroll.
+    let trusted = false;
+    requestAnimationFrame(() => {
+      trusted = true;
+    });
 
     // Restore this task's remembered scroll offset before the first
     // measure/apply below, so the sticky header's shrink amount matches
@@ -251,7 +271,9 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // events instead of once per painted frame.
     let raf = 0;
     const onScroll = () => {
-      scrollMemory.set(task.id, scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
+      if (trusted) {
+        scrollMemory.set(task.id, scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
+      }
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -264,12 +286,20 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // same race) a message's embedded screenshot finishing decode after the
     // conversation itself has already rendered. Keep re-chasing the same
     // gap-from-bottom every time the pane's content size changes, not just
-    // once — for a gap of 0 that's just "stay pinned to the bottom".
+    // once — for a gap of 0 that's just "stay pinned to the bottom". Also
+    // observe `sticky` itself, not just `pane`: the header's own shrink
+    // transition (mount restores scrollTop while still fully expanded, then
+    // the next frame's apply() shrinks it toward the scrolled-past amount)
+    // doesn't change pane's total height — the spacer is sized to compensate
+    // exactly, by design — but empirically still shifts scrollTop by the
+    // shrink delta (a sticky-position side effect), which `pane`'s own
+    // ResizeObserver entry never sees since pane's box size didn't change.
     const contentRo = new ResizeObserver(() => {
       const gap = scrollMemory.get(task.id);
       if (gap != null) scroller.scrollTop = scrollTopForGap(gap);
     });
     contentRo.observe(pane);
+    contentRo.observe(sticky);
     return () => {
       ro.disconnect();
       contentRo.disconnect();
