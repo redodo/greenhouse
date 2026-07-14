@@ -42,6 +42,9 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #6a4a8a; /* brighter purple on hover */
 }
+::-webkit-scrollbar-thumb:active {
+  background: #8a6aaa; /* lighter still while grabbed/dragging */
+}
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
