@@ -520,6 +520,23 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, [projectList, selectedProject, projects, tasks]);
 
+  // Step the main tab strip (Requests/Codebase/Insights) with Ctrl+h / Ctrl+l,
+  // in the order it's rendered. Clamps at the ends rather than wrapping, like
+  // the request detail tabs' h/l navigation.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'h' && e.key !== 'l')) return;
+      e.preventDefault();
+      const i = PROJECT_PAGES.findIndex((p) => p.key === projectPage);
+      if (i < 0) return;
+      const next = e.key === 'l' ? i + 1 : i - 1;
+      if (next < 0 || next >= PROJECT_PAGES.length) return;
+      setProjectPage(PROJECT_PAGES[next].key);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [projectPage]);
+
   // Keep the selected request visible in the sidebar list, e.g. after j/k or
   // Ctrl+↑/↓ moves the selection off-screen. No smooth animation — instant jump.
   useEffect(() => {
