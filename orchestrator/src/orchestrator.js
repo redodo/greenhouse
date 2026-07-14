@@ -45,6 +45,19 @@ import { resolveAttachments, mountEmbeddedImages } from './attachments.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
 
+// Claude Code's own configured model, read from the host's `claude` settings
+// (not the Configuration-modal's `settings.js`, which is this app's separate
+// per-project default) — used as the last-resort fallback so a task's model
+// is never left null when nothing else specifies one.
+function readClaudeDefaultModel() {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/settings.json'), 'utf8'));
+    return s.model || null;
+  } catch {
+    return null;
+  }
+}
+
 // Which free-text field of each signal type may carry a `sandbox-file:`
 // attachment reference (mcp-contract.md §7) — resolved in applySignal before
 // the payload is ever stored.
@@ -253,9 +266,13 @@ export class Orchestrator extends EventEmitter {
     // If the caller didn't specify model/effort (e.g. the new-request form's
     // "default" option), fall back to the Configuration-modal defaults so the
     // task is actually created with them rather than silently landing null.
+    // For effort specifically, if neither the caller nor the Configuration
+    // modal picked one, resolve to "high" — the Claude API's own documented
+    // default when --effort is omitted — so the task always records the
+    // effort it actually ran at instead of leaving it blank.
     const settings = readSettings(this.config.settingsFile);
-    const effectiveModel = model || settings.model || null;
-    const effectiveEffort = effort || settings.effort || null;
+    const effectiveModel = model || settings.model || readClaudeDefaultModel();
+    const effectiveEffort = effort || settings.effort || 'high';
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
@@ -373,15 +390,8 @@ export class Orchestrator extends EventEmitter {
   // configured model (informational), the valid model/effort choices, and the
   // user's app-level defaults (Configuration modal) that prefill new requests.
   getConfig() {
-    let model = null;
-    try {
-      const s = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/settings.json'), 'utf8'));
-      model = s.model || null;
-    } catch {
-      /* ignore */
-    }
     return {
-      defaultModel: model,
+      defaultModel: readClaudeDefaultModel(),
       models: ['opus', 'sonnet', 'haiku', 'fable'],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       defaultMaxConcurrent: this.config.maxConcurrent,
