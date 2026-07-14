@@ -187,7 +187,9 @@ export default function CodebaseSearch({
   return (
     <>
       <div className="codebase-search">
-        <div className="codebase-search-field">
+        {/* A <label> so clicking anywhere in the field — icon, padding, not
+            just the input's own box — focuses the input. */}
+        <label className="codebase-search-field">
           <SearchIcon />
           <input
             className="codebase-search-input"
@@ -208,7 +210,7 @@ export default function CodebaseSearch({
               ×
             </button>
           )}
-        </div>
+        </label>
       </div>
 
       {!active && children}

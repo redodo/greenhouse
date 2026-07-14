@@ -267,15 +267,19 @@ samp {
 .codebase-search-field {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
+  gap: 8px;
+  padding: 7px 10px;
   background: var(--panel2);
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--muted);
+  cursor: text;
 }
 .codebase-search-field:focus-within {
   border-color: var(--accent);
+}
+.codebase-search-field > svg {
+  flex: 0 0 auto;
 }
 .codebase-search-input {
   flex: 1;
@@ -285,22 +289,31 @@ samp {
   outline: none;
   color: var(--text);
   font-size: 12px;
-  padding: 6px 0;
+  padding: 0;
 }
 .codebase-search-input::placeholder {
   color: var(--muted);
 }
 .codebase-search-clear {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: none;
   border: none;
   color: var(--muted);
   cursor: pointer;
   font-size: 16px;
   line-height: 1;
-  padding: 0 2px;
+  padding: 0;
+  margin: -4px -2px -4px 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
 }
 .codebase-search-clear:hover {
   color: var(--text);
+  background: var(--panel);
 }
 .codebase-results {
   flex: 1;
