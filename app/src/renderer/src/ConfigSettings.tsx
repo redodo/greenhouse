@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { Config } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import { MONO_FONTS, resolveMonoFont } from './monoFonts';
+import { MAIN_FONTS, resolveMainFont } from './mainFonts';
 
 const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
@@ -24,6 +25,7 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [inboxDensity, setInboxDensity] = useState('cozy');
+  const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
   const [saved, setSaved] = useState(false);
 
@@ -35,6 +37,7 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setInboxDensity(c.settings.inboxDensity || 'cozy');
+      setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
     };
     window.api.getConfig().then(apply);
@@ -64,6 +67,13 @@ function ConfigForm({
   const chooseMonoFont = async (f: string) => {
     setMonoFont(f);
     const c = await window.api.saveSettings({ monoFont: f });
+    setConfig(c);
+  };
+
+  // Likewise cosmetic + apply-immediately: updates the global --font-sans var.
+  const chooseMainFont = async (f: string) => {
+    setMainFont(f);
+    const c = await window.api.saveSettings({ mainFont: f });
     setConfig(c);
   };
 
@@ -131,6 +141,26 @@ function ConfigForm({
           </button>
         ))}
       </div>
+
+      <label className="field-label">Main font</label>
+      <p className="hint">
+        Font for all interface text outside code and diffs. Uses fonts already installed on your
+        system — falls back to the default if the chosen one isn&apos;t available. Applies
+        immediately.
+      </p>
+      <label className="field">
+        <select
+          value={mainFont}
+          onChange={(e) => chooseMainFont(e.target.value)}
+          style={{ fontFamily: resolveMainFont(mainFont) }}
+        >
+          {MAIN_FONTS.map((f) => (
+            <option key={f.label} value={f.stack} style={{ fontFamily: resolveMainFont(f.stack) }}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </label>
 
       <label className="field-label">Monospace font</label>
       <p className="hint">

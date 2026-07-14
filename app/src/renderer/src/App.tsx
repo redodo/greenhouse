@@ -9,6 +9,7 @@ import CodebaseFileView from './CodebaseFileView';
 import CodebaseSearch from './CodebaseSearch';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { resolveMonoFont } from './monoFonts';
+import { resolveMainFont } from './mainFonts';
 import {
   CodeIcon,
   GearIcon,
@@ -404,9 +405,13 @@ export default function App(): React.ReactElement {
     const applyMonoFont = (c: Config) => {
       document.documentElement.style.setProperty('--font-mono', resolveMonoFont(c.settings.monoFont));
     };
+    const applyMainFont = (c: Config) => {
+      document.documentElement.style.setProperty('--font-sans', resolveMainFont(c.settings.mainFont));
+    };
     window.api.getConfig().then((c) => {
       applyDensity(c);
       applyMonoFont(c);
+      applyMainFont(c);
     });
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated') upsert(data as Task);
@@ -414,6 +419,7 @@ export default function App(): React.ReactElement {
       else if (name === 'config:updated') {
         applyDensity(data as Config);
         applyMonoFont(data as Config);
+        applyMainFont(data as Config);
       }
       else if (name === 'task:deleted') {
         setTasks((prev) => {

@@ -13,6 +13,7 @@ const DEFAULTS = {
   effort: '',
   maxConcurrent: '',
   inboxDensity: 'cozy',
+  mainFont: '',
   monoFont: '',
   lastProjectId: '',
   lastProjectPage: 'requests',

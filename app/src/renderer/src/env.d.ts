@@ -177,6 +177,7 @@ export type AppSettings = {
   effort: string;
   maxConcurrent: string;
   inboxDensity: string;
+  mainFont: string;
   monoFont: string;
   lastProjectId: string;
   lastProjectPage: string;
