@@ -771,6 +771,9 @@ samp {
   background: var(--panel2);
   color: var(--accent);
 }
+.check-icon .spinner {
+  margin-left: 0;
+}
 .check-main {
   flex: 1;
   display: flex;
