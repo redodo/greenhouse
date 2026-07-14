@@ -420,12 +420,28 @@ to paying the token cost.
   `current_turn_tokens_used`/`current_turn_cost_usd` pair off `getTask` (a
   correlated subquery against the running turn) instead of the task's
   lifetime-cumulative `tokens_used`/`cost_usd` — otherwise every in-progress
-  turn visually inherited the sum of all prior turns' cost. **Residual
-  uncertainty:** this kills the local `podman exec` client; whether Podman
-  promptly propagates that into the actual `claude` process running inside
-  the container (vs. leaving a short-lived orphan until it next tries to
-  write to its now-closed stdout) hasn't been verified against a real
-  container — worth confirming with `orchestrator/sandbox/`'s real-turn
+  turn visually inherited the sum of all prior turns' cost. **Cost-still-0
+  residual (fixed with SIGINT):** even with the payload-patch flow above,
+  finished turns routinely landed cost `0` because the grace *didn't matter* —
+  the kill was a SIGTERM, and SIGTERM (like SIGKILL) tears `claude` down before
+  it ever prints its trailing `result` event (the sole source of
+  `total_cost_usd`), so no grace length could rescue a cost that was never
+  emitted (confirmed by stream logs of `done` turns ending at the terminal
+  `tool_result` with no `result` event, and reproduced out-of-band: SIGTERM ->
+  exit 143 and no `result`). The fix is the *signal*, not the timing: send
+  **SIGINT** — exactly what an interactive Ctrl-C/Escape sends — which
+  `claude -p` handles gracefully, stopping the current step and *still*
+  printing a final `result` (with `total_cost_usd`) before exiting cleanly
+  (verified out-of-band: SIGINT mid-run -> exit 0 + a `result` line). It's
+  delivered to the in-container `claude` directly via `pkill -INT -f
+  <session_id>` (the same reach-into-the-container path the stale-process
+  cleanup uses) rather than to the local `podman exec` client, so it no longer
+  depends on Podman forwarding the signal across the container boundary — which
+  resolves the prior **residual uncertainty** about whether that forwarding
+  even happened. A short `TERMINAL_SIGNAL_GRACE_MS` still lets a well-behaved
+  turn exit on its own first, and a SIGKILL of the exec client after `2×` that
+  grace is the last-resort backstop that keeps a runaway bounded. Still worth
+  confirming against a real container via `orchestrator/sandbox/`'s real-turn
   script.
 - **Signal file rotation/GC:** `signals.jsonl` is destroyed with the clone on
   Adopt; for `ABANDONED` it lives until manual prune (acceptable as audit log).

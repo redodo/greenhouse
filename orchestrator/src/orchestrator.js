@@ -70,9 +70,10 @@ const ATTACHMENT_FIELDS = {
   resolve_comment: 'text',
 };
 
-// How long a terminal signal (ask_human/submit_for_review) gives the `claude`
-// process to exit on its own — and flush its cost-bearing 'result' stream
-// event — before applySignal force-kills it. See the comment at the kill site.
+// How long a terminal signal (ask_human/submit_for_review) lets the `claude`
+// process exit on its own before applySignal interrupts it, and — separately —
+// the grace shutdown/stale-process cleanup gives a process to die before
+// SIGKILL. See the kill site for why the terminal interrupt is SIGINT.
 const TERMINAL_SIGNAL_GRACE_MS = 5000;
 
 // Codebase tab's file viewer refuses to load anything bigger than this —
@@ -1521,26 +1522,45 @@ export class Orchestrator extends EventEmitter {
       if (task) p[attachmentField] = resolveAttachments(p[attachmentField], this.cloneRepoDir(task));
     }
     this.insertSignal(taskId, sig);
-    // Terminal signals (mcp-contract.md §2) end the turn. Kill the in-flight
+    // Terminal signals (mcp-contract.md §2) end the turn. End the in-flight
     // `claude` process instead of letting it keep running indefinitely —
     // previously nothing did this, so an agent could keep calling tools
     // (including a second ask_human/submit_for_review) after already ending
     // its turn. But the signal fires the instant the tool call happens, which
     // is *before* the CLI prints its trailing 'result' event — the only place
     // total_cost_usd arrives (see addUsage in runTurn) — and exits on its own.
-    // Killing immediately here reliably won the race against that trailing
-    // line, so finished turns stopped reporting any cost at all. Give the
-    // process a short grace period to exit naturally (flushing 'result')
-    // before force-killing it; this still bounds a runaway agent to a few
-    // seconds instead of letting it work indefinitely. The exit code this
-    // produces (SIGTERM, non-zero/null) is expected either way; runTurn's
-    // classification is lifecycle-based, not exit-code-based, so it isn't
-    // misread as a failure.
+    // The subtlety is *how* we end it: SIGTERM (or SIGKILL) kills it before it
+    // ever prints that line, so every finished turn's own cost silently came
+    // out 0. SIGINT is the fix — it's what an interactive Ctrl-C/Escape sends,
+    // and `claude -p` handles it gracefully: it stops the current step and
+    // still prints a final 'result' event carrying total_cost_usd before
+    // exiting cleanly. (Verified out-of-band: SIGINT mid-run -> exit 0 + a
+    // 'result' line with total_cost_usd; SIGTERM -> exit 143 and no 'result'.)
+    // We send the SIGINT to the in-container `claude` directly via pkill (same
+    // reach-into-the-container trick the stale-process cleanup above uses) so
+    // it doesn't depend on Podman forwarding a signal from the exec client
+    // into the container. A short grace first lets a well-behaved turn exit on
+    // its own (fullest number); a SIGKILL of the local exec client is the
+    // last-resort backstop if the interrupt is somehow ignored, still bounding
+    // a runaway agent. The non-zero/null exit code any of this produces is
+    // expected — runTurn's classification is lifecycle-based, not
+    // exit-code-based, so it isn't misread as a failure.
     if (sig.type === 'ask_human' || sig.type === 'submit_for_review') {
       const proc = this.runningProcs.get(taskId);
       if (proc) {
-        const killTimer = setTimeout(() => proc.kill('SIGTERM'), TERMINAL_SIGNAL_GRACE_MS);
-        proc.once('exit', () => clearTimeout(killTimer));
+        const t = this.getTask(taskId);
+        const intTimer = setTimeout(() => {
+          if (t?.container && t?.session_id) {
+            run(['exec', t.container, 'pkill', '-INT', '-f', t.session_id]);
+          } else {
+            proc.kill('SIGINT'); // no container handle — fall back to the exec client
+          }
+        }, TERMINAL_SIGNAL_GRACE_MS);
+        const killTimer = setTimeout(() => proc.kill('SIGKILL'), 2 * TERMINAL_SIGNAL_GRACE_MS);
+        proc.once('exit', () => {
+          clearTimeout(intTimer);
+          clearTimeout(killTimer);
+        });
       }
     }
     switch (sig.type) {
