@@ -17,9 +17,11 @@ work-in-progress narration and ignored for control flow.
   continued with `-r`). Clarify → work → review-reply → rebase are all phases of
   the same session.
 - **Full clone per task, in a container.** The host's repo `.git` is mounted
-  **read-only** as `origin`. The agent clones/fetches/rebases from it and writes
-  only to its own clone volume. Writes to the host repo are kernel-rejected
-  (`:ro`), so the isolation guarantee is enforced by the OS, not by policy.
+  **read-only** as the clone's remote named `host` (not `origin` — see
+  `container-sandbox.md` §4 for why). The agent clones/fetches/rebases from it
+  and writes only to its own clone volume. Writes to the host repo are
+  kernel-rejected (`:ro`), so the isolation guarantee is enforced by the OS,
+  not by policy.
 - **One-directional data flow.** The host repo is only ever *read* by the agent.
   The only write back into the host repo is **Adopt** (host-side pull from the
   clone), which is explicit, human-triggered, and conflict-gated.

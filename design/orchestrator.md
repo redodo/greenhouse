@@ -242,19 +242,19 @@ no container exec needed.
   SHA, then `git merge-tree --write-tree` `task/<id>` onto it (conflict
   detection without touching any working tree/ref) → `CLEAN` / `CONFLICTS`.
   Store on `task.mergeability`; gates the Adopt/Merge-to-base buttons.
-  Deliberately does *not* check against the clone's own `origin/<base>` or
+  Deliberately does *not* check against the clone's own `host/<base>` or
   local `<base>` ref — those only reflect the host's base branch as of the
   last clone or explicit refresh, so a base that moved since (e.g. a sibling
   task merged into it) would otherwise read back a false `CLEAN` right up
   until a real merge hit the now-current, actually-conflicting tip.
 - **Rebase with agent** (triggered by a human clicking "Rebase onto `<base>`",
   or automatically when a Merge-to-base attempt fails with a real conflict):
-  enqueue a `rebase` turn. The agent, inside the container — whose `origin` is
-  a live bind mount of the host repo, so the *data* is always current — must
-  not rebase onto the clone's own `<base>` or `origin/<base>` refs: as noted
-  above, both can be stale (a one-time snapshot from the initial clone, or a
-  mirror of the host's own possibly-lagging remote-tracking ref) even though
-  the underlying mount is live. Instead: `git fetch origin <base>` +
+  enqueue a `rebase` turn. The agent, inside the container — whose `host`
+  remote is a live bind mount of the host repo, so the *data* is always
+  current — must not rebase onto the clone's own `<base>` or `host/<base>`
+  refs: as noted above, both can be stale (a one-time snapshot from the
+  initial clone, or a mirror of the host's local branch as of the last fetch)
+  even though the underlying mount is live. Instead: `git fetch host <base>` +
   `git rebase FETCH_HEAD` — this resolves `<base>` the same way the host repo
   itself would and always lands on its true current tip. Agent resolves,
   verifies, and calls `submit_for_review` (`reason='rebased'`). Host then

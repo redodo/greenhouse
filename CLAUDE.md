@@ -145,8 +145,10 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 ### The sandbox contract (per task)
 
 - Each task gets **one container**, running its own full clone. The host repo's
-  `.git` is bind-mounted **read-only** as the `origin` remote — the kernel, not
-  application logic, enforces that agents can't write to the host repo.
+  `.git` is bind-mounted **read-only** as the `host` remote (named that, not
+  `origin`, to stay distinct from the host repo's own `origin` — see
+  `orchestrator/sandbox/entrypoint.sh`) — the kernel, not application logic,
+  enforces that agents can't write to the host repo.
   `/workspace` itself is a **host bind mount** (not a named volume) so the
   orchestrator can tail the signal file and run git directly against the clone
   without entering the container.

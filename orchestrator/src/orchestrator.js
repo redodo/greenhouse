@@ -780,7 +780,11 @@ export class Orchestrator extends EventEmitter {
   // Manual "refresh" (review-time): fetch the real upstream on the host (only
   // touches remote-tracking refs, never branches), sync the clone's view of it,
   // and recompute mergeability against the (now current) base. Container may be
-  // frozen — all host-side against the on-disk clone.
+  // frozen — all host-side against the on-disk clone. Deliberately writes into
+  // the clone's `refs/remotes/origin/*` namespace — distinct from the clone's
+  // `host` remote (the read-only bind mount, see entrypoint.sh), which mirrors
+  // the host repo's own *local* branches instead. Keeping these under separate
+  // names lets both be resolved unambiguously.
   refreshUpstream(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');

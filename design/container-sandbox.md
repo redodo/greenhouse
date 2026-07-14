@@ -182,6 +182,7 @@ if [ ! -d /workspace/repo/.git ]; then
   # First spawn: clone the base branch from the RO host .git into the bind mount.
   git clone --branch "$BASE_BRANCH" "file:///origin.git" /workspace/repo
   cd /workspace/repo
+  git remote rename origin host                   # see naming note below
   git config core.hooksPath /opt/git-hooks        # G4/G5 hooks
   git checkout -b "task/$TASK_ID"                 # never work on the base branch
 else
@@ -193,19 +194,30 @@ fi
 exec sleep infinity
 ```
 
-The clone's single remote `origin` is `file:///origin.git` — this is what lets
-the agent `git fetch origin $BASE_BRANCH` and `git rebase FETCH_HEAD` itself
-during `WORKING` (see `mcp-contract.md` §5) — not `git rebase origin/$BASE_BRANCH`,
+The clone's single remote, `host`, is `file:///origin.git` — this is what lets
+the agent `git fetch host $BASE_BRANCH` and `git rebase FETCH_HEAD` itself
+during `WORKING` (see `mcp-contract.md` §5) — not `git rebase host/$BASE_BRANCH`,
 since that mirrored ref can itself be stale (see `orchestrator.md` §8) even
 though the mount underneath it is live. It is a **local file mount**, not a
 network remote, and it is read-only → G3.
+
+It's named `host`, not `origin` (`git clone` names it `origin` by default; the
+entrypoint renames it), specifically to keep it distinct from `origin`
+meaning what it means in the *host* repo — its own real GitHub-style upstream.
+Reusing the name `origin` for the bind-mounted host repo previously invited a
+bug where the two "origins" got conflated: code that meant to mirror the
+host's own upstream into the clone was pointed at the same ref namespace the
+clone's own bind-mount remote used for the host's local branches, silently
+clobbering the fresher one. See `Orchestrator#refreshUpstream`
+(`orchestrator/src/orchestrator.js`) for the (now non-colliding) upstream-mirror
+path.
 
 ---
 
 ## 5. Filesystem layout (inside container)
 
 ```
-/origin.git            # host repo .git, READ-ONLY (the "origin" remote)
+/origin.git            # host repo .git, READ-ONLY (the clone's "host" remote)
 /workspace             # per-task RW host bind mount (~/.adoption/tasks/<id>/)
   /workspace/repo      # the task clone; branch = task/<id>
     .git/              # clone's own object store (writes land here)

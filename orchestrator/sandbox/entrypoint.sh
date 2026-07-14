@@ -22,15 +22,23 @@ if [ ! -d "$REPO/.git" ]; then
   git clone "file:///origin.git" "$REPO"
   cd "$REPO"
 
-  # Point 'origin' at the RO mount so the agent can fetch/rebase itself later.
-  git remote set-url origin "file:///origin.git"
-
-  # Mirror the HOST repo's real remote-tracking refs (e.g. the true GitHub
-  # origin/master) into this clone's origin/*, so `origin/master` here means the
-  # actual upstream — not the host's local master — and stays that way on future
-  # `git fetch origin`. This lets the base be e.g. "origin/master".
-  git config remote.origin.fetch "+refs/remotes/origin/*:refs/remotes/origin/*"
-  git fetch --prune --no-tags origin 2>/dev/null || true
+  # `git clone` names the remote 'origin' by default — rename it to 'host' so
+  # the name itself says what it is (the read-only bind-mounted HOST repo, not
+  # a GitHub-style upstream). This isn't just cosmetic: a prior version of this
+  # script kept the name 'origin' but reconfigured its fetch refspec to mirror
+  # the HOST repo's *own* origin/* remote-tracking refs
+  # (`+refs/remotes/origin/*:refs/remotes/origin/*`), meaning "make my origin/*
+  # equal the host's origin/*". That silently threw away the plain
+  # `refs/heads/*:refs/remotes/origin/*` mapping `git clone` had just set up —
+  # the one that mirrors the host's actual *local* branches, which is the
+  # freshest, most relevant state (this mount is live, and a human's local
+  # branch commonly outruns what they've pushed to their own origin/master).
+  # The rename keeps both meanings available under distinct, unambiguous names:
+  # `host/<branch>` mirrors the host repo's local branches (see the default
+  # refspec below, left untouched), and a bare `origin/<branch>` (only ever
+  # populated by the orchestrator's explicit "refresh upstream" step, see
+  # `Orchestrator#refreshUpstream`) means the host's own real upstream mirror.
+  git remote rename origin host
 
   # Enforced identity + hooks (G4/G5 in container-sandbox.md).
   git config user.name  "$AGENT_NAME"
@@ -38,16 +46,16 @@ if [ ! -d "$REPO/.git" ]; then
   git config core.hooksPath /opt/git-hooks
 
   # Branch the task off the base ref (a local branch, or a remote ref like
-  # origin/master). Never work on the base itself. `git clone` only ever
+  # host/master). Never work on the base itself. `git clone` only ever
   # creates a local branch for the source repo's checked-out HEAD at clone
   # time, so a bare BASE_BRANCH naming any other branch (the common case —
   # the host repo is rarely sitting on exactly that branch) only exists here
-  # as origin/$BASE_BRANCH. `checkout -b <new> <start>` doesn't DWIM its
+  # as host/$BASE_BRANCH. `checkout -b <new> <start>` doesn't DWIM its
   # start-point the way plain `checkout <branch>` does, so it fails outright
   # on a bare name that isn't already local — resolve it ourselves first.
   BASE_REF="$BASE_BRANCH"
   if ! git rev-parse --verify --quiet "$BASE_REF" >/dev/null; then
-    BASE_REF="origin/$BASE_BRANCH"
+    BASE_REF="host/$BASE_BRANCH"
   fi
   git checkout -b "task/$TASK_ID" "$BASE_REF"
 

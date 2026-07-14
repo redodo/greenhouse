@@ -33,13 +33,14 @@ function gitOrThrow(repoDir, args) {
 // for the source repo's checked-out HEAD at clone time — any other branch
 // (which is the common case for a task's base branch, since the host repo is
 // rarely sitting on exactly that branch when the task is created) only
-// exists as `origin/<name>` in the clone. Callers pass the bare
-// `task.base_branch` string straight through to `git diff`/`log`/`merge-tree`,
-// so without this fallback those commands fail with "unknown revision"
-// whenever the base isn't also the clone's default branch.
+// exists as `host/<name>` in the clone (the clone's remote for the read-only
+// bind-mounted host repo — named `host`, not `origin`; see entrypoint.sh).
+// Callers pass the bare `task.base_branch` string straight through to `git
+// diff`/`log`/`merge-tree`, so without this fallback those commands fail with
+// "unknown revision" whenever the base isn't also the clone's default branch.
 export function resolveRef(repoDir, ref) {
   if (git(repoDir, ['rev-parse', '--verify', '--quiet', ref]).code === 0) return ref;
-  const remote = `origin/${ref}`;
+  const remote = `host/${ref}`;
   if (git(repoDir, ['rev-parse', '--verify', '--quiet', remote]).code === 0) return remote;
   return ref; // neither resolves — let the caller's own git call surface the error
 }
