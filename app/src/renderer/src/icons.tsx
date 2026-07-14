@@ -179,6 +179,26 @@ export function PulseIcon(): React.ReactElement {
   );
 }
 
+// Codebase-search field icon: a magnifying glass.
+export function SearchIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m21 21-4.3-4.3" />
+    </svg>
+  );
+}
+
 // Folder-picker button icon, used next to path inputs to open the OS directory
 // chooser. Also the Codebase tree's collapsed-directory glyph.
 export function FolderIcon(): React.ReactElement {

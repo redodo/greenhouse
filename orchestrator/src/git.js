@@ -276,6 +276,59 @@ export function listTrackedFiles(repoDir) {
   return r.out.split('\0').filter(Boolean).sort();
 }
 
+// --- Codebase tab: ripgrep search over the working tree ---------------------
+// Shell out to the system `rg` (ripgrep) inside the repo's working tree. rg
+// honors .gitignore by default, so hits line up with what `listTrackedFiles`
+// shows in the file tree. `query` is a ripgrep regex (rg's native mode) with
+// smart-case; a bad regex or a missing `rg` binary surfaces as `{ error }`
+// rather than throwing. Results are capped so a pathological query can't flood
+// the stdio channel. Each match carries char-index `ranges` (converted from
+// rg's byte offsets) so the renderer can highlight the matched span directly.
+const MAX_MATCH_LINE = 400;
+export function searchWorkingTree(repoDir, query, maxResults = 500) {
+  const q = String(query || '');
+  if (!q.trim()) return { results: [], truncated: false };
+  const r = spawnSync('rg', ['--json', '--smart-case', '--', q, '.'], {
+    cwd: repoDir,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  // rg exit codes: 0 = matches found, 1 = no matches, 2 = error (e.g. bad regex).
+  if (r.error) {
+    const msg = r.error.code === 'ENOENT' ? 'ripgrep (rg) is not installed on the host' : String(r.error.message || r.error);
+    return { results: [], truncated: false, error: msg };
+  }
+  if (r.status === 2) return { results: [], truncated: false, error: (r.stderr || '').trim() || 'search failed' };
+
+  const results = [];
+  let truncated = false;
+  for (const line of (r.stdout || '').split('\n')) {
+    if (!line) continue;
+    let evt;
+    try { evt = JSON.parse(line); } catch { continue; }
+    if (evt.type !== 'match') continue;
+    if (results.length >= maxResults) { truncated = true; break; }
+    const d = evt.data;
+    const raw = d.lines?.text ?? '';
+    const text = raw.endsWith('\n') ? raw.slice(0, -1) : raw;
+    // rg reports submatch offsets in bytes; map them to JS string (char)
+    // indices via a Buffer so highlighting stays correct for multibyte lines.
+    const buf = Buffer.from(text, 'utf8');
+    const byteToChar = (off) => buf.subarray(0, off).toString('utf8').length;
+    let ranges = (d.submatches || []).map((s) => [byteToChar(s.start), byteToChar(s.end)]);
+    let clipped = text;
+    if (clipped.length > MAX_MATCH_LINE) {
+      clipped = clipped.slice(0, MAX_MATCH_LINE);
+      ranges = ranges.filter(([s]) => s < MAX_MATCH_LINE).map(([s, e]) => [s, Math.min(e, MAX_MATCH_LINE)]);
+    }
+    // Searching '.' prefixes paths with './'; drop it so they match the
+    // repo-relative paths listTrackedFiles/the file tree use.
+    const relPath = (d.path?.text ?? '').replace(/^\.\//, '');
+    results.push({ path: relPath, line: d.line_number ?? 0, text: clipped, ranges });
+  }
+  return { results, truncated };
+}
+
 // --- live line migration (review-view.md §5) --------------------------------
 // Map a line number anchored at commit A to its position at commit B by walking
 // the hunks of the diff of `filePath` between A and B. Returns the new line, or

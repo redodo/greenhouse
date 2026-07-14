@@ -57,6 +57,7 @@ const handlers = {
   listBranches: ({ hostGitDir }) => orch.listBranches(hostGitDir),
   listCodebaseFiles: ({ projectId }) => orch.listCodebaseFiles(projectId),
   readCodebaseFile: ({ projectId, filePath }) => orch.readCodebaseFile(projectId, filePath),
+  searchCodebase: ({ projectId, query }) => orch.searchCodebase(projectId, query),
   renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
   markTaskRead: ({ taskId }) => orch.markTaskRead(taskId),
   answerClarification: ({ taskId, answers }) => orch.answerClarification(taskId, answers),

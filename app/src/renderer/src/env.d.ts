@@ -153,6 +153,21 @@ export type CodebaseFile = {
   content: string;
 };
 
+export type CodebaseSearchResult = {
+  path: string;
+  line: number;
+  text: string;
+  // Char-index [start, end] spans of the matched substrings within `text`.
+  ranges: [number, number][];
+};
+
+export type CodebaseSearchResponse = {
+  results: CodebaseSearchResult[];
+  truncated: boolean;
+  // Set instead of results when ripgrep couldn't run (bad regex, rg missing).
+  error?: string;
+};
+
 export type AppSettings = {
   baseDir: string;
   model: string;
@@ -194,6 +209,7 @@ declare global {
       listBranches(hostGitDir: string): Promise<string[]>;
       listCodebaseFiles(projectId: string): Promise<string[]>;
       readCodebaseFile(projectId: string, filePath: string): Promise<CodebaseFile>;
+      searchCodebase(projectId: string, query: string): Promise<CodebaseSearchResponse>;
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;

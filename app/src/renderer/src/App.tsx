@@ -6,6 +6,7 @@ import NewProjectModal from './NewProjectModal';
 import TaskDetail from './TaskDetail';
 import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
+import CodebaseSearch from './CodebaseSearch';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import {
   CodeIcon,
@@ -291,6 +292,10 @@ export default function App(): React.ReactElement {
   // Selected file in the Codebase tab's directory tree (main pane shows its
   // contents) — restored per project below, same as `selected`.
   const [codebaseFile, setCodebaseFile] = useState<string | null>(null);
+  // Line to scroll to in the Codebase file viewer, set when a search hit is
+  // opened (cleared when a file is picked from the tree). Bumped counter so
+  // re-clicking the same hit re-triggers the jump even if the line is unchanged.
+  const [codebaseTarget, setCodebaseTarget] = useState<{ line: number; nonce: number } | null>(null);
   // Which directories are expanded in the Codebase tab's tree, per project —
   // lifted up from CodebaseTree so it can be restored/persisted the same way.
   const [codebaseExpanded, setCodebaseExpanded] = useState<Set<string>>(new Set());
@@ -581,6 +586,19 @@ export default function App(): React.ReactElement {
     [selectedProject],
   );
 
+  // Pick a file in the Codebase tab's tree — clears any pending search jump so
+  // the viewer restores that file's own scroll instead.
+  const selectCodebaseFile = useCallback((path: string) => {
+    setCodebaseFile(path);
+    setCodebaseTarget(null);
+  }, []);
+
+  // Open a search hit: show its file and jump to the matched line.
+  const openCodebaseHit = useCallback((path: string, line: number) => {
+    setCodebaseFile(path);
+    setCodebaseTarget((prev) => ({ line, nonce: (prev?.nonce ?? 0) + 1 }));
+  }, []);
+
   // Persist which project/tab is open — the one part of "the opened page"
   // that isn't any single task/project's own data (see settings.js) — gated
   // on settingsLoaded so this doesn't overwrite the persisted values with
@@ -704,13 +722,15 @@ export default function App(): React.ReactElement {
         </div>
 
         {projectPage === 'codebase' && (
-          <CodebaseTree
-            projectId={selectedProject}
-            selectedFile={codebaseFile}
-            onSelectFile={setCodebaseFile}
-            expanded={codebaseExpanded}
-            onToggle={toggleCodebaseDir}
-          />
+          <CodebaseSearch key={selectedProject} projectId={selectedProject} onOpen={openCodebaseHit}>
+            <CodebaseTree
+              projectId={selectedProject}
+              selectedFile={codebaseFile}
+              onSelectFile={selectCodebaseFile}
+              expanded={codebaseExpanded}
+              onToggle={toggleCodebaseDir}
+            />
+          </CodebaseSearch>
         )}
 
         {projectPage === 'insights' && (
@@ -777,6 +797,8 @@ export default function App(): React.ReactElement {
             projectId={selectedProject}
             filePath={codebaseFile}
             initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
+            targetLine={codebaseTarget?.line ?? null}
+            targetNonce={codebaseTarget?.nonce ?? 0}
           />
         )}
 

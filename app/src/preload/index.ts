@@ -34,6 +34,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseFiles', { projectId }) as Promise<string[]>,
   readCodebaseFile: (projectId: string, filePath: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFile', { projectId, filePath }),
+  searchCodebase: (projectId: string, query: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'searchCodebase', { projectId, query }),
   listProjects: () => ipcRenderer.invoke('orchestrator:cmd', 'listProjects', {}),
   getProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getProject', { id }),
   createProject: (args: { name: string; hostGitDir: string }) =>

@@ -37,6 +37,7 @@ import {
   listBranches as gitListBranches,
   readProjectContainerfile,
   listTrackedFiles,
+  searchWorkingTree,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
 import { resolveAttachments, mountEmbeddedImages } from './attachments.js';
@@ -64,6 +65,10 @@ const TERMINAL_SIGNAL_GRACE_MS = 5000;
 // Codebase tab's file viewer refuses to load anything bigger than this —
 // keeps a stray binary/log file from freezing the renderer on hljs/DOM work.
 const MAX_CODEBASE_FILE_SIZE = 2 * 1024 * 1024;
+
+// Cap on ripgrep hits returned to the Codebase tab's search — enough to be
+// useful, small enough to keep the stdio reply and the rendered list bounded.
+const MAX_SEARCH_RESULTS = 500;
 
 // Format a report_progress `pct` into a ` (NN%)` suffix. Agents inconsistently
 // send either a 0–1 fraction or a 0–100 percentage; accept both (≤1 → fraction)
@@ -326,6 +331,16 @@ export class Orchestrator extends EventEmitter {
     const buf = fs.readFileSync(abs);
     const binary = buf.subarray(0, 8000).includes(0);
     return { path: rel, size: stat.size, truncated: false, binary, content: binary ? '' : buf.toString('utf8') };
+  }
+
+  // Ripgrep search across the project's host repo working tree. Same working-
+  // tree + .gitignore semantics as listCodebaseFiles, so hits line up with the
+  // file tree; `query` is a ripgrep regex.
+  searchCodebase(projectId, query) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    return searchWorkingTree(dir, query, MAX_SEARCH_RESULTS);
   }
 
   renameTask(taskId, title) {

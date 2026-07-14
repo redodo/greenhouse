@@ -19,6 +19,8 @@ export default function CodebaseFileView({
   projectId,
   filePath,
   initialScrollTop,
+  targetLine,
+  targetNonce,
 }: {
   projectId: string | null;
   filePath: string | null;
@@ -26,6 +28,11 @@ export default function CodebaseFileView({
   // consulted the first time this (project, file) pair is shown this
   // session; scrollMemory below takes over for any file revisited afterward.
   initialScrollTop?: number | null;
+  // A line to scroll to and briefly highlight, set when the file was opened
+  // from a search hit. `targetNonce` bumps on every hit-open so re-clicking the
+  // same line re-triggers the jump; both are null/0 for tree-opened files.
+  targetLine?: number | null;
+  targetNonce?: number;
 }): React.ReactElement {
   const [data, setData] = useState<CodebaseFile | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -68,6 +75,15 @@ export default function CodebaseFileView({
     };
   }, [projectId, filePath, data, initialScrollTop]);
 
+  // Jump to a search hit's line once the file has rendered. Runs after the
+  // scroll-restore effect above (so it wins when a hit is being opened) and
+  // re-fires on `targetNonce` so re-clicking the same hit scrolls again.
+  useEffect(() => {
+    if (!data || !targetLine) return;
+    const row = rootRef.current?.querySelector<HTMLTableRowElement>(`tr[data-ln="${targetLine}"]`);
+    row?.scrollIntoView({ block: 'center' });
+  }, [data, targetLine, targetNonce]);
+
   const lang = filePath ? langFor(filePath) : null;
   const lines = useMemo(() => {
     if (!data || data.binary || data.truncated) return [];
@@ -93,7 +109,7 @@ export default function CodebaseFileView({
         <table className="lines codebase-lines">
           <tbody>
             {lines.map((_, i) => (
-              <tr className="row" key={i}>
+              <tr className={`row ${targetLine === i + 1 ? 'target' : ''}`} key={i} data-ln={i + 1}>
                 <td className="ln">{i + 1}</td>
                 <td className="code">
                   <span dangerouslySetInnerHTML={{ __html: html[i] }} />
