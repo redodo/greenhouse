@@ -47,13 +47,16 @@ const REVIEW_TABS: ReviewTab[] = ['conversation', 'commits', 'checks', 'files'];
 // viewed task happened to leave the (shared, never-unmounted) scroller.
 // Module-level rather than component state: it's write-heavy (every scroll
 // tick) and read only on mount, so it doesn't need to trigger re-renders.
-// Stored as the distance from the *bottom* (scrollHeight − clientHeight −
-// scrollTop), not an absolute top offset — restoring `scrollHeight − gap`
-// keeps working uniformly as async content (an embedded screenshot that
-// hasn't finished decoding yet, a conversation still loading, ...) keeps
-// growing the pane after the initial restore, with no "was this close enough
-// to the bottom" threshold: gap 0 always means the true bottom, at any pane
-// height. See the ResizeObserver below.
+// Stored as an absolute offset from the *top* — deliberately not "distance
+// from the bottom": that alternative keeps a view pinned to the bottom as
+// content below it grows, but also means anything expanding (an activity box,
+// a conversation still loading in) shifts a view that isn't at the bottom,
+// which reads as the page jumping around for no reason. Top-anchored trades
+// that away for a scroll position that only ever moves when the user
+// actually scrolls it.
+// In-session cache only; a task not yet visited this session falls back to
+// its own persisted task.scroll_top (see the restore below) — no separate
+// hydration step, so there's nothing to race against the task's own load.
 const scrollMemory = new Map<string, number>();
 
 const fmtStamp = (ts: number): string =>
@@ -203,11 +206,6 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     if (!pane || !sticky || !spacer || !scroller) return;
     const RANGE = 120; // scroll distance over which the header collapses
     let h0 = 0; // expanded (p=0) header height
-    // scrollTop that puts the scroller `gap` pixels above its (current) max —
-    // the same formula restores an exact bottom (gap 0) or any other offset,
-    // and stays correct as scrollHeight keeps changing under it.
-    const scrollTopForGap = (gap: number): number =>
-      Math.max(0, scroller.scrollHeight - scroller.clientHeight - gap);
     // onScroll (below) can't tell a real user scroll apart from a 'scroll'
     // event that's merely a side effect of *this* mount settling in — and
     // there are two distinct sources of those on every task switch: (a) our
@@ -232,8 +230,18 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // Restore this task's remembered scroll offset before the first
     // measure/apply below, so the sticky header's shrink amount matches
     // immediately instead of snapping once the next scroll event fires.
-    const mem0 = scrollMemory.get(task.id);
-    scroller.scrollTop = mem0 == null ? 0 : scrollTopForGap(mem0);
+    // Prefer this session's own in-memory value (kept warm across task
+    // switches); fall back to the persisted value on the task's own row —
+    // e.g. right after an app restart, before this task has been visited
+    // this session.
+    const mem0 = scrollMemory.get(task.id) ?? task.scroll_top ?? null;
+    if (mem0 != null) {
+      scroller.scrollTop = mem0;
+      // Seed the in-session cache too — not just applied here, but read again
+      // by the ResizeObserver re-chase below whenever the conversation (still
+      // loading at this point) grows the pane further.
+      scrollMemory.set(task.id, mem0);
+    }
 
     const measureExpanded = () => {
       sticky.style.setProperty('--shrink', '0');
@@ -270,9 +278,15 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // write-then-measure forces a synchronous layout on every one of those
     // events instead of once per painted frame.
     let raf = 0;
+    // Debounced so a scroll tick (well above 60Hz on a touchpad) doesn't
+    // hammer the DB with a write per pixel — only needs to be right-ish by
+    // the time the app quits.
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
     const onScroll = () => {
       if (trusted) {
-        scrollMemory.set(task.id, scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
+        scrollMemory.set(task.id, scroller.scrollTop);
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => window.api.saveTaskScroll(task.id, scroller.scrollTop), 500);
       }
       if (raf) return;
       raf = requestAnimationFrame(() => {
@@ -284,19 +298,21 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     // The restore above can lose the race with anything that grows the pane
     // after mount — the conversation fetch resolving, or (further down the
     // same race) a message's embedded screenshot finishing decode after the
-    // conversation itself has already rendered. Keep re-chasing the same
-    // gap-from-bottom every time the pane's content size changes, not just
-    // once — for a gap of 0 that's just "stay pinned to the bottom". Also
-    // observe `sticky` itself, not just `pane`: the header's own shrink
-    // transition (mount restores scrollTop while still fully expanded, then
-    // the next frame's apply() shrinks it toward the scrolled-past amount)
-    // doesn't change pane's total height — the spacer is sized to compensate
-    // exactly, by design — but empirically still shifts scrollTop by the
-    // shrink delta (a sticky-position side effect), which `pane`'s own
-    // ResizeObserver entry never sees since pane's box size didn't change.
+    // conversation itself has already rendered: assigning scrollTop while
+    // scrollHeight is still short clamps it, and that clamp doesn't retroactively
+    // fix itself once more room appears. Keep re-applying the same remembered
+    // offset every time the pane's content size changes, not just once — a
+    // no-op once it actually sticks. Also observe `sticky` itself, not just
+    // `pane`: the header's own shrink transition (mount restores scrollTop
+    // while still fully expanded, then the next frame's apply() shrinks it
+    // toward the scrolled-past amount) doesn't change pane's total height —
+    // the spacer is sized to compensate exactly, by design — but empirically
+    // still shifts scrollTop by the shrink delta (a sticky-position side
+    // effect), which `pane`'s own ResizeObserver entry never sees since
+    // pane's box size didn't change.
     const contentRo = new ResizeObserver(() => {
-      const gap = scrollMemory.get(task.id);
-      if (gap != null) scroller.scrollTop = scrollTopForGap(gap);
+      const mem = scrollMemory.get(task.id);
+      if (mem != null) scroller.scrollTop = mem;
     });
     contentRo.observe(pane);
     contentRo.observe(sticky);
@@ -305,6 +321,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       contentRo.disconnect();
       scroller.removeEventListener('scroll', onScroll);
       if (raf) cancelAnimationFrame(raf);
+      if (saveTimer) clearTimeout(saveTimer);
     };
   }, [task.id]);
 

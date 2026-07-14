@@ -95,6 +95,8 @@ export type Project = {
   name: string;
   host_gitdir: string;
   last_used_branch: string | null;
+  list_scroll: number | null; // request-list scrollTop, restored across restarts
+  last_selected_task_id: string | null; // last request open in this project
   created_at: number;
   updated_at: number;
 };
@@ -124,6 +126,7 @@ export type Task = {
   paused: number;
   unread: number;
   adopted_branch: string | null;
+  scroll_top: number | null; // review-pane scrollTop, restored across restarts
   created_at: number;
   updated_at: number;
 };
@@ -153,6 +156,8 @@ export type AppSettings = {
   effort: string;
   maxConcurrent: string;
   inboxDensity: string;
+  lastProjectId: string;
+  lastProjectPage: string;
 };
 
 export type Config = {
@@ -170,6 +175,9 @@ declare global {
       getTask(id: string): Promise<Task | undefined>;
       getConfig(): Promise<Config>;
       saveSettings(patch: Partial<AppSettings>): Promise<Config>;
+      saveTaskScroll(taskId: string, scrollTop: number): Promise<void>;
+      saveProjectScroll(projectId: string, scrollTop: number): Promise<void>;
+      saveLastSelectedTask(projectId: string, taskId: string): Promise<void>;
       openTaskWindow(taskId: string): void;
       openNewRequest(projectId: string): void;
       openConfigWindow(): void;

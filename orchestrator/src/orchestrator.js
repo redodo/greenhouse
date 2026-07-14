@@ -379,6 +379,26 @@ export class Orchestrator extends EventEmitter {
     return cfg;
   }
 
+  // "Where the user left off" state that belongs to one task/project, kept on
+  // that row itself rather than a separate blob — it's already included the
+  // next time that row is fetched (getTask/listTasks, getProject/listProjects),
+  // so there's no separate read to race against the row's own load. No event
+  // emitted: these fire on every debounced scroll tick and nothing else needs
+  // to react live to another window's scroll position.
+  saveTaskScroll(taskId, scrollTop) {
+    this.db.prepare(`UPDATE task SET scroll_top=? WHERE id=?`).run(scrollTop, taskId);
+  }
+
+  saveProjectScroll(projectId, scrollTop) {
+    this.db.prepare(`UPDATE project SET list_scroll=? WHERE id=?`).run(scrollTop, projectId);
+  }
+
+  // Remembers, per project, which request was last open (nav-rail "server"
+  // switch restores it) — the DB-column analog of last_used_branch above.
+  saveLastSelectedTask(projectId, taskId) {
+    this.db.prepare(`UPDATE project SET last_selected_task_id=? WHERE id=?`).run(taskId, projectId);
+  }
+
   answerClarification(taskId, answers) {
     const task = this.getTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });

@@ -171,6 +171,13 @@ const MIGRATIONS = [
   ['task', 'project_id', 'TEXT'],
   ['project', 'last_used_branch', 'TEXT'],
   ['task', 'unread', 'INTEGER NOT NULL DEFAULT 0'],
+  // Scroll/last-open state, kept on the entity's own row rather than a
+  // separate blob — it arrives in the same read as the entity itself
+  // (getTask/listTasks, getProject/listProjects), so there's no separate
+  // fetch to race against the entity's own load.
+  ['task', 'scroll_top', 'INTEGER'], // review-pane scrollTop, this task (renamed from scroll_gap — was bottom-anchored, now top-anchored, see orchestrator.md)
+  ['project', 'list_scroll', 'INTEGER'], // request-list scrollTop, this project
+  ['project', 'last_selected_task_id', 'TEXT'], // last request open in this project
 ];
 
 function migrate(db) {

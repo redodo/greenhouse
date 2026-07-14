@@ -119,6 +119,25 @@ lives in the repo itself (`.adoption/Containerfile`, see
 `container-sandbox.md`'s "Per-project Containerfile extension"), not here —
 projects stay a thin repo-path grouping.
 
+**Renderer UI state.** So relaunching the app resumes where the user left
+off, "where the user left off" is split by whose data it is, not lumped into
+one blob:
+- Scroll positions and "which request was last open" belong to a specific
+  task/project, so they're columns on that row — `task.scroll_top` (review
+  pane, an absolute top-anchored offset — not distance-from-bottom, which
+  would keep shifting an already-scrolled view whenever content anywhere in
+  the pane expands), `project.list_scroll` (request list),
+  `project.last_selected_task_id` (per `last_used_branch`'s precedent). They
+  arrive for free the next time that row is fetched (`getTask`/`listTasks`,
+  `getProject`/`listProjects`), so there's no separate read to race against
+  the row's own load.
+- Which project/tab is currently open isn't any one row's data, so it stays in
+  `settings.js`'s JSON file (`lastProjectId`/`lastProjectPage`) alongside the
+  other app-level preferences (`inboxDensity` etc.).
+
+Scroll writes are debounced client-side (a tick fires well above 60Hz); the
+rest are plain writes on the discrete user action that changes them.
+
 ---
 
 ## 3. Turns — the unit of scheduling

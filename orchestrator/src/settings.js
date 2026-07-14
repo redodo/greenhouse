@@ -3,7 +3,19 @@ import path from 'node:path';
 
 // User-configurable app defaults (Configuration modal), persisted as a small
 // JSON file — analogous to the token file, but for non-secret preferences.
-const DEFAULTS = { baseDir: '', model: '', effort: '', maxConcurrent: '', inboxDensity: 'cozy' };
+// lastProjectId/lastProjectPage also live here rather than a DB table: unlike
+// scroll positions and last-open-task (which belong to a specific task/project
+// row, see task.scroll_top / project.list_scroll / project.last_selected_task_id),
+// "which project's nav-rail icon was last active" isn't any one row's data.
+const DEFAULTS = {
+  baseDir: '',
+  model: '',
+  effort: '',
+  maxConcurrent: '',
+  inboxDensity: 'cozy',
+  lastProjectId: '',
+  lastProjectPage: 'requests',
+};
 
 export function readSettings(settingsFile) {
   try {

@@ -266,9 +266,6 @@ export default function App(): React.ReactElement {
   // requests sidebar shows whichever project is selected here.
   const [projects, setProjects] = useState<Record<string, Project>>({});
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
-  // Remembers, per project, which request was last open, so switching back
-  // to a project re-selects it instead of always landing on the placeholder.
-  const [lastSelectedByProject, setLastSelectedByProject] = useState<Record<string, string>>({});
   const [token, setToken] = useState<TokenStatus | null>(null);
   const [sidebarW, setSidebarW] = useState<number>(() => {
     const v = Number(localStorage.getItem('sidebarW'));
@@ -293,6 +290,10 @@ export default function App(): React.ReactElement {
   // switching projects or back from Codebase always lands at the top.
   const listRef = useRef<HTMLUListElement>(null);
   const listScrollMemory = useRef<Record<string, number>>({});
+  // Guards the settings-save effect below from firing (and clobbering the
+  // persisted lastProjectId/lastProjectPage with pre-load defaults) before
+  // the startup config fetch below has applied the restored values.
+  const settingsLoaded = useRef(false);
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -324,7 +325,7 @@ export default function App(): React.ReactElement {
   // whichever request was last open in the target project, if it's still around.
   const selectProject = (id: string) => {
     setSelectedProject(id);
-    const remembered = lastSelectedByProject[id];
+    const remembered = projects[id]?.last_selected_task_id;
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
     setCodebaseFile(null);
   };
@@ -339,17 +340,36 @@ export default function App(): React.ReactElement {
   }, [projectPage, selectedProject]);
 
   useEffect(() => {
-    window.api.listTasks().then((list) => {
-      const map: Record<string, Task> = {};
-      for (const t of list) map[t.id] = t;
-      setTasks(map);
-    });
-    window.api.listProjects().then((list) => {
-      const map: Record<string, Project> = {};
-      for (const p of list) map[p.id] = p;
-      setProjects(map);
-      setSelectedProject((cur) => cur ?? list[0]?.id ?? null);
-    });
+    // Loaded together: restoring the opened project/task needs the task/project
+    // maps (to validate the persisted ids still exist, and to read each
+    // project's own last_selected_task_id/list_scroll) alongside the config's
+    // lastProjectId/lastProjectPage — those two are the only part of "the
+    // opened page" that isn't any single task/project's own data.
+    Promise.all([window.api.listTasks(), window.api.listProjects(), window.api.getConfig()]).then(
+      ([taskList, projectList, cfg]) => {
+        const tmap: Record<string, Task> = {};
+        for (const t of taskList) tmap[t.id] = t;
+        setTasks(tmap);
+        const pmap: Record<string, Project> = {};
+        for (const p of projectList) pmap[p.id] = p;
+        setProjects(pmap);
+
+        const { lastProjectId, lastProjectPage } = cfg.settings;
+        const restoredProject = lastProjectId && pmap[lastProjectId] ? lastProjectId : (projectList[0]?.id ?? null);
+        setSelectedProject(restoredProject);
+        const remembered = restoredProject ? pmap[restoredProject].last_selected_task_id : null;
+        if (restoredProject && remembered && tmap[remembered]?.project_id === restoredProject) {
+          setSelected(remembered);
+        }
+        if (lastProjectPage === 'requests' || lastProjectPage === 'codebase' || lastProjectPage === 'insights') {
+          setProjectPage(lastProjectPage);
+        }
+        if (restoredProject && pmap[restoredProject].list_scroll != null) {
+          listScrollMemory.current[restoredProject] = pmap[restoredProject].list_scroll!;
+        }
+        settingsLoaded.current = true;
+      },
+    );
     window.api.tokenStatus().then(setToken);
     const applyDensity = (c: Config) => {
       const d = c.settings.inboxDensity;
@@ -457,7 +477,7 @@ export default function App(): React.ReactElement {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [projectList, selectedProject, lastSelectedByProject, tasks]);
+  }, [projectList, selectedProject, projects, tasks]);
 
   // Keep the selected request visible in the sidebar list, e.g. after j/k or
   // Ctrl+↑/↓ moves the selection off-screen. No smooth animation — instant jump.
@@ -475,21 +495,46 @@ export default function App(): React.ReactElement {
     const el = listRef.current;
     if (!el) return;
     el.scrollTop = listScrollMemory.current[selectedProject] ?? 0;
+    // Debounced so a scroll tick (well above 60Hz on a touchpad) doesn't
+    // hammer the DB with a write per pixel — only needs to be right-ish by
+    // the time the app quits.
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
     const onScroll = () => {
       listScrollMemory.current[selectedProject] = el.scrollTop;
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => window.api.saveProjectScroll(selectedProject, el.scrollTop), 500);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (saveTimer) clearTimeout(saveTimer);
+    };
   }, [projectPage, selectedProject]);
 
-  // Remember the current request as "last open" for its project, so switching
-  // away and back re-selects it (see `selectProject` above).
+  // Remember the current request as "last open" for its project — both
+  // locally (so switching away and back within the session re-selects it, see
+  // `selectProject` above) and on project.last_selected_task_id (so an app
+  // restart does too). Living on the project row itself means this arrives
+  // with the project the next time it's fetched — no separate state to race
+  // against listProjects/getProject.
   useEffect(() => {
     if (!selected || !selectedProject) return;
-    setLastSelectedByProject((prev) =>
-      prev[selectedProject] === selected ? prev : { ...prev, [selectedProject]: selected },
-    );
+    setProjects((prev) => {
+      const p = prev[selectedProject];
+      if (!p || p.last_selected_task_id === selected) return prev;
+      return { ...prev, [selectedProject]: { ...p, last_selected_task_id: selected } };
+    });
+    window.api.saveLastSelectedTask(selectedProject, selected);
   }, [selected, selectedProject]);
+
+  // Persist which project/tab is open — the one part of "the opened page"
+  // that isn't any single task/project's own data (see settings.js) — gated
+  // on settingsLoaded so this doesn't overwrite the persisted values with
+  // pre-load defaults while the startup fetch above is still in flight.
+  useEffect(() => {
+    if (!settingsLoaded.current) return;
+    window.api.saveSettings({ lastProjectId: selectedProject ?? '', lastProjectPage: projectPage });
+  }, [selectedProject, projectPage]);
 
   // Keyboard: 'r' opens a new request, 'c' opens the Config panel (both
   // ignored while typing), Ctrl/⌘-W closes.
