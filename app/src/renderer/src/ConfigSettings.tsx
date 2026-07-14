@@ -201,9 +201,7 @@ export function ConfigWindow(): React.ReactElement {
 
   return (
     <div className="config-window">
-      <div className="modal">
-        <ConfigForm onClose={() => window.close()} />
-      </div>
+      <ConfigForm onClose={() => window.close()} />
     </div>
   );
 }
