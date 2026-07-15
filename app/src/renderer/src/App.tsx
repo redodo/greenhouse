@@ -153,6 +153,144 @@ const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
   { key: 'done', label: 'Done', filter: (t) => !isDraft(t) && !needsAttention(t) && isResolved(t) },
 ];
 
+// --- M3-style enter/move/exit animation for the request list -------------
+// A new React key is a genuinely new DOM node, so "appear" is free: a CSS
+// mount keyframe (see .task-item/.task-group-header in styles.css) just
+// plays automatically on insert. The other two motions need help, since
+// React gives nothing left in the DOM to animate once a key disappears:
+//  - "disappear" (a task leaves `list`, or a whole density=grouped section
+//    empties out): useAnimatedEntries keeps the departing row/header mounted
+//    an extra beat, flagged `exiting`, so it can play the CSS collapse
+//    transition instead of just vanishing — and because collapsing
+//    max-height is a real layout change, the browser reflows every row below
+//    it smoothly for free, no JS needed.
+//  - "move" (a task bubbles to the top of the inbox order, or hops between
+//    grouped sections, with no add/remove involved): useFlipMove does the
+//    classic FLIP trick — diff each row's rect against its last known rect
+//    and animate away the delta — since a pure reorder gives the browser no
+//    layout change to animate on its own.
+type ListEntry =
+  | { key: string; kind: 'header'; label: string }
+  | { key: string; kind: 'item'; task: Task };
+
+const LIST_EXIT_MS = 240;
+const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
+
+function buildListEntries(
+  density: Density,
+  list: Task[],
+  groupedList: Record<string, Task[]>,
+): ListEntry[] {
+  if (density !== 'grouped') return list.map((t) => ({ key: t.id, kind: 'item', task: t }));
+  const out: ListEntry[] = [];
+  for (const g of GROUPS) {
+    const items = groupedList[g.key];
+    if (!items.length) continue;
+    out.push({ key: `section:${g.key}`, kind: 'header', label: g.label });
+    for (const t of items) out.push({ key: t.id, kind: 'item', task: t });
+  }
+  return out;
+}
+
+// Keeps departing entries mounted (flagged `exiting`) for LIST_EXIT_MS after
+// they drop out of `entries`, inserted back at the position their nearest
+// still-present neighbor ends up at, so the row/header collapses in place
+// rather than the list just snapping shorter.
+function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boolean })[] {
+  const [rendered, setRendered] = useState<(ListEntry & { exiting: boolean })[]>(() =>
+    entries.map((e) => ({ ...e, exiting: false })),
+  );
+  const exitTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const lastSignature = useRef<string | null>(null);
+
+  useEffect(() => {
+    const signature = entries.map((e) => e.key).join('');
+    if (signature === lastSignature.current) {
+      // Same key set/order as last time — just refresh in-place data (e.g. a
+      // task's title/state ticked) without touching exit bookkeeping.
+      setRendered((prev) =>
+        prev.map((r) => {
+          if (r.exiting) return r;
+          const next = entries.find((e) => e.key === r.key);
+          return next ? { ...next, exiting: false } : r;
+        }),
+      );
+      return;
+    }
+    lastSignature.current = signature;
+    setRendered((prev) => {
+      const nextByKey = new Map(entries.map((e) => [e.key, e]));
+      const prevIndex = new Map(prev.map((e, i) => [e.key, i]));
+      for (const e of entries) {
+        const timer = exitTimers.current.get(e.key);
+        if (timer) {
+          clearTimeout(timer);
+          exitTimers.current.delete(e.key);
+        }
+      }
+      const result: (ListEntry & { exiting: boolean })[] = entries.map((e) => ({ ...e, exiting: false }));
+      const departing = prev.filter((e) => !nextByKey.has(e.key));
+      for (const dep of departing) {
+        const prevIdx = prevIndex.get(dep.key)!;
+        let insertAt = 0;
+        for (let i = prevIdx - 1; i >= 0; i--) {
+          const idx = result.findIndex((r) => r.key === prev[i].key);
+          if (idx !== -1) {
+            insertAt = idx + 1;
+            break;
+          }
+        }
+        result.splice(insertAt, 0, { ...dep, exiting: true });
+        const timer = setTimeout(() => {
+          exitTimers.current.delete(dep.key);
+          setRendered((cur) => cur.filter((r) => r.key !== dep.key));
+        }, LIST_EXIT_MS);
+        exitTimers.current.set(dep.key, timer);
+      }
+      return result;
+    });
+  }, [entries]);
+
+  useEffect(
+    () => () => {
+      for (const t of exitTimers.current.values()) clearTimeout(t);
+    },
+    [],
+  );
+
+  return rendered;
+}
+
+// Classic FLIP: after every commit, compare each `[data-flip-key]` row's
+// rect to its last-known one and animate away the delta. No dependency
+// array — reordering shows up as a changed rect on the very next commit
+// (React already moved the DOM nodes by then), so there's no "before" frame
+// to capture separately the way a from-scratch FLIP implementation would.
+function useFlipMove(containerRef: React.RefObject<HTMLElement | null>): void {
+  const rectsRef = useRef<Map<string, DOMRect>>(new Map());
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const nextRects = new Map<string, DOMRect>();
+    container.querySelectorAll<HTMLElement>('[data-flip-key]').forEach((el) => {
+      const key = el.dataset.flipKey!;
+      const rect = el.getBoundingClientRect();
+      nextRects.set(key, rect);
+      const prev = rectsRef.current.get(key);
+      if (!prev || reduceMotion) return;
+      const dx = prev.left - rect.left;
+      const dy = prev.top - rect.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      el.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+        { duration: 240, easing: M3_EMPHASIZED_DECELERATE },
+      );
+    });
+    rectsRef.current = nextRects;
+  });
+}
+
 // One row of the request list. Memoized: `task:updated` events (frequent
 // while an agent is running — a token-usage tick fires one per streamed
 // output chunk) replace the *whole* `tasks` record in App, but reuse the
@@ -168,19 +306,22 @@ const TaskRow = React.memo(function TaskRow({
   task: t,
   isSelected,
   density,
+  exiting,
   onSelect,
   onOpenWindow,
 }: {
   task: Task;
   isSelected: boolean;
   density: Density;
+  exiting: boolean;
   onSelect: (id: string) => void;
   onOpenWindow: (id: string) => void;
 }): React.ReactElement {
   return (
     <li
       id={taskDomId(t.id)}
-      className={`task-item ${isSelected ? 'active' : ''} ${isResolved(t) ? 'resolved' : ''}`}
+      data-flip-key={t.id}
+      className={`task-item ${isSelected ? 'active' : ''} ${isResolved(t) ? 'resolved' : ''} ${exiting ? 'exiting' : ''}`}
       title="Ctrl/⌘-click or middle-click to open in a new window"
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) onOpenWindow(t.id);
@@ -565,6 +706,15 @@ export default function App(): React.ReactElement {
     [list, groupedList, density],
   );
 
+  // Flattened header+row sequence the sidebar actually renders — see
+  // useAnimatedEntries/useFlipMove above for why this is flat rather than
+  // nested per-group fragments: a task moving between grouped sections is
+  // then just a position change of the same React key, so it animates as a
+  // move instead of unmounting from one section and remounting in another.
+  const listEntries = useMemo(() => buildListEntries(density, list, groupedList), [density, list, groupedList]);
+  const renderedEntries = useAnimatedEntries(listEntries);
+  useFlipMove(listRef);
+
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓ (not Shift — that's the project switcher below), or vim-style
   // j/k (the latter ignored while typing in a field). Scoped to the Requests
@@ -892,36 +1042,27 @@ export default function App(): React.ReactElement {
                 {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
               </li>
             )}
-            {density === 'grouped'
-              ? GROUPS.map((g) => {
-                  const items = groupedList[g.key];
-                  if (!items.length) return null;
-                  return (
-                    <React.Fragment key={g.key}>
-                      <li className="task-group-header">{g.label}</li>
-                      {items.map((t) => (
-                        <TaskRow
-                          key={t.id}
-                          task={t}
-                          isSelected={selected === t.id}
-                          density={density}
-                          onSelect={selectRow}
-                          onOpenWindow={openRowWindow}
-                        />
-                      ))}
-                    </React.Fragment>
-                  );
-                })
-              : list.map((t) => (
-                  <TaskRow
-                    key={t.id}
-                    task={t}
-                    isSelected={selected === t.id}
-                    density={density}
-                    onSelect={selectRow}
-                    onOpenWindow={openRowWindow}
-                  />
-                ))}
+            {renderedEntries.map((e) =>
+              e.kind === 'header' ? (
+                <li
+                  key={e.key}
+                  data-flip-key={e.key}
+                  className={`task-group-header ${e.exiting ? 'exiting' : ''}`}
+                >
+                  {e.label}
+                </li>
+              ) : (
+                <TaskRow
+                  key={e.key}
+                  task={e.task}
+                  isSelected={selected === e.task.id}
+                  density={density}
+                  exiting={e.exiting}
+                  onSelect={selectRow}
+                  onOpenWindow={openRowWindow}
+                />
+              ),
+            )}
           </ul>
         )}
       </aside>

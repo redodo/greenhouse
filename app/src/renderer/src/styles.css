@@ -454,6 +454,51 @@ samp {
   letter-spacing: 0.04em;
   color: var(--muted);
 }
+/* Appear/disappear for request rows and section headers (M3 "Emphasized"
+   motion, same easing tokens as the sheets/popovers below). A new key is a
+   genuinely new DOM node, so the entrance is just a mount keyframe — no JS
+   needed. Exit is handled by App.tsx keeping the departing element mounted
+   an extra beat with `.exiting` applied (see useAnimatedEntries) so this
+   transition has time to play; collapsing `max-height` is a real layout
+   change, so rows below it reflow smoothly as a side effect, no separate
+   "move" animation required for that case (a pure reorder with no add/remove
+   still needs the FLIP transform useFlipMove applies inline). The 160px
+   max-height baseline is just generous headroom above any row's real height
+   so it never clips during the entrance. */
+.task-item,
+.task-group-header {
+  overflow: hidden;
+  max-height: 160px;
+  animation: m3-list-in 200ms var(--m3-emphasized-decelerate);
+}
+.task-item.exiting,
+.task-group-header.exiting {
+  animation: none;
+  transition:
+    max-height 220ms var(--m3-emphasized-accelerate),
+    opacity 160ms var(--m3-emphasized-accelerate),
+    padding-block 220ms var(--m3-emphasized-accelerate);
+  max-height: 0;
+  opacity: 0;
+  padding-block: 0;
+  pointer-events: none;
+}
+@keyframes m3-list-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-item,
+  .task-group-header {
+    animation: none;
+  }
+  .task-item.exiting,
+  .task-group-header.exiting {
+    transition: none;
+  }
+}
 .task-item:hover {
   background: var(--panel2);
 }
