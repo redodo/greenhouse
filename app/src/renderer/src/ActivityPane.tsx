@@ -227,6 +227,10 @@ export function ActivitySheet({
   const atBottomRef = useRef(true);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
+  // The inline box this expanded from — hidden (space kept) while open so it
+  // reads as that exact box lifting out and growing, with no duplicate left
+  // behind; restored on unmount (the reverse morph lands back on it).
+  const anchorElRef = useRef<HTMLElement | null>(null);
 
   // The viewport-coord origin of a position:fixed child of this sheet's parent.
   // Usually (0,0) — but if some ancestor (a transform, filter, or `contain`)
@@ -243,12 +247,16 @@ export function ActivitySheet({
     return { x: r.left, y: r.top };
   };
 
+  const findAnchor = (scroller: HTMLElement): HTMLElement | null =>
+    scroller.querySelector(`[data-activity-key="${CSS.escape(activityKey)}"]`);
+
   // Geometry the box morphs between, in the fixed element's own coord space.
-  // The expanded target fills the conversation's scroll viewport: it starts at
-  // the sticky header's *current* bottom (the header shrinks with scroll, so
-  // this honors the reduced viewport it carves out) and leaves a margin on the
-  // other three sides. clientWidth excludes the scroller's scrollbar so the box
-  // clears it. The anchor is the clicked inline box's live rect.
+  // The expanded target fills the conversation's scroll viewport vertically —
+  // starting at the sticky header's *current* bottom (the header shrinks with
+  // scroll, so this honors the reduced viewport it carves out) down to a bottom
+  // margin — and horizontally matches the conversation column (.convo-timeline,
+  // the comments' max-width), so it lines up with the messages it expands from.
+  // The anchor is the clicked inline box's live rect.
   const measure = (): { anchor: Rect; target: Rect } | null => {
     const sheet = sheetRef.current;
     const scroller = sheet?.closest('.detail') as HTMLElement | null;
@@ -258,15 +266,15 @@ export function ActivitySheet({
     const sticky = scroller.querySelector('.detail-sticky') as HTMLElement | null;
     const stickyBottom = sticky ? sticky.getBoundingClientRect().bottom : dr.top;
     const top = stickyBottom + SHEET_GAP;
+    const col = scroller.querySelector('.convo-timeline') as HTMLElement | null;
+    const cr = col?.getBoundingClientRect();
     const target: Rect = {
       top: top - o.y,
-      left: dr.left + SHEET_MARGIN - o.x,
-      width: scroller.clientWidth - 2 * SHEET_MARGIN,
+      left: (cr ? cr.left : dr.left + SHEET_MARGIN) - o.x,
+      width: cr ? cr.width : scroller.clientWidth - 2 * SHEET_MARGIN,
       height: dr.bottom - SHEET_MARGIN - top,
     };
-    const anchorEl = scroller.querySelector(
-      `[data-activity-key="${CSS.escape(activityKey)}"]`,
-    ) as HTMLElement | null;
+    const anchorEl = findAnchor(scroller);
     if (!anchorEl) return { anchor: target, target };
     const ar = anchorEl.getBoundingClientRect();
     const anchor: Rect = {
@@ -286,8 +294,15 @@ export function ActivitySheet({
   // it to the expanded rect so it reads as that same box enlarging.
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
+    const scroller = sheet?.closest('.detail') as HTMLElement | null;
     const m = measure();
     if (!sheet || !m) return;
+    // Hide the inline box (keeping its layout space) so the overlay reads as
+    // that same box moving/growing rather than a copy floating over it.
+    if (scroller) {
+      anchorElRef.current = findAnchor(scroller);
+      if (anchorElRef.current) anchorElRef.current.style.visibility = 'hidden';
+    }
     if (reduce) {
       applyRect(sheet, m.target);
       sheet.style.borderRadius = '12px';
@@ -364,6 +379,16 @@ export function ActivitySheet({
     return () => {
       bd.removeEventListener('wheel', block);
       bd.removeEventListener('touchmove', block);
+    };
+  }, []);
+
+  // Restore the inline box when the sheet goes away — the reverse morph has
+  // landed back on its spot, so revealing it hands off seamlessly. Runs for
+  // any unmount (close morph, or the sheet key coalescing to null), so the box
+  // is never left permanently hidden.
+  useEffect(() => {
+    return () => {
+      if (anchorElRef.current) anchorElRef.current.style.visibility = '';
     };
   }, []);
 
