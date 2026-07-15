@@ -140,8 +140,10 @@ function computeGaps(file: DiffFile): Gap[] {
 // Client-side expansion state for one gap: `start`/`end` shrink inward from
 // the initial `rangeStart`/`rangeEnd` as chunks are revealed; `headLines`
 // (revealed expanding downward, appended) and `tailLines` (revealed expanding
-// upward, prepended) are already in file order, so rendering is just
-// `headLines` then the control (if anything remains) then `tailLines`.
+// upward, prepended) are already in file order. Rendering is `headLines`, then
+// the control (if anything remains) between them, then `tailLines` — so the
+// control always sits at the still-hidden `[start, end]` middle and visibly
+// moves toward wherever the gap actually shrank to.
 type GapExpansion = {
   start: number;
   end: number | null;
@@ -156,6 +158,10 @@ function gapRemaining(gap: Gap, state: GapExpansion | undefined): number | null 
   if (end == null) return state?.exhausted ? 0 : null;
   const start = state ? state.start : gap.rangeStart;
   return end - start + 1;
+}
+
+function gapLabel(remaining: number | null): string {
+  return remaining != null ? `${remaining} hidden line${remaining === 1 ? '' : 's'}` : 'more lines';
 }
 
 // Turn fetched raw text into DiffLines, computing oldNo from the gap's fixed
@@ -1182,25 +1188,15 @@ const FileDiff = React.memo(function FileDiff({
     );
   };
 
-  // Already-revealed context lines for a gap — real content rows, rendered
-  // like any other line (threads/composer/drag all work the same way).
-  const renderGapLines = (gap: Gap, state: GapExpansion | undefined) => (
-    <React.Fragment key={gap.id}>
-      {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, highlightLine(l.text, lang)))}
-      {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, highlightLine(l.text, lang)))}
-    </React.Fragment>
-  );
-
-  // The gap's still-open arrow button(s), sized to slot into the same two
-  // gutter <td>s a row's old/new line numbers would otherwise occupy — no
-  // separate row just to host them (GitHub puts them in the header row's own
-  // gutter). A one-directional gap (top/bottom) centers its single button
-  // across both columns; a two-directional gap (between hunks) gets one
-  // button per column. Returns null once the gap is fully expanded.
+  // The gap's still-open arrow button(s), sized to slot into the two gutter
+  // <td>s a row's old/new line numbers would otherwise occupy. A one-directional
+  // gap (top/bottom) centers its single button across both columns; a
+  // two-directional gap (between hunks) gets one button per column. Returns null
+  // once the gap is fully expanded.
   const renderGapGutter = (gap: Gap, state: GapExpansion | undefined): React.ReactElement | null => {
     const remaining = gapRemaining(gap, state);
     if (remaining === 0) return null;
-    const label = remaining != null ? `${remaining} hidden line${remaining === 1 ? '' : 's'}` : 'more lines';
+    const label = gapLabel(remaining);
     const headBtn = gap.hasHead ? (
       <button
         className="expand-btn"
@@ -1236,21 +1232,28 @@ const FileDiff = React.memo(function FileDiff({
     );
   };
 
-  // The trailing (after-the-last-hunk) gap has no following hunk header to
-  // borrow a gutter from, so it gets a minimal row of its own — still just
-  // the gutter button, no separate label row.
-  const renderTrailingGap = (gap: Gap) => {
+  // Render one gap top-to-bottom: the lines already revealed by expanding
+  // downward (headLines), then — if anything is still hidden — the expand
+  // control on its own row marking the remaining `[start, end]` range, then the
+  // lines revealed by expanding upward (tailLines). Keeping the control between
+  // the two is what makes it follow the gap: expanding up grows tailLines below
+  // it (so it rides up above the newly-shown lines), expanding down grows
+  // headLines above it (so it rides down), and the arrows shown are always the
+  // ones that point at real hidden lines. Works for every gap — top, mid-file,
+  // and trailing — since it never borrows the following hunk header's gutter.
+  const renderGap = (gap: Gap) => {
     const state = gapState[gap.id];
     const cells = renderGapGutter(gap, state);
     return (
       <React.Fragment key={gap.id}>
-        {renderGapLines(gap, state)}
+        {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, highlightLine(l.text, lang)))}
         {cells && (
           <tr className="hunk gap-only">
             {cells}
-            <td className="code" />
+            <td className="code gap-label">{gapLabel(gapRemaining(gap, state))}</td>
           </tr>
         )}
+        {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, highlightLine(l.text, lang)))}
       </React.Fragment>
     );
   };
@@ -1285,24 +1288,19 @@ const FileDiff = React.memo(function FileDiff({
         <tbody>
           {file.hunks.map((h, hi) => {
             const gap = gapBefore.get(hi);
-            const gapCells = gap ? renderGapGutter(gap, gapState[gap.id]) : null;
             return (
               <React.Fragment key={hi}>
-                {gap && renderGapLines(gap, gapState[gap.id])}
+                {gap && renderGap(gap)}
                 <tr className="hunk">
-                  {gapCells ?? (
-                    <>
-                      <td className="ln" />
-                      <td className="ln" />
-                    </>
-                  )}
+                  <td className="ln" />
+                  <td className="ln" />
                   <td className="code">{`@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`}</td>
                 </tr>
                 {h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
               </React.Fragment>
             );
           })}
-          {bottomGap && renderTrailingGap(bottomGap)}
+          {bottomGap && renderGap(bottomGap)}
         </tbody>
       </table>
       )}

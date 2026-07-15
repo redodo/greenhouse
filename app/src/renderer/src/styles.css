@@ -2248,12 +2248,17 @@ tr.hunk td.code {
   color: #9a9aaa;
 }
 /* expand-context (GitHub-style arrows to reveal hidden diff context): the
-   button(s) sit in the same gutter columns a row's line numbers would
-   otherwise use — on the hunk-header row right after the gap, or (for the
-   trailing gap, with no hunk to borrow a header from) a minimal row of its
-   own — never a separate full-width row just to hold them. */
+   control gets its own row, positioned at the still-hidden middle of the gap
+   (between the already-revealed head/tail lines) so it tracks the gap as it
+   shrinks. The arrow button(s) sit in the gutter columns a row's line numbers
+   would otherwise use; the code cell marks how many lines are still hidden. */
 tr.hunk.gap-only td {
   background: #09041f;
+}
+td.code.gap-label {
+  font-size: 11px;
+  font-style: italic;
+  color: #7a7a9a;
 }
 .ln.gap-gutter {
   padding: 0;
