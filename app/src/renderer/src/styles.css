@@ -482,8 +482,9 @@ samp {
   background: var(--accent);
   clip-path: circle(50%);
   animation:
-    m3-morph 3.5s ease-in-out infinite,
-    m3-rotate 1.75s linear infinite;
+    m3-morph 4.2s var(--m3-emphasized) infinite,
+    m3-rotate 2.1s linear infinite,
+    m3-scale 0.6s ease-in-out infinite;
 }
 .task-item .ti-title {
   flex: 1;
@@ -2641,12 +2642,33 @@ button.primary {
 }
 /* M3-expressive loading indicator: a filled orange shape that morphs through
    the Material 3 IndeterminateIndicatorPolygons sequence (soft-burst, 9-sided
-   cookie, pentagon, pill, sunny, 4-sided cookie, oval) while it rotates. The
-   shapes are rounded polygons sampled as clip-path point sets by
-   scripts/gen-m3-shapes.mjs — all with the same point count/order so the
-   browser interpolates (morphs) smoothly between them. `background:
+   cookie, pentagon, pill, sunny, 4-sided cookie, oval) while it rotates and
+   gently throbs. The shapes are rounded polygons sampled as clip-path point
+   sets by scripts/gen-m3-shapes.mjs — all with the same point count/order so
+   the browser interpolates (morphs) smoothly between them. `background:
    currentColor` keeps every existing `.spinner { color: ... }` override
-   working as the fill color. */
+   working as the fill color.
+
+   Motion mirrors M3: each shape-to-shape morph uses the "Emphasized" easing
+   (--m3-emphasized: snappy take-off, very soft landing — see gen-m3-shapes.mjs
+   for how the two-segment path interpolator is sampled into linear()), and a
+   subtle scale pulse (m3-scale) swells the shape slightly right as each morph
+   comes to rest, the way M3's indicator does. Rotation and scale use the
+   independent `rotate`/`scale` transform properties so they compose instead of
+   clobbering one shared `transform`. Durations are a touch longer than a plain
+   spinner so the soft landings read. */
+:root {
+  --m3-emphasized: linear(
+    0 0%, 0.0006 0.86%, 0.0025 1.78%, 0.006 2.74%, 0.0113 3.74%, 0.0186 4.76%,
+    0.0281 5.8%, 0.0402 6.86%, 0.0549 7.91%, 0.0725 8.96%, 0.0933 9.99%,
+    0.1174 11%, 0.1452 11.98%, 0.1768 12.91%, 0.2124 13.8%, 0.2523 14.62%,
+    0.2967 15.38%, 0.3459 16.07%, 0.4 16.67%, 0.4678 17.37%, 0.5312 18.15%,
+    0.5903 19.08%, 0.6451 20.22%, 0.6957 21.66%, 0.7422 23.46%, 0.7846 25.69%,
+    0.823 28.44%, 0.8575 31.77%, 0.8881 35.76%, 0.9148 40.47%, 0.9378 45.99%,
+    0.957 52.38%, 0.9727 59.72%, 0.9847 68.07%, 0.9933 77.53%, 0.9983 88.14%,
+    1 100%
+  );
+}
 .spinner {
   display: inline-block;
   width: 0.85em;
@@ -2657,12 +2679,27 @@ button.primary {
   margin-left: auto;
   clip-path: circle(50%);
   animation:
-    m3-morph 3.5s ease-in-out infinite,
-    m3-rotate 1.75s linear infinite;
+    m3-morph 4.2s var(--m3-emphasized) infinite,
+    m3-rotate 2.1s linear infinite,
+    m3-scale 0.6s ease-in-out infinite;
 }
 @keyframes m3-rotate {
   to {
-    transform: rotate(360deg);
+    rotate: 360deg;
+  }
+}
+/* one throb per shape transition (0.6s = 4.2s / 7 shapes): stay put, then a
+   small swell that settles back exactly as the morph lands */
+@keyframes m3-scale {
+  0%,
+  62% {
+    scale: 1;
+  }
+  85% {
+    scale: 1.06;
+  }
+  100% {
+    scale: 1;
   }
 }
 @keyframes pulse {

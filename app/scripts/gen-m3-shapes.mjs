@@ -84,4 +84,39 @@ ORDER.forEach((name, i) => {
 // close the loop back to the first shape
 out += `  100% { clip-path: ${poly(SHAPES[ORDER[0]])}; }\n`
 out += '}\n'
+
+// --- M3 "Emphasized" easing (md.sys.motion.easing.emphasized) ---
+// Snappy take-off, very soft landing. It's a two-segment cubic path
+// interpolator, not a single cubic-bezier, so it can't be written as
+// cubic-bezier(...); we sample it into a CSS linear() easing instead.
+// Path: M 0,0 C .05,0 .133333,.06 .166666,.4 C .208333,.82 .25,1 1,1
+const EMPHASIZED_SEGMENTS = [
+  [[0, 0], [0.05, 0], [0.133333, 0.06], [0.166666, 0.4]],
+  [[0.166666, 0.4], [0.208333, 0.82], [0.25, 1], [1, 1]],
+]
+function cubicAt(seg, u) {
+  const [p0, p1, p2, p3] = seg
+  const v = 1 - u
+  const a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u
+  return [
+    a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
+    a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1],
+  ]
+}
+const easePts = []
+EMPHASIZED_SEGMENTS.forEach((seg, si) => {
+  const stepsPerSeg = 18
+  for (let i = si === 0 ? 0 : 1; i <= stepsPerSeg; i++) {
+    easePts.push(cubicAt(seg, i / stepsPerSeg))
+  }
+})
+const easing =
+  'linear(\n  ' +
+  easePts
+    .map(([x, y]) => `${y.toFixed(4).replace(/\.?0+$/, '')} ${(x * 100).toFixed(2).replace(/\.?0+$/, '')}%`)
+    .join(',\n  ') +
+  '\n)'
+out += `\n/* --emphasized: md.sys.motion.easing.emphasized, for --morph-ease below */\n`
+out += `:root {\n  --m3-emphasized: ${easing};\n}\n`
+
 process.stdout.write(out)
