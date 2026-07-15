@@ -84,6 +84,32 @@ function isDraft(t: Task): boolean {
   return t.lifecycle === 'DRAFT';
 }
 
+function parseContextDirs(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+// A draft counts as "touched" the same way DraftDetail's own dirty check does
+// (title/request text/context dirs) — kept in sync with DraftDetail.tsx's
+// `dirty`, since by the time a field is persisted here any pasted attachments
+// are already folded into request_text.
+function isTouchedDraft(t: Task): boolean {
+  return !!t.title.trim() || !!t.request_text.trim() || parseContextDirs(t.context_dirs).length > 0;
+}
+
+// State [1] of the new-request state machine: a freshly-created, untouched
+// draft. It's never shown in the sidebar and is silently discarded (same as
+// Cancel, minus the confirmation dialog since there's nothing to lose) the
+// moment the user navigates away from it.
+function isEmptyDraft(t: Task): boolean {
+  return isDraft(t) && t.draft_saved !== 1 && !isTouchedDraft(t);
+}
+
 function byInboxOrder(a: Task, b: Task): number {
   const r = Number(isResolved(a)) - Number(isResolved(b));
   if (r !== 0) return r;
@@ -164,7 +190,7 @@ const TaskRow = React.memo(function TaskRow({
           <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
         )}
         <span className={`ti-title ${t.unread ? 'unread' : ''}`}>
-          {isDraft(t) && !t.title.trim() ? <em className="ti-placeholder">new request</em> : t.title}
+          {isDraft(t) && !t.title.trim() ? <em className="ti-placeholder">untitled draft</em> : t.title}
         </span>
         {density === 'compact' && needsAttention(t) && (
           <span className="ti-chip" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }}>
@@ -459,21 +485,43 @@ export default function App(): React.ReactElement {
     return off;
   }, []);
 
+  // Navigating away from an untouched draft (selecting a different request,
+  // switching projects, deselecting it, etc.) is the same as hitting Cancel —
+  // there's nothing in it worth keeping around, and it was never shown in the
+  // sidebar in the first place (see isEmptyDraft/GROUPS above).
+  const prevSelectedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const prevId = prevSelectedRef.current;
+    prevSelectedRef.current = selected;
+    if (prevId && prevId !== selected) {
+      const prevTask = tasks[prevId];
+      if (prevTask && isEmptyDraft(prevTask)) window.api.deleteTask(prevId);
+    }
+  }, [selected, tasks]);
+
   const projectList = Object.values(projects).sort((a, b) => a.created_at - b.created_at);
   // The current project's requests, inbox-ordered — shared by the sidebar
   // list and the keyboard-navigation effect below (kept in sync by construction
   // instead of each re-deriving its own filtered/sorted copy of `tasks`).
   const list = useMemo(
-    () => Object.values(tasks).filter((t) => t.project_id === selectedProject).sort(byInboxOrder),
+    () =>
+      Object.values(tasks)
+        .filter((t) => t.project_id === selectedProject && !isEmptyDraft(t))
+        .sort(byInboxOrder),
     [tasks, selectedProject],
   );
   // New requests are now composed in place (a DRAFT task in the Draft section),
   // not in a separate window: create the draft and select it so the detail pane
   // shows its compose form. The task:updated event from createDraft lands in
   // `tasks` before this promise resolves, so the row is present when selected.
+  // If the currently-open request is already an untouched draft, there's
+  // nothing to gain from creating another one — state [1] of the new-request
+  // state machine only ever has room for one at a time.
   const requestNewTask = () => {
     if (!selectedProject) return;
     setProjectPage('requests');
+    const cur = selected ? tasks[selected] : undefined;
+    if (cur && isEmptyDraft(cur)) return;
     window.api.createDraft(selectedProject).then((id) => setSelected(id));
   };
   // Ctrl/⌘- or middle-click on New request: compose the draft in its own popout
