@@ -2011,6 +2011,7 @@ samp {
   width: 100%;
   text-align: left;
   border: none;
+  border-radius: 0; /* .tree-file is a <button>; undo the global button rule's radius so its active border matches .task-item's straight edge */
   background: none;
   padding: 4px 8px;
   font-size: 12.5px;
