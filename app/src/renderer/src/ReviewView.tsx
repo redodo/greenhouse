@@ -215,7 +215,6 @@ function CommitHeader({
       <div className="chc-meta">
         <span className="chc-author">{c.author}</span>
         <span>committed on {c.date}</span>
-        {!readOnly && <span className="chc-hint">comments here anchor to this commit</span>}
         <code className="chc-sha" title={c.sha}>
           commit {c.shortSha}
         </code>

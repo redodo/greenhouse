@@ -2078,9 +2078,6 @@ samp {
   font-weight: 600;
   color: var(--text);
 }
-.chc-hint {
-  font-style: italic;
-}
 .chc-sha {
   margin-left: auto;
   color: #9cc2f0;
