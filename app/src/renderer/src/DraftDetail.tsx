@@ -245,6 +245,23 @@ export default function DraftDetail({ task }: { task: Task }): React.ReactElemen
     window.api.deleteTask(task.id);
   };
 
+  // Escape is equivalent to pressing Cancel on a freshly-composed (unsaved)
+  // draft. A kept draft has no Cancel button, so Escape is a no-op there —
+  // except to back out of the confirm dialog, same as Escape does elsewhere.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (confirmDelete) {
+        setConfirmDelete(false);
+      } else if (!saved) {
+        cancel();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmDelete, saved, dirty]);
+
   const create = async () => {
     if (!canStart || starting || !project) return;
     setStarting(true);
