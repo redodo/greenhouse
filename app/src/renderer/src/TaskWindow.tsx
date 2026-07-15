@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import type { Task } from './env';
 import TaskDetail from './TaskDetail';
+import DraftDetail from './DraftDetail';
 
 // Standalone popout window showing a single request (no sidebar) — opened via
-// ctrl/cmd-click on a request. Subscribes to updates for just this task.
+// ctrl/cmd-click on a request. Subscribes to updates for just this task. A
+// DRAFT task shows the same in-pane compose form as the main window; once it's
+// started (Create task) it flips lifecycle and this re-renders as TaskDetail,
+// and Cancel/Delete emits task:deleted which closes the window below.
 export default function TaskWindow({ taskId }: { taskId: string }): React.ReactElement {
   const [task, setTask] = useState<Task | null>(null);
 
@@ -16,8 +20,8 @@ export default function TaskWindow({ taskId }: { taskId: string }): React.ReactE
   }, [taskId]);
 
   useEffect(() => {
-    if (task) document.title = task.title;
-  }, [task?.title]);
+    if (task) document.title = task.lifecycle === 'DRAFT' ? task.title || 'New request' : task.title;
+  }, [task?.title, task?.lifecycle]);
 
   // Ctrl/⌘-W closes this popout window.
   useEffect(() => {
@@ -34,7 +38,11 @@ export default function TaskWindow({ taskId }: { taskId: string }): React.ReactE
   return (
     <main className="detail popout-window">
       {task ? (
-        <TaskDetail task={task} />
+        task.lifecycle === 'DRAFT' ? (
+          <DraftDetail task={task} />
+        ) : (
+          <TaskDetail task={task} />
+        )
       ) : (
         <div className="placeholder">Loading…</div>
       )}

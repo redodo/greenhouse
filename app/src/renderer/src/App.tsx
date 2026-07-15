@@ -476,6 +476,13 @@ export default function App(): React.ReactElement {
     setProjectPage('requests');
     window.api.createDraft(selectedProject).then((id) => setSelected(id));
   };
+  // Ctrl/⌘- or middle-click on New request: compose the draft in its own popout
+  // window instead of the main pane (mirrors ctrl-clicking an existing row).
+  // The draft still lands in the sidebar's Draft section via the broadcast.
+  const requestNewTaskWindow = () => {
+    if (!selectedProject) return;
+    window.api.createDraft(selectedProject).then((id) => window.api.openTaskWindow(id));
+  };
 
   // Stable identities so memoized TaskRow children below only re-render for
   // the task they actually apply to (see TaskRow's comment).
@@ -772,9 +779,16 @@ export default function App(): React.ReactElement {
           <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
           <button
             className="new-btn"
-            title="New request (press r)"
+            title="New request (press r; Ctrl/⌘-click or middle-click to open in a new window)"
             disabled={!selectedProject}
-            onClick={requestNewTask}
+            onClick={(e) => {
+              if (e.ctrlKey || e.metaKey) requestNewTaskWindow();
+              else requestNewTask();
+            }}
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
+            onAuxClick={(e) => {
+              if (e.button === 1) requestNewTaskWindow();
+            }}
           >
             + New request
           </button>
