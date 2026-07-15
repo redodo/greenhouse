@@ -636,6 +636,7 @@ export default function ReviewView({
       viewed ? n.add(file.path) : n.delete(file.path); // viewing collapses; unviewing expands
       return n;
     });
+    if (viewed) document.getElementById(fileDomId(file.path))?.scrollIntoView({ block: 'start' });
   }, [taskId]);
 
   // Computed before the early returns below (and the eager-paths useMemo
