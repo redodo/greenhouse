@@ -208,50 +208,51 @@ export class MergeConflictError extends Error {}
 // --- Merge to base -----------------------------------------------------------
 // Integrate the task's work directly into the host repo's base branch. Unlike
 // adopt, this DOES advance the base branch — for small projects where a
-// separate branch + PR is unnecessary. If base is the branch checked out in the
-// host worktree it must be clean, and the merge lands in the working tree;
-// otherwise the ref is advanced without touching any worktree. Fast-forwards
-// when possible. Throws on conflicts, leaving every ref/worktree untouched.
+// separate branch + PR is unnecessary. The task's commits are always rebased
+// onto the base tip first (in the clone's working tree, which is still around
+// at this point) so the result is a linear fast-forward — no merge commit, no
+// history interleaved with whatever landed on base in the meantime. If base is
+// the branch checked out in the host worktree it must be clean, and the
+// fast-forward lands in the working tree; otherwise the ref is advanced
+// without touching any worktree. Throws on conflicts, leaving every
+// ref/worktree untouched.
 export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
   if (!base) throw new Error('a base branch is required');
-  const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
 
   if (git(hostRepoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${base}`]).code !== 0) {
     throw new Error(`base branch "${base}" does not exist in the host repo`);
   }
+  const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', base]);
 
-  // bring the commits' objects into the host repo
+  // Rebase the task branch onto the base tip inside the clone's own working
+  // tree, so the history that lands on base is linear.
+  gitOrThrow(cloneRepoDir, ['fetch', hostRepoDir, base]);
+  gitOrThrow(cloneRepoDir, ['checkout', taskBranch]);
+  const r = git(cloneRepoDir, ['rebase', baseSha]);
+  if (r.code !== 0) {
+    git(cloneRepoDir, ['rebase', '--abort']);
+    throw new MergeConflictError(`rebase onto ${base} has conflicts — resolve them manually`);
+  }
+  const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
+
+  // bring the rebased commits' objects into the host repo
   gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
 
-  const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', base]);
   const bare = git(hostRepoDir, ['rev-parse', '--is-bare-repository']).out === 'true';
   const head = git(hostRepoDir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   const isCheckedOut = !bare && head.code === 0 && head.out === base;
 
   if (isCheckedOut) {
-    // Working tree is on base — require it clean, then merge for real so the
-    // result shows up in the user's working tree.
+    // Working tree is on base — require it clean, then fast-forward for real
+    // so the result shows up in the user's working tree.
     if (git(hostRepoDir, ['status', '--porcelain']).out) {
       throw new Error(`working tree at ${base} has uncommitted changes — commit or stash first`);
     }
-    const r = git(hostRepoDir, ['merge', '--no-ff', '-m', `Merge ${taskBranch} into ${base}`, sha]);
-    if (r.code !== 0) {
-      git(hostRepoDir, ['merge', '--abort']);
-      throw new MergeConflictError(`merge into ${base} failed: ${r.err || r.out}`);
-    }
-  } else if (git(hostRepoDir, ['merge-base', '--is-ancestor', baseSha, sha]).code === 0) {
-    // base isn't checked out and the work is ahead — fast-forward the ref.
-    gitOrThrow(hostRepoDir, ['update-ref', `refs/heads/${base}`, sha, baseSha]);
+    gitOrThrow(hostRepoDir, ['merge', '--ff-only', sha]);
   } else {
-    // base isn't checked out and the histories diverged — write a merge commit
-    // from the merged tree without touching any worktree.
-    const t = git(hostRepoDir, ['merge-tree', '--write-tree', baseSha, sha]);
-    if (t.code !== 0) throw new MergeConflictError(`merge into ${base} has conflicts — resolve them manually`);
-    const tree = t.out.split('\n')[0];
-    const commit = gitOrThrow(hostRepoDir, [
-      'commit-tree', tree, '-p', baseSha, '-p', sha, '-m', `Merge ${taskBranch} into ${base}`,
-    ]);
-    gitOrThrow(hostRepoDir, ['update-ref', `refs/heads/${base}`, commit, baseSha]);
+    // base isn't checked out — the rebase guarantees base is now an ancestor,
+    // so this is always a fast-forward.
+    gitOrThrow(hostRepoDir, ['update-ref', `refs/heads/${base}`, sha, baseSha]);
   }
   return { branch: base, baseSha, taskSha: sha };
 }

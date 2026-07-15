@@ -180,16 +180,21 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   objects into the host repo and creates a **new branch** pointing at its tip —
   it never touches `base_branch` and isn't gated by mergeability (there's
   nothing to conflict with). **Merge to base** integrates the work directly
-  into `base_branch` — advancing it — via `merge --no-ff` (if `base_branch` is
-  checked out in the host working tree, which must be clean) or a fast-forward
-  /synthetic merge commit via `git merge-tree` otherwise; this path *is* gated
-  by mergeability (blocked on `CONFLICTS`). This is a case where the code has
-  outgrown `design/orchestrator.md` §2/§8, which only documents the
-  rebase+fast-forward Adopt flow and doesn't mention Merge-to-base or the
-  `MERGED` lifecycle state at all — the design doc's Adopt description (rebase
-  onto current base tip, then fast-forward) doesn't match what `adopt()`
-  actually does either. Mergeability (`CLEAN`/`CONFLICTS`, via `git
-  merge-tree`) is recomputed after every `submit_for_review`.
+  into `base_branch` — advancing it. It always rebases the task branch onto
+  the base tip first (in the clone's still-live working tree) so the result
+  is a clean fast-forward — no merge commit, no history interleaved with
+  whatever else landed on base meanwhile — then fast-forwards `base_branch`
+  to it (`merge --ff-only` if `base_branch` is checked out in the host
+  working tree, which must be clean; otherwise a plain ref update). This path
+  *is* gated by mergeability (blocked on `CONFLICTS`); a rebase conflict here
+  triggers the same "ask the agent to rebase" flow as a stale mergeability
+  check. This is a case where the code has outgrown `design/orchestrator.md`
+  §2/§8, which only documents the rebase+fast-forward Adopt flow and doesn't
+  mention Merge-to-base or the `MERGED` lifecycle state at all — the design
+  doc's Adopt description (rebase onto current base tip, then fast-forward)
+  doesn't match what `adopt()` actually does either. Mergeability
+  (`CLEAN`/`CONFLICTS`, via `git merge-tree`) is recomputed after every
+  `submit_for_review`.
 
 ### Review view
 
