@@ -252,6 +252,13 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [tab, setTab] = useState<ReviewTab>('conversation');
+  // Kept in sync so the scroll handler below (defined in an effect keyed only
+  // on task.id, so it doesn't get recreated on every tab switch) can read the
+  // tab that's current *at scroll time* rather than the one at mount time.
+  const tabRef = useRef(tab);
+  useEffect(() => {
+    tabRef.current = tab;
+  }, [tab]);
   const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   const activity = useActivity(task.id);
@@ -357,6 +364,13 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
         scrollMemory.set(task.id, scroller.scrollTop);
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => window.api.saveTaskScroll(task.id, scroller.scrollTop), 500);
+        // Scrolling the conversation down to its most recent message is as
+        // much "reading" the request as reopening it — mark it read rather
+        // than requiring the user to leave and come back. markTaskRead is a
+        // no-op once already read, so no need to gate this on task.unread.
+        const atBottom =
+          scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
+        if (tabRef.current === 'conversation' && atBottom) window.api.markTaskRead(task.id);
       }
       if (raf) return;
       raf = requestAnimationFrame(() => {
@@ -416,6 +430,15 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     if (task.unread) window.api.markTaskRead(task.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id]);
+  // Looking at the commits or the files changed is just as much "reading"
+  // the request as opening it — mark it read the moment the user switches to
+  // either tab. Same reasoning as above for depending only on `tab`, not
+  // task.unread: a live update flipping it unread while already parked on
+  // Commits/Files shouldn't get silently cleared again.
+  useEffect(() => {
+    if ((tab === 'commits' || tab === 'files') && task.unread) window.api.markTaskRead(task.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
   // keep the rename draft in sync without resetting the tab on rename
   useEffect(() => {
     setEditingTitle(false);
