@@ -11,6 +11,11 @@ const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first' },
 ];
 
+const MODE_OPTIONS: { key: string; label: string; hint: string }[] = [
+  { key: 'dark', label: 'Dark', hint: 'Dark surfaces (default)' },
+  { key: 'light', label: 'Light', hint: 'Light surfaces' },
+];
+
 const DIFF_LAYOUT_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'unified', label: 'Unified', hint: 'One column — changes shown inline, GitHub "Unified" style' },
   { key: 'split', label: 'Split', hint: 'Two columns — old on the left, new on the right, GitHub "Split" style' },
@@ -40,6 +45,7 @@ function ConfigForm({
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
   const [theme, setTheme] = useState('purple');
+  const [mode, setMode] = useState('dark');
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
@@ -58,6 +64,7 @@ function ConfigForm({
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
       setTheme(c.settings.theme || 'purple');
+      setMode(c.settings.mode === 'light' ? 'light' : 'dark');
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
@@ -113,6 +120,14 @@ function ConfigForm({
   const chooseTheme = async (v: string) => {
     setTheme(v);
     const c = await window.api.saveSettings({ theme: v });
+    setConfig(c);
+  };
+
+  // Cosmetic + apply-immediately: main.tsx flips the document's data-mode
+  // attribute on config:updated, independent of the theme's hue.
+  const chooseMode = async (v: string) => {
+    setMode(v);
+    const c = await window.api.saveSettings({ mode: v });
     setConfig(c);
   };
 
@@ -262,6 +277,25 @@ function ConfigForm({
           >
             <span className="theme-swatch" style={{ background: themeSwatch(t) }} />
             {t.label}
+          </button>
+        ))}
+      </div>
+
+      <label className="field-label">Mode</label>
+      <p className="hint">
+        Light or dark surfaces, independent of the theme above. Applies immediately.
+      </p>
+      <div className="density-row" role="tablist" aria-label="Mode">
+        {MODE_OPTIONS.map((o) => (
+          <button
+            key={o.key}
+            type="button"
+            className={`density-btn ${mode === o.key ? 'active' : ''}`}
+            title={o.hint}
+            aria-selected={mode === o.key}
+            onClick={() => chooseMode(o.key)}
+          >
+            {o.label}
           </button>
         ))}
       </div>

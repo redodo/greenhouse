@@ -68,6 +68,13 @@
   --hue: 26;
   --sat: 0.95;
 }
+/* Purple doesn't need --hue/--sat for its own (dark) palette — it keeps the
+   :root literals above — but the light-mode block below rotates by hue for
+   every theme including purple, so it needs the pair defined too. */
+[data-theme='purple'] {
+  --hue: 262;
+  --sat: 1;
+}
 [data-theme='blue'],
 [data-theme='green'],
 [data-theme='red'],
@@ -88,6 +95,37 @@
   --stripe: hsl(var(--hue) calc(76% * var(--sat)) 8%);
   --badge-bg: hsl(var(--hue) calc(35% * var(--sat)) 27%);
   --badge-fg: hsl(var(--hue) calc(66% * var(--sat)) 83%);
+}
+/* Light mode — an independent axis from the theme picker above (main.tsx
+   applies it as a separate `data-mode` attribute, not folded into
+   `data-theme`), so any theme's hue still tints the surfaces while flipping
+   to light. Uses the same var(--hue)/var(--sat) ramp as the dark hue themes
+   above but with an inverted lightness curve; --text/--muted/--accent DO
+   change here (unlike the dark hue rotation) since the fixed dark-palette
+   values would be illegible on a light background. */
+[data-mode='light'] {
+  --bg: hsl(var(--hue) calc(45% * var(--sat)) 97%);
+  --panel: hsl(var(--hue) calc(40% * var(--sat)) 92%);
+  --panel2: hsl(var(--hue) calc(35% * var(--sat)) 86%);
+  --border: hsl(var(--hue) calc(30% * var(--sat)) 74%);
+  --surface-hover: hsl(var(--hue) calc(35% * var(--sat)) 80%);
+  --nav-rail: hsl(var(--hue) calc(35% * var(--sat)) 95%);
+  --scrollbar-hover: hsl(var(--hue) calc(25% * var(--sat)) 62%);
+  --scrollbar-active: hsl(var(--hue) calc(25% * var(--sat)) 52%);
+  --muted-tint: hsl(var(--hue) calc(20% * var(--sat)) 42%);
+  --muted-tint-dim: hsl(var(--hue) calc(15% * var(--sat)) 62%);
+  --code-bg: hsl(var(--hue) calc(20% * var(--sat)) 99%);
+  --code-bg-alt: hsl(var(--hue) calc(25% * var(--sat)) 95%);
+  --file-head-bg: hsl(var(--hue) calc(25% * var(--sat)) 93%);
+  --stripe: hsl(var(--hue) calc(25% * var(--sat)) 94%);
+  --badge-bg: hsl(var(--hue) calc(30% * var(--sat)) 84%);
+  --badge-fg: hsl(var(--hue) calc(60% * var(--sat)) 28%);
+  --text: #282018;
+  --muted: #4f6b2e;
+  --accent: #af3a03;
+  --activity-bg: #fbe4c8;
+  --activity-bg2: #f7d5a8;
+  --activity-border: #e0a860;
 }
 ::selection {
   background: #773300; /* vim Visual */
@@ -1602,9 +1640,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin: 4px 0;
 }
 .banner {
-  background: #4a2b12;
-  border: 1px solid #7a4a1e;
-  color: #f0c088;
+  background: var(--activity-bg);
+  border: 1px solid var(--activity-border);
+  color: var(--text);
   border-radius: 8px;
   padding: 10px 14px;
   margin-bottom: 18px;

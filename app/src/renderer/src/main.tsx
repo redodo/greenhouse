@@ -31,9 +31,21 @@ const applyTheme = (c: Config): void => {
   const t = c.settings.theme;
   document.documentElement.dataset.theme = THEME_KEYS.includes(t) ? t : 'purple';
 };
-window.api.getConfig().then(applyTheme);
+// Light/dark is a separate attribute from theme so either can vary
+// independently — `data-theme` still supplies the hue, `data-mode` flips the
+// lightness curve (see the [data-mode='light'] block in styles.css).
+const applyMode = (c: Config): void => {
+  document.documentElement.dataset.mode = c.settings.mode === 'light' ? 'light' : 'dark';
+};
+window.api.getConfig().then((c) => {
+  applyTheme(c);
+  applyMode(c);
+});
 window.api.onEvent(({ name, data }) => {
-  if (name === 'config:updated') applyTheme(data as Config);
+  if (name === 'config:updated') {
+    applyTheme(data as Config);
+    applyMode(data as Config);
+  }
 });
 
 // Window routing by URL hash: #new(?project=<id>) = compose window,
