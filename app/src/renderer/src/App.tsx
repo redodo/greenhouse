@@ -267,14 +267,24 @@ function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boole
 // (React already moved the DOM nodes by then), so there's no "before" frame
 // to capture separately the way a from-scratch FLIP implementation would.
 //
-// Positions are measured in the scroller's *own content* coordinates
-// (viewport rect offset by the container's edge and scroll position), not
-// raw viewport rects. Otherwise scrolling the list — `scrollIntoView` on
-// select, the per-project scroll restore, or a plain wheel scroll landing
-// between two `task:updated` re-renders — shifts every row's viewport rect
-// by the scroll delta and FLIP mistakes it for every row moving, animating
-// the whole list when nothing actually reordered. Content coordinates are
-// invariant under scroll, so only a genuine reflow/reorder registers.
+// Positions are measured with `offsetTop`/`offsetLeft` — the row's *layout*
+// offset within the scroll container — NOT `getBoundingClientRect()`. This is
+// the crux of the "list randomly moves as one" bug. A rect is the row's
+// *rendered* box, so it folds in every transform currently on the element:
+//   1. the `m3-list-in` entrance keyframe (`translateY(-6px)` → 0), and
+//   2. FLIP's own in-flight `el.animate` transform from a previous commit.
+// Sampling a rect mid-transform records a displaced baseline; the next commit
+// (a token-usage tick, a selection change, an in-place title update) samples
+// it settled, sees a phantom delta, and fires a fresh transform — which the
+// commit after that re-samples, and so on. That feedback loop is self-
+// sustaining: every stray re-render nudges the whole list by the same ~6px,
+// so it drifts "as one" with nothing actually reordering. `offsetTop`
+// excludes transforms *and* is invariant under scroll (it's a layout offset,
+// not a viewport position — so `scrollIntoView` on select, the per-project
+// scroll restore, or a wheel scroll landing between two re-renders don't shift
+// it either), so only a genuine reflow/reorder registers. (`.task-list` is
+// `position: relative` in styles.css so each row's `offsetParent` is the list
+// itself, keeping `offsetTop` a clean in-content offset.)
 function useFlipMove(containerRef: React.RefObject<HTMLElement | null>): void {
   const posRef = useRef<Map<string, { top: number; left: number }>>(new Map());
   const wasExitingRef = useRef(false);
@@ -302,15 +312,10 @@ function useFlipMove(containerRef: React.RefObject<HTMLElement | null>): void {
     const exiting = container.querySelector('[data-flip-key].exiting') !== null;
     const suppress = exiting || wasExitingRef.current;
     wasExitingRef.current = exiting;
-    const cRect = container.getBoundingClientRect();
     const nextPos = new Map<string, { top: number; left: number }>();
     container.querySelectorAll<HTMLElement>('[data-flip-key]').forEach((el) => {
       const key = el.dataset.flipKey!;
-      const rect = el.getBoundingClientRect();
-      const pos = {
-        top: rect.top - cRect.top + container.scrollTop,
-        left: rect.left - cRect.left + container.scrollLeft,
-      };
+      const pos = { top: el.offsetTop, left: el.offsetLeft };
       nextPos.set(key, pos);
       const prev = posRef.current.get(key);
       if (!prev || reduceMotion || suppress) return;

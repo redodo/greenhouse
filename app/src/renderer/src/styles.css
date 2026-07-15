@@ -424,6 +424,9 @@ samp {
   padding: 0;
   overflow-y: auto;
   flex: 1;
+  /* makes each row's offsetParent the list itself, so useFlipMove's
+     offsetTop reads as a clean in-content offset (see App.tsx useFlipMove) */
+  position: relative;
 }
 .task-list .empty {
   color: var(--muted);
