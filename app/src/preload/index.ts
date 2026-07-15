@@ -1,5 +1,18 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
 
+// Compose-form fields a DRAFT task accepts (autosaved via updateDraft, folded
+// in on startDraft). All optional — the form patches only what changed.
+type DraftPatch = {
+  title?: string;
+  requestText?: string;
+  baseBranch?: string;
+  contextDirs?: string[];
+  model?: string;
+  effort?: string;
+  accountId?: string;
+  saved?: boolean;
+};
+
 // The only surface the renderer sees. Commands go over ipcRenderer.invoke;
 // orchestrator events are pushed on the 'orchestrator:event' channel.
 const api = {
@@ -52,6 +65,12 @@ const api = {
     effort?: string;
     accountId?: string;
   }) => ipcRenderer.invoke('orchestrator:cmd', 'createTask', args),
+  createDraft: (projectId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'createDraft', { projectId }) as Promise<string>,
+  updateDraft: (taskId: string, patch: DraftPatch) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'updateDraft', { taskId, patch }),
+  startDraft: (taskId: string, patch: DraftPatch) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'startDraft', { taskId, patch }) as Promise<string>,
   renameTask: (taskId: string, title: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'renameTask', { taskId, title }),
   markTaskRead: (taskId: string) =>

@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS task (
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
   unread         INTEGER NOT NULL DEFAULT 0, -- set on ai->human turn-take, cleared by markTaskRead
   viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
-  lifecycle      TEXT NOT NULL,            -- QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
+  draft_saved    INTEGER NOT NULL DEFAULT 0, -- DRAFT lifecycle only: 0 = freshly-composed (Cancel discards), 1 = kept via "Create as draft"
+  lifecycle      TEXT NOT NULL,            -- DRAFT|QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
   run_state      TEXT NOT NULL,            -- idle|running|blocked
   phase          TEXT,                     -- sub-status while run_state='running': building_image|launching|NULL (agent engaged)
   waiting_for    TEXT,                     -- human|slot|NULL
@@ -205,6 +206,7 @@ const MIGRATIONS = [
   ['project', 'codebase_expanded_dirs', 'TEXT'], // JSON array of expanded dir paths, Codebase tab tree
   ['project', 'codebase_active_file', 'TEXT'], // last file selected in the Codebase tab
   ['project', 'codebase_scroll_top', 'INTEGER'], // codebase file viewer scrollTop, this project's active file
+  ['task', 'draft_saved', 'INTEGER NOT NULL DEFAULT 0'], // DRAFT-only: kept via "Create as draft" (1) vs freshly-composed (0)
 ];
 
 function migrate(db) {

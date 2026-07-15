@@ -1,0 +1,441 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { Config, DraftPatch, Project, Task } from './env';
+import PathAutocomplete from './PathAutocomplete';
+import RichTextArea from './richtext';
+import { AttachmentStrip, useAttachments } from './attachments';
+
+// Base-branch input with branch autocomplete against the project's repo. Same
+// widget as NewRequestWindow's, kept local to each compose surface (the two
+// don't otherwise share code).
+function BranchAutocomplete({
+  value,
+  onChange,
+  onCommit,
+  hostGitDir,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onCommit: () => void;
+  hostGitDir: string;
+}): React.ReactElement {
+  const [branches, setBranches] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+
+  useEffect(() => {
+    if (!hostGitDir.trim()) {
+      setBranches([]);
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      window.api.listBranches(hostGitDir).then((b) => {
+        if (!cancelled) setBranches(b);
+      });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [hostGitDir]);
+
+  const filtered = value
+    ? branches.filter((b) => b.toLowerCase().includes(value.toLowerCase()))
+    : branches;
+
+  const choose = (b: string) => {
+    onChange(b);
+    setOpen(false);
+    onCommit();
+  };
+
+  return (
+    <div className="path-field">
+      <input
+        placeholder="Base branch"
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setHighlight(0);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => {
+          setTimeout(() => setOpen(false), 120);
+          onCommit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' && filtered.length) {
+            e.preventDefault();
+            setHighlight((h) => Math.min(h + 1, filtered.length - 1));
+          } else if (e.key === 'ArrowUp' && filtered.length) {
+            e.preventDefault();
+            setHighlight((h) => Math.max(h - 1, 0));
+          } else if (e.key === 'Enter' && open && filtered[highlight]) {
+            e.preventDefault();
+            choose(filtered[highlight]);
+          } else if (e.key === 'Escape' && open) {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      />
+      {open && filtered.length > 0 && (
+        <ul className="path-suggestions">
+          {filtered.map((b, i) => (
+            <li
+              key={b}
+              className={i === highlight ? 'active' : ''}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(b);
+              }}
+            >
+              {b}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function parseContextDirs(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+// In-pane compose form for a DRAFT task (replaces the old new-request window).
+// Keyed on task.id by the caller so switching drafts fully remounts it, which
+// keeps local form state authoritative — the task:updated events our own saves
+// echo back never clobber what's being typed. Every edit autosaves via
+// updateDraft (title on blur, everything else debounced); there's no save
+// button. A freshly-composed draft (draft_saved=0) offers Cancel / Create as
+// draft / Create task; once kept ("Create as draft"), it offers Delete /
+// Create task and nothing else changes on re-selection.
+export default function DraftDetail({ task }: { task: Task }): React.ReactElement {
+  const [config, setConfig] = useState<Config | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+
+  // Initialized once at mount (per task.id, via the caller's key) from the
+  // draft row; thereafter local state is the source of truth.
+  const [title, setTitle] = useState(task.title);
+  const [requestText, setRequestText] = useState(task.request_text);
+  const requestAttach = useAttachments();
+  const [baseBranch, setBaseBranch] = useState(task.base_branch);
+  const [contextDirs, setContextDirs] = useState<string[]>(() => parseContextDirs(task.context_dirs));
+  const [ctxDraft, setCtxDraft] = useState('');
+  const [model, setModel] = useState(task.model ?? '');
+  const [effort, setEffort] = useState(task.effort ?? '');
+  const [accountId, setAccountId] = useState(task.account_id ?? '');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  const saved = task.draft_saved === 1;
+
+  useEffect(() => {
+    window.api.getConfig().then(setConfig);
+    window.api.getProject(task.project_id).then((p) => setProject(p ?? null));
+    titleRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.project_id]);
+
+  // The composed request text with any pasted screenshots appended as Markdown
+  // data: images — persisted (and started) as one field, matching the wire
+  // format the agent receives (see attachments.tsx / mcp-contract.md §7).
+  const composed = () => requestAttach.withAttachments(requestText);
+
+  // Autosave helper: persist a patch of the current form. Fire-and-forget — a
+  // failing write just leaves the last-good draft on disk.
+  const save = (patch: DraftPatch) => {
+    window.api.updateDraft(task.id, patch).catch(() => {});
+  };
+
+  // Debounced autosave for the free-text/typed fields. The title saves on blur
+  // instead (so the sidebar label updates when you leave the field, per the
+  // spec) — see the title input's onBlur below.
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queueSave = (patch: DraftPatch) => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => save(patch), 350);
+  };
+  useEffect(
+    () => () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    },
+    [],
+  );
+
+  // Persist attachment set changes (paste/drop/remove) into the composed
+  // request text. addFiles resolves its data-URL asynchronously, so the paste
+  // handler's own debounced save would miss the new image — this catches it
+  // once the image actually lands in the list. Skipped on the initial mount
+  // (nothing changed yet) to avoid a redundant write of the unchanged draft.
+  const attachKey = requestAttach.images.map((a) => a.id).join(',');
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+    queueSave({ requestText: composed() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attachKey]);
+
+  const dirty =
+    !!title.trim() || !!requestText.trim() || contextDirs.length > 0 || !requestAttach.isEmpty;
+
+  const addCtx = () => {
+    const d = ctxDraft.trim();
+    let next = contextDirs;
+    if (d && !contextDirs.includes(d)) {
+      next = [...contextDirs, d];
+      setContextDirs(next);
+    }
+    setCtxDraft('');
+    save({ contextDirs: next });
+  };
+
+  const removeCtx = (dir: string) => {
+    const next = contextDirs.filter((x) => x !== dir);
+    setContextDirs(next);
+    save({ contextDirs: next });
+  };
+
+  const canStart = !!composed().trim() && !!project;
+
+  // "Create as draft": keep this draft explicitly. Flushes the whole form and
+  // flips draft_saved — the buttons collapse to Delete / Create task.
+  const keepAsDraft = () => {
+    save({
+      title,
+      requestText: composed(),
+      baseBranch,
+      contextDirs,
+      model,
+      effort,
+      accountId,
+      saved: true,
+    });
+  };
+
+  // "Cancel" a freshly-composed draft: confirm only if there's something to
+  // lose, then delete it outright.
+  const cancel = () => {
+    if (dirty && !confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    window.api.deleteTask(task.id);
+  };
+
+  // "Delete" a kept draft (always confirmed — it's explicit, persisted work).
+  const del = () => {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    window.api.deleteTask(task.id);
+  };
+
+  const create = async () => {
+    if (!canStart || starting || !project) return;
+    setStarting(true);
+    setStartError(null);
+    try {
+      await window.api.startDraft(task.id, {
+        title,
+        requestText: composed(),
+        baseBranch,
+        contextDirs,
+        model,
+        effort,
+        accountId,
+      });
+      // The task flips to QUEUED; the caller re-renders it as a normal task.
+    } catch (e) {
+      setStartError(e instanceof Error ? e.message : String(e));
+      setStarting(false);
+    }
+  };
+
+  return (
+    <div className="draft-detail">
+      <h2>{saved ? 'Draft request' : 'New request'}</h2>
+
+      <label className="field-label">Project</label>
+      <div className="repo-check ok">
+        {project ? (
+          <>
+            ✓ {project.name} — <code>{project.host_gitdir}</code>
+          </>
+        ) : (
+          'Loading…'
+        )}
+      </div>
+
+      <div className="grid">
+        <input
+          ref={titleRef}
+          placeholder="Title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => save({ title })}
+        />
+        <BranchAutocomplete
+          value={baseBranch}
+          onChange={setBaseBranch}
+          onCommit={() => save({ baseBranch })}
+          hostGitDir={project?.host_gitdir ?? ''}
+        />
+      </div>
+
+      <RichTextArea
+        placeholder="Describe the feature to implement… (paste a screenshot to attach it)"
+        value={requestText}
+        minRows={5}
+        onChange={(v) => {
+          setRequestText(v);
+          queueSave({ requestText: requestAttach.withAttachments(v) });
+        }}
+        onImageFiles={requestAttach.addFiles}
+        onSubmit={create}
+      />
+      <AttachmentStrip attach={requestAttach} />
+
+      <label className="field-label">Extra context directories (read-only)</label>
+      {contextDirs.map((d) => (
+        <div className="ctx-row" key={d}>
+          <code>{d}</code>
+          <button onClick={() => removeCtx(d)}>✕</button>
+        </div>
+      ))}
+      <div className="ctx-add">
+        <PathAutocomplete
+          value={ctxDraft}
+          onChange={setCtxDraft}
+          placeholder="/path/to/reference/dir"
+          onEnter={addCtx}
+        />
+        <button onClick={addCtx} disabled={!ctxDraft.trim()}>
+          Add
+        </button>
+      </div>
+
+      {config?.accounts && config.accounts.length > 0 && (
+        <label className="field">
+          <span>Claude account</span>
+          <div className="toggle-group" role="group">
+            <button
+              type="button"
+              className={accountId === '' ? 'active' : ''}
+              onClick={() => {
+                setAccountId('');
+                save({ accountId: '' });
+              }}
+            >
+              Default{config.accounts[0] ? ` (${config.accounts[0].label})` : ''}
+            </button>
+            {config.accounts.map((a) => (
+              <button
+                type="button"
+                key={a.id}
+                className={accountId === a.id ? 'active' : ''}
+                title={a.validPrefix ? undefined : 'token looks invalid'}
+                onClick={() => {
+                  setAccountId(a.id);
+                  save({ accountId: a.id });
+                }}
+              >
+                {a.label}
+                {a.validPrefix ? '' : ' ⚠'}
+              </button>
+            ))}
+          </div>
+        </label>
+      )}
+
+      <div className="grid">
+        <label className="field">
+          <span>Model</span>
+          <select
+            value={model}
+            onChange={(e) => {
+              setModel(e.target.value);
+              save({ model: e.target.value });
+            }}
+          >
+            <option value="">default{config?.defaultModel ? ` (${config.defaultModel})` : ''}</option>
+            {config?.models.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Effort</span>
+          <select
+            value={effort}
+            onChange={(e) => {
+              setEffort(e.target.value);
+              save({ effort: e.target.value });
+            }}
+          >
+            <option value="">default ({config?.settings.effort || 'high'})</option>
+            {config?.efforts.map((e2) => (
+              <option key={e2} value={e2}>
+                {e2}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {startError && <div className="repo-check bad">✕ {startError}</div>}
+      <div className="compose-actions">
+        {saved ? (
+          <button className="danger" onClick={del}>
+            Delete draft
+          </button>
+        ) : (
+          <>
+            <button onClick={cancel}>Cancel</button>
+            <button onClick={keepAsDraft}>Create as draft</button>
+          </>
+        )}
+        <button className="primary" onClick={create} disabled={starting || !canStart}>
+          {starting ? 'Creating…' : 'Create task'}
+        </button>
+      </div>
+
+      {confirmDelete && (
+        <div className="confirm-backdrop" onClick={() => setConfirmDelete(false)}>
+          <div className="confirm" onClick={(e) => e.stopPropagation()}>
+            <h3>{saved ? 'Delete this draft?' : 'Discard this request?'}</h3>
+            <p>
+              {saved
+                ? 'This draft and everything in it will be removed.'
+                : 'You have unsaved changes in this form. Discarding will lose them.'}
+            </p>
+            <div className="confirm-actions">
+              <button autoFocus onClick={() => setConfirmDelete(false)}>
+                Keep editing
+              </button>
+              <button className="danger" onClick={() => window.api.deleteTask(task.id)}>
+                {saved ? 'Delete' : 'Discard'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

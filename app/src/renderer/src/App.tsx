@@ -4,6 +4,7 @@ import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
 import TaskDetail from './TaskDetail';
+import DraftDetail from './DraftDetail';
 import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
 import CodebaseSearch from './CodebaseSearch';
@@ -77,6 +78,12 @@ function isResolved(t: Task): boolean {
   return t.lifecycle === 'ADOPTED' || t.lifecycle === 'MERGED';
 }
 
+// Unstarted requests being composed in place (Draft section). They never run,
+// so they're kept out of the Needs-you/In-progress/Done buckets entirely.
+function isDraft(t: Task): boolean {
+  return t.lifecycle === 'DRAFT';
+}
+
 function byInboxOrder(a: Task, b: Task): number {
   const r = Number(isResolved(a)) - Number(isResolved(b));
   if (r !== 0) return r;
@@ -106,9 +113,10 @@ function fmtCost(t: Task): string | null {
 type Density = 'compact' | 'cozy' | 'grouped';
 
 const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
-  { key: 'attn', label: 'Needs you', filter: needsAttention },
-  { key: 'active', label: 'In progress', filter: (t) => !needsAttention(t) && !isResolved(t) },
-  { key: 'done', label: 'Done', filter: (t) => !needsAttention(t) && isResolved(t) },
+  { key: 'draft', label: 'Draft', filter: isDraft },
+  { key: 'attn', label: 'Needs you', filter: (t) => !isDraft(t) && needsAttention(t) },
+  { key: 'active', label: 'In progress', filter: (t) => !isDraft(t) && !needsAttention(t) && !isResolved(t) },
+  { key: 'done', label: 'Done', filter: (t) => !isDraft(t) && !needsAttention(t) && isResolved(t) },
 ];
 
 // One row of the request list. Memoized: `task:updated` events (frequent
@@ -155,7 +163,9 @@ const TaskRow = React.memo(function TaskRow({
         ) : (
           <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
         )}
-        <span className={`ti-title ${t.unread ? 'unread' : ''}`}>{t.title}</span>
+        <span className={`ti-title ${t.unread ? 'unread' : ''}`}>
+          {isDraft(t) && !t.title.trim() ? <em className="ti-placeholder">new request</em> : t.title}
+        </span>
         {density === 'compact' && needsAttention(t) && (
           <span className="ti-chip" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }}>
             {stateLabel(t)}
@@ -457,8 +467,14 @@ export default function App(): React.ReactElement {
     () => Object.values(tasks).filter((t) => t.project_id === selectedProject).sort(byInboxOrder),
     [tasks, selectedProject],
   );
+  // New requests are now composed in place (a DRAFT task in the Draft section),
+  // not in a separate window: create the draft and select it so the detail pane
+  // shows its compose form. The task:updated event from createDraft lands in
+  // `tasks` before this promise resolves, so the row is present when selected.
   const requestNewTask = () => {
-    if (selectedProject) window.api.openNewRequest(selectedProject);
+    if (!selectedProject) return;
+    setProjectPage('requests');
+    window.api.createDraft(selectedProject).then((id) => setSelected(id));
   };
 
   // Stable identities so memoized TaskRow children below only re-render for
@@ -867,7 +883,8 @@ export default function App(): React.ReactElement {
               </div>
             )}
 
-            {current && <TaskDetail key={current.id} task={current} />}
+            {current && isDraft(current) && <DraftDetail key={current.id} task={current} />}
+            {current && !isDraft(current) && <TaskDetail key={current.id} task={current} />}
 
             {!current && (
               <div className="placeholder">

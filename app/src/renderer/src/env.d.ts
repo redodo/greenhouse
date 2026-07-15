@@ -151,6 +151,8 @@ export type Task = {
   context_dirs: string | null;
   model: string | null;
   effort: string | null;
+  account_id: string | null;
+  draft_saved: number; // DRAFT lifecycle only: 1 = kept via "Create as draft", 0 = freshly-composed
   paused: number;
   unread: number;
   adopted_branch: string | null;
@@ -194,6 +196,19 @@ export type CodebaseSearchResponse = {
   // Set when this search was superseded by a newer one and its rg was killed;
   // the renderer ignores it (its request id is already stale anyway).
   aborted?: boolean;
+};
+
+// Compose-form fields a DRAFT task accepts (autosaved via updateDraft, folded
+// in on startDraft). All optional — the form patches only what changed.
+export type DraftPatch = {
+  title?: string;
+  requestText?: string;
+  baseBranch?: string;
+  contextDirs?: string[];
+  model?: string;
+  effort?: string;
+  accountId?: string;
+  saved?: boolean;
 };
 
 export type AppSettings = {
@@ -257,6 +272,9 @@ declare global {
         effort?: string;
         accountId?: string;
       }): Promise<string>;
+      createDraft(projectId: string): Promise<string>;
+      updateDraft(taskId: string, patch: DraftPatch): Promise<Task>;
+      startDraft(taskId: string, patch: DraftPatch): Promise<string>;
       renameTask(taskId: string, title: string): Promise<void>;
       markTaskRead(taskId: string): Promise<void>;
       answerClarification(taskId: string, answers: string): Promise<void>;

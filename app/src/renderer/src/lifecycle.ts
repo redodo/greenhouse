@@ -1,4 +1,5 @@
 export const LIFECYCLE_COLORS: Record<string, string> = {
+  DRAFT: '#9aa0a6',
   QUEUED: '#8a8a8a',
   CLARIFYING: '#d19a2f',
   WORKING: '#2f7fd1',

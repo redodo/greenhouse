@@ -292,6 +292,105 @@ export class Orchestrator extends EventEmitter {
     return id;
   }
 
+  // Create an empty DRAFT task: it shows in the sidebar's Draft section and is
+  // edited in place via updateDraft, but no turn is enqueued and no request
+  // message is written until startDraft promotes it. session_id/workspace_dir
+  // are allocated now (they're NOT NULL and stable) even though nothing runs
+  // until the draft is started. draft_saved=0 marks it as freshly-composed —
+  // the compose form still offers Cancel (which just deleteTask's it) until the
+  // human explicitly keeps it via "Create as draft" (updateDraft {saved:true}).
+  createDraft({ projectId }) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    try {
+      resolveHostRepoDir(project.host_gitdir);
+    } catch (e) {
+      throw new Error(`project repository no longer resolves: ${e.message}`);
+    }
+    const uuid = randomUUID();
+    const id = uuid.slice(0, 8);
+    const ws = path.join(this.config.tasksRoot, id);
+    const t = now();
+    const baseBranch = project.last_used_branch || 'origin/master';
+    this.db
+      .prepare(
+        `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+           workspace_dir,context_dirs,lifecycle,run_state,draft_saved,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?, 'DRAFT','idle',0, ?, ?)`,
+      )
+      .run(id, '', '', baseBranch, project.host_gitdir, projectId, uuid, ws, JSON.stringify([]), t, t);
+    const task = this.getTask(id);
+    this.emit('task:updated', task);
+    return id;
+  }
+
+  // Save compose-form edits to a draft in place (autosaved by the form — no
+  // save button). Only the compose fields are writable, and only while the task
+  // is still a DRAFT; a started task's request is immutable. `patch.saved` flips
+  // draft_saved (the "Create as draft" action).
+  updateDraft(taskId, patch = {}) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
+    const fields = { updated_at: now() };
+    if ('title' in patch) fields.title = String(patch.title ?? '');
+    if ('requestText' in patch) fields.request_text = String(patch.requestText ?? '');
+    if (patch.baseBranch) fields.base_branch = String(patch.baseBranch);
+    if ('contextDirs' in patch) {
+      const ctx = Array.isArray(patch.contextDirs)
+        ? patch.contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+        : [];
+      fields.context_dirs = JSON.stringify(ctx);
+    }
+    if ('model' in patch) fields.model = patch.model || null;
+    if ('effort' in patch) fields.effort = patch.effort || null;
+    if ('accountId' in patch) {
+      fields.account_id =
+        patch.accountId && this.accounts.some((a) => a.id === patch.accountId) ? patch.accountId : null;
+    }
+    if ('saved' in patch) fields.draft_saved = patch.saved ? 1 : 0;
+    this.updateTask(taskId, fields);
+    this.emit('task:updated', this.getTask(taskId));
+    return this.getTask(taskId);
+  }
+
+  // Promote a draft into a real, running request: persist any final form edits,
+  // resolve the effective model/effort the same way createTask does, add the
+  // first conversation message, enqueue the initial turn, and hand off to the
+  // scheduler. From here the task is a normal QUEUED task and can't be edited
+  // as a draft anymore.
+  startDraft(taskId, patch = {}) {
+    const draft = this.getTask(taskId);
+    if (!draft) throw new Error('no such task');
+    if (draft.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
+    this.updateDraft(taskId, patch); // fold in the form's latest values first
+    const task = this.getTask(taskId);
+    const requestText = task.request_text;
+    if (!requestText.trim()) throw new Error('request text required');
+    const settings = readSettings(this.config.settingsFile);
+    const effectiveModel = task.model || settings.model || readClaudeDefaultModel();
+    const effectiveEffort = task.effort || settings.effort || 'high';
+    const t = now();
+    this.updateTask(taskId, {
+      title: task.title || 'Untitled',
+      model: effectiveModel,
+      effort: effectiveEffort,
+      lifecycle: 'QUEUED',
+      draft_saved: 0,
+      updated_at: t,
+    });
+    this.db
+      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
+      .run(task.base_branch, t, task.project_id);
+    const started = this.getTask(taskId);
+    this.addMessage(taskId, { author: 'human', kind: 'request', body: requestText, ts: t });
+    this.enqueueTurn(taskId, 'initial', buildPrompt('initial', started));
+    this.emit('task:updated', started);
+    this.emit('project:updated', this.getProject(task.project_id));
+    this.tick();
+    return taskId;
+  }
+
   // Validate a candidate host repo path for the New Project form: does it
   // resolve to a git repo (worktree, its .git dir, or a bare repo)? Never
   // throws — the form just wants a yes/no plus a reason to show.
