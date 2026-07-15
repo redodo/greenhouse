@@ -79,8 +79,14 @@ export function PreviewCard({
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [enlarged, setEnlarged] = useState(false);
   // Guard against setState after unmount when a slow launch resolves late.
+  // Must re-arm in the effect body, not just initialize the ref: StrictMode's
+  // dev-only mount/unmount/remount reuses the same ref, so a cleanup-only
+  // guard leaves alive=false forever and every launch reply gets dropped.
   const alive = useRef(true);
-  useEffect(() => () => void (alive.current = false), []);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
 
   const launch = async (): Promise<void> => {
     setState({ kind: 'launching' });
