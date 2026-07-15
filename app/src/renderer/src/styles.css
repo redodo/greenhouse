@@ -1212,6 +1212,8 @@ samp {
      is a real max-height change (not auto), so this transitions cleanly */
   transition: max-height 220ms var(--m3-emphasized-decelerate);
 }
+/* max-height animates back up to the 124px set on the base .peek-body rule
+   above once this class is removed (i.e. a step arrives) */
 .peek-body.empty {
   max-height: 0;
 }
