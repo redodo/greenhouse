@@ -175,6 +175,7 @@ export default function CodebaseSearch({
   const [selected, setSelected] = useState<string | null>(null);
   // Guards against an earlier search resolving after a later one (or a clear).
   const reqId = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const runSearch = useCallback(
     async (q: string) => {
@@ -263,6 +264,21 @@ export default function CodebaseSearch({
     document.querySelector('.codebase-results-hit.active')?.scrollIntoView({ block: 'nearest' });
   }, [active, selected]);
 
+  // Global "/" focuses the search box, same shortcut as GitHub/Slack search —
+  // ignored while already typing in some other field so it doesn't steal `/`
+  // from normal text entry.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   return (
     <>
       <div className="codebase-search">
@@ -271,6 +287,7 @@ export default function CodebaseSearch({
         <label className="codebase-search-field">
           <SearchIcon />
           <input
+            ref={inputRef}
             className="codebase-search-input"
             type="text"
             placeholder="Search codebase…"
@@ -281,7 +298,10 @@ export default function CodebaseSearch({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') runSearch(query.trim());
-              else if (e.key === 'Escape') clear();
+              else if (e.key === 'Escape') {
+                clear();
+                e.currentTarget.blur();
+              }
             }}
           />
           {query && (
