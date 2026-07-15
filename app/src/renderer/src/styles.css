@@ -43,6 +43,10 @@
   --activity-bg: #3a2414; /* dark faded orange — sets activity boxes apart from comment cards */
   --activity-bg2: #4d3018; /* raised: activity headers */
   --activity-border: #6a4522; /* faded orange divider */
+  /* Text inside activity steps. Dark mode keeps the default cream (--text);
+     light mode tints it a deep, Material-style orange so the copy reads as
+     part of the orange activity chrome — see [data-mode='light']. */
+  --activity-text: var(--text);
   /* Diff/code-view text — separate from --text since the diff body has always
      used a slightly different gruvbox tone; kept as its own var (rather than
      just reusing --text) so dark mode stays byte-identical. */
@@ -157,6 +161,7 @@
   --activity-bg: #fbe4c8;
   --activity-bg2: #f7d5a8;
   --activity-border: #e0a860;
+  --activity-text: #8a3a00; /* Material-style deep orange for activity copy */
   --diff-text: #2b2417;
   --diff-ln: #4d4d63;
   --diff-hunk: #4d4d63;
@@ -172,6 +177,86 @@
 ::selection {
   background: #773300; /* vim Visual */
   color: #ebdbb2;
+}
+/* Light mode: the dark vim-Visual selection reads as a heavy near-black blot on
+   the light surfaces. Swap to a soft amber wash with dark text instead. */
+[data-mode='light'] ::selection {
+  background: #f6d9a6;
+  color: #282018;
+}
+
+/* Light mode: remap the diff/code syntax highlighting. The imported hljs theme
+   (gruvbox-dark-hard) is tuned for a dark background, so its bright token
+   colors wash out on the light code surface. These overrides mirror that
+   theme's scope grouping (orchestrator/… highlight.ts feeds the same classes)
+   but pull the values from the gruvbox-LIGHT palette so tokens keep real
+   contrast. Higher specificity than the single-class theme rules, so they win
+   regardless of stylesheet insertion order. */
+[data-mode='light'] .hljs-comment {
+  color: #928374;
+}
+[data-mode='light'] .hljs-tag {
+  color: #665c54;
+}
+[data-mode='light'] .hljs-subst,
+[data-mode='light'] .hljs-punctuation,
+[data-mode='light'] .hljs-operator {
+  color: #504945;
+  opacity: 1; /* the dark theme dims operators to 0.7; undo it on light */
+}
+[data-mode='light'] .hljs-bullet,
+[data-mode='light'] .hljs-variable,
+[data-mode='light'] .hljs-template-variable,
+[data-mode='light'] .hljs-selector-tag,
+[data-mode='light'] .hljs-name,
+[data-mode='light'] .hljs-deletion {
+  color: #9d0006;
+}
+[data-mode='light'] .hljs-symbol,
+[data-mode='light'] .hljs-number,
+[data-mode='light'] .hljs-link,
+[data-mode='light'] .hljs-attr,
+[data-mode='light'] .hljs-variable.constant_,
+[data-mode='light'] .hljs-literal {
+  color: #af3a03;
+}
+[data-mode='light'] .hljs-title,
+[data-mode='light'] .hljs-class .hljs-title,
+[data-mode='light'] .hljs-title.class_,
+[data-mode='light'] .hljs-strong {
+  color: #b57614;
+}
+[data-mode='light'] .hljs-code,
+[data-mode='light'] .hljs-addition,
+[data-mode='light'] .hljs-title.class_.inherited__,
+[data-mode='light'] .hljs-string {
+  color: #79740e;
+}
+[data-mode='light'] .hljs-built_in,
+[data-mode='light'] .hljs-doctag,
+[data-mode='light'] .hljs-quote,
+[data-mode='light'] .hljs-keyword.hljs-atrule,
+[data-mode='light'] .hljs-regexp {
+  color: #427b58;
+}
+[data-mode='light'] .hljs-function .hljs-title,
+[data-mode='light'] .hljs-attribute,
+[data-mode='light'] .ruby .hljs-property,
+[data-mode='light'] .hljs-title.function_,
+[data-mode='light'] .hljs-section {
+  color: #076678;
+}
+[data-mode='light'] .hljs-type,
+[data-mode='light'] .hljs-template-tag,
+[data-mode='light'] .diff .hljs-meta,
+[data-mode='light'] .hljs-keyword,
+[data-mode='light'] .hljs-emphasis {
+  color: #8f3f71;
+}
+[data-mode='light'] .hljs-meta,
+[data-mode='light'] .hljs-meta .hljs-keyword,
+[data-mode='light'] .hljs-meta .hljs-string {
+  color: #b0530e;
 }
 
 /* theme the scrollbars to match the dark-green palette.
@@ -752,6 +837,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--surface-hover);
   border-left-color: var(--accent);
 }
+/* Light mode inverts the dark-mode luminance order (there --surface-hover is
+   lighter than --panel2, here it's darker), so the selected row would read
+   darker than a hovered one. Give it its own tone slotted between the nav rail
+   (78%) and the request-item hover (--panel2, 86%): lighter than the rail,
+   darker than hover. */
+[data-mode='light'] .task-item.active {
+  background: hsl(var(--hue) calc(32% * var(--sat)) 83%);
+}
 .ti-row1 {
   display: flex;
   align-items: center;
@@ -826,6 +919,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* selected row stays fully bright regardless of done-dimming above */
 .task-item.active .ti-title {
   color: var(--text);
+}
+/* ...and its timestamp matches a non-done row's date (--muted) rather than
+   staying at the extra-dim done tone, in both light and dark themes */
+.task-item.active .ti-date {
+  color: var(--muted);
 }
 /* compact mode: only attention-worthy states get a colored chip, everything
    else stays quiet (the dot already carries the lifecycle color) */
@@ -956,7 +1054,18 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* Continuous shrink driven by --shrink (0 = expanded, 1 = compact), set from
    the scroll position by TaskDetail. Everything interpolates via calc(). */
 .detail-sticky {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, calc(0.35 * var(--shrink, 0)));
+  /* Span the full width of the scroll container (the .detail pane has 24px of
+     horizontal padding; pull out by that much and pad back in so the header's
+     own content stays aligned with the body below it) so the header — and its
+     drop shadow — run edge to edge instead of floating inset.
+     The shadow uses a negative spread equal to its blur with a matching
+     downward offset, so it casts only along the bottom edge and never bleeds
+     out the left/right sides (most visible in light mode). */
+  margin-left: -24px;
+  margin-right: -24px;
+  padding-left: 24px;
+  padding-right: 24px;
+  box-shadow: 0 8px 8px -8px rgba(0, 0, 0, calc(0.35 * var(--shrink, 0)));
 }
 .detail-sticky .detail-head {
   gap: calc(10px * (1 - var(--shrink, 0)));
@@ -1029,6 +1138,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .delete-btn:hover {
   border-color: #a33;
   background: #3a1e1e;
+}
+/* the near-black red fill is far too heavy on a light surface — use a pale red
+   tint with a readable red border/text instead */
+[data-mode='light'] .delete-btn:hover {
+  border-color: #d98c8c;
+  background: #fbe2e2;
 }
 
 /* confirm dialog */
@@ -1610,6 +1725,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   align-items: center;
   justify-content: center;
+  /* top-align with the first line of the step text instead of centering over
+     the whole (possibly multi-line) row; the small padding nudges the 16px
+     glyph onto the 12px/1.5 first-line baseline */
+  align-self: flex-start;
   padding-top: 1px;
   /* quieter orange tone, tinted toward the activity box's own background so
      it reads as "part of the orange activity chrome" rather than a random
@@ -1634,7 +1753,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .act-text {
   white-space: pre-wrap;
   word-break: break-word;
-  color: var(--text);
+  color: var(--activity-text);
 }
 .act-time {
   flex: 0 0 auto;
@@ -1652,7 +1771,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
 }
 .act.text .act-text {
-  color: var(--text);
+  color: var(--activity-text);
 }
 .act.error .act-text {
   color: var(--status-error);
@@ -2687,6 +2806,12 @@ tr.hunk.gap-only td {
 .row.sel td.code,
 .row.sel td.ln {
   background: #4d3d10; /* GitHub-like amber selection */
+}
+/* the dark amber above is nearly black on the light code surface — use a pale
+   amber wash so the selected range still reads as a highlight, not a redaction */
+[data-mode='light'] .row.sel td.code,
+[data-mode='light'] .row.sel td.ln {
+  background: #fce7ad;
 }
 .lines.dragging {
   user-select: none;
