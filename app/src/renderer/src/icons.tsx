@@ -326,28 +326,27 @@ export function FileTextIcon(): React.ReactElement {
   );
 }
 
+// Activity icons below are filled (not stroked, unlike the rest of this
+// file) — at the 14px they render in, a hairline outline all but disappears,
+// where a solid shape stays legible. Paths are Heroicons' MIT-licensed solid
+// set (https://heroicons.com), used as-is rather than hand-drawn since a
+// filled glyph needs to be a real closed silhouette, not just a stroke
+// toggled to fill.
+
 // Activity feed icon for a 'text' step (the agent's own prose) — a speech
-// bubble with a typing ellipsis, replacing the old 💬 emoji. Kept visually
-// distinct (a filled tail + dots) from the other three activity icons since
-// it's meant to read with more contrast — see ActItem's `.act-icon-strong`.
+// bubble with a typing ellipsis, replacing the old 💬 emoji. Its bubble+dots
+// silhouette is inherently bigger/busier than the other three icons, and it
+// alone gets the un-muted accent color (see ActItem's `.act-icon.strong`),
+// so together it reads with more contrast than the quieter tool/result/done
+// icons.
 export function ThoughtIcon(): React.ReactElement {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3.5" y="4.5" width="17" height="11" rx="2.5" />
-      <path d="M9 15.5v3.3l4.2-3.3" />
-      <circle cx="9" cy="10" r="0.6" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="10" r="0.6" fill="currentColor" stroke="none" />
-      <circle cx="15" cy="10" r="0.6" fill="currentColor" stroke="none" />
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M4.804 21.644A6.707 6.707 0 0 0 6 21.75a6.721 6.721 0 0 0 3.583-1.029c.774.182 1.584.279 2.417.279 5.322 0 9.75-3.97 9.75-9 0-5.03-4.428-9-9.75-9s-9.75 3.97-9.75 9c0 2.409 1.025 4.587 2.674 6.192.232.226.277.428.254.543a3.73 3.73 0 0 1-.814 1.686.75.75 0 0 0 .44 1.223ZM8.25 10.875a1.125 1.125 0 1 0 0 2.25 1.125 1.125 0 0 0 0-2.25ZM10.875 12a1.125 1.125 0 1 1 2.25 0 1.125 1.125 0 0 1-2.25 0Zm4.875-1.125a1.125 1.125 0 1 0 0 2.25 1.125 1.125 0 0 0 0-2.25Z"
+      />
     </svg>
   );
 }
@@ -355,39 +354,26 @@ export function ThoughtIcon(): React.ReactElement {
 // Activity feed icon for a 'tool' step: a wrench, replacing the old 🔧 emoji.
 export function ToolActivityIcon(): React.ReactElement {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.02-3.02a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94Z" />
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12 6.75a5.25 5.25 0 0 1 6.775-5.025.75.75 0 0 1 .313 1.248l-3.32 3.319c.063.475.276.934.641 1.299.365.365.824.578 1.3.64l3.318-3.319a.75.75 0 0 1 1.248.313 5.25 5.25 0 0 1-5.472 6.756c-1.018-.086-1.87.1-2.309.634L7.344 21.3A3.298 3.298 0 1 1 2.7 16.657l8.684-7.151c.533-.44.72-1.291.634-2.309A5.342 5.342 0 0 1 12 6.75ZM4.117 19.125a.75.75 0 0 1 .75-.75h.008a.75.75 0 0 1 .75.75v.008a.75.75 0 0 1-.75.75h-.008a.75.75 0 0 1-.75-.75v-.008Z"
+      />
     </svg>
   );
 }
 
 // Activity feed icon for a 'result' step (tool output folding back into the
-// conversation): a corner-down-right arrow, replacing the old ↳ glyph.
+// conversation): a u-turn arrow, replacing the old ↳ glyph.
 export function ResultActivityIcon(): React.ReactElement {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M4 4v7a4 4 0 0 0 4 4h12" />
-      <path d="M15 10l5 5-5 5" />
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M14.47 2.47a.75.75 0 0 1 1.06 0l6 6a.75.75 0 0 1 0 1.06l-6 6a.75.75 0 1 1-1.06-1.06l4.72-4.72H9a5.25 5.25 0 1 0 0 10.5h3a.75.75 0 0 1 0 1.5H9a6.75 6.75 0 0 1 0-13.5h10.19l-4.72-4.72a.75.75 0 0 1 0-1.06Z"
+      />
     </svg>
   );
 }
@@ -396,18 +382,12 @@ export function ResultActivityIcon(): React.ReactElement {
 // replacing the old ✓ glyph.
 export function DoneActivityIcon(): React.ReactElement {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M20 6 9 17l-5-5" />
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M19.916 4.626a.75.75 0 0 1 .208 1.04l-9 13.5a.75.75 0 0 1-1.154.114l-6-6a.75.75 0 0 1 1.06-1.06l5.353 5.353 8.493-12.74a.75.75 0 0 1 1.04-.207Z"
+      />
     </svg>
   );
 }
