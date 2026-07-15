@@ -583,6 +583,11 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
   background: var(--accent);
   clip-path: circle(50%);
   scale: 1.2;
+  /* the morph reads a touch small against the row text in the sidebar, so
+     nudge it slightly bigger here only — a purely visual transform that
+     composes with the animated `scale` (throb) without disturbing the row
+     layout the way bumping width/height/flex would */
+  transform: scale(1.2);
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
     m3-scale 0.6s ease-in-out infinite;
@@ -3009,12 +3014,18 @@ button.primary {
 html[data-loading-indicator='dot'] .spinner,
 html[data-loading-indicator='dot'] .task-item .dot-spinner {
   clip-path: circle(50%);
+  /* breathing dot sits at its regular size — no scale on top (the morph's
+     visual `scale`/`transform` above don't apply once we're just pulsing) */
+  scale: 1;
+  transform: none;
   animation: pulse 1.2s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .spinner,
   .task-item .dot-spinner {
     clip-path: circle(50%);
+    scale: 1;
+    transform: none;
     animation: pulse 1.2s ease-in-out infinite;
   }
 }
