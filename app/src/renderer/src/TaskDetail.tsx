@@ -898,7 +898,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               </section>
             )}
 
-            {task.lifecycle === 'MERGED' && (
+            {task.lifecycle === 'MERGED' && !conversationLoading && (
               <section className="adopted">
                 ✓ Merged into <code>{task.adopted_branch}</code> in your repo (the diff in Files
                 changed is read-only).
