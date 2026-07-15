@@ -927,7 +927,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    modal card — otherwise it reads as a window inside a window. */
 .config-window {
   height: 100vh;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -1716,6 +1716,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
 }
 .modal-head h2 {
   margin: 0;
@@ -1727,16 +1728,25 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 16px;
 }
 /* Configuration modal/popout: wider card so the sidebar + content two-column
-   layout below has room, similar to Claude's settings menu. */
+   layout below has room, similar to Claude's settings menu. Fixed height (not
+   just max-height) so switching sections doesn't resize the card — the nav
+   and content scroll independently inside it instead. */
 .config-modal {
   width: 720px;
+  height: 640px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 .config-layout,
 .config-window .config-layout {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 24px;
   margin-top: 16px;
+  flex: 1;
+  min-height: 0;
 }
 .config-nav {
   display: flex;
@@ -1744,8 +1754,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   gap: 2px;
   width: 180px;
   flex-shrink: 0;
-  position: sticky;
-  top: 0;
+  overflow-y: auto;
 }
 .config-nav-btn {
   text-align: left;
@@ -1769,6 +1778,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .config-content {
   flex: 1;
   min-width: 0;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 /* click-to-enlarge lightbox for attached/embedded images */
 .img-modal-backdrop {
