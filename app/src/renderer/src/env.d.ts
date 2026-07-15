@@ -202,6 +202,7 @@ export type AppSettings = {
   effort: string;
   maxConcurrent: string;
   inboxDensity: string;
+  loadingIndicator: string;
   mainFont: string;
   monoFont: string;
   monoLigatures: boolean;

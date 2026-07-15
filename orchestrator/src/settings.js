@@ -13,6 +13,7 @@ const DEFAULTS = {
   effort: '',
   maxConcurrent: '',
   inboxDensity: 'cozy',
+  loadingIndicator: 'morph',
   mainFont: '',
   monoFont: '',
   monoLigatures: true,

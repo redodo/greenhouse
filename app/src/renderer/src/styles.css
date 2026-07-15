@@ -2674,8 +2674,14 @@ button.primary {
     opacity: 1;
   }
 }
-/* honor reduced-motion: fall back to the old breathing dot rather than
-   morphing + spinning */
+/* the original breathing orange dot — used when the human picks "Breathing
+   dot" in Configuration (data-loading-indicator="dot") for an A/B comparison
+   against the morph, and always under reduced-motion (no morph/spin) */
+html[data-loading-indicator='dot'] .spinner,
+html[data-loading-indicator='dot'] .task-item .dot-spinner {
+  clip-path: circle(50%);
+  animation: pulse 1.2s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   .spinner,
   .task-item .dot-spinner {

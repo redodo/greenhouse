@@ -409,10 +409,17 @@ export default function App(): React.ReactElement {
     const applyMainFont = (c: Config) => {
       document.documentElement.style.setProperty('--font-sans', resolveMainFont(c.settings.mainFont));
     };
+    // 'dot' switches the spinner back to the old breathing dot; anything else
+    // (default 'morph') uses the M3 morphing shape — see styles.css.
+    const applyLoadingIndicator = (c: Config) => {
+      document.documentElement.dataset.loadingIndicator =
+        c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph';
+    };
     window.api.getConfig().then((c) => {
       applyDensity(c);
       applyMonoFont(c);
       applyMainFont(c);
+      applyLoadingIndicator(c);
     });
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated') upsert(data as Task);
@@ -421,6 +428,7 @@ export default function App(): React.ReactElement {
         applyDensity(data as Config);
         applyMonoFont(data as Config);
         applyMainFont(data as Config);
+        applyLoadingIndicator(data as Config);
       }
       else if (name === 'task:deleted') {
         setTasks((prev) => {

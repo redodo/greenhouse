@@ -10,6 +10,11 @@ const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first' },
 ];
 
+const LOADING_INDICATOR_OPTIONS: { key: string; label: string; hint: string }[] = [
+  { key: 'morph', label: 'Morph shape', hint: 'Material 3 loading indicator — an orange shape that morphs and rotates' },
+  { key: 'dot', label: 'Breathing dot', hint: 'The classic pulsing orange dot' },
+];
+
 // Shared form content for the Configuration modal/popout: app-level defaults
 // that prefill (but never lock in) fields on the new-request form.
 function ConfigForm({
@@ -25,6 +30,7 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [inboxDensity, setInboxDensity] = useState('cozy');
+  const [loadingIndicator, setLoadingIndicator] = useState('morph');
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
@@ -38,6 +44,7 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setInboxDensity(c.settings.inboxDensity || 'cozy');
+      setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
@@ -61,6 +68,14 @@ function ConfigForm({
   const chooseDensity = async (d: string) => {
     setInboxDensity(d);
     const c = await window.api.saveSettings({ inboxDensity: d });
+    setConfig(c);
+  };
+
+  // Cosmetic + apply-immediately: App.tsx flips the data-loading-indicator
+  // attribute on config:updated, swapping the spinner style live.
+  const chooseLoadingIndicator = async (v: string) => {
+    setLoadingIndicator(v);
+    const c = await window.api.saveSettings({ loadingIndicator: v });
     setConfig(c);
   };
 
@@ -148,6 +163,22 @@ function ConfigForm({
             onClick={() => chooseDensity(d.key)}
           >
             {d.label}
+          </button>
+        ))}
+      </div>
+
+      <label className="field-label">Loading indicator</label>
+      <p className="hint">Style of the spinner shown while an agent is working. Applies immediately.</p>
+      <div className="density-row" role="tablist" aria-label="Loading indicator style">
+        {LOADING_INDICATOR_OPTIONS.map((o) => (
+          <button
+            key={o.key}
+            type="button"
+            className={`density-btn ${loadingIndicator === o.key ? 'active' : ''}`}
+            title={o.hint}
+            onClick={() => chooseLoadingIndicator(o.key)}
+          >
+            {o.label}
           </button>
         ))}
       </div>
