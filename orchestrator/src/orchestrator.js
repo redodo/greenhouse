@@ -1800,9 +1800,15 @@ export class Orchestrator extends EventEmitter {
     this.emit('thread:updated', { taskId, threadId: th.id, action });
   }
 
-  // Poll a host TCP port until something is listening (the preview's server is
-  // up and reachable through the publish) or we give up. A successful connect
-  // is enough — we don't speak HTTP, just confirm the socket accepts.
+  // Poll a host TCP port until the preview's server is actually answering
+  // through the publish, or we give up. A bare connect is NOT enough: rootless
+  // podman's forwarder (pasta/rootlessport) accepts the host-side handshake
+  // unconditionally and only then dials the container — when nothing listens
+  // inside, the client sees connect-then-RST, which a connect-only probe reads
+  // as "serving" (that false positive made launchPreview skip starting the
+  // server entirely). Previews are HTTP by contract (the URL is loaded in the
+  // review iframe/browser), so send a minimal request and require at least one
+  // byte back before declaring the port live.
   waitForPort(hostPort, timeoutMs = 30000) {
     const deadline = now() + timeoutMs;
     const tryOnce = () =>
@@ -1812,7 +1818,11 @@ export class Orchestrator extends EventEmitter {
           sock.destroy();
           resolve(ok);
         };
-        sock.once('connect', () => done(true));
+        sock.once('connect', () => {
+          sock.write(`GET / HTTP/1.0\r\nHost: 127.0.0.1:${hostPort}\r\n\r\n`);
+        });
+        sock.once('data', () => done(true));
+        sock.once('close', () => done(false));
         sock.once('error', () => done(false));
         sock.setTimeout(1000, () => done(false));
       });
