@@ -143,7 +143,11 @@
   --badge-bg: hsl(var(--hue) calc(30% * var(--sat)) 84%);
   --badge-fg: hsl(var(--hue) calc(60% * var(--sat)) 28%);
   --text: #282018;
-  --muted: #4f6b2e;
+  /* Not green: dark mode's sage works because it's a deliberate accent against
+     near-black surfaces, but the same hue read as an odd, muddy green on a
+     white panel. Tie it to the theme hue instead, like the surface tokens
+     above, so it reads as "quiet chrome" rather than a stray color. */
+  --muted: hsl(var(--hue) calc(18% * var(--sat)) 35%);
   --accent: #af3a03;
   --activity-bg: #fbe4c8;
   --activity-bg2: #f7d5a8;
