@@ -279,9 +279,11 @@ export function listTrackedFiles(repoDir) {
 // --- Codebase tab: ripgrep search over the working tree ---------------------
 // Shell out to the system `rg` (ripgrep) inside the repo's working tree. rg
 // honors .gitignore by default, so hits line up with what `listTrackedFiles`
-// shows in the file tree. `query` is a ripgrep regex (rg's native mode) with
-// smart-case; a bad regex or a missing `rg` binary surfaces as `{ error }`
-// rather than throwing. Results are capped so a pathological query can't flood
+// shows in the file tree. `query` is matched literally (`--fixed-strings`) —
+// regex search isn't offered, so characters like `(` or `*` search for
+// themselves instead of erroring out as bad regex syntax; smart-case still
+// applies. A missing `rg` binary surfaces as `{ error }` rather than throwing.
+// Results are capped so a pathological query can't flood
 // the stdio channel. Each match carries char-index `ranges` (converted from
 // rg's byte offsets) so the renderer can highlight the matched span directly.
 const MAX_MATCH_LINE = 400;
@@ -298,7 +300,7 @@ export function searchWorkingTree(repoDir, query, maxResults = 500, { signal } =
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn('rg', ['--json', '--smart-case', '--', q, '.'], { cwd: repoDir, signal });
+      child = spawn('rg', ['--json', '--smart-case', '--fixed-strings', '--', q, '.'], { cwd: repoDir, signal });
     } catch (e) {
       resolve({ results: [], truncated: false, error: String((e && e.message) || e) });
       return;

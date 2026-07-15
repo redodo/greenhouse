@@ -350,7 +350,7 @@ export class Orchestrator extends EventEmitter {
 
   // Ripgrep search across the project's host repo working tree. Same working-
   // tree + .gitignore semantics as listCodebaseFiles, so hits line up with the
-  // file tree; `query` is a ripgrep regex.
+  // file tree; `query` is matched literally, not as a regex.
   async searchCodebase(projectId, query) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
