@@ -64,6 +64,36 @@ export function resolveRef(repoDir, ref) {
   return ref; // neither resolves — let the caller's own git call surface the error
 }
 
+// Resolve the base branch to a concrete commit SHA read from the HOST repo —
+// the real branch, the single source of truth — rather than from any ref
+// living inside the clone. `resolveRef` above only ever consults the clone's
+// own refs (`host/<base>` or the frozen local `<base>`), and BOTH of those are
+// mirrors that only advance when the clone happens to fetch: the local branch
+// never advances at all, and `host/<base>` moves only on an explicit
+// `git fetch host <base>` (an agent rebase). So whenever the base moves on the
+// host *after* the clone last synced it — another task merging into base, or a
+// rebase that updated head onto a newer tip than the mirror recorded — the
+// clone's mirror silently lags, and the review diff computed against it shows
+// commits that already landed on base as if they were the task's work. (That
+// is the recurring "I see more commits than you do" failure: the base_tip in
+// `base_tip...head` was a stale mirror.) `recomputeMergeability` already sidesteps
+// this by reading the base straight from the host repo and pulling that exact
+// commit into the clone by SHA; this does the same for the review/adopt diff so
+// the two never disagree. The host repo is a local bind mount, so fetching the
+// missing object is cheap and network-free. Returns the SHA, or null if the
+// base can't be resolved on the host (caller falls back to `resolveRef`, e.g.
+// a base branch that only ever exists inside the clone).
+export function resolveBaseTip(hostRepoDir, cloneRepoDir, baseBranch) {
+  const sha = git(hostRepoDir, ['rev-parse', '--verify', '--quiet', baseBranch]).out;
+  if (!sha) return null;
+  const present = () => git(cloneRepoDir, ['cat-file', '-e', `${sha}^{commit}`]).code === 0;
+  if (!present()) {
+    git(cloneRepoDir, ['fetch', '--quiet', hostRepoDir, sha]); // local bind mount — cheap
+    if (!present()) return null; // couldn't bring the object in — let caller fall back
+  }
+  return sha;
+}
+
 // --- branches (new-request form autocomplete) -------------------------------
 // Local + remote-tracking branch names, deduped and sorted, excluding symbolic
 // refs like "origin/HEAD".

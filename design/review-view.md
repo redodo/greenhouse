@@ -17,7 +17,13 @@ agent responds to. This document defines the persistent data model and the
   PR, but Adopt advances/creates a branch in the host repo rather than merging to
   trunk.
 - **Diff** — computed `git diff <base_tip>...<head_commit>` (three-dot: changes
-  on the branch since it diverged from base).
+  on the branch since it diverged from base). `<base_tip>` is resolved by
+  `rev-parse <base>` against the **host repo directly** (then that exact commit
+  is pulled into the clone by SHA), the same way mergeability resolves it — *not*
+  from the clone's own `host/<base>`/local `<base>` ref, which is a mirror that
+  can lag the real base after a sibling task advances it or a rebase moves head
+  onto a newer tip than the mirror recorded. Using a stale mirror here is what
+  made the diff show already-landed commits as if they were the task's own.
 - **Thread** — an anchored conversation. Created by a human comment; replies
   (human or agent) append. Carries an **immutable anchor** and a derived
   **display position**.

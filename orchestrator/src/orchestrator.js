@@ -35,6 +35,7 @@ import {
   fileLinesAtCommit,
   resolveHostRepoDir,
   resolveRef,
+  resolveBaseTip,
   listBranches as gitListBranches,
   readProjectContainerfile,
   listTrackedFiles,
@@ -736,9 +737,17 @@ export class Orchestrator extends EventEmitter {
       };
     }
     const repo = this.cloneRepoDir(task);
+    // Base the diff on the host repo's live branch tip, not the clone's
+    // possibly-stale mirror of it (resolveRef) — otherwise a base that moved
+    // on the host after the clone last fetched it makes the review show
+    // already-landed commits as the task's own. Falls back to the clone-side
+    // ref for a base that only exists inside the clone. See resolveBaseTip.
+    const base =
+      resolveBaseTip(this.hostRepoDir(task), repo, task.base_branch) ||
+      resolveRef(repo, task.base_branch);
     return {
       repo,
-      base: resolveRef(repo, task.base_branch),
+      base,
       head: `task/${task.id}`,
       adopted: false,
     };
@@ -1039,7 +1048,10 @@ export class Orchestrator extends EventEmitter {
     // capture the base tip the work sits on (from the clone) before destroy, so
     // the adopted diff can be recomputed from the host repo afterward.
     const cloneDir = this.cloneRepoDir(task);
-    const baseSha = git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out || null;
+    const baseSha =
+      resolveBaseTip(this.hostRepoDir(task), cloneDir, task.base_branch) ||
+      git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out ||
+      null;
     const result = adopt({
       hostRepoDir: this.hostRepoDir(task),
       cloneRepoDir: this.cloneRepoDir(task),
@@ -1066,7 +1078,10 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     const cloneDir = this.cloneRepoDir(task);
-    const baseSha = git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out || null;
+    const baseSha =
+      resolveBaseTip(this.hostRepoDir(task), cloneDir, task.base_branch) ||
+      git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out ||
+      null;
     let result;
     try {
       result = mergeToBase({
