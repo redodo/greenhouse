@@ -119,6 +119,7 @@ export function ActivityPeek({
   onOpen: () => void;
 }): React.ReactElement {
   const tail = items.slice(-4);
+  const tailStart = items.length - tail.length;
   return (
     <button className="activity-peek" onClick={onOpen} title="Open activity">
       <div className="peek-head">
@@ -139,13 +140,17 @@ export function ActivityPeek({
           {items.length > 0 && `${items.length} step${items.length === 1 ? '' : 's'} ›`}
         </span>
       </div>
-      {tail.length > 0 && (
-        <div className="peek-body">
-          {tail.map((it, i) => (
-            <ActItem key={i} it={it} />
-          ))}
-        </div>
-      )}
+      {/* Always mounted (even when empty) so the max-height transition below
+          animates the peek box's resize as the first/next step arrives,
+          rather than the body popping in at full height. Keyed by absolute
+          position in `items` (not the slice index) so an already-shown item
+          keeps its key as the tail window slides — only a genuinely new item
+          mounts fresh and plays the entrance animation. */}
+      <div className={`peek-body ${tail.length === 0 ? 'empty' : ''}`}>
+        {tail.map((it, i) => (
+          <ActItem key={tailStart + i} it={it} />
+        ))}
+      </div>
     </button>
   );
 }

@@ -1208,6 +1208,12 @@ samp {
   justify-content: flex-end;
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px);
   mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  /* animates the peek box resizing as the body appears/grows; empty->124px
+     is a real max-height change (not auto), so this transitions cleanly */
+  transition: max-height 220ms var(--m3-emphasized-decelerate);
+}
+.peek-body.empty {
+  max-height: 0;
 }
 .peek-body .act {
   flex: 0 0 auto;
@@ -1325,6 +1331,23 @@ samp {
   padding: 5px 0;
   border-top: 1px solid var(--activity-border);
   font-size: 12px;
+  /* new steps mount into view (peek box and side sheet both append at the
+     bottom), same mount-keyframe technique as .task-item's m3-list-in */
+  animation: m3-act-in 200ms var(--m3-emphasized-decelerate);
+}
+@keyframes m3-act-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .act {
+    animation: none;
+  }
+  .peek-body {
+    transition: none;
+  }
 }
 .act:first-child {
   border-top: none;
