@@ -323,7 +323,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
       <div className="compose-actions">
         <button onClick={requestClose}>Cancel</button>
         <button className="primary" onClick={create} disabled={creating || !canCreate}>
-          {creating ? 'Creating…' : 'Create task'}
+          {creating ? 'Submitting…' : 'Submit request'}
         </button>
       </div>
 

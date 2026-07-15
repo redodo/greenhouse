@@ -6,7 +6,7 @@ import DraftDetail from './DraftDetail';
 // Standalone popout window showing a single request (no sidebar) — opened via
 // ctrl/cmd-click on a request. Subscribes to updates for just this task. A
 // DRAFT task shows the same in-pane compose form as the main window; once it's
-// started (Create task) it flips lifecycle and this re-renders as TaskDetail,
+// started (Submit request) it flips lifecycle and this re-renders as TaskDetail,
 // and Cancel/Delete emits task:deleted which closes the window below.
 export default function TaskWindow({ taskId }: { taskId: string }): React.ReactElement {
   const [task, setTask] = useState<Task | null>(null);

@@ -152,7 +152,7 @@ export type Task = {
   model: string | null;
   effort: string | null;
   account_id: string | null;
-  draft_saved: number; // DRAFT lifecycle only: 1 = kept via "Create as draft", 0 = freshly-composed
+  draft_saved: number; // DRAFT lifecycle only: 1 = kept via "Save draft", 0 = freshly-composed
   paused: number;
   unread: number;
   adopted_branch: string | null;

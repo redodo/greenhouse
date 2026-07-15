@@ -116,8 +116,8 @@ function parseContextDirs(raw: string | null): string[] {
 // echo back never clobber what's being typed. Every edit autosaves via
 // updateDraft (title on blur, everything else debounced); there's no save
 // button. A freshly-composed draft (draft_saved=0) offers Cancel / Create as
-// draft / Create task; once kept ("Create as draft"), it offers Delete /
-// Create task and nothing else changes on re-selection.
+// draft / Submit request; once kept ("Save draft"), it offers Delete /
+// Submit request and nothing else changes on re-selection.
 export default function DraftDetail({ task }: { task: Task }): React.ReactElement {
   const [config, setConfig] = useState<Config | null>(null);
   const [project, setProject] = useState<Project | null>(null);
@@ -211,8 +211,8 @@ export default function DraftDetail({ task }: { task: Task }): React.ReactElemen
 
   const canStart = !!composed().trim() && !!project;
 
-  // "Create as draft": keep this draft explicitly. Flushes the whole form and
-  // flips draft_saved — the buttons collapse to Delete / Create task.
+  // "Save draft": keep this draft explicitly. Flushes the whole form and
+  // flips draft_saved — the buttons collapse to Delete / Submit request.
   const keepAsDraft = () => {
     save({
       title,
@@ -408,11 +408,11 @@ export default function DraftDetail({ task }: { task: Task }): React.ReactElemen
         ) : (
           <>
             <button onClick={cancel}>Cancel</button>
-            <button onClick={keepAsDraft}>Create as draft</button>
+            <button onClick={keepAsDraft}>Save draft</button>
           </>
         )}
         <button className="primary" onClick={create} disabled={starting || !canStart}>
-          {starting ? 'Creating…' : 'Create task'}
+          {starting ? 'Submitting…' : 'Submit request'}
         </button>
       </div>
 

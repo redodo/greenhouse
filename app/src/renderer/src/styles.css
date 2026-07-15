@@ -2580,7 +2580,7 @@ section {
   background: #8a2a2a;
   border-color: #8a2a2a;
   color: #fff;
-  margin-right: auto; /* push the destructive action away from Create task */
+  margin-right: auto; /* push the destructive action away from Submit request */
 }
 
 /* In-pane draft compose form (DraftDetail). The .detail pane already scrolls
