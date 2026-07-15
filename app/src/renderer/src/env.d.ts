@@ -217,6 +217,7 @@ export type AppSettings = {
   effort: string;
   maxConcurrent: string;
   inboxDensity: string;
+  diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
   mainFont: string;
   monoFont: string;

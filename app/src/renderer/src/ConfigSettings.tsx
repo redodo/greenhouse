@@ -10,6 +10,11 @@ const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first' },
 ];
 
+const DIFF_LAYOUT_OPTIONS: { key: string; label: string; hint: string }[] = [
+  { key: 'unified', label: 'Unified', hint: 'One column — changes shown inline, GitHub "Unified" style' },
+  { key: 'split', label: 'Split', hint: 'Two columns — old on the left, new on the right, GitHub "Split" style' },
+];
+
 const LOADING_INDICATOR_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'morph', label: 'Morph shape', hint: 'Material 3 loading indicator — an orange shape that morphs and rotates' },
   { key: 'dot', label: 'Breathing dot', hint: 'The classic pulsing orange dot' },
@@ -30,6 +35,7 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [inboxDensity, setInboxDensity] = useState('cozy');
+  const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
@@ -44,6 +50,7 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setInboxDensity(c.settings.inboxDensity || 'cozy');
+      setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
@@ -68,6 +75,14 @@ function ConfigForm({
   const chooseDensity = async (d: string) => {
     setInboxDensity(d);
     const c = await window.api.saveSettings({ inboxDensity: d });
+    setConfig(c);
+  };
+
+  // Cosmetic + apply-immediately: the review view listens for config:updated
+  // and re-renders its diff in the chosen layout right away.
+  const chooseDiffLayout = async (v: string) => {
+    setDiffLayout(v);
+    const c = await window.api.saveSettings({ diffLayout: v });
     setConfig(c);
   };
 
@@ -163,6 +178,25 @@ function ConfigForm({
             onClick={() => chooseDensity(d.key)}
           >
             {d.label}
+          </button>
+        ))}
+      </div>
+
+      <label className="field-label">Diff layout</label>
+      <p className="hint">
+        How file diffs are shown in the review — one inline column (Unified) or old and new
+        side by side (Split). Can also be switched from the review bar. Applies immediately.
+      </p>
+      <div className="density-row" role="tablist" aria-label="Diff layout">
+        {DIFF_LAYOUT_OPTIONS.map((o) => (
+          <button
+            key={o.key}
+            type="button"
+            className={`density-btn ${diffLayout === o.key ? 'active' : ''}`}
+            title={o.hint}
+            onClick={() => chooseDiffLayout(o.key)}
+          >
+            {o.label}
           </button>
         ))}
       </div>

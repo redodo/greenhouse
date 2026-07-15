@@ -2321,6 +2321,132 @@ tr.hunk.gap-only td {
   background: var(--panel);
   padding: 8px 10px;
 }
+
+/* ---- Review-bar diff-layout gear menu ------------------------------------ */
+.layout-menu {
+  position: relative;
+  margin-left: auto; /* pin to the far right of the review bar */
+  display: flex;
+  align-items: center;
+}
+.review-bar .layout-gear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+}
+.review-bar .layout-gear:hover,
+.review-bar .layout-gear[aria-expanded='true'] {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--panel2);
+}
+.layout-gear .rail-svg {
+  width: 16px;
+  height: 16px;
+}
+.layout-menu-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 150px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.lm-head {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 4px 8px 6px;
+}
+.lm-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px !important;
+  font-size: 13px !important;
+  text-align: left;
+  background: none !important;
+  border: none !important;
+  border-radius: 6px !important;
+  color: var(--text);
+}
+.lm-item:hover {
+  background: var(--panel2) !important;
+}
+.lm-check {
+  width: 12px;
+  color: var(--accent);
+  flex: none;
+}
+
+/* ---- Split (side-by-side) diff ------------------------------------------- */
+/* Two code columns of equal width, each with its own line-number gutter; a
+   divider before the new side keeps the two panes visually distinct. */
+.lines.split {
+  table-layout: fixed;
+}
+.lines.split col.c-ln {
+  width: 46px;
+}
+.lines.split col.c-code {
+  width: calc((100% - 92px) / 2);
+}
+.lines.split td.ln + td.code + td.ln {
+  border-left: 2px solid var(--border); /* gutter between old and new panes */
+}
+/* per-cell tinting (unified tints whole rows; split tints each half) */
+.lines.split td.code.add {
+  background: #0d2a1a;
+}
+.lines.split td.ln.add {
+  background: #09211a;
+}
+.lines.split td.code.del {
+  background: #3c1a2a;
+}
+.lines.split td.ln.del {
+  background: #341515;
+}
+/* filler opposite an unpaired add/del — faint hatch so it reads as "no line" */
+.lines.split td.blank {
+  background: repeating-linear-gradient(
+    -45deg,
+    #0b0524,
+    #0b0524 6px,
+    #0d082a 6px,
+    #0d082a 12px
+  );
+}
+.lines.split td.ln.blank {
+  background: #09041f;
+}
+/* the selection tint must still win over the add/del cell tint above */
+.lines.split td.code.sel {
+  background: #4d3d10;
+}
+.lines.split td.ln.thr-range {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+/* full-width expander bar in split view */
+.lines.split td.gap-gutter.split-gutter {
+  padding: 0;
+  vertical-align: middle;
+}
+.lines.split td.gap-gutter.split-gutter .expand-btn {
+  display: block;
+  width: 100%;
+}
 .thread {
   border-left: 3px solid var(--accent);
   padding: 6px 10px;

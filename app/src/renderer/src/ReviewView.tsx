@@ -6,6 +6,9 @@ import { Markdown } from './markdown';
 import { langFor, highlightLine } from './highlight';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
+import { GearIcon } from './icons';
+
+export type DiffLayout = 'unified' | 'split';
 
 const EMPTY_FILES: DiffFile[] = [];
 
@@ -449,6 +452,22 @@ export default function ReviewView({
   const [composing, setComposing] = useState<Composing | null>(null);
   const barRef = useBarHeightRef();
   const [busy, setBusy] = useState('');
+  // Unified vs. split diff layout — a global app setting (persisted via
+  // saveSettings) that can also be flipped right here from the review bar's
+  // gear menu. Kept in sync with any other open window via config:updated.
+  const [diffLayout, setDiffLayout] = useState<DiffLayout>('unified');
+  useEffect(() => {
+    const apply = (c: { settings: { diffLayout?: string } }) =>
+      setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
+    window.api.getConfig().then(apply);
+    return window.api.onEvent(({ name, data }) => {
+      if (name === 'config:updated') apply(data as any);
+    });
+  }, []);
+  const chooseLayout = (l: DiffLayout) => {
+    setDiffLayout(l); // optimistic; config:updated will confirm
+    window.api.saveSettings({ diffLayout: l });
+  };
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
   const seededCollapse = useRef(false);
@@ -848,6 +867,7 @@ export default function ReviewView({
             </button>
           </>
         )}
+        <LayoutMenu layout={diffLayout} onChange={chooseLayout} />
       </div>
 
       {!readOnly && adoptBranch !== null && (
@@ -945,10 +965,69 @@ export default function ReviewView({
               onAdd={addComment}
               eager={eagerPaths.has(f.path)}
               registerReveal={registerReveal}
+              split={diffLayout === 'split'}
             />
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+// Review-bar gear menu: switch the diff layout between unified and split.
+// The choice is a global app setting (persisted the moment it's picked and
+// broadcast to every open window), so this doubles as the "control it from the
+// files-changed view" affordance the config modal also exposes.
+function LayoutMenu({
+  layout,
+  onChange,
+}: {
+  layout: DiffLayout;
+  onChange: (l: DiffLayout) => void;
+}): React.ReactElement {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const pick = (l: DiffLayout) => {
+    onChange(l);
+    setOpen(false);
+  };
+  return (
+    <div className="layout-menu" ref={ref}>
+      <button
+        className="layout-gear"
+        onClick={() => setOpen((o) => !o)}
+        title="Diff layout"
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <GearIcon />
+      </button>
+      {open && (
+        <div className="layout-menu-pop" role="menu">
+          <div className="lm-head">Layout</div>
+          <button className="lm-item" role="menuitemradio" aria-checked={layout === 'unified'} onClick={() => pick('unified')}>
+            <span className="lm-check">{layout === 'unified' ? '✓' : ''}</span>
+            Unified
+          </button>
+          <button className="lm-item" role="menuitemradio" aria-checked={layout === 'split'} onClick={() => pick('split')}>
+            <span className="lm-check">{layout === 'split' ? '✓' : ''}</span>
+            Split
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -976,6 +1055,7 @@ const FileDiff = React.memo(function FileDiff({
   onAdd,
   eager,
   registerReveal,
+  split,
 }: {
   file: DiffFile;
   taskId: string;
@@ -993,6 +1073,7 @@ const FileDiff = React.memo(function FileDiff({
   onAdd: (body: string) => void;
   eager: boolean;
   registerReveal: (path: string, reveal: () => void) => () => void;
+  split: boolean; // render side-by-side (split) instead of unified
 }): React.ReactElement {
   // Lazily mount this file's line table: `visible` starts true only for
   // files near the top of a large diff (`eager`, computed once by the
@@ -1255,6 +1336,191 @@ const FileDiff = React.memo(function FileDiff({
     );
   };
 
+  // ---- Split (side-by-side) rendering ---------------------------------------
+  // A cell carries a diff line plus its already-highlighted HTML so pairing
+  // (which reorders del/add lines relative to how they appear in the hunk)
+  // doesn't lose the precomputed highlight.
+  type SplitCell = { l: DiffLine; html: string };
+  type SplitRow = { left: SplitCell | null; right: SplitCell | null };
+
+  // GitHub-style pairing: a run of deletions is lined up against the following
+  // run of additions (del[i] ↔ add[i]); leftover lines on either side get a
+  // blank filler cell opposite them. Context lines flush any pending run and
+  // sit on both sides at once.
+  const pairSplit = (cells: SplitCell[]): SplitRow[] => {
+    const rows: SplitRow[] = [];
+    let dels: SplitCell[] = [];
+    let adds: SplitCell[] = [];
+    const flush = () => {
+      const n = Math.max(dels.length, adds.length);
+      for (let i = 0; i < n; i++) rows.push({ left: dels[i] ?? null, right: adds[i] ?? null });
+      dels = [];
+      adds = [];
+    };
+    for (const c of cells) {
+      if (c.l.type === 'context') {
+        flush();
+        rows.push({ left: c, right: c });
+      } else if (c.l.type === 'del') dels.push(c);
+      else adds.push(c);
+    }
+    flush();
+    return rows;
+  };
+
+  // One half (line-number gutter + code) of a split row. `col` picks which
+  // line number shows; comment anchoring follows the same (side, line) model
+  // as unified — deletions anchor LEFT/oldNo, additions RIGHT/newNo, and a
+  // context line anchors RIGHT/newNo through its right half only (so a thread
+  // on it stays visible when you flip back to unified, and a context row never
+  // sprouts two + buttons pointing at the same anchor).
+  const renderSplitHalf = (cell: SplitCell | null, col: 'left' | 'right'): React.ReactElement => {
+    if (!cell) {
+      return (
+        <>
+          <td className="ln blank" />
+          <td className="code blank" />
+        </>
+      );
+    }
+    const l = cell.l;
+    const cls = l.type === 'add' ? 'add' : l.type === 'del' ? 'del' : 'ctx';
+    const num = col === 'left' ? l.oldNo : l.newNo;
+    let side: 'LEFT' | 'RIGHT' | null = null;
+    let anchorLine = 0;
+    if (l.type === 'del' && col === 'left') {
+      side = 'LEFT';
+      anchorLine = l.oldNo!;
+    } else if ((l.type === 'add' || l.type === 'context') && col === 'right') {
+      side = 'RIGHT';
+      anchorLine = l.newNo!;
+    }
+    const selected = side ? inDragRange(side, anchorLine) || inComposeRange(side, anchorLine) : false;
+    const covered = side ? rangeCovered.has(`${file.path}:${side}:${anchorLine}`) : false;
+    return (
+      <>
+        <td className={`ln ${cls}${covered ? ' thr-range' : ''}`}>{num ?? ''}</td>
+        <td
+          className={`code ${cls}${selected ? ' sel' : ''}`}
+          onMouseEnter={side && drag && drag.side === side ? () => setDrag({ ...drag, b: anchorLine }) : undefined}
+        >
+          <div className="cell">
+            {side && !readOnly && (
+              <button
+                className="add-comment"
+                title="Comment on this line — drag to select a range"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setDrag({ side: side!, a: anchorLine, b: anchorLine });
+                }}
+              >
+                +
+              </button>
+            )}
+            <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
+            <span dangerouslySetInnerHTML={{ __html: cell.html }} />
+          </div>
+        </td>
+      </>
+    );
+  };
+
+  // Threads + composer for one side of a split row, rendered full-width below
+  // it (colSpan 4) — same anchoring the unified path uses, just detached from
+  // a single code column.
+  const renderSplitAnnotations = (side: 'LEFT' | 'RIGHT', line: number): React.ReactElement => {
+    const threads = threadsByLine.get(`${file.path}:${side}:${line}`);
+    const composerHere =
+      composing && composing.file === file.path && composing.side === side && composing.end === line;
+    return (
+      <>
+        {threads?.map((t) => (
+          <tr key={t.id} className="thread-row">
+            <td className="code" colSpan={4}>
+              <ThreadCard thread={t} taskId={taskId} onReload={onReload} readOnly={readOnly} />
+            </td>
+          </tr>
+        ))}
+        {composerHere && (
+          <tr className="thread-row">
+            <td className="code" colSpan={4}>
+              <CommentComposer
+                placeholder={
+                  composing!.start < composing!.end
+                    ? `Comment on lines ${composing!.start}–${composing!.end}…`
+                    : `Comment on line ${line}…`
+                }
+                buttonLabel={
+                  composing!.start < composing!.end
+                    ? `Comment on lines ${composing!.start}–${composing!.end}`
+                    : 'Add comment'
+                }
+                onAdd={onAdd}
+                onCancel={() => setComposing(null)}
+              />
+            </td>
+          </tr>
+        )}
+      </>
+    );
+  };
+
+  const renderSplitRow = (pair: SplitRow, key: string): React.ReactElement => {
+    const { left, right } = pair;
+    const leftLine = left && left.l.type === 'del' ? left.l.oldNo! : null;
+    const rightLine =
+      right && (right.l.type === 'add' || right.l.type === 'context') ? right.l.newNo! : null;
+    return (
+      <React.Fragment key={key}>
+        <tr className="row split-row">
+          {renderSplitHalf(left, 'left')}
+          {renderSplitHalf(right, 'right')}
+        </tr>
+        {leftLine != null && renderSplitAnnotations('LEFT', leftLine)}
+        {rightLine != null && renderSplitAnnotations('RIGHT', rightLine)}
+      </React.Fragment>
+    );
+  };
+
+  // Split-view expander gutter: a single leftmost cell stacking whichever
+  // arrows still point at hidden lines (up = expand toward the top, down =
+  // toward the bottom). Returns null once the gap is fully revealed.
+  const renderSplitGapGutter = (gap: Gap, state: GapExpansion | undefined): React.ReactElement | null => {
+    if (gapRemaining(gap, state) === 0) return null;
+    return (
+      <td className="ln gap-gutter split-gutter">
+        {gap.hasTail && (
+          <button className="expand-btn" disabled={!!state?.loading} title="Expand up" onClick={() => expandGap(gap, 'tail')}>
+            ⇈
+          </button>
+        )}
+        {gap.hasHead && (
+          <button className="expand-btn" disabled={!!state?.loading} title="Expand down" onClick={() => expandGap(gap, 'head')}>
+            ⇊
+          </button>
+        )}
+      </td>
+    );
+  };
+
+  const renderSplitGap = (gap: Gap): React.ReactElement => {
+    const state = gapState[gap.id];
+    const gutter = renderSplitGapGutter(gap, state);
+    const toPairs = (lines: DiffLine[]) => pairSplit(lines.map((l) => ({ l, html: highlightLine(l.text, lang) })));
+    return (
+      <React.Fragment key={gap.id}>
+        {toPairs(state?.headLines ?? []).map((p, i) => renderSplitRow(p, `${gap.id}-head-${i}`))}
+        {gutter && (
+          <tr className="hunk gap-only">
+            {gutter}
+            <td className="code" colSpan={3} />
+          </tr>
+        )}
+        {toPairs(state?.tailLines ?? []).map((p, i) => renderSplitRow(p, `${gap.id}-tail-${i}`))}
+      </React.Fragment>
+    );
+  };
+
   const gapBefore = useMemo(() => {
     const m = new Map<number, Gap>();
     for (const g of gaps) if (g.before != null) m.set(g.before, g);
@@ -1281,7 +1547,18 @@ const FileDiff = React.memo(function FileDiff({
       </div>
       {!collapsed && !visible && <div className="file-placeholder" style={{ height: estHeight }} />}
       {!collapsed && visible && (
-      <table className={`lines ${drag ? 'dragging' : ''}`}>
+      <table className={`lines ${split ? 'split' : ''} ${drag ? 'dragging' : ''}`}>
+        {split && (
+          // Pin column widths independently of row structure: the `@@` header
+          // rows span 3 columns with a single cell, so a fixed-layout table
+          // can't infer the four column widths from the first row alone.
+          <colgroup>
+            <col className="c-ln" />
+            <col className="c-code" />
+            <col className="c-ln" />
+            <col className="c-code" />
+          </colgroup>
+        )}
         <tbody>
           {file.hunks.map((h, hi) => {
             const gap = gapBefore.get(hi);
@@ -1293,6 +1570,26 @@ const FileDiff = React.memo(function FileDiff({
             // continuous numbers — is dropped, and the arrows move to their own
             // row at whatever gap still remains (renderGap), matching GitHub.
             const revealed = !!gapState_ && (gapState_.headLines.length > 0 || gapState_.tailLines.length > 0);
+            const hunkHeader = `@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`;
+            if (split) {
+              const gutter = gap && !revealed ? renderSplitGapGutter(gap, gapState_) : null;
+              return (
+                <React.Fragment key={hi}>
+                  {gap && revealed && renderSplitGap(gap)}
+                  {!revealed && (
+                    <tr className="hunk">
+                      {gutter ?? <td className="ln" />}
+                      <td className="code" colSpan={3}>
+                        {hunkHeader}
+                      </td>
+                    </tr>
+                  )}
+                  {pairSplit(h.lines.map((l, li) => ({ l, html: html![hi][li] }))).map((p, pi) =>
+                    renderSplitRow(p, String(pi)),
+                  )}
+                </React.Fragment>
+              );
+            }
             const headerCells = gap && !revealed ? renderGapGutter(gap, gapState_) : null;
             return (
               <React.Fragment key={hi}>
@@ -1305,14 +1602,14 @@ const FileDiff = React.memo(function FileDiff({
                         <td className="ln" />
                       </>
                     )}
-                    <td className="code">{`@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`}</td>
+                    <td className="code">{hunkHeader}</td>
                   </tr>
                 )}
                 {h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
               </React.Fragment>
             );
           })}
-          {bottomGap && renderGap(bottomGap)}
+          {bottomGap && (split ? renderSplitGap(bottomGap) : renderGap(bottomGap))}
         </tbody>
       </table>
       )}
