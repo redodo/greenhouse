@@ -250,15 +250,19 @@ export function ActivityPeek({
 // own coordinate space (see fixedOrigin / measure below).
 type Rect = { top: number; left: number; width: number; height: number };
 
-// Margins for the expanded state, measured from the .detail scroller's edges.
-const SHEET_MARGIN = 16; // gap on the left/right/bottom
-// Gap below the sticky header's *current* bottom edge. A constant here (rather
-// than relying on the header's own trailing margin) is what keeps this
-// consistent whether the header is fully expanded or scrolled down to its
-// compact form — the header's internal margins shrink toward 0 with scroll
-// (see .detail-sticky .req-tabs), so anchoring flush against its box would
-// leave a comfortable gap unscrolled but hug it with none once compact.
-const SHEET_HEAD_GAP = 8;
+// Margin on all four sides of the expanded state — top (below the sticky
+// header), bottom and both sides (inset from the conversation column) — so
+// the box reads as a card floating over the conversation rather than a full
+// bleed panel: the timeline keeps peeking out around its edges. Matches
+// .convo-timeline's own `gap` so it feels like the same rhythm as the space
+// between comments, not a new/different margin. A constant (rather than
+// relying on the header's own trailing margin for the top gap) is what keeps
+// the top gap consistent whether the header is fully expanded or scrolled
+// down to its compact form — the header's internal margins shrink toward 0
+// with scroll (see .detail-sticky .req-tabs), so anchoring flush against its
+// box would leave a comfortable gap unscrolled but hug it with none once
+// compact.
+const SHEET_MARGIN = 14;
 const SHEET_DUR = 320; // ms — morph duration (also the close-unmount delay)
 const MORPH_PROPS = ['top', 'left', 'width', 'height', 'border-radius'];
 const MORPH_TRANSITION = MORPH_PROPS.map((p) => `${p} ${SHEET_DUR}ms var(--m3-emphasized)`).join(', ');
@@ -333,11 +337,13 @@ export function ActivitySheet({
 
   // Geometry the box morphs between, in the fixed element's own coord space.
   // The expanded target fills the conversation's scroll viewport vertically —
-  // starting a small gap below the sticky header's *current* bottom (the
-  // header shrinks with scroll, so this honors the reduced viewport it carves
-  // out) down to a bottom margin — and horizontally matches the conversation
-  // column (.convo-timeline, the comments' max-width), so it lines up with the
-  // messages it expands from. The anchor is the clicked inline box's live rect.
+  // starting a margin below the sticky header's *current* bottom (the header
+  // shrinks with scroll, so this honors the reduced viewport it carves out)
+  // down to a bottom margin — and horizontally insets from the conversation
+  // column (.convo-timeline, the comments' max-width) by that same margin, so
+  // it reads as a card floating over the conversation with the messages'
+  // shape still peeking out around it, rather than a full-bleed panel flush
+  // with their edges. The anchor is the clicked inline box's live rect.
   const measure = (): { anchor: Rect; target: Rect } | null => {
     const sheet = sheetRef.current;
     const scroller = sheet?.closest('.detail') as HTMLElement | null;
@@ -346,13 +352,13 @@ export function ActivitySheet({
     const dr = scroller.getBoundingClientRect();
     const sticky = scroller.querySelector('.detail-sticky') as HTMLElement | null;
     const stickyBottom = sticky ? sticky.getBoundingClientRect().bottom : dr.top;
-    const top = stickyBottom + SHEET_HEAD_GAP;
+    const top = stickyBottom + SHEET_MARGIN;
     const col = scroller.querySelector('.convo-timeline') as HTMLElement | null;
     const cr = col?.getBoundingClientRect();
     const target: Rect = {
       top: top - o.y,
-      left: (cr ? cr.left : dr.left + SHEET_MARGIN) - o.x,
-      width: cr ? cr.width : scroller.clientWidth - 2 * SHEET_MARGIN,
+      left: (cr ? cr.left : dr.left) + SHEET_MARGIN - o.x,
+      width: (cr ? cr.width : scroller.clientWidth) - 2 * SHEET_MARGIN,
       height: dr.bottom - SHEET_MARGIN - top,
     };
     const anchorEl = findAnchor(scroller);
