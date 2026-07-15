@@ -1182,10 +1182,10 @@ samp {
   max-height: 100vh;
   border-right: 1px solid var(--border);
   box-shadow: 8px 0 24px rgba(0, 0, 0, 0.4);
-  animation: sheet-in-left 200ms cubic-bezier(0.05, 0.7, 0.1, 1);
+  animation: sheet-in-left 200ms var(--m3-emphasized-decelerate);
 }
 .file-rail.sheet.closing {
-  animation: sheet-out-left 140ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+  animation: sheet-out-left 140ms var(--m3-emphasized-accelerate) forwards;
 }
 @keyframes sheet-in-left {
   from {
@@ -1207,14 +1207,14 @@ samp {
   flex-direction: column;
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
   /* M3 emphasized-decelerate for the incoming side sheet */
-  animation: sheet-in 200ms cubic-bezier(0.05, 0.7, 0.1, 1);
+  animation: sheet-in 200ms var(--m3-emphasized-decelerate);
 }
 /* exit: M3 emphasized-accelerate */
 .sheet-backdrop.closing {
   animation: scrim-out 140ms linear forwards;
 }
 .activity-sheet.closing {
-  animation: sheet-out 140ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+  animation: sheet-out 140ms var(--m3-emphasized-accelerate) forwards;
 }
 @keyframes scrim-in {
   from {
@@ -2671,6 +2671,15 @@ button.primary {
     0.957 52.38%, 0.9727 59.72%, 0.9847 68.07%, 0.9933 77.53%, 0.9983 88.14%,
     1 100%
   );
+  /* Same M3 "Emphasized" motion family as --m3-emphasized above, but the
+     directional variants meant for things that enter/exit the screen (rather
+     than the morph's continuous, always-on-screen animation): decelerate
+     (snappy-in, soft landing) for incoming elements, accelerate (soft start,
+     quick out) for outgoing ones. md.sys.motion.easing.emphasized-decelerate
+     / -accelerate — reused across the side sheets and preview modal below so
+     the curve is defined once instead of copy-pasted per component. */
+  --m3-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --m3-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
 }
 .spinner {
   display: inline-block;
@@ -3062,10 +3071,10 @@ code {
   overflow: hidden;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
   /* grows from the enlarged thumbnail rather than just popping in */
-  animation: preview-modal-in 200ms cubic-bezier(0.05, 0.7, 0.1, 1);
+  animation: preview-modal-in 200ms var(--m3-emphasized-decelerate);
 }
 .preview-modal.closing {
-  animation: preview-modal-out 140ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+  animation: preview-modal-out 140ms var(--m3-emphasized-accelerate) forwards;
 }
 @keyframes preview-modal-in {
   from {
