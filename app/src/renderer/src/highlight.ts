@@ -74,9 +74,10 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// Highlight a single diff line to safe HTML (hljs escapes the input). Falls back
-// to escaped plain text when no language / on error. Per-line highlighting loses
-// cross-line state (block comments/strings), which is fine for a diff view.
+// Highlight a single line to safe HTML (hljs escapes the input). Falls back to
+// escaped plain text when no language / on error. Per-line highlighting loses
+// cross-line state (block comments/strings) — fine for isolated snippets (e.g.
+// search results); diff hunks use highlightHunk below to keep that state.
 export function highlightLine(code: string, lang: string | null): string {
   if (!lang) return escapeHtml(code);
   try {
@@ -101,6 +102,44 @@ export function highlightAllLines(text: string, lang: string | null): string[] {
   } catch {
     return text.split('\n').map(escapeHtml);
   }
+  return splitHighlightedLines(html);
+}
+
+// Highlight the lines of one diff hunk with cross-line grammar state preserved
+// *within each side* of the diff — so a block comment or string spanning several
+// added (or several deleted) lines stays highlighted as a comment on every line,
+// instead of each continuation line being re-tokenised from scratch as if it
+// were top-level code (which colours words like `a` or `in` mid-comment as
+// keywords). Reconstructs the old-side text (context + deletions) and new-side
+// text (context + additions) as they'd appear in the file, highlights each in
+// one pass, then maps the results back onto the hunk's lines in order. Returns
+// one HTML string per input line, parallel to `lines`.
+export function highlightHunk(
+  lines: { type: 'context' | 'add' | 'del'; text: string }[],
+  lang: string | null,
+): string[] {
+  if (!lang || lines.length === 0) return lines.map((l) => highlightLine(l.text, lang));
+  const oldSrc: string[] = [];
+  const newSrc: string[] = [];
+  for (const l of lines) {
+    if (l.type !== 'add') oldSrc.push(l.text);
+    if (l.type !== 'del') newSrc.push(l.text);
+  }
+  const oldHtml = highlightAllLines(oldSrc.join('\n'), lang);
+  const newHtml = highlightAllLines(newSrc.join('\n'), lang);
+  let oi = 0;
+  let ni = 0;
+  return lines.map((l) => {
+    if (l.type === 'del') return oldHtml[oi++];
+    if (l.type === 'context') oi++;
+    return newHtml[ni++];
+  });
+}
+
+// Split hljs output (which may contain <span> runs crossing '\n') into one
+// balanced HTML string per source line: open spans are closed at each break and
+// reopened at the start of the next line.
+function splitHighlightedLines(html: string): string[] {
   const lines: string[] = [];
   const openTags: string[] = [];
   let line = '';

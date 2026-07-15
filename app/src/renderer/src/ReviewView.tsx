@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
-import { langFor, highlightLine } from './highlight';
+import { langFor, highlightLine, highlightHunk } from './highlight';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 import { GearIcon } from './icons';
@@ -1109,7 +1109,7 @@ const FileDiff = React.memo(function FileDiff({
   // large diff's off-screen files can skip entirely.
   const lang = useMemo(() => langFor(file.path), [file.path]);
   const html = useMemo(
-    () => (visible ? file.hunks.map((h) => h.lines.map((l) => highlightLine(l.text, lang))) : null),
+    () => (visible ? file.hunks.map((h) => highlightHunk(h.lines, lang)) : null),
     [file, lang, visible],
   );
   const stat = useMemo(() => fileStat(file), [file]);
@@ -1322,16 +1322,18 @@ const FileDiff = React.memo(function FileDiff({
   const renderGap = (gap: Gap) => {
     const state = gapState[gap.id];
     const cells = renderGapGutter(gap, state);
+    const headHtml = highlightHunk(state?.headLines ?? [], lang);
+    const tailHtml = highlightHunk(state?.tailLines ?? [], lang);
     return (
       <React.Fragment key={gap.id}>
-        {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, highlightLine(l.text, lang)))}
+        {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, headHtml[i]))}
         {cells && (
           <tr className="hunk gap-only">
             {cells}
             <td className="code" />
           </tr>
         )}
-        {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, highlightLine(l.text, lang)))}
+        {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, tailHtml[i]))}
       </React.Fragment>
     );
   };
@@ -1506,7 +1508,10 @@ const FileDiff = React.memo(function FileDiff({
   const renderSplitGap = (gap: Gap): React.ReactElement => {
     const state = gapState[gap.id];
     const gutter = renderSplitGapGutter(gap, state);
-    const toPairs = (lines: DiffLine[]) => pairSplit(lines.map((l) => ({ l, html: highlightLine(l.text, lang) })));
+    const toPairs = (lines: DiffLine[]) => {
+      const htmls = highlightHunk(lines, lang);
+      return pairSplit(lines.map((l, i) => ({ l, html: htmls[i] })));
+    };
     return (
       <React.Fragment key={gap.id}>
         {toPairs(state?.headLines ?? []).map((p, i) => renderSplitRow(p, `${gap.id}-head-${i}`))}
