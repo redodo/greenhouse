@@ -160,7 +160,6 @@ export function ActivitySheet({
   onClose: () => void;
 }): React.ReactElement {
   const feedRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const [closing, setClosing] = useState(false);
 
@@ -178,10 +177,14 @@ export function ActivitySheet({
   };
 
   // Only follow new steps down if the user hasn't scrolled away from the
-  // bottom; scrolling back to the bottom resumes auto-follow.
+  // bottom; scrolling back to the bottom resumes auto-follow. Set scrollTop
+  // directly (rather than scrollIntoView on a sentinel) so it always lands
+  // exactly at scrollHeight — no gap for the next scroll event to read as
+  // "not at bottom" and prematurely stop following.
   useEffect(() => {
-    if (atBottomRef.current) {
-      bottomRef.current?.scrollIntoView({ block: 'end' });
+    const el = feedRef.current;
+    if (el && atBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
     }
   }, [items.length]);
   useEffect(() => {
@@ -201,7 +204,6 @@ export function ActivitySheet({
           {items.map((it, i) => (
             <ActItem key={i} it={it} />
           ))}
-          <div ref={bottomRef} />
         </div>
       </aside>
     </div>
