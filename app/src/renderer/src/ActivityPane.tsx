@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ActivityItem } from './env';
 import { Markdown } from './markdown';
 import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon } from './icons';
@@ -96,16 +96,19 @@ export function TurnActivity({
   items,
   tokens = 0,
   cost = 0,
+  activityKey,
   onOpen,
 }: {
   items: ActivityItem[];
   tokens?: number;
   cost?: number;
+  // Identifies this box so the expanding sheet can find it as its morph anchor.
+  activityKey?: string;
   onOpen?: () => void;
 }): React.ReactElement | null {
   if (items.length === 0) return null;
   return (
-    <button className="activity-peek" onClick={onOpen} title="Open activity">
+    <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen} title="Open activity">
       <div className="peek-head">
         <span>Agent has worked</span>
         <span className="peek-open">
@@ -134,6 +137,7 @@ export function ActivityPeek({
   tokens = 0,
   cost = 0,
   settled = true,
+  activityKey,
   onOpen,
 }: {
   items: ActivityItem[];
@@ -144,12 +148,14 @@ export function ActivityPeek({
   // false until the initial backfill has painted; while false the peek box's
   // resize is not animated, so opening a task doesn't animate the box height.
   settled?: boolean;
+  // Identifies this box so the expanding sheet can find it as its morph anchor.
+  activityKey?: string;
   onOpen: () => void;
 }): React.ReactElement {
   const tail = items.slice(-4);
   const tailStart = items.length - tail.length;
   return (
-    <button className="activity-peek" onClick={onOpen} title="Open activity">
+    <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen} title="Open activity">
       <div className="peek-head">
         <span>
           {spin && <span className="spinner" />} {status}
@@ -183,27 +189,141 @@ export function ActivityPeek({
   );
 }
 
-// Full-height overlay side sheet (on top of the main content, with a backdrop).
-// Follows new steps down to the bottom unless the user has scrolled away from it.
+// Geometry the expanded sheet morphs between, expressed in the fixed element's
+// own coordinate space (see fixedOrigin / measure below).
+type Rect = { top: number; left: number; width: number; height: number };
+
+// Margins for the expanded state, measured from the .detail scroller's edges.
+const SHEET_MARGIN = 16; // gap on the left/right/bottom
+const SHEET_GAP = 12; // gap below the sticky header
+const SHEET_DUR = 320; // ms — morph duration (also the close-unmount delay)
+const MORPH_PROPS = ['top', 'left', 'width', 'height', 'border-radius'];
+const MORPH_TRANSITION = MORPH_PROPS.map((p) => `${p} ${SHEET_DUR}ms var(--m3-emphasized)`).join(', ');
+
+const applyRect = (el: HTMLElement, r: Rect): void => {
+  el.style.top = `${r.top}px`;
+  el.style.left = `${r.left}px`;
+  el.style.width = `${r.width}px`;
+  el.style.height = `${r.height}px`;
+};
+
+// The opened activity: the clicked box itself grows (M3 container transform) to
+// fill the conversation's scroll viewport below the sticky header, with a scrim
+// dimming everything else. `activityKey` names the inline box this expands from
+// (its `data-activity-key`), so open plays as that exact box enlarging and close
+// as it shrinking back. Follows new steps down unless the user scrolled away.
 export function ActivitySheet({
   items,
+  activityKey,
   onClose,
 }: {
   items: ActivityItem[];
+  activityKey: string;
   onClose: () => void;
 }): React.ReactElement {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
 
-  // Play the exit animation, then unmount.
-  const requestClose = () => {
-    if (closing) return;
-    setClosing(true);
-    setTimeout(onClose, 140);
+  // The viewport-coord origin of a position:fixed child of this sheet's parent.
+  // Usually (0,0) — but if some ancestor (a transform, filter, or `contain`)
+  // becomes the containing block for fixed descendants, it isn't, so probe it
+  // rather than assume. All the rects below are then expressed relative to this
+  // origin so the box lands in the right place either way.
+  const fixedOrigin = (ref: HTMLElement): { x: number; y: number } => {
+    const probe = document.createElement('div');
+    probe.style.cssText =
+      'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none';
+    (ref.parentElement ?? document.body).appendChild(probe);
+    const r = probe.getBoundingClientRect();
+    probe.remove();
+    return { x: r.left, y: r.top };
   };
 
-  const handleScroll = () => {
+  // Geometry the box morphs between, in the fixed element's own coord space.
+  // The expanded target fills the conversation's scroll viewport: it starts at
+  // the sticky header's *current* bottom (the header shrinks with scroll, so
+  // this honors the reduced viewport it carves out) and leaves a margin on the
+  // other three sides. clientWidth excludes the scroller's scrollbar so the box
+  // clears it. The anchor is the clicked inline box's live rect.
+  const measure = (): { anchor: Rect; target: Rect } | null => {
+    const sheet = sheetRef.current;
+    const scroller = sheet?.closest('.detail') as HTMLElement | null;
+    if (!sheet || !scroller) return null;
+    const o = fixedOrigin(sheet);
+    const dr = scroller.getBoundingClientRect();
+    const sticky = scroller.querySelector('.detail-sticky') as HTMLElement | null;
+    const stickyBottom = sticky ? sticky.getBoundingClientRect().bottom : dr.top;
+    const top = stickyBottom + SHEET_GAP;
+    const target: Rect = {
+      top: top - o.y,
+      left: dr.left + SHEET_MARGIN - o.x,
+      width: scroller.clientWidth - 2 * SHEET_MARGIN,
+      height: dr.bottom - SHEET_MARGIN - top,
+    };
+    const anchorEl = scroller.querySelector(
+      `[data-activity-key="${CSS.escape(activityKey)}"]`,
+    ) as HTMLElement | null;
+    if (!anchorEl) return { anchor: target, target };
+    const ar = anchorEl.getBoundingClientRect();
+    const anchor: Rect = {
+      top: ar.top - o.y,
+      left: ar.left - o.x,
+      width: ar.width,
+      height: ar.height,
+    };
+    return { anchor, target };
+  };
+
+  const reduce =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Open: start the sheet exactly over the inline box, then (next frame) morph
+  // it to the expanded rect so it reads as that same box enlarging.
+  useLayoutEffect(() => {
+    const sheet = sheetRef.current;
+    const m = measure();
+    if (!sheet || !m) return;
+    if (reduce) {
+      applyRect(sheet, m.target);
+      sheet.style.borderRadius = '12px';
+      return;
+    }
+    sheet.style.transition = 'none';
+    sheet.style.borderRadius = '10px';
+    applyRect(sheet, m.anchor);
+    // force the start rect to commit before flipping to the target
+    void sheet.offsetWidth;
+    const id = requestAnimationFrame(() => {
+      sheet.style.transition = MORPH_TRANSITION;
+      sheet.style.borderRadius = '12px';
+      applyRect(sheet, m.target);
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Play the reverse morph (shrink back onto the — possibly moved — inline box),
+  // then unmount.
+  const requestClose = (): void => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    const sheet = sheetRef.current;
+    const m = measure();
+    if (sheet && m && !reduce) {
+      sheet.style.transition = MORPH_TRANSITION;
+      sheet.style.borderRadius = '10px';
+      applyRect(sheet, m.anchor);
+    }
+    setTimeout(onClose, reduce ? 0 : SHEET_DUR);
+  };
+
+  const handleScroll = (): void => {
     const el = feedRef.current;
     if (!el) return;
     atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 4;
@@ -220,15 +340,56 @@ export function ActivitySheet({
       el.scrollTop = el.scrollHeight;
     }
   }, [items.length]);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose();
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') requestClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Freeze the main content: block wheel/touch scroll anywhere except inside the
+  // activity feed, so only the opened detail scrolls. The scrim already covers
+  // the pane's scrollbar, so this is the only remaining scroll route to close.
+  useEffect(() => {
+    const bd = backdropRef.current;
+    if (!bd) return;
+    const block = (e: Event): void => {
+      if (!(e.target as HTMLElement).closest('.activity-feed')) e.preventDefault();
+    };
+    bd.addEventListener('wheel', block, { passive: false });
+    bd.addEventListener('touchmove', block, { passive: false });
+    return () => {
+      bd.removeEventListener('wheel', block);
+      bd.removeEventListener('touchmove', block);
+    };
+  }, []);
+
+  // Keep the expanded box aligned to the pane if the window resizes while open.
+  useEffect(() => {
+    const onResize = (): void => {
+      const sheet = sheetRef.current;
+      const m = measure();
+      if (sheet && m && !closingRef.current) applyRect(sheet, m.target);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
-    <div className={`sheet-backdrop ${closing ? 'closing' : ''}`} onClick={requestClose}>
-      <aside className={`activity-sheet ${closing ? 'closing' : ''}`} onClick={(e) => e.stopPropagation()}>
+    <div
+      ref={backdropRef}
+      className={`sheet-backdrop activity-scrim ${closing ? 'closing' : ''}`}
+      onClick={requestClose}
+    >
+      <aside
+        ref={sheetRef}
+        className={`activity-sheet ${closing ? 'closing' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="activity-head">
           <span>Agent activity</span>
           <button onClick={requestClose}>✕</button>

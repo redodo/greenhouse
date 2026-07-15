@@ -805,7 +805,9 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           layout height stays constant — prevents scroll feedback/jump-back */}
       <div className="head-spacer" ref={spacerRef} aria-hidden />
 
-      {sheetItems && <ActivitySheet items={sheetItems} onClose={() => setSheetKey(null)} />}
+      {sheetItems && sheetKey && (
+        <ActivitySheet items={sheetItems} activityKey={sheetKey} onClose={() => setSheetKey(null)} />
+      )}
 
       {confirmingDelete && (
         <div className="confirm-backdrop" onClick={() => !deleting && setConfirmingDelete(false)}>
@@ -858,6 +860,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                     items={entry.items}
                     tokens={entry.tokens}
                     cost={entry.cost}
+                    activityKey={entry.turn}
                     onOpen={() => setSheetKey(entry.turn)}
                   />
                 </div>
@@ -874,6 +877,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                   tokens={task.current_turn_tokens_used ?? 0}
                   cost={task.current_turn_cost_usd ?? 0}
                   settled={activityReady}
+                  activityKey="live"
                   onOpen={() => setSheetKey('live')}
                 />
               </div>

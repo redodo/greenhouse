@@ -1629,24 +1629,26 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
     transform: translateX(-100%);
   }
 }
+/* The opened activity is an M3 container transform: the clicked peek box itself
+   grows to fill the conversation's scroll viewport (below the sticky header,
+   with margins), then shrinks back onto it on close. Its top/left/width/height
+   are driven imperatively by ActivitySheet — see there for why they're relative
+   to the .detail container (which is the containing block for this fixed
+   element via its `container-type`) and how the sticky header's live height is
+   folded in. Only border/background/shape live here. */
 .activity-sheet {
-  width: 440px;
-  max-width: 92vw;
-  height: 100vh;
+  position: fixed;
   background: var(--activity-bg);
-  border-left: 1px solid var(--activity-border);
+  border: 1px solid var(--activity-border);
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
-  /* M3 emphasized-decelerate for the incoming side sheet */
-  animation: sheet-in 200ms var(--m3-emphasized-decelerate);
+  overflow: hidden; /* clip the feed to the morphing rounded box */
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
 }
-/* exit: M3 emphasized-accelerate */
+/* exit: scrim fades out (the box's shrink is JS-driven, matching the open morph) */
 .sheet-backdrop.closing {
   animation: scrim-out 140ms linear forwards;
-}
-.activity-sheet.closing {
-  animation: sheet-out 140ms var(--m3-emphasized-accelerate) forwards;
 }
 @keyframes scrim-in {
   from {
@@ -1656,16 +1658,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 @keyframes scrim-out {
   to {
     opacity: 0;
-  }
-}
-@keyframes sheet-in {
-  from {
-    transform: translateX(100%);
-  }
-}
-@keyframes sheet-out {
-  to {
-    transform: translateX(100%);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1679,18 +1671,23 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
+  padding: 8px 12px;
+  background: var(--activity-bg2);
   border-bottom: 1px solid var(--activity-border);
   font-weight: 600;
+  font-size: 13px;
 }
 .activity-head button {
   border: none;
   background: none;
   color: var(--muted);
+  cursor: pointer;
 }
 .activity-feed {
   flex: 1;
   overflow-y: auto;
+  /* keep feed scrolling from chaining to the (frozen) main content behind */
+  overscroll-behavior: contain;
   padding: 10px 12px;
 }
 .act {
