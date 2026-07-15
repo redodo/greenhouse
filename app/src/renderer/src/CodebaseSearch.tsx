@@ -186,8 +186,17 @@ export default function CodebaseSearch({
       if (reqId.current !== id) return; // superseded (or cleared)
       setResult(res);
       setSearching(false);
+      // Always land on the first hit, same as clicking it, so the viewer
+      // shows a result without an extra click/keypress.
+      const first = !res.error && res.results.length > 0 ? res.results[0] : null;
+      if (first) {
+        setSelected(`${first.path}:${first.line}`);
+        onOpen(first.path, first.line);
+      } else {
+        setSelected(null);
+      }
     },
-    [projectId],
+    [projectId, onOpen],
   );
 
   const reset = useCallback(() => {
