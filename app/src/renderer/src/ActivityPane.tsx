@@ -123,7 +123,7 @@ export function ActivityPeek({
     <button className="activity-peek" onClick={onOpen} title="Open activity">
       <div className="peek-head">
         <span>
-          {spin && <span className="spinner">●</span>} {status}
+          {spin && <span className="spinner" />} {status}
         </span>
         <span className="peek-open">
           {tokens > 0 && (

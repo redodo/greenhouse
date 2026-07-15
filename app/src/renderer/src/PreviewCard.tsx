@@ -169,7 +169,7 @@ export function PreviewCard({
           <span className="preview-poster-overlay">
             {state.kind === 'launching' ? (
               <span className="preview-launching">
-                <span className="spinner">●</span> Starting demo…
+                <span className="spinner" /> Starting demo…
               </span>
             ) : state.kind === 'error' ? (
               <span className="preview-error">{state.message}</span>

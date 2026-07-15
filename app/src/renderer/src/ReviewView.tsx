@@ -768,7 +768,7 @@ export default function ReviewView({
           </div>
           <div className={`check ${review.task.paused ? 'neutral' : working ? 'busy' : 'ok'}`}>
             <span className="check-icon">
-              {review.task.paused ? '⏸' : working ? <span className="spinner">●</span> : '✓'}
+              {review.task.paused ? '⏸' : working ? <span className="spinner" /> : '✓'}
             </span>
             <div className="check-main">
               <span className="check-name">Agent</span>
@@ -805,7 +805,7 @@ export default function ReviewView({
               <span className="merge working">⏸ paused</span>
             ) : working ? (
               <span className="merge working">
-                <span className="spinner">●</span>{' '}
+                <span className="spinner" />{' '}
                 {review.task.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
               </span>
             ) : (
@@ -822,7 +822,7 @@ export default function ReviewView({
             )}
             {rendering && (
               <span className="merge working" title="Rendering the diff…">
-                <span className="spinner">●</span> rendering…
+                <span className="spinner" /> rendering…
               </span>
             )}
             <ReviewNoteBox pendingCount={pendingCount} busy={!!busy} busyLabel={busy} onSubmit={submit} />

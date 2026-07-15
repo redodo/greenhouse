@@ -745,7 +745,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
 
             {conversationLoading && (
               <section className="status-line convo-loading">
-                <span className="spinner">●</span> Loading conversation…
+                <span className="spinner" /> Loading conversation…
               </section>
             )}
 
@@ -792,7 +792,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
 
             {task.error && (
               <section className="status-line">
-                {running && !task.paused && <span className="spinner">●</span>}
+                {running && !task.paused && <span className="spinner" />}
                 <span className="err">{task.error}</span>
                 {task.lifecycle === 'FAILED' && (
                   <button onClick={() => window.api.retryTask(task.id)}>Retry</button>

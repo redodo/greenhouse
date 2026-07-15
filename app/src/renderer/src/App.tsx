@@ -169,7 +169,7 @@ const TaskRow = React.memo(function TaskRow({
             className={`ti-state ${needsAttention(t) ? 'attn' : ''}`}
             style={needsAttention(t) ? { background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' } : undefined}
           >
-            {t.run_state === 'running' && !t.paused && <span className="spinner">●</span>}{' '}
+            {t.run_state === 'running' && !t.paused && <span className="spinner" />}{' '}
             {stateLabel(t)}
           </span>
           {fmtCost(t) && <span className="ti-cost">{fmtCost(t)}</span>}
@@ -843,7 +843,7 @@ export default function App(): React.ReactElement {
           <>
             {switching && (
               <div className="detail-loading" aria-hidden>
-                <span className="spinner">●</span> Loading…
+                <span className="spinner" /> Loading…
               </div>
             )}
 
