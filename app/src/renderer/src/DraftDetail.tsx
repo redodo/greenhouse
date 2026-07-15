@@ -141,7 +141,20 @@ export default function DraftDetail({ task }: { task: Task }): React.ReactElemen
   const saved = task.draft_saved === 1;
 
   useEffect(() => {
-    window.api.getConfig().then(setConfig);
+    window.api.getConfig().then((c) => {
+      setConfig(c);
+      // A freshly-created draft has no model/effort of its own yet — prefill
+      // from the configured defaults (matching NewRequestWindow's behavior)
+      // instead of leaving the dropdowns on the CLI-default placeholder.
+      if (!task.model && c.settings.model) {
+        setModel(c.settings.model);
+        save({ model: c.settings.model });
+      }
+      if (!task.effort && c.settings.effort) {
+        setEffort(c.settings.effort);
+        save({ effort: c.settings.effort });
+      }
+    });
     window.api.getProject(task.project_id).then((p) => setProject(p ?? null));
     titleRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -389,7 +402,9 @@ export default function DraftDetail({ task }: { task: Task }): React.ReactElemen
               save({ model: e.target.value });
             }}
           >
-            <option value="">default{config?.defaultModel ? ` (${config.defaultModel})` : ''}</option>
+            <option value="">
+              default{(config?.settings.model || config?.defaultModel) ? ` (${config.settings.model || config.defaultModel})` : ''}
+            </option>
             {config?.models.map((m) => (
               <option key={m} value={m}>
                 {m}

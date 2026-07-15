@@ -298,7 +298,9 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         <label className="field">
           <span>Model</span>
           <select value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">default{config?.defaultModel ? ` (${config.defaultModel})` : ''}</option>
+            <option value="">
+              default{(config?.settings.model || config?.defaultModel) ? ` (${config.settings.model || config.defaultModel})` : ''}
+            </option>
             {config?.models.map((m) => (
               <option key={m} value={m}>
                 {m}
