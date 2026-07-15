@@ -1,9 +1,10 @@
-// The selectable UI themes. Each is a single hue (plus a saturation dial for
-// the warm ones) that rotates the whole surface/chrome palette — see the
-// [data-theme='…'] blocks and the hsl(var(--hue) …) tokens in styles.css.
-// `hue`/`sat` here MUST match those blocks; they're duplicated only to render
-// the swatch preview in the Configuration screen. `main.tsx` applies the
-// chosen key as the document's `data-theme` attribute.
+// The selectable UI themes. Purple is the original hand-tuned palette (kept
+// as exact literals in styles.css :root); the other four rotate it to a single
+// hue (plus a saturation dial for the warm ones) via the shared hsl() ramp —
+// see the [data-theme='…'] blocks in styles.css. `hue`/`sat` here MUST match
+// those blocks; they're duplicated only to render the swatch preview in the
+// Configuration screen. `main.tsx` applies the chosen key as the document's
+// `data-theme` attribute. Purple's hue/sat below are just for its swatch.
 export type ThemeOption = {
   key: string;
   label: string;

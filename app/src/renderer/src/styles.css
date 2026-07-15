@@ -1,40 +1,37 @@
 :root {
-  /* Dark theme with gruvbox-style foreground.
+  /* Dark purple theme with gruvbox-style foreground.
      Surfaces are spaced apart in luminance so panels separate clearly; border
      and muted are brightened for legibility.
 
-     THEMING — the whole surface/chrome palette is one hue ramp.
-     Every themeable token below is `hsl(var(--hue) <sat> <lightness>)`, where
-     the saturation/lightness pair is fixed (that's what makes bg / panel /
-     border read as the "same" material at different depths) and only the HUE
-     rotates per theme. A theme is therefore just a `--hue` (and a `--sat`
-     multiplier to tone warm hues down a touch) — see the [data-theme='…']
-     blocks below and App.tsx, which sets `data-theme` from the config.
-     `--sat` scales every saturation so a theme can be desaturated as a whole
-     without re-deriving each stop. The default here is the purple theme, so a
-     window still looks right before the JS applies its data-theme attribute.
+     THEMING — every surface/chrome color is a named token here, so a theme is
+     just a different set of values for these tokens (see the [data-theme='…']
+     blocks below, applied by main.tsx from the config).
+
+     Purple is the ORIGINAL, hand-tuned palette and stays byte-for-byte the
+     same — these are the exact hex values that were previously inlined. The
+     four other themes rotate this palette to a new hue via a shared hsl()
+     ramp (see below); purple keeps its literals rather than a formula so it's
+     guaranteed identical to how it always looked.
 
      Foreground text (--text, --muted), the accent, and the activity-box /
-     selection / semantic diff colors are deliberately NOT hue-rotated: they
-     must stay legible and carry fixed meaning across every theme. */
-  --hue: 262; /* purple */
-  --sat: 1;
-  --bg: hsl(var(--hue) calc(68% * var(--sat)) 5%); /* base */
-  --panel: hsl(var(--hue) calc(59% * var(--sat)) 12%); /* sidebar / cards — clearly above bg */
-  --panel2: hsl(var(--hue) calc(50% * var(--sat)) 20%); /* raised: headers, hover/active, code */
-  --border: hsl(var(--hue) calc(43% * var(--sat)) 29%); /* brighter dividers */
-  --surface-hover: hsl(var(--hue) calc(46% * var(--sat)) 28%); /* hovered rows/cards */
-  --nav-rail: hsl(var(--hue) calc(40% * var(--sat)) 12%); /* slightly lighter than the sidebar (--panel) */
-  --scrollbar-hover: hsl(var(--hue) calc(30% * var(--sat)) 42%); /* brighter thumb on hover */
-  --scrollbar-active: hsl(var(--hue) calc(27% * var(--sat)) 54%); /* lighter still while grabbed */
-  --muted-tint: hsl(var(--hue) calc(27% * var(--sat)) 62%); /* low-contrast tinted text for de-emphasized rows (e.g. done tasks), not a gray */
-  --muted-tint-dim: hsl(var(--hue) calc(22% * var(--sat)) 37%); /* darker still — secondary line on done rows, so the title stays the most prominent thing */
-  --code-bg: hsl(var(--hue) calc(77% * var(--sat)) 7%); /* deepest surface: code / diff body */
-  --code-bg-alt: hsl(var(--hue) calc(68% * var(--sat)) 10%); /* code panel / placeholder */
-  --file-head-bg: hsl(var(--hue) calc(72% * var(--sat)) 8%); /* diff file header */
-  --stripe: hsl(var(--hue) calc(76% * var(--sat)) 8%); /* diagonal-stripe fill */
-  --badge-bg: hsl(var(--hue) calc(35% * var(--sat)) 27%); /* ADOPTED badge */
-  --badge-fg: hsl(var(--hue) calc(66% * var(--sat)) 83%);
+     selection / semantic diff colors are deliberately NOT themed: they must
+     stay legible and carry fixed meaning across every theme. */
+  --bg: #0a0415; /* base, darkened purple */
+  --panel: #1a0d32; /* sidebar / cards — clearly above bg */
+  --panel2: #2a1a4d; /* raised: headers, hover/active, code */
+  --border: #4a2a6a; /* brighter purple dividers */
+  --surface-hover: #3a2666; /* hovered rows/cards */
+  --nav-rail: #20122a; /* slightly lighter than the sidebar (--panel) */
+  --scrollbar-hover: #6a4a8a; /* brighter thumb on hover */
+  --scrollbar-active: #8a6aaa; /* lighter still while grabbed */
+  --muted-tint: #9683b8; /* low-contrast purple — de-emphasized rows (e.g. done tasks), not a gray */
+  --muted-tint-dim: #5c4a73; /* darker still — secondary line on done rows, so the title stays the most prominent thing */
+  --code-bg: #09041f; /* deepest surface: code / diff body */
+  --code-bg-alt: #0d082a; /* code panel / placeholder */
+  --file-head-bg: #0f0625; /* diff file header */
+  --stripe: #0b0524; /* diagonal-stripe fill */
+  --badge-bg: #3b2d5e; /* ADOPTED badge */
+  --badge-fg: #c9b6f0;
   --text: #f2e5c2; /* gruvbox fg, slightly brighter */
   --muted: #a6c197; /* brighter sage — readable secondary text */
   --accent: #fe8019; /* gruvbox orange (matches Visual #773300) */
@@ -47,14 +44,14 @@
      Applied alongside every `var(--font-mono)` so it only affects mono text. */
   --mono-ligatures: normal;
 }
-/* Themes — each just rotates the surface hue (and dials saturation for the
-   warm hues so they read as calm dark chrome, not an alert). Keep in sync with
-   THEMES in App.tsx. Purple is the default baked into :root above; it's listed
-   here too so all five are symmetric and switching back is explicit. */
-[data-theme='purple'] {
-  --hue: 262;
-  --sat: 1;
-}
+/* Non-purple themes — a hue rotation of the purple palette. The saturation and
+   lightness of each stop are lifted straight from the purple values above (so
+   bg / panel / border still read as the "same" material at different depths);
+   only the HUE rotates, driven by each theme's --hue (with --sat toning the
+   warm hues down a touch so they read as calm dark chrome, not an alert).
+   Purple isn't in this group — it keeps its exact literals in :root, so
+   selecting it restores the original palette precisely. Keep the theme keys in
+   sync with THEME_OPTIONS in themes.ts. */
 [data-theme='blue'] {
   --hue: 218;
   --sat: 1;
@@ -70,6 +67,27 @@
 [data-theme='orange'] {
   --hue: 26;
   --sat: 0.95;
+}
+[data-theme='blue'],
+[data-theme='green'],
+[data-theme='red'],
+[data-theme='orange'] {
+  --bg: hsl(var(--hue) calc(68% * var(--sat)) 5%);
+  --panel: hsl(var(--hue) calc(59% * var(--sat)) 12%);
+  --panel2: hsl(var(--hue) calc(50% * var(--sat)) 20%);
+  --border: hsl(var(--hue) calc(43% * var(--sat)) 29%);
+  --surface-hover: hsl(var(--hue) calc(46% * var(--sat)) 28%);
+  --nav-rail: hsl(var(--hue) calc(40% * var(--sat)) 12%);
+  --scrollbar-hover: hsl(var(--hue) calc(30% * var(--sat)) 42%);
+  --scrollbar-active: hsl(var(--hue) calc(27% * var(--sat)) 54%);
+  --muted-tint: hsl(var(--hue) calc(27% * var(--sat)) 62%);
+  --muted-tint-dim: hsl(var(--hue) calc(22% * var(--sat)) 37%);
+  --code-bg: hsl(var(--hue) calc(77% * var(--sat)) 7%);
+  --code-bg-alt: hsl(var(--hue) calc(68% * var(--sat)) 10%);
+  --file-head-bg: hsl(var(--hue) calc(72% * var(--sat)) 8%);
+  --stripe: hsl(var(--hue) calc(76% * var(--sat)) 8%);
+  --badge-bg: hsl(var(--hue) calc(35% * var(--sat)) 27%);
+  --badge-fg: hsl(var(--hue) calc(66% * var(--sat)) 83%);
 }
 ::selection {
   background: #773300; /* vim Visual */
