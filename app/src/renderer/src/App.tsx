@@ -538,16 +538,18 @@ export default function App(): React.ReactElement {
   }, [projectList, selectedProject, projects, tasks]);
 
   // Step the main tab strip (Requests/Codebase/Insights) with Ctrl+h / Ctrl+l,
-  // or Ctrl+←/→ (the arrow-key analog — plain ←/→ isn't claimed by anything
-  // browser-level the way ↑/↓ is by scroll, so it's free for the request-tab
-  // switcher below to use unprefixed; this one adds Ctrl to bump up a level,
-  // mirroring the j/k → Ctrl+j/k relationship for project switching). Clamps
-  // at the ends rather than wrapping, like the request detail tabs' h/l/←/→
-  // navigation.
+  // or Ctrl+Shift+←/→ (the arrow-key analog — plain ←/→ is unclaimed and used
+  // unprefixed by the request-tab switcher, and Ctrl+←/→ is that switcher's
+  // own modified form, so this one needs Shift on top to stay distinct one
+  // level up, mirroring the j/k → Ctrl+j/k relationship for project
+  // switching). Clamps at the ends rather than wrapping, like the request
+  // detail tabs' h/l/←/→ navigation.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const isArrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
       if (!e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key !== 'h' && e.key !== 'l' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.key !== 'h' && e.key !== 'l' && !isArrow) return;
+      if (isArrow && !e.shiftKey) return;
       e.preventDefault();
       const i = PROJECT_PAGES.findIndex((p) => p.key === projectPage);
       if (i < 0) return;

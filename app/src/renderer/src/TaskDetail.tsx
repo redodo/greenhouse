@@ -495,17 +495,18 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     if (noDiff && tab !== 'conversation') setTab('conversation');
   }, [noDiff]);
 
-  // h/l, or the unprefixed ←/→ arrow-key analog (plain ↑/↓ is already claimed
-  // by browser scroll, but nothing claims plain ←/→, so unlike the up/down
-  // pair this needs no Ctrl to stay out of the way), step to the
+  // h/l (unprefixed), or Ctrl+←/→ (plain ←/→ is left alone so it doesn't
+  // fight cursor movement in text fields elsewhere in the view), step to the
   // previous/next tab (vim-style), skipping disabled ones. Stops at the
   // first/last tab rather than wrapping around.
   // Ignored while typing in a comment/note field or with a modifier held
   // (also covers arrow keys moving the cursor/selection in that field).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'h' && e.key !== 'l' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const isArrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      if (e.key !== 'h' && e.key !== 'l' && !isArrow) return;
+      if (e.metaKey || e.altKey || e.shiftKey) return;
+      if (isArrow ? !e.ctrlKey : e.ctrlKey) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
