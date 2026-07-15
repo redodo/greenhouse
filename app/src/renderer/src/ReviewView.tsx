@@ -160,10 +160,6 @@ function gapRemaining(gap: Gap, state: GapExpansion | undefined): number | null 
   return end - start + 1;
 }
 
-function gapLabel(remaining: number | null): string {
-  return remaining != null ? `${remaining} hidden line${remaining === 1 ? '' : 's'}` : 'more lines';
-}
-
 // Turn fetched raw text into DiffLines, computing oldNo from the gap's fixed
 // offset — valid because a gap is by definition identical content on both
 // sides of the diff.
@@ -1196,12 +1192,11 @@ const FileDiff = React.memo(function FileDiff({
   const renderGapGutter = (gap: Gap, state: GapExpansion | undefined): React.ReactElement | null => {
     const remaining = gapRemaining(gap, state);
     if (remaining === 0) return null;
-    const label = gapLabel(remaining);
     const headBtn = gap.hasHead ? (
       <button
         className="expand-btn"
         disabled={!!state?.loading}
-        title={`Expand down — ${label}`}
+        title="Expand down"
         onClick={() => expandGap(gap, 'head')}
       >
         ⇊
@@ -1211,7 +1206,7 @@ const FileDiff = React.memo(function FileDiff({
       <button
         className="expand-btn"
         disabled={!!state?.loading}
-        title={`Expand up — ${label}`}
+        title="Expand up"
         onClick={() => expandGap(gap, 'tail')}
       >
         ⇈
@@ -1232,15 +1227,17 @@ const FileDiff = React.memo(function FileDiff({
     );
   };
 
-  // Render one gap top-to-bottom: the lines already revealed by expanding
-  // downward (headLines), then — if anything is still hidden — the expand
-  // control on its own row marking the remaining `[start, end]` range, then the
-  // lines revealed by expanding upward (tailLines). Keeping the control between
-  // the two is what makes it follow the gap: expanding up grows tailLines below
-  // it (so it rides up above the newly-shown lines), expanding down grows
-  // headLines above it (so it rides down), and the arrows shown are always the
-  // ones that point at real hidden lines. Works for every gap — top, mid-file,
-  // and trailing — since it never borrows the following hunk header's gutter.
+  // Render an expanded gap top-to-bottom: the lines already revealed by
+  // expanding downward (headLines), then — if anything is still hidden — the
+  // expand control on its own row marking the remaining `[start, end]` range,
+  // then the lines revealed by expanding upward (tailLines). Keeping the control
+  // between the two is what makes it follow the gap: expanding up grows
+  // tailLines below it (so it rides up above the newly-shown lines), expanding
+  // down grows headLines above it (so it rides down), and the arrows shown are
+  // always the ones that point at real hidden lines. No `@@` marker or hidden-
+  // line label — once context is revealed the line numbers are continuous, so
+  // (like GitHub) the row is just the arrows. Untouched gaps don't come through
+  // here at all: their arrows sit in the following hunk's `@@` header instead.
   const renderGap = (gap: Gap) => {
     const state = gapState[gap.id];
     const cells = renderGapGutter(gap, state);
@@ -1250,7 +1247,7 @@ const FileDiff = React.memo(function FileDiff({
         {cells && (
           <tr className="hunk gap-only">
             {cells}
-            <td className="code gap-label">{gapLabel(gapRemaining(gap, state))}</td>
+            <td className="code" />
           </tr>
         )}
         {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, highlightLine(l.text, lang)))}
@@ -1288,14 +1285,29 @@ const FileDiff = React.memo(function FileDiff({
         <tbody>
           {file.hunks.map((h, hi) => {
             const gap = gapBefore.get(hi);
+            const gapState_ = gap ? gapState[gap.id] : undefined;
+            // A gap is "revealed" once any context around it has been shown.
+            // Until then its arrows live in this hunk's `@@` header gutter and
+            // the header stays put. After the first expansion the header — a
+            // line-number "jump" marker that no longer reflects the now-
+            // continuous numbers — is dropped, and the arrows move to their own
+            // row at whatever gap still remains (renderGap), matching GitHub.
+            const revealed = !!gapState_ && (gapState_.headLines.length > 0 || gapState_.tailLines.length > 0);
+            const headerCells = gap && !revealed ? renderGapGutter(gap, gapState_) : null;
             return (
               <React.Fragment key={hi}>
-                {gap && renderGap(gap)}
-                <tr className="hunk">
-                  <td className="ln" />
-                  <td className="ln" />
-                  <td className="code">{`@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`}</td>
-                </tr>
+                {gap && revealed && renderGap(gap)}
+                {!revealed && (
+                  <tr className="hunk">
+                    {headerCells ?? (
+                      <>
+                        <td className="ln" />
+                        <td className="ln" />
+                      </>
+                    )}
+                    <td className="code">{`@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`}</td>
+                  </tr>
+                )}
                 {h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
               </React.Fragment>
             );
