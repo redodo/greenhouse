@@ -1378,6 +1378,8 @@ samp {
   padding: 20px;
   width: 520px;
   max-width: 90vw;
+  max-height: 90vh;
+  overflow-y: auto;
 }
 .modal-head {
   display: flex;
