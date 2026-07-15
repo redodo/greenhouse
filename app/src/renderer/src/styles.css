@@ -1749,19 +1749,39 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-feed {
   flex: 1;
   overflow-y: auto;
+  /* Reserve the scrollbar's gutter width unconditionally — whether or not
+     content currently overflows — so a step's wrapped width never reflows
+     the instant the feed crosses the overflow threshold (most visibly right
+     as the open morph settles: the height stops growing while the feed still
+     has more content than fits, and the scrollbar's gutter would otherwise
+     appear from nothing, narrowing every step's text by its width and
+     visibly jogging their wrapped lines). Below, only the thumb's *paint* is
+     suppressed during the morph — never this reservation — so hiding it
+     can't reintroduce the same reflow in the other direction. */
+  scrollbar-gutter: stable;
   /* keep feed scrolling from chaining to the (frozen) main content behind */
   overscroll-behavior: contain;
   padding: 10px 12px;
 }
 /* While the sheet's own height is being driven imperatively through a range
-   of sizes (growing open or shrinking closed), suppress the feed's own
-   scrollbar — otherwise it flashes into view whenever the shrinking/growing
-   height briefly dips below the feed's content height, most noticeably right
-   at the end of the close morph, when the target height is the tiny
-   collapsed box's. */
-.activity-sheet.opening .activity-feed,
-.activity-sheet.closing .activity-feed {
-  overflow-y: hidden;
+   of sizes (growing open or shrinking closed), hide the scrollbar thumb
+   itself — otherwise it flashes into view/out of view as the shrinking/
+   growing height dips below the feed's content height, most noticeably
+   right at the end of the close morph, when the target height is the tiny
+   collapsed box's. Only ::-webkit-scrollbar-thumb (paint) is touched here —
+   never `overflow-y`/scrollbar-gutter (layout, would reintroduce the same
+   reflow this is all for) or the standard `scrollbar-color` property (which
+   in Chromium switches the *entire* scrollbar off the ::-webkit-scrollbar-
+   themed rendering path above onto the standard one's own differently-sized
+   gutter — swapping engines mid-morph is just a different-flavored version
+   of the same reflow bug). */
+.activity-sheet.opening .activity-feed::-webkit-scrollbar-thumb,
+.activity-sheet.closing .activity-feed::-webkit-scrollbar-thumb {
+  background: transparent;
+  /* the thumb's own inset border (drawn in --bg, not --border) still
+     silhouettes its rounded-rect shape against the feed's non-neutral
+     background even with a transparent fill — hide that too */
+  border-color: transparent;
 }
 .act {
   display: flex;
