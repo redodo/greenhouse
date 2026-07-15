@@ -179,7 +179,6 @@ samp {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  user-select: none;
 }
 .resizer {
   flex: 0 0 5px;
@@ -1889,6 +1888,7 @@ samp {
   background: var(--panel); /* solid, so nothing shows through while stuck */
   max-height: calc(100vh - var(--head-h, 0px) - var(--bar-h, 48px));
   overflow-y: auto;
+  user-select: none;
 }
 .rail-head {
   display: flex;
