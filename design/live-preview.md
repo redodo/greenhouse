@@ -117,14 +117,16 @@ localhost bind (the port never answers) and says so.
   persist on the bind mount, so a later launch or review round thaws cleanly.
   There's no human-facing "Stop" anymore — this only runs from the idle timer
   below, Adopt/Merge, or the next turn's freeze.
-- **Idle auto-stop.** The human never manually stops a demo; instead each
-  `launchPreview` (re)schedules a per-task timer
-  (`schedulePreviewIdleStop`/`previewIdleTimeoutMs`) that calls `stopPreview`
-  after `previewIdleTimeoutSec` (Configuration modal, default **60s** —
-  `config.previewIdleTimeoutSec` / `ADOPTION_PREVIEW_IDLE_TIMEOUT_SEC`) of no
-  new launch. Reopening/relaunching the demo before it fires resets the timer;
-  the timer is cleared on an explicit `stopPreview` or task teardown
-  (`destroyTask`).
+- **Idle auto-stop.** The human never manually stops a demo; instead
+  `closePreview({taskId})` — called when the modal is closed, i.e. once the
+  human stops looking at it, not when it was launched — starts a per-task
+  timer that calls `stopPreview` after `previewIdleTimeoutSec` (Configuration
+  modal, default **60s** — `config.previewIdleTimeoutSec` /
+  `ADOPTION_PREVIEW_IDLE_TIMEOUT_SEC`). `launchPreview` clears that timer
+  (opening/reopening the demo counts as looking at it again, not "still
+  alive"), so a demo left open past the timeout is never yanked out from
+  under an active interaction. The timer is also cleared by an explicit
+  `stopPreview` or task teardown (`destroyTask`).
 
 ---
 

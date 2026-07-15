@@ -2063,7 +2063,7 @@ export class Orchestrator extends EventEmitter {
     if (await this.waitForPort(hostPort, 400)) {
       this.logPreview(taskId, `already serving on host port ${hostPort} — reusing`);
       this.emit('preview:launched', { taskId, previewId, url });
-      this.schedulePreviewIdleStop(taskId);
+      this.clearPreviewIdleStop(taskId);
       return { url, hostPort, port: preview.port };
     }
 
@@ -2089,7 +2089,7 @@ export class Orchestrator extends EventEmitter {
     }
     this.logPreview(taskId, `up on host port ${hostPort} → ${url}`);
     this.emit('preview:launched', { taskId, previewId, url });
-    this.schedulePreviewIdleStop(taskId);
+    this.clearPreviewIdleStop(taskId);
     return { url, hostPort, port: preview.port };
   }
 
@@ -2109,12 +2109,14 @@ export class Orchestrator extends EventEmitter {
     return { stopped: true };
   }
 
-  // Reset (or start) the auto-stop timer for a task's live preview: fires
-  // previewIdleTimeoutMs() after the most recent launch (not after the demo
-  // was first opened), so reopening/relaunching the demo — the only kind of
-  // "interaction" the orchestrator can observe from host-side — keeps it
-  // alive. Cleared by an explicit stopPreview or teardown.
-  schedulePreviewIdleStop(taskId) {
+  // Called when the human closes the demo modal (not on launch): starts the
+  // idle-stop countdown from the moment the human stops looking at it, not
+  // from launch, so a demo left open past previewIdleTimeoutMs() isn't
+  // yanked out from under an active interaction. Reopening/relaunching before
+  // it fires clears the timer (see launchPreview) rather than resetting it,
+  // since at that point the demo is being watched again, not merely "still
+  // alive".
+  closePreview({ taskId }) {
     this.clearPreviewIdleStop(taskId);
     const timer = setTimeout(() => {
       this.previewIdleTimers.delete(taskId);

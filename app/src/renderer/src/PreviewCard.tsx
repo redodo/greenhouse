@@ -7,8 +7,8 @@ import type { Preview } from './env';
 // interactive demo in a fullscreen modal directly — there's no separate
 // zoomed-out interactive preview and no manual "Stop": launching thaws the
 // task's container and (re)runs the variant's command behind a loading
-// indicator, and an idle container is auto-stopped host-side after a
-// configurable timeout (Orchestrator#schedulePreviewIdleStop). The iframe
+// indicator, and once closed the container is auto-stopped host-side after a
+// configurable idle timeout (Orchestrator#closePreview). The iframe
 // origin (127.0.0.1:<hostPort>) is never the app's own, so allow-same-origin
 // only grants the demo access to itself, not to Greenhouse.
 const IFRAME_SANDBOX =
@@ -118,11 +118,15 @@ export function PreviewCard({
     }
   };
 
-  // Closing the modal never stops the container — it just goes back to
-  // showing the poster. The container is auto-stopped host-side after being
-  // idle for a while (see Orchestrator#schedulePreviewIdleStop); reopening
-  // the demo before then reuses it.
-  const close = (): void => setState({ kind: 'idle' });
+  // Closing the modal never stops the container directly — it just goes back
+  // to showing the poster and starts the host-side idle countdown from this
+  // moment (Orchestrator#closePreview), not from launch, so a demo left open
+  // isn't yanked out mid-interaction. Reopening/relaunching before it fires
+  // clears the countdown and reuses the still-warm container.
+  const close = (): void => {
+    setState({ kind: 'idle' });
+    window.api.closePreview(taskId).catch(() => {});
+  };
 
   return (
     <div className="preview-card">

@@ -311,6 +311,7 @@ declare global {
         taskId: string,
         previewId: string,
       ): Promise<{ url: string; hostPort: number; port: number }>;
+      closePreview(taskId: string): Promise<void>;
       openExternal(url: string): Promise<boolean>;
       refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
       rebaseWithAgent(taskId: string): Promise<void>;

@@ -84,6 +84,7 @@ const handlers = {
   adoptTask: ({ taskId, branch }) => orch.adoptTask(taskId, branch),
   mergeTask: ({ taskId }) => orch.mergeTask(taskId),
   launchPreview: (args) => orch.launchPreview(args),
+  closePreview: (args) => orch.closePreview(args),
   refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),
   rebaseWithAgent: ({ taskId }) => orch.rebaseWithAgent(taskId),
   destroyTask: async ({ taskId }) => {
