@@ -43,20 +43,24 @@ function gitOrThrowRaw(repoDir, args) {
   return r.stdout || '';
 }
 
-// Resolve a base-branch ref against a task's clone, falling back to the
-// remote-tracking equivalent. `git clone` only ever creates a local branch
-// for the source repo's checked-out HEAD at clone time — any other branch
-// (which is the common case for a task's base branch, since the host repo is
-// rarely sitting on exactly that branch when the task is created) only
-// exists as `host/<name>` in the clone (the clone's remote for the read-only
-// bind-mounted host repo — named `host`, not `origin`; see entrypoint.sh).
-// Callers pass the bare `task.base_branch` string straight through to `git
-// diff`/`log`/`merge-tree`, so without this fallback those commands fail with
-// "unknown revision" whenever the base isn't also the clone's default branch.
+// Resolve a base-branch ref against a task's clone, preferring the
+// remote-tracking equivalent over the local branch of the same name.
+// `git clone` only ever creates a local branch for the source repo's
+// checked-out HEAD at clone time, and that local branch never advances again
+// afterward — it's a frozen snapshot of wherever the host repo happened to be
+// sitting when the task was created. `host/<name>` (the clone's remote for
+// the read-only bind-mounted host repo — named `host`, not `origin`; see
+// entrypoint.sh) is what actually gets refreshed by later `git fetch host`
+// calls (e.g. after a rebase), so it's the one that reflects the base
+// branch's current tip. Preferring the local ref here previously made review
+// diffs and rebase checks look at a stale base whenever the clone's default
+// branch happened to match `task.base_branch` by name — falling back to the
+// local ref only when `host/<name>` doesn't exist at all (e.g. a base branch
+// that only ever exists locally, never fetched from `host`).
 export function resolveRef(repoDir, ref) {
-  if (git(repoDir, ['rev-parse', '--verify', '--quiet', ref]).code === 0) return ref;
   const remote = `host/${ref}`;
   if (git(repoDir, ['rev-parse', '--verify', '--quiet', remote]).code === 0) return remote;
+  if (git(repoDir, ['rev-parse', '--verify', '--quiet', ref]).code === 0) return ref;
   return ref; // neither resolves — let the caller's own git call surface the error
 }
 
