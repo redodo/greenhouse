@@ -277,10 +277,31 @@ function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boole
 // invariant under scroll, so only a genuine reflow/reorder registers.
 function useFlipMove(containerRef: React.RefObject<HTMLElement | null>): void {
   const posRef = useRef<Map<string, { top: number; left: number }>>(new Map());
+  const wasExitingRef = useRef(false);
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    // While any row/header is mid-exit, its `max-height` collapse (see the
+    // `.exiting` transition in styles.css) is already reflowing every row
+    // below it — a real layout change the browser animates for free. FLIP
+    // must NOT also animate that reflow: an unrelated re-render (a
+    // token-usage tick, a selection change, an in-place title update) landing
+    // partway through the ~220ms collapse would sample a transient,
+    // half-collapsed position and fire a transform that fights the CSS
+    // transition. That's the "animates on random re-render cycles" jank —
+    // whether it shows depends purely on whether a stray commit happens to
+    // land inside the collapse window. So while an exit is in flight — and
+    // for the one extra commit on which the collapsed node is finally
+    // unmounted (the rows below have moved relative to the pre-collapse
+    // baseline, but the collapse already carried them there) — we still
+    // snapshot positions to keep the baseline fresh, but skip animating.
+    // Genuine moves/reorders never create an `.exiting` node (they're
+    // key-stable — a task bubbling to the top or hopping grouped sections
+    // keeps its key), so they still animate normally.
+    const exiting = container.querySelector('[data-flip-key].exiting') !== null;
+    const suppress = exiting || wasExitingRef.current;
+    wasExitingRef.current = exiting;
     const cRect = container.getBoundingClientRect();
     const nextPos = new Map<string, { top: number; left: number }>();
     container.querySelectorAll<HTMLElement>('[data-flip-key]').forEach((el) => {
@@ -292,7 +313,7 @@ function useFlipMove(containerRef: React.RefObject<HTMLElement | null>): void {
       };
       nextPos.set(key, pos);
       const prev = posRef.current.get(key);
-      if (!prev || reduceMotion) return;
+      if (!prev || reduceMotion || suppress) return;
       const dx = prev.left - pos.left;
       const dy = prev.top - pos.top;
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
