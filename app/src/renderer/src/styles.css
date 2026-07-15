@@ -168,9 +168,11 @@ samp {
   color: var(--bg);
 }
 /* Active-work state: the avatar's disc becomes the selected loading indicator
-   (see the .spinner block below) rendered behind the initials at the exact same
-   28px footprint — the morph fills the box (no 1.2 up-scale) so it can't nudge
-   the rail layout. The initials stay put on top (z-index above the ::before)
+   (see the .spinner block below) rendered behind the initials. The morph is
+   up-scaled to the same 1.2 the .spinner uses (`scale` is purely visual, so the
+   bigger shape can't nudge the rail layout) — its concave notches would
+   otherwise crowd the initials, so the +20% keeps the letters comfortably
+   inside the shape. The initials stay put on top (z-index above the ::before)
    and switch to the dark-on-accent color the active project already uses so
    they read against the orange fill. */
 .rail-avatar.working,
@@ -189,27 +191,16 @@ samp {
   color: var(--accent);
   background: currentColor;
   clip-path: circle(50%);
+  /* baseline for the fallbacks below (pulse leaves `scale` untouched → exact
+     28px circle); the morph animation drives it up to 1.2 via m3-scale. */
+  scale: 1;
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
-    rail-avatar-throb 0.6s ease-in-out infinite;
-}
-/* Same one-throb-per-shape swell as .spinner's m3-scale, but centred on 1.0 so
-   the shape never grows past the 28px avatar box (keeping the "exact same size"
-   requirement). */
-@keyframes rail-avatar-throb {
-  0%,
-  62% {
-    scale: 1;
-  }
-  85% {
-    scale: 1.06;
-  }
-  100% {
-    scale: 1;
-  }
+    m3-scale 0.6s ease-in-out infinite;
 }
 /* Match .spinner's fallbacks: the breathing-dot indicator and reduced-motion
-   both drop the morph for a gently pulsing disc. */
+   both drop the morph for a gently pulsing disc (kept at the exact 28px size —
+   a circle contains the letters without the up-scale the morph needs). */
 html[data-loading-indicator='dot'] .rail-avatar.working::before {
   clip-path: circle(50%);
   animation: pulse 1.2s ease-in-out infinite;
