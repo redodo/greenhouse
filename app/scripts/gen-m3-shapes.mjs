@@ -76,13 +76,20 @@ function poly(fn) {
 }
 
 const steps = ORDER.length
+// Rotation is baked into the same keyframes as the morph (not a separate
+// linear spin) so it rides the exact same per-segment easing: the shape turns
+// a fixed step each time it changes shape, snapping and settling in lockstep
+// with the morph. TURNS full turns per cycle; steps*(360*TURNS/steps) lands on
+// a multiple of 360 so the loop is seamless.
+const TURNS = 1
+const rot = (i) => `${((i * 360 * TURNS) / steps).toFixed(4).replace(/\.?0+$/, '')}deg`
 let out = '@keyframes m3-morph {\n'
 ORDER.forEach((name, i) => {
   const pct = ((i / steps) * 100).toFixed(4).replace(/\.?0+$/, '')
-  out += `  ${pct}% { clip-path: ${poly(SHAPES[name])}; }\n`
+  out += `  ${pct}% { clip-path: ${poly(SHAPES[name])}; rotate: ${rot(i)}; }\n`
 })
-// close the loop back to the first shape
-out += `  100% { clip-path: ${poly(SHAPES[ORDER[0]])}; }\n`
+// close the loop back to the first shape (and a whole number of turns)
+out += `  100% { clip-path: ${poly(SHAPES[ORDER[0]])}; rotate: ${rot(steps)}; }\n`
 out += '}\n'
 
 // --- M3 "Emphasized" easing (md.sys.motion.easing.emphasized) ---
