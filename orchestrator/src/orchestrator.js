@@ -114,6 +114,9 @@ export class Orchestrator extends EventEmitter {
     // projectId -> AbortController for that project's in-flight codebase search,
     // so a newer real-time search kills the rg still running for the last one.
     this.searchAborters = new Map();
+    // taskId -> pending auto-stop timer for a launched-but-unattended live
+    // preview (design/live-preview.md). See schedulePreviewIdleStop.
+    this.previewIdleTimers = new Map();
   }
 
   start() {
@@ -153,6 +156,8 @@ export class Orchestrator extends EventEmitter {
   async stop() {
     this.watcher.stop();
     if (this.wakeTimer) clearInterval(this.wakeTimer);
+    for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
+    this.previewIdleTimers.clear();
     await Promise.all(
       [...this.runningProcs.values()].map(
         (proc) =>
@@ -489,6 +494,7 @@ export class Orchestrator extends EventEmitter {
       models: ['opus', 'sonnet', 'haiku', 'fable'],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       defaultMaxConcurrent: this.config.maxConcurrent,
+      defaultPreviewIdleTimeoutSec: this.config.previewIdleTimeoutSec,
       settings: readSettings(this.config.settingsFile),
       accounts: this.listAccounts(),
     };
@@ -499,6 +505,13 @@ export class Orchestrator extends EventEmitter {
   maxConcurrent() {
     const n = Number(readSettings(this.config.settingsFile).maxConcurrent);
     return Number.isInteger(n) && n > 0 ? n : this.config.maxConcurrent;
+  }
+
+  // Same override pattern as maxConcurrent(), for the idle-timeout before an
+  // unattended live preview is auto-stopped.
+  previewIdleTimeoutMs() {
+    const n = Number(readSettings(this.config.settingsFile).previewIdleTimeoutSec);
+    return (Number.isFinite(n) && n > 0 ? n : this.config.previewIdleTimeoutSec) * 1000;
   }
 
   // Persist Configuration-modal edits (base dir / model / effort defaults).
@@ -2050,6 +2063,7 @@ export class Orchestrator extends EventEmitter {
     if (await this.waitForPort(hostPort, 400)) {
       this.logPreview(taskId, `already serving on host port ${hostPort} — reusing`);
       this.emit('preview:launched', { taskId, previewId, url });
+      this.schedulePreviewIdleStop(taskId);
       return { url, hostPort, port: preview.port };
     }
 
@@ -2075,20 +2089,44 @@ export class Orchestrator extends EventEmitter {
     }
     this.logPreview(taskId, `up on host port ${hostPort} → ${url}`);
     this.emit('preview:launched', { taskId, previewId, url });
+    this.schedulePreviewIdleStop(taskId);
     return { url, hostPort, port: preview.port };
   }
 
   // Tear the live preview down by re-freezing the container (podman stop kills
   // the dev server too), returning the task to its normal frozen review state.
   // The clone/session persist on the bind mount, so a later launch or review
-  // round thaws cleanly.
+  // round thaws cleanly. There's no human-triggered "Stop" anymore (see
+  // design/live-preview.md) — this only fires from the idle timer, Adopt/Merge,
+  // or the next turn's freeze.
   async stopPreview({ taskId }) {
+    this.clearPreviewIdleStop(taskId);
     const task = this.getTask(taskId);
     if (!task || !task.container) return { stopped: false };
     if (task.run_state === 'running') return { stopped: false }; // a turn is using it — leave it be
     await stop(task.container).catch(() => {});
     this.emit('preview:stopped', { taskId });
     return { stopped: true };
+  }
+
+  // Reset (or start) the auto-stop timer for a task's live preview: fires
+  // previewIdleTimeoutMs() after the most recent launch (not after the demo
+  // was first opened), so reopening/relaunching the demo — the only kind of
+  // "interaction" the orchestrator can observe from host-side — keeps it
+  // alive. Cleared by an explicit stopPreview or teardown.
+  schedulePreviewIdleStop(taskId) {
+    this.clearPreviewIdleStop(taskId);
+    const timer = setTimeout(() => {
+      this.previewIdleTimers.delete(taskId);
+      this.stopPreview({ taskId }).catch(() => {});
+    }, this.previewIdleTimeoutMs());
+    this.previewIdleTimers.set(taskId, timer);
+  }
+
+  clearPreviewIdleStop(taskId) {
+    const timer = this.previewIdleTimers.get(taskId);
+    if (timer) clearTimeout(timer);
+    this.previewIdleTimers.delete(taskId);
   }
 
   // ---- teardown ------------------------------------------------------------
@@ -2099,6 +2137,7 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     if (!task) return;
     this.watcher.unwatch(taskId);
+    this.clearPreviewIdleStop(taskId);
     if (task.container) await rm(task.container).catch(() => {});
     // Release the task's host preview-port block back to the pool — its
     // container is gone, so a future task can reuse the block.

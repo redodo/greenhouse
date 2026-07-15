@@ -21,13 +21,17 @@ agent turn (WORKING)                      human (AWAITING_REVIEW)
   serve_preview(variant A) ─┼─► preview rows   "▶ Launch live demo"
   serve_preview(variant B) ─┘                        │ click
   submit_for_review ───────────► AWAITING_REVIEW      ▼
-       (container frozen)                     launchPreview: thaw container,
-                                              re-run the variant's command,
-                                              health-check the port, return URL
+       (container frozen)                     fullscreen modal opens
+                                              immediately with a loading
+                                              indicator; launchPreview: thaw
+                                              container, re-run the variant's
+                                              command, health-check the port
                                                      │
-                                              sandboxed <iframe> (zoomed-out
-                                              thumbnail) → click → full modal,
-                                              "Open in browser"
+                                              sandboxed, interactive <iframe>,
+                                              "Open in browser"; closing just
+                                              hides the modal — no "Stop".
+                                              Idle container auto-stops after
+                                              a configurable timeout.
 ```
 
 Two facts about the sandbox lifecycle drive the whole design (see
@@ -78,10 +82,12 @@ localhost bind (the port never answers) and says so.
   `MessageCard` renders the variants (`PreviewStrip`/`PreviewCard`) under the
   matching **submission** card — the "Agent submitted for review" message from
   the wireframe.
-- Each card shows the poster (or a dashed placeholder if none) with a launch
-  overlay; once launched it becomes a scaled-down, non-interactive live iframe
-  thumbnail. Clicking it opens a full, interactive modal with the URL and an
-  "Open in browser" button.
+- Each card shows only the poster (or a dashed placeholder if none) with a
+  launch overlay — there is no in-card live/interactive view. Clicking it
+  opens the fullscreen modal right away, with a loading indicator until the
+  container thaws and the demo's port answers, then the interactive iframe
+  with the URL and an "Open in browser" button. Closing the modal just hides
+  it (`PreviewCard`'s `close`); it does not stop the container.
 
 ---
 
@@ -109,6 +115,16 @@ localhost bind (the port never answers) and says so.
 - `stopPreview({taskId})`: re-freeze the container (`podman stop` kills the dev
   server too), unless a real turn is currently using it. The clone/session
   persist on the bind mount, so a later launch or review round thaws cleanly.
+  There's no human-facing "Stop" anymore — this only runs from the idle timer
+  below, Adopt/Merge, or the next turn's freeze.
+- **Idle auto-stop.** The human never manually stops a demo; instead each
+  `launchPreview` (re)schedules a per-task timer
+  (`schedulePreviewIdleStop`/`previewIdleTimeoutMs`) that calls `stopPreview`
+  after `previewIdleTimeoutSec` (Configuration modal, default **60s** —
+  `config.previewIdleTimeoutSec` / `ADOPTION_PREVIEW_IDLE_TIMEOUT_SEC`) of no
+  new launch. Reopening/relaunching the demo before it fires resets the timer;
+  the timer is cleared on an explicit `stopPreview` or task teardown
+  (`destroyTask`).
 
 ---
 
@@ -145,8 +161,9 @@ allowlist (G6), which remains this doc-family's unimplemented intent.
   the container stays alive through an interaction session, so a future turn
   could be handed a recording/log of it. Not built.
 - **One-at-a-time / eviction.** Launching leaves the container thawed until
-  `stopPreview`, Adopt/Merge, or the next turn's freeze. No cap on concurrently
-  thawed preview containers beyond the existing per-task model; revisit if it
+  the idle timeout fires, `stopPreview` is called explicitly, Adopt/Merge, or
+  the next turn's freeze. No cap on concurrently thawed preview containers
+  beyond the existing per-task model and the idle timeout; revisit if it
   bites.
 - **Pre-feature containers.** A container created before this change has no
   published ports; `launchPreview` surfaces a clear "predates live-preview

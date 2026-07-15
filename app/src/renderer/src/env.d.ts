@@ -216,6 +216,7 @@ export type AppSettings = {
   model: string;
   effort: string;
   maxConcurrent: string;
+  previewIdleTimeoutSec: string;
   inboxDensity: string;
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
@@ -231,6 +232,7 @@ export type Config = {
   models: string[];
   efforts: string[];
   defaultMaxConcurrent: number;
+  defaultPreviewIdleTimeoutSec: number;
   settings: AppSettings;
   accounts: Account[];
 };
@@ -309,7 +311,6 @@ declare global {
         taskId: string,
         previewId: string,
       ): Promise<{ url: string; hostPort: number; port: number }>;
-      stopPreview(taskId: string): Promise<{ stopped: boolean }>;
       openExternal(url: string): Promise<boolean>;
       refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
       rebaseWithAgent(taskId: string): Promise<void>;

@@ -3112,7 +3112,7 @@ code {
 
 /* ---- live previews (design/live-preview.md) ---------------------------- */
 /* A strip of runnable demo variants under an agent's "submitted for review"
-   card: each shows a poster until launched, then a scaled-down live iframe. */
+   card: each shows a poster; clicking it opens the live demo fullscreen. */
 .preview-strip {
   display: flex;
   flex-wrap: wrap;
@@ -3137,19 +3137,6 @@ code {
 }
 .preview-card-label {
   font-weight: 600;
-  color: var(--text);
-}
-.preview-card-stop {
-  border: 1px solid var(--border);
-  background: var(--panel2);
-  color: var(--muted);
-  border-radius: 5px;
-  padding: 1px 8px;
-  font-size: 11px;
-  cursor: pointer;
-}
-.preview-card-stop:hover {
-  border-color: var(--accent);
   color: var(--text);
 }
 /* Poster / launch button: the still image with a "▶ Launch" overlay, or a
@@ -3210,33 +3197,6 @@ code {
   max-height: 100%;
   overflow: auto;
 }
-/* Live thumbnail: a scaled-down, non-interactive iframe; clicking enlarges. */
-.preview-thumb {
-  position: relative;
-  display: block;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-  cursor: zoom-in;
-  background: #fff;
-}
-.preview-thumb-frame {
-  transform-origin: top left;
-  border: 0;
-  pointer-events: none; /* clicks enlarge instead of hitting the page */
-}
-.preview-thumb-hint {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 3px 6px;
-  font-size: 10px;
-  text-align: center;
-  color: #fff;
-  background: rgba(10, 4, 21, 0.7);
-}
 /* Enlarged, interactive demo modal. */
 .preview-modal-backdrop {
   position: fixed;
@@ -3262,7 +3222,6 @@ code {
   border-radius: 8px;
   overflow: hidden;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
-  /* grows from the enlarged thumbnail rather than just popping in */
   animation: preview-modal-in 200ms var(--m3-emphasized-decelerate);
 }
 .preview-modal.closing {
@@ -3331,6 +3290,16 @@ code {
   width: 100%;
   border: 0;
   background: #fff;
+}
+.preview-modal-loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--bg);
 }
 
 /* header "context: N dir(s)" badge + hover popover listing the dirs */

@@ -12,6 +12,7 @@ const DEFAULTS = {
   model: '',
   effort: '',
   maxConcurrent: '',
+  previewIdleTimeoutSec: '',
   inboxDensity: 'cozy',
   diffLayout: 'unified',
   loadingIndicator: 'morph',

@@ -112,8 +112,6 @@ const api = {
       hostPort: number;
       port: number;
     }>,
-  stopPreview: (taskId: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'stopPreview', { taskId }),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url) as Promise<boolean>,
   refreshUpstream: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'refreshUpstream', { taskId }),

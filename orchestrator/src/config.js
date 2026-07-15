@@ -35,6 +35,11 @@ export const config = {
   // (typically 32768+) so podman's own ephemeral picks for unrelated containers
   // don't land on a block we've reserved.
   hostPreviewPortBase: Number(process.env.ADOPTION_HOST_PREVIEW_PORT_BASE || 20000),
+  // How long a launched demo container stays thawed with no one watching it
+  // before it's auto-stopped (re-frozen). Reset on every (re)launch, so
+  // reopening the demo counts as "still interacting with it". Overridable
+  // per-user via the Configuration modal (Orchestrator#previewIdleTimeoutMs).
+  previewIdleTimeoutSec: Number(process.env.ADOPTION_PREVIEW_IDLE_TIMEOUT_SEC || 60),
   agentName: 'Adoption Agent',
   agentEmail: 'agent@adoption.local',
   protectedBranches: ['master', 'main', 'trunk'],

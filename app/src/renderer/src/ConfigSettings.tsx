@@ -34,6 +34,7 @@ function ConfigForm({
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
+  const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
   const [inboxDensity, setInboxDensity] = useState('cozy');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
@@ -49,6 +50,7 @@ function ConfigForm({
       setModel(c.settings.model);
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
+      setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
       setInboxDensity(c.settings.inboxDensity || 'cozy');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
@@ -64,7 +66,14 @@ function ConfigForm({
   }, []);
 
   const save = async () => {
-    const c = await window.api.saveSettings({ baseDir, model, effort, maxConcurrent, inboxDensity });
+    const c = await window.api.saveSettings({
+      baseDir,
+      model,
+      effort,
+      maxConcurrent,
+      previewIdleTimeoutSec,
+      inboxDensity,
+    });
     setConfig(c);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
@@ -164,6 +173,20 @@ function ConfigForm({
         value={maxConcurrent}
         onChange={(e) => setMaxConcurrent(e.target.value)}
         placeholder={`default${config ? ` (${config.defaultMaxConcurrent})` : ''}`}
+      />
+
+      <label className="field-label">Live demo idle timeout (seconds)</label>
+      <p className="hint">
+        How long a launched live demo's container stays running with the demo closed before it&apos;s
+        automatically stopped. Reopening the demo resets the timer.
+      </p>
+      <input
+        type="number"
+        min={1}
+        step={1}
+        value={previewIdleTimeoutSec}
+        onChange={(e) => setPreviewIdleTimeoutSec(e.target.value)}
+        placeholder={`default${config ? ` (${config.defaultPreviewIdleTimeoutSec})` : ''}`}
       />
 
       <label className="field-label">Request list layout</label>
