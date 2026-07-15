@@ -487,15 +487,16 @@ export default function App(): React.ReactElement {
   );
 
   // Move the selection through the (inbox-ordered) request list:
-  // Ctrl+↑/↓, or vim-style j/k (the latter ignored while typing in a field).
-  // Scoped to the Requests tab so the Codebase tab's own j/k (file tree /
-  // search-result navigation) is the only handler that fires there.
+  // Ctrl+↑/↓ (not Shift — that's the project switcher below), or vim-style
+  // j/k (the latter ignored while typing in a field). Scoped to the Requests
+  // tab so the Codebase tab's own j/k (file tree / search-result navigation)
+  // is the only handler that fires there.
   useEffect(() => {
     if (projectPage !== 'requests') return;
     const onKey = (e: KeyboardEvent) => {
       let dir = 0;
-      if (e.ctrlKey && e.key === 'ArrowDown') dir = 1;
-      else if (e.ctrlKey && e.key === 'ArrowUp') dir = -1;
+      if (e.ctrlKey && !e.shiftKey && e.key === 'ArrowDown') dir = 1;
+      else if (e.ctrlKey && !e.shiftKey && e.key === 'ArrowUp') dir = -1;
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'j' || e.key === 'k')) {
         const el = e.target as HTMLElement | null;
         if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
@@ -514,17 +515,21 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, [displayOrder, projectPage]);
 
-  // Switch the current project with Ctrl+j / Ctrl+k, walking the nav rail in
-  // the same (created_at) order it's rendered in — the project-axis analog of
-  // j/k for requests above.
+  // Switch the current project with Ctrl+j / Ctrl+k, or Ctrl+Shift+↑/↓ (the
+  // arrow-key analog, since plain Ctrl+↑/↓ is already taken by request-level
+  // navigation above — Shift bumps it up a level, mirroring how j/k already
+  // steps from request- to project-level by adding Ctrl), walking the nav
+  // rail in the same (created_at) order it's rendered in.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'j' && e.key !== 'k')) return;
+      const isVim = !e.shiftKey && (e.key === 'j' || e.key === 'k');
+      const isArrow = e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp');
+      if (!e.ctrlKey || e.metaKey || e.altKey || !(isVim || isArrow)) return;
       const ids = projectList.map((p) => p.id);
       if (ids.length === 0) return;
       e.preventDefault();
       const i = selectedProject ? ids.indexOf(selectedProject) : -1;
-      const dir = e.key === 'j' ? 1 : -1;
+      const dir = e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1;
       const next = dir === 1 ? ids[Math.min(ids.length - 1, i + 1)] : ids[Math.max(0, i - 1)];
       if (next !== selectedProject) selectProject(next);
     };
