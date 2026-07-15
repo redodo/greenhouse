@@ -36,19 +36,33 @@ function PreviewModal({
   label: string;
   onClose: () => void;
 }): React.ReactElement {
+  const [closing, setClosing] = useState(false);
+  // Play the exit transition before actually unmounting, mirroring the
+  // activity side sheet's enter/exit pattern.
+  const requestClose = (): void => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(onClose, 140);
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        requestClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
   return (
-    <div className="preview-modal-backdrop" onClick={onClose}>
-      <div className="preview-modal" onClick={(e) => e.stopPropagation()}>
+    <div
+      className={`preview-modal-backdrop${closing ? ' closing' : ''}`}
+      onClick={requestClose}
+    >
+      <div
+        className={`preview-modal${closing ? ' closing' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="preview-modal-head">
           <span className="preview-modal-label">{label}</span>
           <code className="preview-modal-url" title={url}>
@@ -58,7 +72,7 @@ function PreviewModal({
             <button onClick={() => window.api.openExternal(url)} title="Open in your browser">
               Open in browser
             </button>
-            <button onClick={onClose} title="Close (Esc)">
+            <button onClick={requestClose} title="Close (Esc)">
               Close
             </button>
           </span>
@@ -154,7 +168,9 @@ export function PreviewCard({
           {preview.poster && <img src={preview.poster} alt={preview.label} />}
           <span className="preview-poster-overlay">
             {state.kind === 'launching' ? (
-              <span className="preview-launching">Starting demo…</span>
+              <span className="preview-launching">
+                <span className="spinner">●</span> Starting demo…
+              </span>
             ) : state.kind === 'error' ? (
               <span className="preview-error">{state.message}</span>
             ) : (
