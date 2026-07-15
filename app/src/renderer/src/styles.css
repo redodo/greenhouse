@@ -584,9 +584,15 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
   clip-path: circle(50%);
   scale: 1.2;
   /* the morph reads a touch small against the row text in the sidebar, so
-     nudge it slightly bigger here only — a purely visual transform that
-     composes with the animated `scale` (throb) without disturbing the row
-     layout the way bumping width/height/flex would */
+     nudge it slightly bigger here only. Two separate size knobs are in play:
+     the `scale` property above is driven by the m3-scale animation (its
+     keyframes reset `scale` every frame, ~1.2 baseline), so it's the throb and
+     can't be repurposed to enlarge without breaking the pulse. `transform` is a
+     distinct property the animation never touches; the browser applies both
+     (individual transforms first, then `transform`), so they multiply —
+     1.2 (throb) × 1.2 (this) ≈ 1.44 effective. Using `transform` keeps this a
+     purely visual bump that doesn't disturb the row layout the way bumping
+     width/height/flex would. */
   transform: scale(1.2);
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
