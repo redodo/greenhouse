@@ -714,6 +714,16 @@ export default function App(): React.ReactElement {
   }, [selected, tasks]);
 
   const projectList = Object.values(projects).sort((a, b) => a.created_at - b.created_at);
+  // Which projects have at least one task an agent is actively working on right
+  // now (same running-and-not-paused test that shows the per-task spinner) —
+  // their rail avatar morphs with the selected loader instead of sitting still.
+  const workingProjects = useMemo(() => {
+    const s = new Set<string>();
+    for (const t of Object.values(tasks)) {
+      if (t.run_state === 'running' && !t.paused) s.add(t.project_id);
+    }
+    return s;
+  }, [tasks]);
   // The current project's requests, inbox-ordered — shared by the sidebar
   // list and the keyboard-navigation effect below (kept in sync by construction
   // instead of each re-deriving its own filtered/sorted copy of `tasks`).
@@ -1002,7 +1012,9 @@ export default function App(): React.ReactElement {
               title={p.name}
               onClick={() => selectProject(p.id)}
             >
-              <span className="rail-avatar">{initials(p.name)}</span>
+              <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
+                {initials(p.name)}
+              </span>
               <span className="rail-label">{p.name}</span>
             </button>
           ))}
