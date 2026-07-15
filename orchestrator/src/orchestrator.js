@@ -333,12 +333,14 @@ export class Orchestrator extends EventEmitter {
   // Save compose-form edits to a draft in place (autosaved by the form — no
   // save button). Only the compose fields are writable, and only while the task
   // is still a DRAFT; a started task's request is immutable. `patch.saved` flips
-  // draft_saved (the "Create as draft" action).
+  // draft_saved (the "Create as draft" action). Doesn't touch `updated_at` —
+  // autosaving edits shouldn't bump the sidebar's timestamp/ordering; that only
+  // advances once the draft is actually submitted (startDraft).
   updateDraft(taskId, patch = {}) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     if (task.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
-    const fields = { updated_at: now() };
+    const fields = {};
     if ('title' in patch) fields.title = String(patch.title ?? '');
     if ('requestText' in patch) fields.request_text = String(patch.requestText ?? '');
     if (patch.baseBranch) fields.base_branch = String(patch.baseBranch);
