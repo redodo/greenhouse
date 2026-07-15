@@ -950,7 +950,7 @@ export default function App(): React.ReactElement {
 
             {!current && (
               <div className="placeholder">
-                {selectedProject ? 'Select a task, or create a new request.' : 'Create a project to get started.'}
+                {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
               </div>
             )}
           </>
