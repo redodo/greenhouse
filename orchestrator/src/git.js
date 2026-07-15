@@ -295,7 +295,10 @@ export function listTrackedFiles(repoDir) {
 // --- Codebase tab: ripgrep search over the working tree ---------------------
 // Shell out to the system `rg` (ripgrep) inside the repo's working tree. rg
 // honors .gitignore by default, so hits line up with what `listTrackedFiles`
-// shows in the file tree. `query` is matched literally (`--fixed-strings`) —
+// shows in the file tree. `--hidden` makes rg also search dotfiles/dotdirs
+// (e.g. `.gitignore`), which it otherwise skips even though `listTrackedFiles`
+// includes them; `.git` itself is excluded explicitly since `--hidden` doesn't
+// imply ripgrep's usual implicit skip of it. `query` is matched literally (`--fixed-strings`) —
 // regex search isn't offered, so characters like `(` or `*` search for
 // themselves instead of erroring out as bad regex syntax; smart-case still
 // applies. A missing `rg` binary surfaces as `{ error }` rather than throwing.
@@ -316,7 +319,7 @@ export function searchWorkingTree(repoDir, query, maxResults = 500, { signal } =
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn('rg', ['--json', '--smart-case', '--fixed-strings', '--', q, '.'], { cwd: repoDir, signal });
+      child = spawn('rg', ['--json', '--smart-case', '--fixed-strings', '--hidden', '-g', '!.git', '--', q, '.'], { cwd: repoDir, signal });
     } catch (e) {
       resolve({ results: [], truncated: false, error: String((e && e.message) || e) });
       return;
