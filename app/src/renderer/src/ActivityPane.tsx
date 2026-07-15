@@ -195,7 +195,10 @@ type Rect = { top: number; left: number; width: number; height: number };
 
 // Margins for the expanded state, measured from the .detail scroller's edges.
 const SHEET_MARGIN = 16; // gap on the left/right/bottom
-const SHEET_GAP = 12; // gap below the sticky header
+// Tuck the box's top 1px under the sticky header (same trick as --head-h): the
+// box sits flush against the header so no scrolled-under content peeks through
+// the seam, and the 1px overlap hides any sub-pixel gap.
+const SHEET_HEAD_TUCK = 1;
 const SHEET_DUR = 320; // ms — morph duration (also the close-unmount delay)
 const MORPH_PROPS = ['top', 'left', 'width', 'height', 'border-radius'];
 const MORPH_TRANSITION = MORPH_PROPS.map((p) => `${p} ${SHEET_DUR}ms var(--m3-emphasized)`).join(', ');
@@ -252,11 +255,11 @@ export function ActivitySheet({
 
   // Geometry the box morphs between, in the fixed element's own coord space.
   // The expanded target fills the conversation's scroll viewport vertically —
-  // starting at the sticky header's *current* bottom (the header shrinks with
-  // scroll, so this honors the reduced viewport it carves out) down to a bottom
-  // margin — and horizontally matches the conversation column (.convo-timeline,
-  // the comments' max-width), so it lines up with the messages it expands from.
-  // The anchor is the clicked inline box's live rect.
+  // sitting flush against the sticky header's *current* bottom (the header
+  // shrinks with scroll, so this honors the reduced viewport it carves out)
+  // down to a bottom margin — and horizontally matches the conversation column
+  // (.convo-timeline, the comments' max-width), so it lines up with the
+  // messages it expands from. The anchor is the clicked inline box's live rect.
   const measure = (): { anchor: Rect; target: Rect } | null => {
     const sheet = sheetRef.current;
     const scroller = sheet?.closest('.detail') as HTMLElement | null;
@@ -265,7 +268,7 @@ export function ActivitySheet({
     const dr = scroller.getBoundingClientRect();
     const sticky = scroller.querySelector('.detail-sticky') as HTMLElement | null;
     const stickyBottom = sticky ? sticky.getBoundingClientRect().bottom : dr.top;
-    const top = stickyBottom + SHEET_GAP;
+    const top = stickyBottom - SHEET_HEAD_TUCK;
     const col = scroller.querySelector('.convo-timeline') as HTMLElement | null;
     const cr = col?.getBoundingClientRect();
     const target: Rect = {
