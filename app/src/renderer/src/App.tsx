@@ -63,6 +63,14 @@ function taskDomId(id: string): string {
   return `task:${id}`;
 }
 
+// True while the event's target is a text field/editable region — used to let
+// global Ctrl/Ctrl+Shift+arrow shortcuts stand down in favor of the browser's
+// native word-navigation/selection there (e.g. Ctrl+←/→, Ctrl+Shift+←/→).
+function isTypingTarget(e: KeyboardEvent): boolean {
+  const el = e.target as HTMLElement | null;
+  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+}
+
 // Discord-style server-avatar initials: first letter of each of the first two
 // words, or the first two letters of a single-word name.
 function initials(name: string): string {
@@ -569,10 +577,9 @@ export default function App(): React.ReactElement {
       if (e.ctrlKey && !e.shiftKey && e.key === 'ArrowDown') dir = 1;
       else if (e.ctrlKey && !e.shiftKey && e.key === 'ArrowUp') dir = -1;
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'j' || e.key === 'k')) {
-        const el = e.target as HTMLElement | null;
-        if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
         dir = e.key === 'j' ? 1 : -1;
       } else return;
+      if (isTypingTarget(e)) return;
       const ids = displayOrder.map((t) => t.id);
       if (ids.length === 0) return;
       e.preventDefault();
@@ -596,6 +603,7 @@ export default function App(): React.ReactElement {
       const isVim = !e.shiftKey && (e.key === 'j' || e.key === 'k');
       const isArrow = e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp');
       if (!e.ctrlKey || e.metaKey || e.altKey || !(isVim || isArrow)) return;
+      if (isArrow && isTypingTarget(e)) return;
       const ids = projectList.map((p) => p.id);
       if (ids.length === 0) return;
       e.preventDefault();
@@ -621,6 +629,7 @@ export default function App(): React.ReactElement {
       if (!e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key !== 'h' && e.key !== 'l' && !isArrow) return;
       if (isArrow && !e.shiftKey) return;
+      if (isArrow && isTypingTarget(e)) return;
       e.preventDefault();
       const i = PROJECT_PAGES.findIndex((p) => p.key === projectPage);
       if (i < 0) return;
@@ -746,8 +755,7 @@ export default function App(): React.ReactElement {
         return;
       }
       if ((e.key !== 'r' && e.key !== 'c') || e.ctrlKey || e.metaKey || e.altKey) return;
-      const el = e.target as HTMLElement | null;
-      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (isTypingTarget(e)) return;
       e.preventDefault();
       if (e.key === 'r') requestNewTask();
       else setShowConfig(true);
