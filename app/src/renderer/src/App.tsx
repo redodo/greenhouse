@@ -151,9 +151,7 @@ const TaskRow = React.memo(function TaskRow({
     >
       <div className="ti-row1">
         {(density === 'compact' || density === 'grouped') && t.run_state === 'running' && !t.paused ? (
-          <span className="spinner dot-spinner" aria-hidden>
-            ●
-          </span>
+          <span className="dot dot-spinner" aria-hidden />
         ) : (
           <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
         )}
