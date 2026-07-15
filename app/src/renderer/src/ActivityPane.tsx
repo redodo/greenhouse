@@ -150,8 +150,8 @@ export function ActivityPeek({
   );
 }
 
-// Full-height overlay side sheet (on top of the main content, with a backdrop),
-// scrolled to the bottom.
+// Full-height overlay side sheet (on top of the main content, with a backdrop).
+// Follows new steps down to the bottom unless the user has scrolled away from it.
 export function ActivitySheet({
   items,
   onClose,
@@ -159,7 +159,9 @@ export function ActivitySheet({
   items: ActivityItem[];
   onClose: () => void;
 }): React.ReactElement {
+  const feedRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const atBottomRef = useRef(true);
   const [closing, setClosing] = useState(false);
 
   // Play the exit animation, then unmount.
@@ -169,8 +171,18 @@ export function ActivitySheet({
     setTimeout(onClose, 140);
   };
 
+  const handleScroll = () => {
+    const el = feedRef.current;
+    if (!el) return;
+    atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 4;
+  };
+
+  // Only follow new steps down if the user hasn't scrolled away from the
+  // bottom; scrolling back to the bottom resumes auto-follow.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: 'end' });
+    if (atBottomRef.current) {
+      bottomRef.current?.scrollIntoView({ block: 'end' });
+    }
   }, [items.length]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose();
@@ -185,7 +197,7 @@ export function ActivitySheet({
           <span>Agent activity</span>
           <button onClick={requestClose}>✕</button>
         </div>
-        <div className="activity-feed">
+        <div className="activity-feed" ref={feedRef} onScroll={handleScroll}>
           {items.map((it, i) => (
             <ActItem key={i} it={it} />
           ))}
