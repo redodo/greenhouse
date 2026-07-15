@@ -179,6 +179,7 @@ samp {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  user-select: none;
 }
 .resizer {
   flex: 0 0 5px;
