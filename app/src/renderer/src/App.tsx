@@ -262,32 +262,46 @@ function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boole
 }
 
 // Classic FLIP: after every commit, compare each `[data-flip-key]` row's
-// rect to its last-known one and animate away the delta. No dependency
-// array — reordering shows up as a changed rect on the very next commit
+// position to its last-known one and animate away the delta. No dependency
+// array — reordering shows up as a changed position on the very next commit
 // (React already moved the DOM nodes by then), so there's no "before" frame
 // to capture separately the way a from-scratch FLIP implementation would.
+//
+// Positions are measured in the scroller's *own content* coordinates
+// (viewport rect offset by the container's edge and scroll position), not
+// raw viewport rects. Otherwise scrolling the list — `scrollIntoView` on
+// select, the per-project scroll restore, or a plain wheel scroll landing
+// between two `task:updated` re-renders — shifts every row's viewport rect
+// by the scroll delta and FLIP mistakes it for every row moving, animating
+// the whole list when nothing actually reordered. Content coordinates are
+// invariant under scroll, so only a genuine reflow/reorder registers.
 function useFlipMove(containerRef: React.RefObject<HTMLElement | null>): void {
-  const rectsRef = useRef<Map<string, DOMRect>>(new Map());
+  const posRef = useRef<Map<string, { top: number; left: number }>>(new Map());
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const nextRects = new Map<string, DOMRect>();
+    const cRect = container.getBoundingClientRect();
+    const nextPos = new Map<string, { top: number; left: number }>();
     container.querySelectorAll<HTMLElement>('[data-flip-key]').forEach((el) => {
       const key = el.dataset.flipKey!;
       const rect = el.getBoundingClientRect();
-      nextRects.set(key, rect);
-      const prev = rectsRef.current.get(key);
+      const pos = {
+        top: rect.top - cRect.top + container.scrollTop,
+        left: rect.left - cRect.left + container.scrollLeft,
+      };
+      nextPos.set(key, pos);
+      const prev = posRef.current.get(key);
       if (!prev || reduceMotion) return;
-      const dx = prev.left - rect.left;
-      const dy = prev.top - rect.top;
+      const dx = prev.left - pos.left;
+      const dy = prev.top - pos.top;
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
       el.animate(
         [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
         { duration: 240, easing: M3_EMPHASIZED_DECELERATE },
       );
     });
-    rectsRef.current = nextRects;
+    posRef.current = nextPos;
   });
 }
 
