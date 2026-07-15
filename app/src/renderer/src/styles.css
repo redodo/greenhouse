@@ -1599,7 +1599,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   z-index: 50; /* above the sticky review bar (z-index 30) */
   display: flex;
   justify-content: flex-end;
-  /* M3 scrim fade-in */
+  /* M3 scrim fade-in. Animates background-color, deliberately not opacity:
+     opacity on this element would fade its *children* too (an ancestor's
+     opacity multiplies through its whole subtree, .activity-sheet/.file-rail
+     included, regardless of their own position), so the box that's supposed
+     to read as sliding/growing into place would visibly fade in and out along
+     with it instead. background-color only paints this element's own layer. */
   animation: scrim-in 140ms linear;
 }
 /* files-changed tree sheet slides in from the left instead of the right */
@@ -1652,12 +1657,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 @keyframes scrim-in {
   from {
-    opacity: 0;
+    background-color: rgba(0, 0, 0, 0);
   }
 }
 @keyframes scrim-out {
   to {
-    opacity: 0;
+    background-color: rgba(0, 0, 0, 0);
   }
 }
 @media (prefers-reduced-motion: reduce) {

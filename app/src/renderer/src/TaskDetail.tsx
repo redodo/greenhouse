@@ -675,6 +675,22 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
         : openEntry && openEntry.type === 'activity'
           ? openEntry.items
           : null;
+  // The sheet's header mirrors whichever collapsed box it expanded from —
+  // ActivityPeek's live status/spinner, or TurnActivity's static label —
+  // so opening it reads as that same header, just bigger (see ActivitySheet).
+  const sheetHead: { label: React.ReactNode; spin: boolean; tokens: number; cost: number } | null =
+    sheetKey === null
+      ? null
+      : sheetKey === 'live'
+        ? {
+            label: status.label,
+            spin: status.spin,
+            tokens: task.current_turn_tokens_used ?? 0,
+            cost: task.current_turn_cost_usd ?? 0,
+          }
+        : openEntry && openEntry.type === 'activity'
+          ? { label: 'Agent has worked', spin: false, tokens: openEntry.tokens, cost: openEntry.cost }
+          : null;
 
   // The conversation composer: replying hands the turn to the agent. While
   // CLARIFYING the reply answers the questions; while AWAITING_REVIEW it goes
@@ -805,8 +821,13 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           layout height stays constant — prevents scroll feedback/jump-back */}
       <div className="head-spacer" ref={spacerRef} aria-hidden />
 
-      {sheetItems && sheetKey && (
-        <ActivitySheet items={sheetItems} activityKey={sheetKey} onClose={() => setSheetKey(null)} />
+      {sheetItems && sheetKey && sheetHead && (
+        <ActivitySheet
+          items={sheetItems}
+          activityKey={sheetKey}
+          head={sheetHead}
+          onClose={() => setSheetKey(null)}
+        />
       )}
 
       {confirmingDelete && (

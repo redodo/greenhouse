@@ -89,6 +89,39 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
   );
 }
 
+// The tokens/cost/step-count readout shared by every activity header — the
+// two collapsed boxes (below) and the expanded sheet (ActivitySheet), so
+// opening a box shows literally the same head content, just bigger. `chevron`
+// is suppressed once already open (ActivitySheet): "click to expand" doesn't
+// apply to a box that already is.
+function ActivityStats({
+  tokens,
+  cost,
+  count,
+  chevron = true,
+}: {
+  tokens: number;
+  cost: number;
+  count: number;
+  chevron?: boolean;
+}): React.ReactElement {
+  return (
+    <>
+      {tokens > 0 && (
+        <span className="peek-stat" title="Tokens used (excludes cache reads)">
+          {fmtTokens(tokens)} tokens
+        </span>
+      )}
+      {cost > 0 && (
+        <span className="peek-stat" title="Cost">
+          {fmtCost(cost)}
+        </span>
+      )}
+      {count > 0 && `${count} step${count === 1 ? '' : 's'}${chevron ? ' ›' : ''}`}
+    </>
+  );
+}
+
 // Activity box for a completed turn: same chrome as the live ActivityPeek
 // below, minus the peek body — a finished turn has no "latest steps" to
 // preview, just the summary header. Clicking opens the activity side sheet.
@@ -112,17 +145,7 @@ export function TurnActivity({
       <div className="peek-head">
         <span>Agent has worked</span>
         <span className="peek-open">
-          {tokens > 0 && (
-            <span className="peek-stat" title="Tokens used (excludes cache reads)">
-              {fmtTokens(tokens)} tokens
-            </span>
-          )}
-          {cost > 0 && (
-            <span className="peek-stat" title="Cost">
-              {fmtCost(cost)}
-            </span>
-          )}
-          {items.length} step{items.length === 1 ? '' : 's'} ›
+          <ActivityStats tokens={tokens} cost={cost} count={items.length} />
         </span>
       </div>
     </button>
@@ -161,17 +184,7 @@ export function ActivityPeek({
           {spin && <span className="spinner" />} {status}
         </span>
         <span className="peek-open">
-          {tokens > 0 && (
-            <span className="peek-stat" title="Tokens used (excludes cache reads)">
-              {fmtTokens(tokens)} tokens
-            </span>
-          )}
-          {cost > 0 && (
-            <span className="peek-stat" title="Cost">
-              {fmtCost(cost)}
-            </span>
-          )}
-          {items.length > 0 && `${items.length} step${items.length === 1 ? '' : 's'} ›`}
+          <ActivityStats tokens={tokens} cost={cost} count={items.length} />
         </span>
       </div>
       {/* Always mounted (even when empty) so the max-height transition below
@@ -195,10 +208,13 @@ type Rect = { top: number; left: number; width: number; height: number };
 
 // Margins for the expanded state, measured from the .detail scroller's edges.
 const SHEET_MARGIN = 16; // gap on the left/right/bottom
-// Tuck the box's top 1px under the sticky header (same trick as --head-h): the
-// box sits flush against the header so no scrolled-under content peeks through
-// the seam, and the 1px overlap hides any sub-pixel gap.
-const SHEET_HEAD_TUCK = 1;
+// Gap below the sticky header's *current* bottom edge. A constant here (rather
+// than relying on the header's own trailing margin) is what keeps this
+// consistent whether the header is fully expanded or scrolled down to its
+// compact form — the header's internal margins shrink toward 0 with scroll
+// (see .detail-sticky .req-tabs), so anchoring flush against its box would
+// leave a comfortable gap unscrolled but hug it with none once compact.
+const SHEET_HEAD_GAP = 8;
 const SHEET_DUR = 320; // ms — morph duration (also the close-unmount delay)
 const MORPH_PROPS = ['top', 'left', 'width', 'height', 'border-radius'];
 const MORPH_TRANSITION = MORPH_PROPS.map((p) => `${p} ${SHEET_DUR}ms var(--m3-emphasized)`).join(', ');
@@ -218,10 +234,15 @@ const applyRect = (el: HTMLElement, r: Rect): void => {
 export function ActivitySheet({
   items,
   activityKey,
+  head,
   onClose,
 }: {
   items: ActivityItem[];
   activityKey: string;
+  // Mirrors the collapsed box's own head (see TurnActivity/ActivityPeek above)
+  // so the expanded sheet reads as literally the same header, just bigger —
+  // same label/spinner and the same tokens/cost/step-count readout.
+  head: { label: React.ReactNode; spin: boolean; tokens: number; cost: number };
   onClose: () => void;
 }): React.ReactElement {
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -255,10 +276,10 @@ export function ActivitySheet({
 
   // Geometry the box morphs between, in the fixed element's own coord space.
   // The expanded target fills the conversation's scroll viewport vertically —
-  // sitting flush against the sticky header's *current* bottom (the header
-  // shrinks with scroll, so this honors the reduced viewport it carves out)
-  // down to a bottom margin — and horizontally matches the conversation column
-  // (.convo-timeline, the comments' max-width), so it lines up with the
+  // starting a small gap below the sticky header's *current* bottom (the
+  // header shrinks with scroll, so this honors the reduced viewport it carves
+  // out) down to a bottom margin — and horizontally matches the conversation
+  // column (.convo-timeline, the comments' max-width), so it lines up with the
   // messages it expands from. The anchor is the clicked inline box's live rect.
   const measure = (): { anchor: Rect; target: Rect } | null => {
     const sheet = sheetRef.current;
@@ -268,7 +289,7 @@ export function ActivitySheet({
     const dr = scroller.getBoundingClientRect();
     const sticky = scroller.querySelector('.detail-sticky') as HTMLElement | null;
     const stickyBottom = sticky ? sticky.getBoundingClientRect().bottom : dr.top;
-    const top = stickyBottom - SHEET_HEAD_TUCK;
+    const top = stickyBottom + SHEET_HEAD_GAP;
     const col = scroller.querySelector('.convo-timeline') as HTMLElement | null;
     const cr = col?.getBoundingClientRect();
     const target: Rect = {
@@ -359,18 +380,11 @@ export function ActivitySheet({
     }
   }, [items.length]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') requestClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Freeze the main content: block wheel/touch scroll anywhere except inside the
-  // activity feed, so only the opened detail scrolls. The scrim already covers
-  // the pane's scrollbar, so this is the only remaining scroll route to close.
+  // Freeze the main content: block wheel/touch scroll anywhere except inside
+  // the activity feed, so only the opened detail scrolls — the scrim already
+  // covers the whole window (its fixed positioning isn't actually constrained
+  // to the .detail pane despite living inside it, at least in Chromium as
+  // shipped here), so this closes off the pointer routes.
   useEffect(() => {
     const bd = backdropRef.current;
     if (!bd) return;
@@ -383,6 +397,30 @@ export function ActivitySheet({
       bd.removeEventListener('wheel', block);
       bd.removeEventListener('touchmove', block);
     };
+  }, []);
+
+  // The keyboard bypasses the scrim entirely: a native Space/PageDown/arrow on
+  // whatever still has focus scrolls it regardless, and this app's own global
+  // shortcuts (j/k etc., wired at the window level in App.tsx for the request
+  // list) don't know a sheet is open on top of them. Catch every key in the
+  // capture phase — before it can reach either of those — and stop it there,
+  // except Escape (closes the sheet) and anything actually aimed at the feed.
+  useEffect(() => {
+    const SCROLL_KEYS = new Set([
+      ' ', 'PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ]);
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.target as HTMLElement)?.closest('.activity-feed')) return;
+      if (e.key === 'Escape') {
+        requestClose();
+        return;
+      }
+      e.stopPropagation();
+      if (SCROLL_KEYS.has(e.key)) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Restore the inline box when the sheet goes away — the reverse morph has
@@ -419,8 +457,13 @@ export function ActivitySheet({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="activity-head">
-          <span>Agent activity</span>
-          <button onClick={requestClose}>✕</button>
+          <span>
+            {head.spin && <span className="spinner" />} {head.label}
+          </span>
+          <span className="peek-open">
+            <ActivityStats tokens={head.tokens} cost={head.cost} count={items.length} chevron={false} />
+            <button onClick={requestClose}>✕</button>
+          </span>
         </div>
         <div className="activity-feed" ref={feedRef} onScroll={handleScroll}>
           {items.map((it, i) => (
