@@ -2259,7 +2259,7 @@ tr.hunk td.code {
 tr.hunk.gap-only td {
   background: #09041f;
 }
-.ln.gap-gutter {
+.lines td.ln.gap-gutter {
   padding: 0;
 }
 .expand-btn {
