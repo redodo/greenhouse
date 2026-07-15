@@ -131,7 +131,12 @@
   --panel2: hsl(var(--hue) calc(35% * var(--sat)) 86%);
   --border: hsl(var(--hue) calc(30% * var(--sat)) 74%);
   --surface-hover: hsl(var(--hue) calc(35% * var(--sat)) 80%);
-  --nav-rail: hsl(var(--hue) calc(35% * var(--sat)) 95%);
+  /* Unlike dark mode (nav-rail slightly LIGHTER than --panel), the rail here
+     is darker than both --panel and --panel2 — on a light bg, a rail this
+     close to white just reads as more of the same background instead of a
+     distinct nav strip; darker grounds it, and keeps .rail-item:hover's
+     lighter --panel2 reading as a highlight either way. */
+  --nav-rail: hsl(var(--hue) calc(35% * var(--sat)) 78%);
   --scrollbar-hover: hsl(var(--hue) calc(25% * var(--sat)) 62%);
   --scrollbar-active: hsl(var(--hue) calc(25% * var(--sat)) 52%);
   --muted-tint: hsl(var(--hue) calc(20% * var(--sat)) 42%);
