@@ -1655,6 +1655,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .sheet-backdrop.closing {
   animation: scrim-out 140ms linear forwards;
 }
+/* .activity-scrim scopes this to the activity sheet only — .sheet-backdrop is
+   shared with the unrelated file-rail sheet, which should keep its normal
+   z-index throughout. While closing, the shrinking box ducks back *under* the
+   request header (40, it's collapsing onto its resting spot beneath that
+   header) but stays above the request content behind it (which tops out at
+   the review bar's 30). Plain override, not part of any transition/animation
+   list, so it swaps the instant closing starts rather than animating. */
+.activity-scrim.closing {
+  z-index: 35;
+}
 @keyframes scrim-in {
   from {
     background-color: rgba(0, 0, 0, 0);
@@ -1687,6 +1697,56 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: none;
   color: var(--muted);
   cursor: pointer;
+  /* reset the UA default button box model (padding/font-size/line-height) —
+     left alone, it makes this row taller than the collapsed peek-head's,
+     visibly resizing the header the instant the sheet opens */
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  line-height: 1;
+}
+/* The close icon: reserves its resting width/gap so it can grow in from
+   nothing rather than popping in — without this, the tokens/cost/step-count
+   group (an earlier sibling in the same flex row, right-anchored via
+   .activity-head's space-between) would snap left the instant this box
+   mounts, before the M3 container-transform grow has even started. Width and
+   the gap contributed by .peek-open's own `gap` (cancelled here via a
+   matching negative margin, then animated to 0 alongside the width) both
+   animate together so the stats slide left smoothly instead of teleporting. */
+.close-btn {
+  flex: 0 0 auto;
+  width: 18px;
+  margin-left: 0;
+  opacity: 1;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: m3-close-in 200ms var(--m3-emphasized-decelerate);
+}
+@keyframes m3-close-in {
+  from {
+    width: 0;
+    margin-left: -8px;
+    opacity: 0;
+  }
+}
+/* exit: shrink back to nothing as the box starts collapsing, same duration as
+   the file-rail sheet's own close (140ms) for a consistent close feel */
+.activity-sheet.closing .close-btn {
+  animation: m3-close-out 140ms var(--m3-emphasized-accelerate) forwards;
+}
+@keyframes m3-close-out {
+  to {
+    width: 0;
+    margin-left: -8px;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .close-btn {
+    animation: none;
+  }
 }
 .activity-feed {
   flex: 1;

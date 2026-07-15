@@ -462,7 +462,7 @@ export function ActivitySheet({
           </span>
           <span className="peek-open">
             <ActivityStats tokens={head.tokens} cost={head.cost} count={items.length} chevron={false} />
-            <button onClick={requestClose}>✕</button>
+            <button className="close-btn" onClick={requestClose}>✕</button>
           </span>
         </div>
         <div className="activity-feed" ref={feedRef} onScroll={handleScroll}>
