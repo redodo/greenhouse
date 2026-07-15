@@ -3130,3 +3130,56 @@ code {
   border: 0;
   background: #fff;
 }
+
+/* header "context: N dir(s)" badge + hover popover listing the dirs */
+.context-badge {
+  cursor: default;
+}
+.context-popover {
+  position: fixed;
+  z-index: 70; /* above the activity sheet (50) / preview modal (60) */
+  max-width: 320px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transform-origin: top right;
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
+}
+.context-popover.closing {
+  animation: popover-out 100ms var(--m3-emphasized-accelerate) forwards;
+}
+.context-popover ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.context-popover li {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+@keyframes popover-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .context-popover {
+    animation: none;
+  }
+}

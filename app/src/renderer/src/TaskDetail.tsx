@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ActivityItem, Message, Preview, Task, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
@@ -175,6 +176,60 @@ function MessageCard({
         </div>
       )}
     </div>
+  );
+}
+
+const CONTEXT_POPOVER_CLOSE_MS = 100;
+
+// Hover popover for the header's "context: N dir(s)" badge, listing the
+// actual dirs. Portaled to <body> and positioned from the trigger's live
+// bounding rect rather than nested in the DOM, because detail-subhead clips
+// overflow (to animate its shrink-on-scroll) and would otherwise hide it.
+// Anchored to the trigger's right edge (it sits near the header's right
+// side) so it grows leftward with its content instead of guessing a width.
+function ContextDirsBadge({ dirs }: { dirs: string[] }): React.ReactElement {
+  const triggerRef = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  const show = (): void => {
+    clearTimeout(closeTimer.current);
+    setClosing(false);
+    const r = triggerRef.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({ top: r.bottom + 6, right: Math.max(12, window.innerWidth - r.right) });
+  };
+  const hide = (): void => {
+    setClosing(true);
+    closeTimer.current = setTimeout(() => {
+      setPos(null);
+      setClosing(false);
+    }, CONTEXT_POPOVER_CLOSE_MS);
+  };
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+
+  return (
+    <span className="base context-badge" ref={triggerRef} onMouseEnter={show} onMouseLeave={hide}>
+      context: {dirs.length} dir(s)
+      {pos &&
+        createPortal(
+          <div
+            className={`context-popover ${closing ? 'closing' : ''}`}
+            style={{ top: pos.top, right: pos.right }}
+            role="tooltip"
+            onMouseEnter={show}
+            onMouseLeave={hide}
+          >
+            <ul>
+              {dirs.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+          </div>,
+          document.body,
+        )}
+    </span>
   );
 }
 
@@ -678,11 +733,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           <span className="base">base: {task.base_branch}</span>
           {task.model && <span className="base">model: {task.model}</span>}
           {task.effort && <span className="base">effort: {task.effort}</span>}
-          {contextDirs.length > 0 && (
-            <span className="base" title={contextDirs.join('\n')}>
-              context: {contextDirs.length} dir(s)
-            </span>
-          )}
+          {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
           <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
             Delete
           </button>
