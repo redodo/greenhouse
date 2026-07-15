@@ -26,6 +26,13 @@ const LOADING_INDICATOR_OPTIONS: { key: string; label: string; hint: string }[] 
   { key: 'dot', label: 'Breathing dot', hint: 'The classic pulsing orange dot' },
 ];
 
+const SECTIONS: { key: string; label: string }[] = [
+  { key: 'project', label: 'Project settings' },
+  { key: 'agent', label: 'Agent settings' },
+  { key: 'review', label: 'Code review' },
+  { key: 'fonts', label: 'Fonts and theme' },
+];
+
 // Shared form content for the Configuration modal/popout: app-level defaults
 // that prefill (but never lock in) fields on the new-request form.
 function ConfigForm({
@@ -51,6 +58,7 @@ function ConfigForm({
   const [monoLigatures, setMonoLigatures] = useState(true);
   const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
   const [saved, setSaved] = useState(false);
+  const [section, setSection] = useState('project');
 
   useEffect(() => {
     const apply = (c: Config) => {
@@ -169,229 +177,268 @@ function ConfigForm({
         {showClose && <button onClick={onClose}>✕</button>}
       </div>
 
-      <label className="field-label">Default base directory</label>
-      <p className="hint">
-        Prefills the repository path on a new project — you can still change it there.
-      </p>
-      <PathAutocomplete value={baseDir} onChange={setBaseDir} placeholder="/home/you/proj" />
-
-      <div className="grid">
-        <label className="field">
-          <span>Default model</span>
-          <select value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">default{config?.defaultModel ? ` (${config.defaultModel})` : ''}</option>
-            {config?.models.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Default effort</span>
-          <select value={effort} onChange={(e) => setEffort(e.target.value)}>
-            <option value="">default (high)</option>
-            {config?.efforts.map((e2) => (
-              <option key={e2} value={e2}>
-                {e2}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <label className="field-label">Maximum concurrent agents</label>
-      <p className="hint">How many task turns the orchestrator will run at the same time.</p>
-      <input
-        type="number"
-        min={1}
-        step={1}
-        value={maxConcurrent}
-        onChange={(e) => setMaxConcurrent(e.target.value)}
-        placeholder={`default${config ? ` (${config.defaultMaxConcurrent})` : ''}`}
-      />
-
-      <label className="field-label">Live demo idle timeout (seconds)</label>
-      <p className="hint">
-        How long a launched live demo's container stays running with the demo closed before it&apos;s
-        automatically stopped. Reopening the demo resets the timer.
-      </p>
-      <input
-        type="number"
-        min={1}
-        step={1}
-        value={previewIdleTimeoutSec}
-        onChange={(e) => setPreviewIdleTimeoutSec(e.target.value)}
-        placeholder={`default${config ? ` (${config.defaultPreviewIdleTimeoutSec})` : ''}`}
-      />
-
-      <label className="field-label">Request list layout</label>
-      <p className="hint">How requests are laid out in the inbox list. Applies immediately.</p>
-      <div className="density-row" role="tablist" aria-label="Listing density">
-        {DENSITY_OPTIONS.map((d) => (
-          <button
-            key={d.key}
-            type="button"
-            className={`density-btn ${inboxDensity === d.key ? 'active' : ''}`}
-            title={d.hint}
-            onClick={() => chooseDensity(d.key)}
-          >
-            {d.label}
-          </button>
-        ))}
-      </div>
-
-      <label className="field-label">Diff layout</label>
-      <p className="hint">
-        How file diffs are shown in the review — one inline column (Unified) or old and new
-        side by side (Split). Can also be switched from the review bar. Applies immediately.
-      </p>
-      <div className="density-row" role="tablist" aria-label="Diff layout">
-        {DIFF_LAYOUT_OPTIONS.map((o) => (
-          <button
-            key={o.key}
-            type="button"
-            className={`density-btn ${diffLayout === o.key ? 'active' : ''}`}
-            title={o.hint}
-            onClick={() => chooseDiffLayout(o.key)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-
-      <label className="field-label">Theme</label>
-      <p className="hint">
-        Accent hue for the app&apos;s surfaces and chrome. Applies immediately.
-      </p>
-      <div className="theme-row" role="tablist" aria-label="Theme">
-        {THEME_OPTIONS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`theme-btn ${theme === t.key ? 'active' : ''}`}
-            title={t.label}
-            aria-label={t.label}
-            aria-selected={theme === t.key}
-            onClick={() => chooseTheme(t.key)}
-          >
-            <span className="theme-swatch" style={{ background: themeSwatch(t) }} />
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      <label className="field-label">Mode</label>
-      <p className="hint">
-        Light or dark surfaces, independent of the theme above. Applies immediately.
-      </p>
-      <div className="density-row" role="tablist" aria-label="Mode">
-        {MODE_OPTIONS.map((o) => (
-          <button
-            key={o.key}
-            type="button"
-            className={`density-btn ${mode === o.key ? 'active' : ''}`}
-            title={o.hint}
-            aria-selected={mode === o.key}
-            onClick={() => chooseMode(o.key)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-
-      <label className="field-label">Loading indicator</label>
-      <p className="hint">Style of the spinner shown while an agent is working. Applies immediately.</p>
-      <div className="density-row" role="tablist" aria-label="Loading indicator style">
-        {LOADING_INDICATOR_OPTIONS.map((o) => (
-          <button
-            key={o.key}
-            type="button"
-            className={`density-btn ${loadingIndicator === o.key ? 'active' : ''}`}
-            title={o.hint}
-            onClick={() => chooseLoadingIndicator(o.key)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-
-      <label className="checkbox-field">
-        <input
-          type="checkbox"
-          checked={animateProjectIcon}
-          onChange={(e) => chooseAnimateProjectIcon(e.target.checked)}
-        />
-        <span>
-          Animate project icon while working
-          <span className="hint">
-            When a request is being worked on, morph its sidebar avatar into the loading
-            indicator. Uncheck to keep the avatar still. Applies immediately.
-          </span>
-        </span>
-      </label>
-
-      <label className="field-label">Main font</label>
-      <p className="hint">
-        Font for all interface text outside code and diffs. Uses fonts already installed on your
-        system — falls back to the default if the chosen one isn&apos;t available. Applies
-        immediately.
-      </p>
-      <label className="field">
-        <select
-          value={mainFont}
-          onChange={(e) => chooseMainFont(e.target.value)}
-          style={{ fontFamily: resolveMainFont(mainFont) }}
-        >
-          {MAIN_FONTS.map((f) => (
-            <option key={f.label} value={f.stack} style={{ fontFamily: resolveMainFont(f.stack) }}>
-              {f.label}
-            </option>
+      <div className="config-layout">
+        <div className="config-nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              role="tab"
+              aria-selected={section === s.key}
+              className={`config-nav-btn ${section === s.key ? 'active' : ''}`}
+              onClick={() => setSection(s.key)}
+            >
+              {s.label}
+            </button>
           ))}
-        </select>
-      </label>
+        </div>
 
-      <label className="field-label">Monospace font</label>
-      <p className="hint">
-        Font for code, diffs, paths, and other monospace text. Uses fonts already installed on
-        your system — falls back to the default if the chosen one isn&apos;t available. Applies
-        immediately.
-      </p>
-      <label className="field">
-        <select
-          value={monoFont}
-          onChange={(e) => chooseMonoFont(e.target.value)}
-          style={{ fontFamily: resolveMonoFont(monoFont) }}
-        >
-          {MONO_FONTS.map((f) => (
-            <option key={f.label} value={f.stack} style={{ fontFamily: resolveMonoFont(f.stack) }}>
-              {f.label}
-            </option>
-          ))}
-        </select>
-      </label>
+        <div className="config-content">
+          {section === 'project' && (
+            <>
+              <label className="field-label">Default base directory</label>
+              <p className="hint">
+                Prefills the repository path on a new project — you can still change it there.
+              </p>
+              <PathAutocomplete value={baseDir} onChange={setBaseDir} placeholder="/home/you/proj" />
 
-      <label className="checkbox-field">
-        <input
-          type="checkbox"
-          checked={monoLigatures}
-          onChange={(e) => chooseMonoLigatures(e.target.checked)}
-        />
-        <span>
-          Monospace ligatures
-          <span className="hint">
-            Combine sequences like <code>=&gt;</code> or <code>!=</code> into single glyphs in code
-            and diffs (only in fonts that provide them). Uncheck to show every character
-            separately. Applies immediately.
-          </span>
-        </span>
-      </label>
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={animateProjectIcon}
+                  onChange={(e) => chooseAnimateProjectIcon(e.target.checked)}
+                />
+                <span>
+                  Animate project icon while working
+                  <span className="hint">
+                    When a request is being worked on, morph its sidebar avatar into the loading
+                    indicator. Uncheck to keep the avatar still. Applies immediately.
+                  </span>
+                </span>
+              </label>
 
-      <div className="compose-actions">
-        {saved && <span className="note">Saved.</span>}
-        <button className="primary" onClick={save}>
-          Save
-        </button>
+              <label className="field-label">Request list layout</label>
+              <p className="hint">How requests are laid out in the inbox list. Applies immediately.</p>
+              <div className="density-row" role="tablist" aria-label="Listing density">
+                {DENSITY_OPTIONS.map((d) => (
+                  <button
+                    key={d.key}
+                    type="button"
+                    className={`density-btn ${inboxDensity === d.key ? 'active' : ''}`}
+                    title={d.hint}
+                    onClick={() => chooseDensity(d.key)}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {section === 'agent' && (
+            <>
+              <div className="grid">
+                <label className="field">
+                  <span>Default model</span>
+                  <select value={model} onChange={(e) => setModel(e.target.value)}>
+                    <option value="">
+                      default{config?.defaultModel ? ` (${config.defaultModel})` : ''}
+                    </option>
+                    {config?.models.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Default effort</span>
+                  <select value={effort} onChange={(e) => setEffort(e.target.value)}>
+                    <option value="">default (high)</option>
+                    {config?.efforts.map((e2) => (
+                      <option key={e2} value={e2}>
+                        {e2}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="field-label">Maximum concurrent agents</label>
+              <p className="hint">How many task turns the orchestrator will run at the same time.</p>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={maxConcurrent}
+                onChange={(e) => setMaxConcurrent(e.target.value)}
+                placeholder={`default${config ? ` (${config.defaultMaxConcurrent})` : ''}`}
+              />
+
+              <label className="field-label">Live demo idle timeout (seconds)</label>
+              <p className="hint">
+                How long a launched live demo&apos;s container stays running with the demo closed
+                before it&apos;s automatically stopped. Reopening the demo resets the timer.
+              </p>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={previewIdleTimeoutSec}
+                onChange={(e) => setPreviewIdleTimeoutSec(e.target.value)}
+                placeholder={`default${config ? ` (${config.defaultPreviewIdleTimeoutSec})` : ''}`}
+              />
+            </>
+          )}
+
+          {section === 'review' && (
+            <>
+              <label className="field-label">Diff layout</label>
+              <p className="hint">
+                How file diffs are shown in the review — one inline column (Unified) or old and new
+                side by side (Split). Can also be switched from the review bar. Applies immediately.
+              </p>
+              <div className="density-row" role="tablist" aria-label="Diff layout">
+                {DIFF_LAYOUT_OPTIONS.map((o) => (
+                  <button
+                    key={o.key}
+                    type="button"
+                    className={`density-btn ${diffLayout === o.key ? 'active' : ''}`}
+                    title={o.hint}
+                    onClick={() => chooseDiffLayout(o.key)}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {section === 'fonts' && (
+            <>
+              <label className="field-label">Theme</label>
+              <p className="hint">
+                Accent hue for the app&apos;s surfaces and chrome. Applies immediately.
+              </p>
+              <div className="theme-row" role="tablist" aria-label="Theme">
+                {THEME_OPTIONS.map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    className={`theme-btn ${theme === t.key ? 'active' : ''}`}
+                    title={t.label}
+                    aria-label={t.label}
+                    aria-selected={theme === t.key}
+                    onClick={() => chooseTheme(t.key)}
+                  >
+                    <span className="theme-swatch" style={{ background: themeSwatch(t) }} />
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="field-label">Mode</label>
+              <p className="hint">
+                Light or dark surfaces, independent of the theme above. Applies immediately.
+              </p>
+              <div className="density-row" role="tablist" aria-label="Mode">
+                {MODE_OPTIONS.map((o) => (
+                  <button
+                    key={o.key}
+                    type="button"
+                    className={`density-btn ${mode === o.key ? 'active' : ''}`}
+                    title={o.hint}
+                    aria-selected={mode === o.key}
+                    onClick={() => chooseMode(o.key)}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="field-label">Main font</label>
+              <p className="hint">
+                Font for all interface text outside code and diffs. Uses fonts already installed on
+                your system — falls back to the default if the chosen one isn&apos;t available.
+                Applies immediately.
+              </p>
+              <label className="field">
+                <select
+                  value={mainFont}
+                  onChange={(e) => chooseMainFont(e.target.value)}
+                  style={{ fontFamily: resolveMainFont(mainFont) }}
+                >
+                  {MAIN_FONTS.map((f) => (
+                    <option key={f.label} value={f.stack} style={{ fontFamily: resolveMainFont(f.stack) }}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="field-label">Monospace font</label>
+              <p className="hint">
+                Font for code, diffs, paths, and other monospace text. Uses fonts already installed
+                on your system — falls back to the default if the chosen one isn&apos;t available.
+                Applies immediately.
+              </p>
+              <label className="field">
+                <select
+                  value={monoFont}
+                  onChange={(e) => chooseMonoFont(e.target.value)}
+                  style={{ fontFamily: resolveMonoFont(monoFont) }}
+                >
+                  {MONO_FONTS.map((f) => (
+                    <option key={f.label} value={f.stack} style={{ fontFamily: resolveMonoFont(f.stack) }}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={monoLigatures}
+                  onChange={(e) => chooseMonoLigatures(e.target.checked)}
+                />
+                <span>
+                  Monospace ligatures
+                  <span className="hint">
+                    Combine sequences like <code>=&gt;</code> or <code>!=</code> into single glyphs
+                    in code and diffs (only in fonts that provide them). Uncheck to show every
+                    character separately. Applies immediately.
+                  </span>
+                </span>
+              </label>
+
+              <label className="field-label">Loading indicator</label>
+              <p className="hint">
+                Style of the spinner shown while an agent is working. Applies immediately.
+              </p>
+              <div className="density-row" role="tablist" aria-label="Loading indicator style">
+                {LOADING_INDICATOR_OPTIONS.map((o) => (
+                  <button
+                    key={o.key}
+                    type="button"
+                    className={`density-btn ${loadingIndicator === o.key ? 'active' : ''}`}
+                    title={o.hint}
+                    onClick={() => chooseLoadingIndicator(o.key)}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="compose-actions">
+            {saved && <span className="note">Saved.</span>}
+            <button className="primary" onClick={save}>
+              Save
+            </button>
+          </div>
+        </div>
       </div>
     </>
   );
@@ -412,7 +459,7 @@ export default function ConfigSettings({ onClose }: { onClose: () => void }): Re
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal config-modal" onClick={(e) => e.stopPropagation()}>
         <ConfigForm onClose={onClose} />
       </div>
     </div>

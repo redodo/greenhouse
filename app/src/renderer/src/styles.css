@@ -1726,6 +1726,50 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
   font-size: 16px;
 }
+/* Configuration modal/popout: wider card so the sidebar + content two-column
+   layout below has room, similar to Claude's settings menu. */
+.config-modal {
+  width: 720px;
+}
+.config-layout,
+.config-window .config-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  margin-top: 16px;
+}
+.config-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 180px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+}
+.config-nav-btn {
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.config-nav-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.config-nav-btn.active {
+  background: var(--surface-hover);
+  color: var(--text);
+  font-weight: 600;
+}
+.config-content {
+  flex: 1;
+  min-width: 0;
+}
 /* click-to-enlarge lightbox for attached/embedded images */
 .img-modal-backdrop {
   position: fixed;
