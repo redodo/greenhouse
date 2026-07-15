@@ -946,9 +946,6 @@ samp {
   gap: 14px;
   max-width: 860px;
 }
-.convo-timeline .req-meta {
-  margin: 0;
-}
 .msg-card {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -1570,13 +1567,6 @@ samp {
   color: #c9b6f0;
 }
 .ro-note {
-  color: var(--muted);
-  font-size: 12px;
-}
-.req-meta {
-  display: flex;
-  gap: 14px;
-  margin-top: 8px;
   color: var(--muted);
   font-size: 12px;
 }

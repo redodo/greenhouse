@@ -678,6 +678,11 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           <span className="base">base: {task.base_branch}</span>
           {task.model && <span className="base">model: {task.model}</span>}
           {task.effort && <span className="base">effort: {task.effort}</span>}
+          {contextDirs.length > 0 && (
+            <span className="base" title={contextDirs.join('\n')}>
+              context: {contextDirs.length} dir(s)
+            </span>
+          )}
           <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
             Delete
           </button>
@@ -737,12 +742,6 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
       <div className="detail-body">
         {tab === 'conversation' && (
           <div className="convo-timeline">
-            {contextDirs.length > 0 && (
-              <div className="req-meta">
-                <span title={contextDirs.join('\n')}>context: {contextDirs.length} dir(s)</span>
-              </div>
-            )}
-
             {conversationLoading && (
               <section className="status-line convo-loading">
                 <span className="spinner" /> Loading conversation…
