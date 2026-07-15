@@ -1,8 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ActivityItem } from './env';
 import { Markdown } from './markdown';
+import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon } from './icons';
 
-const ICON: Record<string, string> = { text: '💬', tool: '🔧', result: '↳', done: '✓' };
+// Custom line icons (see icons.tsx), replacing the old unicode-emoji map.
+// 'text' (the agent's own prose) gets its own strong-contrast treatment in
+// CSS (`.act-icon.strong`) so it reads first against the other three, which
+// share a quieter orange tone.
+const ICON: Record<string, React.ComponentType> = {
+  text: ThoughtIcon,
+  tool: ToolActivityIcon,
+  result: ResultActivityIcon,
+  done: DoneActivityIcon,
+};
 
 // Compact token count for the activity header (e.g. 936 · 12.3k · 4.1M).
 const fmtTokens = (n: number): string => {
@@ -59,9 +69,10 @@ export function useActivity(taskId: string): { items: ActivityItem[]; ready: boo
 }
 
 export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
+  const Icon = ICON[it.kind];
   return (
     <div className={`act ${it.kind} ${it.error ? 'error' : ''}`}>
-      <span className="act-icon">{ICON[it.kind] ?? '·'}</span>
+      <span className={`act-icon ${it.kind === 'text' ? 'strong' : ''}`}>{Icon ? <Icon /> : '·'}</span>
       <div className="act-body">
         {it.kind === 'tool' && <span className="act-tool">{it.tool}</span>}
         {/* agent prose (text) is Markdown; tool names + raw tool output stay literal */}

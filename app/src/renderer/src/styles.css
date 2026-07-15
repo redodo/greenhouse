@@ -1607,6 +1607,19 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .act-icon {
   flex: 0 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 1px;
+  /* quieter orange tone, tinted toward the activity box's own background so
+     it reads as "part of the orange activity chrome" rather than a random
+     accent color — see .act-icon.strong below for the one exception */
+  color: color-mix(in srgb, var(--accent) 55%, var(--activity-bg) 45%);
+}
+/* the 'text' step (the agent's own prose) gets the un-muted accent so it
+   stands out against the other, quieter step icons at a glance */
+.act-icon.strong {
+  color: var(--accent);
 }
 .act-body {
   min-width: 0;

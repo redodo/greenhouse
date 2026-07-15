@@ -325,3 +325,89 @@ export function FileTextIcon(): React.ReactElement {
     </svg>
   );
 }
+
+// Activity feed icon for a 'text' step (the agent's own prose) — a speech
+// bubble with a typing ellipsis, replacing the old 💬 emoji. Kept visually
+// distinct (a filled tail + dots) from the other three activity icons since
+// it's meant to read with more contrast — see ActItem's `.act-icon-strong`.
+export function ThoughtIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="4.5" width="17" height="11" rx="2.5" />
+      <path d="M9 15.5v3.3l4.2-3.3" />
+      <circle cx="9" cy="10" r="0.6" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="10" r="0.6" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="10" r="0.6" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+// Activity feed icon for a 'tool' step: a wrench, replacing the old 🔧 emoji.
+export function ToolActivityIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.02-3.02a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94Z" />
+    </svg>
+  );
+}
+
+// Activity feed icon for a 'result' step (tool output folding back into the
+// conversation): a corner-down-right arrow, replacing the old ↳ glyph.
+export function ResultActivityIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 4v7a4 4 0 0 0 4 4h12" />
+      <path d="M15 10l5 5-5 5" />
+    </svg>
+  );
+}
+
+// Activity feed icon for a 'done' step (turn finished): a checkmark,
+// replacing the old ✓ glyph.
+export function DoneActivityIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
