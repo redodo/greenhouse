@@ -261,7 +261,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   }, [tab]);
   const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
-  const activity = useActivity(task.id);
+  const { items: activity, ready: activityReady } = useActivity(task.id);
   const { messages, previews, loading: conversationLoading } = useConversation(task.id);
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
@@ -863,6 +863,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                   spin={status.spin}
                   tokens={task.current_turn_tokens_used ?? 0}
                   cost={task.current_turn_cost_usd ?? 0}
+                  settled={activityReady}
                   onOpen={() => setSheetKey('live')}
                 />
               </div>

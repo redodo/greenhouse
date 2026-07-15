@@ -1217,6 +1217,12 @@ samp {
 .peek-body.empty {
   max-height: 0;
 }
+/* suppress the resize transition until the initial backfill has painted, so
+   opening a task shows the box at its natural height instead of animating up
+   from zero (see useActivity's `ready`) */
+.peek-body.no-anim {
+  transition: none;
+}
 .peek-body .act {
   flex: 0 0 auto;
 }

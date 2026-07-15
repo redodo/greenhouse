@@ -26,12 +26,25 @@ const fmtTime = (ts?: number): string =>
 
 // Shared activity feed for a task: backfills from getActivity, then appends
 // 'agent:activity' events. Used by both the peek box and the side sheet.
-export function useActivity(taskId: string): ActivityItem[] {
+// `ready` flips true only once the initial backfill has painted, so the peek
+// box can suppress its resize animation on open (see ActivityPeek).
+export function useActivity(taskId: string): { items: ActivityItem[]; ready: boolean } {
   const [items, setItems] = useState<ActivityItem[]>([]);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     let alive = true;
     setItems([]);
-    window.api.getActivity(taskId).then((r) => alive && setItems(r.items));
+    setReady(false);
+    window.api.getActivity(taskId).then((r) => {
+      if (!alive) return;
+      setItems(r.items);
+      // Enable the peek box's max-height transition only after this initial
+      // backfill has committed and painted (two frames), so opening a task
+      // that already has steps shows the box at its natural height instead of
+      // animating up from zero. Steps that arrive afterwards (live
+      // 'agent:activity' events) then animate the box growing.
+      requestAnimationFrame(() => requestAnimationFrame(() => alive && setReady(true)));
+    });
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'agent:activity' && data.taskId === taskId) {
         setItems((prev) => [...prev, data.item as ActivityItem]);
@@ -42,7 +55,7 @@ export function useActivity(taskId: string): ActivityItem[] {
       off();
     };
   }, [taskId]);
-  return items;
+  return { items, ready };
 }
 
 export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
@@ -109,6 +122,7 @@ export function ActivityPeek({
   spin,
   tokens = 0,
   cost = 0,
+  settled = true,
   onOpen,
 }: {
   items: ActivityItem[];
@@ -116,6 +130,9 @@ export function ActivityPeek({
   spin: boolean;
   tokens?: number;
   cost?: number;
+  // false until the initial backfill has painted; while false the peek box's
+  // resize is not animated, so opening a task doesn't animate the box height.
+  settled?: boolean;
   onOpen: () => void;
 }): React.ReactElement {
   const tail = items.slice(-4);
@@ -146,7 +163,7 @@ export function ActivityPeek({
           position in `items` (not the slice index) so an already-shown item
           keeps its key as the tail window slides — only a genuinely new item
           mounts fresh and plays the entrance animation. */}
-      <div className={`peek-body ${tail.length === 0 ? 'empty' : ''}`}>
+      <div className={`peek-body ${tail.length === 0 ? 'empty' : ''} ${settled ? '' : 'no-anim'}`}>
         {tail.map((it, i) => (
           <ActItem key={tailStart + i} it={it} />
         ))}
