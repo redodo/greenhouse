@@ -665,11 +665,18 @@ export default function App(): React.ReactElement {
       document.documentElement.dataset.loadingIndicator =
         c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph';
     };
+    // 'off' reverts the rail avatar to the plain still disc it had before the
+    // working-loader morph existed; anything else (default) keeps it animated.
+    const applyProjectIconAnim = (c: Config) => {
+      document.documentElement.dataset.projectIconAnim =
+        c.settings.animateProjectIcon === false ? 'off' : 'on';
+    };
     window.api.getConfig().then((c) => {
       applyDensity(c);
       applyMonoFont(c);
       applyMainFont(c);
       applyLoadingIndicator(c);
+      applyProjectIconAnim(c);
     });
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated') upsert(data as Task);
@@ -679,6 +686,7 @@ export default function App(): React.ReactElement {
         applyMonoFont(data as Config);
         applyMainFont(data as Config);
         applyLoadingIndicator(data as Config);
+        applyProjectIconAnim(data as Config);
       }
       else if (name === 'task:deleted') {
         setTasks((prev) => {

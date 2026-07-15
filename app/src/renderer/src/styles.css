@@ -244,15 +244,19 @@ samp {
    inside the shape. The initials stay put on top (z-index above the ::before)
    and switch to the dark-on-accent color the active project already uses so
    they read against the orange fill. */
-.rail-avatar.working,
+/* The whole working-avatar treatment below is gated on the "Animate project
+   icon while working" setting (App.tsx sets data-project-icon-anim from
+   settings.animateProjectIcon) — 'off' leaves .rail-avatar.working with no
+   extra rules, i.e. the plain still disc from before this feature existed. */
+html:not([data-project-icon-anim='off']) .rail-avatar.working,
 /* also override the selected-project rule, which is more specific and would
    otherwise repaint the disc a flat accent — the same orange as the morph,
    hiding its shape. */
-.project-item.active .rail-avatar.working {
+html:not([data-project-icon-anim='off']) .project-item.active .rail-avatar.working {
   background: none;
   color: var(--bg);
 }
-.rail-avatar.working::before {
+html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -270,12 +274,12 @@ samp {
 /* Match .spinner's fallbacks: the breathing-dot indicator and reduced-motion
    both drop the morph for a gently pulsing disc (kept at the exact 28px size —
    a circle contains the letters without the up-scale the morph needs). */
-html[data-loading-indicator='dot'] .rail-avatar.working::before {
+html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-avatar.working::before {
   clip-path: circle(50%);
   animation: pulse 1.2s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .rail-avatar.working::before {
+  html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
     clip-path: circle(50%);
     animation: pulse 1.2s ease-in-out infinite;
   }

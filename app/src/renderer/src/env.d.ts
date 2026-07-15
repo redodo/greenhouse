@@ -221,6 +221,7 @@ export type AppSettings = {
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
   theme: string; // 'purple' | 'blue' | 'green' | 'red' | 'orange'
+  animateProjectIcon: boolean;
   mainFont: string;
   monoFont: string;
   monoLigatures: boolean;

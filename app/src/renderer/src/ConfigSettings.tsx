@@ -43,6 +43,7 @@ function ConfigForm({
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
+  const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -60,6 +61,7 @@ function ConfigForm({
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
+      setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
     };
     window.api.getConfig().then(apply);
     // Keep in sync if saved from another open window (modal + popout at once).
@@ -127,6 +129,14 @@ function ConfigForm({
   const chooseMonoLigatures = async (enabled: boolean) => {
     setMonoLigatures(enabled);
     const c = await window.api.saveSettings({ monoLigatures: enabled });
+    setConfig(c);
+  };
+
+  // Cosmetic + apply-immediately: toggles the data-project-icon-anim attribute
+  // App.tsx sets, which the .rail-avatar.working CSS is gated on.
+  const chooseAnimateProjectIcon = async (enabled: boolean) => {
+    setAnimateProjectIcon(enabled);
+    const c = await window.api.saveSettings({ animateProjectIcon: enabled });
     setConfig(c);
   };
 
@@ -271,6 +281,21 @@ function ConfigForm({
           </button>
         ))}
       </div>
+
+      <label className="checkbox-field">
+        <input
+          type="checkbox"
+          checked={animateProjectIcon}
+          onChange={(e) => chooseAnimateProjectIcon(e.target.checked)}
+        />
+        <span>
+          Animate project icon while working
+          <span className="hint">
+            When a request is being worked on, morph its sidebar avatar into the loading
+            indicator. Uncheck to keep the avatar still. Applies immediately.
+          </span>
+        </span>
+      </label>
 
       <label className="field-label">Main font</label>
       <p className="hint">
