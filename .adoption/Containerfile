@@ -31,3 +31,13 @@ ENV electron_config_cache=/opt/electron-cache
 RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null \
     && npm install electron@33.4.11 --no-save --loglevel=error \
     && cd / && rm -rf /tmp/electron-warm
+
+# ffmpeg, for turning screenshot.sh-style CDP screen-capture frames into demo
+# GIFs to attach to reviews (design/mcp-contract.md's image-attachment guidance
+# recommends this for visual changes). An earlier task needed exactly this and
+# had to discover ffmpeg was missing, then `apt-get update && apt-get install
+# -y ffmpeg` mid-task (~60s + network, paid again on every future task's first
+# GIF) before it could crop/palette-encode its frames — baking it into this
+# project's layer instead makes it free and instant for every task.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
