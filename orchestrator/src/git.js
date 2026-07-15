@@ -28,6 +28,21 @@ function gitOrThrow(repoDir, args) {
   return r.out;
 }
 
+// Like gitOrThrow, but preserves stdout verbatim (no trim). `git()`'s
+// String.prototype.trim() strips *all* trailing whitespace, not just the
+// final newline — for `git diff` output that silently eats a trailing
+// context/added line that's blank (a bare ' ' or '+' context/diff marker
+// followed only by whitespace to the end of the string), which is exactly
+// the case where a file ends in an empty line. Diff parsing needs the raw
+// bytes; only the outer trailing newline (a stdout artifact, not part of
+// any line) should ever be dropped, and parseDiff's line-splitting already
+// ignores that harmlessly.
+function gitOrThrowRaw(repoDir, args) {
+  const r = spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${(r.stderr || r.stdout || '').trim()}`);
+  return r.stdout || '';
+}
+
 // Resolve a base-branch ref against a task's clone, falling back to the
 // remote-tracking equivalent. `git clone` only ever creates a local branch
 // for the source repo's checked-out HEAD at clone time — any other branch
@@ -60,7 +75,7 @@ export function listBranches(repoDir) {
 // carrying old/new line numbers so the UI can render a two-column diff and
 // anchor comments to (side, line).
 export function structuredDiff(repoDir, base, head) {
-  const raw = gitOrThrow(repoDir, ['diff', '--no-color', '-U3', `${base}...${head}`]);
+  const raw = gitOrThrowRaw(repoDir, ['diff', '--no-color', '-U3', `${base}...${head}`]);
   return parseDiff(raw);
 }
 
@@ -143,8 +158,8 @@ export function commitList(repoDir, base, head) {
 export function commitDiff(repoDir, sha) {
   const hasParent = git(repoDir, ['rev-parse', '--verify', `${sha}^`]).code === 0;
   const raw = hasParent
-    ? gitOrThrow(repoDir, ['diff', '--no-color', '-U3', `${sha}^`, sha])
-    : gitOrThrow(repoDir, ['show', '--no-color', '-U3', '--format=', sha]);
+    ? gitOrThrowRaw(repoDir, ['diff', '--no-color', '-U3', `${sha}^`, sha])
+    : gitOrThrowRaw(repoDir, ['show', '--no-color', '-U3', '--format=', sha]);
   return parseDiff(raw);
 }
 
