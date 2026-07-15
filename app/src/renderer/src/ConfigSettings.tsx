@@ -3,6 +3,7 @@ import type { Config } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import { MONO_FONTS, resolveMonoFont } from './monoFonts';
 import { MAIN_FONTS, resolveMainFont } from './mainFonts';
+import { THEME_OPTIONS, themeSwatch } from './themes';
 
 const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
@@ -38,6 +39,7 @@ function ConfigForm({
   const [inboxDensity, setInboxDensity] = useState('cozy');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
+  const [theme, setTheme] = useState('purple');
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
@@ -54,6 +56,7 @@ function ConfigForm({
       setInboxDensity(c.settings.inboxDensity || 'cozy');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
+      setTheme(c.settings.theme || 'purple');
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
@@ -100,6 +103,14 @@ function ConfigForm({
   const chooseLoadingIndicator = async (v: string) => {
     setLoadingIndicator(v);
     const c = await window.api.saveSettings({ loadingIndicator: v });
+    setConfig(c);
+  };
+
+  // Cosmetic + apply-immediately: main.tsx flips the document's data-theme
+  // attribute on config:updated, rotating the whole surface palette live.
+  const chooseTheme = async (v: string) => {
+    setTheme(v);
+    const c = await window.api.saveSettings({ theme: v });
     setConfig(c);
   };
 
@@ -220,6 +231,27 @@ function ConfigForm({
             onClick={() => chooseDiffLayout(o.key)}
           >
             {o.label}
+          </button>
+        ))}
+      </div>
+
+      <label className="field-label">Theme</label>
+      <p className="hint">
+        Accent hue for the app&apos;s surfaces and chrome. Applies immediately.
+      </p>
+      <div className="theme-row" role="tablist" aria-label="Theme">
+        {THEME_OPTIONS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            className={`theme-btn ${theme === t.key ? 'active' : ''}`}
+            title={t.label}
+            aria-label={t.label}
+            aria-selected={theme === t.key}
+            onClick={() => chooseTheme(t.key)}
+          >
+            <span className="theme-swatch" style={{ background: themeSwatch(t) }} />
+            {t.label}
           </button>
         ))}
       </div>

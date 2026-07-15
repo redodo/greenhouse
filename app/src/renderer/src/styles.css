@@ -1,15 +1,42 @@
 :root {
-  /* dark purple theme with gruvbox-style foreground.
+  /* Dark theme with gruvbox-style foreground.
      Surfaces are spaced apart in luminance so panels separate clearly; border
-     and muted are brightened for legibility. */
-  --bg: #0a0415; /* base, darkened purple */
-  --panel: #1a0d32; /* sidebar / cards — clearly above bg */
-  --panel2: #2a1a4d; /* raised: headers, hover/active, code */
+     and muted are brightened for legibility.
+
+     THEMING — the whole surface/chrome palette is one hue ramp.
+     Every themeable token below is `hsl(var(--hue) <sat> <lightness>)`, where
+     the saturation/lightness pair is fixed (that's what makes bg / panel /
+     border read as the "same" material at different depths) and only the HUE
+     rotates per theme. A theme is therefore just a `--hue` (and a `--sat`
+     multiplier to tone warm hues down a touch) — see the [data-theme='…']
+     blocks below and App.tsx, which sets `data-theme` from the config.
+     `--sat` scales every saturation so a theme can be desaturated as a whole
+     without re-deriving each stop. The default here is the purple theme, so a
+     window still looks right before the JS applies its data-theme attribute.
+
+     Foreground text (--text, --muted), the accent, and the activity-box /
+     selection / semantic diff colors are deliberately NOT hue-rotated: they
+     must stay legible and carry fixed meaning across every theme. */
+  --hue: 262; /* purple */
+  --sat: 1;
+  --bg: hsl(var(--hue) calc(68% * var(--sat)) 5%); /* base */
+  --panel: hsl(var(--hue) calc(59% * var(--sat)) 12%); /* sidebar / cards — clearly above bg */
+  --panel2: hsl(var(--hue) calc(50% * var(--sat)) 20%); /* raised: headers, hover/active, code */
+  --border: hsl(var(--hue) calc(43% * var(--sat)) 29%); /* brighter dividers */
+  --surface-hover: hsl(var(--hue) calc(46% * var(--sat)) 28%); /* hovered rows/cards */
+  --nav-rail: hsl(var(--hue) calc(40% * var(--sat)) 12%); /* slightly lighter than the sidebar (--panel) */
+  --scrollbar-hover: hsl(var(--hue) calc(30% * var(--sat)) 42%); /* brighter thumb on hover */
+  --scrollbar-active: hsl(var(--hue) calc(27% * var(--sat)) 54%); /* lighter still while grabbed */
+  --muted-tint: hsl(var(--hue) calc(27% * var(--sat)) 62%); /* low-contrast tinted text for de-emphasized rows (e.g. done tasks), not a gray */
+  --muted-tint-dim: hsl(var(--hue) calc(22% * var(--sat)) 37%); /* darker still — secondary line on done rows, so the title stays the most prominent thing */
+  --code-bg: hsl(var(--hue) calc(77% * var(--sat)) 7%); /* deepest surface: code / diff body */
+  --code-bg-alt: hsl(var(--hue) calc(68% * var(--sat)) 10%); /* code panel / placeholder */
+  --file-head-bg: hsl(var(--hue) calc(72% * var(--sat)) 8%); /* diff file header */
+  --stripe: hsl(var(--hue) calc(76% * var(--sat)) 8%); /* diagonal-stripe fill */
+  --badge-bg: hsl(var(--hue) calc(35% * var(--sat)) 27%); /* ADOPTED badge */
+  --badge-fg: hsl(var(--hue) calc(66% * var(--sat)) 83%);
   --text: #f2e5c2; /* gruvbox fg, slightly brighter */
   --muted: #a6c197; /* brighter sage — readable secondary text */
-  --muted-purple: #9683b8; /* low-contrast purple — for de-emphasized rows (e.g. done tasks), not a gray */
-  --muted-purple-dim: #5c4a73; /* darker still — secondary line on done rows, so the title stays the most prominent thing */
-  --border: #4a2a6a; /* brighter purple dividers */
   --accent: #fe8019; /* gruvbox orange (matches Visual #773300) */
   --activity-bg: #3a2414; /* dark faded orange — sets activity boxes apart from comment cards */
   --activity-bg2: #4d3018; /* raised: activity headers */
@@ -19,6 +46,30 @@
   /* Toggled by the Monospace ligatures setting: `normal` (default) or `none`.
      Applied alongside every `var(--font-mono)` so it only affects mono text. */
   --mono-ligatures: normal;
+}
+/* Themes — each just rotates the surface hue (and dials saturation for the
+   warm hues so they read as calm dark chrome, not an alert). Keep in sync with
+   THEMES in App.tsx. Purple is the default baked into :root above; it's listed
+   here too so all five are symmetric and switching back is explicit. */
+[data-theme='purple'] {
+  --hue: 262;
+  --sat: 1;
+}
+[data-theme='blue'] {
+  --hue: 218;
+  --sat: 1;
+}
+[data-theme='green'] {
+  --hue: 145;
+  --sat: 0.95;
+}
+[data-theme='red'] {
+  --hue: 356;
+  --sat: 0.9;
+}
+[data-theme='orange'] {
+  --hue: 26;
+  --sat: 0.95;
 }
 ::selection {
   background: #773300; /* vim Visual */
@@ -51,10 +102,10 @@
   border: 2px solid var(--bg); /* inset the thumb for a padded look */
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #6a4a8a; /* brighter purple on hover */
+  background: var(--scrollbar-hover); /* brighter purple on hover */
 }
 ::-webkit-scrollbar-thumb:active {
-  background: #8a6aaa; /* lighter still while grabbed/dragging */
+  background: var(--scrollbar-active); /* lighter still while grabbed/dragging */
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
@@ -87,7 +138,7 @@ samp {
 .nav-rail {
   flex: 0 0 64px;
   width: 64px;
-  background: #20122a; /* slightly lighter than the sidebar (--panel) */
+  background: var(--nav-rail); /* slightly lighter than the sidebar (--panel) */
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -115,12 +166,12 @@ samp {
   cursor: pointer;
 }
 .rail-item:hover:not(:disabled) {
-  background: #2a1a4d; /* lighter than the rail so it stands out */
+  background: var(--panel2); /* lighter than the rail so it stands out */
   border-color: transparent;
   color: var(--text);
 }
 .rail-item.active {
-  background: #2a1a4d;
+  background: var(--panel2);
   color: var(--text);
 }
 .rail-icon {
@@ -464,6 +515,41 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
   border-color: var(--accent);
   color: var(--text);
 }
+/* Theme picker — like the density row, but each button carries a hue swatch. */
+.theme-row {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 10px;
+}
+.theme-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  padding: 5px 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.theme-btn:hover {
+  color: var(--text);
+}
+.theme-btn.active {
+  background: var(--panel2);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.theme-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  flex: 0 0 auto;
+}
 .task-list {
   list-style: none;
   margin: 0;
@@ -561,7 +647,7 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
 .task-item.active {
   /* lighter than the hover (--panel2) so the selected row reads as distinct
      from a hovered one, not just by its accent border */
-  background: #3a2666;
+  background: var(--surface-hover);
   border-left-color: var(--accent);
 }
 .ti-row1 {
@@ -624,16 +710,16 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
 /* done tasks sink visually against the background — same purple hue as the
    theme, not a generic gray, so they read as "quiet" rather than "disabled" */
 .task-item.resolved .ti-title {
-  color: var(--muted-purple);
+  color: var(--muted-tint);
 }
 .task-item.resolved .ti-date {
-  color: var(--muted-purple-dim);
+  color: var(--muted-tint-dim);
 }
 /* the state/cost/progress line reads more prominent than a dimmed title if
    left at the default --muted brightness — push it dimmer still so the
    title (what the row is actually about) stays the eye's first stop */
 .task-item.resolved .ti-row2 {
-  color: var(--muted-purple-dim);
+  color: var(--muted-tint-dim);
 }
 /* selected row stays white regardless of done-dimming above */
 .task-item.active .ti-title {
@@ -1714,8 +1800,8 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
   color: var(--muted);
 }
 .merge.ADOPTED {
-  background: #3b2d5e;
-  color: #c9b6f0;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
 }
 .ro-note {
   color: var(--muted);
@@ -1860,7 +1946,7 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
 }
 .toggle-group button.active {
   background: var(--accent);
-  color: #1a0d32;
+  color: var(--panel);
   font-weight: 600;
 }
 .checkbox {
@@ -2248,7 +2334,7 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
   text-decoration: line-through;
 }
 .file-head {
-  background: #0f0625;
+  background: var(--file-head-bg);
   padding: 7px 10px;
   display: flex;
   gap: 8px;
@@ -2345,7 +2431,7 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
    before its real table exists. Same background as `.lines` so promoting it
    to the real table never flashes a different color underneath. */
 .file-placeholder {
-  background: #0d082a;
+  background: var(--code-bg-alt);
 }
 /* gruvbox dark (medium) diff palette on purple base */
 /* gruvbox syntax on the dark-purple base */
@@ -2354,7 +2440,7 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
   border-collapse: collapse;
   font: 12px/1.5 var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
-  background: #0d082a;
+  background: var(--code-bg-alt);
   color: #ebdbb2;
 }
 .lines td.ln {
@@ -2363,7 +2449,7 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
   padding: 0 8px;
   color: #7a7a9a;
   user-select: none;
-  background: #09041f;
+  background: var(--code-bg);
   border-right: 1px solid var(--border);
   vertical-align: top;
 }
@@ -2390,7 +2476,7 @@ html[data-loading-indicator='dot'] .rail-avatar.working::before {
 }
 .row.hunk td,
 tr.hunk td.code {
-  background: #09041f;
+  background: var(--code-bg);
   color: #9a9aaa;
 }
 /* expand-context (GitHub-style arrows to reveal hidden diff context): before a
@@ -2399,7 +2485,7 @@ tr.hunk td.code {
    own row, positioned at the still-hidden middle of the gap (between the
    already-revealed head/tail lines) so the control tracks the gap as it shrinks. */
 tr.hunk.gap-only td {
-  background: #09041f;
+  background: var(--code-bg);
 }
 .lines td.ln.gap-gutter {
   padding: 0;
@@ -2568,14 +2654,14 @@ tr.hunk.gap-only td {
 .lines.split td.blank {
   background: repeating-linear-gradient(
     -45deg,
-    #0b0524,
-    #0b0524 6px,
-    #0d082a 6px,
-    #0d082a 12px
+    var(--stripe),
+    var(--stripe) 6px,
+    var(--code-bg-alt) 6px,
+    var(--code-bg-alt) 12px
   );
 }
 .lines.split td.ln.blank {
-  background: #09041f;
+  background: var(--code-bg);
 }
 /* the selection tint must still win over the add/del cell tint above */
 .lines.split td.code.sel {
@@ -3119,7 +3205,7 @@ code {
 .tree-icon {
   display: flex;
   flex: 0 0 auto;
-  color: var(--muted-purple);
+  color: var(--muted-tint);
 }
 .tree-file .tree-icon {
   margin-left: 17px; /* aligns with dir labels, which have a chevron the file rows lack */

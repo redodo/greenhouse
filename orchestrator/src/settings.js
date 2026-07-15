@@ -16,6 +16,7 @@ const DEFAULTS = {
   inboxDensity: 'cozy',
   diffLayout: 'unified',
   loadingIndicator: 'morph',
+  theme: 'purple',
   mainFont: '',
   monoFont: '',
   monoLigatures: true,

@@ -12,6 +12,8 @@ import { ConfigWindow } from './ConfigSettings';
 import { installTouchpadScroll } from './touchpad-scroll';
 import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
+import { THEME_KEYS } from './themes';
+import type { Config } from './env';
 import './styles.css';
 
 // Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
@@ -20,6 +22,19 @@ installTouchpadScroll();
 installZoomWheel();
 // Ctrl/⌘-A "select all" only makes sense inside text fields.
 installSelectAllGuard();
+
+// Theme applies to the whole window chrome, so bootstrap it here — this runs
+// in every window (main app + task/config/new-request popouts), unlike the
+// App-only cosmetic settings. `data-theme` drives the [data-theme='…'] hue
+// overrides in styles.css; :root's purple default covers the pre-load flash.
+const applyTheme = (c: Config): void => {
+  const t = c.settings.theme;
+  document.documentElement.dataset.theme = THEME_KEYS.includes(t) ? t : 'purple';
+};
+window.api.getConfig().then(applyTheme);
+window.api.onEvent(({ name, data }) => {
+  if (name === 'config:updated') applyTheme(data as Config);
+});
 
 // Window routing by URL hash: #new(?project=<id>) = compose window,
 // #config = configuration popout, #task=<id> = task popout, otherwise the

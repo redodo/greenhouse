@@ -220,6 +220,7 @@ export type AppSettings = {
   inboxDensity: string;
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
+  theme: string; // 'purple' | 'blue' | 'green' | 'red' | 'orange'
   mainFont: string;
   monoFont: string;
   monoLigatures: boolean;
