@@ -474,6 +474,13 @@ samp {
   max-height: 160px;
   animation: m3-list-in 200ms var(--m3-emphasized-decelerate);
 }
+/* Rows/headers swapped in by a project switch (see useAnimatedEntries in
+   App.tsx) skip the entrance keyframe entirely — switching projects should
+   snap to the new list, not replay a mount animation across the whole thing. */
+.task-item.no-anim,
+.task-group-header.no-anim {
+  animation: none;
+}
 .task-item.exiting,
 .task-group-header.exiting {
   animation: none;

@@ -196,15 +196,34 @@ function buildListEntries(
 // they drop out of `entries`, inserted back at the position their nearest
 // still-present neighbor ends up at, so the row/header collapses in place
 // rather than the list just snapping shorter.
-function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boolean })[] {
-  const [rendered, setRendered] = useState<(ListEntry & { exiting: boolean })[]>(() =>
-    entries.map((e) => ({ ...e, exiting: false })),
+function useAnimatedEntries(
+  entries: ListEntry[],
+  resetKey: string | null,
+): (ListEntry & { exiting: boolean; noAnim: boolean })[] {
+  const [rendered, setRendered] = useState<(ListEntry & { exiting: boolean; noAnim: boolean })[]>(() =>
+    entries.map((e) => ({ ...e, exiting: false, noAnim: false })),
   );
   const exitTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const lastSignature = useRef<string | null>(null);
+  const lastResetKey = useRef(resetKey);
 
   useEffect(() => {
     const signature = entries.map((e) => e.key).join('');
+    const switched = resetKey !== lastResetKey.current;
+    lastResetKey.current = resetKey;
+    if (switched) {
+      // A project switch's list is disjoint from the previous one by
+      // construction (every task belongs to exactly one project) — animating
+      // that as a wave of exits-then-enters would just be list-wide noise,
+      // not a meaningful reorder/add/remove. Swap straight to the new
+      // entries with no exit dance, and flag them `noAnim` so their mount
+      // skips the entrance keyframe too.
+      for (const timer of exitTimers.current.values()) clearTimeout(timer);
+      exitTimers.current.clear();
+      lastSignature.current = signature;
+      setRendered(entries.map((e) => ({ ...e, exiting: false, noAnim: true })));
+      return;
+    }
     if (signature === lastSignature.current) {
       // Same key set/order as last time — just refresh in-place data (e.g. a
       // task's title/state ticked) without touching exit bookkeeping.
@@ -212,7 +231,7 @@ function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boole
         prev.map((r) => {
           if (r.exiting) return r;
           const next = entries.find((e) => e.key === r.key);
-          return next ? { ...next, exiting: false } : r;
+          return next ? { ...next, exiting: false, noAnim: r.noAnim } : r;
         }),
       );
       return;
@@ -220,6 +239,7 @@ function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boole
     lastSignature.current = signature;
     setRendered((prev) => {
       const nextByKey = new Map(entries.map((e) => [e.key, e]));
+      const prevByKey = new Map(prev.map((e) => [e.key, e]));
       const prevIndex = new Map(prev.map((e, i) => [e.key, i]));
       for (const e of entries) {
         const timer = exitTimers.current.get(e.key);
@@ -228,7 +248,10 @@ function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boole
           exitTimers.current.delete(e.key);
         }
       }
-      const result: (ListEntry & { exiting: boolean })[] = entries.map((e) => ({ ...e, exiting: false }));
+      const result: (ListEntry & { exiting: boolean; noAnim: boolean })[] = entries.map((e) => {
+        const prevEntry = prevByKey.get(e.key);
+        return { ...e, exiting: false, noAnim: prevEntry ? prevEntry.noAnim : false };
+      });
       const departing = prev.filter((e) => !nextByKey.has(e.key));
       for (const dep of departing) {
         const prevIdx = prevIndex.get(dep.key)!;
@@ -249,7 +272,7 @@ function useAnimatedEntries(entries: ListEntry[]): (ListEntry & { exiting: boole
       }
       return result;
     });
-  }, [entries]);
+  }, [entries, resetKey]);
 
   useEffect(
     () => () => {
@@ -347,6 +370,7 @@ const TaskRow = React.memo(function TaskRow({
   isSelected,
   density,
   exiting,
+  noAnim,
   onSelect,
   onOpenWindow,
 }: {
@@ -354,6 +378,7 @@ const TaskRow = React.memo(function TaskRow({
   isSelected: boolean;
   density: Density;
   exiting: boolean;
+  noAnim: boolean;
   onSelect: (id: string) => void;
   onOpenWindow: (id: string) => void;
 }): React.ReactElement {
@@ -361,7 +386,7 @@ const TaskRow = React.memo(function TaskRow({
     <li
       id={taskDomId(t.id)}
       data-flip-key={t.id}
-      className={`task-item ${isSelected ? 'active' : ''} ${isResolved(t) ? 'resolved' : ''} ${exiting ? 'exiting' : ''}`}
+      className={`task-item ${isSelected ? 'active' : ''} ${isResolved(t) ? 'resolved' : ''} ${exiting ? 'exiting' : ''} ${noAnim ? 'no-anim' : ''}`}
       title="Ctrl/⌘-click or middle-click to open in a new window"
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) onOpenWindow(t.id);
@@ -752,7 +777,7 @@ export default function App(): React.ReactElement {
   // then just a position change of the same React key, so it animates as a
   // move instead of unmounting from one section and remounting in another.
   const listEntries = useMemo(() => buildListEntries(density, list, groupedList), [density, list, groupedList]);
-  const renderedEntries = useAnimatedEntries(listEntries);
+  const renderedEntries = useAnimatedEntries(listEntries, selectedProject);
   useFlipMove(listRef);
 
   // Move the selection through the (inbox-ordered) request list:
@@ -1087,7 +1112,7 @@ export default function App(): React.ReactElement {
                 <li
                   key={e.key}
                   data-flip-key={e.key}
-                  className={`task-group-header ${e.exiting ? 'exiting' : ''}`}
+                  className={`task-group-header ${e.exiting ? 'exiting' : ''} ${e.noAnim ? 'no-anim' : ''}`}
                 >
                   {e.label}
                 </li>
@@ -1098,6 +1123,7 @@ export default function App(): React.ReactElement {
                   isSelected={selected === e.task.id}
                   density={density}
                   exiting={e.exiting}
+                  noAnim={e.noAnim}
                   onSelect={selectRow}
                   onOpenWindow={openRowWindow}
                 />
