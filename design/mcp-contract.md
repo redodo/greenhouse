@@ -313,7 +313,11 @@ review comment, a human's sketch of the expected result in an `ask_human`
 answer. The renderer recognizes `data:image/*;base64,...` Markdown images and
 displays them inline; plain `http(s)` image URLs are intentionally **not**
 rendered (no network fetch from the review UI — matches §1's local-only
-guarantee) and remain a literal link.
+guarantee) and remain a literal link. The supported image types are `png`,
+`jpeg`, `gif` (animated GIFs play), `webp`, and `svg+xml` — SVG is safe to
+render because it only ever reaches the DOM as the `src` of an `<img>` (never
+inlined), so scripts inside it don't execute and the `img-src 'self' data:`
+CSP still blocks any external fetch.
 
 **Agent-only shortcut: `sandbox-file:`.** Typing out a full `data:` URI means
 the agent has to *generate the entire base64 blob as output tokens* — for a

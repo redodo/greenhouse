@@ -34,6 +34,7 @@ const ATTACHMENT_EXT_MIME = {
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
 };
 const ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 const SANDBOX_FILE_RE = /sandbox-file:([^)\s]+)/g;

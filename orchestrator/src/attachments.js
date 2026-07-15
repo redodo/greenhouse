@@ -15,6 +15,11 @@ const EXT_MIME = {
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
+  // SVG is safe here because it only ever reaches the renderer as the `src` of
+  // an <img> data: URI (see markdown.tsx), and browsers don't run scripts or
+  // fetch external refs for SVGs loaded that way — plus the img-src 'self'
+  // data: CSP blocks any network access regardless.
+  '.svg': 'image/svg+xml',
 };
 
 const MAX_BYTES = 15 * 1024 * 1024; // generous ceiling; just a safety net, not a crop
@@ -58,7 +63,7 @@ export function resolveAttachments(text, repoRoot) {
 // to `claude -p`, computed fresh each turn from workspace files that are
 // themselves recreated every turn, so it's safe to call repeatedly (retries,
 // resumed turns) without needing to dedupe against earlier writes.
-const DATA_URI_RE = /data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+/=]+)/gi;
+const DATA_URI_RE = /data:(image\/(?:png|jpe?g|gif|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)/gi;
 const MIME_EXT = Object.fromEntries(Object.entries(EXT_MIME).map(([ext, mime]) => [mime, ext]));
 
 export function mountEmbeddedImages(text, repoRoot, keyPrefix) {
