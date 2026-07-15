@@ -13,9 +13,14 @@
      ramp (see below); purple keeps its literals rather than a formula so it's
      guaranteed identical to how it always looked.
 
-     Foreground text (--text, --muted), the accent, and the activity-box /
-     selection / semantic diff colors are deliberately NOT themed: they must
-     stay legible and carry fixed meaning across every theme. */
+     Foreground text (--text, --muted), the accent, the activity-box, and
+     selection colors are deliberately NOT rotated by the theme's hue — they
+     must stay legible and carry fixed meaning across every theme. They DO
+     still flip for light mode below though (see [data-mode='light']),
+     since a fixed dark-tuned value would be illegible on a light bg; that
+     includes the semantic diff/status colors (--diff-*, --status-*), each a
+     shared var so the many near-duplicate ad hoc shades that used to be
+     hardcoded per call site only need one light-mode override apiece. */
   --bg: #0a0415; /* base, darkened purple */
   --panel: #1a0d32; /* sidebar / cards — clearly above bg */
   --panel2: #2a1a4d; /* raised: headers, hover/active, code */
@@ -38,6 +43,23 @@
   --activity-bg: #3a2414; /* dark faded orange — sets activity boxes apart from comment cards */
   --activity-bg2: #4d3018; /* raised: activity headers */
   --activity-border: #6a4522; /* faded orange divider */
+  /* Diff/code-view text — separate from --text since the diff body has always
+     used a slightly different gruvbox tone; kept as its own var (rather than
+     just reusing --text) so dark mode stays byte-identical. */
+  --diff-text: #ebdbb2;
+  --diff-ln: #7a7a9a; /* gutter line numbers */
+  --diff-hunk: #9a9aaa; /* @@ hunk header text */
+  --diff-add-bg: #0d2a1a;
+  --diff-add-ln-bg: #09211a;
+  --diff-del-bg: #3c1a2a;
+  --diff-del-ln-bg: #341515;
+  /* Shared semantic status colors (info/error/success/warning), reused across
+     shas/tool-names/checks/tags/etc. instead of each call site hardcoding its
+     own near-duplicate shade — see [data-mode='light'] for why that mattered. */
+  --status-info: #9cc2f0;
+  --status-error: #f08a8a;
+  --status-success: #6fcf97;
+  --status-warning: #f0b36f;
   --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   /* Toggled by the Monospace ligatures setting: `normal` (default) or `none`.
@@ -126,6 +148,17 @@
   --activity-bg: #fbe4c8;
   --activity-bg2: #f7d5a8;
   --activity-border: #e0a860;
+  --diff-text: #2b2417;
+  --diff-ln: #4d4d63;
+  --diff-hunk: #4d4d63;
+  --diff-add-bg: #dcf5e3;
+  --diff-add-ln-bg: #c9edd4;
+  --diff-del-bg: #fbdce2;
+  --diff-del-ln-bg: #f7c9d1;
+  --status-info: #14488f;
+  --status-error: #96181e;
+  --status-success: #1a5423;
+  --status-warning: #6e3a0c;
 }
 ::selection {
   background: #773300; /* vim Visual */
@@ -407,7 +440,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--text);
 }
 .project-tab.active {
-  color: #fff;
+  color: var(--text);
   font-weight: 600;
 }
 .project-tab.active::after {
@@ -501,7 +534,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 11px;
 }
 .codebase-search-error {
-  color: #e06c75;
+  color: var(--status-error);
   white-space: pre-wrap;
 }
 .codebase-results-path {
@@ -751,7 +784,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #fff;
+  color: var(--text);
 }
 .task-item .ti-title.unread {
   font-weight: 700;
@@ -781,9 +814,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-item.resolved .ti-row2 {
   color: var(--muted-tint-dim);
 }
-/* selected row stays white regardless of done-dimming above */
+/* selected row stays fully bright regardless of done-dimming above */
 .task-item.active .ti-title {
-  color: #fff;
+  color: var(--text);
 }
 /* compact mode: only attention-worthy states get a colored chip, everything
    else stays quiet (the dot already carries the lifecycle color) */
@@ -953,7 +986,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 22px;
   margin: 0;
   cursor: text;
-  color: #fff;
+  color: var(--text);
 }
 .title-edit {
   font-size: 22px;
@@ -982,7 +1015,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin-left: auto;
   font-size: 12px;
   padding: 4px 10px;
-  color: #f0a0a0;
+  color: var(--status-error);
 }
 .delete-btn:hover {
   border-color: #a33;
@@ -1067,7 +1100,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .req-tab.active,
 .req-tab.active:hover:not(:disabled) {
-  color: #fff;
+  color: var(--text);
   font-weight: 600;
 }
 .req-tab.active::after {
@@ -1133,7 +1166,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
 }
 .cr-sha {
-  color: #9cc2f0;
+  color: var(--status-info);
   font-size: 12px;
 }
 
@@ -1251,7 +1284,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-weight: 600;
 }
 .msg-card-who.agent {
-  color: #9cc2f0;
+  color: var(--status-info);
 }
 .msg-card-kind {
   color: var(--muted);
@@ -1271,7 +1304,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .msg-card-questions {
   margin: 0;
   padding: 0 12px 10px 30px;
-  color: #fff; /* match the white comment body text (.msg-md) */
+  color: var(--text); /* match the comment body text (.msg-md) */
 }
 .msg-card-questions li {
   margin: 3px 0;
@@ -1324,7 +1357,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-bottom: none;
 }
 .convo-loc code {
-  color: #9cc2f0;
+  color: var(--status-info);
 }
 .convo-item .thread {
   border-radius: 0 0 8px 8px;
@@ -1341,7 +1374,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 13px;
 }
 .status-line .err {
-  color: #f08a8a;
+  color: var(--status-error);
 }
 /* the global .spinner rule sets margin-left: auto (used to right-align the
    spinner in other contexts); here it would push the whole "Loading
@@ -1353,7 +1386,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
 }
 .adopted {
-  color: #9be3b4;
+  color: var(--status-success);
 }
 .ctx {
   color: var(--muted);
@@ -1573,7 +1606,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .act-tool {
   display: inline-block;
   font-weight: 600;
-  color: #9cc2f0;
+  color: var(--status-info);
   margin-right: 6px;
 }
 .act-text {
@@ -1600,10 +1633,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--text);
 }
 .act.error .act-text {
-  color: #f08a8a;
+  color: var(--status-error);
 }
 .act.done .act-text {
-  color: #9be3b4;
+  color: var(--status-success);
 }
 /* Markdown inside a compact activity line: normal wrapping, tight spacing,
    inherit the 12px activity font size rather than the .md defaults. */
@@ -1706,10 +1739,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 13px;
 }
 .token-status .ok {
-  color: #6fcf97;
+  color: var(--status-success);
 }
 .token-status .warn {
-  color: #f0b36f;
+  color: var(--status-warning);
 }
 .account-list {
   margin: 8px 0 4px;
@@ -1725,10 +1758,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   gap: 8px;
 }
 .account-row .ok {
-  color: #6fcf97;
+  color: var(--status-success);
 }
 .account-row .warn {
-  color: #f0b36f;
+  color: var(--status-warning);
 }
 .account-row button {
   flex: none;
@@ -1768,10 +1801,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .note {
   margin-top: 10px;
   font-size: 12px;
-  color: #6fcf97;
+  color: var(--status-success);
 }
 .note.err {
-  color: #f08a8a;
+  color: var(--status-error);
 }
 
 /* review teaser in the inbox */
@@ -1958,10 +1991,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin: -4px 0 10px;
 }
 .repo-check.ok {
-  color: #8fce6a;
+  color: var(--status-success);
 }
 .repo-check.bad {
-  color: #e06c75;
+  color: var(--status-error);
 }
 .field {
   display: flex;
@@ -2330,7 +2363,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .chc-subject {
   font-weight: 600;
   font-size: 14px;
-  color: #fff;
+  color: var(--text);
 }
 .chc-body {
   margin: 8px 0 0;
@@ -2371,7 +2404,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .chc-sha {
   margin-left: auto;
-  color: #9cc2f0;
+  color: var(--status-info);
 }
 .diff {
   flex: 1;
@@ -2415,10 +2448,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-variant-ligatures: var(--mono-ligatures);
 }
 .adds {
-  color: #6fcf97;
+  color: var(--status-success);
 }
 .dels {
-  color: #f08a8a;
+  color: var(--status-error);
 }
 .diff-summary {
   display: flex;
@@ -2501,13 +2534,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font: 12px/1.5 var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
   background: var(--code-bg-alt);
-  color: #ebdbb2;
+  color: var(--diff-text);
 }
 .lines td.ln {
   width: 40px;
   text-align: right;
   padding: 0 8px;
-  color: #7a7a9a;
+  color: var(--diff-ln);
   user-select: none;
   background: var(--code-bg);
   border-right: 1px solid var(--border);
@@ -2523,21 +2556,21 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
                          so it can't paint over the sticky review bar */
 }
 .row.add td.code {
-  background: #0d2a1a;
+  background: var(--diff-add-bg);
 }
 .row.add td.ln {
-  background: #09211a;
+  background: var(--diff-add-ln-bg);
 }
 .row.del td.code {
-  background: #3c1a2a;
+  background: var(--diff-del-bg);
 }
 .row.del td.ln {
-  background: #341515;
+  background: var(--diff-del-ln-bg);
 }
 .row.hunk td,
 tr.hunk td.code {
   background: var(--code-bg);
-  color: #9a9aaa;
+  color: var(--diff-hunk);
 }
 /* expand-context (GitHub-style arrows to reveal hidden diff context): before a
    gap is touched the arrows sit in the following hunk's `@@` header gutter; once
@@ -2699,16 +2732,16 @@ tr.hunk.gap-only td {
 }
 /* per-cell tinting (unified tints whole rows; split tints each half) */
 .lines.split td.code.add {
-  background: #0d2a1a;
+  background: var(--diff-add-bg);
 }
 .lines.split td.ln.add {
-  background: #09211a;
+  background: var(--diff-add-ln-bg);
 }
 .lines.split td.code.del {
-  background: #3c1a2a;
+  background: var(--diff-del-bg);
 }
 .lines.split td.ln.del {
-  background: #341515;
+  background: var(--diff-del-ln-bg);
 }
 /* filler opposite an unpaired add/del — faint hatch so it reads as "no line" */
 .lines.split td.blank {
@@ -2794,13 +2827,13 @@ tr.hunk.gap-only td {
   min-width: 48px;
 }
 .msg.agent .who {
-  color: #9cc2f0;
+  color: var(--status-info);
 }
 /* Markdown inside a comment: tight spacing, inherit the 13px comment size */
 .msg-md {
   min-width: 0;
   flex: 1;
-  color: #fff;
+  color: var(--text);
 }
 .msg-md .md {
   font-size: inherit;
@@ -3199,7 +3232,7 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
   margin-top: 8px;
 }
 .task-meta .err {
-  color: #f08a8a;
+  color: var(--status-error);
 }
 
 .clarify,
