@@ -91,19 +91,33 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
 
 // The tokens/cost/step-count readout shared by every activity header — the
 // two collapsed boxes (below) and the expanded sheet (ActivitySheet), so
-// opening a box shows literally the same head content, just bigger. `chevron`
-// is suppressed once already open (ActivitySheet): "click to expand" doesn't
-// apply to a box that already is.
+// opening a box shows literally the same head content, just bigger.
+//
+// The trailing chevron/close glyph is one fixed-size slot (.chev-close) that
+// both variants render identically, down to the element type — the close
+// glyph is always a <span role="button">, never a real <button> (this sits
+// inside the collapsed boxes' own outer <button>, and nested buttons break
+// HTML parsing), and deliberately never swaps tags between variants either:
+// React only replaces a DOM node's props when the type stays the same, so
+// switching tags (e.g. span -> button) here would force a fresh mount with
+// no prior frame to transition from — the crossfade/rotate this is all for
+// would just snap. Same element, same slot, same size in both variants — so
+// switching never shifts the stats before it — and ActivitySheet drives
+// `variant` one frame after mount (see its `morphed` state) so the
+// crossfade/rotate between the two glyphs (see .chev-close in CSS) actually
+// plays instead of snapping.
 function ActivityStats({
   tokens,
   cost,
   count,
-  chevron = true,
+  variant = 'chevron',
+  onClose,
 }: {
   tokens: number;
   cost: number;
   count: number;
-  chevron?: boolean;
+  variant?: 'chevron' | 'close';
+  onClose?: () => void;
 }): React.ReactElement {
   return (
     <>
@@ -117,7 +131,37 @@ function ActivityStats({
           {fmtCost(cost)}
         </span>
       )}
-      {count > 0 && `${count} step${count === 1 ? '' : 's'}${chevron ? ' ›' : ''}`}
+      {count > 0 && (
+        <>
+          {`${count} step${count === 1 ? '' : 's'}`}
+          <span className={`chev-close ${variant}`}>
+            <span className="chev-glyph" aria-hidden>
+              ›
+            </span>
+            <span
+              className="close-glyph"
+              role={variant === 'close' ? 'button' : undefined}
+              tabIndex={variant === 'close' ? 0 : -1}
+              aria-hidden={variant === 'chevron' || undefined}
+              aria-label={variant === 'close' ? 'Close' : undefined}
+              title={variant === 'close' ? 'Close activity' : undefined}
+              onClick={variant === 'close' ? onClose : undefined}
+              onKeyDown={
+                variant === 'close'
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onClose?.();
+                      }
+                    }
+                  : undefined
+              }
+            >
+              ✕
+            </span>
+          </span>
+        </>
+      )}
     </>
   );
 }
@@ -251,6 +295,19 @@ export function ActivitySheet({
   const atBottomRef = useRef(true);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
+  // Starts false (chevron look — the first paint matches the anchor box it's
+  // replacing) and flips true in the same rAF that kicks off the rect's grow
+  // morph below, so the chevron-into-close crossfade (.chev-close in CSS)
+  // plays in lockstep with the box growing; flips back to false the instant
+  // closing starts, so it un-morphs back to a chevron as the box shrinks.
+  const [morphed, setMorphed] = useState(false);
+  // True for the duration of the grow morph (see the open effect below) as
+  // well as the whole shrink-back (`closing`, below): while the box's own
+  // height is being driven imperatively through a range of sizes, the feed's
+  // real scrollbar (.activity-feed's own overflow-y) would otherwise flash
+  // into view every time the shrinking/growing height dips below the feed's
+  // content height. Suppressed via .activity-sheet.opening/.closing in CSS.
+  const [opening, setOpening] = useState(true);
   // The inline box this expanded from — hidden (space kept) while open so it
   // reads as that exact box lifting out and growing, with no duplicate left
   // behind; restored on unmount (the reverse morph lands back on it).
@@ -330,6 +387,8 @@ export function ActivitySheet({
     if (reduce) {
       applyRect(sheet, m.target);
       sheet.style.borderRadius = '12px';
+      setMorphed(true);
+      setOpening(false);
       return;
     }
     sheet.style.transition = 'none';
@@ -341,8 +400,13 @@ export function ActivitySheet({
       sheet.style.transition = MORPH_TRANSITION;
       sheet.style.borderRadius = '12px';
       applyRect(sheet, m.target);
+      setMorphed(true);
     });
-    return () => cancelAnimationFrame(id);
+    const t = setTimeout(() => setOpening(false), SHEET_DUR);
+    return () => {
+      cancelAnimationFrame(id);
+      clearTimeout(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -352,6 +416,7 @@ export function ActivitySheet({
     if (closingRef.current) return;
     closingRef.current = true;
     setClosing(true);
+    setMorphed(false);
     const sheet = sheetRef.current;
     const m = measure();
     if (sheet && m && !reduce) {
@@ -453,7 +518,7 @@ export function ActivitySheet({
     >
       <aside
         ref={sheetRef}
-        className={`activity-sheet ${closing ? 'closing' : ''}`}
+        className={`activity-sheet ${opening ? 'opening' : ''} ${closing ? 'closing' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="activity-head">
@@ -461,8 +526,13 @@ export function ActivitySheet({
             {head.spin && <span className="spinner" />} {head.label}
           </span>
           <span className="peek-open">
-            <ActivityStats tokens={head.tokens} cost={head.cost} count={items.length} chevron={false} />
-            <button className="close-btn" onClick={requestClose}>✕</button>
+            <ActivityStats
+              tokens={head.tokens}
+              cost={head.cost}
+              count={items.length}
+              variant={morphed ? 'close' : 'chevron'}
+              onClose={requestClose}
+            />
           </span>
         </div>
         <div className="activity-feed" ref={feedRef} onScroll={handleScroll}>
