@@ -1489,14 +1489,14 @@ const FileDiff = React.memo(function FileDiff({
     if (gapRemaining(gap, state) === 0) return null;
     return (
       <td className="ln gap-gutter split-gutter">
-        {gap.hasTail && (
-          <button className="expand-btn" disabled={!!state?.loading} title="Expand up" onClick={() => expandGap(gap, 'tail')}>
-            ⇈
-          </button>
-        )}
         {gap.hasHead && (
           <button className="expand-btn" disabled={!!state?.loading} title="Expand down" onClick={() => expandGap(gap, 'head')}>
             ⇊
+          </button>
+        )}
+        {gap.hasTail && (
+          <button className="expand-btn" disabled={!!state?.loading} title="Expand up" onClick={() => expandGap(gap, 'tail')}>
+            ⇈
           </button>
         )}
       </td>
