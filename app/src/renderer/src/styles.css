@@ -481,6 +481,7 @@ samp {
 .task-item .dot-spinner {
   background: var(--accent);
   clip-path: circle(50%);
+  scale: 1.2;
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
     m3-scale 0.6s ease-in-out infinite;
@@ -2680,22 +2681,29 @@ button.primary {
   background: currentColor;
   margin-left: auto;
   clip-path: circle(50%);
+  /* ~20% bigger than the box above without touching layout (width/height,
+     margins, flex basis) — `scale` is purely visual, so it can't disturb
+     surrounding spacing the way bumping width/height would */
+  scale: 1.2;
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
     m3-scale 0.6s ease-in-out infinite;
 }
 /* one throb per shape transition (0.6s = 4.2s / 7 shapes): stay put, then a
-   small swell that settles back exactly as the morph lands */
+   small swell that settles back exactly as the morph lands. Baseline bumped
+   to the same 1.2 scale as `.spinner` above (the animation's `scale` values
+   replace the static property while it runs), keeping the +6% throb relative
+   to that bigger baseline instead of shrinking back down to 1. */
 @keyframes m3-scale {
   0%,
   62% {
-    scale: 1;
+    scale: 1.2;
   }
   85% {
-    scale: 1.06;
+    scale: 1.272;
   }
   100% {
-    scale: 1;
+    scale: 1.2;
   }
 }
 @keyframes pulse {
