@@ -118,7 +118,17 @@ function parseContextDirs(raw: string | null): string[] {
 // button. A freshly-composed draft (draft_saved=0) offers Cancel / Create as
 // draft / Submit request; once kept ("Save draft"), it offers Delete /
 // Submit request and nothing else changes on re-selection.
-export default function DraftDetail({ task }: { task: Task }): React.ReactElement {
+export default function DraftDetail({
+  task,
+  autoFocusTitle = false,
+}: {
+  task: Task;
+  // Only true right after this draft was freshly created via "New request" —
+  // navigating to an existing draft (e.g. via list keyboard nav) must not
+  // steal focus into the title field, or subsequent keystrokes meant for
+  // navigation get typed into it instead.
+  autoFocusTitle?: boolean;
+}): React.ReactElement {
   const [config, setConfig] = useState<Config | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [starting, setStarting] = useState(false);
@@ -156,7 +166,7 @@ export default function DraftDetail({ task }: { task: Task }): React.ReactElemen
       }
     });
     window.api.getProject(task.project_id).then((p) => setProject(p ?? null));
-    titleRef.current?.focus();
+    if (autoFocusTitle) titleRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.project_id]);
 

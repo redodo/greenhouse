@@ -521,6 +521,13 @@ function ErrorDetail({
 export default function App(): React.ReactElement {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
   const [selected, setSelected] = useState<string | null>(null);
+  // Set only when a draft was just created via "New request" (not when
+  // navigating to an existing one), so DraftDetail knows to autofocus its
+  // title field only in that case — see requestNewTask below.
+  const [freshDraftId, setFreshDraftId] = useState<string | null>(null);
+  useEffect(() => {
+    if (freshDraftId !== null && selected !== freshDraftId) setFreshDraftId(null);
+  }, [selected, freshDraftId]);
   const [showToken, setShowToken] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
@@ -754,7 +761,10 @@ export default function App(): React.ReactElement {
     setProjectPage('requests');
     const cur = selected ? tasks[selected] : undefined;
     if (cur && isEmptyDraft(cur)) return;
-    window.api.createDraft(selectedProject).then((id) => setSelected(id));
+    window.api.createDraft(selectedProject).then((id) => {
+      setFreshDraftId(id);
+      setSelected(id);
+    });
   };
   // Ctrl/⌘- or middle-click on New request: compose the draft in its own popout
   // window instead of the main pane (mirrors ctrl-clicking an existing row).
@@ -1180,7 +1190,13 @@ export default function App(): React.ReactElement {
               </div>
             )}
 
-            {current && isDraft(current) && <DraftDetail key={current.id} task={current} />}
+            {current && isDraft(current) && (
+              <DraftDetail
+                key={current.id}
+                task={current}
+                autoFocusTitle={current.id === freshDraftId}
+              />
+            )}
             {current && !isDraft(current) && <TaskDetail key={current.id} task={current} />}
 
             {!current && (
