@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ActivityItem, Message, Preview, Task, Thread } from './env';
+import type { Account, ActivityItem, Message, Preview, Task, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
@@ -263,6 +263,15 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   const { items: activity, ready: activityReady } = useActivity(task.id);
   const { messages, previews, loading: conversationLoading } = useConversation(task.id);
+  // Fetched once for the "account: X" badge below — same config the compose
+  // forms (DraftDetail/NewRequestWindow) use to resolve account_id to a label.
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  useEffect(() => {
+    window.api.getConfig().then((c) => setAccounts(c.accounts));
+  }, []);
+  const accountLabel = accounts.length
+    ? (accounts.find((a) => a.id === task.account_id) ?? accounts[0])?.label
+    : null;
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
   // shrink continuously with scroll position. A scroll handler maps the first
@@ -761,6 +770,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           <span className="base">base: {task.base_branch}</span>
           {task.model && <span className="base">model: {task.model}</span>}
           {task.effort && <span className="base">effort: {task.effort}</span>}
+          {accountLabel && <span className="base">account: {accountLabel}</span>}
           {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
           <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
             Delete
