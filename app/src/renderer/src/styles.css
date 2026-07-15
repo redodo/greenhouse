@@ -480,8 +480,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
+  padding: 14px 16px 8px;
 }
 .brand {
   font-weight: 600;
@@ -501,6 +500,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .project-tabs {
   container-type: inline-size;
   display: flex;
+  gap: 3px;
+  padding: 0 3px;
   border-bottom: 1px solid var(--border);
 }
 .project-tab {
@@ -518,6 +519,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   align-items: center;
   justify-content: center;
   gap: 4px;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
 }
 .project-tab-label {
   overflow: hidden;
