@@ -17,7 +17,7 @@ const ICON: Record<string, React.ComponentType> = {
 // Compact token count for the activity header (e.g. 936 · 12.3k · 4.1M).
 const fmtTokens = (n: number): string => {
   if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  if (n < 1_000_000) return `${(n / 1000).toFixed(0).replace(/\.0$/, '')}k`;
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
 };
 

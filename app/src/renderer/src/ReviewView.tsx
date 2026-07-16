@@ -1758,7 +1758,7 @@ export function ThreadCard({
       </div>
       {thread.comments.map((c) => (
         <div key={c.id} className={`msg ${c.author}`}>
-          <span className="who">{c.author}</span>
+          <span className="who">{c.author === 'human' ? 'You' : 'Agent'}</span>
           <div className="body msg-md">
             <Markdown source={c.body} />
           </div>
