@@ -176,13 +176,12 @@
 }
 ::selection {
   background: #773300; /* vim Visual */
-  color: #ebdbb2;
+  color: unset;
 }
 /* Light mode: the dark vim-Visual selection reads as a heavy near-black blot on
    the light surfaces. Swap to a soft amber wash with dark text instead. */
 [data-mode='light'] ::selection {
   background: #f6d9a6;
-  color: #282018;
 }
 
 /* Light mode: remap the diff/code syntax highlighting. The imported hljs theme
