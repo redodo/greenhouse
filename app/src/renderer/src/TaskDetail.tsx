@@ -926,7 +926,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
               </section>
             )}
 
-            {task.lifecycle === 'ADOPTED' && (
+            {task.lifecycle === 'ADOPTED' && !conversationLoading && (
               <section className="adopted">
                 ✓ Adopted as branch <code>{task.adopted_branch}</code> in your repo (the diff in
                 Files changed is read-only).

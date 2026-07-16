@@ -1510,7 +1510,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    spinner in other contexts); here it would push the whole "Loading
    conversation…" line to the right, so keep it left-aligned */
 .convo-loading .spinner {
-  margin-left: 0;
+  margin-left: 12px;
 }
 .working {
   color: var(--muted);
