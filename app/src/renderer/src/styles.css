@@ -906,16 +906,35 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-group-header.no-anim {
   animation: none;
 }
-.task-item.exiting,
-.task-group-header.exiting {
+/* The box (height + both paddings + bottom border) collapses on ONE curve so
+   the row's used height tracks it exactly all the way to 0 — `height: 0` on
+   its own floors at padding+border (border-box), leaving a sliver that
+   vanishes only at unmount, i.e. the section's bottom divider visibly snaps
+   up at the end. Also why the paddings must collapse here at all, and as
+   physical longhands with `.task-list` prefixed for specificity: the
+   density rules' `.task-list.density-* .task-item { padding: … }` (0,3,0)
+   silently outranked an earlier `.task-item.exiting` (0,2,0) padding-block,
+   which is exactly how that sliver survived. ease-in-out rather than either
+   M3 emphasized curve: this transition drives every row below it, and both
+   asymmetric curves dump ~half the travel into two frames at one end or the
+   other (accelerate at the end, decelerate at the start) — measured either
+   way as a visible jump of the section's bottom edge. ease-in-out peaks
+   mid-course and is gentle at both ends. Opacity keeps the accelerate fade
+   (content should vanish early). */
+.task-list .task-item.exiting,
+.task-list .task-group-header.exiting {
   animation: none;
   transition:
-    height 220ms var(--m3-emphasized-accelerate),
-    opacity 160ms var(--m3-emphasized-accelerate),
-    padding-block 220ms var(--m3-emphasized-accelerate);
+    height 200ms ease-in-out,
+    padding-top 200ms ease-in-out,
+    padding-bottom 200ms ease-in-out,
+    border-bottom-width 200ms ease-in-out,
+    opacity 160ms var(--m3-emphasized-accelerate);
   height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom-width: 0;
   opacity: 0;
-  padding-block: 0;
   pointer-events: none;
 }
 @keyframes m3-list-in {
@@ -929,8 +948,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   .task-group-header {
     animation: none;
   }
-  .task-item.exiting,
-  .task-group-header.exiting {
+  .task-list .task-item.exiting,
+  .task-list .task-group-header.exiting {
     transition: none;
   }
   .tgh-inner.tgh-pop {
