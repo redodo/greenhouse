@@ -190,8 +190,18 @@ export type CodebaseSearchResult = {
   ranges: [number, number][];
 };
 
+// A file whose path matches the query, surfaced above the content hits.
+export type CodebaseFileMatch = {
+  path: string;
+  // Char-index [start, end] spans of the query within `path`, for highlighting.
+  ranges: [number, number][];
+};
+
 export type CodebaseSearchResponse = {
   results: CodebaseSearchResult[];
+  // Files whose name/path matches the query — ranked above `results`. Absent on
+  // an error/aborted response; treat as empty.
+  fileMatches?: CodebaseFileMatch[];
   truncated: boolean;
   // Set instead of results when ripgrep couldn't run (bad regex, rg missing).
   error?: string;

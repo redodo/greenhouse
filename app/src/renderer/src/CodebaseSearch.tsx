@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
-import type { CodebaseSearchResponse, CodebaseSearchResult } from './env';
+import type { CodebaseFileMatch, CodebaseSearchResponse, CodebaseSearchResult } from './env';
 import { SearchIcon } from './icons';
 import { langFor, highlightLine } from './highlight';
 
@@ -63,6 +63,23 @@ function markRanges(html: string, ranges: [number, number][]): string {
   return out;
 }
 
+// Renders a filename match's path as React nodes with the matched substrings
+// wrapped in <mark> — no syntax highlighting (a path isn't code), so ranges
+// index straight into the path and React escapes the text for us.
+function renderPath(path: string, ranges: [number, number][]): React.ReactNode {
+  if (!ranges || ranges.length === 0) return path;
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+  const out: React.ReactNode[] = [];
+  let pos = 0;
+  sorted.forEach(([s, e], i) => {
+    if (s > pos) out.push(path.slice(pos, s));
+    out.push(<mark key={i}>{path.slice(s, e)}</mark>);
+    pos = e;
+  });
+  if (pos < path.length) out.push(path.slice(pos));
+  return out;
+}
+
 // Renders a hit's line, its indentation trimmed for density, syntax-highlighted
 // per the file's language with the matched spans wrapped in <mark>. Ranges are
 // char indices into the untrimmed text, so they're shifted by the amount of
@@ -92,10 +109,11 @@ const ResultsList = React.memo(function ResultsList({
   committed: string;
   searching: boolean;
   selected: string | null;
-  onSelect: (path: string, line: number) => void;
+  onSelect: (key: string, path: string, line: number) => void;
 }): React.ReactElement {
   const groups = useMemo(() => (result ? groupByFile(result.results) : []), [result]);
   const total = result?.results.length ?? 0;
+  const fileMatches: CodebaseFileMatch[] = result?.fileMatches ?? [];
 
   return (
     <div className="codebase-results">
@@ -103,8 +121,30 @@ const ResultsList = React.memo(function ResultsList({
           list doesn't flash empty on every keystroke; only show the bare
           placeholder before the first result has arrived. */}
       {searching && !result && <div className="project-page-placeholder">Searching…</div>}
+      {/* Filename matches first — a path match is usually what you're after when
+          you type a filename, so they rank above the ripgrep content hits. */}
+      {fileMatches.length > 0 && (
+        <div className="codebase-results-files">
+          <div className="codebase-results-summary">
+            {fileMatches.length} {fileMatches.length === 1 ? 'file' : 'files'} matching “{committed}”
+          </div>
+          {fileMatches.map((f) => {
+            const key = `file:${f.path}`;
+            return (
+              <div
+                className={`codebase-results-filehit ${selected === key ? 'active' : ''}`}
+                key={key}
+                title={f.path}
+                onClick={() => onSelect(key, f.path, 0)}
+              >
+                {renderPath(f.path, f.ranges)}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {result?.error && <div className="project-page-placeholder codebase-search-error">{result.error}</div>}
-      {result && !result.error && total === 0 && !searching && (
+      {result && !result.error && total === 0 && fileMatches.length === 0 && !searching && (
         <div className="project-page-placeholder">No matches for “{committed}”.</div>
       )}
       {result && !result.error && total > 0 && (
@@ -128,7 +168,7 @@ const ResultsList = React.memo(function ResultsList({
                       className={`codebase-results-hit ${selected === key ? 'active' : ''}`}
                       key={i}
                       title={key}
-                      onClick={() => onSelect(g.path, m.line)}
+                      onClick={() => onSelect(key, g.path, m.line)}
                     >
                       <span className="codebase-results-ln">{m.line}</span>
                       <span
@@ -187,12 +227,17 @@ export default function CodebaseSearch({
       if (reqId.current !== id) return; // superseded (or cleared)
       setResult(res);
       setSearching(false);
-      // Always land on the first hit, same as clicking it, so the viewer
-      // shows a result without an extra click/keypress.
-      const first = !res.error && res.results.length > 0 ? res.results[0] : null;
-      if (first) {
-        setSelected(`${first.path}:${first.line}`);
-        onOpen(first.path, first.line);
+      // Always land on the first result, same as clicking it, so the viewer
+      // shows something without an extra click/keypress. Filename matches rank
+      // first, so a matching file opens ahead of the content hits.
+      const firstFile = !res.error ? res.fileMatches?.[0] : undefined;
+      const firstHit = !res.error && res.results.length > 0 ? res.results[0] : null;
+      if (firstFile) {
+        setSelected(`file:${firstFile.path}`);
+        onOpen(firstFile.path, 0);
+      } else if (firstHit) {
+        setSelected(`${firstHit.path}:${firstHit.line}`);
+        onOpen(firstHit.path, firstHit.line);
       } else {
         setSelected(null);
       }
@@ -227,8 +272,8 @@ export default function CodebaseSearch({
   }, [reset]);
 
   const onSelect = useCallback(
-    (path: string, line: number) => {
-      setSelected(`${path}:${line}`);
+    (key: string, path: string, line: number) => {
+      setSelected(key);
       onOpen(path, line);
     },
     [onOpen],
@@ -237,31 +282,42 @@ export default function CodebaseSearch({
   const active = query.trim() !== '';
 
   // While search is active but the input isn't focused, j/k move the selection
-  // up/down through the flat result list and open each hit — the search-mode
+  // up/down through the flat result list and open each row — the search-mode
   // counterpart of the file tree's j/k. The field-focus guard is what makes it
   // "active but not focused": with the input focused, j/k just type into it.
-  const flat = result?.error ? [] : result?.results ?? [];
+  // Filename matches come first, mirroring their on-top display order, then the
+  // content hits; each row carries its own `key` so the selection resolves
+  // regardless of which kind it is.
+  const nav = useMemo(() => {
+    if (!result || result.error) return [];
+    const files = (result.fileMatches ?? []).map((f) => ({
+      key: `file:${f.path}`,
+      path: f.path,
+      line: 0,
+    }));
+    const hits = result.results.map((m) => ({ key: `${m.path}:${m.line}`, path: m.path, line: m.line }));
+    return [...files, ...hits];
+  }, [result]);
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'j' && e.key !== 'k')) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-      if (!flat.length) return;
+      if (!nav.length) return;
       e.preventDefault();
-      const i = selected ? flat.findIndex((m) => `${m.path}:${m.line}` === selected) : -1;
-      const next =
-        e.key === 'j' ? flat[Math.min(flat.length - 1, i + 1)] : flat[i <= 0 ? 0 : i - 1];
-      if (next) onSelect(next.path, next.line);
+      const i = selected ? nav.findIndex((n) => n.key === selected) : -1;
+      const next = e.key === 'j' ? nav[Math.min(nav.length - 1, i + 1)] : nav[i <= 0 ? 0 : i - 1];
+      if (next) onSelect(next.key, next.path, next.line);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, flat, selected, onSelect]);
+  }, [active, nav, selected, onSelect]);
 
-  // Keep the selected hit in view when j/k walks it off-screen.
+  // Keep the selected row in view when j/k walks it off-screen.
   useEffect(() => {
     if (!active || !selected) return;
-    document.querySelector('.codebase-results-hit.active')?.scrollIntoView({ block: 'nearest' });
+    document.querySelector('.codebase-results .active')?.scrollIntoView({ block: 'nearest' });
   }, [active, selected]);
 
   // Global "/" focuses the search box, same shortcut as GitHub/Slack search —

@@ -40,6 +40,7 @@ import {
   readProjectContainerfile,
   listTrackedFiles,
   searchWorkingTree,
+  searchFilenames,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
 import { resolveAttachments, mountEmbeddedImages } from './attachments.js';
@@ -86,6 +87,9 @@ const MAX_CODEBASE_FILE_SIZE = 2 * 1024 * 1024;
 // Cap on ripgrep hits returned to the Codebase tab's search — enough to be
 // useful, small enough to keep the stdio reply and the rendered list bounded.
 const MAX_SEARCH_RESULTS = 500;
+// Cap on filename matches shown above the content hits — the tracked-file list
+// is finite, but a one-character query can still match most of it.
+const MAX_FILENAME_RESULTS = 50;
 
 const START_LIFECYCLE = {
   initial: 'WORKING',
@@ -468,7 +472,15 @@ export class Orchestrator extends EventEmitter {
     const ac = new AbortController();
     this.searchAborters.set(projectId, ac);
     try {
-      return await searchWorkingTree(dir, query, MAX_SEARCH_RESULTS, { signal: ac.signal });
+      // Filename matches are surfaced above the ripgrep content hits (see the
+      // renderer). Computed synchronously up front — it's a cheap in-memory
+      // filter over the tracked-file list, unlike the async rg content scan.
+      const fileMatches = searchFilenames(dir, query, MAX_FILENAME_RESULTS);
+      const res = await searchWorkingTree(dir, query, MAX_SEARCH_RESULTS, { signal: ac.signal });
+      // A superseded search is discarded by the renderer regardless; on any
+      // other outcome (hits, none, or rg missing) still attach the filename
+      // matches so filename search keeps working even when rg can't run.
+      return res.aborted ? res : { ...res, fileMatches };
     } finally {
       if (this.searchAborters.get(projectId) === ac) this.searchAborters.delete(projectId);
     }

@@ -326,6 +326,44 @@ export function listTrackedFiles(repoDir) {
   return r.out.split('\0').filter(Boolean).sort();
 }
 
+// --- Codebase tab: filename search over the working tree --------------------
+// Match `query` as a literal substring against the repo-relative paths that
+// listTrackedFiles returns, so "search by filename" sits alongside the ripgrep
+// content search. Smart-case like rg (case-insensitive unless the query holds
+// an uppercase letter). Basename matches rank above ones that only hit a
+// directory segment; within each, earlier match position then shorter/earlier
+// path. Returns `{ path, ranges }` where `ranges` are char-index [start,end]
+// spans of every occurrence of the query in the path, for the renderer to
+// <mark>. Cheap in-memory filter, so it's safe to run on every keystroke.
+export function searchFilenames(repoDir, query, maxResults = 50) {
+  const q = String(query || '');
+  if (!q.trim()) return [];
+  const caseSensitive = /[A-Z]/.test(q);
+  const needle = caseSensitive ? q : q.toLowerCase();
+  const matched = [];
+  for (const p of listTrackedFiles(repoDir)) {
+    const hay = caseSensitive ? p : p.toLowerCase();
+    if (!hay.includes(needle)) continue;
+    const ranges = [];
+    for (let from = 0; ; ) {
+      const idx = hay.indexOf(needle, from);
+      if (idx === -1) break;
+      ranges.push([idx, idx + needle.length]);
+      from = idx + needle.length;
+    }
+    const baseStart = p.lastIndexOf('/') + 1;
+    const inBase = ranges[0][0] >= baseStart;
+    matched.push({ path: p, ranges, inBase, pos: ranges[0][0] });
+  }
+  matched.sort((a, b) => {
+    if (a.inBase !== b.inBase) return a.inBase ? -1 : 1;
+    if (a.pos !== b.pos) return a.pos - b.pos;
+    if (a.path.length !== b.path.length) return a.path.length - b.path.length;
+    return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+  });
+  return matched.slice(0, maxResults).map(({ path: p, ranges }) => ({ path: p, ranges }));
+}
+
 // --- Codebase tab: ripgrep search over the working tree ---------------------
 // Shell out to the system `rg` (ripgrep) inside the repo's working tree. rg
 // honors .gitignore by default, so hits line up with what `listTrackedFiles`

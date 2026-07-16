@@ -679,10 +679,31 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-overflow: ellipsis;
   color: var(--text);
 }
-.codebase-results-text mark {
+.codebase-results-text mark,
+.codebase-results-filehit mark {
   background: #773300; /* same as ::selection, so a match reads like a text selection */
   color: #ebdbb2;
   border-radius: 2px;
+}
+/* Filename match rows — a path match ranks above the content hits, shown as a
+   clickable row styled like .codebase-results-hit minus the line-number gutter. */
+.codebase-results-filehit {
+  padding: 3px 12px 3px 11px;
+  border-left: 3px solid transparent; /* reserved so .active's border doesn't shift content */
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codebase-results-filehit:hover {
+  background: var(--panel2);
+}
+.codebase-results-filehit.active {
+  background: var(--panel2);
+  border-left-color: var(--accent);
 }
 .density-row {
   display: flex;
