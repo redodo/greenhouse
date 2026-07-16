@@ -191,11 +191,28 @@ Both fall out of Finding 2 (cost = first-time ingestion of unique context) and
 neither depends on cache timing:
 
 1. **`--exclude-dynamic-system-prompt-sections`** (confirmed in `claude --help`):
-   moves per-machine/volatile sections (cwd, env info, git status) out of the
-   system prompt into the first user message, so the cacheable *prefix* is more
-   stable across turns and tasks. This improves cache reuse **within** every task
-   with zero new machinery — a one-line addition to `claudeArgs`
-   (`orchestrator.js:1349`). Low-risk, measurable, no fork state.
+   moves per-machine/volatile sections (cwd, env info, memory paths, git status)
+   out of the system prompt into the first user message, so the cacheable *prefix*
+   is more stable across turns and tasks. This improves cache reuse **within**
+   every task with zero new machinery — a one-line addition to `claudeArgs`
+   (`orchestrator.js:1349`).
+
+   *Downsides / caveats* (it's not free-of-tradeoffs, just low-risk):
+   - **It's a relocation, not a reduction.** The cwd/env/git-status still occupies
+     context-window space — it just moves to the first user message. Zero token
+     savings on its own; the entire benefit is cache-locality (a stable, shareable
+     system prefix), which only materializes if the *rest* of the prefix and the
+     model also match (see cross-session sharing below).
+   - **Conditional applicability.** It "only applies with the default system
+     prompt (ignored with `--system-prompt`)" — we don't pass `--system-prompt`
+     (`orchestrator.js:1349-1358`), so it applies today, but that coupling is worth
+     noting if the prompt wiring changes.
+   - **Prompt-shape change worth validating.** It shifts machine/git context from
+     the `system` role into a `user` message. It's an officially supported flag, so
+     low-risk, but anything that leans on the agent's ambient cwd/git awareness
+     should get a quick before/after sanity check rather than an assumption — and
+     the moved snapshot is captured into that first message, so treat it as
+     point-in-time (the agent can always re-run `git status` itself).
 2. **A committed repo map / `CLAUDE.md`.** Claude Code auto-discovers `CLAUDE.md`
    and injects it into the session's initial context *before* the first user
    message (it's part of the default "CLAUDE.md auto-discovery" that `--bare`
