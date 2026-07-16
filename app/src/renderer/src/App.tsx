@@ -308,12 +308,21 @@ function useAnimatedEntries(
 // it either), so only a genuine reflow/reorder registers. (`.task-list` is
 // `position: relative` in styles.css so each row's `offsetParent` is the list
 // itself, keeping `offsetTop` a clean in-content offset.)
-function useFlipMove(containerRef: React.RefObject<HTMLElement | null>): void {
+function useFlipMove(containerRef: React.RefObject<HTMLElement | null>, resetKey: string | null): void {
   const posRef = useRef<Map<string, { top: number; left: number }>>(new Map());
   const wasExitingRef = useRef(false);
+  const lastResetKey = useRef(resetKey);
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+    // A project switch swaps in an entirely different (disjoint) task list —
+    // any shared `data-flip-key` between the old and new project's headers
+    // (e.g. both have a "section:active" header) is coincidental, not a
+    // reorder, so animating the delta between them reads as section titles
+    // sliding to a new spot. Resync the baseline with no animation instead,
+    // same as useAnimatedEntries' `noAnim` treatment of a switch.
+    const switched = resetKey !== lastResetKey.current;
+    lastResetKey.current = resetKey;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     // While any row/header is mid-exit, its `max-height` collapse (see the
     // `.exiting` transition in styles.css) is already reflowing every row
@@ -333,7 +342,7 @@ function useFlipMove(containerRef: React.RefObject<HTMLElement | null>): void {
     // key-stable — a task bubbling to the top or hopping grouped sections
     // keeps its key), so they still animate normally.
     const exiting = container.querySelector('[data-flip-key].exiting') !== null;
-    const suppress = exiting || wasExitingRef.current;
+    const suppress = switched || exiting || wasExitingRef.current;
     wasExitingRef.current = exiting;
     const nextPos = new Map<string, { top: number; left: number }>();
     container.querySelectorAll<HTMLElement>('[data-flip-key]').forEach((el) => {
@@ -806,7 +815,7 @@ export default function App(): React.ReactElement {
   // move instead of unmounting from one section and remounting in another.
   const listEntries = useMemo(() => buildListEntries(density, list, groupedList), [density, list, groupedList]);
   const renderedEntries = useAnimatedEntries(listEntries, selectedProject);
-  useFlipMove(listRef);
+  useFlipMove(listRef, selectedProject);
 
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓ (not Shift — that's the project switcher below), or vim-style
