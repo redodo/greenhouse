@@ -14,7 +14,7 @@ import {
   ensureImage, ensureProjectImage, validateProjectContainerfile,
 } from './podman.js';
 import { SignalWatcher } from './signals.js';
-import { buildPrompt } from './prompts.js';
+import { buildPrompt, NUDGE_PROMPT } from './prompts.js';
 import {
   validateToken,
   extractToken,
@@ -1484,79 +1484,106 @@ export class Orchestrator extends EventEmitter {
       // `claude -p` swaps those for real files under the now-guaranteed-to-
       // exist clone, so the model isn't forced to read the image back out of
       // its own base64 as prompt text (attachments.js's mountEmbeddedImages).
-      const promptForStdin = mountEmbeddedImages(turn.prompt, this.cloneRepoDir(t), turn.id);
+      let promptForStdin = mountEmbeddedImages(turn.prompt, this.cloneRepoDir(t), turn.id);
 
       const onSpawn = (proc) => this.runningProcs.set(task.id, proc);
-      let { code, err } = await run(claudeArgs(!!t.session_started), {
-        outFile: logFile, onLine, onSpawn, input: promptForStdin,
-      });
-      this.runningProcs.delete(task.id);
 
-      // Self-heal: if we used --session-id but the session already exists, the
-      // flag was stale (e.g. a failed first attempt created it) — resume instead.
-      if (code !== 0 && !t.session_started && /already in use/i.test(err)) {
-        this.updateTask(task.id, { session_started: 1 });
-        ({ code, err } = await run(claudeArgs(true), {
+      // Run the session and classify how it ended, looping only for the "clean
+      // exit, no terminal signal" case: the claude process exited 0 but the
+      // agent never called a terminal MCP tool — it stopped early, typically
+      // chatting that it will "continue once a subagent reports back", not
+      // realising a print-mode turn is one continuous session that nothing
+      // resumes. Rather than fail the turn and hand the human a dead half-done
+      // state, resume the same session in place with a nudge (NUDGE_PROMPT) up
+      // to MAX_NUDGES times and let it finish. A crash (code != 0), a terminal
+      // signal, or a rate limit all leave the loop on the first pass.
+      let firstRun = !t.session_started;
+      let nudges = 0;
+      const MAX_NUDGES = 2;
+      let code, err;
+      while (true) {
+        ({ code, err } = await run(claudeArgs(!firstRun), {
           outFile: logFile, onLine, onSpawn, input: promptForStdin,
         }));
         this.runningProcs.delete(task.id);
-      }
-      // Any run that got far enough to talk to the API created the session.
-      if (fs.existsSync(logFile) && fs.statSync(logFile).size > 0) {
-        this.updateTask(task.id, { session_started: 1 });
-      }
 
-      // Drain the signal file synchronously before classifying. The watcher
-      // polls on an interval, so a terminal signal the agent wrote in the last
-      // instant before the process exited may not have been read yet — without
-      // this flush we'd misread that as "no terminal signal" and fail a turn
-      // whose submit_for_review is already sitting on disk.
-      this.watcher.tick();
+        // Self-heal: if we used --session-id but the session already exists, the
+        // flag was stale (e.g. a failed first attempt created it) — resume instead.
+        if (code !== 0 && firstRun && /already in use/i.test(err)) {
+          this.updateTask(task.id, { session_started: 1 });
+          firstRun = false;
+          ({ code, err } = await run(claudeArgs(true), {
+            outFile: logFile, onLine, onSpawn, input: promptForStdin,
+          }));
+          this.runningProcs.delete(task.id);
+        }
+        // Any run that got far enough to talk to the API created the session;
+        // every iteration after the first resumes it.
+        if (fs.existsSync(logFile) && fs.statSync(logFile).size > 0) {
+          this.updateTask(task.id, { session_started: 1 });
+        }
+        firstRun = false;
 
-      // Signals were applied live by the watcher; classify the exit. sawTerminal
-      // is lifecycle-based, not exit-code-based: applySignal now kills the
-      // process the moment a terminal signal lands (below), so `code` is
-      // frequently non-zero/null (SIGTERM) on a perfectly successful turn —
-      // that's expected, not a failure.
-      const fresh = this.getTask(task.id);
-      if (!fresh) return; // task was deleted mid-turn — nothing to classify
-      const sawTerminal = ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
-      const rl = this.detectRateLimit(logFile);
-      if (sawTerminal) {
-        this.updateTurn(turn.id, { status: 'done', ended_at: now() });
-        // Only now (the process has actually exited, so every stream line —
-        // including the trailing 'result' event, the sole source of
-        // total_cost_usd — has been through onLine/addUsage) is turn.cost_usd
-        // final. The questions/submission message was created earlier, the
-        // instant the terminal signal landed, so it needs a follow-up patch
-        // to actually carry this turn's cost instead of whatever had arrived
-        // by then (usually nothing).
-        this.finalizeTurnCost(task.id, turn.id);
-      } else if (rl) {
-        // Rate-limited (orchestrator.md §7): BLOCKED + auto-requeue. Keep the
-        // turn 'queued' so the scheduler replays it once the limit clears.
-        this.updateTask(task.id, {
-          run_state: 'blocked', blocked_until: rl.resetAt, error: rl.message,
-        });
-        this.updateTurn(turn.id, { status: 'queued', started_at: null });
-        this.emit('task:blocked', { taskId: task.id, resetAt: rl.resetAt, message: rl.message });
-      } else {
-        const why = code !== 0
-          ? `claude exit ${code}${err ? `: ${err.split('\n').slice(-3).join(' ')}` : ''}`
-          : 'no terminal signal';
-        this.updateTask(task.id, { lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
-        this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
-        this.recordError({
-          projectId: task.project_id,
-          taskId: task.id,
-          source: 'turn',
-          message: why,
-          context: {
-            turnReason: turn.reason,
-            exitCode: code,
-            stderrTail: err ? err.split('\n').slice(-20).join('\n') : null,
-          },
-        });
+        // Drain the signal file synchronously before classifying. The watcher
+        // polls on an interval, so a terminal signal the agent wrote in the last
+        // instant before the process exited may not have been read yet — without
+        // this flush we'd misread that as "no terminal signal" and fail a turn
+        // whose submit_for_review is already sitting on disk.
+        this.watcher.tick();
+
+        // Signals were applied live by the watcher; classify the exit. sawTerminal
+        // is lifecycle-based, not exit-code-based: applySignal now kills the
+        // process the moment a terminal signal lands (below), so `code` is
+        // frequently non-zero/null (SIGTERM) on a perfectly successful turn —
+        // that's expected, not a failure.
+        const fresh = this.getTask(task.id);
+        if (!fresh) return; // task was deleted mid-turn — nothing to classify
+        const sawTerminal = ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
+        const rl = this.detectRateLimit(logFile);
+        if (sawTerminal) {
+          this.updateTurn(turn.id, { status: 'done', ended_at: now() });
+          // Only now (the process has actually exited, so every stream line —
+          // including the trailing 'result' event, the sole source of
+          // total_cost_usd — has been through onLine/addUsage) is turn.cost_usd
+          // final. The questions/submission message was created earlier, the
+          // instant the terminal signal landed, so it needs a follow-up patch
+          // to actually carry this turn's cost instead of whatever had arrived
+          // by then (usually nothing).
+          this.finalizeTurnCost(task.id, turn.id);
+        } else if (rl) {
+          // Rate-limited (orchestrator.md §7): BLOCKED + auto-requeue. Keep the
+          // turn 'queued' so the scheduler replays it once the limit clears.
+          this.updateTask(task.id, {
+            run_state: 'blocked', blocked_until: rl.resetAt, error: rl.message,
+          });
+          this.updateTurn(turn.id, { status: 'queued', started_at: null });
+          this.emit('task:blocked', { taskId: task.id, resetAt: rl.resetAt, message: rl.message });
+        } else if (code === 0 && nudges < MAX_NUDGES) {
+          // Clean exit but no terminal signal: the agent stopped short. Resume
+          // the same session with a nudge and re-classify (see the loop comment).
+          nudges++;
+          promptForStdin = NUDGE_PROMPT;
+          continue;
+        } else {
+          const why = code !== 0
+            ? `claude exit ${code}${err ? `: ${err.split('\n').slice(-3).join(' ')}` : ''}`
+            : `no terminal signal${nudges ? ` (after ${nudges} resume nudge${nudges > 1 ? 's' : ''})` : ''}`;
+          this.updateTask(task.id, { lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
+          this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
+          this.recordError({
+            projectId: task.project_id,
+            taskId: task.id,
+            source: 'turn',
+            message: why,
+            context: {
+              turnReason: turn.reason,
+              exitCode: code,
+              nudges,
+              stderrTail: err ? err.split('\n').slice(-20).join('\n') : null,
+            },
+          });
+        }
+        break;
       }
     } catch (e) {
       if (this.getTask(task.id)) {

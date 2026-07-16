@@ -2,6 +2,20 @@
 // The agent's only way to change task state or reach the human is the MCP tools
 // (design/mcp-contract.md); these prompts steer it toward that contract.
 
+// Handed to a session (via `claude -r`) that exited cleanly without calling a
+// terminal MCP tool — the model stopped early, usually thinking a background
+// subagent or a later turn would pick the work back up. The orchestrator
+// resumes it in place with this nudge (a bounded number of times) instead of
+// failing the turn outright. See runTurn's classify loop.
+export const NUDGE_PROMPT =
+  `Your previous turn ended without calling submit_for_review or ask_human, so this task ` +
+  `is still open and unfinished. Nothing resumed you automatically — this is one continuous ` +
+  `session, and any background subagent or "I'll continue once it reports back" does not wake ` +
+  `you up in a new turn. Pick the work back up now, right where you left off, and carry it to ` +
+  `completion in this turn, ending with submit_for_review (or ask_human if you are genuinely ` +
+  `blocked on a decision only the human can make). If the work is in fact already complete, ` +
+  `call submit_for_review now with the required fields.`;
+
 export function buildPrompt(reason, task, extra = {}) {
   const base = task.base_branch;
   let hasContext = false;
@@ -41,6 +55,13 @@ export function buildPrompt(reason, task, extra = {}) {
     `and ideally a \`poster\` screenshot. Call it once per variant if you built alternatives — ` +
     `the human can launch and compare each. Don't rely on a server you started yourself ` +
     `staying up (the container is frozen during review); the \`command\` is re-run on launch. ` +
+    `This turn is one continuous session — nothing resumes you automatically. A background ` +
+    `subagent you dispatch does not report back into some later turn, and there is no "I'll ` +
+    `continue once it's done" — you only make progress while you keep working right now, so ` +
+    `finish the whole task within this turn and end it by calling a terminal tool. Never end ` +
+    `your turn (stop producing output / return control) with the task unfinished and no ` +
+    `terminal tool called, expecting to be woken up later — you won't be, and the human is ` +
+    `left with a dead half-done turn. ` +
     `ask_human and submit_for_review end your turn — after calling either one, stop ` +
     `immediately and make no further tool calls, and never call either again without new ` +
     `input from the human in between (the tool result confirming success is not new input). ` +
