@@ -50,8 +50,11 @@ CREATE TABLE IF NOT EXISTS task (
   phase          TEXT,                     -- sub-status while run_state='running': building_image|launching|NULL (agent engaged)
   waiting_for    TEXT,                     -- human|slot|NULL
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
-  tokens_used    INTEGER NOT NULL DEFAULT 0, -- cumulative agent tokens (in+out+cache_creation) across turns
+  tokens_used    INTEGER NOT NULL DEFAULT 0, -- cumulative agent tokens (in+out+cache_creation) across turns — presentation total, derived from the raw columns below
   cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- cumulative cache_read_input_tokens across turns (not part of tokens_used)
+  input_tokens   INTEGER NOT NULL DEFAULT 0, -- cumulative raw input_tokens across turns (future-proofing: full usage breakdown, not surfaced in UI yet)
+  output_tokens  INTEGER NOT NULL DEFAULT 0, -- cumulative raw output_tokens across turns
+  cache_creation_tokens INTEGER NOT NULL DEFAULT 0, -- cumulative raw cache_creation_input_tokens across turns
   cost_usd       REAL NOT NULL DEFAULT 0,     -- cumulative agent cost (USD) across turns
   head_commit    TEXT,
   pending_payload TEXT,                    -- last ask_human / submit_for_review payload (JSON)
@@ -72,6 +75,9 @@ CREATE TABLE IF NOT EXISTS turn (
   ended_at     INTEGER,
   tokens_used  INTEGER NOT NULL DEFAULT 0, -- this turn's own agent tokens (not cumulative)
   cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own cache_read_input_tokens (not cumulative)
+  input_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own raw input_tokens (not cumulative)
+  output_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own raw output_tokens (not cumulative)
+  cache_creation_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own raw cache_creation_input_tokens (not cumulative)
   cost_usd     REAL NOT NULL DEFAULT 0     -- this turn's own agent cost (USD, not cumulative)
 );
 
@@ -211,6 +217,15 @@ const MIGRATIONS = [
   ['task', 'draft_saved', 'INTEGER NOT NULL DEFAULT 0'], // DRAFT-only: kept via "Create as draft" (1) vs freshly-composed (0)
   ['task', 'cache_read_tokens', 'INTEGER NOT NULL DEFAULT 0'], // cumulative cache_read_input_tokens across turns
   ['turn', 'cache_read_tokens', 'INTEGER NOT NULL DEFAULT 0'], // this turn's own cache_read_input_tokens
+  // Full raw usage breakdown, kept alongside the tokens_used/cache_read_tokens
+  // presentation aggregates above — future-proofing so a later change to what
+  // the headline number counts doesn't need another migration.
+  ['task', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'cache_creation_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['turn', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['turn', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['turn', 'cache_creation_tokens', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 function migrate(db) {

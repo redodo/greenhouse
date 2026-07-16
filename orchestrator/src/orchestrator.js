@@ -645,7 +645,10 @@ export class Orchestrator extends EventEmitter {
   // can't just be set when the message is created).
   finalizeTurnCost(taskId, turnId) {
     const t = this.db
-      .prepare(`SELECT tokens_used, cache_read_tokens, cost_usd FROM turn WHERE id=?`)
+      .prepare(
+        `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd
+         FROM turn WHERE id=?`,
+      )
       .get(turnId);
     const msg = this.db
       .prepare(`SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission')`)
@@ -655,6 +658,9 @@ export class Orchestrator extends EventEmitter {
       ...(msg.payload ? JSON.parse(msg.payload) : {}),
       tokens_used: t.tokens_used || 0,
       cache_read_tokens: t.cache_read_tokens || 0,
+      input_tokens: t.input_tokens || 0,
+      output_tokens: t.output_tokens || 0,
+      cache_creation_tokens: t.cache_creation_tokens || 0,
       cost_usd: t.cost_usd || 0,
     };
     this.db.prepare(`UPDATE message SET payload=? WHERE id=?`).run(JSON.stringify(payload), msg.id);
@@ -1366,30 +1372,47 @@ export class Orchestrator extends EventEmitter {
 
       // Live token/cost accounting, updated as the turn streams. Claude emits
       // one 'assistant' event per content block, all sharing a message id +
-      // usage, so we count each message id once. `tokens_used` (the headline
-      // count) excludes cache_read_input_tokens (the same context re-read on
-      // every step, ~20x the real ingestion/generation) — tracked separately
-      // as `cache_read_tokens` so the UI can show it alongside the total
-      // without it inflating the main number. Cost only arrives on the
+      // usage, so we count each message id once. `addUsage` takes the raw
+      // usage object as-is and stores every component (input/output/
+      // cache_creation/cache_read) so a future change to what the headline
+      // number counts doesn't need another migration — but `tokens_used`
+      // (the headline count) and `cache_read_tokens` (shown alongside it)
+      // are the only two the UI reads today: `tokens_used` excludes
+      // cache_read_input_tokens (the same context re-read on every step,
+      // ~20x the real ingestion/generation). Cost only arrives on the
       // terminal 'result' event — assistant events carry none. Tracked both
       // on the task (cumulative, for the live "agent working" display) and on
       // the turn (this turn's own share, so a finished turn's message reports
       // only what it actually used instead of the task's running total).
       const countedMsgs = new Set();
-      const addUsage = (tokens, cost, cachedTokens = 0) => {
+      const addUsage = (usage, cost) => {
+        const input = usage.input_tokens || 0;
+        const output = usage.output_tokens || 0;
+        const cacheCreation = usage.cache_creation_input_tokens || 0;
+        const cacheRead = usage.cache_read_input_tokens || 0;
+        const tokens = input + output + cacheCreation;
         const cur = this.getTask(task.id);
         if (!cur) return;
         this.updateTask(task.id, {
           tokens_used: (cur.tokens_used || 0) + tokens,
-          cache_read_tokens: (cur.cache_read_tokens || 0) + cachedTokens,
+          cache_read_tokens: (cur.cache_read_tokens || 0) + cacheRead,
+          input_tokens: (cur.input_tokens || 0) + input,
+          output_tokens: (cur.output_tokens || 0) + output,
+          cache_creation_tokens: (cur.cache_creation_tokens || 0) + cacheCreation,
           cost_usd: (cur.cost_usd || 0) + cost,
         });
         const curTurn = this.db
-          .prepare(`SELECT tokens_used, cache_read_tokens, cost_usd FROM turn WHERE id=?`)
+          .prepare(
+            `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd
+             FROM turn WHERE id=?`,
+          )
           .get(turn.id);
         this.updateTurn(turn.id, {
           tokens_used: (curTurn?.tokens_used || 0) + tokens,
-          cache_read_tokens: (curTurn?.cache_read_tokens || 0) + cachedTokens,
+          cache_read_tokens: (curTurn?.cache_read_tokens || 0) + cacheRead,
+          input_tokens: (curTurn?.input_tokens || 0) + input,
+          output_tokens: (curTurn?.output_tokens || 0) + output,
+          cache_creation_tokens: (curTurn?.cache_creation_tokens || 0) + cacheCreation,
           cost_usd: (curTurn?.cost_usd || 0) + cost,
         });
         this.emit('task:updated', this.getTask(task.id));
@@ -1416,12 +1439,12 @@ export class Orchestrator extends EventEmitter {
         if (ev.type === 'assistant' && ev.message?.id && !countedMsgs.has(ev.message.id)) {
           countedMsgs.add(ev.message.id);
           const u = ev.message.usage || {};
-          const tokens =
-            (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0);
-          const cached = u.cache_read_input_tokens || 0;
-          if (tokens > 0 || cached > 0) addUsage(tokens, 0, cached);
+          const hasUsage =
+            (u.input_tokens || 0) + (u.output_tokens || 0) +
+            (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) > 0;
+          if (hasUsage) addUsage(u, 0);
         } else if (ev.type === 'result' && ev.total_cost_usd) {
-          addUsage(0, ev.total_cost_usd);
+          addUsage({}, ev.total_cost_usd);
         }
         for (const base of distillEvent(ev)) {
           // stamp the turn so the UI can attach this activity to the agent's
