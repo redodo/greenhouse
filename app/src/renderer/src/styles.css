@@ -844,22 +844,24 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* The playful "caught it" pop: replayed by App.tsx remounting .tgh-inner
    (keyed by a per-section nonce) whenever a task lands in a collapsed
-   section. Slightly overshoots then settles, and waits ~a row-exit
-   (LIST_EXIT_MS) so the arriving row finishes folding away first — the
-   header pops as the task "lands" in it, not while it's still leaving. */
+   section. A gentle swell — low peak, ease-in-out between keyframes, and a
+   barely-there settle rather than a bounce (an earlier 1.18-peak version
+   with emphasized easing read as jarring). Waits ~a row-exit (LIST_EXIT_MS)
+   so the arriving row finishes folding away first — the header pops as the
+   task "lands" in it, not while it's still leaving. */
 .tgh-inner.tgh-pop {
-  animation: tgh-pop 340ms var(--m3-emphasized) 180ms;
+  animation: tgh-pop 500ms ease-in-out 180ms;
 }
 @keyframes tgh-pop {
   0%,
   100% {
     transform: scale(1);
   }
-  35% {
-    transform: scale(1.18);
+  40% {
+    transform: scale(1.09);
   }
-  70% {
-    transform: scale(0.96);
+  78% {
+    transform: scale(0.995);
   }
 }
 /* Appear/disappear for request rows and section headers (M3 "Emphasized"
