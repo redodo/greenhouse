@@ -803,6 +803,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
   cursor: pointer;
   user-select: none;
+  /* always-present (transparent) border so collapsing only recolors it —
+     rides along with the padding change below instead of snapping in */
+  border-bottom: 1px solid transparent;
+  transition:
+    padding-bottom 200ms var(--m3-emphasized-decelerate),
+    border-bottom-color 200ms var(--m3-emphasized-decelerate);
 }
 .task-group-header:hover {
   color: var(--text);
@@ -811,7 +817,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    row divider the last (now hidden) task-item would otherwise contribute */
 .task-group-header.collapsed {
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
+  border-bottom-color: var(--border);
 }
 /* inline-flex (not flex) so the header's clickable pop target hugs its
    content; also the transform-origin anchor for the tgh-pop scale below */
@@ -833,7 +839,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   transform: rotate(90deg);
 }
 /* how many rows the collapsed section is holding — only shown while
-   collapsed, when the rows themselves can't say */
+   collapsed, when the rows themselves can't say. Keyed by its count in
+   App.tsx, so every change (appearing on collapse, ticking up/down while
+   collapsed) remounts it and replays the scale-in. */
 .tgh-count {
   background: var(--panel2);
   border: 1px solid var(--border);
@@ -841,16 +849,23 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 0 5px;
   font-size: 9px;
   line-height: 14px;
+  animation: tgh-count-in 180ms var(--m3-emphasized-decelerate);
+}
+@keyframes tgh-count-in {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
 }
 /* The playful "caught it" pop: replayed by App.tsx remounting .tgh-inner
    (keyed by a per-section nonce) whenever a task lands in a collapsed
    section. A gentle swell — low peak, ease-in-out between keyframes, and a
    barely-there settle rather than a bounce (an earlier 1.18-peak version
-   with emphasized easing read as jarring). Waits ~a row-exit (LIST_EXIT_MS)
-   so the arriving row finishes folding away first — the header pops as the
-   task "lands" in it, not while it's still leaving. */
+   with emphasized easing read as jarring). The short delay lets the
+   arriving row's fold-away get going first, so the header pops as the task
+   "lands" in it, not the instant it starts leaving. */
 .tgh-inner.tgh-pop {
-  animation: tgh-pop 500ms ease-in-out 180ms;
+  animation: tgh-pop 360ms ease-in-out 120ms;
 }
 @keyframes tgh-pop {
   0%,
@@ -869,16 +884,19 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    genuinely new DOM node, so the entrance is just a mount keyframe — no JS
    needed. Exit is handled by App.tsx keeping the departing element mounted
    an extra beat with `.exiting` applied (see useAnimatedEntries) so this
-   transition has time to play; collapsing `max-height` is a real layout
+   transition has time to play; collapsing the height is a real layout
    change, so rows below it reflow smoothly as a side effect, no separate
    "move" animation required for that case (a pure reorder with no add/remove
-   still needs the FLIP transform useFlipMove applies inline). The 160px
-   max-height baseline is just generous headroom above any row's real height
-   so it never clips during the entrance. */
+   still needs the FLIP transform useFlipMove applies inline).
+   interpolate-size lets the exit transition run from the row's real
+   `height: auto` — an earlier version transitioned `max-height` from a 160px
+   baseline instead, which spent ~80% of its duration in the dead zone above
+   the row's natural ~33px height and read as the list snapping shorter at
+   the very end (Chromium-only CSS, which is all Electron needs). */
 .task-item,
 .task-group-header {
   overflow: hidden;
-  max-height: 160px;
+  interpolate-size: allow-keywords;
   animation: m3-list-in 200ms var(--m3-emphasized-decelerate);
 }
 /* Rows/headers swapped in by a project switch (see useAnimatedEntries in
@@ -892,10 +910,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-group-header.exiting {
   animation: none;
   transition:
-    max-height 220ms var(--m3-emphasized-accelerate),
+    height 220ms var(--m3-emphasized-accelerate),
     opacity 160ms var(--m3-emphasized-accelerate),
     padding-block 220ms var(--m3-emphasized-accelerate);
-  max-height: 0;
+  height: 0;
   opacity: 0;
   padding-block: 0;
   pointer-events: none;
@@ -917,6 +935,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   }
   .tgh-inner.tgh-pop {
     animation: none;
+  }
+  .tgh-count {
+    animation: none;
+  }
+  .task-group-header {
+    transition: none;
   }
 }
 .task-item:hover {

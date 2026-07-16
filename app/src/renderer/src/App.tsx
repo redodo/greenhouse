@@ -162,8 +162,8 @@ const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
 //  - "disappear" (a task leaves `list`, or a whole density=grouped section
 //    empties out): useAnimatedEntries keeps the departing row/header mounted
 //    an extra beat, flagged `exiting`, so it can play the CSS collapse
-//    transition instead of just vanishing — and because collapsing
-//    max-height is a real layout change, the browser reflows every row below
+//    transition instead of just vanishing — and because collapsing its
+//    height is a real layout change, the browser reflows every row below
 //    it smoothly for free, no JS needed.
 //  - "move" (a task bubbles to the top of the inbox order, or hops between
 //    grouped sections, with no add/remove involved): useFlipMove does the
@@ -338,7 +338,7 @@ function useFlipMove(containerRef: React.RefObject<HTMLElement | null>, resetKey
     const switched = resetKey !== lastResetKey.current;
     lastResetKey.current = resetKey;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    // While any row/header is mid-exit, its `max-height` collapse (see the
+    // While any row/header is mid-exit, its height collapse (see the
     // `.exiting` transition in styles.css) is already reflowing every row
     // below it — a real layout change the browser animates for free. FLIP
     // must NOT also animate that reflow: an unrelated re-render (a
@@ -1234,7 +1234,13 @@ export default function App(): React.ReactElement {
                   >
                     <ChevronIcon className={`tgh-chevron ${e.collapsed ? '' : 'open'}`} />
                     {e.label}
-                    {e.collapsed && <span className="tgh-count">{e.count}</span>}
+                    {/* keyed by count so a change while collapsed remounts it
+                        and replays its scale-in (see .tgh-count in styles.css) */}
+                    {e.collapsed && (
+                      <span className="tgh-count" key={e.count}>
+                        {e.count}
+                      </span>
+                    )}
                   </span>
                 </li>
               ) : (
