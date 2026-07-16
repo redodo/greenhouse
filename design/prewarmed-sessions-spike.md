@@ -238,39 +238,81 @@ The pain isn't the displayed `tokens_used` number or a dollar invoice — it's
 **Claude subscription usage limits**: getting more done before hitting the
 rolling cap. That reframes which lever matters.
 
-Subscription usage is metered against *weighted* token consumption (approximating
-API-equivalent cost), not against the app's `tokens_used` counter. The two are
-very different, because `tokens_used` **excludes** `cache_read` entirely while the
-subscription meter does not — it counts `cache_read`, just at the reduced (~0.1×)
-weight. Apply that to Finding 2's traffic mix:
+### What's actually documented (with sources)
 
-| bucket | tokens | rough weight | weighted |
-|---|--:|--:|--:|
-| `cache_read` | 70.7M | ~0.1× | **~7.1M** |
-| `cache_creation` | 1.93M | 1.25–2× | ~2.4–3.9M |
-| `output` | 7.5K | high, tiny volume | negligible |
+I over-asserted this in an earlier draft; here is what Anthropic actually
+documents, and what it doesn't.
 
-**Even at 0.1×, `cache_read`'s 36× volume makes it the single largest consumer of
-subscription budget.** (This assumes the subscription meter weights `cache_read`
-like API pricing — the pivotal unknown; if it instead counts cache reads at full
-weight, they dominate even more decisively. Worth confirming against the actual
-meter, but the direction holds either way.)
+- **API pricing / rate limits:** cache reads are billed at **~10% of the base
+  input rate**, and **cache hits are not deducted against API rate limits**
+  ([Prompt caching](https://docs.claude.com/en/docs/build-with-claude/prompt-caching),
+  [Rate limits](https://docs.claude.com/en/api/rate-limits)). So on the *API*,
+  reading cached context is cheap and, for rate-limit purposes, effectively free.
+- **Subscription (Pro/Max) usage** is shared across Claude and Claude Code, and is
+  driven by "the length and complexity of your conversations, the features you
+  use, which Claude model you're chatting with, and the effort level you've
+  selected"
+  ([How usage and length limits work](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work),
+  [Models, usage, and limits in Claude Code](https://support.claude.com/en/articles/14552983-models-usage-and-limits-in-claude-code)).
+  (Note "effort level" is called out explicitly — consistent with the
+  effort-fragmentation point above.)
+- **The gap:** none of the public subscription docs state *whether or at what
+  weight `cache_read` counts toward the Pro/Max cap.* I could not find an
+  authoritative source either way. This is the pivotal unknown, and it flips the
+  conclusion, so I'm not going to assert a number.
 
-That inverts the priority order versus optimizing the `tokens_used` number:
+### Why the unknown flips the conclusion
 
-- The biggest subscription lever is **reducing `cache_read` volume** = keeping the
-  working context *small* and turns *short* (fewer agentic steps, less context
-  re-read on each step). `cache_read` volume ≈ context-window size × number of
-  steps.
-- **Forking does not reduce `cache_read`** — and a *bloated* inherited prefix
-  makes it worse: the extra exploration the task didn't need is re-read on every
-  step of the forked turn, adding `cache_read` weight even on a cache *hit*. So
-  for the subscription goal specifically, forking's upside shrinks and its
-  downside grows.
-- The free wins pull the right lever directly:
-  `--exclude-dynamic-system-prompt-sections` trims the prefix re-read every step;
-  a tighter `CLAUDE.md` avoids the exploratory file-reading that balloons the
-  window in the first place.
+- **If the subscription meter mirrors the API** (cache reads ~0.1× or excluded):
+  then reading cached context is cheap/free, and the winning move is to **maximize
+  cache hits** — reuse the static prefix across sessions, keep sessions warm,
+  batch related work. In this world forking's core trick (turn a fresh
+  ingestion into a cache read) is a *real* win, and the only downside is the
+  bloated-prefix-on-*miss* penalty.
+- **If the meter counts cache reads at (or near) full weight:** then `cache_read`
+  volume dominates (Finding 2: it's 36× the counted total), and the winning move
+  is the opposite — keep the working context *small* and turns *short*, and a
+  bloated inherited prefix is actively harmful because it's re-read on every step.
+
+**The one move that wins under both branches** is reducing *fresh ingestion* — the
+uncached, new tokens — which is what actually grows the context that then gets
+re-read. That points at the free wins below regardless of how the meter works.
+The metering answer only decides how attractive *forking* is; measure it against
+your real usage dashboard before committing to a warm-session pool.
+
+### Correcting the free-wins mechanism
+
+An earlier draft said the free wins "reduce `cache_read` volume" — that's wrong,
+and you caught it. More precisely:
+
+- **`--exclude-dynamic-system-prompt-sections`** doesn't reduce reads — it *raises
+  the cache-hit rate* on the system prefix by removing the volatile bits
+  (cwd/env/git-status) that would otherwise change and force a fresh
+  `cache_creation`. It converts creation → read (cheap under either metering
+  branch) and, crucially, makes the static prefix **byte-identical across
+  sessions** so they can share one cache entry (see next section).
+- **A tighter `CLAUDE.md`** is the one that reduces *volume*: less exploratory
+  file-reading means a smaller working context, so fewer tokens are both
+  ingested *and* re-read on every subsequent step.
+
+## You don't need to fork to share the static prefix
+
+A key realization (raised in review): the prompt cache is **not scoped to a
+session** — it's keyed on the rendered prefix bytes + model, org-wide. So if two
+*different* tasks render a byte-identical prefix, the second automatically reads
+the entry the first wrote, no fork involved. This is exactly what
+`--exclude-dynamic-system-prompt-sections` is *for* — its documented purpose is to
+"improve cross-user prompt-cache reuse" (`claude --help`). With the container
+already pinning cwd/env/`HOME` and `CLAUDE.md` identical across tasks, the
+**tools + system + `CLAUDE.md` tier is shared across sessions for free**, within
+TTL and same (model, effort).
+
+That narrows what forking uniquely buys to **one thing: sharing the exploration
+*message history*** (the file-read tool results), which lives in the messages
+tier, not the system prefix. And that is precisely the perishable, per-(model,
+effort), bloat-prone part. So the human's instinct is right: the cheap,
+robust sharing (static prefix) happens automatically once the prefix is stable;
+forking only adds the fragile sharing, for a marginal and metering-dependent gain.
 
 ## The highest-value version of "pre-warm" is already in your workflow
 
@@ -296,9 +338,10 @@ pre-warmed pool.
 ## Recommendation
 
 1. **Take the free wins first:** add `--exclude-dynamic-system-prompt-sections`
-   (`orchestrator.js:1349`) and keep `CLAUDE.md` sharp. Both reduce `cache_read`
-   volume — the dominant subscription consumer — with near-zero risk. Measure the
-   weighted consumption before/after over a batch of tasks.
+   (`orchestrator.js:1349`) to raise the cache-hit rate on the static prefix and
+   unlock cross-session sharing, and keep `CLAUDE.md` sharp to cut fresh
+   ingestion. Both help under either metering branch, with near-zero risk. Measure
+   usage before/after over a batch of tasks.
 2. **Prefer batching related feedback into one session/draft** over building a
    pre-warmed pool. Same caching benefit, no new state.
 3. **Do not build per-area routed warm sessions.** One repo = one area; a router
@@ -313,9 +356,11 @@ pre-warmed pool.
 ## Open questions for the human
 
 - **How does your subscription meter weight `cache_read`?** This is the pivotal
-  unknown. If ~0.1× (API-like), the analysis above holds and shrinking context is
-  the top lever. If it's counted at full weight or by message count, the priority
-  order shifts — worth a quick check against your actual usage dashboard.
+  unknown and I couldn't source it. If ~0.1× / excluded (API-like), the lever is
+  *maximize cache hits* (cross-session prefix sharing, warm/batched sessions) and
+  forking is genuinely attractive. If it's counted at/near full weight, the lever
+  is *shrink the context* and forking's bloated prefix hurts. Worth a quick check
+  against your actual usage dashboard before committing to a warm-session pool.
 - For the batching path: is it worth a small UI nudge (e.g. surfacing "add this to
   the open draft?" when a new request looks related to a recent one) to make the
   cheap win the default, rather than relying on remembering to do it?
