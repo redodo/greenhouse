@@ -118,10 +118,16 @@ on the rendered prefix). Against that, our traffic is:
   between task creations routinely exceed an hour, so a session pre-warmed "in
   advance" has usually lost its API-side cache entry by the time the next task
   forks it. The fork then eats the bloated-prefix penalty above.
-- **Multi-model.** Tasks span `haiku`, `sonnet`, `opus`, `fable`, and the default
-  (real distribution from the DB). Cache entries are per-model, so one warm
-  session only helps forks on its own model. Covering the fleet means warming
-  per-model — multiplying the keepalive cost below.
+- **Multi-model (and multi-effort).** Tasks span `haiku`, `sonnet`, `opus`,
+  `fable`, and the default (real distribution from the DB). Cache entries are
+  per-model, so one warm session only helps forks on its own model. Effort is a
+  second fragmentation axis: it isn't separately documented as a cache key, but
+  the closest documented analog — toggling `thinking` — preserves the *tools +
+  system* cache tier while **invalidating the *messages* tier**, and the message
+  history is exactly what a fork reuses. The CLI passes `--effort` per task
+  (`orchestrator.js:1354`), so treat effort as at least messages-tier-invalidating
+  until proven otherwise. Covering the fleet means warming per (model, effort) —
+  multiplying the keepalive cost below.
 - **Clustered wins are rare.** The amortization only pays when *several* tasks
   fork the same warm prefix inside one TTL window. If only one task forks before
   the entry expires, you've paid the exploration `cache_creation` on the warm
@@ -190,11 +196,16 @@ neither depends on cache timing:
    stable across turns and tasks. This improves cache reuse **within** every task
    with zero new machinery — a one-line addition to `claudeArgs`
    (`orchestrator.js:1349`). Low-risk, measurable, no fork state.
-2. **A committed repo map / `CLAUDE.md`.** The repo already has a strong
-   `CLAUDE.md`; keeping it accurate and complete is a "pre-warm" that *survives
-   idle gaps* because it's just content read once per turn — not a live cache
-   entry that expires. It shrinks exploration ingestion for **every** task,
-   every model, with no TTL dependency and no bloated-prefix downside.
+2. **A committed repo map / `CLAUDE.md`.** Claude Code auto-discovers `CLAUDE.md`
+   and injects it into the session's initial context *before* the first user
+   message (it's part of the default "CLAUDE.md auto-discovery" that `--bare`
+   turns off — confirmed in `claude --help`), so it lands in the cacheable prefix
+   with no tool call. The repo already has a strong `CLAUDE.md`; keeping it
+   accurate and complete is a "pre-warm" that *survives idle gaps* because it's
+   just content read once per turn — not a live cache entry that expires. It
+   shrinks exploration ingestion for **every** task, every model, with no TTL
+   dependency and no bloated-prefix downside. The better `CLAUDE.md` is, the less
+   the agent has to explore (and re-read) at all.
 
 These are the "pre-warm" that matches our traffic shape: content, not a
 perishable cache entry.
@@ -205,38 +216,106 @@ perishable cache entry.
   traffic; can make the feature net-negative (argued above).
 - **Keepalive overhead** — per-model, per-TTL `cache_creation` writes at up to 2×
   base, incurred whether or not tasks arrive.
-- **Prefix drift** — any byte change in the warm prefix (model default change,
-  guardrail edit, base-tip move that changes what exploration saw) silently
-  voids the cache; a stale warm session's exploration can also be *wrong* for a
-  moved base tip, degrading the fork's starting context.
+- **Prefix drift** — the container setup pins the *environment-level* prefix
+  hard: every task clones the same base from the read-only host `.git`, works in
+  `/workspace/repo`, and runs with `HOME=/workspace/.home` (`entrypoint.sh:15,18`,
+  `orchestrator.js:1350`), and `--exclude-dynamic-system-prompt-sections` removes
+  the last per-machine wobble (cwd/env/git-status). So the human is right that
+  most of the prefix is stable. The remaining live drift is **base-tip movement**
+  — in an actively self-hosting repo the base advances between tasks, which both
+  changes the cacheable prefix *and* can make a stale warm session's exploration
+  wrong for the new tip — plus the per-task guardrail/request fields, which we'd
+  already be moving out of the opening message (see the wiring sketch). Net: drift
+  is smaller than for a typical fleet, but base-tip churn is the one axis the
+  container can't pin.
 - **New stateful surface** — a warm session + its store + keepalive is another
   thing to build, monitor, invalidate, and reason about across the
   freeze/thaw/replay lifecycle the orchestrator already juggles.
 
+## The goal is subscription usage, which changes the emphasis
+
+The pain isn't the displayed `tokens_used` number or a dollar invoice — it's
+**Claude subscription usage limits**: getting more done before hitting the
+rolling cap. That reframes which lever matters.
+
+Subscription usage is metered against *weighted* token consumption (approximating
+API-equivalent cost), not against the app's `tokens_used` counter. The two are
+very different, because `tokens_used` **excludes** `cache_read` entirely while the
+subscription meter does not — it counts `cache_read`, just at the reduced (~0.1×)
+weight. Apply that to Finding 2's traffic mix:
+
+| bucket | tokens | rough weight | weighted |
+|---|--:|--:|--:|
+| `cache_read` | 70.7M | ~0.1× | **~7.1M** |
+| `cache_creation` | 1.93M | 1.25–2× | ~2.4–3.9M |
+| `output` | 7.5K | high, tiny volume | negligible |
+
+**Even at 0.1×, `cache_read`'s 36× volume makes it the single largest consumer of
+subscription budget.** (This assumes the subscription meter weights `cache_read`
+like API pricing — the pivotal unknown; if it instead counts cache reads at full
+weight, they dominate even more decisively. Worth confirming against the actual
+meter, but the direction holds either way.)
+
+That inverts the priority order versus optimizing the `tokens_used` number:
+
+- The biggest subscription lever is **reducing `cache_read` volume** = keeping the
+  working context *small* and turns *short* (fewer agentic steps, less context
+  re-read on each step). `cache_read` volume ≈ context-window size × number of
+  steps.
+- **Forking does not reduce `cache_read`** — and a *bloated* inherited prefix
+  makes it worse: the extra exploration the task didn't need is re-read on every
+  step of the forked turn, adding `cache_read` weight even on a cache *hit*. So
+  for the subscription goal specifically, forking's upside shrinks and its
+  downside grows.
+- The free wins pull the right lever directly:
+  `--exclude-dynamic-system-prompt-sections` trims the prefix re-read every step;
+  a tighter `CLAUDE.md` avoids the exploratory file-reading that balloons the
+  window in the first place.
+
+## The highest-value version of "pre-warm" is already in your workflow
+
+You noted tasks *do* sometimes cluster, and that you can keep a draft open longer
+and pile related feedback into it. **That batching is the best form of this
+idea** — and it beats cross-task forking on every axis that matters for
+subscription usage:
+
+- One task = **one continuous session**, so the cache stays hot turn-to-turn (each
+  turn re-reads the prior prefix inside the TTL) with no keepalive, no fork
+  machinery, and a byte-exact prefix (same model, same effort, same session).
+- The repo is explored **once** for the whole batch instead of once per task, so
+  the shared exploration's `cache_creation` is paid a single time — the exact
+  saving forking chases, but without the perishable warm artifact or the
+  bloated-prefix-on-miss risk.
+- It's a workflow habit, not orchestrator state: nothing new to build, monitor, or
+  invalidate.
+
+So the "keep a warm session and fork it" instinct is right; the cheapest
+implementation is *"land related work in one session"* rather than a separate
+pre-warmed pool.
+
 ## Recommendation
 
 1. **Take the free wins first:** add `--exclude-dynamic-system-prompt-sections`
-   and keep `CLAUDE.md` sharp. Measure `tokens_used` before/after over a batch of
-   tasks. These likely capture a meaningful slice of the target benefit with
-   near-zero risk.
-2. **Do not build per-area routed warm sessions.** One repo = one area; a router
-   adds cost to the metric we're cutting.
-3. **Treat single warm-session forking as an experiment, gated on evidence**, not
-   a default. Only worth prototyping if we observe task **clustering** (several
-   tasks within a TTL window on the same model) — the one regime where the cache
-   hits amortize. The measured traffic (median 1 turn/task, sporadic, multi-model)
-   suggests that regime is uncommon, so this ranks *below* the free wins.
+   (`orchestrator.js:1349`) and keep `CLAUDE.md` sharp. Both reduce `cache_read`
+   volume — the dominant subscription consumer — with near-zero risk. Measure the
+   weighted consumption before/after over a batch of tasks.
+2. **Prefer batching related feedback into one session/draft** over building a
+   pre-warmed pool. Same caching benefit, no new state.
+3. **Do not build per-area routed warm sessions.** One repo = one area; a router
+   adds consumption to the very budget we're trying to stretch.
+4. **Treat single warm-session forking as an evidence-gated experiment.** You said
+   the overhead is acceptable *if it's net-positive* — agreed, so the only real
+   question is the sign. Prototype it only after the free wins, only for the
+   clustering regime, and measure weighted consumption (including `cache_read`),
+   not `tokens_used`, because that's the metric your subscription cares about and
+   it's the one forking can quietly make worse.
 
 ## Open questions for the human
 
-- Is the pain **cost ($)** or the **`tokens_used` number**? They diverge here:
-  `cache_read` is 97% of traffic and already ~0.1× priced and uncounted, so the
-  displayed `tokens_used` already understates spend by ~36×. Which one are we
-  optimizing?
-- Do tasks ever **cluster** (a burst of related tasks on one model in a short
-  window)? That's the single fact that decides whether forking can pay off. If
-  yes, a scoped experiment is worthwhile; if no, the free wins are the whole
-  play.
-- Is a small, occasionally-net-negative token gain worth a new perishable
-  stateful artifact in the orchestrator, or do we prefer the content-based
-  pre-warm (repo map) that can't backfire?
+- **How does your subscription meter weight `cache_read`?** This is the pivotal
+  unknown. If ~0.1× (API-like), the analysis above holds and shrinking context is
+  the top lever. If it's counted at full weight or by message count, the priority
+  order shifts — worth a quick check against your actual usage dashboard.
+- For the batching path: is it worth a small UI nudge (e.g. surfacing "add this to
+  the open draft?" when a new request looks related to a recent one) to make the
+  cheap win the default, rather than relying on remembering to do it?
