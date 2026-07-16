@@ -419,7 +419,6 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working,
    hiding its shape. */
 html:not([data-project-icon-anim='off']) .project-item.active .rail-avatar.working {
   background: none;
-  color: var(--bg);
 }
 html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
   content: '';
@@ -427,7 +426,7 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
   inset: 0;
   z-index: -1;
   color: var(--accent);
-  background: currentColor;
+  background: var(--panel2);
   clip-path: circle(50%);
   /* baseline for the fallbacks below (pulse leaves `scale` untouched → exact
      28px circle); the morph animation drives it up to 1.2 via m3-scale. */
@@ -435,6 +434,10 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
     m3-scale 0.6s ease-in-out infinite;
+}
+html:not([data-project-icon-anim='off']) .project-item.active .rail-avatar.working::before {
+  background: var(--accent);
+  color: var(--bg);
 }
 /* Match .spinner's fallbacks: the breathing-dot indicator and reduced-motion
    both drop the morph for a gently pulsing disc (kept at the exact 28px size —
