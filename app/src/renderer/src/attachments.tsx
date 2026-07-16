@@ -31,14 +31,36 @@ export function imageFilesFrom(list: DataTransferItemList | FileList | null | un
 
 export type Attachment = { id: number; url: string };
 
+const SCREENSHOT_LINE = /^!\[screenshot\]\((.+)\)$/;
+
+// Reverse of withAttachments below: pull a trailing block of screenshot
+// Markdown images back off a composed text, e.g. a draft's saved
+// request_text. Used to re-seed the attachment strip when reopening a draft,
+// so a previously-attached screenshot shows as a thumbnail again instead of
+// as a raw data: URL sitting in the text box.
+export function splitAttachments(text: string): { text: string; urls: string[] } {
+  const lines = text.replace(/\n+$/, '').split('\n');
+  const urls: string[] = [];
+  let end = lines.length;
+  while (end > 0) {
+    const m = SCREENSHOT_LINE.exec(lines[end - 1]);
+    if (!m) break;
+    urls.unshift(m[1]);
+    end--;
+  }
+  return { text: lines.slice(0, end).join('\n').trim(), urls };
+}
+
 // Slack-style attachments for a comment box: pasted/dropped/picked images
 // collect in a list previewed below the box (AttachmentStrip), not inline in
 // the text, and are appended to the outgoing text as Markdown data: images
 // only on send (mcp-contract.md §7 "Screenshots" convention — the wire format
 // is unchanged, only the composing UX moved from inline to attached).
-export function useAttachments() {
-  const [images, setImages] = useState<Attachment[]>([]);
-  const seq = useRef(1);
+export function useAttachments(initialUrls: string[] = []) {
+  const [images, setImages] = useState<Attachment[]>(() =>
+    initialUrls.map((url, i) => ({ id: i + 1, url })),
+  );
+  const seq = useRef(initialUrls.length + 1);
   const addFiles = (files: File[] | FileList) => {
     for (const f of Array.from(files)) {
       fileToDataUrl(f).then((url) => setImages((prev) => [...prev, { id: seq.current++, url }]));

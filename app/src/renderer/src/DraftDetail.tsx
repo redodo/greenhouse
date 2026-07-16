@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Config, DraftPatch, Project, Task } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import RichTextArea from './richtext';
-import { AttachmentStrip, useAttachments } from './attachments';
+import { AttachmentStrip, splitAttachments, useAttachments } from './attachments';
 
 // Base-branch input with branch autocomplete against the project's repo. Same
 // widget as NewRequestWindow's, kept local to each compose surface (the two
@@ -135,10 +135,14 @@ export default function DraftDetail({
   const [startError, setStartError] = useState<string | null>(null);
 
   // Initialized once at mount (per task.id, via the caller's key) from the
-  // draft row; thereafter local state is the source of truth.
+  // draft row; thereafter local state is the source of truth. A previously
+  // attached screenshot was persisted as a trailing Markdown image on
+  // request_text (see composed() below) — split it back off so it re-appears
+  // as an attachment thumbnail instead of as a raw data: URL in the text box.
   const [title, setTitle] = useState(task.title);
-  const [requestText, setRequestText] = useState(task.request_text);
-  const requestAttach = useAttachments();
+  const initialSplit = splitAttachments(task.request_text);
+  const [requestText, setRequestText] = useState(initialSplit.text);
+  const requestAttach = useAttachments(initialSplit.urls);
   const [baseBranch, setBaseBranch] = useState(task.base_branch);
   const [contextDirs, setContextDirs] = useState<string[]>(() => parseContextDirs(task.context_dirs));
   const [ctxDraft, setCtxDraft] = useState('');
