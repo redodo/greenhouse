@@ -1040,6 +1040,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 
 /* detail pane */
+/* sized by JS to (expanded − current) header height */
+.head-spacer {
+  height: 0;
+}
 /* GitHub-style sticky request header: title + tabs stick to the scroller top
    and shrink CONTINUOUSLY with scroll position (scroll-driven animations) —
    the same header morphs to its compact form over the first 120px of scroll.
@@ -1051,14 +1055,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--bg);
   display: flex;
   flex-direction: column;
-}
-/* sized by JS to (expanded − current) header height */
-.head-spacer {
-  height: 0;
-}
 /* Continuous shrink driven by --shrink (0 = expanded, 1 = compact), set from
    the scroll position by TaskDetail. Everything interpolates via calc(). */
-.detail-sticky {
   /* Span the full width of the scroll container (the .detail pane has 24px of
      horizontal padding; pull out by that much and pad back in so the header's
      own content stays aligned with the body below it) so the header — and its
@@ -1070,7 +1068,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin-right: -24px;
   padding-left: 24px;
   padding-right: 24px;
-  box-shadow: 0 8px 8px -8px rgba(0, 0, 0, calc(0.35 * var(--shrink, 0)));
 }
 .detail-sticky .detail-head {
   gap: calc(10px * (1 - var(--shrink, 0)));
@@ -1091,14 +1088,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   max-height: calc(40px * (1 - var(--shrink, 0)));
   opacity: calc(1 - var(--shrink, 0));
 }
-.detail-sticky .req-tabs {
-  margin: 0 0 calc(18px * (1 - var(--shrink, 0)));
-}
 .detail-head {
   display: flex;
   flex-direction: column;
   gap: 10px;
   margin-bottom: 16px;
+  padding: 0 10px;
 }
 .detail-subhead {
   display: flex;
@@ -1190,6 +1185,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .confirm-actions .danger:disabled {
   opacity: 0.5;
 }
+.detail-body {
+  padding-top: 14px;
+}
 .detail-body section {
   margin-bottom: 20px;
 }
@@ -1204,7 +1202,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--border);
-  margin: 0 0 18px;
+  box-shadow: 0 8px 8px -8px rgba(0, 0, 0, calc(0.35 * var(--shrink, 0)));
 }
 .req-tab {
   position: relative;
@@ -1601,7 +1599,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  // background: rgba(0, 0, 0, 0.45);
   z-index: 50; /* above the sticky review bar (z-index 30) */
   display: flex;
   justify-content: flex-end;
@@ -2496,7 +2494,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   position: sticky;
   /* below the sticky request header + review action bar (both measured) */
   top: calc(var(--head-h, 0px) + var(--bar-h, 48px));
-  align-self: flex-start;
+  align-self: stretch;
   z-index: 2;
   background: var(--panel); /* solid, so nothing shows through while stuck */
   max-height: calc(100vh - var(--head-h, 0px) - var(--bar-h, 48px));
@@ -2543,6 +2541,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 0 4px;
   position: sticky;
   top: calc(var(--head-h, 0px) + var(--bar-h, 48px));
+  border-radius: 0;
 }
 .rail-expand-tab:hover {
   background: var(--panel2);
