@@ -31,6 +31,7 @@ const SECTIONS: { key: string; label: string }[] = [
   { key: 'agent', label: 'Agent settings' },
   { key: 'review', label: 'Code review' },
   { key: 'fonts', label: 'Fonts and theme' },
+  { key: 'development', label: 'Development' },
 ];
 
 // Shared form content for the Configuration modal/popout: app-level defaults
@@ -57,6 +58,7 @@ function ConfigForm({
   const [monoFont, setMonoFont] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
   const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
+  const [devMode, setDevMode] = useState(false);
   const [saved, setSaved] = useState(false);
   const [section, setSection] = useState('project');
 
@@ -77,6 +79,7 @@ function ConfigForm({
       setMonoFont(c.settings.monoFont || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
       setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
+      setDevMode(c.settings.devMode === true);
     };
     window.api.getConfig().then(apply);
     // Keep in sync if saved from another open window (modal + popout at once).
@@ -167,6 +170,14 @@ function ConfigForm({
   const chooseMainFont = async (f: string) => {
     setMainFont(f);
     const c = await window.api.saveSettings({ mainFont: f });
+    setConfig(c);
+  };
+
+  // Apply-immediately: main process reads this on every window's key/context-menu
+  // events (see app/src/main/index.ts), so toggling takes effect without a restart.
+  const chooseDevMode = async (enabled: boolean) => {
+    setDevMode(enabled);
+    const c = await window.api.saveSettings({ devMode: enabled });
     setConfig(c);
   };
 
@@ -429,6 +440,26 @@ function ConfigForm({
                   </button>
                 ))}
               </div>
+            </>
+          )}
+
+          {section === 'development' && (
+            <>
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={devMode}
+                  onChange={(e) => chooseDevMode(e.target.checked)}
+                />
+                <span>
+                  Enable dev mode
+                  <span className="hint">
+                    Allow opening DevTools (F12 / Ctrl+Shift+I) and right-click &quot;Inspect
+                    Element&quot; in every app window, for debugging the UI itself. Off by default.
+                    Applies immediately.
+                  </span>
+                </span>
+              </label>
             </>
           )}
 

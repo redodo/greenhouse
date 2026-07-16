@@ -20,6 +20,7 @@ const DEFAULTS = {
   mainFont: '',
   monoFont: '',
   monoLigatures: true,
+  devMode: false,
   lastProjectId: '',
   lastProjectPage: 'requests',
 };

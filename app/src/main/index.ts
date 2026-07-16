@@ -18,6 +18,12 @@ if (!app.requestSingleInstanceLock()) {
 
 let client: OrchestratorClient | null = null;
 
+// Configuration modal's Development > "Enable dev mode" setting, mirrored here
+// so every window (existing or future) can gate DevTools access live, with no
+// restart needed. Kept in sync via getConfig() at startup and config:updated
+// thereafter (see below).
+let devModeEnabled = false;
+
 // Ctrl+= / Ctrl+- / Ctrl+0 zoom (the native menu that normally provides these
 // accelerators is hidden), plus Ctrl+scroll, applied per window.
 function enableZoom(win: BrowserWindow): void {
@@ -41,6 +47,25 @@ function enableZoom(win: BrowserWindow): void {
       win.setFullScreen(!win.isFullScreen());
       event.preventDefault();
     }
+  });
+}
+
+// DevTools are off by default (dev mode disabled): block the keyboard
+// shortcuts that open them and drop the right-click "Inspect Element" entry.
+// Reads devModeEnabled live on every event, so toggling the setting takes
+// effect immediately for already-open windows too.
+function enableDevToolsGuard(win: BrowserWindow): void {
+  const wc = win.webContents;
+  wc.on('before-input-event', (event, input) => {
+    if (devModeEnabled || input.type !== 'keyDown') return;
+    const toggleCombo = (input.control || input.meta) && input.shift && input.key.toLowerCase() === 'i';
+    if (input.key === 'F12' || toggleCombo) event.preventDefault();
+  });
+  wc.on('context-menu', (event, params) => {
+    if (!devModeEnabled) return;
+    Menu.buildFromTemplate([
+      { label: 'Inspect Element', click: () => wc.inspectElement(params.x, params.y) },
+    ]).popup();
   });
 }
 
@@ -155,6 +180,7 @@ function createWindow(): void {
   if (saved?.isMaximized) mainWin.maximize();
   else if (saved?.isMinimized) mainWin.minimize();
   enableZoom(mainWin);
+  enableDevToolsGuard(mainWin);
   loadRenderer(mainWin);
   mainWin.on('close', () => saveMainWindowState(mainWin!));
   // Closing the main window closes all spawned (popout/compose) windows too.
@@ -201,6 +227,7 @@ function spawnWindow(
   }
   const win = new BrowserWindow(winOpts);
   enableZoom(win);
+  enableDevToolsGuard(win);
   win.once('ready-to-show', () => {
     win.show();
     win.focus();
@@ -272,8 +299,19 @@ app.whenReady().then(() => {
     if (evt.name === 'task:ready_for_review' && evt.data?.taskId) {
       notifyReadyForReview(evt.data.taskId);
     }
+    if (evt.name === 'config:updated') {
+      devModeEnabled = (evt.data as { settings?: { devMode?: boolean } })?.settings?.devMode === true;
+    }
   });
   client.start();
+  client
+    .request('getConfig', {})
+    .then((cfg) => {
+      devModeEnabled = (cfg as { settings?: { devMode?: boolean } })?.settings?.devMode === true;
+    })
+    .catch(() => {
+      // best-effort: dev mode simply stays disabled if the initial fetch fails
+    });
 
   ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) => client!.request(cmd, args));
   ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));

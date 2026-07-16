@@ -228,6 +228,7 @@ export type AppSettings = {
   mainFont: string;
   monoFont: string;
   monoLigatures: boolean;
+  devMode: boolean;
   lastProjectId: string;
   lastProjectPage: string;
 };
