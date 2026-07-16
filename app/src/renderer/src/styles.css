@@ -1221,7 +1221,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   gap: 6px;
 }
 .req-tab:hover:not(:disabled) {
-  background: var(--panel2);
+  background: var(--panel);
   color: var(--text);
 }
 .req-tab:disabled {
