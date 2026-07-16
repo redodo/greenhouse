@@ -12,6 +12,7 @@ import { LIFECYCLE_COLORS } from './lifecycle';
 import { resolveMonoFont } from './monoFonts';
 import { resolveMainFont } from './mainFonts';
 import {
+  ChevronIcon,
   CodeIcon,
   GearIcon,
   InboxIcon,
@@ -170,7 +171,7 @@ const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
 //    and animate away the delta — since a pure reorder gives the browser no
 //    layout change to animate on its own.
 type ListEntry =
-  | { key: string; kind: 'header'; label: string }
+  | { key: string; kind: 'header'; label: string; groupKey: string; count: number; collapsed: boolean }
   | { key: string; kind: 'item'; task: Task };
 
 const LIST_EXIT_MS = 240;
@@ -180,14 +181,27 @@ function buildListEntries(
   density: Density,
   list: Task[],
   groupedList: Record<string, Task[]>,
+  collapsed: ReadonlySet<string>,
 ): ListEntry[] {
   if (density !== 'grouped') return list.map((t) => ({ key: t.id, kind: 'item', task: t }));
   const out: ListEntry[] = [];
   for (const g of GROUPS) {
     const items = groupedList[g.key];
     if (!items.length) continue;
-    out.push({ key: `section:${g.key}`, kind: 'header', label: g.label });
-    for (const t of items) out.push({ key: t.id, kind: 'item', task: t });
+    const isCollapsed = collapsed.has(g.key);
+    out.push({
+      key: `section:${g.key}`,
+      kind: 'header',
+      label: g.label,
+      groupKey: g.key,
+      count: items.length,
+      collapsed: isCollapsed,
+    });
+    // A collapsed section keeps its header (with a count pill) but hides its
+    // rows — the rows leaving `entries` is what lets useAnimatedEntries play
+    // their exit collapse, so collapsing folds the rows away in place rather
+    // than snapping.
+    if (!isCollapsed) for (const t of items) out.push({ key: t.id, kind: 'item', task: t });
   }
   return out;
 }
@@ -552,6 +566,34 @@ export default function App(): React.ReactElement {
   // Configured on the Configuration screen (Config settings), not here — it's
   // an app-level preference shared across popout windows, same as baseDir/model.
   const [density, setDensity] = useState<Density>('cozy');
+  // Which grouped-density sections are folded up to just their header (with a
+  // count pill). Purely a view preference, so it lives in localStorage next to
+  // sidebarW rather than in the DB, and applies across projects.
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem('collapsedSections') ?? '[]');
+      return new Set(Array.isArray(arr) ? arr.filter((k) => typeof k === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  });
+  // Per-group animation nonce for the collapsed-header "pop" — see the
+  // arrival-detection effect further down (needs groupedList) for how it's
+  // bumped, and the list render for how it keys the header's inner span.
+  const [popNonces, setPopNonces] = useState<Record<string, number>>({});
+  const toggleGroup = useCallback((key: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      localStorage.setItem('collapsedSections', JSON.stringify([...next]));
+      return next;
+    });
+    // Drop any pending pop nonce: it keys the header's inner span (see the
+    // list render below), so a stale one would replay the pop keyframe the
+    // next time this section's header happens to remount.
+    setPopNonces((p) => (p[key] ? { ...p, [key]: 0 } : p));
+  }, []);
   // Which project page the tab strip under the project title has selected.
   const [projectPage, setProjectPage] = useState<ProjectPage>('requests');
   // Selected file in the Codebase tab's directory tree (main pane shows its
@@ -802,18 +844,46 @@ export default function App(): React.ReactElement {
   // so navigation has to walk that same bucketed order, or j/k can jump to a
   // task that isn't visually adjacent whenever a later-timestamped task sits
   // in an earlier-rendered bucket. Reuses the memoized groupedList so the
-  // per-group filtering isn't repeated here.
+  // per-group filtering isn't repeated here. Collapsed sections' rows aren't
+  // rendered, so they're skipped here too — j/k walks what's visible.
   const displayOrder = useMemo(
-    () => (density === 'grouped' ? GROUPS.flatMap((g) => groupedList[g.key]) : list),
-    [list, groupedList, density],
+    () =>
+      density === 'grouped'
+        ? GROUPS.flatMap((g) => (collapsedGroups.has(g.key) ? [] : groupedList[g.key]))
+        : list,
+    [list, groupedList, density, collapsedGroups],
   );
+
+  // The playful bit: when a task lands in a *collapsed* section (finishes and
+  // hops into a folded-up Done, say), there's no row appearing anywhere to
+  // show it arrived — so the section header itself pops in size to "catch"
+  // it. Detected by diffing each group's count against the previous commit's;
+  // the nonce keys the header's inner span so each increment remounts it and
+  // replays the pop keyframe. Reset across project switches, where counts
+  // change wholesale without anything having arrived.
+  const prevGroupCounts = useRef<{ project: string | null; counts: Record<string, number> } | null>(null);
+  useEffect(() => {
+    const counts: Record<string, number> = {};
+    for (const g of GROUPS) counts[g.key] = groupedList[g.key].length;
+    const prev = prevGroupCounts.current;
+    prevGroupCounts.current = { project: selectedProject, counts };
+    if (!prev || prev.project !== selectedProject) return;
+    for (const g of GROUPS) {
+      if (collapsedGroups.has(g.key) && counts[g.key] > prev.counts[g.key]) {
+        setPopNonces((p) => ({ ...p, [g.key]: (p[g.key] ?? 0) + 1 }));
+      }
+    }
+  }, [groupedList, selectedProject, collapsedGroups]);
 
   // Flattened header+row sequence the sidebar actually renders — see
   // useAnimatedEntries/useFlipMove above for why this is flat rather than
   // nested per-group fragments: a task moving between grouped sections is
   // then just a position change of the same React key, so it animates as a
   // move instead of unmounting from one section and remounting in another.
-  const listEntries = useMemo(() => buildListEntries(density, list, groupedList), [density, list, groupedList]);
+  const listEntries = useMemo(
+    () => buildListEntries(density, list, groupedList, collapsedGroups),
+    [density, list, groupedList, collapsedGroups],
+  );
   const renderedEntries = useAnimatedEntries(listEntries, selectedProject);
   useFlipMove(listRef, selectedProject);
 
@@ -1151,9 +1221,21 @@ export default function App(): React.ReactElement {
                 <li
                   key={e.key}
                   data-flip-key={e.key}
-                  className={`task-group-header ${e.exiting ? 'exiting' : ''} ${e.noAnim ? 'no-anim' : ''}`}
+                  className={`task-group-header ${e.collapsed ? 'collapsed' : ''} ${e.exiting ? 'exiting' : ''} ${e.noAnim ? 'no-anim' : ''}`}
+                  title={e.collapsed ? 'Click to expand' : 'Click to collapse'}
+                  onClick={() => toggleGroup(e.groupKey)}
                 >
-                  {e.label}
+                  {/* keyed by the pop nonce: an arrival remounts this span, which
+                      replays the tgh-pop keyframe; nonce 0 (no arrival yet) skips
+                      the class so the initial mount doesn't pop */}
+                  <span
+                    key={popNonces[e.groupKey] ?? 0}
+                    className={`tgh-inner ${(popNonces[e.groupKey] ?? 0) > 0 ? 'tgh-pop' : ''}`}
+                  >
+                    <ChevronIcon className={`tgh-chevron ${e.collapsed ? '' : 'open'}`} />
+                    {e.label}
+                    {e.collapsed && <span className="tgh-count">{e.count}</span>}
+                  </span>
                 </li>
               ) : (
                 <TaskRow

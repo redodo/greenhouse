@@ -801,6 +801,66 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.task-group-header:hover {
+  color: var(--text);
+}
+/* a collapsed section's header doubles as its bottom edge, so it borrows the
+   row divider the last (now hidden) task-item would otherwise contribute */
+.task-group-header.collapsed {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+/* inline-flex (not flex) so the header's clickable pop target hugs its
+   content; also the transform-origin anchor for the tgh-pop scale below */
+.tgh-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transform-origin: left center;
+}
+/* same rotate-the-one-chevron trick as .tree-chevron: points right when the
+   section is collapsed, down (.open) when expanded */
+.tgh-chevron {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  transition: transform 120ms ease;
+}
+.tgh-chevron.open {
+  transform: rotate(90deg);
+}
+/* how many rows the collapsed section is holding — only shown while
+   collapsed, when the rows themselves can't say */
+.tgh-count {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 5px;
+  font-size: 9px;
+  line-height: 14px;
+}
+/* The playful "caught it" pop: replayed by App.tsx remounting .tgh-inner
+   (keyed by a per-section nonce) whenever a task lands in a collapsed
+   section. Slightly overshoots then settles, and waits ~a row-exit
+   (LIST_EXIT_MS) so the arriving row finishes folding away first — the
+   header pops as the task "lands" in it, not while it's still leaving. */
+.tgh-inner.tgh-pop {
+  animation: tgh-pop 340ms var(--m3-emphasized) 180ms;
+}
+@keyframes tgh-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.18);
+  }
+  70% {
+    transform: scale(0.96);
+  }
 }
 /* Appear/disappear for request rows and section headers (M3 "Emphasized"
    motion, same easing tokens as the sheets/popovers below). A new key is a
@@ -852,6 +912,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   .task-item.exiting,
   .task-group-header.exiting {
     transition: none;
+  }
+  .tgh-inner.tgh-pop {
+    animation: none;
   }
 }
 .task-item:hover {
