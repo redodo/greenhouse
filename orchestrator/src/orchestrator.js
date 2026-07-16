@@ -644,7 +644,9 @@ export class Orchestrator extends EventEmitter {
   // tokens_used/cost_usd (see the sawTerminal branch in runTurn for why this
   // can't just be set when the message is created).
   finalizeTurnCost(taskId, turnId) {
-    const t = this.db.prepare(`SELECT tokens_used, cost_usd FROM turn WHERE id=?`).get(turnId);
+    const t = this.db
+      .prepare(`SELECT tokens_used, cache_read_tokens, cost_usd FROM turn WHERE id=?`)
+      .get(turnId);
     const msg = this.db
       .prepare(`SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission')`)
       .get(turnId);
@@ -652,6 +654,7 @@ export class Orchestrator extends EventEmitter {
     const payload = {
       ...(msg.payload ? JSON.parse(msg.payload) : {}),
       tokens_used: t.tokens_used || 0,
+      cache_read_tokens: t.cache_read_tokens || 0,
       cost_usd: t.cost_usd || 0,
     };
     this.db.prepare(`UPDATE message SET payload=? WHERE id=?`).run(JSON.stringify(payload), msg.id);
@@ -1363,24 +1366,30 @@ export class Orchestrator extends EventEmitter {
 
       // Live token/cost accounting, updated as the turn streams. Claude emits
       // one 'assistant' event per content block, all sharing a message id +
-      // usage, so we count each message id once. Tokens exclude
-      // cache_read_input_tokens (the same context re-read on every step, ~20x
-      // the real ingestion/generation). Cost only arrives on the terminal
-      // 'result' event — assistant events carry none. Tracked both on the task
-      // (cumulative, for the live "agent working" display) and on the turn
-      // (this turn's own share, so a finished turn's message reports only what
-      // it actually used instead of the task's running total).
+      // usage, so we count each message id once. `tokens_used` (the headline
+      // count) excludes cache_read_input_tokens (the same context re-read on
+      // every step, ~20x the real ingestion/generation) — tracked separately
+      // as `cache_read_tokens` so the UI can show it alongside the total
+      // without it inflating the main number. Cost only arrives on the
+      // terminal 'result' event — assistant events carry none. Tracked both
+      // on the task (cumulative, for the live "agent working" display) and on
+      // the turn (this turn's own share, so a finished turn's message reports
+      // only what it actually used instead of the task's running total).
       const countedMsgs = new Set();
-      const addUsage = (tokens, cost) => {
+      const addUsage = (tokens, cost, cachedTokens = 0) => {
         const cur = this.getTask(task.id);
         if (!cur) return;
         this.updateTask(task.id, {
           tokens_used: (cur.tokens_used || 0) + tokens,
+          cache_read_tokens: (cur.cache_read_tokens || 0) + cachedTokens,
           cost_usd: (cur.cost_usd || 0) + cost,
         });
-        const curTurn = this.db.prepare(`SELECT tokens_used, cost_usd FROM turn WHERE id=?`).get(turn.id);
+        const curTurn = this.db
+          .prepare(`SELECT tokens_used, cache_read_tokens, cost_usd FROM turn WHERE id=?`)
+          .get(turn.id);
         this.updateTurn(turn.id, {
           tokens_used: (curTurn?.tokens_used || 0) + tokens,
+          cache_read_tokens: (curTurn?.cache_read_tokens || 0) + cachedTokens,
           cost_usd: (curTurn?.cost_usd || 0) + cost,
         });
         this.emit('task:updated', this.getTask(task.id));
@@ -1409,7 +1418,8 @@ export class Orchestrator extends EventEmitter {
           const u = ev.message.usage || {};
           const tokens =
             (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0);
-          if (tokens > 0) addUsage(tokens, 0);
+          const cached = u.cache_read_input_tokens || 0;
+          if (tokens > 0 || cached > 0) addUsage(tokens, 0, cached);
         } else if (ev.type === 'result' && ev.total_cost_usd) {
           addUsage(0, ev.total_cost_usd);
         }
@@ -2196,6 +2206,8 @@ export class Orchestrator extends EventEmitter {
         `SELECT task.*,
                 (SELECT tokens_used FROM turn WHERE task_id = task.id AND status = 'running'
                    ORDER BY started_at DESC LIMIT 1) AS current_turn_tokens_used,
+                (SELECT cache_read_tokens FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cache_read_tokens,
                 (SELECT cost_usd FROM turn WHERE task_id = task.id AND status = 'running'
                    ORDER BY started_at DESC LIMIT 1) AS current_turn_cost_usd
          FROM task WHERE id = ?`,

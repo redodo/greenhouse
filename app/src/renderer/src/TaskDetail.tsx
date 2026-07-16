@@ -620,7 +620,15 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   }
   const convoEntries: (
     | { type: 'message'; ts: number; msg: Message }
-    | { type: 'activity'; ts: number; turn: string; items: ActivityItem[]; tokens: number; cost: number }
+    | {
+        type: 'activity';
+        ts: number;
+        turn: string;
+        items: ActivityItem[];
+        tokens: number;
+        cached: number;
+        cost: number;
+      }
   )[] = [
     ...messages.map((m) => ({ type: 'message' as const, ts: m.created_at, msg: m })),
     ...Array.from(activityByTurn.entries())
@@ -646,6 +654,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
           turn: segments.length > 1 ? `${turn}#${i}` : turn,
           items: seg,
           tokens: i === segments.length - 1 ? (payload.tokens_used ?? 0) : 0,
+          cached: i === segments.length - 1 ? (payload.cache_read_tokens ?? 0) : 0,
           cost: i === segments.length - 1 ? (payload.cost_usd ?? 0) : 0,
         }));
       }),
@@ -678,7 +687,13 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   // The sheet's header mirrors whichever collapsed box it expanded from —
   // ActivityPeek's live status/spinner, or TurnActivity's static label —
   // so opening it reads as that same header, just bigger (see ActivitySheet).
-  const sheetHead: { label: React.ReactNode; spin: boolean; tokens: number; cost: number } | null =
+  const sheetHead: {
+    label: React.ReactNode;
+    spin: boolean;
+    tokens: number;
+    cached: number;
+    cost: number;
+  } | null =
     sheetKey === null
       ? null
       : sheetKey === 'live'
@@ -686,10 +701,17 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
             label: status.label,
             spin: status.spin,
             tokens: task.current_turn_tokens_used ?? 0,
+            cached: task.current_turn_cache_read_tokens ?? 0,
             cost: task.current_turn_cost_usd ?? 0,
           }
         : openEntry && openEntry.type === 'activity'
-          ? { label: 'Agent has worked', spin: false, tokens: openEntry.tokens, cost: openEntry.cost }
+          ? {
+              label: 'Agent has worked',
+              spin: false,
+              tokens: openEntry.tokens,
+              cached: openEntry.cached,
+              cost: openEntry.cost,
+            }
           : null;
 
   // The conversation composer: replying hands the turn to the agent. While
@@ -880,6 +902,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                   <TurnActivity
                     items={entry.items}
                     tokens={entry.tokens}
+                    cached={entry.cached}
                     cost={entry.cost}
                     activityKey={entry.turn}
                     onOpen={() => setSheetKey(entry.turn)}
@@ -896,6 +919,7 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
                   status={status.label}
                   spin={status.spin}
                   tokens={task.current_turn_tokens_used ?? 0}
+                  cached={task.current_turn_cache_read_tokens ?? 0}
                   cost={task.current_turn_cost_usd ?? 0}
                   settled={activityReady}
                   activityKey="live"

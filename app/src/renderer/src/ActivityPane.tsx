@@ -108,12 +108,14 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
 // plays instead of snapping.
 function ActivityStats({
   tokens,
+  cached,
   cost,
   count,
   variant = 'chevron',
   onClose,
 }: {
   tokens: number;
+  cached?: number;
   cost: number;
   count: number;
   variant?: 'chevron' | 'close';
@@ -122,8 +124,8 @@ function ActivityStats({
   return (
     <>
       {tokens > 0 && (
-        <span className="peek-stat" title="Tokens used (excludes cache reads)">
-          {fmtTokens(tokens)} tokens
+        <span className="peek-stat" title="Tokens used, excluding cache reads (shown separately)">
+          {fmtTokens(tokens)} tokens{cached ? ` (${fmtTokens(cached)} cached)` : ''}
         </span>
       )}
       {cost > 0 && (
@@ -172,12 +174,14 @@ function ActivityStats({
 export function TurnActivity({
   items,
   tokens = 0,
+  cached = 0,
   cost = 0,
   activityKey,
   onOpen,
 }: {
   items: ActivityItem[];
   tokens?: number;
+  cached?: number;
   cost?: number;
   // Identifies this box so the expanding sheet can find it as its morph anchor.
   activityKey?: string;
@@ -189,7 +193,7 @@ export function TurnActivity({
       <div className="peek-head">
         <span>Agent has worked</span>
         <span className="peek-open">
-          <ActivityStats tokens={tokens} cost={cost} count={items.length} />
+          <ActivityStats tokens={tokens} cached={cached} cost={cost} count={items.length} />
         </span>
       </div>
     </button>
@@ -202,6 +206,7 @@ export function ActivityPeek({
   status,
   spin,
   tokens = 0,
+  cached = 0,
   cost = 0,
   settled = true,
   activityKey,
@@ -211,6 +216,7 @@ export function ActivityPeek({
   status: string;
   spin: boolean;
   tokens?: number;
+  cached?: number;
   cost?: number;
   // false until the initial backfill has painted; while false the peek box's
   // resize is not animated, so opening a task doesn't animate the box height.
@@ -228,7 +234,7 @@ export function ActivityPeek({
           {spin && <span className="spinner" />} {status}
         </span>
         <span className="peek-open">
-          <ActivityStats tokens={tokens} cost={cost} count={items.length} />
+          <ActivityStats tokens={tokens} cached={cached} cost={cost} count={items.length} />
         </span>
       </div>
       {/* Always mounted (even when empty) so the max-height transition below
@@ -290,7 +296,7 @@ export function ActivitySheet({
   // Mirrors the collapsed box's own head (see TurnActivity/ActivityPeek above)
   // so the expanded sheet reads as literally the same header, just bigger —
   // same label/spinner and the same tokens/cost/step-count readout.
-  head: { label: React.ReactNode; spin: boolean; tokens: number; cost: number };
+  head: { label: React.ReactNode; spin: boolean; tokens: number; cached: number; cost: number };
   onClose: () => void;
 }): React.ReactElement {
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -534,6 +540,7 @@ export function ActivitySheet({
           <span className="peek-open">
             <ActivityStats
               tokens={head.tokens}
+              cached={head.cached}
               cost={head.cost}
               count={items.length}
               variant={morphed ? 'close' : 'chevron'}

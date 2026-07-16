@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS task (
   waiting_for    TEXT,                     -- human|slot|NULL
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
   tokens_used    INTEGER NOT NULL DEFAULT 0, -- cumulative agent tokens (in+out+cache_creation) across turns
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- cumulative cache_read_input_tokens across turns (not part of tokens_used)
   cost_usd       REAL NOT NULL DEFAULT 0,     -- cumulative agent cost (USD) across turns
   head_commit    TEXT,
   pending_payload TEXT,                    -- last ask_human / submit_for_review payload (JSON)
@@ -70,6 +71,7 @@ CREATE TABLE IF NOT EXISTS turn (
   started_at   INTEGER,
   ended_at     INTEGER,
   tokens_used  INTEGER NOT NULL DEFAULT 0, -- this turn's own agent tokens (not cumulative)
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own cache_read_input_tokens (not cumulative)
   cost_usd     REAL NOT NULL DEFAULT 0     -- this turn's own agent cost (USD, not cumulative)
 );
 
@@ -207,6 +209,8 @@ const MIGRATIONS = [
   ['project', 'codebase_active_file', 'TEXT'], // last file selected in the Codebase tab
   ['project', 'codebase_scroll_top', 'INTEGER'], // codebase file viewer scrollTop, this project's active file
   ['task', 'draft_saved', 'INTEGER NOT NULL DEFAULT 0'], // DRAFT-only: kept via "Create as draft" (1) vs freshly-composed (0)
+  ['task', 'cache_read_tokens', 'INTEGER NOT NULL DEFAULT 0'], // cumulative cache_read_input_tokens across turns
+  ['turn', 'cache_read_tokens', 'INTEGER NOT NULL DEFAULT 0'], // this turn's own cache_read_input_tokens
 ];
 
 function migrate(db) {

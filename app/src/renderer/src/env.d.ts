@@ -142,8 +142,10 @@ export type Task = {
   waiting_for: string | null;
   mergeability: string;
   tokens_used: number;
+  cache_read_tokens: number; // cumulative cache_read_input_tokens across turns; not included in tokens_used
   cost_usd: number;
   current_turn_tokens_used: number | null; // running turn's own usage; null when no turn is running
+  current_turn_cache_read_tokens: number | null;
   current_turn_cost_usd: number | null;
   head_commit: string | null;
   pending_payload: string | null;
