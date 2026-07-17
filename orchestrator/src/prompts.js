@@ -84,7 +84,7 @@ export function buildPrompt(reason, task, extra = {}) {
     case 'initial':
       return (
         guardrails +
-        `\n\nFeature request:\n${task.request_text}\n\n` +
+        `\n\nFeature request: ${task.title}\n\n${task.request_text}\n\n` +
         `Do this:\n` +
         `1. Look at the relevant code before deciding whether to ask anything. If the request ` +
         `is ambiguous in a way that's costly to guess wrong (scope, data model, breaking ` +
