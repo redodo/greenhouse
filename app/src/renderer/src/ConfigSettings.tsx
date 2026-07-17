@@ -213,21 +213,6 @@ function ConfigForm({
               </p>
               <PathAutocomplete value={baseDir} onChange={setBaseDir} placeholder="/home/you/proj" />
 
-              <label className="checkbox-field">
-                <input
-                  type="checkbox"
-                  checked={animateProjectIcon}
-                  onChange={(e) => chooseAnimateProjectIcon(e.target.checked)}
-                />
-                <span>
-                  Animate project icon while working
-                  <span className="hint">
-                    When a request is being worked on, morph its sidebar avatar into the loading
-                    indicator. Uncheck to keep the avatar still. Applies immediately.
-                  </span>
-                </span>
-              </label>
-
               <label className="field-label">Request list layout</label>
               <p className="hint">How requests are laid out in the inbox list. Applies immediately.</p>
               <div className="density-row" role="tablist" aria-label="Listing density">
@@ -440,6 +425,21 @@ function ConfigForm({
                   </button>
                 ))}
               </div>
+
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={animateProjectIcon}
+                  onChange={(e) => chooseAnimateProjectIcon(e.target.checked)}
+                />
+                <span>
+                  Animate project icon while working
+                  <span className="hint">
+                    When a request is being worked on, morph its sidebar avatar into the loading
+                    indicator. Uncheck to keep the avatar still. Applies immediately.
+                  </span>
+                </span>
+              </label>
             </>
           )}
 
