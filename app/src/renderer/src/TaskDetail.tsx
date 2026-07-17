@@ -761,6 +761,9 @@ export default function TaskDetail({
         items: ActivityItem[];
         tokens: number;
         cached: number;
+        input: number;
+        output: number;
+        cacheCreation: number;
         cost: number;
       }
   )[] = [
@@ -789,6 +792,9 @@ export default function TaskDetail({
           items: seg,
           tokens: i === segments.length - 1 ? (payload.tokens_used ?? 0) : 0,
           cached: i === segments.length - 1 ? (payload.cache_read_tokens ?? 0) : 0,
+          input: i === segments.length - 1 ? (payload.input_tokens ?? 0) : 0,
+          output: i === segments.length - 1 ? (payload.output_tokens ?? 0) : 0,
+          cacheCreation: i === segments.length - 1 ? (payload.cache_creation_tokens ?? 0) : 0,
           cost: i === segments.length - 1 ? (payload.cost_usd ?? 0) : 0,
         }));
       }),
@@ -826,6 +832,9 @@ export default function TaskDetail({
     spin: boolean;
     tokens: number;
     cached: number;
+    input: number;
+    output: number;
+    cacheCreation: number;
     cost: number;
   } | null =
     sheetKey === null
@@ -836,6 +845,9 @@ export default function TaskDetail({
             spin: status.spin,
             tokens: task.current_turn_tokens_used ?? 0,
             cached: task.current_turn_cache_read_tokens ?? 0,
+            input: task.current_turn_input_tokens ?? 0,
+            output: task.current_turn_output_tokens ?? 0,
+            cacheCreation: task.current_turn_cache_creation_tokens ?? 0,
             cost: task.current_turn_cost_usd ?? 0,
           }
         : openEntry && openEntry.type === 'activity'
@@ -844,6 +856,9 @@ export default function TaskDetail({
               spin: false,
               tokens: openEntry.tokens,
               cached: openEntry.cached,
+              input: openEntry.input,
+              output: openEntry.output,
+              cacheCreation: openEntry.cacheCreation,
               cost: openEntry.cost,
             }
           : null;
@@ -1075,6 +1090,9 @@ export default function TaskDetail({
                     items={entry.items}
                     tokens={entry.tokens}
                     cached={entry.cached}
+                    input={entry.input}
+                    output={entry.output}
+                    cacheCreation={entry.cacheCreation}
                     cost={entry.cost}
                     activityKey={entry.turn}
                     onOpen={() => setSheetKey(entry.turn)}
@@ -1092,6 +1110,9 @@ export default function TaskDetail({
                   spin={status.spin}
                   tokens={task.current_turn_tokens_used ?? 0}
                   cached={task.current_turn_cache_read_tokens ?? 0}
+                  input={task.current_turn_input_tokens ?? 0}
+                  output={task.current_turn_output_tokens ?? 0}
+                  cacheCreation={task.current_turn_cache_creation_tokens ?? 0}
                   cost={task.current_turn_cost_usd ?? 0}
                   settled={activityReady}
                   activityKey="live"

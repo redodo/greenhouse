@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ActivityItem } from './env';
 import { Markdown } from './markdown';
 import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon } from './icons';
@@ -106,9 +107,68 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
 // `variant` one frame after mount (see its `morphed` state) so the
 // crossfade/rotate between the two glyphs (see .chev-close in CSS) actually
 // plays instead of snapping.
+// Hover tooltip for the "N tokens" stat, breaking the headline number down
+// into the raw usage figures it's derived from. Portaled to <body> (the peek
+// boxes/sheet header clip overflow) and pointer-events:none so it never
+// itself becomes a hover/click target — it just follows the trigger.
+function TokenTooltip({
+  tokens,
+  cacheRead,
+  input,
+  output,
+  cacheCreation,
+}: {
+  tokens: number;
+  cacheRead: number;
+  input: number;
+  output: number;
+  cacheCreation: number;
+}): React.ReactElement {
+  const triggerRef = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  const show = (): void => {
+    const r = triggerRef.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({ top: r.bottom + 6, left: r.left });
+  };
+
+  return (
+    <span
+      className="peek-stat token-stat"
+      ref={triggerRef}
+      onMouseEnter={show}
+      onMouseLeave={() => setPos(null)}
+    >
+      {fmtTokens(tokens)} tokens
+      {pos &&
+        createPortal(
+          <div className="token-tooltip" style={{ top: pos.top, left: pos.left }} role="tooltip">
+            <dl>
+              <dt>Input</dt>
+              <dd>{fmtTokens(input)}</dd>
+              <dt>Output</dt>
+              <dd>{fmtTokens(output)}</dd>
+              <dt>Cache creation</dt>
+              <dd>{fmtTokens(cacheCreation)}</dd>
+              <dt>Cache read</dt>
+              <dd>{fmtTokens(cacheRead)}</dd>
+              <dt>Total (excl. cache read)</dt>
+              <dd>{fmtTokens(tokens)}</dd>
+            </dl>
+          </div>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
 function ActivityStats({
   tokens,
   cached,
+  input,
+  output,
+  cacheCreation,
   cost,
   count,
   variant = 'chevron',
@@ -116,6 +176,9 @@ function ActivityStats({
 }: {
   tokens: number;
   cached?: number;
+  input?: number;
+  output?: number;
+  cacheCreation?: number;
   cost: number;
   count: number;
   variant?: 'chevron' | 'close';
@@ -124,9 +187,13 @@ function ActivityStats({
   return (
     <>
       {tokens > 0 && (
-        <span className="peek-stat" title="Tokens used, excluding cache reads (shown separately)">
-          {fmtTokens(tokens)} tokens{cached ? ` (${fmtTokens(cached)} cached)` : ''}
-        </span>
+        <TokenTooltip
+          tokens={tokens}
+          cacheRead={cached ?? 0}
+          input={input ?? 0}
+          output={output ?? 0}
+          cacheCreation={cacheCreation ?? 0}
+        />
       )}
       {cost > 0 && (
         <span className="peek-stat" title="Cost">
@@ -175,6 +242,9 @@ export function TurnActivity({
   items,
   tokens = 0,
   cached = 0,
+  input = 0,
+  output = 0,
+  cacheCreation = 0,
   cost = 0,
   activityKey,
   onOpen,
@@ -182,6 +252,9 @@ export function TurnActivity({
   items: ActivityItem[];
   tokens?: number;
   cached?: number;
+  input?: number;
+  output?: number;
+  cacheCreation?: number;
   cost?: number;
   // Identifies this box so the expanding sheet can find it as its morph anchor.
   activityKey?: string;
@@ -193,7 +266,15 @@ export function TurnActivity({
       <div className="peek-head">
         <span>Agent has worked</span>
         <span className="peek-open">
-          <ActivityStats tokens={tokens} cached={cached} cost={cost} count={items.length} />
+          <ActivityStats
+            tokens={tokens}
+            cached={cached}
+            input={input}
+            output={output}
+            cacheCreation={cacheCreation}
+            cost={cost}
+            count={items.length}
+          />
         </span>
       </div>
     </button>
@@ -207,6 +288,9 @@ export function ActivityPeek({
   spin,
   tokens = 0,
   cached = 0,
+  input = 0,
+  output = 0,
+  cacheCreation = 0,
   cost = 0,
   settled = true,
   activityKey,
@@ -217,6 +301,9 @@ export function ActivityPeek({
   spin: boolean;
   tokens?: number;
   cached?: number;
+  input?: number;
+  output?: number;
+  cacheCreation?: number;
   cost?: number;
   // false until the initial backfill has painted; while false the peek box's
   // resize is not animated, so opening a task doesn't animate the box height.
@@ -234,7 +321,15 @@ export function ActivityPeek({
           {spin && <span className="spinner" />} {status}
         </span>
         <span className="peek-open">
-          <ActivityStats tokens={tokens} cached={cached} cost={cost} count={items.length} />
+          <ActivityStats
+            tokens={tokens}
+            cached={cached}
+            input={input}
+            output={output}
+            cacheCreation={cacheCreation}
+            cost={cost}
+            count={items.length}
+          />
         </span>
       </div>
       {/* Always mounted (even when empty) so the max-height transition below
@@ -296,7 +391,16 @@ export function ActivitySheet({
   // Mirrors the collapsed box's own head (see TurnActivity/ActivityPeek above)
   // so the expanded sheet reads as literally the same header, just bigger —
   // same label/spinner and the same tokens/cost/step-count readout.
-  head: { label: React.ReactNode; spin: boolean; tokens: number; cached: number; cost: number };
+  head: {
+    label: React.ReactNode;
+    spin: boolean;
+    tokens: number;
+    cached: number;
+    input: number;
+    output: number;
+    cacheCreation: number;
+    cost: number;
+  };
   onClose: () => void;
 }): React.ReactElement {
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -541,6 +645,9 @@ export function ActivitySheet({
             <ActivityStats
               tokens={head.tokens}
               cached={head.cached}
+              input={head.input}
+              output={head.output}
+              cacheCreation={head.cacheCreation}
               cost={head.cost}
               count={items.length}
               variant={morphed ? 'close' : 'chevron'}

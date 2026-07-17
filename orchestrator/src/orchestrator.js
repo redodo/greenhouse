@@ -2627,6 +2627,12 @@ export class Orchestrator extends EventEmitter {
                    ORDER BY started_at DESC LIMIT 1) AS current_turn_tokens_used,
                 (SELECT cache_read_tokens FROM turn WHERE task_id = task.id AND status = 'running'
                    ORDER BY started_at DESC LIMIT 1) AS current_turn_cache_read_tokens,
+                (SELECT input_tokens FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_input_tokens,
+                (SELECT output_tokens FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_output_tokens,
+                (SELECT cache_creation_tokens FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cache_creation_tokens,
                 (SELECT cost_usd FROM turn WHERE task_id = task.id AND status = 'running'
                    ORDER BY started_at DESC LIMIT 1) AS current_turn_cost_usd
          FROM task WHERE id = ?`,

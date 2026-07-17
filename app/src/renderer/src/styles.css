@@ -1804,6 +1804,45 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding-right: 8px;
   border-right: 1px solid var(--activity-border);
 }
+.token-stat {
+  /* orange, not the neutral --muted, so the hover cue reads as part of the
+     activity box's own orange chrome rather than a generic UI affordance */
+  text-decoration: underline dotted var(--activity-border);
+  text-underline-offset: 2px;
+  cursor: default;
+}
+.token-tooltip {
+  position: fixed;
+  z-index: 70; /* above the activity sheet (50) / preview modal (60) */
+  pointer-events: none;
+  background: var(--activity-bg2);
+  border: 1px solid var(--activity-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.token-tooltip dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 12px;
+  row-gap: 3px;
+}
+.token-tooltip dt {
+  font-size: 12px;
+  /* same color as the box's own "Agent has worked" header text */
+  color: var(--text);
+  white-space: nowrap;
+}
+.token-tooltip dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  /* same color as "X tokens" and the other peek-open stats */
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
 .peek-body {
   padding: 6px 12px 0; /* bottom gap comes from ::after (flex-end eats padding-bottom) */
   max-height: 124px;
