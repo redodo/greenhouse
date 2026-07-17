@@ -387,14 +387,11 @@ samp {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Discord-server-style project list: scrolls independently of the pinned
-   token/config buttons below (pushed down by .rail-spacer). */
 .rail-projects {
   position: relative; /* keeps each item's offsetTop a clean in-content offset for useFlipMove, see App.tsx */
   display: flex;
   flex-direction: column;
   gap: 4px;
-  overflow-y: auto;
 }
 /* Reordering (Ctrl+Shift+K/J etc.) always swaps the selected project with one
    neighbor, so the two flip-animate past each other — raise the selected one

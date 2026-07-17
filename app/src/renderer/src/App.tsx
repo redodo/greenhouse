@@ -317,7 +317,23 @@ function useAnimatedEntries(
 // it either), so only a genuine reflow/reorder registers. (`.task-list` is
 // `position: relative` in styles.css so each row's `offsetParent` is the list
 // itself, keeping `offsetTop` a clean in-content offset.)
-function useFlipMove(containerRef: React.RefObject<HTMLElement | null>, resetKey: string | null): void {
+function useFlipMove(
+  containerRef: React.RefObject<HTMLElement | null>,
+  resetKey: string | null,
+  opts?: {
+    // Opt in to scaling the moved pair as they cross (see the big comment at
+    // the call site below) instead of just translating them. Left generic —
+    // this hook has no business knowing about any particular caller's DOM
+    // (e.g. the nav rail) or which element in a moving pair is "the point" of
+    // the swap — the caller's targetWidth just returns each element's own
+    // target rendered width; scale is derived from that alone (above 1, below
+    // 1, whatever the caller decides per element), so there's nothing else
+    // for this hook to know.
+    scale?: {
+      targetWidth: (el: HTMLElement, container: HTMLElement) => number;
+    };
+  },
+): void {
   const posRef = useRef<Map<string, { top: number; left: number }>>(new Map());
   const wasExitingRef = useRef(false);
   const lastResetKey = useRef(resetKey);
@@ -353,6 +369,10 @@ function useFlipMove(containerRef: React.RefObject<HTMLElement | null>, resetKey
     const exiting = container.querySelector('[data-flip-key].exiting') !== null;
     const suppress = switched || exiting || wasExitingRef.current;
     wasExitingRef.current = exiting;
+    // If opts.scale is set, the two items trading places also scale as they
+    // cross, so the pair reads as one hopping over the other rather than
+    // sliding past flat — see opts.scale.targetWidth's call site for how the
+    // caller derives the balanced up/down pair of widths.
     const nextPos = new Map<string, { top: number; left: number }>();
     container.querySelectorAll<HTMLElement>('[data-flip-key]').forEach((el) => {
       const key = el.dataset.flipKey!;
@@ -363,10 +383,29 @@ function useFlipMove(containerRef: React.RefObject<HTMLElement | null>, resetKey
       const dx = prev.left - pos.left;
       const dy = prev.top - pos.top;
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-      el.animate(
-        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-        { duration: 240, easing: M3_EMPHASIZED_DECELERATE },
-      );
+      if (opts?.scale) {
+        const peak = opts.scale.targetWidth(el, container) / el.offsetWidth;
+        // One M3_EMPHASIZED_DECELERATE easing across all three keyframes, not
+        // a per-keyframe split: splitting it (ease into the peak, ease out of
+        // it) gives each half its own zero-velocity endpoint at the shared
+        // 50% mark, which reads as a jarring stall right at the peak. A
+        // single continuous curve has no such seam — it front-loads the rise
+        // (matching "decelerate": fast out, slow in) and glides smoothly back
+        // down, which is the snappier, un-paused motion this settled on.
+        el.animate(
+          [
+            { transform: `translate(${dx}px, ${dy}px) scale(1)` },
+            { transform: `translate(${dx / 2}px, ${dy / 2}px) scale(${peak})`, offset: 0.5 },
+            { transform: 'translate(0px, 0px) scale(1)' },
+          ],
+          { duration: 240, easing: M3_EMPHASIZED_DECELERATE },
+        );
+      } else {
+        el.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+          { duration: 240, easing: M3_EMPHASIZED_DECELERATE },
+        );
+      }
     });
     posRef.current = nextPos;
   });
@@ -786,7 +825,23 @@ export default function App(): React.ReactElement {
   // The rail's own project order is never disjoint the way the per-project
   // task list is (it's the same set of projects regardless of selection), so
   // there's no "switched" case to reset on — a stable resetKey is enough.
-  useFlipMove(railProjectsRef, null);
+  // scale: the rail only ever swaps exactly one pair of neighbors at a time
+  // (see the Ctrl+Shift+K/J handler below), so a subtle jump-over/jump-under
+  // scale reads clearly — unlike the request list, where several rows can
+  // move in one commit. The selected project (the one actually being moved)
+  // scales up to a width capped 2px inside the nav rail's own edge (not just
+  // its own container's, since a `scale` transform can bleed past a narrow
+  // flex child's box); its swapped neighbor gets the exact inverse factor
+  // (1 / scaleUp) instead, so the pair's combined scale stays balanced.
+  useFlipMove(railProjectsRef, null, {
+    scale: {
+      targetWidth: (el, container) => {
+        const railWidth = (container.closest<HTMLElement>('.nav-rail') ?? container).getBoundingClientRect().width - 4;
+        const scaleUp = Math.max(1, railWidth / el.offsetWidth);
+        return el.classList.contains('active') ? el.offsetWidth * scaleUp : el.offsetWidth / scaleUp;
+      },
+    },
+  });
 
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓ (not Shift — that's the project switcher below), or vim-style
