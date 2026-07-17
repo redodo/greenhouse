@@ -734,15 +734,31 @@ export class Orchestrator extends EventEmitter {
 
   // Re-run a FAILED task by replaying its last turn (same reason + prompt). The
   // container/session persist, so the resumed turn continues where it left off.
-  retryTask(taskId) {
+  async retryTask(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     const last = this.db
       .prepare(`SELECT * FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
       .get(taskId);
     if (!last) throw new Error('no turn to retry');
+    // A retry is an explicit "run this now", so clear any leftover system-pause
+    // and thaw the container first — otherwise the replayed turn is stranded
+    // 'queued' (nextQueuedTurn skips system_paused tasks) and the task stays
+    // stuck reading FAILED even though the human asked for it to run. This
+    // rescues a task that already carries a stale system_paused from an app
+    // shutdown that froze its still-running FAILED container (the finally block
+    // now freezes FAILED containers to stop that happening in the first place).
+    if (task.system_paused) {
+      if (task.container && (await isPaused(task.container))) {
+        await unpause(task.container).catch(() => {});
+      }
+      this.updateTask(taskId, { system_paused: 0 });
+    }
     this.updateTask(taskId, { waiting_for: null, error: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
-    this.enqueueTurn(taskId, last.reason, last.prompt);
+    // Don't pile on a duplicate: if a prior retry already left a turn 'queued'
+    // (e.g. it was blocked by the stale system_paused just cleared above), reuse
+    // it — `last` is that queued turn — instead of enqueueing another copy.
+    if (last.status !== 'queued') this.enqueueTurn(taskId, last.reason, last.prompt);
     this.emit('task:updated', this.getTask(taskId));
     this.tick();
   }
@@ -1713,9 +1729,18 @@ export class Orchestrator extends EventEmitter {
         // don't clobber a 'blocked' run_state set by rate-limit classification.
         if (fresh.run_state === 'running') this.updateTask(task.id, { run_state: 'idle', phase: null });
         const t2 = this.getTask(task.id);
-        // freeze the container between turns while idle/blocked (releases the slot).
+        // freeze the container between turns while idle/blocked (releases the
+        // slot). FAILED is included deliberately: a failed task holds no slot
+        // and does nothing until the human retries, so — like AWAITING_REVIEW
+        // and CLARIFYING — its container should be frozen, not left running. If
+        // it's left running, an app shutdown pauses it and marks system_paused
+        // (stop()), which the scheduler then treats as "don't start turns"
+        // (nextQueuedTurn) — silently stranding a subsequent retry turn 'queued'
+        // while the task still reads FAILED. Freezing it here brings FAILED in
+        // line with the other idle lifecycles, which already never leave a
+        // running container behind.
         if (
-          (['AWAITING_REVIEW', 'CLARIFYING'].includes(t2.lifecycle) || t2.run_state === 'blocked') &&
+          (['AWAITING_REVIEW', 'CLARIFYING', 'FAILED'].includes(t2.lifecycle) || t2.run_state === 'blocked') &&
           t2.container
         ) {
           await stop(t2.container).catch(() => {});
