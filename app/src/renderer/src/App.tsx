@@ -100,19 +100,27 @@ function parseContextDirs(raw: string | null): string[] {
 }
 
 // A draft counts as "touched" the same way DraftDetail's own dirty check does
-// (title/request text/context dirs) — kept in sync with DraftDetail.tsx's
-// `dirty`, since by the time a field is persisted here any pasted attachments
-// are already folded into request_text.
-function isTouchedDraft(t: Task): boolean {
-  return !!t.title.trim() || !!t.request_text.trim() || parseContextDirs(t.context_dirs).length > 0;
+// (title/request text/context dirs differing from the project's inherited
+// defaults) — kept in sync with DraftDetail.tsx's `dirty`/`contextDirsChanged`,
+// since by the time a field is persisted here any pasted attachments are
+// already folded into request_text. Context dirs are seeded from the project's
+// defaults on creation (createDraft), so an untouched draft in a project with
+// default context dirs configured still has a non-empty context_dirs — compare
+// against the project's current defaults rather than treating any non-empty
+// list as touched.
+function isTouchedDraft(t: Task, projects: Record<string, Project>): boolean {
+  const dirs = parseContextDirs(t.context_dirs);
+  const defaults = parseContextDirs(projects[t.project_id]?.context_dirs ?? null);
+  const contextDirsChanged = dirs.length !== defaults.length || dirs.some((d, i) => d !== defaults[i]);
+  return !!t.title.trim() || !!t.request_text.trim() || contextDirsChanged;
 }
 
 // State [1] of the new-request state machine: a freshly-created, untouched
 // draft. It's never shown in the sidebar and is silently discarded (same as
 // Cancel, minus the confirmation dialog since there's nothing to lose) the
 // moment the user navigates away from it.
-function isEmptyDraft(t: Task): boolean {
-  return isDraft(t) && t.draft_saved !== 1 && !isTouchedDraft(t);
+function isEmptyDraft(t: Task, projects: Record<string, Project>): boolean {
+  return isDraft(t) && t.draft_saved !== 1 && !isTouchedDraft(t, projects);
 }
 
 function byInboxOrder(a: Task, b: Task): number {
@@ -713,9 +721,9 @@ export default function App(): React.ReactElement {
     prevSelectedRef.current = selected;
     if (prevId && prevId !== selected) {
       const prevTask = tasks[prevId];
-      if (prevTask && isEmptyDraft(prevTask)) window.api.deleteTask(prevId);
+      if (prevTask && isEmptyDraft(prevTask, projects)) window.api.deleteTask(prevId);
     }
-  }, [selected, tasks]);
+  }, [selected, tasks, projects]);
 
   const projectList = Object.values(projects).sort((a, b) => a.sort_order - b.sort_order);
   // Which projects have at least one task an agent is actively working on right
@@ -734,9 +742,9 @@ export default function App(): React.ReactElement {
   const list = useMemo(
     () =>
       Object.values(tasks)
-        .filter((t) => t.project_id === selectedProject && !isEmptyDraft(t))
+        .filter((t) => t.project_id === selectedProject && !isEmptyDraft(t, projects))
         .sort(byInboxOrder),
-    [tasks, selectedProject],
+    [tasks, selectedProject, projects],
   );
   // New requests are now composed in place (a DRAFT task in the Draft section),
   // not in a separate window: create the draft and select it so the detail pane
@@ -749,7 +757,7 @@ export default function App(): React.ReactElement {
     if (!selectedProject) return;
     setProjectPage('requests');
     const cur = selected ? tasks[selected] : undefined;
-    if (cur && isEmptyDraft(cur)) return;
+    if (cur && isEmptyDraft(cur, projects)) return;
     window.api.createDraft(selectedProject).then((id) => {
       setFreshDraftId(id);
       setSelected(id);
