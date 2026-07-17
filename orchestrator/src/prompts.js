@@ -48,7 +48,16 @@ export function buildPrompt(reason, task, extra = {}) {
     `you're done) — it's optional and not needed before every big change; use it mainly when ` +
     `the request was, or raised, a question you already know the answer to, so the human ` +
     `gets that answer right away instead of waiting for the whole change to land. ` +
-    `If your work has a runnable UI/app, consider \`serve_preview\` (non-terminal, before ` +
+    `Optimize hard for the human's review time, even when it costs you extra work up front: ` +
+    `if judging your change would otherwise force the human to check out the branch and run it ` +
+    `themselves, spend the effort to attach a review artifact that lets them validate it in ` +
+    `place. Be pragmatic about which one — don't reflexively reach for the most elaborate: a ` +
+    `static visual change usually needs only a screenshot; an animation or a short multi-step ` +
+    `flow is better shown as a gif; a change where interactivity and state transitions are the ` +
+    `whole point warrants an interactive demo. Attach whatever you produce to the review itself ` +
+    `(an inline \`reply\`/comment, or the \`submit_for_review\` reply) — capturing it only in ` +
+    `your own workspace doesn't reach the human. For the interactive case, ` +
+    `use \`serve_preview\` (non-terminal, before ` +
     `submit_for_review) to give the human a launchable live demo embedded in the review — ` +
     `pass a \`command\` that starts a server bound to 0.0.0.0 on a port in 30000-30010 (that ` +
     `range is published to the host; a localhost bind is unreachable), an optional \`path\`, ` +
