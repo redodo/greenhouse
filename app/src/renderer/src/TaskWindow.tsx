@@ -39,9 +39,9 @@ export default function TaskWindow({ taskId }: { taskId: string }): React.ReactE
     <main className="detail popout-window">
       {task ? (
         task.lifecycle === 'DRAFT' ? (
-          <DraftDetail task={task} autoFocusTitle />
+          <DraftDetail task={task} autoFocusTitle standalone />
         ) : (
-          <TaskDetail task={task} />
+          <TaskDetail task={task} standalone />
         )
       ) : (
         <div className="placeholder">Loading…</div>

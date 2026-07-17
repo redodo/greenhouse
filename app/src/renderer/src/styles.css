@@ -3453,8 +3453,11 @@ section {
   display: flex;
   flex-direction: column;
 }
-.compose-window h2 {
+.compose-window .title-with-badge {
   margin: 0 0 12px;
+}
+.compose-window h2 {
+  margin: 0;
 }
 .compose-window .grid,
 .config-window .grid,
@@ -3464,19 +3467,22 @@ section {
   gap: 10px;
   margin-bottom: 10px;
 }
-/* Detached new-request window only shows one project at a time (its own OS
-   window, no sidebar) — the badge next to the title field is the only thing
-   that says which project a given window belongs to. */
+/* A window/pane's own title, with a badge for its project to the left —
+   used wherever a request's title is shown somewhere with no sidebar of its
+   own (the detached new-request window, the draft compose form, and the
+   ctrl/⌘-click request popout) to say which project it belongs to. */
 .title-with-badge {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px; /* matches the input's own default margin-bottom */
+}
+.title-with-badge h2,
+.title-with-badge input {
+  margin-bottom: 0;
 }
 .title-with-badge input {
   flex: 1;
   min-width: 0;
-  margin-bottom: 0;
 }
 .project-badge {
   flex: 0 0 auto;
@@ -3518,8 +3524,11 @@ section {
   max-width: 820px;
   margin-top: 20px;
 }
-.draft-detail h2 {
+.draft-detail .title-with-badge {
   margin: 0 0 12px;
+}
+.draft-detail h2 {
+  margin: 0;
 }
 input,
 textarea {

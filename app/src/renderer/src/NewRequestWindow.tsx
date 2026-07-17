@@ -211,7 +211,10 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
 
   return (
     <div className="compose-window">
-      <h2>New request</h2>
+      <div className="title-with-badge">
+        {project && <span className="project-badge">{project.name}</span>}
+        <h2>New request</h2>
+      </div>
 
       <label className="field-label">Project</label>
       <div className="repo-check ok">
@@ -225,15 +228,12 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
       </div>
 
       <div className="grid">
-        <div className="title-with-badge">
-          <input
-            ref={titleRef}
-            placeholder="Title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          {project && <span className="project-badge">{project.name}</span>}
-        </div>
+        <input
+          ref={titleRef}
+          placeholder="Title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
         <BranchAutocomplete
           value={baseBranch}
           onChange={setBaseBranch}

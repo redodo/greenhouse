@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Account, ActivityItem, Message, Preview, Task, Thread } from './env';
+import type { Account, ActivityItem, Message, Preview, Project, Task, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
@@ -236,7 +236,17 @@ function ContextDirsBadge({ dirs }: { dirs: string[] }): React.ReactElement {
 // Right-pane detail for the selected task, organized in GitHub-PR-style tabs:
 // Conversation (the linear time-stamped exchange with the agent), Commits,
 // Checks, and Files changed (the review diff).
-export default function TaskDetail({ task }: { task: Task }): React.ReactElement {
+export default function TaskDetail({
+  task,
+  standalone = false,
+}: {
+  task: Task;
+  // True in the popout window (TaskWindow, opened via ctrl/⌘-click or
+  // middle-click on a sidebar request), which — unlike the main window — has
+  // no sidebar of its own to show which project the request belongs to.
+  // Gates fetching the project and showing its badge next to the title.
+  standalone?: boolean;
+}): React.ReactElement {
   const [answer, setAnswer] = useState('');
   const answerAttach = useAttachments();
   const [sending, setSending] = useState(false);
@@ -272,6 +282,14 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
   const accountLabel = accounts.length
     ? (accounts.find((a) => a.id === task.account_id) ?? accounts[0])?.label
     : null;
+
+  // Only needed for the standalone popout's title badge — the main window
+  // already shows the project in its sidebar header.
+  const [project, setProject] = useState<Project | null>(null);
+  useEffect(() => {
+    if (!standalone) return;
+    window.api.getProject(task.project_id).then((p) => setProject(p ?? null));
+  }, [standalone, task.project_id]);
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
   // shrink continuously with scroll position. A scroll handler maps the first
@@ -757,26 +775,29 @@ export default function TaskDetail({ task }: { task: Task }): React.ReactElement
     <div className="detail-pane" ref={paneRef}>
       <div className="detail-sticky" ref={stickyRef}>
       <div className="detail-head">
-        {editingTitle ? (
-          <input
-            className="title-edit"
-            autoFocus
-            value={titleDraft}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={saveTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') saveTitle();
-              if (e.key === 'Escape') {
-                setTitleDraft(task.title);
-                setEditingTitle(false);
-              }
-            }}
-          />
-        ) : (
-          <h2 className="detail-title" title="Click to rename" onClick={() => setEditingTitle(true)}>
-            {task.title}
-          </h2>
-        )}
+        <div className="title-with-badge">
+          {standalone && project && <span className="project-badge">{project.name}</span>}
+          {editingTitle ? (
+            <input
+              className="title-edit"
+              autoFocus
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={saveTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveTitle();
+                if (e.key === 'Escape') {
+                  setTitleDraft(task.title);
+                  setEditingTitle(false);
+                }
+              }}
+            />
+          ) : (
+            <h2 className="detail-title" title="Click to rename" onClick={() => setEditingTitle(true)}>
+              {task.title}
+            </h2>
+          )}
+        </div>
 
         <div className="detail-subhead">
           {!['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle) &&

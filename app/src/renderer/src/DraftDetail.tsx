@@ -121,6 +121,7 @@ function parseContextDirs(raw: string | null): string[] {
 export default function DraftDetail({
   task,
   autoFocusTitle = false,
+  standalone = false,
 }: {
   task: Task;
   // Only true right after this draft was freshly created via "New request" —
@@ -128,6 +129,9 @@ export default function DraftDetail({
   // steal focus into the title field, or subsequent keystrokes meant for
   // navigation get typed into it instead.
   autoFocusTitle?: boolean;
+  // True in the popout window (TaskWindow) — no sidebar of its own to show
+  // which project the draft belongs to, so show a badge next to the heading.
+  standalone?: boolean;
 }): React.ReactElement {
   const [config, setConfig] = useState<Config | null>(null);
   const [project, setProject] = useState<Project | null>(null);
@@ -312,13 +316,16 @@ export default function DraftDetail({
 
   return (
     <div className="draft-detail">
-      <h2>{saved ? 'Draft request' : 'New request'}</h2>
+      <div className="title-with-badge">
+        {standalone && project && <span className="project-badge">{project.name}</span>}
+        <h2>{saved ? 'Draft request' : 'New request'}</h2>
+      </div>
 
       <label className="field-label">Project</label>
       <div className="repo-check ok">
         {project ? (
           <>
-            ✓ {project.name} — <code>{project.host_gitdir}</code>
+            ✓ <code>{project.host_gitdir}</code>
           </>
         ) : (
           'Loading…'
