@@ -19,9 +19,11 @@ function parseContextDirs(raw: string | null): string[] {
 // moving a project's repo isn't supported yet.
 export default function ProjectSettingsModal({
   project,
+  requestCount,
   onClose,
 }: {
   project: Project;
+  requestCount: number;
   onClose: () => void;
 }): React.ReactElement {
   const [name, setName] = useState(project.name);
@@ -31,17 +33,20 @@ export default function ProjectSettingsModal({
   const [ctxDraft, setCtxDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (confirmingDelete) setConfirmingDelete(false);
+        else onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, confirmingDelete]);
 
   const addCtx = () => {
     const d = ctxDraft.trim();
@@ -62,6 +67,19 @@ export default function ProjectSettingsModal({
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const doDelete = async () => {
+    setDeleting(true);
+    setError(null);
+    try {
+      await window.api.deleteProject(project.id);
+      onClose(); // the project:deleted event drops it from the sidebar
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setDeleting(false);
+      setConfirmingDelete(false);
     }
   };
 
@@ -104,6 +122,17 @@ export default function ProjectSettingsModal({
           </button>
         </div>
 
+        <label className="field-label">Danger zone</label>
+        <p className="hint">
+          Remove this project from Greenhouse — its requests, containers, and review history. The
+          repository directory itself and everything in it is left untouched.
+        </p>
+        <div className="compose-actions">
+          <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
+            Delete project
+          </button>
+        </div>
+
         {error && <div className="repo-check bad">✕ {error}</div>}
         <div className="compose-actions">
           <button onClick={onClose}>Cancel</button>
@@ -112,6 +141,31 @@ export default function ProjectSettingsModal({
           </button>
         </div>
       </div>
+
+      {confirmingDelete && (
+        <div className="confirm-backdrop" onClick={(e) => { e.stopPropagation(); if (!deleting) setConfirmingDelete(false); }}>
+          <div className="confirm" onClick={(e) => e.stopPropagation()}>
+            <h3>Delete “{project.name}”?</h3>
+            <p>
+              This permanently removes this project from Greenhouse
+              {requestCount > 0 &&
+                (requestCount === 1
+                  ? ', including its 1 request, container, workspace clone, and review comments'
+                  : `, including all ${requestCount} of its requests, their containers, workspace clones, and review comments`)}
+              . The repository at <code>{project.host_gitdir}</code> and every file in it are not
+              touched. This cannot be undone.
+            </p>
+            <div className="confirm-actions">
+              <button onClick={() => setConfirmingDelete(false)} disabled={deleting}>
+                Cancel
+              </button>
+              <button className="danger" onClick={doDelete} disabled={deleting}>
+                {deleting ? 'Deleting…' : 'Delete project'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

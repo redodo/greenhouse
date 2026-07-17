@@ -57,6 +57,7 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'updateProject', { id, ...patch }),
   moveProject: (id: string, direction: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'moveProject', { id, direction }),
+  deleteProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'deleteProject', { id }),
   createTask: (args: {
     title: string;
     requestText: string;

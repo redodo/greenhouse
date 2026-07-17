@@ -37,6 +37,7 @@ for (const ev of [
   'config:updated',
   'project:created',
   'project:updated',
+  'project:deleted',
 ]) {
   orch.on(ev, (data) => send({ type: 'event', name: ev, data }));
 }
@@ -57,6 +58,7 @@ const handlers = {
   createProject: (args) => orch.createProject(args),
   updateProject: ({ id, name, contextDirs }) => orch.updateProject(id, { name, contextDirs }),
   moveProject: ({ id, direction }) => orch.moveProject(id, direction),
+  deleteProject: ({ id }) => orch.deleteProject(id),
   createTask: (args) => orch.createTask(args),
   createDraft: ({ projectId }) => orch.createDraft({ projectId }),
   updateDraft: ({ taskId, patch }) => orch.updateDraft(taskId, patch),

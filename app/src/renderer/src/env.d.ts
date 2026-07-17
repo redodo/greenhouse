@@ -273,6 +273,7 @@ declare global {
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
       updateProject(id: string, patch: { name?: string; contextDirs?: string[] }): Promise<Project>;
       moveProject(id: string, direction: number): Promise<void>;
+      deleteProject(id: string): Promise<boolean>;
       createTask(a: {
         title: string;
         requestText: string;

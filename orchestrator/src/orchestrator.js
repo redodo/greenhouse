@@ -304,6 +304,24 @@ export class Orchestrator extends EventEmitter {
     return updated;
   }
 
+  // Fully delete a project: deletes every task under it (deleteTask already
+  // tears down each one's container + workspace and all its DB rows), then
+  // drops the project row itself. Never touches the host repo directory or
+  // any file inside it — only Greenhouse's own state. Project-derived sandbox
+  // images (ensureProjectImage) are content-addressed and may be shared by
+  // another project with an identical base image + `.adoption/Containerfile`,
+  // so they're left alone here for podman's normal image GC rather than
+  // risk deleting something still in use.
+  async deleteProject(id) {
+    const project = this.getProject(id);
+    if (!project) throw new Error('no such project');
+    const taskIds = this.db.prepare(`SELECT id FROM task WHERE project_id=?`).all(id).map((r) => r.id);
+    for (const taskId of taskIds) await this.deleteTask(taskId);
+    this.db.prepare(`DELETE FROM project WHERE id=?`).run(id);
+    this.emit('project:deleted', { projectId: id });
+    return true;
+  }
+
   createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort, accountId }) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');

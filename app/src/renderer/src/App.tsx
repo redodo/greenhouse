@@ -706,6 +706,15 @@ export default function App(): React.ReactElement {
       } else if (name === 'project:updated') {
         const p = data as Project;
         setProjects((prev) => ({ ...prev, [p.id]: p }));
+      } else if (name === 'project:deleted') {
+        const { projectId } = data as { projectId: string };
+        setProjects((prev) => {
+          const n = { ...prev };
+          delete n[projectId];
+          return n;
+        });
+        setSelectedProject((cur) => (cur === projectId ? null : cur));
+        setShowProjectSettings(false);
       }
     });
     return off;
@@ -1314,6 +1323,7 @@ export default function App(): React.ReactElement {
       {showProjectSettings && selectedProject && projects[selectedProject] && (
         <ProjectSettingsModal
           project={projects[selectedProject]}
+          requestCount={list.length}
           onClose={() => setShowProjectSettings(false)}
         />
       )}
