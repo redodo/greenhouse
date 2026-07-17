@@ -560,6 +560,54 @@ export class Orchestrator extends EventEmitter {
     this.emit('task:updated', this.getTask(taskId));
   }
 
+  // Retarget an in-progress request onto a different base branch. Drafts change
+  // their base through the compose form (updateDraft); a finished task
+  // (ADOPTED/MERGED/ABANDONED) reads its diff from the recorded base sha, so its
+  // base is frozen. Everything downstream — the review diff (reviewRefs),
+  // mergeability, the merge target (mergeToBase), and the rebase prompt — reads
+  // task.base_branch fresh on each call, so it picks up the new value
+  // automatically; the one thing that doesn't is the container's task branch,
+  // which was forked from the *old* base at first spawn. So if the task has
+  // already delivered a review (head_commit set), re-root that branch onto the
+  // new base with the same recompute-mergeability + ask-the-agent-to-rebase flow
+  // used when the base moves out from under a task (see mergeTask), so the diff
+  // and mergeability become a true comparison against the new base. A task that
+  // hasn't submitted yet simply retargets — its branch (if one exists) is rebased
+  // at merge time or on demand.
+  changeBaseBranch(taskId, baseBranch) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle === 'DRAFT') throw new Error('change a draft’s base in the compose form');
+    if (['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle))
+      throw new Error('cannot change the base of a finished request');
+    const next = String(baseBranch || '').trim();
+    if (!next) throw new Error('base branch required');
+    if (next === task.base_branch) return this.getTask(taskId);
+    const prev = task.base_branch;
+    const t = now();
+    this.updateTask(taskId, { base_branch: next, updated_at: t });
+    // Remembered per project so the next request defaults to it, same as
+    // createTask/startDraft.
+    this.db
+      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
+      .run(next, t, task.project_id);
+    this.recomputeMergeability(taskId);
+    // Already-reviewed work: re-root it so the review reflects the new base.
+    if (task.head_commit) {
+      this.addMessage(taskId, {
+        author: 'human',
+        kind: 'rebase',
+        body: `Changed the base branch from \`${prev}\` to \`${next}\`. Please rebase onto \`${next}\`.`,
+      });
+      this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', this.getTask(taskId)));
+      this.updateTask(taskId, { unread: 0 }); // turn-take: human -> ai
+      this.tick();
+    }
+    this.emit('task:updated', this.getTask(taskId));
+    this.emit('project:updated', this.getProject(task.project_id));
+    return this.getTask(taskId);
+  }
+
   markTaskRead(taskId) {
     const task = this.getTask(taskId);
     if (!task || !task.unread) return;

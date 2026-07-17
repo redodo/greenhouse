@@ -67,6 +67,7 @@ const handlers = {
   readCodebaseFile: ({ projectId, filePath }) => orch.readCodebaseFile(projectId, filePath),
   searchCodebase: ({ projectId, query }) => orch.searchCodebase(projectId, query),
   renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
+  changeBaseBranch: ({ taskId, baseBranch }) => orch.changeBaseBranch(taskId, baseBranch),
   markTaskRead: ({ taskId }) => orch.markTaskRead(taskId),
   answerClarification: ({ taskId, answers }) => orch.answerClarification(taskId, answers),
   retryTask: ({ taskId }) => orch.retryTask(taskId),
