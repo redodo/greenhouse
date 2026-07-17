@@ -469,6 +469,12 @@ export default function ReviewView({
     window.api.saveSettings({ diffLayout: l });
   };
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
+  // Ctrl-F in-diff search: `searchOpen` toggles the search bar; the bar reads
+  // the rendered diff DOM through `diffElRef` and Ctrl-F refocuses its input
+  // through `searchInputRef` even when it's already open.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const diffElRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
   const seededCollapse = useRef(false);
   // Files-changed sidebar: user-pinned collapse (persisted) + the narrow-
@@ -557,6 +563,24 @@ export default function ReviewView({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [tab, view, review, setView]);
+
+  // Ctrl/Cmd-F opens (or refocuses) the in-diff search bar on the Files tab,
+  // suppressing the browser's native find so it can't pop over ours.
+  useEffect(() => {
+    if (tab !== 'files') return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault();
+        setSearchOpen(true);
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tab]);
 
   // Seed collapse state once: files already marked viewed start collapsed.
   useEffect(() => {
@@ -950,7 +974,15 @@ export default function ReviewView({
           </div>
         )}
 
-        <div className="diff">
+        <div className="diff" ref={diffElRef}>
+          {searchOpen && (
+            <DiffSearch
+              diffRef={diffElRef}
+              inputRef={searchInputRef}
+              revKey={`${review.headCommit}:${view}:${files.length}:${diffLayout}`}
+              onClose={() => setSearchOpen(false)}
+            />
+          )}
           {view !== 'ALL' && (
             <CommitHeader
               commits={review.commits}
@@ -1716,6 +1748,205 @@ const FileDiff = React.memo(function FileDiff({
     </div>
   );
 });
+
+// ---- In-diff search (Ctrl-F) ----------------------------------------------
+// A browser-Find-style search scoped to the diff. It matches only text that's
+// actually rendered on the page — the mounted (non-placeholder) files plus any
+// expanded context — which is exactly the "search the visible text" scope asked
+// for; off-screen files in a huge diff aren't in the DOM yet, so they're simply
+// not searched. Hits are painted with the CSS Custom Highlight API (Ranges over
+// existing text nodes, no DOM mutation) so highlighting never disturbs React's
+// tree or the syntax-highlight markup, and the active hit is centered in the
+// scroll viewport.
+const SEARCH_HL = 'diff-search';
+const SEARCH_HL_CUR = 'diff-search-current';
+const searchSupported = () =>
+  typeof CSS !== 'undefined' && 'highlights' in CSS && typeof (window as any).Highlight === 'function';
+
+// Every occurrence of `query` (case-insensitive) inside the diff's code cells,
+// in document order. Restricted to `.cell` (the code column) so line-number
+// gutters, the +/− sign glyphs, and the add-comment "+" buttons never match.
+function collectMatches(root: HTMLElement, query: string): Range[] {
+  const ranges: Range[] = [];
+  if (!query) return ranges;
+  const q = query.toLowerCase();
+  root.querySelectorAll<HTMLElement>('.cell').forEach((cell) => {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        const p = (n as Text).parentElement;
+        if (!p || p.closest('button') || p.closest('.sign')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const text = (node.nodeValue ?? '').toLowerCase();
+      let from = 0;
+      let idx: number;
+      while ((idx = text.indexOf(q, from)) !== -1) {
+        const r = document.createRange();
+        r.setStart(node, idx);
+        r.setEnd(node, idx + q.length);
+        ranges.push(r);
+        from = idx + q.length;
+      }
+    }
+  });
+  return ranges;
+}
+
+function clearSearchHighlights(): void {
+  if (!searchSupported()) return;
+  (CSS as any).highlights.delete(SEARCH_HL);
+  (CSS as any).highlights.delete(SEARCH_HL_CUR);
+}
+
+// All hits get the base highlight; the active one gets a second, higher-priority
+// highlight painted on top of it.
+function applySearchHighlights(ranges: Range[], current: number): void {
+  if (!searchSupported()) return;
+  const H = (window as any).Highlight;
+  (CSS as any).highlights.set(SEARCH_HL, new H(...ranges));
+  const cur = ranges[current];
+  const hc = cur ? new H(cur) : new H();
+  hc.priority = 1;
+  (CSS as any).highlights.set(SEARCH_HL_CUR, hc);
+}
+
+function DiffSearch({
+  diffRef,
+  inputRef,
+  revKey,
+  onClose,
+}: {
+  diffRef: React.MutableRefObject<HTMLDivElement | null>;
+  inputRef: React.MutableRefObject<HTMLInputElement | null>;
+  revKey: string; // changes when the diff DOM is replaced (reload/layout/view switch) → re-scan
+  onClose: () => void;
+}): React.ReactElement {
+  const [query, setQuery] = useState('');
+  const [count, setCount] = useState(0);
+  const [index, setIndex] = useState(0);
+  const matches = useRef<Range[]>([]);
+  const indexRef = useRef(0);
+  indexRef.current = index;
+
+  // Center the active hit in the scroll viewport (the .detail pane).
+  const scrollToCurrent = (i: number) => {
+    const r = matches.current[i];
+    const scroller = diffRef.current?.closest('.detail') as HTMLElement | null;
+    if (!r || !scroller) return;
+    const rect = r.getBoundingClientRect();
+    if (rect.top === 0 && rect.bottom === 0) return; // detached/collapsed range
+    const sRect = scroller.getBoundingClientRect();
+    const top = scroller.scrollTop + (rect.top - sRect.top) - scroller.clientHeight / 2 + rect.height / 2;
+    scroller.scrollTo({ top: Math.max(0, top) });
+  };
+
+  // Re-scan the DOM. `reset` (a fresh query) jumps to the first hit; otherwise
+  // (a DOM revision bump) the position is kept where it still fits.
+  const refresh = useCallback(
+    (q: string, reset: boolean) => {
+      const root = diffRef.current;
+      const found = root ? collectMatches(root, q) : [];
+      matches.current = found;
+      setCount(found.length);
+      const i = found.length === 0 ? 0 : reset ? 0 : Math.min(indexRef.current, found.length - 1);
+      setIndex(i);
+      applySearchHighlights(found, i);
+      if (found.length) scrollToCurrent(i);
+    },
+    [diffRef],
+  );
+
+  // Re-scan when the underlying diff DOM changes underneath an open search.
+  useEffect(() => {
+    refresh(query, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revKey]);
+
+  useEffect(() => () => clearSearchHighlights(), []);
+
+  // Escape closes even when focus has left the input.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  // Publish the bar's measured height as --search-h so the sticky file
+  // rail/headers below tuck under it instead of hiding behind it; reset to 0
+  // when the bar unmounts.
+  const ro = useRef<ResizeObserver | null>(null);
+  const barRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      ro.current?.disconnect();
+      ro.current = null;
+      const panel =
+        (el?.closest('.review-panel') as HTMLElement | null) ??
+        (diffRef.current?.closest('.review-panel') as HTMLElement | null);
+      if (!el) {
+        panel?.style.setProperty('--search-h', '0px');
+        return;
+      }
+      if (!panel) return;
+      const apply = () => panel.style.setProperty('--search-h', `${el.getBoundingClientRect().height}px`);
+      ro.current = new ResizeObserver(apply);
+      ro.current.observe(el);
+      apply();
+    },
+    [diffRef],
+  );
+
+  const go = (delta: number) => {
+    const n = matches.current.length;
+    if (!n) return;
+    const i = (indexRef.current + delta + n) % n;
+    setIndex(i);
+    applySearchHighlights(matches.current, i);
+    scrollToCurrent(i);
+  };
+
+  return (
+    <div className="diff-search" ref={barRef}>
+      <input
+        ref={inputRef}
+        className="ds-input"
+        autoFocus
+        placeholder="Search in diff…"
+        value={query}
+        onChange={(e) => {
+          const v = e.target.value;
+          setQuery(v);
+          refresh(v, true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            go(e.shiftKey ? -1 : 1);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      />
+      <span className="ds-count">{count ? `${index + 1}/${count}` : query ? 'No results' : ''}</span>
+      <div className="ds-nav">
+        <button onClick={() => go(-1)} disabled={count === 0} title="Previous match (Shift-Enter)">
+          ↑
+        </button>
+        <button onClick={() => go(1)} disabled={count === 0} title="Next match (Enter)">
+          ↓
+        </button>
+      </div>
+      <button className="ds-close" onClick={onClose} title="Close (Esc)">
+        ✕
+      </button>
+    </div>
+  );
+}
 
 // A single inline line-comment composer. Its draft text is local state, not
 // lifted to ReviewView/FileDiff: on a large diff, lifting it there meant every

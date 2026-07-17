@@ -2379,6 +2379,86 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
 }
+/* In-diff search bar (Ctrl-F): it belongs to the diff column (that's the scope
+   it searches), so it lives inside .diff and bleeds to that column's edges via
+   negative margins that cancel .diff's 12px/16px padding — sitting flush under
+   the review action bar and to the right of the file tree. It sticks there
+   while scrolling; the file headers below tuck under it (pushed down by the
+   measured --search-h). */
+.diff-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -12px -16px 12px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: calc(var(--head-h, 0px) + var(--bar-h, 48px));
+  z-index: 20; /* under the review bar (30), over the file headers (10) */
+}
+.diff-search .ds-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 340px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13px;
+}
+.diff-search .ds-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.diff-search .ds-count {
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 3.2em;
+  font-variant-numeric: tabular-nums;
+}
+.diff-search .ds-nav {
+  display: flex;
+  gap: 4px;
+}
+.diff-search .ds-nav button,
+.diff-search .ds-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--text);
+  cursor: pointer;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1;
+}
+.diff-search .ds-nav button:hover:not(:disabled),
+.diff-search .ds-close:hover {
+  background: var(--panel);
+  border-color: var(--accent);
+}
+.diff-search .ds-nav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.diff-search .ds-close {
+  margin-left: auto;
+}
+/* Search-hit highlights (CSS Custom Highlight API) — no DOM mutation, so they
+   never disturb the diff's syntax-highlight markup. */
+::highlight(diff-search) {
+  background: color-mix(in srgb, var(--status-warning) 42%, transparent);
+}
+::highlight(diff-search-current) {
+  background: var(--status-warning);
+  color: #1b1b1b;
+}
 .review-bar .rich-input.note {
   margin: 0;
   /* match the small header buttons' height so the box isn't taller than them */
@@ -3005,8 +3085,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      so the sticky .file-head keeps sticking against the .detail scroller */
   overflow: clip;
   /* so scrollIntoView (from a file-tree click) stops below the sticky
-     request header + review bar instead of tucking underneath them */
-  scroll-margin-top: calc(var(--head-h, 0px) + var(--bar-h, 48px) + 8px);
+     request header + review bar (+ search bar) instead of tucking under them */
+  scroll-margin-top: calc(var(--head-h, 0px) + var(--bar-h, 48px) + var(--search-h, 0px) + 8px);
 }
 .file.viewed .file-head code {
   color: var(--muted);
@@ -3020,9 +3100,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   align-items: center;
   border-bottom: 1px solid var(--border);
   /* GitHub-style: the file header sticks just below the sticky request header
-     + review bar (both heights measured) while you scroll through a file */
+     + review bar (both heights measured) + open search bar while scrolling */
   position: sticky;
-  top: calc(var(--head-h, 0px) + var(--bar-h, 48px));
+  top: calc(var(--head-h, 0px) + var(--bar-h, 48px) + var(--search-h, 0px));
   z-index: 10; /* above code lines / + buttons, below the review bar (30) */
 }
 /* per-file and summary diffstats */
