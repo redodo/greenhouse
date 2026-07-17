@@ -217,7 +217,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
       <div className="repo-check ok">
         {project ? (
           <>
-            ✓ {project.name} — <code>{project.host_gitdir}</code>
+            ✓ <code>{project.host_gitdir}</code>
           </>
         ) : (
           'Loading…'
@@ -225,12 +225,15 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
       </div>
 
       <div className="grid">
-        <input
-          ref={titleRef}
-          placeholder="Title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
+        <div className="title-with-badge">
+          <input
+            ref={titleRef}
+            placeholder="Title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          {project && <span className="project-badge">{project.name}</span>}
+        </div>
         <BranchAutocomplete
           value={baseBranch}
           onChange={setBaseBranch}

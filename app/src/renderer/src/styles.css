@@ -3464,6 +3464,35 @@ section {
   gap: 10px;
   margin-bottom: 10px;
 }
+/* Detached new-request window only shows one project at a time (its own OS
+   window, no sidebar) — the badge next to the title field is the only thing
+   that says which project a given window belongs to. */
+.title-with-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px; /* matches the input's own default margin-bottom */
+}
+.title-with-badge input {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.project-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  max-width: 160px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent); /* same fill as the selected project's rail avatar */
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .compose-actions {
   display: flex;
   justify-content: flex-end;
