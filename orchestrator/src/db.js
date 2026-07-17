@@ -150,29 +150,11 @@ CREATE TABLE IF NOT EXISTS preview (
   created_at  INTEGER NOT NULL
 );
 
--- Errors (agent/turn crashes, and eventually other sources) get their own
--- table: task_id is an optional link (not a foreign key we depend on), so
--- an error stays queryable even if the task it came from is later deleted,
--- and future error sources don't need a task at all. stack/context are
--- best-effort, populated when the failure was a caught JS exception, null
--- for a plain non-zero exit with no exception object.
-CREATE TABLE IF NOT EXISTS error_event (
-  id         TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL,
-  task_id    TEXT,
-  source     TEXT NOT NULL,        -- e.g. 'turn' — where the error originated
-  message    TEXT NOT NULL,
-  stack      TEXT,                 -- JS stack trace, when available
-  context    TEXT,                 -- opaque JSON blob: whatever diagnostic state was on hand
-  created_at INTEGER NOT NULL
-);
-
 CREATE INDEX IF NOT EXISTS idx_message_task ON message(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
 CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_error_event_project ON error_event(project_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
 `;
 

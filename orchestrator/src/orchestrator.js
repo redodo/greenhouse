@@ -234,40 +234,6 @@ export class Orchestrator extends EventEmitter {
     this.emit('project:updated', this.getProject(b.id));
   }
 
-  // Its own table, not a generic UI-event stream — errors want a richer,
-  // task-independent shape (stack trace, free-form diagnostic context) than
-  // a name+properties blob, and a task link that's informative but
-  // optional rather than load-bearing (design/observability.md's error
-  // concept is a per-event flag; this is closer to a dedicated crash log).
-  recordError({ projectId, taskId, source, message, stack, context }) {
-    if (!projectId || !message) return;
-    const id = randomUUID().slice(0, 8);
-    this.db
-      .prepare(
-        `INSERT INTO error_event (id,project_id,task_id,source,message,stack,context,created_at)
-         VALUES (?,?,?,?,?,?,?,?)`,
-      )
-      .run(id, projectId, taskId || null, source, message, stack || null, context ? JSON.stringify(context) : null, now());
-  }
-
-  // Recent errors for a project's Insights page, most recent first, with
-  // enough detail (message, stack, context) for a human — or eventually an
-  // agent asked to fix them — to act on rather than just a count. Joins the
-  // task for its title only for display; the error survives the task's
-  // deletion.
-  getRecentErrors(projectId, limit = 20) {
-    return this.db
-      .prepare(
-        `SELECT error_event.id, error_event.task_id as taskId, task.title as taskTitle,
-                error_event.source, error_event.message, error_event.stack, error_event.context,
-                error_event.created_at
-         FROM error_event LEFT JOIN task ON task.id = error_event.task_id
-         WHERE error_event.project_id=? ORDER BY error_event.created_at DESC LIMIT ?`,
-      )
-      .all(projectId, limit)
-      .map((r) => ({ ...r, context: r.context ? JSON.parse(r.context) : null }));
-  }
-
   createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort, accountId }) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
@@ -1604,18 +1570,6 @@ export class Orchestrator extends EventEmitter {
             : `no terminal signal${nudges ? ` (after ${nudges} resume nudge${nudges > 1 ? 's' : ''})` : ''}`;
           this.updateTask(task.id, { lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
           this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
-          this.recordError({
-            projectId: task.project_id,
-            taskId: task.id,
-            source: 'turn',
-            message: why,
-            context: {
-              turnReason: turn.reason,
-              exitCode: code,
-              nudges,
-              stderrTail: err ? err.split('\n').slice(-20).join('\n') : null,
-            },
-          });
         }
         break;
       }
@@ -1624,14 +1578,6 @@ export class Orchestrator extends EventEmitter {
         const error = String(e);
         this.updateTask(task.id, { lifecycle: 'FAILED', error, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
-        this.recordError({
-          projectId: task.project_id,
-          taskId: task.id,
-          source: 'turn',
-          message: error,
-          stack: e && e.stack,
-          context: { turnReason: turn.reason },
-        });
       }
     } finally {
       this.runningProcs.delete(task.id);
@@ -2061,8 +2007,7 @@ export class Orchestrator extends EventEmitter {
   // Emit a step-by-step diagnostic line for the preview-launch path. Goes to the
   // orchestrator server's stderr (inherited by the app's main process — see
   // orchestrator-client.ts), so a failed launch can be traced without a
-  // debugger; terminal failures additionally record an error_event that shows
-  // up on the Insights page.
+  // debugger.
   logPreview(taskId, msg) {
     process.stderr.write(`[preview ${taskId}] ${msg}\n`);
   }
@@ -2083,9 +2028,8 @@ export class Orchestrator extends EventEmitter {
     if (!preview) throw new Error('no such preview');
     if (!task.container) throw new Error('this request has no container yet');
 
-    const fail = (message, context) => {
+    const fail = (message) => {
       this.logPreview(taskId, `FAILED: ${message}`);
-      this.recordError({ projectId: task.project_id, taskId, source: 'preview', message, context });
       return new Error(message);
     };
 
@@ -2121,7 +2065,6 @@ export class Orchestrator extends EventEmitter {
         } catch (e) {
           throw fail(
             `could not upgrade this request's older demo container: ${(e && e.message) || e}`,
-            { previewId, containerPort: preview.port, stack: e && e.stack },
           );
         }
         task = this.getTask(taskId);
@@ -2146,7 +2089,6 @@ export class Orchestrator extends EventEmitter {
             throw fail(
               `could not start the demo container (podman: ${err || 'unknown error'}) ` +
               `and recreating it failed: ${(e && e.message) || e}`,
-              { previewId, containerPort: preview.port, startStderr: err, stack: e && e.stack },
             );
           }
           task = this.getTask(taskId);
@@ -2165,7 +2107,6 @@ export class Orchestrator extends EventEmitter {
       throw fail(
         `container port ${preview.port} is not published — this request's container predates ` +
         `live-preview support (only requests created after this update can serve demos)`,
-        { previewId, containerPort: preview.port, hostPortBase: task.host_port_base },
       );
     }
     const url = `http://127.0.0.1:${hostPort}${preview.path && preview.path.startsWith('/') ? preview.path : '/' + (preview.path || '')}`;
@@ -2195,7 +2136,6 @@ export class Orchestrator extends EventEmitter {
         `the demo did not come up on port ${preview.port} within 45s — check the command starts ` +
         `a server bound to 0.0.0.0:${preview.port} (a localhost/127.0.0.1 bind is unreachable ` +
         `through the published port)`,
-        { previewId, containerPort: preview.port, hostPort, command: preview.command, execCode, execErr },
       );
     }
     this.logPreview(taskId, `up on host port ${hostPort} → ${url}`);

@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Config, ErrorEvent, Project, Task, TokenStatus } from './env';
+import type { Config, Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
@@ -18,19 +18,14 @@ import {
   InboxIcon,
   LogoIcon,
   PlusIcon,
-  PulseIcon,
   TokenIcon,
   TokenMissingIcon
 } from './icons';
 
 // The project's pages, navigable via a tab strip under the project title.
-// Only 'requests' has real content today — 'codebase' and 'insights' are
-// placeholders for future pages (see design/README.md's Glossary and
-// design/observability.md for the Insights proposal).
 const PROJECT_PAGES = [
   { key: 'requests', label: 'Requests', icon: InboxIcon },
-  { key: 'codebase', label: 'Codebase', icon: CodeIcon },
-  { key: 'insights', label: 'Insights', icon: PulseIcon }
+  { key: 'codebase', label: 'Codebase', icon: CodeIcon }
 ] as const;
 type ProjectPage = (typeof PROJECT_PAGES)[number]['key'];
 
@@ -452,94 +447,6 @@ const TaskRow = React.memo(function TaskRow({
   );
 });
 
-// One row of the error list — same task-item/ti-row1/ti-row2 markup as
-// TaskRow above (not just similar-looking CSS) so the two lists read as one
-// family: a dot, title + date, then a second line of context.
-const ErrorRow = React.memo(function ErrorRow({
-  error: e,
-  isSelected,
-  onSelect,
-}: {
-  error: ErrorEvent;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}): React.ReactElement {
-  return (
-    <li className={`task-item ${isSelected ? 'active' : ''}`} onClick={() => onSelect(e.id)}>
-      <div className="ti-row1">
-        <span className="dot" style={{ background: LIFECYCLE_COLORS.FAILED }} />
-        <span className="ti-title">{e.message}</span>
-        <span className="ti-date">{fmtWhen(e.created_at)}</span>
-      </div>
-      <div className="ti-row2">
-        <span className="ti-state">{e.taskTitle || e.taskId || 'Unlinked'}</span>
-      </div>
-    </li>
-  );
-});
-
-function InsightsPanel({
-  projectId,
-  errors,
-  selectedErrorId,
-  onSelectError,
-}: {
-  projectId: string | null;
-  errors: ErrorEvent[] | null;
-  selectedErrorId: string | null;
-  onSelectError: (id: string) => void;
-}): React.ReactElement {
-  if (!projectId) return <div className="project-page-placeholder">Select a project to see its insights.</div>;
-  if (!errors) return <div className="project-page-placeholder">Loading…</div>;
-  if (errors.length === 0) {
-    return <div className="project-page-placeholder">No errors recorded yet.</div>;
-  }
-  return (
-    <ul className="task-list density-cozy">
-      {errors.map((e) => (
-        <ErrorRow key={e.id} error={e} isSelected={selectedErrorId === e.id} onSelect={onSelectError} />
-      ))}
-    </ul>
-  );
-}
-
-// Main-pane detail for a selected error: the full message, its stack trace
-// (when the failure was a caught JS exception — see orchestrator.js's
-// recordError call sites) and whatever diagnostic context was captured,
-// plus a way back to the task it came from, if it's still linked to one.
-function ErrorDetail({
-  error: e,
-  onOpenTask,
-}: {
-  error: ErrorEvent;
-  onOpenTask: (taskId: string) => void;
-}): React.ReactElement {
-  return (
-    <div className="error-detail">
-      <div className="error-detail-head">
-        <span className="error-detail-message">{e.message}</span>
-        <span className="error-detail-date">{fmtWhen(e.created_at)}</span>
-      </div>
-      {e.taskId && (
-        <button className="error-detail-task-link" onClick={() => onOpenTask(e.taskId!)}>
-          View task: {e.taskTitle || e.taskId}
-        </button>
-      )}
-      {e.stack && (
-        <>
-          <div className="error-detail-subhead">Stack trace</div>
-          <pre className="error-detail-stack">{e.stack}</pre>
-        </>
-      )}
-      {e.context && (
-        <>
-          <div className="error-detail-subhead">Context</div>
-          <pre className="error-detail-stack">{JSON.stringify(e.context, null, 2)}</pre>
-        </>
-      )}
-    </div>
-  );
-}
 
 export default function App(): React.ReactElement {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
@@ -606,11 +513,6 @@ export default function App(): React.ReactElement {
   // Which directories are expanded in the Codebase tab's tree, per project —
   // lifted up from CodebaseTree so it can be restored/persisted the same way.
   const [codebaseExpanded, setCodebaseExpanded] = useState<Set<string>>(new Set());
-  // Insights tab: the project's recent errors, and which one (if any) has its
-  // full detail (stack trace, context) open in the main pane — same
-  // list/detail split as the Requests tab's task list + TaskDetail.
-  const [errors, setErrors] = useState<ErrorEvent[] | null>(null);
-  const [selectedError, setSelectedError] = useState<string | null>(null);
   // Per-project scroll offset of the request list, restored below whenever
   // the Requests tab (re)mounts it — the list fully unmounts while the
   // Codebase tab is active, and is shared across projects, so without this
@@ -663,15 +565,6 @@ export default function App(): React.ReactElement {
   };
 
   useEffect(() => {
-    setSelectedError(null);
-    if (projectPage !== 'insights' || !selectedProject) {
-      setErrors(null);
-      return;
-    }
-    window.api.getRecentErrors(selectedProject).then(setErrors);
-  }, [projectPage, selectedProject]);
-
-  useEffect(() => {
     // Loaded together: restoring the opened project/task needs the task/project
     // maps (to validate the persisted ids still exist, and to read each
     // project's own last_selected_task_id/list_scroll) alongside the config's
@@ -693,7 +586,7 @@ export default function App(): React.ReactElement {
         if (restoredProject && remembered && tmap[remembered]?.project_id === restoredProject) {
           setSelected(remembered);
         }
-        if (lastProjectPage === 'requests' || lastProjectPage === 'codebase' || lastProjectPage === 'insights') {
+        if (lastProjectPage === 'requests' || lastProjectPage === 'codebase') {
           setProjectPage(lastProjectPage);
         }
         if (restoredProject && pmap[restoredProject].list_scroll != null) {
@@ -969,7 +862,7 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedProject]);
 
-  // Step the main tab strip (Requests/Codebase/Insights) with Ctrl+h / Ctrl+l,
+  // Step the main tab strip (Requests/Codebase) with Ctrl+h / Ctrl+l,
   // or Ctrl+Shift+←/→ (the arrow-key analog — plain ←/→ is unclaimed and used
   // unprefixed by the request-tab switcher, and Ctrl+←/→ is that switcher's
   // own modified form, so this one needs Shift on top to stay distinct one
@@ -1124,7 +1017,6 @@ export default function App(): React.ReactElement {
   const detailSelected = useDeferredValue(selected);
   const current = detailSelected ? tasks[detailSelected] : null;
   const switching = selected !== detailSelected;
-  const selectedErrorObj = selectedError ? errors?.find((e) => e.id === selectedError) ?? null : null;
 
   return (
     <div className="layout">
@@ -1232,15 +1124,6 @@ export default function App(): React.ReactElement {
           </CodebaseSearch>
         )}
 
-        {projectPage === 'insights' && (
-          <InsightsPanel
-            projectId={selectedProject}
-            errors={errors}
-            selectedErrorId={selectedError}
-            onSelectError={setSelectedError}
-          />
-        )}
-
         {projectPage === 'requests' && (
           <ul className={`task-list density-${density}`} ref={listRef}>
             {list.length === 0 && (
@@ -1336,23 +1219,6 @@ export default function App(): React.ReactElement {
           </>
         )}
 
-        {projectPage === 'insights' && (
-          <>
-            {selectedErrorObj ? (
-              <ErrorDetail
-                error={selectedErrorObj}
-                onOpenTask={(taskId) => {
-                  setProjectPage('requests');
-                  setSelected(taskId);
-                }}
-              />
-            ) : (
-              <div className="placeholder">
-                {errors && errors.length > 0 ? 'Select an error to see its details.' : 'No errors recorded yet.'}
-              </div>
-            )}
-          </>
-        )}
       </main>
 
       {showToken && <TokenSettings onClose={() => setShowToken(false)} />}

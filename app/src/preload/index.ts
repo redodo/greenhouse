@@ -55,8 +55,6 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'createProject', args),
   moveProject: (id: string, direction: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'moveProject', { id, direction }),
-  getRecentErrors: (projectId: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'getRecentErrors', { projectId }),
   createTask: (args: {
     title: string;
     requestText: string;

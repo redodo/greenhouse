@@ -3770,63 +3770,6 @@ code {
   box-shadow: inset 2px 0 var(--accent);
 }
 
-/* Insights tab: main-pane error detail ------------------------------------- */
-.error-detail {
-  margin-top: 20px;
-}
-.error-detail-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.error-detail-message {
-  flex: 1;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text);
-}
-.error-detail-date {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 12px;
-}
-.error-detail-task-link {
-  display: block;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 4px 10px;
-  margin-bottom: 16px;
-  color: var(--accent);
-  cursor: pointer;
-  font-size: 12px;
-}
-.error-detail-task-link:hover {
-  background: var(--panel2);
-}
-.error-detail-subhead {
-  margin: 16px 0 4px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.error-detail-stack {
-  margin: 0;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--panel2);
-  font-family: var(--font-mono);
-  font-variant-ligatures: var(--mono-ligatures);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
 
 /* ---- live previews (design/live-preview.md) ---------------------------- */
 /* A strip of runnable demo variants under an agent's "submitted for review"

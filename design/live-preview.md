@@ -111,7 +111,7 @@ localhost bind (the port never answers) and says so.
     unique, persistent port block. Safe because the clone + Claude session live
     on the `/workspace` bind mount. Post-fix containers just `podman start`
     (retry-once-then-recreate as a net). Every step is logged to the server's
-    stderr; terminal failures also record an `error_event` (Insights page).
+    stderr.
 - `stopPreview({taskId})`: re-freeze the container (`podman stop` kills the dev
   server too), unless a real turn is currently using it. The clone/session
   persist on the bind mount, so a later launch or review round thaws cleanly.

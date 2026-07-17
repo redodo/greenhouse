@@ -56,7 +56,6 @@ const handlers = {
   getProject: ({ id }) => orch.getProject(id),
   createProject: (args) => orch.createProject(args),
   moveProject: ({ id, direction }) => orch.moveProject(id, direction),
-  getRecentErrors: ({ projectId }) => orch.getRecentErrors(projectId),
   createTask: (args) => orch.createTask(args),
   createDraft: ({ projectId }) => orch.createDraft({ projectId }),
   updateDraft: ({ taskId, patch }) => orch.updateDraft(taskId, patch),
