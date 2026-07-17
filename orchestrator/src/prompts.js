@@ -67,6 +67,17 @@ export function buildPrompt(reason, task, extra = {}) {
     `input from the human in between (the tool result confirming success is not new input). ` +
     `Never fabricate evidence (e.g. screenshotting a hand-made mockup and presenting it as ` +
     `the real app) — if you can't verify something, say so plainly instead. ` +
+    `Keep your commit history clean by rewriting it, not appending to it: on every turn ` +
+    `where you change code, first reconsider the commits already on the branch, then fold ` +
+    `your new work into them — amend, reorder, squash, or reword — so the branch always ` +
+    `reads as the minimal, coherent series of commits you'd have written if you'd gotten it ` +
+    `right the first time, never a pile of "fix", "address review", or "actually do X" ` +
+    `commits stacked on the ones they supersede. Do this rewrite non-interactively — there ` +
+    `is no editor attached, so reach for \`git commit --amend\`, \`git reset --soft\`, and ` +
+    `\`GIT_SEQUENCE_EDITOR\`/\`GIT_EDITOR\`-scripted rebases rather than a bare ` +
+    `\`git rebase -i\` (which will hang waiting on an editor). This is safe to do freely: ` +
+    `your branch is a throwaway clone nobody else has pulled, and the review re-anchors every ` +
+    `open comment to your rewritten commits each time you submit. ` +
     `If you ever need to rebase your branch onto "${base}" (including on your own initiative ` +
     `mid-task, not just when asked to), run \`git fetch host ${base}\` then ` +
     `\`git rebase FETCH_HEAD\` — do NOT run \`git rebase ${base}\` or \`git rebase ` +
@@ -114,7 +125,10 @@ export function buildPrompt(reason, task, extra = {}) {
         guardrails +
         `\n\nThe human submitted review comments:\n${extra.comments}\n\n` +
         `For each comment, at your discretion: reply_to_comment, dispute_comment, or ` +
-        `make a change and resolve_comment (with the fixing commit shas). You need not act ` +
+        `make a change and resolve_comment (with the fixing commit shas). When you change ` +
+        `code, fold the fix into the existing commits by rewriting history (see above) ` +
+        `instead of tacking on a follow-up commit, and pass the resulting commit shas to ` +
+        `resolve_comment. You need not act ` +
         `on every comment. Keep each reply short — a sentence or two, like a human author ` +
         `replying inline, not a report. When done, call submit_for_review (reason ` +
         `"addressed_comments") including a short \`reply\` to the human summarizing how you ` +
