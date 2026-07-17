@@ -34,6 +34,7 @@ function PreviewModal({
   onClose: () => void;
 }): React.ReactElement {
   const [closing, setClosing] = useState(false);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   // Play the exit transition before actually unmounting, mirroring the
   // activity side sheet's enter/exit pattern.
   const requestClose = (): void => {
@@ -51,6 +52,12 @@ function PreviewModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // Route key-presses to the demo instead of the app behind it: without this,
+  // opening the modal leaves focus on whatever the click landed on (or the
+  // body), so keystrokes meant for the demo keep hitting Greenhouse.
+  useEffect(() => {
+    if (url) iframeRef.current?.focus();
+  }, [url]);
   return (
     <div
       className={`preview-modal-backdrop${closing ? ' closing' : ''}`}
@@ -79,7 +86,14 @@ function PreviewModal({
           </span>
         </div>
         {url ? (
-          <iframe className="preview-modal-frame" src={url} sandbox={IFRAME_SANDBOX} title={label} />
+          <iframe
+            ref={iframeRef}
+            className="preview-modal-frame"
+            src={url}
+            sandbox={IFRAME_SANDBOX}
+            title={label}
+            onLoad={() => iframeRef.current?.focus()}
+          />
         ) : (
           <div className="preview-modal-loading">
             <span className="spinner" /> Starting demo…
