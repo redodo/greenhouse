@@ -72,11 +72,19 @@ export function buildPrompt(reason, task, extra = {}) {
     `your new work into them — amend, reorder, squash, or reword — so the branch always ` +
     `reads as the minimal, coherent series of commits you'd have written if you'd gotten it ` +
     `right the first time, never a pile of "fix", "address review", or "actually do X" ` +
-    `commits stacked on the ones they supersede. Do this rewrite non-interactively — there ` +
-    `is no editor attached, so reach for \`git commit --amend\`, \`git reset --soft\`, and ` +
-    `\`GIT_SEQUENCE_EDITOR\`/\`GIT_EDITOR\`-scripted rebases rather than a bare ` +
-    `\`git rebase -i\` (which will hang waiting on an editor). This is safe to do freely: ` +
-    `your branch is a throwaway clone nobody else has pulled, and the review re-anchors every ` +
+    `commits stacked on the ones they supersede. The common case is a small change that ` +
+    `belongs inside a commit already on the branch: figure out which commit it belongs in ` +
+    `and fold it there — do NOT settle for a fresh commit on top just because reaching back ` +
+    `is more work. If it belongs in the branch tip, \`git commit --amend --no-edit\`. If it ` +
+    `belongs in an earlier commit, use the fixup workflow: stage the change, ` +
+    `\`git commit --fixup=<target-sha>\`, then squash it in non-interactively with ` +
+    `\`GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <target-sha>^\` ` +
+    `(use \`--root\` in place of \`<target-sha>^\` if the target is the branch's first ` +
+    `commit). Do every history rewrite non-interactively — there is no editor attached, so ` +
+    `a bare \`git rebase -i\` or anything that opens \`GIT_EDITOR\` will hang; script it ` +
+    `(\`GIT_SEQUENCE_EDITOR=true\`/\`GIT_EDITOR=true\` accepts the todo/message as-is) or ` +
+    `use \`git commit --amend\` / \`git reset --soft\`. This is safe to do freely: your ` +
+    `branch is a throwaway clone nobody else has pulled, and the review re-anchors every ` +
     `open comment to your rewritten commits each time you submit. ` +
     `If you ever need to rebase your branch onto "${base}" (including on your own initiative ` +
     `mid-task, not just when asked to), run \`git fetch host ${base}\` then ` +
@@ -125,10 +133,12 @@ export function buildPrompt(reason, task, extra = {}) {
         guardrails +
         `\n\nThe human submitted review comments:\n${extra.comments}\n\n` +
         `For each comment, at your discretion: reply_to_comment, dispute_comment, or ` +
-        `make a change and resolve_comment (with the fixing commit shas). When you change ` +
-        `code, fold the fix into the existing commits by rewriting history (see above) ` +
-        `instead of tacking on a follow-up commit, and pass the resulting commit shas to ` +
-        `resolve_comment. You need not act ` +
+        `make a change and resolve_comment. When a comment asks for a code change — however ` +
+        `small — do NOT tack it on as a new "address review" commit: find the commit already ` +
+        `on the branch that the change belongs in and fold it there by rewriting history ` +
+        `(the fixup workflow above), then pass that amended commit's sha to resolve_comment. ` +
+        `A one-line tweak landing as its own commit on top is exactly the noise to avoid. ` +
+        `You need not act ` +
         `on every comment. Keep each reply short — a sentence or two, like a human author ` +
         `replying inline, not a report. When done, call submit_for_review (reason ` +
         `"addressed_comments") including a short \`reply\` to the human summarizing how you ` +

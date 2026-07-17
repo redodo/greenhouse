@@ -282,7 +282,15 @@ const TOOLS = [
             'before/after screenshot: `![after](sandbox-file:relative/path.png)` for a file ' +
             'already saved in your workspace (fastest), or an inline `data:` URI.',
         },
-        commits: { type: 'array', items: { type: 'string' } },
+        commits: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'SHAs of the commit(s) the fix now lives in. Prefer folding the change into ' +
+            'the existing commit it belongs in (git commit --amend, or --fixup + ' +
+            'rebase --autosquash) and passing that commit\'s new sha here — not a fresh ' +
+            '"address review" commit stacked on top of the branch.',
+        },
       },
     },
   },
