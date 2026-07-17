@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS project (
   name             TEXT NOT NULL,
   host_gitdir      TEXT NOT NULL,          -- absolute path to the repo (worktree, its .git, or bare)
   last_used_branch TEXT,                   -- base branch of the last request created for this project
+  context_dirs     TEXT,                   -- JSON array of default extra context dirs new requests inherit
   created_at       INTEGER NOT NULL,
   updated_at       INTEGER NOT NULL
 );
@@ -215,6 +216,9 @@ const MIGRATIONS = [
   // backfills it from created_at order.
   ['project', 'sort_order', 'INTEGER'],
   ['task', 'system_paused', 'INTEGER NOT NULL DEFAULT 0'],
+  // Default extra context dirs applied to every new request in this project
+  // (each request can still drop them) — JSON array of absolute host paths.
+  ['project', 'context_dirs', 'TEXT'],
 ];
 
 function migrate(db) {

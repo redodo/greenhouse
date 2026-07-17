@@ -273,6 +273,37 @@ export class Orchestrator extends EventEmitter {
     this.emit('project:updated', this.getProject(b.id));
   }
 
+  // Update a project's editable settings — its display name and the default
+  // extra context dirs new requests inherit (design/orchestrator.md §2a). Only
+  // the keys present in the patch are touched. The repository path is
+  // intentionally not editable: moving a project's repo isn't supported yet.
+  // Emits project:updated so the sidebar title and open settings refresh live.
+  updateProject(id, { name, contextDirs } = {}) {
+    const project = this.getProject(id);
+    if (!project) throw new Error('no such project');
+    const fields = {};
+    if (name !== undefined) {
+      const n = String(name || '').trim();
+      if (!n) throw new Error('project name required');
+      fields.name = n;
+    }
+    if (contextDirs !== undefined) {
+      const ctx = Array.isArray(contextDirs)
+        ? contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+        : [];
+      fields.context_dirs = JSON.stringify(ctx);
+    }
+    if (Object.keys(fields).length) {
+      const sets = Object.keys(fields).map((k) => `${k}=?`).join(', ');
+      this.db
+        .prepare(`UPDATE project SET ${sets}, updated_at=? WHERE id=?`)
+        .run(...Object.values(fields), now(), id);
+    }
+    const updated = this.getProject(id);
+    this.emit('project:updated', updated);
+    return updated;
+  }
+
   createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort, accountId }) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
@@ -349,13 +380,22 @@ export class Orchestrator extends EventEmitter {
     const ws = path.join(this.config.tasksRoot, id);
     const t = now();
     const baseBranch = project.last_used_branch || 'origin/master';
+    // Seed the draft with the project's default extra context dirs — new
+    // requests inherit them (the compose form can still drop any per-request).
+    let inheritedCtx = [];
+    try {
+      const arr = JSON.parse(project.context_dirs || '[]');
+      if (Array.isArray(arr)) inheritedCtx = arr;
+    } catch {
+      inheritedCtx = [];
+    }
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
            workspace_dir,context_dirs,lifecycle,run_state,draft_saved,created_at,updated_at)
          VALUES (?,?,?,?,?,?,?,?,?, 'DRAFT','idle',0, ?, ?)`,
       )
-      .run(id, '', '', baseBranch, project.host_gitdir, projectId, uuid, ws, JSON.stringify([]), t, t);
+      .run(id, '', '', baseBranch, project.host_gitdir, projectId, uuid, ws, JSON.stringify(inheritedCtx), t, t);
     const task = this.getTask(id);
     this.emit('task:updated', task);
     return id;

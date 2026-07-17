@@ -53,6 +53,8 @@ const api = {
   getProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getProject', { id }),
   createProject: (args: { name: string; hostGitDir: string }) =>
     ipcRenderer.invoke('orchestrator:cmd', 'createProject', args),
+  updateProject: (id: string, patch: { name?: string; contextDirs?: string[] }) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'updateProject', { id, ...patch }),
   moveProject: (id: string, direction: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'moveProject', { id, direction }),
   createTask: (args: {

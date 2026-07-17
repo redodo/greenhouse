@@ -55,6 +55,7 @@ const handlers = {
   listProjects: () => orch.listProjects(),
   getProject: ({ id }) => orch.getProject(id),
   createProject: (args) => orch.createProject(args),
+  updateProject: ({ id, name, contextDirs }) => orch.updateProject(id, { name, contextDirs }),
   moveProject: ({ id, direction }) => orch.moveProject(id, direction),
   createTask: (args) => orch.createTask(args),
   createDraft: ({ projectId }) => orch.createDraft({ projectId }),

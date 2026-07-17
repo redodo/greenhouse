@@ -501,8 +501,40 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   justify-content: space-between;
   padding: 14px 16px 8px;
 }
+.side-head-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
 .brand {
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Gear next to the project title — opens the per-project settings modal.
+   Same affordance as the review bar's files-changed-view gear (.layout-gear). */
+.side-head-gear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 3px;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.side-head-gear:hover {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--panel2);
+}
+.side-head-gear .rail-svg {
+  width: 15px;
+  height: 15px;
 }
 .new-btn {
   background: #2f7d4f; /* same green as the Adopt button */

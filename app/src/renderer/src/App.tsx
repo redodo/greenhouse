@@ -3,6 +3,7 @@ import type { Config, Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
+import ProjectSettingsModal from './ProjectSettingsModal';
 import TaskDetail from './TaskDetail';
 import DraftDetail from './DraftDetail';
 import CodebaseTree from './CodebaseTree';
@@ -500,6 +501,7 @@ export default function App(): React.ReactElement {
   const [showToken, setShowToken] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
+  const [showProjectSettings, setShowProjectSettings] = useState(false);
   // Projects are the nav rail's sections (Discord-server style); the
   // requests sidebar shows whichever project is selected here.
   const [projects, setProjects] = useState<Record<string, Project>>({});
@@ -1135,7 +1137,19 @@ export default function App(): React.ReactElement {
 
       <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
         <div className="side-head">
-          <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
+          <span className="side-head-title">
+            <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
+            {selectedProject && projects[selectedProject] && (
+              <button
+                className="side-head-gear"
+                title="Project settings"
+                aria-label="Project settings"
+                onClick={() => setShowProjectSettings(true)}
+              >
+                <GearIcon />
+              </button>
+            )}
+          </span>
           <button
             className="new-btn"
             title="New request (press r; Ctrl/⌘-click or middle-click to open in a new window)"
@@ -1285,6 +1299,12 @@ export default function App(): React.ReactElement {
             selectProject(id);
             setShowNewProject(false);
           }}
+        />
+      )}
+      {showProjectSettings && selectedProject && projects[selectedProject] && (
+        <ProjectSettingsModal
+          project={projects[selectedProject]}
+          onClose={() => setShowProjectSettings(false)}
         />
       )}
     </div>

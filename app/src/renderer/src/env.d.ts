@@ -121,6 +121,7 @@ export type Project = {
   name: string;
   host_gitdir: string;
   last_used_branch: string | null;
+  context_dirs: string | null; // JSON array of default extra context dirs new requests inherit
   list_scroll: number | null; // request-list scrollTop, restored across restarts
   last_selected_task_id: string | null; // last request open in this project
   codebase_expanded_dirs: string | null; // JSON array of expanded dir paths, Codebase tab tree
@@ -270,6 +271,7 @@ declare global {
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
+      updateProject(id: string, patch: { name?: string; contextDirs?: string[] }): Promise<Project>;
       moveProject(id: string, direction: number): Promise<void>;
       createTask(a: {
         title: string;

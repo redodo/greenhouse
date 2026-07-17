@@ -101,6 +101,7 @@ CREATE TABLE project (
   id             TEXT PRIMARY KEY,
   name           TEXT NOT NULL,
   host_gitdir    TEXT NOT NULL,          -- absolute path to the repo (worktree, its .git, or bare)
+  context_dirs   TEXT,                   -- JSON array of default extra context dirs new requests inherit
   created_at     INTEGER NOT NULL,
   updated_at     INTEGER NOT NULL
 );
@@ -113,11 +114,16 @@ since so much of the git-ops path (`ensureContainer`, `hostRepoDir`,
 
 The nav rail shows projects the way Discord shows servers — one icon per
 project, with an always-present "add project" action below the list — and the
-request sidebar shows whichever project is currently selected. Deliberately
-minimal for now (just a name + a repo path). Per-project toolchain layering
-lives in the repo itself (`.adoption/Containerfile`, see
-`container-sandbox.md`'s "Per-project Containerfile extension"), not here —
-projects stay a thin repo-path grouping.
+request sidebar shows whichever project is currently selected. A gear next to
+the project title (mirroring the review view's files-changed gear) opens a
+**project settings** modal (`updateProject`) that renames the project and
+manages `context_dirs` — default extra context directories every new request
+in the project inherits (`createDraft` seeds the draft with them; the compose
+form can still drop any per-request). The repository path is shown there but
+not editable — moving a project's repo isn't supported yet. Otherwise kept
+minimal: per-project toolchain layering lives in the repo itself
+(`.adoption/Containerfile`, see `container-sandbox.md`'s "Per-project
+Containerfile extension"), not on the project row.
 
 The rail's order is `project.sort_order` (an integer, defaulting to
 append-at-end for new projects), not `created_at` — the selected project can
