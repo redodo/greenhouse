@@ -336,6 +336,7 @@ samp {
   user-select: none;
 }
 .rail-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -378,10 +379,18 @@ samp {
 /* Discord-server-style project list: scrolls independently of the pinned
    token/config buttons below (pushed down by .rail-spacer). */
 .rail-projects {
+  position: relative; /* keeps each item's offsetTop a clean in-content offset for useFlipMove, see App.tsx */
   display: flex;
   flex-direction: column;
   gap: 4px;
   overflow-y: auto;
+}
+/* Reordering (Ctrl+Shift+K/J etc.) always swaps the selected project with one
+   neighbor, so the two flip-animate past each other — raise the selected one
+   above the neighbor it's crossing so it reads as "the thing you moved"
+   rather than whichever one happens to land later in the DOM. */
+.project-item.active {
+  z-index: 1;
 }
 .rail-avatar {
   position: relative;

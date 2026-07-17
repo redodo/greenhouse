@@ -617,6 +617,10 @@ export default function App(): React.ReactElement {
   // switching projects or back from Codebase always lands at the top.
   const listRef = useRef<HTMLUListElement>(null);
   const listScrollMemory = useRef<Record<string, number>>({});
+  // Nav rail project list — flip-animated the same way as the request list
+  // (see useFlipMove) so Ctrl+Shift+K/J / Ctrl+PageUp/PageDown reordering
+  // slides the two swapped projects past each other instead of snapping.
+  const railProjectsRef = useRef<HTMLDivElement>(null);
   // Guards the settings-save effect below from firing (and clobbering the
   // persisted lastProjectId/lastProjectPage with pre-load defaults) before
   // the startup config fetch below has applied the restored values.
@@ -886,6 +890,10 @@ export default function App(): React.ReactElement {
   );
   const renderedEntries = useAnimatedEntries(listEntries, selectedProject);
   useFlipMove(listRef, selectedProject);
+  // The rail's own project order is never disjoint the way the per-project
+  // task list is (it's the same set of projects regardless of selection), so
+  // there's no "switched" case to reset on — a stable resetKey is enough.
+  useFlipMove(railProjectsRef, null);
 
   // Move the selection through the (inbox-ordered) request list:
   // Ctrl+↑/↓ (not Shift — that's the project switcher below), or vim-style
@@ -1124,10 +1132,11 @@ export default function App(): React.ReactElement {
         <div className="rail-logo" title="Greenhouse">
           <LogoIcon />
         </div>
-        <div className="rail-projects">
+        <div className="rail-projects" ref={railProjectsRef}>
           {projectList.map((p) => (
             <button
               key={p.id}
+              data-flip-key={p.id}
               className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}`}
               title={p.name}
               onClick={() => selectProject(p.id)}
