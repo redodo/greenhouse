@@ -1321,8 +1321,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-variant-ligatures: var(--mono-ligatures);
 }
 /* Portaled to <body> and fixed-positioned (see BaseBranchEditor) so it escapes
-   the subhead's overflow:clip; overrides .path-suggestions' absolute/right:0. */
-.base-edit-suggestions {
+   the subhead's overflow:clip. The compound selector out-specifies the base
+   .path-suggestions rule (which is defined later in this file) so its
+   position:absolute / right:0 / z-index:20 don't win by source order — the
+   dropdown must sit above the sticky header (z-index 40), not below its tabs. */
+.path-suggestions.base-edit-suggestions {
   position: fixed;
   right: auto;
   z-index: 50;
