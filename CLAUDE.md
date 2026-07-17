@@ -56,6 +56,7 @@ bun install
 bun run dev          # launch the Electron window (electron-vite dev)
 bun run build        # bundle main/preload/renderer, no display needed
 bun run preview      # preview a production build
+bun run test         # renderer component tests (Vitest + jsdom), one pass
 ```
 
 If `bun run dev` fails with "Electron uninstall" (a Node ≥26 extraction bug),
@@ -79,10 +80,14 @@ node bin/demo.js                 # bin: adoption-demo; needs node >=22.5
 `bin/demo.js` is the closest thing to an integration test: it spins up a scratch
 git repo + a real `Orchestrator`, creates a task against the real
 `adoption-agent:real` container image, and asserts the task reaches
-`AWAITING_REVIEW` with the agent's commit landed under its own identity. There is
-**no unit test suite and no lint/format config** in this repo (no
-jest/vitest/eslint/prettier configs) — verification is these demo/integration
-scripts plus manual runs through the app.
+`AWAITING_REVIEW` with the agent's commit landed under its own identity. For the
+orchestrator there is still **no unit test suite** — verification there is these
+demo/integration scripts plus manual runs through the app. The `app/` renderer,
+however, now has a **Vitest + jsdom + Testing Library** suite (`cd app && bun run
+test`; config in `app/vitest.config.ts`, tests are `*.test.tsx` next to the code)
+that renders components in isolation with `window.api` stubbed — no Electron main
+process or orchestrator involved. There is still **no lint/format config**
+(no eslint/prettier).
 
 Requires: system `node` on PATH (the orchestrator server is spawned by the app
 under system Node, not Electron's bundled one, because it needs `node:sqlite`),

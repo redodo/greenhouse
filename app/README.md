@@ -69,6 +69,19 @@ orchestrator CLI demo).
 npm run build
 ```
 
+## Tests (renderer, headless)
+
+```sh
+bun run test         # vitest run — one pass, exits
+bun run test:watch   # vitest — re-run on change
+```
+
+Renderer component tests run under Vitest + jsdom + Testing Library (config in
+`vitest.config.ts`, global setup in `src/renderer/test/setup.ts`). They render a
+component in isolation and stub the `window.api` surface per-case, so no Electron
+main process, Podman, or orchestrator is involved. Test files live next to the
+code as `*.test.tsx`.
+
 ## Screenshotting the app (headless)
 
 ```sh
