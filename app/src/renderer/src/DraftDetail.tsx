@@ -149,6 +149,12 @@ export default function DraftDetail({
   const requestAttach = useAttachments(initialSplit.urls);
   const [baseBranch, setBaseBranch] = useState(task.base_branch);
   const [contextDirs, setContextDirs] = useState<string[]>(() => parseContextDirs(task.context_dirs));
+  // The context dirs the draft was seeded with (the project's defaults, which
+  // every new request inherits). Captured once at mount so `dirty` can tell
+  // "still at the inherited defaults" apart from "user added/removed one" —
+  // otherwise a project with default context dirs makes every untouched request
+  // look dirty and pop the discard prompt on Cancel.
+  const seededContextDirs = useRef(parseContextDirs(task.context_dirs));
   const [ctxDraft, setCtxDraft] = useState('');
   const [model, setModel] = useState(task.model ?? '');
   const [effort, setEffort] = useState(task.effort ?? '');
@@ -220,8 +226,11 @@ export default function DraftDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attachKey]);
 
+  const contextDirsChanged =
+    contextDirs.length !== seededContextDirs.current.length ||
+    contextDirs.some((d, i) => d !== seededContextDirs.current[i]);
   const dirty =
-    !!title.trim() || !!requestText.trim() || contextDirs.length > 0 || !requestAttach.isEmpty;
+    !!title.trim() || !!requestText.trim() || contextDirsChanged || !requestAttach.isEmpty;
 
   const addCtx = () => {
     const d = ctxDraft.trim();
