@@ -1837,6 +1837,17 @@ export function ThreadCard({
     await window.api.setThreadStatus(taskId, thread.id, status);
     onReload();
   };
+  // An unsent pending comment (never seen by the agent) can be discarded
+  // outright; anything already submitted carries history and can't be deleted.
+  const deletable =
+    thread.submitted === 0 &&
+    !thread.agent_action &&
+    !thread.comments.some((c) => c.author === 'agent');
+  const deleteThread = async () => {
+    if (!window.confirm('Delete this pending comment? This cannot be undone.')) return;
+    await window.api.deleteThread(taskId, thread.id);
+    onReload();
+  };
 
   return (
     <div className={`thread ${thread.status}`}>
@@ -1887,6 +1898,11 @@ export function ThreadCard({
               <button onClick={() => setStatus('open')}>Reopen</button>
             ) : (
               <button onClick={() => setStatus('resolved')}>Resolve</button>
+            )}
+            {deletable && (
+              <button className="thread-delete" onClick={deleteThread}>
+                Delete
+              </button>
             )}
           </div>
         </div>

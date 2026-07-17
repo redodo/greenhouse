@@ -314,6 +314,7 @@ declare global {
       }): Promise<string>;
       replyToThread(taskId: string, threadId: string, body: string): Promise<void>;
       setThreadStatus(taskId: string, threadId: string, status: 'open' | 'resolved'): Promise<void>;
+      deleteThread(taskId: string, threadId: string): Promise<void>;
       submitReview(taskId: string, note?: string): Promise<void>;
       adoptTask(taskId: string, branch?: string): Promise<{ branch: string; sha: string }>;
       mergeTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;

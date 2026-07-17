@@ -84,6 +84,7 @@ const handlers = {
   addComment: (args) => orch.addComment(args),
   replyToThread: (args) => orch.replyToThread(args),
   setThreadStatus: (args) => orch.setThreadStatus(args),
+  deleteThread: (args) => orch.deleteThread(args),
   submitReview: ({ taskId, note }) => orch.submitReview(taskId, note),
   adoptTask: ({ taskId, branch }) => orch.adoptTask(taskId, branch),
   mergeTask: ({ taskId }) => orch.mergeTask(taskId),

@@ -106,6 +106,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'replyToThread', { taskId, threadId, body }),
   setThreadStatus: (taskId: string, threadId: string, status: 'open' | 'resolved') =>
     ipcRenderer.invoke('orchestrator:cmd', 'setThreadStatus', { taskId, threadId, status }),
+  deleteThread: (taskId: string, threadId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'deleteThread', { taskId, threadId }),
   submitReview: (taskId: string, note?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'submitReview', { taskId, note }),
   adoptTask: (taskId: string, branch?: string) =>

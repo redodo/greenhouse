@@ -3478,6 +3478,14 @@ tr.hunk.gap-only td {
   font-size: 12px;
   padding: 4px 10px;
 }
+.thread-actions .thread-delete {
+  margin-left: auto;
+  color: #d17c7c;
+}
+.thread-actions .thread-delete:hover {
+  border-color: #8a2a2a;
+  color: #e88;
+}
 .composer textarea {
   font-family: var(--font-sans);
 }

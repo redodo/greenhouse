@@ -1127,6 +1127,28 @@ export class Orchestrator extends EventEmitter {
     this.emit('thread:updated', { taskId, threadId });
   }
 
+  // Human deletes a pending review comment thread they haven't sent yet.
+  // Only a thread that has never reached the agent is deletable — one that was
+  // already submitted (even if reopened by a later reply) carries conversation
+  // history the agent has seen, so it can't be silently thrown away. A thread
+  // is "unsent" when it's pending (submitted=0), the agent hasn't acted on it,
+  // and it contains no agent-authored comments.
+  deleteThread({ taskId, threadId }) {
+    const th = this.db
+      .prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`)
+      .get(threadId, taskId);
+    if (!th) throw new Error('no such thread');
+    const agentComment = this.db
+      .prepare(`SELECT 1 FROM comment WHERE thread_id=? AND author='agent' LIMIT 1`)
+      .get(threadId);
+    if (th.submitted !== 0 || th.agent_action || agentComment) {
+      throw new Error('only an unsent pending comment can be deleted');
+    }
+    this.db.prepare(`DELETE FROM comment WHERE thread_id=?`).run(threadId);
+    this.db.prepare(`DELETE FROM thread WHERE id=?`).run(threadId);
+    this.emit('thread:updated', { taskId, threadId });
+  }
+
   // Submit the pending comments as one review batch to the agent.
   submitReview(taskId, note) {
     const task = this.getTask(taskId);
