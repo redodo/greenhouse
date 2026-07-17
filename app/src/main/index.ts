@@ -50,6 +50,19 @@ function enableZoom(win: BrowserWindow): void {
   });
 }
 
+// Ctrl+R force-reloads this window's renderer. A backup for when part of the
+// UI (e.g. an input) becomes unresponsive — reloading resets all renderer
+// state and event listeners without restarting the whole app.
+function enableForceReload(win: BrowserWindow): void {
+  const wc = win.webContents;
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
+    if (input.key.toLowerCase() !== 'r') return;
+    event.preventDefault();
+    wc.reload();
+  });
+}
+
 // DevTools are off by default (dev mode disabled): block the keyboard
 // shortcuts that open them and drop the right-click "Inspect Element" entry.
 // Reads devModeEnabled live on every event, so toggling the setting takes
@@ -191,6 +204,7 @@ function createWindow(): void {
   else if (saved?.isMinimized) mainWin.minimize();
   enableZoom(mainWin);
   enableDevToolsGuard(mainWin);
+  enableForceReload(mainWin);
   loadRenderer(mainWin);
   mainWin.on('close', () => saveMainWindowState(mainWin!));
   // Closing the main window closes all spawned (popout/compose) windows too.
@@ -238,6 +252,7 @@ function spawnWindow(
   const win = new BrowserWindow(winOpts);
   enableZoom(win);
   enableDevToolsGuard(win);
+  enableForceReload(win);
   win.once('ready-to-show', () => {
     win.show();
     win.focus();
