@@ -1295,6 +1295,38 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
   font-size: 12px;
 }
+.base.editable {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+}
+.base.editable:hover {
+  background: var(--panel2);
+  color: var(--text);
+}
+/* Inline base-branch editor (subhead): compact autocomplete input in place of
+   the `base:` badge. Fixed width so it doesn't stretch the subhead badge row;
+   its suggestion dropdown is portaled and tracks the input's width (below). */
+.base-edit {
+  display: inline-block;
+  width: 200px;
+}
+.base-edit-input {
+  width: 100%;
+  padding: 2px 6px;
+  margin-bottom: 0;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+}
+/* Portaled to <body> and fixed-positioned (see BaseBranchEditor) so it escapes
+   the subhead's overflow:clip; overrides .path-suggestions' absolute/right:0. */
+.base-edit-suggestions {
+  position: fixed;
+  right: auto;
+  z-index: 50;
+}
 .pause-btn {
   font-size: 12px;
   padding: 4px 10px;

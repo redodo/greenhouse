@@ -233,6 +233,121 @@ function ContextDirsBadge({ dirs }: { dirs: string[] }): React.ReactElement {
   );
 }
 
+// Inline base-branch editor for the subhead: click the `base:` badge to swap it
+// for this branch-autocomplete input (same widget as the compose forms). Commit
+// on Enter / choosing a suggestion / blur; Escape cancels. A single-shot
+// `committed` guard keeps the trailing blur from re-firing after Enter/choose.
+function BaseBranchEditor({
+  initial,
+  hostGitDir,
+  onCommit,
+  onCancel,
+}: {
+  initial: string;
+  hostGitDir: string;
+  onCommit: (v: string) => void;
+  onCancel: () => void;
+}): React.ReactElement {
+  const [value, setValue] = useState(initial);
+  const [branches, setBranches] = useState<string[]>([]);
+  const [open, setOpen] = useState(true);
+  const [highlight, setHighlight] = useState(0);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const committed = useRef(false);
+
+  useEffect(() => {
+    if (!hostGitDir.trim()) return;
+    let cancelled = false;
+    window.api.listBranches(hostGitDir).then((b) => {
+      if (!cancelled) setBranches(b);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hostGitDir]);
+
+  const filtered = value
+    ? branches.filter((b) => b.toLowerCase().includes(value.toLowerCase()))
+    : branches;
+
+  // The suggestion list is portaled to <body> and fixed-positioned under the
+  // input: the subhead it lives in uses `overflow: clip` for the sticky-header
+  // shrink, which would otherwise clip a normal absolutely-positioned dropdown.
+  useLayoutEffect(() => {
+    if (!open || !filtered.length) {
+      setPos(null);
+      return;
+    }
+    const r = inputRef.current?.getBoundingClientRect();
+    if (r) setPos({ left: r.left, top: r.bottom + 2, width: r.width });
+  }, [open, filtered.length, value]);
+
+  const commit = (v: string): void => {
+    if (committed.current) return;
+    committed.current = true;
+    onCommit(v);
+  };
+  const cancel = (): void => {
+    committed.current = true; // suppress the trailing blur-commit
+    onCancel();
+  };
+
+  return (
+    <div className="path-field base-edit">
+      <input
+        ref={inputRef}
+        className="base-edit-input"
+        autoFocus
+        placeholder="Base branch"
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setOpen(true);
+          setHighlight(0);
+        }}
+        onBlur={() => setTimeout(() => commit(value), 120)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' && filtered.length) {
+            e.preventDefault();
+            setHighlight((h) => Math.min(h + 1, filtered.length - 1));
+          } else if (e.key === 'ArrowUp' && filtered.length) {
+            e.preventDefault();
+            setHighlight((h) => Math.max(h - 1, 0));
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            commit(open && filtered[highlight] ? filtered[highlight] : value);
+          } else if (e.key === 'Escape') {
+            e.stopPropagation();
+            cancel();
+          }
+        }}
+      />
+      {pos &&
+        createPortal(
+          <ul
+            className="path-suggestions base-edit-suggestions"
+            style={{ left: pos.left, top: pos.top, width: pos.width }}
+          >
+            {filtered.map((b, i) => (
+              <li
+                key={b}
+                className={i === highlight ? 'active' : ''}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  commit(b);
+                }}
+              >
+                {b}
+              </li>
+            ))}
+          </ul>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
 // Right-pane detail for the selected task, organized in GitHub-PR-style tabs:
 // Conversation (the linear time-stamped exchange with the agent), Commits,
 // Checks, and Files changed (the review diff).
@@ -261,6 +376,7 @@ export default function TaskDetail({
   const [sheetKey, setSheetKey] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(task.title);
+  const [editingBase, setEditingBase] = useState(false);
   const [tab, setTab] = useState<ReviewTab>('conversation');
   // Kept in sync so the scroll handler below (defined in an effect keyed only
   // on task.id, so it doesn't get recreated on every tab switch) can read the
@@ -283,13 +399,13 @@ export default function TaskDetail({
     ? (accounts.find((a) => a.id === task.account_id) ?? accounts[0])?.label
     : null;
 
-  // Only needed for the standalone popout's title badge — the main window
-  // already shows the project in its sidebar header.
+  // Fetched for the base-branch editor's branch autocomplete (it needs the
+  // project's repo path) and, only in the standalone popout, the project-name
+  // badge next to the title (the main window shows it in the sidebar header).
   const [project, setProject] = useState<Project | null>(null);
   useEffect(() => {
-    if (!standalone) return;
     window.api.getProject(task.project_id).then((p) => setProject(p ?? null));
-  }, [standalone, task.project_id]);
+  }, [task.project_id]);
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
   // shrink continuously with scroll position. A scroll handler maps the first
@@ -763,6 +879,26 @@ export default function TaskDetail({
     setEditingTitle(false);
   };
 
+  // A finished task reads its diff from a frozen base sha, so its base can't
+  // change; everything else in flight can be retargeted.
+  const canEditBase = !['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle);
+  const saveBase = async (next: string): Promise<void> => {
+    setEditingBase(false);
+    const b = next.trim();
+    if (!b || b === task.base_branch) return;
+    // Retargeting already-reviewed work re-runs the agent to rebase onto the new
+    // base — confirm before spending a turn. With nothing submitted yet there's
+    // no branch to move, so it just updates the target silently.
+    if (task.head_commit && !confirm(`Change base to ${b}? The agent will rebase its work onto ${b}.`)) {
+      return;
+    }
+    try {
+      await window.api.changeBaseBranch(task.id, b);
+    } catch (e: any) {
+      alert('Change base failed: ' + (e?.message || e));
+    }
+  };
+
   const contextDirs: string[] = (() => {
     try {
       return JSON.parse(task.context_dirs || '[]');
@@ -826,7 +962,22 @@ export default function TaskDetail({
             {task.lifecycle}
           </span>
           <code className="id">{task.id}</code>
-          <span className="base">base: {task.base_branch}</span>
+          {editingBase && canEditBase ? (
+            <BaseBranchEditor
+              initial={task.base_branch}
+              hostGitDir={project?.host_gitdir ?? ''}
+              onCommit={saveBase}
+              onCancel={() => setEditingBase(false)}
+            />
+          ) : (
+            <span
+              className={`base${canEditBase ? ' editable' : ''}`}
+              title={canEditBase ? 'Click to change the base branch' : undefined}
+              onClick={canEditBase ? () => setEditingBase(true) : undefined}
+            >
+              base: {task.base_branch}
+            </span>
+          )}
           {task.model && <span className="base">model: {task.model}</span>}
           {task.effort && <span className="base">effort: {task.effort}</span>}
           {accountLabel && <span className="base">account: {accountLabel}</span>}

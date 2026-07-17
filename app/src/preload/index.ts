@@ -75,6 +75,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'startDraft', { taskId, patch }) as Promise<string>,
   renameTask: (taskId: string, title: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'renameTask', { taskId, title }),
+  changeBaseBranch: (taskId: string, baseBranch: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'changeBaseBranch', { taskId, baseBranch }),
   markTaskRead: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'markTaskRead', { taskId }),
   answerClarification: (taskId: string, answers: string) =>
