@@ -54,12 +54,22 @@ function enableZoom(win: BrowserWindow): void {
 // shortcuts that open them and drop the right-click "Inspect Element" entry.
 // Reads devModeEnabled live on every event, so toggling the setting takes
 // effect immediately for already-open windows too.
+//
+// F12/Ctrl+Shift+I are normally wired up by Electron's default application
+// menu (the "Toggle Developer Tools" role's accelerator), but that menu is
+// removed app-wide via Menu.setApplicationMenu(null) below (it's what hides
+// the native File/Edit/View bar). With no menu, those accelerators no longer
+// fire on their own, so this handler has to actually call toggleDevTools()
+// itself when dev mode is on rather than just relying on preventDefault()'s
+// absence to let a default handler run.
 function enableDevToolsGuard(win: BrowserWindow): void {
   const wc = win.webContents;
   wc.on('before-input-event', (event, input) => {
-    if (devModeEnabled || input.type !== 'keyDown') return;
+    if (input.type !== 'keyDown') return;
     const toggleCombo = (input.control || input.meta) && input.shift && input.key.toLowerCase() === 'i';
-    if (input.key === 'F12' || toggleCombo) event.preventDefault();
+    if (input.key !== 'F12' && !toggleCombo) return;
+    event.preventDefault();
+    if (devModeEnabled) wc.toggleDevTools();
   });
   wc.on('context-menu', (event, params) => {
     if (!devModeEnabled) return;
