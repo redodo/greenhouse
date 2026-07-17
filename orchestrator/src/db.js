@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS task (
   activity_log   TEXT,                     -- JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
   docker_enabled INTEGER NOT NULL DEFAULT 0, -- vestigial: every task now runs DinD unconditionally
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
+  system_paused  INTEGER NOT NULL DEFAULT 0, -- container frozen by app shutdown, not the human — resume() on next boot, and only these
   unread         INTEGER NOT NULL DEFAULT 0, -- set on ai->human turn-take, cleared by markTaskRead
   viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
   draft_saved    INTEGER NOT NULL DEFAULT 0, -- DRAFT lifecycle only: 0 = freshly-composed (Cancel discards), 1 = kept via "Create as draft"
@@ -213,6 +214,7 @@ const MIGRATIONS = [
   // backfill reason as task.project_id above — migrateProjectOrder() below
   // backfills it from created_at order.
   ['project', 'sort_order', 'INTEGER'],
+  ['task', 'system_paused', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 function migrate(db) {

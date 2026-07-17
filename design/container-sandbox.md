@@ -369,10 +369,21 @@ THAW             → podman start task-<id>       # for a review-reply or rebase
 ADOPT            → (host does rebase+ff pull from the clone, then)
                    podman rm -f task-<id> && rm -rf ~/.adoption/tasks/<id>   # destroy
 ABANDON          → container stopped; bind mount kept until manual prune
+APP SHUTDOWN     → podman pause task-<id>         # on every still-running container
+                   (cgroup freeze in place — not a kill; a human-paused
+                    container is left as-is)
+APP STARTUP      → podman unpause task-<id>       # only containers the app itself
+                   paused on the previous shutdown, before reconcile() replays
+                   any in-flight turn
 ```
 
 - **Freeze = stop** (not pause): fully releases memory/CPU and the concurrency
   slot; resume works because session + clone live on the bind mount.
+- **App-shutdown pause is a real `podman pause`** (unlike Freeze above):
+  it suspends the exec'd `claude` process exactly where it is, memory and all,
+  so a graceful app quit never has to SIGKILL a turn mid-flight (which could
+  otherwise surface as a `claude exit 1` FAILED task) — see
+  `design/orchestrator.md` §9.
 - **Adopt destroys** the container *and* the workspace dir — the only consuming
   path.
 - **Abandon** keeps the workspace dir (and its `signals.jsonl` audit log) until

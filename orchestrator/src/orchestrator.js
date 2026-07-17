@@ -124,13 +124,30 @@ export class Orchestrator extends EventEmitter {
     this.previewIdleTimers = new Map();
   }
 
-  start() {
+  async start() {
+    // Must land before reconcile()/tick(): a still-paused container reports
+    // isRunning=true (paused is a suspended-running state, not stopped), so
+    // ensureContainer's thaw check would skip it and any exec against it
+    // (including the replayed turn reconcile() is about to requeue) would
+    // hang against a frozen cgroup.
+    await this.unpauseSystemPaused();
     this.reconcile(); // recover orphaned turns from a previous run (orchestrator.md §9)
     this.watcher.start();
     // wake periodically so blocked tasks get requeued when their backoff elapses
     // (no other event would trigger a tick while everything is blocked/idle).
     this.wakeTimer = setInterval(() => this.tick(), 30_000);
     this.tick();
+  }
+
+  // Undo stop()'s shutdown-time pause for every container it froze itself —
+  // never a container the human explicitly paused (task.paused), which must
+  // stay exactly as they left it.
+  async unpauseSystemPaused() {
+    const rows = this.db.prepare(`SELECT id, container FROM task WHERE system_paused=1`).all();
+    for (const { id, container } of rows) {
+      if (container) await unpause(container).catch(() => {});
+      this.updateTask(id, { system_paused: 0 });
+    }
   }
 
   // On boot, no turn from a previous process can still be running (the claude
@@ -151,30 +168,52 @@ export class Orchestrator extends EventEmitter {
     if (stale.length) this.emit('reconciled', { count: stale.length });
   }
 
-  // Kill every in-flight `podman exec ... claude` turn and wait for it to
-  // actually exit before returning. reconcile() assumes a task left
-  // 'running' died with the previous process — that's only true if this
-  // actually kills them; otherwise the orphaned exec (reparented, not a
-  // child of this process anymore) keeps driving the session to completion
-  // while the next boot's reconcile() replays the same turn via `--resume`,
-  // producing two live claude processes on one session (seen in practice).
+  // Pause (podman pause: a cgroup freeze, distinct from the stop/start
+  // "freeze/thaw" between turns) every running container in place instead of
+  // tearing down its in-flight `claude` turn — SIGTERM/SIGKILLing the exec
+  // mid-turn is what produced the occasional `claude exit 1` FAILED task on
+  // app shutdown. Marks system_paused so start()/unpauseSystemPaused() knows
+  // to unpause these (and only these — never a container the human already
+  // paused via pauseTask) on next boot; reconcile() then replays the
+  // in-flight turn via `--resume` exactly as it already does for a hard
+  // crash. A container we can't pause (or that isn't running) falls back to
+  // the previous kill-with-grace behavior, so an orphaned exec never
+  // outlives this process and drives its session unattended (seen in
+  // practice).
   async stop() {
     this.watcher.stop();
     if (this.wakeTimer) clearInterval(this.wakeTimer);
     for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
     this.previewIdleTimers.clear();
+
+    const containers = this.db
+      .prepare(`SELECT id, container FROM task WHERE container IS NOT NULL AND paused=0`)
+      .all();
+    const pausedIds = new Set();
     await Promise.all(
-      [...this.runningProcs.values()].map(
-        (proc) =>
-          new Promise((resolve) => {
-            const t = setTimeout(() => proc.kill('SIGKILL'), TERMINAL_SIGNAL_GRACE_MS);
-            proc.once('exit', () => {
-              clearTimeout(t);
-              resolve();
-            });
-            proc.kill('SIGTERM');
-          }),
-      ),
+      containers.map(async ({ id, container }) => {
+        if (!(await isRunning(container))) return;
+        if (await pause(container).catch(() => false)) {
+          this.updateTask(id, { system_paused: 1 });
+          pausedIds.add(id);
+        }
+      }),
+    );
+
+    await Promise.all(
+      [...this.runningProcs.entries()]
+        .filter(([taskId]) => !pausedIds.has(taskId))
+        .map(
+          ([, proc]) =>
+            new Promise((resolve) => {
+              const t = setTimeout(() => proc.kill('SIGKILL'), TERMINAL_SIGNAL_GRACE_MS);
+              proc.once('exit', () => {
+                clearTimeout(t);
+                resolve();
+              });
+              proc.kill('SIGTERM');
+            }),
+        ),
     );
   }
 
@@ -1305,7 +1344,7 @@ export class Orchestrator extends EventEmitter {
     return this.db
       .prepare(
         `SELECT tn.* FROM turn tn JOIN task tk ON tk.id = tn.task_id
-         WHERE tn.status='queued' AND tk.run_state='idle' AND tk.paused=0
+         WHERE tn.status='queued' AND tk.run_state='idle' AND tk.paused=0 AND tk.system_paused=0
          ORDER BY tn.enqueued_at LIMIT 1`,
       )
       .get();

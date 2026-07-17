@@ -315,6 +315,15 @@ no container exec needed.
   app) → reset to `idle`, keep its `turn` row `queued` for replay. Reconcile
   container existence with `podman ps -a`; recreate/stop as needed. No in-flight
   work is lost because turns are replayable and sessions persist on disk.
+- **Graceful shutdown**: rather than killing an in-flight `claude` turn (which
+  could surface as a `claude exit 1` FAILED task), `Orchestrator#stop()` first
+  tries `podman pause` on every running, not-already-human-paused container —
+  a cgroup freeze, not a kill — and marks the task `system_paused`. Only a
+  container it couldn't pause falls back to the old SIGTERM/SIGKILL-with-grace
+  path. On the next boot, `unpauseSystemPaused()` unpauses exactly the
+  containers it marked (never one the human paused via the Pause button)
+  before `reconcile()` runs, so the requeued turn replays against a
+  container that's actually usable.
 
 ---
 
