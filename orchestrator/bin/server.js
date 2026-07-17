@@ -87,6 +87,7 @@ const handlers = {
   submitReview: ({ taskId, note }) => orch.submitReview(taskId, note),
   adoptTask: ({ taskId, branch }) => orch.adoptTask(taskId, branch),
   mergeTask: ({ taskId }) => orch.mergeTask(taskId),
+  forceApplyTask: ({ taskId }) => orch.forceApplyTask(taskId),
   launchPreview: (args) => orch.launchPreview(args),
   closePreview: (args) => orch.closePreview(args),
   refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),

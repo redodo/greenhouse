@@ -317,6 +317,7 @@ declare global {
       submitReview(taskId: string, note?: string): Promise<void>;
       adoptTask(taskId: string, branch?: string): Promise<{ branch: string; sha: string }>;
       mergeTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
+      forceApplyTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
       launchPreview(
         taskId: string,
         previewId: string,

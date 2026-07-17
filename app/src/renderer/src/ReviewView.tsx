@@ -707,6 +707,25 @@ export default function ReviewView({
       setBusy('');
     }
   };
+  const forceApply = async () => {
+    if (
+      !confirm(
+        `Force apply this work to ${base}, overwriting it in your repo?\n\n` +
+          `${base} is reset to exactly this work — any commits currently on ${base} that ` +
+          `aren't part of it are discarded (not a merge). Use this when the agent was told ` +
+          `to rework ${base} itself.`,
+      )
+    )
+      return;
+    setBusy('force-applying');
+    try {
+      await window.api.forceApplyTask(taskId);
+    } catch (e: any) {
+      alert('Force apply failed: ' + (e?.message || e));
+    } finally {
+      setBusy('');
+    }
+  };
   const refresh = async () => {
     setBusy('refreshing');
     try {
@@ -854,18 +873,14 @@ export default function ReviewView({
             >
               Adopt as branch…
             </button>
-            <button
-              className="adopt"
-              onClick={mergeToBase}
-              disabled={!!busy || working || review.mergeability === 'CONFLICTS'}
-              title={
-                review.mergeability === 'CONFLICTS'
-                  ? `Resolve conflicts with ${base} first`
-                  : `Merge this work into ${base} in your repo`
-              }
-            >
-              {busy === 'merging' ? 'Merging…' : `Merge to ${base}`}
-            </button>
+            <MergeMenu
+              base={base}
+              busy={busy}
+              working={working}
+              mergeConflicts={review.mergeability === 'CONFLICTS'}
+              onMerge={mergeToBase}
+              onForceApply={forceApply}
+            />
           </>
         )}
         <LayoutMenu layout={diffLayout} onChange={chooseLayout} />
@@ -979,6 +994,85 @@ export default function ReviewView({
 // The choice is a global app setting (persisted the moment it's picked and
 // broadcast to every open window), so this doubles as the "control it from the
 // files-changed view" affordance the config modal also exposes.
+// Split button: primary "Merge to {base}" plus a caret opening extra apply
+// options. "Force apply" lives here rather than as its own top-level button
+// because it's the rarer, destructive sibling of Merge — same target ({base}),
+// different (overwrite vs. fast-forward) semantics. Unlike Merge it's not gated
+// by mergeability (the whole point is applying a rework that diverged from base),
+// so the caret stays enabled even when the primary Merge is disabled on conflicts.
+function MergeMenu({
+  base,
+  busy,
+  working,
+  mergeConflicts,
+  onMerge,
+  onForceApply,
+}: {
+  base: string;
+  busy: string;
+  working: boolean;
+  mergeConflicts: boolean;
+  onMerge: () => void;
+  onForceApply: () => void;
+}): React.ReactElement {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const busyAny = !!busy || working;
+  const label = busy === 'merging' ? 'Merging…' : busy === 'force-applying' ? 'Applying…' : `Merge to ${base}`;
+  return (
+    <div className="merge-menu" ref={ref}>
+      <button
+        className="adopt merge-primary"
+        onClick={onMerge}
+        disabled={busyAny || mergeConflicts}
+        title={
+          mergeConflicts ? `Resolve conflicts with ${base} first` : `Merge this work into ${base} in your repo`
+        }
+      >
+        {label}
+      </button>
+      <button
+        className="adopt merge-caret"
+        onClick={() => setOpen((o) => !o)}
+        disabled={busyAny}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="More apply options"
+      >
+        ▾
+      </button>
+      {open && (
+        <div className="merge-menu-pop" role="menu">
+          <button
+            className="mm-item"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onForceApply();
+            }}
+          >
+            <span className="mm-title">Force apply to {base}</span>
+            <span className="mm-desc">Overwrite {base} with this work, discarding what&apos;s there</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function LayoutMenu({
   layout,
   onChange,

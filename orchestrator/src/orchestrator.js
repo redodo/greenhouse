@@ -28,6 +28,7 @@ import {
   mergeability,
   adopt,
   mergeToBase,
+  forceApplyToBase,
   MergeConflictError,
   migrateLine,
   commitList,
@@ -1279,6 +1280,38 @@ export class Orchestrator extends EventEmitter {
         `rebase onto the latest ${task.base_branch}. (${e.message})`,
       );
     }
+    this.updateTask(taskId, {
+      lifecycle: 'MERGED',
+      adopted_branch: result.branch,
+      adopted_sha: result.taskSha,
+      adopted_base_sha: baseSha,
+    });
+    this.persistActivity(taskId); // snapshot before the workspace is wiped
+    await this.destroyTask(taskId);
+    this.emit('task:updated', this.getTask(taskId));
+    return result;
+  }
+
+  // Force apply to base: force-overwrite the host repo's base branch to point
+  // at the task's work as-is (no rebase, no fast-forward requirement), then
+  // destroy the task. Unlike Merge to base, this is NOT gated by mergeability —
+  // the point is to let a rework that diverged from base *become* base,
+  // discarding whatever is currently on base. Lands as the same MERGED
+  // lifecycle (base advanced to this work), just via an overwrite.
+  async forceApplyTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const cloneDir = this.cloneRepoDir(task);
+    const baseSha =
+      resolveBaseTip(this.hostRepoDir(task), cloneDir, task.base_branch) ||
+      git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out ||
+      null;
+    const result = forceApplyToBase({
+      hostRepoDir: this.hostRepoDir(task),
+      cloneRepoDir: this.cloneRepoDir(task),
+      taskBranch: `task/${task.id}`,
+      base: task.base_branch,
+    });
     this.updateTask(taskId, {
       lifecycle: 'MERGED',
       adopted_branch: result.branch,

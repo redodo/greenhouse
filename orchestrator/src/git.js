@@ -306,6 +306,46 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
   return { branch: base, baseSha, taskSha: sha };
 }
 
+// --- Force apply to base -----------------------------------------------------
+// Force-overwrite the host repo's base branch to point at the task's work
+// exactly as it is — no rebase, no fast-forward requirement, NOT gated by
+// mergeability. The point is to let a rework that diverged from base *become*
+// base: when the agent was told to rework the base branch itself, the result
+// generally isn't a descendant of the current base tip, so neither Adopt (new
+// branch) nor Merge (linear fast-forward) fits. Commits currently on base that
+// aren't part of the task's work are discarded. If base is checked out in the
+// host worktree it must be clean, and the working tree is reset to the new tip;
+// otherwise the ref is force-updated without touching any worktree.
+export function forceApplyToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
+  if (!base) throw new Error('a base branch is required');
+
+  if (git(hostRepoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${base}`]).code !== 0) {
+    throw new Error(`base branch "${base}" does not exist in the host repo`);
+  }
+  const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', base]);
+  const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
+
+  // bring the task commits' objects into the host repo
+  gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
+
+  const bare = git(hostRepoDir, ['rev-parse', '--is-bare-repository']).out === 'true';
+  const head = git(hostRepoDir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  const isCheckedOut = !bare && head.code === 0 && head.out === base;
+
+  if (isCheckedOut) {
+    // Working tree is on base — require it clean, then reset hard so the
+    // overwrite shows up in the user's working tree too.
+    if (git(hostRepoDir, ['status', '--porcelain']).out) {
+      throw new Error(`working tree at ${base} has uncommitted changes — commit or stash first`);
+    }
+    gitOrThrow(hostRepoDir, ['reset', '--hard', sha]);
+  } else {
+    // base isn't checked out — force-update the ref, no ancestry check.
+    gitOrThrow(hostRepoDir, ['update-ref', `refs/heads/${base}`, sha]);
+  }
+  return { branch: base, baseSha, taskSha: sha };
+}
+
 // --- project Containerfile extension (container-sandbox.md §3) -------------
 // Read `.adoption/Containerfile` from the BASE branch tip only — never the
 // task branch/clone — so the agent can extend its own sandbox only by getting

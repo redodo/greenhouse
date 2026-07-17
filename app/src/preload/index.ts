@@ -111,6 +111,8 @@ const api = {
   adoptTask: (taskId: string, branch?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'adoptTask', { taskId, branch }),
   mergeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'mergeTask', { taskId }),
+  forceApplyTask: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'forceApplyTask', { taskId }),
   launchPreview: (taskId: string, previewId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'launchPreview', { taskId, previewId }) as Promise<{
       url: string;

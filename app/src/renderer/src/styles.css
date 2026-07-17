@@ -2403,6 +2403,60 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .review-bar .adopt:disabled {
   opacity: 0.4;
 }
+/* Split button: primary "Merge to {base}" + caret for extra apply options. */
+.merge-menu {
+  position: relative;
+  display: inline-flex;
+}
+.review-bar .merge-menu .merge-primary {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.review-bar .merge-menu .merge-caret {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  margin-left: -1px; /* collapse the shared border into one seam */
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left-color: rgba(255, 255, 255, 0.25);
+  font-size: 10px;
+}
+.merge-menu-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 260px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.review-bar .merge-menu-pop .mm-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+}
+.review-bar .merge-menu-pop .mm-item:hover {
+  background: var(--panel2);
+}
+.mm-title {
+  font-weight: 600;
+}
+.mm-desc {
+  font-size: 11px;
+  color: var(--muted);
+}
 .merge {
   font-size: 11px;
   font-weight: 600;
