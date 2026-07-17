@@ -27,6 +27,7 @@
   --border: #4a2a6a; /* brighter purple dividers */
   --surface-hover: #3a2666; /* hovered rows/cards */
   --nav-rail: #20122a; /* slightly lighter than the sidebar (--panel) */
+  --rail-hover: #25163c; /* project rail hover: between --nav-rail and the avatar's --panel2, so hovering reads as a highlight without matching (and blending with) the icon disc */
   --scrollbar-hover: #6a4a8a; /* brighter thumb on hover */
   --scrollbar-active: #8a6aaa; /* lighter still while grabbed */
   --muted-tint: #9683b8; /* low-contrast purple — de-emphasized rows (e.g. done tasks), not a gray */
@@ -111,6 +112,7 @@
   --border: hsl(var(--hue) calc(43% * var(--sat)) 29%);
   --surface-hover: hsl(var(--hue) calc(46% * var(--sat)) 28%);
   --nav-rail: hsl(var(--hue) calc(40% * var(--sat)) 12%);
+  --rail-hover: hsl(var(--hue) calc(45% * var(--sat)) 16%);
   --scrollbar-hover: hsl(var(--hue) calc(30% * var(--sat)) 42%);
   --scrollbar-active: hsl(var(--hue) calc(27% * var(--sat)) 54%);
   --muted-tint: hsl(var(--hue) calc(27% * var(--sat)) 62%);
@@ -141,6 +143,7 @@
      distinct nav strip; darker grounds it, and keeps .rail-item:hover's
      lighter --panel2 reading as a highlight either way. */
   --nav-rail: hsl(var(--hue) calc(35% * var(--sat)) 78%);
+  --rail-hover: hsl(var(--hue) calc(35% * var(--sat)) 82%);
   --scrollbar-hover: hsl(var(--hue) calc(25% * var(--sat)) 62%);
   --scrollbar-active: hsl(var(--hue) calc(25% * var(--sat)) 52%);
   --muted-tint: hsl(var(--hue) calc(20% * var(--sat)) 42%);
@@ -352,6 +355,14 @@ samp {
   background: var(--panel2); /* lighter than the rail so it stands out */
   border-color: transparent;
   color: var(--text);
+}
+/* Projects get their own (dimmer) hover fill: --panel2 is also the avatar
+   disc's own resting background, so using it here would make a hovered
+   project's row blend into its icon. --rail-hover sits strictly between the
+   rail and the icon so the hover still stands out from the rail but doesn't
+   wash out the disc sitting on top of it. */
+.project-item:hover:not(:disabled) {
+  background: var(--rail-hover);
 }
 .rail-item.active {
   background: var(--panel2);
