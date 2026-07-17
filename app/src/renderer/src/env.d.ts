@@ -126,6 +126,7 @@ export type Project = {
   codebase_expanded_dirs: string | null; // JSON array of expanded dir paths, Codebase tab tree
   codebase_active_file: string | null; // last file selected in the Codebase tab
   codebase_scroll_top: number | null; // codebase file viewer scrollTop, restored across restarts
+  sort_order: number; // nav-rail position, manually reorderable (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown)
   created_at: number;
   updated_at: number;
 };
@@ -280,6 +281,7 @@ declare global {
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
+      moveProject(id: string, direction: number): Promise<void>;
       getRecentErrors(projectId: string): Promise<ErrorEvent[]>;
       createTask(a: {
         title: string;

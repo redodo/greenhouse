@@ -196,20 +196,42 @@ export class Orchestrator extends EventEmitter {
     resolveHostRepoDir(dir); // throws if it's not a git repo — surfaced to the New Project form
     const id = randomUUID().slice(0, 8);
     const t = now();
+    // New projects join the end of the nav rail — one past the current max
+    // sort_order (COALESCE handles the very first project, where MAX is NULL).
+    const { next } = this.db.prepare(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM project`).get();
     this.db
-      .prepare(`INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES (?,?,?,?,?)`)
-      .run(id, n, dir, t, t);
+      .prepare(`INSERT INTO project (id,name,host_gitdir,sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?)`)
+      .run(id, n, dir, next, t, t);
     const project = this.getProject(id);
     this.emit('project:created', project);
     return project;
   }
 
   listProjects() {
-    return this.db.prepare(`SELECT * FROM project ORDER BY created_at ASC`).all();
+    return this.db.prepare(`SELECT * FROM project ORDER BY sort_order ASC`).all();
   }
 
   getProject(id) {
     return this.db.prepare(`SELECT * FROM project WHERE id=?`).get(id);
+  }
+
+  // Move the selected project up (-1) or down (+1) in the nav rail
+  // (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown) by swapping sort_order with
+  // whichever neighbor is adjacent in the current ranking — a plain
+  // two-row swap regardless of any gaps left by earlier moves/backfills.
+  moveProject(id, direction) {
+    const projects = this.listProjects();
+    const i = projects.findIndex((p) => p.id === id);
+    if (i < 0) return;
+    const j = i + direction;
+    if (j < 0 || j >= projects.length) return;
+    const a = projects[i];
+    const b = projects[j];
+    const t = now();
+    this.db.prepare(`UPDATE project SET sort_order=?, updated_at=? WHERE id=?`).run(b.sort_order, t, a.id);
+    this.db.prepare(`UPDATE project SET sort_order=?, updated_at=? WHERE id=?`).run(a.sort_order, t, b.id);
+    this.emit('project:updated', this.getProject(a.id));
+    this.emit('project:updated', this.getProject(b.id));
   }
 
   // Its own table, not a generic UI-event stream — errors want a richer,

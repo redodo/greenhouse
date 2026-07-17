@@ -119,6 +119,12 @@ lives in the repo itself (`.adoption/Containerfile`, see
 `container-sandbox.md`'s "Per-project Containerfile extension"), not here —
 projects stay a thin repo-path grouping.
 
+The rail's order is `project.sort_order` (an integer, defaulting to
+append-at-end for new projects), not `created_at` — the selected project can
+be manually reordered with Ctrl-Shift-K/J (up/down) or Ctrl-PageUp/PageDown,
+which swap `sort_order` with whichever neighbor is adjacent in the current
+ranking and no-op at either end.
+
 **Renderer UI state.** So relaunching the app resumes where the user left
 off, "where the user left off" is split by whose data it is, not lumped into
 one blob:

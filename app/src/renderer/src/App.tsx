@@ -779,7 +779,7 @@ export default function App(): React.ReactElement {
     }
   }, [selected, tasks]);
 
-  const projectList = Object.values(projects).sort((a, b) => a.created_at - b.created_at);
+  const projectList = Object.values(projects).sort((a, b) => a.sort_order - b.sort_order);
   // Which projects have at least one task an agent is actively working on right
   // now (same running-and-not-paused test that shows the per-task spinner) —
   // their rail avatar morphs with the selected loader instead of sitting still.
@@ -919,7 +919,7 @@ export default function App(): React.ReactElement {
   // arrow-key analog, since plain Ctrl+↑/↓ is already taken by request-level
   // navigation above — Shift bumps it up a level, mirroring how j/k already
   // steps from request- to project-level by adding Ctrl), walking the nav
-  // rail in the same (created_at) order it's rendered in.
+  // rail in its sort_order.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const isVim = !e.shiftKey && (e.key === 'j' || e.key === 'k');
@@ -937,6 +937,29 @@ export default function App(): React.ReactElement {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [projectList, selectedProject, projects, tasks]);
+
+  // Reorder the selected project itself (as opposed to switching selection,
+  // above) with Ctrl+Shift+K/J, or Ctrl+PageUp/PageDown (the arrow-key
+  // analog — Page keys rather than ↑/↓ since Ctrl+↑/↓ and Ctrl+Shift+↑/↓ are
+  // already the project switcher above). Persists via the orchestrator,
+  // which swaps sort_order with whichever neighbor is adjacent and no-ops at
+  // either end; the resulting project:updated events patch `projects` and
+  // projectList re-sorts.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      const isLetter = e.shiftKey && (k === 'k' || k === 'j');
+      const isPage = !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown');
+      if (!e.ctrlKey || e.metaKey || e.altKey || !(isLetter || isPage)) return;
+      if (isTypingTarget(e)) return;
+      if (!selectedProject) return;
+      e.preventDefault();
+      const dir = k === 'j' || e.key === 'PageDown' ? 1 : -1;
+      window.api.moveProject(selectedProject, dir);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedProject]);
 
   // Step the main tab strip (Requests/Codebase/Insights) with Ctrl+h / Ctrl+l,
   // or Ctrl+Shift+←/→ (the arrow-key analog — plain ←/→ is unclaimed and used

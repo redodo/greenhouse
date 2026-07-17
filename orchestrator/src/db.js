@@ -226,6 +226,11 @@ const MIGRATIONS = [
   ['turn', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   ['turn', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   ['turn', 'cache_creation_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  // Manual nav-rail position (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown move the
+  // selected project up/down). Nullable here for the same ALTER-TABLE-can't-
+  // backfill reason as task.project_id above — migrateProjectOrder() below
+  // backfills it from created_at order.
+  ['project', 'sort_order', 'INTEGER'],
 ];
 
 function migrate(db) {
@@ -257,6 +262,15 @@ function migrateProjects(db) {
   db.prepare(`UPDATE task SET project_id=? WHERE project_id IS NULL OR project_id=''`).run(project.id);
 }
 
+// One-time data migration: backfill sort_order for rows that predate the
+// column, in their existing created_at order — so adding manual reordering
+// doesn't itself reorder anyone's nav rail.
+function migrateProjectOrder(db) {
+  const rows = db.prepare(`SELECT id FROM project WHERE sort_order IS NULL ORDER BY created_at ASC`).all();
+  const stmt = db.prepare(`UPDATE project SET sort_order=? WHERE id=?`);
+  rows.forEach((row, i) => stmt.run(i, row.id));
+}
+
 export function openDb(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -264,6 +278,7 @@ export function openDb(dbPath) {
   db.exec(SCHEMA);
   migrate(db);
   migrateProjects(db);
+  migrateProjectOrder(db);
   // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
   // request.created) was ripped out as unused — drop any table a
   // pre-existing DB already created for it.
