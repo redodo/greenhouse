@@ -441,7 +441,7 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
   scale: 1;
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
-    m3-scale 0.6s ease-in-out infinite;
+    m3-scale 2.4s ease-in-out infinite;
 }
 html:not([data-project-icon-anim='off']) .project-item.active .rail-avatar.working::before {
   background: var(--accent);
@@ -1020,7 +1020,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   transform: scale(1.2);
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
-    m3-scale 0.6s ease-in-out infinite;
+    m3-scale 2.4s ease-in-out infinite;
 }
 .task-item .ti-title {
   flex: 1;
@@ -3599,19 +3599,20 @@ button.primary {
   scale: 1.2;
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
-    m3-scale 0.6s ease-in-out infinite;
+    m3-scale 2.4s ease-in-out infinite;
 }
-/* one throb per shape transition (0.6s = 4.2s / 7 shapes): stay put, then a
-   small swell that settles back exactly as the morph lands. Baseline bumped
-   to the same 1.2 scale as `.spinner` above (the animation's `scale` values
-   replace the static property while it runs), keeping the +6% throb relative
-   to that bigger baseline instead of shrinking back down to 1. */
+/* one throb every 4th shape transition (2.4s = 0.6s beat * 4), not every
+   beat: stay put through 3 silent beats, then a small swell that settles
+   back exactly as the 4th beat's morph lands. Baseline bumped to the same
+   1.2 scale as `.spinner` above (the animation's `scale` values replace the
+   static property while it runs), keeping the +6% throb relative to that
+   bigger baseline instead of shrinking back down to 1. */
 @keyframes m3-scale {
   0%,
-  62% {
+  90.5% {
     scale: 1.2;
   }
-  85% {
+  96.25% {
     scale: 1.272;
   }
   100% {
