@@ -318,13 +318,21 @@ samp {
   display: flex;
   height: 100vh;
   overflow: hidden;
+  /* The nav-rail color paints the whole window so it shows through as the
+     frame wrapping the sidebar+detail (.workspace's border, below, is the same
+     color): this bg fills the rounded-corner notches that border leaves, so
+     the corners read as clean cut-outs into one continuous rail surface rather
+     than dark triangles. */
+  background: var(--nav-rail);
 }
 /* narrow vertical nav rail: logo + section items (extensible) */
 .nav-rail {
   flex: 0 0 64px;
   width: 64px;
   background: var(--nav-rail); /* slightly lighter than the sidebar (--panel) */
-  border-right: 1px solid var(--border);
+  /* No right border/divider: .workspace's rail-colored left border abuts the
+     rail seamlessly to read as one surface, so a divider here would just draw
+     a stray line inside that shared band. */
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -474,10 +482,30 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .rail-spacer {
   flex: 1;
 }
+/* The rail-colored frame around the combined sidebar+detail. Owning it on one
+   shared parent (rather than splitting borders across the sidebar and detail)
+   keeps it a single continuous rounded rectangle — the two panes sit inside as
+   flush siblings separated only by the sidebar's own 1px divider, with no
+   frame border cutting between them or bleeding at the seam. border-box + the
+   rail-colored border give the ~3px frame on the top/right/bottom (the left
+   border abuts the flush-left nav rail, same color, so it reads as one rail
+   surface); border-radius rounds the four outer corners (sidebar's left pair,
+   detail's right pair — the inner seam corners stay square); overflow:hidden
+   clips both panes to those corners. The --bg fill backs the thin seam gap the
+   resizer leaves so it matches the detail rather than showing the rail color. */
+.workspace {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  border: 3px solid var(--nav-rail);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg);
+}
 .sidebar {
   width: 300px;
   flex: 0 0 300px; /* width overridden inline; resizable */
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--border); /* subtle internal divider from the detail — the outer frame lives on .workspace */
   background: var(--panel);
   display: flex;
   flex-direction: column;

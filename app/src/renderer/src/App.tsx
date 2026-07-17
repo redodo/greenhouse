@@ -1143,160 +1143,162 @@ export default function App(): React.ReactElement {
         </button>
       </nav>
 
-      <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
-        <div className="side-head">
-          <span className="side-head-title">
-            <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
-            {selectedProject && projects[selectedProject] && (
-              <button
-                className="side-head-gear"
-                title="Project settings"
-                aria-label="Project settings"
-                onClick={() => setShowProjectSettings(true)}
-              >
-                <GearIcon />
-              </button>
-            )}
-          </span>
-          <button
-            className="new-btn"
-            title="New request (press r; Ctrl/⌘-click or middle-click to open in a new window)"
-            disabled={!selectedProject}
-            onClick={(e) => {
-              if (e.ctrlKey || e.metaKey) requestNewTaskWindow();
-              else requestNewTask();
-            }}
-            onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
-            onAuxClick={(e) => {
-              if (e.button === 1) requestNewTaskWindow();
-            }}
-          >
-            + New request
-          </button>
-        </div>
-
-        <div className="project-tabs">
-          {PROJECT_PAGES.map((p) => (
-            <button
-              key={p.key}
-              className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
-              title={p.label}
-              onClick={() => setProjectPage(p.key)}
-            >
-              <p.icon />
-              <span className="project-tab-label">{p.label}</span>
-            </button>
-          ))}
-        </div>
-
-        {projectPage === 'codebase' && (
-          <CodebaseSearch key={selectedProject} projectId={selectedProject} onOpen={openCodebaseHit}>
-            <CodebaseTree
-              projectId={selectedProject}
-              selectedFile={codebaseFile}
-              onSelectFile={selectCodebaseFile}
-              expanded={codebaseExpanded}
-              onToggle={toggleCodebaseDir}
-            />
-          </CodebaseSearch>
-        )}
-
-        {projectPage === 'requests' && (
-          <ul className={`task-list density-${density}`} ref={listRef}>
-            {list.length === 0 && (
-              <li className="empty">
-                {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
-              </li>
-            )}
-            {renderedEntries.map((e) =>
-              e.kind === 'header' ? (
-                <li
-                  key={e.key}
-                  data-flip-key={e.key}
-                  className={`task-group-header ${e.collapsed ? 'collapsed' : ''} ${e.exiting ? 'exiting' : ''} ${e.noAnim ? 'no-anim' : ''}`}
-                  title={e.collapsed ? 'Click to expand' : 'Click to collapse'}
-                  onClick={() => toggleGroup(e.groupKey)}
+      <div className="workspace">
+        <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
+          <div className="side-head">
+            <span className="side-head-title">
+              <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
+              {selectedProject && projects[selectedProject] && (
+                <button
+                  className="side-head-gear"
+                  title="Project settings"
+                  aria-label="Project settings"
+                  onClick={() => setShowProjectSettings(true)}
                 >
-                  {/* keyed by the pop nonce: an arrival remounts this span, which
-                      replays the tgh-pop keyframe; nonce 0 (no arrival yet) skips
-                      the class so the initial mount doesn't pop */}
-                  <span
-                    key={popNonces[e.groupKey] ?? 0}
-                    className={`tgh-inner ${(popNonces[e.groupKey] ?? 0) > 0 ? 'tgh-pop' : ''}`}
-                  >
-                    <ChevronIcon className={`tgh-chevron ${e.collapsed ? '' : 'open'}`} />
-                    {e.label}
-                    {/* keyed by count so a change while collapsed remounts it
-                        and replays its scale-in (see .tgh-count in styles.css) */}
-                    {e.collapsed && (
-                      <span className="tgh-count" key={e.count}>
-                        {e.count}
-                      </span>
-                    )}
-                  </span>
-                </li>
-              ) : (
-                <TaskRow
-                  key={e.key}
-                  task={e.task}
-                  isSelected={selected === e.task.id}
-                  density={density}
-                  exiting={e.exiting}
-                  noAnim={e.noAnim}
-                  onSelect={selectRow}
-                  onOpenWindow={openRowWindow}
-                />
-              ),
-            )}
-          </ul>
-        )}
-      </aside>
-
-      <div className="resizer" onMouseDown={startResize} title="Drag to resize" />
-
-      <main className={`detail ${switching ? 'switching' : ''}`}>
-        {!tokenOk && (
-          <div className="banner" onClick={() => setShowToken(true)}>
-            No valid Claude token — tasks can’t run. Click to set one.
+                  <GearIcon />
+                </button>
+              )}
+            </span>
+            <button
+              className="new-btn"
+              title="New request (press r; Ctrl/⌘-click or middle-click to open in a new window)"
+              disabled={!selectedProject}
+              onClick={(e) => {
+                if (e.ctrlKey || e.metaKey) requestNewTaskWindow();
+                else requestNewTask();
+              }}
+              onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
+              onAuxClick={(e) => {
+                if (e.button === 1) requestNewTaskWindow();
+              }}
+            >
+              + New request
+            </button>
           </div>
-        )}
 
-        {projectPage === 'codebase' && (
-          <CodebaseFileView
-            projectId={selectedProject}
-            filePath={codebaseFile}
-            initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
-            targetLine={codebaseTarget?.line ?? null}
-            targetNonce={codebaseTarget?.nonce ?? 0}
-          />
-        )}
+          <div className="project-tabs">
+            {PROJECT_PAGES.map((p) => (
+              <button
+                key={p.key}
+                className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
+                title={p.label}
+                onClick={() => setProjectPage(p.key)}
+              >
+                <p.icon />
+                <span className="project-tab-label">{p.label}</span>
+              </button>
+            ))}
+          </div>
 
-        {projectPage === 'requests' && (
-          <>
-            {switching && (
-              <div className="detail-loading" aria-hidden>
-                <span className="spinner" /> Loading…
-              </div>
-            )}
-
-            {current && isDraft(current) && (
-              <DraftDetail
-                key={current.id}
-                task={current}
-                autoFocusTitle={current.id === freshDraftId}
+          {projectPage === 'codebase' && (
+            <CodebaseSearch key={selectedProject} projectId={selectedProject} onOpen={openCodebaseHit}>
+              <CodebaseTree
+                projectId={selectedProject}
+                selectedFile={codebaseFile}
+                onSelectFile={selectCodebaseFile}
+                expanded={codebaseExpanded}
+                onToggle={toggleCodebaseDir}
               />
-            )}
-            {current && !isDraft(current) && <TaskDetail key={current.id} task={current} />}
+            </CodebaseSearch>
+          )}
 
-            {!current && (
-              <div className="placeholder">
-                {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
-              </div>
-            )}
-          </>
-        )}
+          {projectPage === 'requests' && (
+            <ul className={`task-list density-${density}`} ref={listRef}>
+              {list.length === 0 && (
+                <li className="empty">
+                  {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
+                </li>
+              )}
+              {renderedEntries.map((e) =>
+                e.kind === 'header' ? (
+                  <li
+                    key={e.key}
+                    data-flip-key={e.key}
+                    className={`task-group-header ${e.collapsed ? 'collapsed' : ''} ${e.exiting ? 'exiting' : ''} ${e.noAnim ? 'no-anim' : ''}`}
+                    title={e.collapsed ? 'Click to expand' : 'Click to collapse'}
+                    onClick={() => toggleGroup(e.groupKey)}
+                  >
+                    {/* keyed by the pop nonce: an arrival remounts this span, which
+                        replays the tgh-pop keyframe; nonce 0 (no arrival yet) skips
+                        the class so the initial mount doesn't pop */}
+                    <span
+                      key={popNonces[e.groupKey] ?? 0}
+                      className={`tgh-inner ${(popNonces[e.groupKey] ?? 0) > 0 ? 'tgh-pop' : ''}`}
+                    >
+                      <ChevronIcon className={`tgh-chevron ${e.collapsed ? '' : 'open'}`} />
+                      {e.label}
+                      {/* keyed by count so a change while collapsed remounts it
+                          and replays its scale-in (see .tgh-count in styles.css) */}
+                      {e.collapsed && (
+                        <span className="tgh-count" key={e.count}>
+                          {e.count}
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ) : (
+                  <TaskRow
+                    key={e.key}
+                    task={e.task}
+                    isSelected={selected === e.task.id}
+                    density={density}
+                    exiting={e.exiting}
+                    noAnim={e.noAnim}
+                    onSelect={selectRow}
+                    onOpenWindow={openRowWindow}
+                  />
+                ),
+              )}
+            </ul>
+          )}
+        </aside>
 
-      </main>
+        <div className="resizer" onMouseDown={startResize} title="Drag to resize" />
+
+        <main className={`detail ${switching ? 'switching' : ''}`}>
+          {!tokenOk && (
+            <div className="banner" onClick={() => setShowToken(true)}>
+              No valid Claude token — tasks can’t run. Click to set one.
+            </div>
+          )}
+
+          {projectPage === 'codebase' && (
+            <CodebaseFileView
+              projectId={selectedProject}
+              filePath={codebaseFile}
+              initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
+              targetLine={codebaseTarget?.line ?? null}
+              targetNonce={codebaseTarget?.nonce ?? 0}
+            />
+          )}
+
+          {projectPage === 'requests' && (
+            <>
+              {switching && (
+                <div className="detail-loading" aria-hidden>
+                  <span className="spinner" /> Loading…
+                </div>
+              )}
+
+              {current && isDraft(current) && (
+                <DraftDetail
+                  key={current.id}
+                  task={current}
+                  autoFocusTitle={current.id === freshDraftId}
+                />
+              )}
+              {current && !isDraft(current) && <TaskDetail key={current.id} task={current} />}
+
+              {!current && (
+                <div className="placeholder">
+                  {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
+                </div>
+              )}
+            </>
+          )}
+
+        </main>
+      </div>
 
       {showToken && <TokenSettings onClose={() => setShowToken(false)} />}
       {showConfig && <ConfigSettings onClose={() => setShowConfig(false)} />}
