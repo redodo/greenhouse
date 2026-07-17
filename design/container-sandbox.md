@@ -350,22 +350,34 @@ never open egress wholesale.
 
 ## 9. Lifecycle → container operations
 
-The resume-based turn model (`mcp-contract.md` §2) maps cleanly onto container
-ops. The orchestrator drives each turn with `podman exec`, and terminal tool
-calls end the turn:
+The persistent-session turn model (`mcp-contract.md` §2) maps cleanly onto
+container ops. The orchestrator spawns one long-lived `claude` process per task
+(`podman exec -i`) and drives each turn by writing a stream-json user message to
+its stdin; terminal tool calls end the turn (not the process):
 
 ```
 create task      → podman run (entrypoint clones, checks out task/<id>)
-run a turn       → podman exec -i task-<id> \
-                     claude -r <session_id> -p --output-format stream-json \
-                            --mcp-config /opt/adoption-agent/mcp.json
-                   (prompt written to stdin, not passed as an argv element —
-                    avoids OS argv-size limits on prompts with inlined images)
-terminal signal  → orchestrator kills the exec'd claude process (slot freed)
-FREEZE           → podman stop task-<id>        # on AWAITING_REVIEW / terminal-pending
-                   (memory/CPU released; bind mount + session state persist)
-THAW             → podman start task-<id>       # for a review-reply or rebase round
-                   then exec `claude -r …` again
+spawn session    → podman exec -i task-<id> \
+                     claude -p --input-format stream-json --output-format stream-json \
+                            --mcp-config /opt/adoption-agent/mcp.json \
+                            (--session-id <id> first time, else --resume <id>)
+                   (spawned once, kept alive across turns; only respawned after
+                    a restart or a dropped session)
+run a turn       → write {type:"user", ...prompt...} to the session's stdin
+                   (a stream-json line, not an argv element — avoids OS
+                    argv-size limits on prompts with inlined images), read to
+                    that turn's `result` event
+terminal signal  → orchestrator ends the TURN (endTurnSoon: control-protocol
+                   interrupt, keeping the process warm), slot freed
+FREEZE           → podman pause task-<id>       # on AWAITING_REVIEW / terminal-pending,
+                   (cgroup freeze IN PLACE, keeping the warm claude process — so
+                    the next turn reuses the prompt cache instead of --resume's
+                    full rebuild; bind mount + session state persist)
+                   ...or podman stop task-<id>  # if no live session remains
+                   (crash / rate limit / FAILED turn) — fully releases it
+THAW             → podman unpause task-<id>     # for a review-reply or rebase round
+                   (or podman start, if it was stopped) — no re-exec if the
+                    process is still alive; just write the next message
 ADOPT            → (host does rebase+ff pull from the clone, then)
                    podman rm -f task-<id> && rm -rf ~/.adoption/tasks/<id>   # destroy
 ABANDON          → container stopped; bind mount kept until manual prune
@@ -377,13 +389,21 @@ APP STARTUP      → podman unpause task-<id>       # only containers the app it
                    any in-flight turn
 ```
 
-- **Freeze = stop** (not pause): fully releases memory/CPU and the concurrency
-  slot; resume works because session + clone live on the bind mount.
-- **App-shutdown pause is a real `podman pause`** (unlike Freeze above):
-  it suspends the exec'd `claude` process exactly where it is, memory and all,
-  so a graceful app quit never has to SIGKILL a turn mid-flight (which could
-  otherwise surface as a `claude exit 1` FAILED task) — see
-  `design/orchestrator.md` §9.
+- **Freeze = pause when a warm session survives, stop otherwise.** `podman pause`
+  cgroup-freezes the container in place, keeping the long-lived `claude` process
+  (and its warm prompt cache) resident but consuming no CPU — the whole point of
+  the persistent-session model, since re-`--resume`ing a stopped session rebuilds
+  the cache from scratch (`mcp-contract.md` §2). When no live session remains
+  (crash / rate limit / FAILED turn), `podman stop` fully releases memory/CPU;
+  the next turn respawns and `--resume`s from the on-disk session + clone. Either
+  way the concurrency slot is freed (it tracks `run_state='running'`, not
+  container state), so many paused sessions can wait at once.
+- **App-shutdown pause** is the same `podman pause`, applied to *every* still-
+  running container (in-flight or between turns): it suspends the exec'd `claude`
+  exactly where it is so a graceful quit never SIGKILLs a turn mid-flight (which
+  could surface as a `claude exit 1` FAILED task). The in-memory processes still
+  die with the orchestrator, so the first turn after the restart respawns and
+  `--resume`s — see `design/orchestrator.md` §9.
 - **Adopt destroys** the container *and* the workspace dir — the only consuming
   path.
 - **Abandon** keeps the workspace dir (and its `signals.jsonl` audit log) until

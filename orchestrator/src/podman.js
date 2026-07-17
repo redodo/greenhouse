@@ -46,6 +46,17 @@ export function run(args, { outFile, onLine, onSpawn, input } = {}) {
   });
 }
 
+// Spawn a raw `podman` child with streaming stdio and hand it back — unlike
+// run(), this neither collects output nor resolves on exit. It's for a
+// long-lived `podman exec -i ... claude` that stays alive across turns, driven
+// turn-by-turn over stdin (orchestrator.js's ClaudeSession): the caller owns
+// its stdin/stdout parsing and lifecycle. Keeping one process alive is what
+// lets us avoid `claude --resume`, whose per-resume cache rebuild is the whole
+// reason this exists (see ClaudeSession's header).
+export function spawnPodman(args) {
+  return spawn('podman', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
 export async function execRepo(container, cmd) {
   const { code, out, err } = await run([
     'exec', container, 'bash', '-lc', `cd /workspace/repo && ${cmd}`,

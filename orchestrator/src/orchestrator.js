@@ -10,7 +10,7 @@ import { config as defaultConfig } from './config.js';
 import { openDb } from './db.js';
 import {
   run, isRunning, start, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused,
-  publishedPort, execDetached,
+  publishedPort, execDetached, spawnPodman,
   ensureImage, ensureProjectImage, validateProjectContainerfile,
 } from './podman.js';
 import { SignalWatcher } from './signals.js';
@@ -99,6 +99,149 @@ const START_LIFECYCLE = {
   rebase: 'REBASING',
 };
 
+// A long-lived `claude -p --input-format stream-json` process for one task,
+// kept alive across turns and frozen (podman pause) in between. Each turn
+// writes one user message over stdin and resolves on that turn's `result`
+// event; the process never exits between turns, so the model never pays the
+// full-cache-rebuild cost that `claude --resume`/`--continue` incurs on every
+// resume (known-issues.md "Bug 2", v2.1.69+: resuming strips the
+// deferred_tools_delta records, re-announces every tool, and shifts the whole
+// prompt prefix so it lands as cache_creation instead of cache_read). Piping
+// successive messages into one session keeps the prefix stable, so turns after
+// the first read the cache instead of rebuilding it. The session dies with the
+// orchestrator (its stdio is a child of ours); the first turn after a restart
+// falls back to `--resume` (one unavoidable rebuild) — see runTurn.
+export class ClaudeSession {
+  constructor(proc) {
+    this.proc = proc;
+    this.alive = true;
+    this.sawOutput = false;
+    // total_cost_usd on the `result` event is CUMULATIVE across the session
+    // (Agent SDK semantics), not per-turn — so a turn's own cost is the delta
+    // since the previous result. One-shot `claude` per turn (the old model)
+    // never saw this because each process reported only its own run.
+    this.lastCost = 0;
+    this.onLine = null; // the current turn's line handler (rebuilt per turn)
+    this._buf = '';
+    this._stderr = '';
+    this._lastResult = null; // most recent `result` event this turn (in-memory)
+    this._ws = null; // per-turn stream-log write stream
+    this._turnResolve = null; // resolves the in-flight turn (result or exit)
+    this._endTimers = null; // scheduled interrupt/kill for a terminal turn
+
+    proc.stdout.on('data', (d) => this._ingest(d));
+    proc.stderr.on('data', (d) => (this._stderr += d));
+    // A spawn failure (e.g. podman missing) fires 'error' with no 'exit' — mark
+    // dead and resolve any in-flight turn so runTurn doesn't hang forever.
+    proc.on('error', (e) => {
+      this.alive = false;
+      this._stderr += String(e);
+      this._resolveTurn({ exited: true, code: -1, err: this._stderr.trim(), result: this._lastResult });
+    });
+    proc.on('exit', (code) => {
+      this.alive = false;
+      // Carry the last result seen (e.g. a rate-limit result the CLI printed
+      // just before dying) so classification doesn't have to re-read the log.
+      this._resolveTurn({ exited: true, code, err: this._stderr.trim(), result: this._lastResult });
+    });
+  }
+
+  _ingest(d) {
+    if (this._ws) this._ws.write(d);
+    this.sawOutput = true;
+    this._buf += d.toString();
+    let i;
+    while ((i = this._buf.indexOf('\n')) >= 0) {
+      const line = this._buf.slice(0, i);
+      this._buf = this._buf.slice(i + 1);
+      if (!line.trim()) continue;
+      if (this.onLine) this.onLine(line);
+      // The top-level `result` event (no parent_tool_use_id — subagents never
+      // emit it) is emitted once per turn and marks the turn's end; the process
+      // then waits for the next user message.
+      let ev;
+      try { ev = JSON.parse(line); } catch { continue; }
+      if (ev.type === 'result') {
+        this._lastResult = ev;
+        this._resolveTurn({ result: ev });
+      }
+    }
+  }
+
+  _resolveTurn(outcome) {
+    this._clearEndTimers();
+    // Best-effort flush of the per-turn log for the diagnostics reader
+    // (getRecentActivity); classification uses the in-memory result, so it
+    // never depends on this reaching disk — no flush race, no wedge on a
+    // log-write error.
+    if (this._ws) { this._ws.end(); this._ws = null; }
+    const r = this._turnResolve;
+    if (!r) return;
+    this._turnResolve = null;
+    r(outcome);
+  }
+
+  // Send a user message and resolve when the turn ends (its `result` event) or
+  // the process dies first. `onLine` and `logFile` are per-turn: the long-lived
+  // process serves many turns, each with its own accounting/log target.
+  runTurn(text, { onLine, logFile }) {
+    this.onLine = onLine;
+    // Per-turn state — don't accumulate across the session's life.
+    this._stderr = '';
+    this._lastResult = null;
+    if (this._ws) { this._ws.end(); this._ws = null; }
+    if (logFile) {
+      this._ws = fs.createWriteStream(logFile);
+      this._ws.on('error', () => {}); // a log-write failure must not throw unhandled; it's best-effort
+    }
+    return new Promise((resolve) => {
+      if (!this.alive) {
+        resolve({ exited: true, code: -1, err: this._stderr.trim() || 'session not alive' });
+        return;
+      }
+      this._turnResolve = resolve;
+      const msg = { type: 'user', message: { role: 'user', content: text } };
+      try {
+        this.proc.stdin.write(JSON.stringify(msg) + '\n');
+      } catch (e) {
+        this._resolveTurn({ exited: true, code: -1, err: String(e) });
+      }
+    });
+  }
+
+  // End the current turn without killing the process: first a control-protocol
+  // interrupt (capability interrupt_receipt_v1) so the session survives for the
+  // next turn's cache; if that's ignored, SIGKILL as a last resort (the process
+  // dies, the turn resolves 'exited', and the next turn falls back to
+  // --resume). No-op unless a turn is actually in flight. Auto-cancelled the
+  // moment the turn resolves on its own (the common case: the agent stops after
+  // a terminal tool, so the `result` arrives before these ever fire).
+  scheduleTurnEnd(graceMs) {
+    if (!this.alive || !this._turnResolve || this._endTimers) return;
+    this._endTimers = [
+      setTimeout(() => this._interrupt(), graceMs),
+      setTimeout(() => this.kill('SIGKILL'), 2 * graceMs),
+    ];
+  }
+
+  _clearEndTimers() {
+    if (this._endTimers) {
+      for (const t of this._endTimers) clearTimeout(t);
+      this._endTimers = null;
+    }
+  }
+
+  _interrupt() {
+    if (!this.alive) return;
+    const req = { type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } };
+    try { this.proc.stdin.write(JSON.stringify(req) + '\n'); } catch { /* dead pipe; kill backstop covers it */ }
+  }
+
+  kill(sig = 'SIGKILL') {
+    try { this.proc.kill(sig); } catch { /* already gone */ }
+  }
+}
+
 // Orchestrator: owns the task lifecycle, schedules turns under a fixed
 // concurrency cap, drives each task's container, and maps signals.jsonl onto
 // state transitions. See design/orchestrator.md.
@@ -113,10 +256,13 @@ export class Orchestrator extends EventEmitter {
       pollMs: this.config.signalPollMs,
       onSignal: (taskId, sig) => this.applySignal(taskId, sig),
     });
-    // taskId -> in-flight `podman exec ... claude` child process for the
-    // task's current turn, so a terminal signal (mcp-contract.md §2) can end
-    // the turn immediately instead of waiting for the CLI to exit on its own.
-    this.runningProcs = new Map();
+    // taskId -> the task's long-lived ClaudeSession (a `podman exec ... claude
+    // -p --input-format stream-json` process kept alive across turns and frozen
+    // via `podman pause` in between, so successive turns reuse the prompt cache
+    // instead of paying `--resume`'s full-cache-rebuild — see ClaudeSession).
+    // A terminal signal (mcp-contract.md §2) ends the turn through this handle
+    // without killing the process.
+    this.liveSessions = new Map();
     // projectId -> AbortController for that project's in-flight codebase search,
     // so a newer real-time search kills the rg still running for the last one.
     this.searchAborters = new Map();
@@ -178,9 +324,12 @@ export class Orchestrator extends EventEmitter {
   // paused via pauseTask) on next boot; reconcile() then replays the
   // in-flight turn via `--resume` exactly as it already does for a hard
   // crash. A container we can't pause (or that isn't running) falls back to
-  // the previous kill-with-grace behavior, so an orphaned exec never
-  // outlives this process and drives its session unattended (seen in
-  // practice).
+  // the previous kill-with-grace behavior, so an orphaned session never
+  // outlives this process and drives its container unattended (seen in
+  // practice). The long-lived claude processes (liveSessions) die with this
+  // one either way; that's the accepted cost of a restart — the next turn
+  // resumes from disk (--resume) instead of reusing the warm in-memory
+  // session, paying one cache rebuild.
   async stop() {
     this.watcher.stop();
     if (this.wakeTimer) clearInterval(this.wakeTimer);
@@ -202,17 +351,18 @@ export class Orchestrator extends EventEmitter {
     );
 
     await Promise.all(
-      [...this.runningProcs.entries()]
+      [...this.liveSessions.entries()]
         .filter(([taskId]) => !pausedIds.has(taskId))
         .map(
-          ([, proc]) =>
+          ([, session]) =>
             new Promise((resolve) => {
-              const t = setTimeout(() => proc.kill('SIGKILL'), TERMINAL_SIGNAL_GRACE_MS);
-              proc.once('exit', () => {
+              if (!session.alive) return resolve();
+              const t = setTimeout(() => session.kill('SIGKILL'), TERMINAL_SIGNAL_GRACE_MS);
+              session.proc.once('exit', () => {
                 clearTimeout(t);
                 resolve();
               });
-              proc.kill('SIGTERM');
+              session.kill('SIGTERM');
             }),
         ),
     );
@@ -1563,20 +1713,25 @@ export class Orchestrator extends EventEmitter {
       const t = this.getTask(task.id);
       const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
 
-      // First turn creates the session (--session-id); every later turn resumes
-      // it (--resume). mcp-contract.md §2. The flag persists in the DB so it's
-      // correct across replays (rate-limit requeue) and app restarts.
-      // The prompt itself is handed to `claude -p` over stdin (podman.js's
-      // `run` `input` option), not as an argv element — a prompt embedding an
-      // inline screenshot (base64 data URI) can run past the kernel's argv
-      // size limit and fail the spawn with E2BIG. `-i` keeps stdin attached
-      // through podman exec so that pipe actually reaches the container.
+      // One long-lived `claude` process per task, driven turn-by-turn over
+      // stdin in stream-json input mode (ClaudeSession) — so turns after the
+      // first read the prompt cache instead of paying `--resume`'s full rebuild
+      // (see ClaudeSession's header). `--resume`/`--session-id` are only used to
+      // (re)establish the on-disk session when spawning a fresh process: a
+      // brand-new task creates it (--session-id), anything after that resumes
+      // it (--resume) — most importantly the first turn after an orchestrator
+      // restart, when the previous in-memory process died with us. Each turn's
+      // user message rides stdin as a stream-json event, never an argv element
+      // — a prompt embedding an inline screenshot (base64 data URI) can run past
+      // the kernel's argv size limit and fail the spawn with E2BIG. `-i` keeps
+      // stdin attached through podman exec so that pipe reaches the container.
       const claudeArgs = (resume) => [
         'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', t.container,
         'claude', '-p',
         ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
         ...(t.model ? ['--model', t.model] : []),
         ...(t.effort ? ['--effort', t.effort] : []),
+        '--input-format', 'stream-json',
         '--output-format', 'stream-json', '--verbose',
         '--dangerously-skip-permissions',
         '--mcp-config', '/opt/adoption-agent/mcp.json',
@@ -1585,6 +1740,16 @@ export class Orchestrator extends EventEmitter {
       // stream distilled activity to the UI as the agent works; host-stamp each
       // event and persist it so timestamps survive reloads/backfill.
       const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
+
+      // Reuse this task's long-lived session if it's still alive (the frozen
+      // process from its previous turn); otherwise the loop below spawns a
+      // fresh one. A dead handle (process gone — e.g. after a restart) is
+      // dropped so we don't try to write to a closed pipe.
+      let session = this.liveSessions.get(task.id);
+      if (session && !session.alive) {
+        this.liveSessions.delete(task.id);
+        session = null;
+      }
 
       // Live token/cost accounting, updated as the turn streams. Claude emits
       // one 'assistant' event per content block, all sharing a message id +
@@ -1659,8 +1824,15 @@ export class Orchestrator extends EventEmitter {
             (u.input_tokens || 0) + (u.output_tokens || 0) +
             (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) > 0;
           if (hasUsage) addUsage(u, 0);
-        } else if (ev.type === 'result' && ev.total_cost_usd) {
-          addUsage({}, ev.total_cost_usd);
+        } else if (ev.type === 'result') {
+          // total_cost_usd on a result is CUMULATIVE across the whole session
+          // (Agent SDK semantics), so with one process serving many turns we
+          // charge only the delta since the previous turn's result — not the
+          // running total, which would balloon the per-turn and cumulative cost.
+          const total = ev.total_cost_usd || 0;
+          const delta = total - (session?.lastCost || 0);
+          if (session) session.lastCost = total;
+          if (delta > 0) addUsage({}, delta);
         }
         for (const base of distillEvent(ev)) {
           // stamp the turn so the UI can attach this activity to the agent's
@@ -1675,148 +1847,162 @@ export class Orchestrator extends EventEmitter {
         }
       };
 
-      // Belt-and-suspenders against a stray claude process already running in
-      // this container: stop() (above) kills tracked runningProcs on graceful
-      // shutdown, but a hard crash (SIGKILL/OOM/power loss) skips that
-      // entirely, and an orphaned exec would otherwise keep the old session
-      // alive alongside the one we're about to start. session_id is unique
-      // per task/container, so this can only ever match this task's own
-      // previous process. pkill exits 1 (nothing to kill) in the normal case.
-      const { code: staleCode } = await run(['exec', t.container, 'pkill', '-f', t.session_id]);
-      if (staleCode === 0) {
-        for (
-          let i = 0;
-          i < 20 && (await run(['exec', t.container, 'pgrep', '-f', t.session_id])).code === 0;
-          i++
-        ) {
-          await sleep(TERMINAL_SIGNAL_GRACE_MS / 20);
-        }
-        await run(['exec', t.container, 'pkill', '-9', '-f', t.session_id]);
-      }
-
       // The stored turn.prompt keeps any inline `data:image/...;base64,...`
       // screenshot exactly as the human typed/pasted it (that's what the DB
-      // and review UI render forever); only the text actually handed to
-      // `claude -p` swaps those for real files under the now-guaranteed-to-
-      // exist clone, so the model isn't forced to read the image back out of
-      // its own base64 as prompt text (attachments.js's mountEmbeddedImages).
+      // and review UI render forever); only the text actually handed to the
+      // model swaps those for real files under the now-guaranteed-to-exist
+      // clone, so it isn't forced to read the image back out of its own base64
+      // as prompt text (attachments.js's mountEmbeddedImages).
       let promptForStdin = mountEmbeddedImages(turn.prompt, this.cloneRepoDir(t), turn.id);
 
-      const onSpawn = (proc) => this.runningProcs.set(task.id, proc);
-
-      // Run the session and classify how it ended, looping only for the "clean
-      // exit, no terminal signal" case: the claude process exited 0 but the
-      // agent never called a terminal MCP tool — it stopped early, typically
-      // chatting that it will "continue once a subagent reports back", not
-      // realising a print-mode turn is one continuous session that nothing
-      // resumes. Rather than fail the turn and hand the human a dead half-done
-      // state, resume the same session in place with a nudge (NUDGE_PROMPT) up
-      // to MAX_NUDGES times and let it finish. A crash (code != 0), a terminal
+      // Drive the turn and classify how it ended, looping only for the "turn
+      // ended cleanly but the agent never called a terminal MCP tool" case: it
+      // stopped early, typically chatting that it will "continue once a subagent
+      // reports back", not realising a headless turn is one continuous session
+      // that nothing resumes. Rather than fail the turn and hand the human a
+      // dead half-done state, nudge the same live session (NUDGE_PROMPT) up to
+      // MAX_NUDGES times and let it finish. A crash, an error result, a terminal
       // signal, or a rate limit all leave the loop on the first pass.
-      let firstRun = !t.session_started;
       let nudges = 0;
       const MAX_NUDGES = 2;
-      let code, err;
+      let outcome;
       while (true) {
-        ({ code, err } = await run(claudeArgs(!firstRun), {
-          outFile: logFile, onLine, onSpawn, input: promptForStdin,
-        }));
-        this.runningProcs.delete(task.id);
+        // (Re)spawn the long-lived process only when none is alive — the
+        // first-ever turn, the first turn after a restart, or after we dropped a
+        // dead/wedged session. Every other turn reuses the frozen process, which
+        // is the whole point (no --resume → no cache rebuild). A stray claude
+        // from a hard crash (SIGKILL/OOM/power loss, which skips stop()'s
+        // cleanup) would otherwise keep an old session alive alongside the new
+        // one; session_id is unique per task/container, so pkill can only match
+        // this task's own orphan (exit 1 = nothing to kill, the normal case).
+        if (!session || !session.alive) {
+          await run(['exec', t.container, 'pkill', '-f', t.session_id]);
+          for (
+            let i = 0;
+            i < 20 && (await run(['exec', t.container, 'pgrep', '-f', t.session_id])).code === 0;
+            i++
+          ) {
+            await sleep(TERMINAL_SIGNAL_GRACE_MS / 20);
+          }
+          await run(['exec', t.container, 'pkill', '-9', '-f', t.session_id]);
+          session = new ClaudeSession(spawnPodman(claudeArgs(!!t.session_started)));
+          this.liveSessions.set(task.id, session);
+        }
 
-        // Self-heal: if we used --session-id but the session already exists, the
-        // flag was stale (e.g. a failed first attempt created it) — resume instead.
-        if (code !== 0 && firstRun && /already in use/i.test(err)) {
+        outcome = await session.runTurn(promptForStdin, { onLine, logFile });
+
+        // Self-heal: spawned fresh with --session-id but the session already
+        // exists on disk (a failed earlier attempt created it) — the process
+        // exits immediately complaining. Drop it and respawn with --resume.
+        if (outcome.exited && !t.session_started && /already in use/i.test(outcome.err || '')) {
           this.updateTask(task.id, { session_started: 1 });
-          firstRun = false;
-          ({ code, err } = await run(claudeArgs(true), {
-            outFile: logFile, onLine, onSpawn, input: promptForStdin,
-          }));
-          this.runningProcs.delete(task.id);
+          t.session_started = 1;
+          this.killSession(task.id);
+          session = null;
+          continue;
         }
-        // Any run that got far enough to talk to the API created the session;
-        // every iteration after the first resumes it.
-        if (fs.existsSync(logFile) && fs.statSync(logFile).size > 0) {
+        // Any process that emitted a line established the on-disk session; a
+        // later (re)spawn must resume it, not recreate it.
+        if (session.sawOutput && !t.session_started) {
           this.updateTask(task.id, { session_started: 1 });
+          t.session_started = 1;
         }
-        firstRun = false;
 
         // Drain the signal file synchronously before classifying. The watcher
         // polls on an interval, so a terminal signal the agent wrote in the last
-        // instant before the process exited may not have been read yet — without
-        // this flush we'd misread that as "no terminal signal" and fail a turn
-        // whose submit_for_review is already sitting on disk.
+        // instant before the turn's `result` may not have been read yet —
+        // without this flush we'd misread that as "no terminal signal" and fail
+        // a turn whose submit_for_review is already sitting on disk.
         this.watcher.tick();
 
-        // Signals were applied live by the watcher; classify the exit. sawTerminal
-        // is lifecycle-based, not exit-code-based: applySignal now kills the
-        // process the moment a terminal signal lands (below), so `code` is
-        // frequently non-zero/null (SIGTERM) on a perfectly successful turn —
-        // that's expected, not a failure.
+        // Signals were applied live by the watcher; classify how the turn ended.
+        // sawTerminal is lifecycle-based, not result-based: applySignal may have
+        // interrupted the turn (endTurnSoon) the instant a terminal signal
+        // landed, so its `result` can carry an interrupt/error subtype on a
+        // perfectly successful turn — that's expected, not a failure.
         const fresh = this.getTask(task.id);
         if (!fresh) return; // task was deleted mid-turn — nothing to classify
         const sawTerminal = ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
-        const rl = this.detectRateLimit(logFile);
+        // Classify off the in-memory result event (present on a normal turn end
+        // and carried over from just before a process death) — no log re-read,
+        // no flush race.
+        const rl = this.rateLimitFromResult(outcome.result);
         if (sawTerminal) {
           this.updateTurn(turn.id, { status: 'done', ended_at: now() });
-          // Only now (the process has actually exited, so every stream line —
-          // including the trailing 'result' event, the sole source of
-          // total_cost_usd — has been through onLine/addUsage) is turn.cost_usd
-          // final. The questions/submission message was created earlier, the
-          // instant the terminal signal landed, so it needs a follow-up patch
-          // to actually carry this turn's cost instead of whatever had arrived
-          // by then (usually nothing).
+          // The turn's `result` event has now been through onLine/addUsage (the
+          // sole source of total_cost_usd), so turn.cost_usd is final. The
+          // questions/submission message was created earlier, the instant the
+          // terminal signal landed, so patch this turn's cost into it now.
           this.finalizeTurnCost(task.id, turn.id);
         } else if (rl) {
           // Rate-limited (orchestrator.md §7): BLOCKED + auto-requeue. Keep the
           // turn 'queued' so the scheduler replays it once the limit clears.
+          // Drop the session: the replay re-sends this same user message, which
+          // would duplicate it in a still-live transcript — a fresh --resume
+          // starts clean from the persisted history instead.
+          this.killSession(task.id);
           this.updateTask(task.id, {
             run_state: 'blocked', blocked_until: rl.resetAt, error: rl.message,
           });
           this.updateTurn(turn.id, { status: 'queued', started_at: null });
           this.emit('task:blocked', { taskId: task.id, resetAt: rl.resetAt, message: rl.message });
-        } else if (code === 0 && nudges < MAX_NUDGES) {
-          // Clean exit but no terminal signal: the agent stopped short. Resume
-          // the same session with a nudge and re-classify (see the loop comment).
+        } else if (!outcome.exited && !outcome.result?.is_error && nudges < MAX_NUDGES) {
+          // Turn ended cleanly but no terminal signal: the agent stopped short.
+          // Nudge the same live session and re-classify (see the loop comment).
           nudges++;
           promptForStdin = NUDGE_PROMPT;
           continue;
         } else {
-          const why = code !== 0
-            ? `claude exit ${code}${err ? `: ${err.split('\n').slice(-3).join(' ')}` : ''}`
-            : `no terminal signal${nudges ? ` (after ${nudges} resume nudge${nudges > 1 ? 's' : ''})` : ''}`;
+          const why = outcome.exited
+            ? `claude exit ${outcome.code}${outcome.err ? `: ${outcome.err.split('\n').slice(-3).join(' ')}` : ''}`
+            : outcome.result?.is_error
+              ? `claude error: ${String(outcome.result.result || outcome.result.subtype || 'unknown').split('\n').slice(0, 2).join(' ')}`
+              : `no terminal signal${nudges ? ` (after ${nudges} nudge${nudges > 1 ? 's' : ''})` : ''}`;
+          // Drop the session on failure: a retry replays this same prompt, and
+          // a resumed --resume avoids re-sending it into a still-live transcript
+          // (and recovers cleanly if the process itself is what wedged).
+          this.killSession(task.id);
           this.updateTask(task.id, { lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
           this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
         }
         break;
       }
     } catch (e) {
+      // Drop the session on an unexpected failure too, so the finally freezes
+      // with `stop` (not `pause`) and a retry resumes cleanly — matches the
+      // rate-limit/FAILED-classification paths above.
+      this.killSession(task.id);
       if (this.getTask(task.id)) {
         const error = String(e);
         this.updateTask(task.id, { lifecycle: 'FAILED', error, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
         this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
       }
     } finally {
-      this.runningProcs.delete(task.id);
       const fresh = this.getTask(task.id);
       if (fresh) {
         // don't clobber a 'blocked' run_state set by rate-limit classification.
         if (fresh.run_state === 'running') this.updateTask(task.id, { run_state: 'idle', phase: null });
         const t2 = this.getTask(task.id);
-        // freeze the container between turns while idle/blocked (releases the
-        // slot). FAILED is included deliberately: a failed task holds no slot
-        // and does nothing until the human retries, so — like AWAITING_REVIEW
-        // and CLARIFYING — its container should be frozen, not left running. If
-        // it's left running, an app shutdown pauses it and marks system_paused
+        // Freeze the container between turns while idle/blocked (releases the
+        // slot). How we freeze depends on whether the task's long-lived claude
+        // process survived: if it did (the normal AWAITING_REVIEW/CLARIFYING
+        // case), `podman pause` cgroup-freezes it in place so the NEXT turn
+        // reuses the warm session (no --resume, no cache rebuild) — the whole
+        // point of this design. If no live session remains (a crash, a rate
+        // limit, or a FAILED turn, which all drop it), `podman stop` fully
+        // freezes the container and the next turn resumes from disk. FAILED is
+        // included deliberately: a failed task holds no slot and does nothing
+        // until the human retries, so its container should be frozen, not left
+        // running — otherwise an app shutdown pauses it and marks system_paused
         // (stop()), which the scheduler then treats as "don't start turns"
-        // (nextQueuedTurn) — silently stranding a subsequent retry turn 'queued'
-        // while the task still reads FAILED. Freezing it here brings FAILED in
-        // line with the other idle lifecycles, which already never leave a
-        // running container behind.
+        // (nextQueuedTurn), silently stranding a subsequent retry turn 'queued'.
         if (
           (['AWAITING_REVIEW', 'CLARIFYING', 'FAILED'].includes(t2.lifecycle) || t2.run_state === 'blocked') &&
           t2.container
         ) {
-          await stop(t2.container).catch(() => {});
+          const live = this.liveSessions.get(task.id);
+          if (live?.alive) await pause(t2.container).catch(() => {});
+          else await stop(t2.container).catch(() => {});
         }
         this.emit('task:updated', this.getTask(task.id));
       }
@@ -1824,38 +2010,45 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
-  // Parse the turn's stream-json log for a rate-limit terminal result
-  // (api_error_status 429 / "session limit"). Returns {resetAt, message} or null.
-  detectRateLimit(logFile) {
-    let text;
-    try {
-      text = fs.readFileSync(logFile, 'utf8');
-    } catch {
-      return null;
+  // Kill and forget a task's long-lived claude process. The next turn spawns a
+  // fresh one and resumes from the on-disk session (--resume). Used wherever the
+  // warm session can't be safely reused: a failed/rate-limited turn (a retry
+  // would re-send the same message into a still-live transcript), or teardown.
+  killSession(taskId) {
+    const s = this.liveSessions.get(taskId);
+    if (s) s.kill('SIGKILL');
+    this.liveSessions.delete(taskId);
+  }
+
+  // A terminal signal (ask_human/submit_for_review) ends the turn. A well-behaved
+  // agent stops right after the tool call, so the turn's `result` arrives on its
+  // own and this is never needed. Otherwise, after a short grace, interrupt the
+  // current turn without killing the long-lived process (so its warm cache
+  // survives for the next turn); a SIGKILL backstop bounds a runaway agent that
+  // ignores the interrupt (dropping the session — the next turn resumes). No-op
+  // if no turn is in flight. See ClaudeSession.scheduleTurnEnd.
+  endTurnSoon(taskId) {
+    const s = this.liveSessions.get(taskId);
+    if (s?.alive) s.scheduleTurnEnd(TERMINAL_SIGNAL_GRACE_MS);
+  }
+
+  // Classify a `result` event as rate-limited (api_error_status 429 / "session
+  // limit") — {resetAt, message} — or not (null). The turn hands us the result
+  // event in memory (ClaudeSession tracks the last one seen), so there's no log
+  // re-read and no flush race.
+  rateLimitFromResult(ev) {
+    if (!ev || ev.type !== 'result') return null;
+    const msg = String(ev.result || '');
+    const isRl = ev.api_error_status === 429 || /limit/i.test(msg);
+    if (!isRl) return null;
+    // default backoff 15 min; try to honor an explicit reset time in the msg.
+    let resetAt = now() + 15 * 60 * 1000;
+    const m = msg.match(/resets\s+(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+    if (m) {
+      const parsed = this.parseResetClock(m);
+      if (parsed) resetAt = parsed;
     }
-    // scan from the end for the final result event
-    const lines = text.split('\n').filter(Boolean);
-    for (let i = lines.length - 1; i >= 0; i--) {
-      let ev;
-      try {
-        ev = JSON.parse(lines[i]);
-      } catch {
-        continue;
-      }
-      if (ev.type !== 'result') continue;
-      const msg = String(ev.result || '');
-      const isRl = ev.api_error_status === 429 || /limit/i.test(msg);
-      if (!isRl) return null;
-      // default backoff 15 min; try to honor an explicit reset time in the msg.
-      let resetAt = now() + 15 * 60 * 1000;
-      const m = msg.match(/resets\s+(\d{1,2}):(\d{2})\s*(am|pm)?/i);
-      if (m) {
-        const parsed = this.parseResetClock(m);
-        if (parsed) resetAt = parsed;
-      }
-      return { resetAt, message: msg || 'rate limited' };
-    }
-    return null;
+    return { resetAt, message: msg || 'rate limited' };
   }
 
   // "resets 4:30pm (UTC)" -> epoch ms (next occurrence of that UTC wall-clock).
@@ -1912,7 +2105,12 @@ export class Orchestrator extends EventEmitter {
     if (task.container && !recreate) {
       this.updateTask(task.id, { phase: 'launching' });
       this.emit('task:updated', this.getTask(task.id));
-      if (!(await isRunning(name))) await run(['start', name]); // thaw
+      // Thaw. Between turns a task with a live session is `podman pause`d (frozen
+      // in place, keeping its claude process warm) rather than `podman stop`ped,
+      // so unpause takes precedence — a paused container reports Running=true, so
+      // the plain start() check below would skip it and leave the cgroup frozen.
+      if (await isPaused(name)) await unpause(name);
+      else if (!(await isRunning(name))) await run(['start', name]);
     } else {
       const token = this.tokenForTask(task);
       if (!token) {
@@ -2034,46 +2232,17 @@ export class Orchestrator extends EventEmitter {
       if (task) p[attachmentField] = resolveAttachments(p[attachmentField], this.cloneRepoDir(task));
     }
     this.insertSignal(taskId, sig);
-    // Terminal signals (mcp-contract.md §2) end the turn. End the in-flight
-    // `claude` process instead of letting it keep running indefinitely —
-    // previously nothing did this, so an agent could keep calling tools
-    // (including a second ask_human/submit_for_review) after already ending
-    // its turn. But the signal fires the instant the tool call happens, which
-    // is *before* the CLI prints its trailing 'result' event — the only place
-    // total_cost_usd arrives (see addUsage in runTurn) — and exits on its own.
-    // The subtlety is *how* we end it: SIGTERM (or SIGKILL) kills it before it
-    // ever prints that line, so every finished turn's own cost silently came
-    // out 0. SIGINT is the fix — it's what an interactive Ctrl-C/Escape sends,
-    // and `claude -p` handles it gracefully: it stops the current step and
-    // still prints a final 'result' event carrying total_cost_usd before
-    // exiting cleanly. (Verified out-of-band: SIGINT mid-run -> exit 0 + a
-    // 'result' line with total_cost_usd; SIGTERM -> exit 143 and no 'result'.)
-    // We send the SIGINT to the in-container `claude` directly via pkill (same
-    // reach-into-the-container trick the stale-process cleanup above uses) so
-    // it doesn't depend on Podman forwarding a signal from the exec client
-    // into the container. A short grace first lets a well-behaved turn exit on
-    // its own (fullest number); a SIGKILL of the local exec client is the
-    // last-resort backstop if the interrupt is somehow ignored, still bounding
-    // a runaway agent. The non-zero/null exit code any of this produces is
-    // expected — runTurn's classification is lifecycle-based, not
-    // exit-code-based, so it isn't misread as a failure.
+    // Terminal signals (mcp-contract.md §2) end the turn. In the old model every
+    // turn was a one-shot `claude` process, so ending the turn meant ending the
+    // process (SIGINT, to still get the trailing 'result' + total_cost_usd). Now
+    // the process is long-lived across turns, so we end just the *turn* and keep
+    // it warm — endTurnSoon interrupts via the control protocol after a grace,
+    // falling back to SIGKILL only if that's ignored. The `result` it produces
+    // still carries the cumulative total_cost_usd (finalizeTurnCost handles the
+    // per-turn delta), and runTurn's classification is lifecycle-based, so
+    // whatever subtype that result carries isn't misread as a failure.
     if (sig.type === 'ask_human' || sig.type === 'submit_for_review') {
-      const proc = this.runningProcs.get(taskId);
-      if (proc) {
-        const t = this.getTask(taskId);
-        const intTimer = setTimeout(() => {
-          if (t?.container && t?.session_id) {
-            run(['exec', t.container, 'pkill', '-INT', '-f', t.session_id]);
-          } else {
-            proc.kill('SIGINT'); // no container handle — fall back to the exec client
-          }
-        }, TERMINAL_SIGNAL_GRACE_MS);
-        const killTimer = setTimeout(() => proc.kill('SIGKILL'), 2 * TERMINAL_SIGNAL_GRACE_MS);
-        proc.once('exit', () => {
-          clearTimeout(intTimer);
-          clearTimeout(killTimer);
-        });
-      }
+      this.endTurnSoon(taskId);
     }
     switch (sig.type) {
       case 'reply':
@@ -2416,6 +2585,7 @@ export class Orchestrator extends EventEmitter {
     if (!task) return;
     this.watcher.unwatch(taskId);
     this.clearPreviewIdleStop(taskId);
+    this.killSession(taskId); // drop the long-lived claude process before its container goes
     if (task.container) await rm(task.container).catch(() => {});
     // Release the task's host preview-port block back to the pool — its
     // container is gone, so a future task can reuse the block.

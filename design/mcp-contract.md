@@ -13,9 +13,11 @@ work-in-progress narration and ignored for control flow.
 
 ## 1. Context & guarantees
 
-- **One task = one long-lived Claude Code session** (`--session-id <task-uuid>`,
-  continued with `-r`). Clarify → work → review-reply → rebase are all phases of
-  the same session.
+- **One task = one long-lived Claude Code session** (`--session-id <task-uuid>`),
+  and — where possible — one long-lived `claude` *process* driven turn-by-turn
+  over stdin (`--input-format stream-json`), kept alive and frozen (`podman
+  pause`) between turns rather than re-`--resume`d each turn. Clarify → work →
+  review-reply → rebase are all phases of the same session. See §2.
 - **Full clone per task, in a container.** The host's repo `.git` is mounted
   **read-only** as the clone's remote named `host` (not `origin` — see
   `container-sandbox.md` §4 for why). The agent clones/fetches/rebases from it
@@ -32,20 +34,36 @@ work-in-progress narration and ignored for control flow.
 
 ---
 
-## 2. Turn model (resume-based)
+## 2. Turn model (persistent session)
+
+Each task runs **one long-lived `claude` process**, driven turn-by-turn: the
+orchestrator (`ClaudeSession` in `orchestrator/src/orchestrator.js`) spawns
+`claude -p --input-format stream-json --output-format stream-json` once, then
+each turn writes a single stream-json user message to its stdin and reads until
+that turn's `result` event. The process **stays alive between turns** — frozen
+in place with `podman pause` (not `podman stop`) while a task waits — so the
+next turn reuses the warm prompt cache instead of paying `claude --resume`'s
+full-cache-rebuild (a per-resume regression from Claude Code v2.1.69+ that
+strips the session's `deferred_tools_delta` records, re-announces every tool,
+and shifts the whole prompt prefix from `cache_read` into `cache_creation`).
+`--resume` is used only to (re)establish the on-disk session when a *fresh*
+process must be spawned: the first-ever turn creates it (`--session-id`), and
+the first turn after an orchestrator/app restart resumes it (`--resume`, one
+unavoidable rebuild — the in-memory process is a child of the orchestrator and
+dies with it).
 
 Tools split into two kinds:
 
-- **Terminal** — the agent calls it, then ends its turn. The orchestrator gives
-  the running `claude` process a short grace period (`TERMINAL_SIGNAL_GRACE_MS`,
-  `applySignal` in `orchestrator/src/orchestrator.js`, via a handle handed back
-  by `podman.js`'s `run({ onSpawn })`) to exit on its own — which lets it flush
-  its trailing `result` stream event (the only place `total_cost_usd` arrives)
-  — before force-killing it with SIGTERM, then frees the concurrency slot and
-  later resumes the session with `-r`. No container parks idle holding a slot
-  for more than that grace period. The agent is also told to stop immediately
-  after a terminal call (`orchestrator/src/prompts.js`) as a second line of
-  defense, but the host no longer merely hopes the model complies.
+- **Terminal** — the agent calls it, then ends its turn. A well-behaved agent
+  stops right after the call (`orchestrator/src/prompts.js` instructs it to), so
+  the turn's `result` arrives on its own, the concurrency slot frees, and the
+  container freezes with the process still warm. If the agent keeps going, after
+  a short grace (`TERMINAL_SIGNAL_GRACE_MS`, `applySignal` → `endTurnSoon`) the
+  orchestrator ends just the *turn* via the control-protocol interrupt
+  (capability `interrupt_receipt_v1`) — keeping the long-lived process alive for
+  the next turn's cache — with a SIGKILL backstop if that's ignored (which drops
+  the session, so the next turn falls back to `--resume`). No container parks
+  idle holding a slot for more than that grace period.
 - **Non-terminal** — returns immediately; the agent keeps working in the same
   turn.
 
@@ -115,9 +133,12 @@ under-specified.
 ```
 
 **Orchestrator:** task → `needs-clarification`; render questions in the inbox;
-terminate the Claude process (slot freed). When the human answers, resume:
-`claude -r <session_id> -p` with `<answers formatted as text>` written to
-stdin (not an argv element — see §7).
+end the turn (slot freed) but keep the `claude` process alive, frozen via
+`podman pause`. When the human answers, thaw (`podman unpause`) and drive the
+next turn by writing `<answers formatted as text>` as a stream-json user message
+to the still-open stdin (see §2, §7) — no `--resume`, so the cache stays warm.
+Only if that process has since died (e.g. an app restart) does the next turn
+respawn and `--resume`.
 
 ---
 
@@ -269,8 +290,11 @@ Notes:
   branch, then **destroy the container and the clone**. (`ABANDONED` uses manual
   prune.)
 - Containers **freeze** on entering `AWAITING_REVIEW` / terminal states and
-  **thaw** for review-reply and rebase rounds. The clone on disk is all that is
-  needed to resume; the container is disposable.
+  **thaw** for review-reply and rebase rounds — with a live session that's
+  `podman pause` (freezing the warm `claude` process in place), otherwise
+  `podman stop`. The clone + on-disk session are all that is *needed* to resume,
+  so the container is disposable: a lost warm process just costs one `--resume`
+  cache rebuild, not the work.
 
 ---
 
@@ -415,57 +439,40 @@ to paying the token cost.
   untouched, the UI may want to distinguish "agent explicitly left this open"
   from "not yet processed". Currently modeled implicitly (no reply = untouched).
 - **`ts` stamping:** confirmed host-side; agent never stamps time.
-- **Host-side process termination on terminal signal (fixed, then
-  cost-regression fixed twice):** `applySignal` calls `.kill('SIGTERM')` on the
-  turn's `podman exec` process when an `ask_human`/`submit_for_review` signal
-  lands, instead of only updating DB/lifecycle state and waiting for the CLI
-  to exit on its own. `runTurn`'s exit classification is lifecycle-based
-  (`sawTerminal`), not exit-code-based, so the non-zero/null code a SIGTERM
-  produces isn't misread as failure. The first version of this killed
-  immediately, which reliably beat the CLI's trailing `result` stream event
-  (the only place `total_cost_usd` arrives) to the punch — every finished
-  turn's own cost silently came out `0`, even though the task's cumulative
-  `cost_usd` (used by the live "still working" view) kept whatever total it
-  had accrued *before* this behavior shipped, which is why some running
-  activities appeared to show cost while finished ones never did. Giving the
-  process `TERMINAL_SIGNAL_GRACE_MS` (5s) to exit on its own before
-  force-killing it only fixed this halfway: it lets `result` reach
-  `turn.cost_usd` in the DB eventually, but the `questions`/`submission`
-  message for that turn is created synchronously the instant the signal
-  lands — before the grace period even starts — so its `payload` still
-  snapshotted a cost of `0` most of the time. Actually fixed by not writing
-  `tokens_used`/`cost_usd` into that payload at creation at all; once
-  `runTurn` observes the process actually exit and classifies the turn as
-  `sawTerminal`, `finalizeTurnCost` re-reads the now-final `turn` row and
-  patches the message's `payload` in place, emitting `message:updated` so the
-  UI (which applies it in-place instead of only appending, see
-  `TaskDetail.tsx`'s `useConversation`) picks up the real number a few seconds
-  later. Separately, the live "still working" view was changed to read a new
-  `current_turn_tokens_used`/`current_turn_cost_usd` pair off `getTask` (a
-  correlated subquery against the running turn) instead of the task's
-  lifetime-cumulative `tokens_used`/`cost_usd` — otherwise every in-progress
-  turn visually inherited the sum of all prior turns' cost. **Cost-still-0
-  residual (fixed with SIGINT):** even with the payload-patch flow above,
-  finished turns routinely landed cost `0` because the grace *didn't matter* —
-  the kill was a SIGTERM, and SIGTERM (like SIGKILL) tears `claude` down before
-  it ever prints its trailing `result` event (the sole source of
-  `total_cost_usd`), so no grace length could rescue a cost that was never
-  emitted (confirmed by stream logs of `done` turns ending at the terminal
-  `tool_result` with no `result` event, and reproduced out-of-band: SIGTERM ->
-  exit 143 and no `result`). The fix is the *signal*, not the timing: send
-  **SIGINT** — exactly what an interactive Ctrl-C/Escape sends — which
-  `claude -p` handles gracefully, stopping the current step and *still*
-  printing a final `result` (with `total_cost_usd`) before exiting cleanly
-  (verified out-of-band: SIGINT mid-run -> exit 0 + a `result` line). It's
-  delivered to the in-container `claude` directly via `pkill -INT -f
-  <session_id>` (the same reach-into-the-container path the stale-process
-  cleanup uses) rather than to the local `podman exec` client, so it no longer
-  depends on Podman forwarding the signal across the container boundary — which
-  resolves the prior **residual uncertainty** about whether that forwarding
-  even happened. A short `TERMINAL_SIGNAL_GRACE_MS` still lets a well-behaved
-  turn exit on its own first, and a SIGKILL of the exec client after `2×` that
-  grace is the last-resort backstop that keeps a runaway bounded. Still worth
-  confirming against a real container via `orchestrator/sandbox/`'s real-turn
-  script.
+- **Ending a turn without killing the session (persistent-session model):**
+  the process is now long-lived across turns (§2), so a terminal signal ends the
+  *turn*, not the *process*. `runTurn` ends a turn when it reads the turn's
+  `result` stream event; a well-behaved agent stops right after its terminal
+  tool call, so that arrives on its own. If it doesn't, `applySignal` →
+  `endTurnSoon` (after `TERMINAL_SIGNAL_GRACE_MS`) sends the **control-protocol
+  interrupt** (`{type:"control_request",request:{subtype:"interrupt"}}` on
+  stdin; capability `interrupt_receipt_v1`), which ends the current turn while
+  leaving the process alive and warm — a SIGKILL of the process after `2×` that
+  grace is the last-resort backstop (it drops the session, so the next turn
+  `--resume`s). This replaces the earlier model, where every turn was a one-shot
+  process and the turn was ended by killing it (originally SIGTERM, then SIGINT
+  so the trailing `result` — the sole source of `total_cost_usd` — still
+  flushed). `runTurn`'s classification is lifecycle-based (`sawTerminal`), not
+  result-subtype-based, so whatever subtype an interrupted turn's `result`
+  carries isn't misread as failure.
+- **Per-turn cost accounting (cumulative → delta):** `result.total_cost_usd` (and
+  `result.usage`) are **cumulative across the whole session**, not per-turn. The
+  old one-shot-per-turn model never saw this — each process reported only its own
+  run — so `runTurn` could add `total_cost_usd` directly. With one process
+  serving many turns, `runTurn` now charges only the **delta** since the previous
+  turn's result (`ClaudeSession.lastCost`); adding the running total would balloon
+  both the per-turn and cumulative figures. Token counts still come from
+  per-`assistant`-message `usage` (deduped by message id), which is already
+  per-turn. As before, the `questions`/`submission` message is created without
+  `tokens_used`/`cost_usd` at signal time and patched by `finalizeTurnCost` once
+  the turn's `result` has been accounted, and the live "still working" view reads
+  `current_turn_*` off `getTask` rather than the lifetime-cumulative totals.
+- **Verification debt:** the control-protocol interrupt shape and the
+  cumulative-cost semantics are implemented from the Agent SDK docs and confirmed
+  against the `claude` CLI's stream-json behavior out-of-band; the end-to-end
+  cache win (turns after the first reading cache instead of rebuilding) and the
+  interrupt path are still worth confirming against a real container via
+  `orchestrator/sandbox/`'s real-turn script, watching `cache_read_tokens` vs
+  `cache_creation_tokens` per turn.
 - **Signal file rotation/GC:** `signals.jsonl` is destroyed with the clone on
   Adopt; for `ABANDONED` it lives until manual prune (acceptable as audit log).

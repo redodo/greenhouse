@@ -162,15 +162,26 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   (`master`/`main`/`trunk`) or non-agent identities. See `orchestrator/sandbox/hooks/` for
   the actual hook scripts and `design/container-sandbox.md` §6 for the guarantee
   table (G1–G7).
-- **One task = one long-lived Claude Code session**, driven turn-by-turn via
-  `podman exec ... claude -r <session_id>`. A turn ends on a **terminal** MCP
-  tool call (`ask_human`, `submit_for_review`) or process exit; the orchestrator
-  then frees the concurrency slot and later resumes with `-r`. Non-terminal
-  tools (`reply`, `reply_to_comment`, `dispute_comment`,
-  `resolve_comment`) return immediately within the same turn. This resume model
-  is *why* a task waiting on a human holds no concurrency slot — see
-  `design/mcp-contract.md` §2 and `orchestrator/src/prompts.js` for how a resumed
-  turn's prompt is built per `reason`.
+- **One task = one long-lived Claude Code session AND (where possible) one
+  long-lived `claude` process** (`ClaudeSession` in `orchestrator.js`), spawned
+  once as `podman exec -i ... claude -p --input-format stream-json` and driven
+  turn-by-turn by writing each turn's prompt as a stream-json user message to its
+  stdin. The process is **kept alive between turns**, frozen in place with
+  `podman pause` (not `podman stop`) while a task waits, so the next turn reuses
+  the warm prompt cache — this avoids `claude --resume`, whose per-resume
+  cache rebuild (Claude Code ≥ v2.1.69) was making almost every turn pay full
+  `cache_creation` instead of `cache_read`. `--resume`/`--session-id` are only
+  used to (re)establish the on-disk session when a *fresh* process must be
+  spawned (the first-ever turn, or the first turn after an app restart — the
+  in-memory process is our child and dies with us). A turn ends on its `result`
+  stream event (a **terminal** MCP tool call — `ask_human`, `submit_for_review`
+  — makes the agent stop, and `applySignal`→`endTurnSoon` will control-protocol-
+  *interrupt* the turn if it doesn't, keeping the process warm); the orchestrator
+  then frees the concurrency slot. Non-terminal tools (`reply`,
+  `reply_to_comment`, `dispute_comment`, `resolve_comment`) return immediately
+  within the same turn. A task waiting on a human still holds no concurrency slot
+  (its container is frozen) — see `design/mcp-contract.md` §2 and
+  `orchestrator/src/prompts.js` for how each turn's prompt is built per `reason`.
 - Every MCP tool call appends one JSON line to
   `<workspace>/repo/.agent/signals.jsonl`; the orchestrator's `SignalWatcher`
   (`orchestrator/src/signals.js`) tails it and calls `applySignal`. This file

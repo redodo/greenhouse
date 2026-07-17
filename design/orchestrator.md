@@ -159,9 +159,11 @@ rest are plain writes on the discrete user action that changes them.
 
 ## 3. Turns — the unit of scheduling
 
-Everything the agent does is a **turn**: one `claude -r` invocation that runs
-until a *terminal* MCP signal (`ask_human` / `submit_for_review`) or process exit.
-Turns are what the scheduler queues, not tasks.
+Everything the agent does is a **turn**: one stream-json user message written to
+the task's long-lived `claude` process (`ClaudeSession`; the process is spawned
+once and kept alive across turns — see mcp-contract.md §2), running until that
+turn's `result` stream event, which a *terminal* MCP signal (`ask_human` /
+`submit_for_review`) precipitates. Turns are what the scheduler queues, not tasks.
 
 Turn triggers (each creates a `turn` row with `status='queued'`):
 
@@ -203,31 +205,36 @@ loop forever (event-driven; wakes on: new turn queued, turn ended, blocked_until
 ```
 start_turn(turn):
   task = load(turn.task_id)
-  ensure_container(task)                # podman run (first time) or podman start (thaw)
+  ensure_container(task)                # podman run (first time) or unpause/start (thaw)
   set task.run_state='running', turn.status='running'
 
-  proc = podman exec -i <container> \
-           claude -r <task.session_id> -p \
-                  --output-format stream-json \
-                  --mcp-config /opt/adoption-agent/mcp.json
+  session = live_session(task)         # reuse the warm process if alive, else spawn:
+  if not session:                      #   podman exec -i <container> claude -p
+      session = spawn(                 #     --input-format stream-json --output-format stream-json
+        claude -p --input-format stream-json --output-format stream-json \
+               --mcp-config /opt/adoption-agent/mcp.json \
+               (--resume <id> if session exists on disk, else --session-id <id>))
   prompt = mount_embedded_images(turn.prompt, clone_dir(task))  # inline data: URIs → real files; mcp-contract.md §7
-  proc.stdin.write(prompt); proc.stdin.end()  # not an argv element — see §8/mcp-contract.md §7
+  session.stdin.write({type:"user", message:{role:"user", content: prompt}})  # stdin stays OPEN
 
   # SignalWatcher tails <workspace>/repo/.agent/signals.jsonl concurrently.
   on each signal line:
       host-stamp ts; persist; apply_signal(task, signal)   # §6
-      if signal is TERMINAL: record it; the turn will end when proc exits
+      if signal is TERMINAL: record it; end the turn (endTurnSoon: control-protocol
+                             interrupt after a grace, keeping the process warm)
 
-  await proc.exit:
-      classify_exit(task, turn, proc)                        # §7 (done | rate-limit | failure)
+  await turn's `result` event (or process death):
+      classify(task, turn, outcome)                          # §7 (done | rate-limit | failure)
       set task.run_state = 'idle' (or 'blocked')             # slot released
-      maybe FREEZE container (§8)
+      maybe FREEZE container (§8/§9) — pause if the session's still alive, else stop
       wake scheduler
 ```
 
-Terminal signals and process exit are decoupled on purpose: the agent calls the
-terminal tool (which returns `end_turn:true`), then the Claude process ends its
-turn and exits, which is the scheduler's signal to free the slot.
+Terminal signals and turn end are decoupled on purpose: the agent calls the
+terminal tool (which returns `end_turn:true`) and stops, the Claude process ends
+that *turn* (emitting its `result` event) but **stays alive** for the next one,
+and the `result` is the scheduler's signal to free the slot. Only the whole task
+finishing (Adopt/Merge/delete), a crash, or a rate limit tears the process down.
 
 ---
 
@@ -311,16 +318,22 @@ no container exec needed.
 
 ## 9. Freeze/thaw & crash recovery
 
-- **Freeze** (`podman stop`) when a turn ends and the task goes idle
-  (`AWAITING_REVIEW` / waiting on human). Releases memory/CPU; the bind-mounted
-  clone + `HOME` session state persist.
-- **Thaw** (`podman start`) lazily inside `ensure_container` when the next turn
-  starts.
+- **Freeze** when a turn ends and the task goes idle (`AWAITING_REVIEW` /
+  waiting on human). The mechanism depends on whether the task's long-lived
+  `claude` process is still alive: if it is (the normal case), `podman pause`
+  cgroup-freezes it **in place** so the next turn reuses the warm prompt cache
+  (no `--resume` rebuild — mcp-contract.md §2); if it isn't (a crash / rate
+  limit / FAILED turn, which all drop the session), `podman stop` fully releases
+  it. Either way the bind-mounted clone + `HOME` session state persist.
+- **Thaw** lazily inside `ensure_container` when the next turn starts —
+  `podman unpause` a paused container, `podman start` a stopped one.
 - **Crash recovery** (app restart): SQLite is the source of truth. On boot,
   reconcile: any `run_state='running'` task is stale (the process died with the
-  app) → reset to `idle`, keep its `turn` row `queued` for replay. Reconcile
-  container existence with `podman ps -a`; recreate/stop as needed. No in-flight
-  work is lost because turns are replayable and sessions persist on disk.
+  app) → reset to `idle`, mark `session_started` so the replay resumes, keep its
+  `turn` row `queued` for replay. Reconcile container existence with `podman ps
+  -a`; recreate/stop as needed. No in-flight work is lost because turns are
+  replayable and sessions persist on disk — the in-memory warm process is gone,
+  so that first post-restart turn respawns and `--resume`s (one cache rebuild).
 - **Graceful shutdown**: rather than killing an in-flight `claude` turn (which
   could surface as a `claude exit 1` FAILED task), `Orchestrator#stop()` first
   tries `podman pause` on every running, not-already-human-paused container —
