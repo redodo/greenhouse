@@ -175,9 +175,10 @@ export class LspManager {
   constructor(orch, cfg) {
     this.orch = orch;
     this.config = cfg;
-    // taskId -> Map<langId, { client, initialized: Promise, opened: Set<abs> }>
+    // taskId -> Map<langId, Promise<{ client, initialized: Promise, opened: Set<abs> }>>
     this.sessions = new Map();
-    // taskId -> LSP container name (production launcher), lazily created.
+    // taskId -> Promise<container name> (production launcher), lazily created.
+    // A promise (not the bare name) so concurrent peek queries share one launch.
     this.containers = new Map();
   }
 
@@ -202,22 +203,37 @@ export class LspManager {
   // /workspace/repo and a persistent named volume for the server's index/cache,
   // keyed to the task so it survives review sessions and is removed only when
   // the task is (closeTask, called from destroy/adopt/merge).
-  async _ensureContainer(task) {
-    if (this.containers.has(task.id)) return this.containers.get(task.id);
+  //
+  // The map holds the in-flight creation *promise*, not just the finished name,
+  // so concurrent callers share one `podman run`. A single review peek fires
+  // three queries at once (hover/definition/references) and they'd otherwise all
+  // race past a name-only check and each `podman run --name adoption-lsp-<id>` —
+  // the first wins, the rest crash with "container name ... is already in use".
+  _ensureContainer(task) {
+    const existing = this.containers.get(task.id);
+    if (existing) return existing;
     const name = `adoption-lsp-${task.id}`;
-    const cloneDir = this.orch.cloneRepoDir(task);
-    const cacheVol = `adoption-lsp-cache-${task.id}`;
-    await run(['rm', '-f', name]).catch(() => {});
-    const { code, err } = await run([
-      'run', '-d', '--name', name,
-      '-v', `${cloneDir}:/workspace/repo:ro`,
-      '-v', `${cacheVol}:/workspace/.lsp-cache`,
-      '-w', '/workspace/repo',
-      this.config.image, 'sleep', 'infinity',
-    ]);
-    if (code !== 0) throw new Error(`could not start LSP container: ${err}`);
-    this.containers.set(task.id, name);
-    return name;
+    const promise = (async () => {
+      const cloneDir = this.orch.cloneRepoDir(task);
+      const cacheVol = `adoption-lsp-cache-${task.id}`;
+      await run(['rm', '-f', name]).catch(() => {});
+      const { code, err } = await run([
+        'run', '-d', '--name', name,
+        '-v', `${cloneDir}:/workspace/repo:ro`,
+        '-v', `${cacheVol}:/workspace/.lsp-cache`,
+        '-w', '/workspace/repo',
+        this.config.image, 'sleep', 'infinity',
+      ]);
+      if (code !== 0) throw new Error(`could not start LSP container: ${err}`);
+      return name;
+    })();
+    this.containers.set(task.id, promise);
+    // A failed launch must not poison the slot: drop the rejected promise so the
+    // next query retries instead of re-awaiting the same rejection forever.
+    promise.catch(() => {
+      if (this.containers.get(task.id) === promise) this.containers.delete(task.id);
+    });
+    return promise;
   }
 
   // Launch the language server process for a task+language. Container by
@@ -240,44 +256,58 @@ export class LspManager {
     return this.config.lspHost ? this.orch.cloneRepoDir(task) : '/workspace/repo';
   }
 
-  async _ensureSession(task, langId) {
+  // Memoized like _ensureContainer, and for the same reason: the three queries a
+  // single peek fires share one langId, so without memoization each would spawn
+  // its own server (two of them then orphaned, only the last kept in `byLang`).
+  // The map holds the in-flight promise so all three await one server launch.
+  _ensureSession(task, langId) {
     let byLang = this.sessions.get(task.id);
     if (!byLang) { byLang = new Map(); this.sessions.set(task.id, byLang); }
-    if (byLang.has(langId)) return byLang.get(langId);
+    const existing = byLang.get(langId);
+    if (existing) return existing;
 
     const server = this.serverFor(langId);
-    if (!server) throw new Error(`no language server configured for ${langId}`);
+    if (!server) return Promise.reject(new Error(`no language server configured for ${langId}`));
 
-    const proc = await this._spawnServer(task, server);
-    const session = { client: null, initialized: null, opened: new Set(), rootDir: this._rootDir(task) };
-    // When the server dies, evict this session so the next query respawns a
-    // fresh one instead of reusing a poisoned (dead-stdin) session forever.
-    const client = new LspClient(proc, {
-      onExit: () => {
-        const m = this.sessions.get(task.id);
-        if (m && m.get(langId) === session) m.delete(langId);
-      },
-    });
-    const rootUri = pathToUri(this._rootDir(task));
-    const initialized = client
-      .request('initialize', {
-        processId: process.pid,
-        rootUri,
-        capabilities: {
-          textDocument: {
-            definition: { linkSupport: true },
-            references: {},
-            hover: { contentFormat: ['plaintext', 'markdown'] },
-          },
+    const promise = (async () => {
+      const proc = await this._spawnServer(task, server);
+      const session = { client: null, initialized: null, opened: new Set(), rootDir: this._rootDir(task) };
+      // When the server dies, evict this session so the next query respawns a
+      // fresh one instead of reusing a poisoned (dead-stdin) session forever.
+      const client = new LspClient(proc, {
+        onExit: () => {
+          const m = this.sessions.get(task.id);
+          if (m && m.get(langId) === promise) m.delete(langId);
         },
-        workspaceFolders: [{ uri: rootUri, name: 'clone' }],
-      })
-      .then(() => client.notify('initialized', {}));
+      });
+      const rootUri = pathToUri(this._rootDir(task));
+      const initialized = client
+        .request('initialize', {
+          processId: process.pid,
+          rootUri,
+          capabilities: {
+            textDocument: {
+              definition: { linkSupport: true },
+              references: {},
+              hover: { contentFormat: ['plaintext', 'markdown'] },
+            },
+          },
+          workspaceFolders: [{ uri: rootUri, name: 'clone' }],
+        })
+        .then(() => client.notify('initialized', {}));
 
-    session.client = client;
-    session.initialized = initialized;
-    byLang.set(langId, session);
-    return session;
+      session.client = client;
+      session.initialized = initialized;
+      return session;
+    })();
+    byLang.set(langId, promise);
+    // A failed launch must not poison the slot: drop the rejected promise so the
+    // next query retries instead of re-awaiting the same rejection forever.
+    promise.catch(() => {
+      const m = this.sessions.get(task.id);
+      if (m && m.get(langId) === promise) m.delete(langId);
+    });
+    return promise;
   }
 
   // textDocument/didOpen a file (from the clone) once per session so the server
@@ -363,13 +393,18 @@ export class LspManager {
   async closeTask(taskId) {
     const byLang = this.sessions.get(taskId);
     if (byLang) {
-      for (const s of byLang.values()) s.client.dispose();
       this.sessions.delete(taskId);
+      // Entries are in-flight session promises; wait for each to settle so an
+      // in-progress launch is disposed rather than leaked past task teardown.
+      for (const p of byLang.values()) {
+        try { (await p).client.dispose(); } catch { /* launch failed → nothing to dispose */ }
+      }
     }
-    const container = this.containers.get(taskId);
-    if (container) {
+    if (this.containers.has(taskId)) {
+      const inflight = this.containers.get(taskId);
       this.containers.delete(taskId);
-      await run(['rm', '-f', container]).catch(() => {});
+      await Promise.resolve(inflight).catch(() => {}); // let any in-progress `podman run` finish first
+      await run(['rm', '-f', `adoption-lsp-${taskId}`]).catch(() => {});
       await run(['volume', 'rm', `adoption-lsp-cache-${taskId}`]).catch(() => {});
     }
   }
