@@ -1029,7 +1029,7 @@ export default function TaskDetail({
             title={disabled ? 'No diff yet' : undefined}
           >
             {label}
-            {count != null && <span className="tab-count">{count}</span>}
+            {count != null && count !== 0 && <span className="tab-count">{count}</span>}
           </button>
         ))}
       </nav>
