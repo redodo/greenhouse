@@ -542,8 +542,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Gear next to the project title — opens the per-project settings modal.
-   Same affordance as the review bar's files-changed-view gear (.layout-gear). */
+/* Gear next to the project title — opens the per-project settings modal. */
 .side-head-gear {
   display: flex;
   align-items: center;
@@ -3361,72 +3360,36 @@ tr.hunk.gap-only td {
   padding: 8px 10px;
 }
 
-/* ---- Review-bar diff-layout gear menu ------------------------------------ */
-.layout-menu {
-  position: relative;
+/* ---- Review-bar diff-layout switch --------------------------------------- */
+/* A joined two-way button group (Unified | Split) — one click switches
+   layout directly, no popover to open first. */
+.layout-switch {
   margin-left: auto; /* pin to the far right of the review bar */
   display: flex;
-  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
 }
-.review-bar .layout-gear {
-  display: flex;
+.layout-switch-btn {
+  display: flex !important;
   align-items: center;
   justify-content: center;
-  padding: 4px;
+  padding: 5px 9px !important;
   color: var(--muted);
-  background: none;
-  border: 1px solid transparent;
-}
-.review-bar .layout-gear:hover,
-.review-bar .layout-gear[aria-expanded='true'] {
-  color: var(--text);
-  border-color: var(--border);
-  background: var(--panel2);
-}
-.layout-gear .rail-svg {
-  width: 16px;
-  height: 16px;
-}
-.layout-menu-pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 40;
-  min-width: 150px;
-  padding: 4px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-}
-.lm-head {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  padding: 4px 8px 6px;
-}
-.lm-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 8px !important;
-  font-size: 13px !important;
-  text-align: left;
   background: none !important;
   border: none !important;
-  border-radius: 6px !important;
-  color: var(--text);
+  border-radius: 0 !important;
 }
-.lm-item:hover {
+.layout-switch-btn:not(:first-child) {
+  border-left: 1px solid var(--border) !important;
+}
+.layout-switch-btn:hover {
+  color: var(--text);
   background: var(--panel2) !important;
 }
-.lm-check {
-  width: 12px;
+.layout-switch-btn.active {
   color: var(--accent);
-  flex: none;
+  background: var(--panel2) !important;
 }
 
 /* ---- Split (side-by-side) diff ------------------------------------------- */

@@ -307,6 +307,49 @@ export function FileTextIcon(): React.ReactElement {
   );
 }
 
+// Review-bar layout switch icon: unified diff — one column, a few text-line
+// strokes, mirroring GitHub's own "Unified" glyph in this app's line-icon
+// language.
+export function DiffUnifiedIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="4" width="17" height="16" rx="1.5" />
+      <path d="M7 8.5h10M7 12h10M7 15.5h6" />
+    </svg>
+  );
+}
+
+// Review-bar layout switch icon: split diff — two side-by-side columns
+// (old | new), the same two-panel shape the app's diff rendering itself uses.
+export function DiffSplitIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="4" width="8" height="16" rx="1.5" />
+      <rect x="12.5" y="4" width="8" height="16" rx="1.5" />
+    </svg>
+  );
+}
+
 // Activity icons below are filled (not stroked, unlike the rest of this
 // file) — at the 14px they render in, a hairline outline all but disappears,
 // where a solid shape stays legible. Paths are Heroicons' MIT-licensed solid

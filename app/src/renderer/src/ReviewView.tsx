@@ -6,7 +6,7 @@ import { Markdown } from './markdown';
 import { langFor, highlightLine, highlightHunk } from './highlight';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
-import { GearIcon } from './icons';
+import { DiffUnifiedIcon, DiffSplitIcon } from './icons';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -907,7 +907,7 @@ export default function ReviewView({
             />
           </>
         )}
-        <LayoutMenu layout={diffLayout} onChange={chooseLayout} />
+        <LayoutSwitch layout={diffLayout} onChange={chooseLayout} />
       </div>
 
       {!readOnly && adoptBranch !== null && (
@@ -1022,10 +1022,11 @@ export default function ReviewView({
   );
 }
 
-// Review-bar gear menu: switch the diff layout between unified and split.
-// The choice is a global app setting (persisted the moment it's picked and
-// broadcast to every open window), so this doubles as the "control it from the
-// files-changed view" affordance the config modal also exposes.
+// Review-bar layout switch: a two-way button group toggling the diff between
+// unified and split, one click either way. The choice is a global app setting
+// (persisted the moment it's picked and broadcast to every open window), so
+// this doubles as the "control it from the files-changed view" affordance the
+// config modal also exposes.
 // Split button: primary "Merge to {base}" plus a caret opening extra apply
 // options. "Force apply" lives here rather than as its own top-level button
 // because it's the rarer, destructive sibling of Merge — same target ({base}),
@@ -1105,56 +1106,35 @@ function MergeMenu({
   );
 }
 
-function LayoutMenu({
+function LayoutSwitch({
   layout,
   onChange,
 }: {
   layout: DiffLayout;
   onChange: (l: DiffLayout) => void;
 }): React.ReactElement {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-  const pick = (l: DiffLayout) => {
-    onChange(l);
-    setOpen(false);
-  };
   return (
-    <div className="layout-menu" ref={ref}>
+    <div className="layout-switch" role="tablist" aria-label="Diff layout">
       <button
-        className="layout-gear"
-        onClick={() => setOpen((o) => !o)}
-        title="Diff layout"
-        aria-haspopup="menu"
-        aria-expanded={open}
+        className={`layout-switch-btn ${layout === 'unified' ? 'active' : ''}`}
+        role="tab"
+        aria-selected={layout === 'unified'}
+        aria-label="Unified diff"
+        title="Unified diff"
+        onClick={() => onChange('unified')}
       >
-        <GearIcon />
+        <DiffUnifiedIcon />
       </button>
-      {open && (
-        <div className="layout-menu-pop" role="menu">
-          <div className="lm-head">Layout</div>
-          <button className="lm-item" role="menuitemradio" aria-checked={layout === 'unified'} onClick={() => pick('unified')}>
-            <span className="lm-check">{layout === 'unified' ? '✓' : ''}</span>
-            Unified
-          </button>
-          <button className="lm-item" role="menuitemradio" aria-checked={layout === 'split'} onClick={() => pick('split')}>
-            <span className="lm-check">{layout === 'split' ? '✓' : ''}</span>
-            Split
-          </button>
-        </div>
-      )}
+      <button
+        className={`layout-switch-btn ${layout === 'split' ? 'active' : ''}`}
+        role="tab"
+        aria-selected={layout === 'split'}
+        aria-label="Split diff"
+        title="Split diff"
+        onClick={() => onChange('split')}
+      >
+        <DiffSplitIcon />
+      </button>
     </div>
   );
 }
