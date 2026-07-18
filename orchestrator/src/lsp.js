@@ -15,7 +15,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnPodman, run } from './podman.js';
+import { spawnPodman, run, ensureImage } from './podman.js';
 
 // File extension → LSP languageId. Deliberately small: the languages we ship a
 // default server for (config.lspServers). Unknown extension → no server → the
@@ -214,6 +214,19 @@ export class LspManager {
     if (existing) return existing;
     const name = `adoption-lsp-${task.id}`;
     const promise = (async () => {
+      // Rebuild the sandbox image if its sources changed since it was last
+      // built, the same guard the task-container path uses (Orchestrator#ensureContainer).
+      // The LSP container reuses config.image and `podman exec`s the servers
+      // baked into it; if the image predates the LSP-server layer in the
+      // Containerfile, that exec exits 127 ("typescript-language-server not
+      // found in $PATH"). A task created before this feature landed keeps its
+      // old image — nothing on the review peek path rebuilds it — so ensure it
+      // here before we depend on the servers being present. Skipped when
+      // imageDir doesn't point at a real Containerfile (packaged deployments
+      // that pre-build the image), matching the task path.
+      if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+        await ensureImage(this.config.image, this.config.imageDir);
+      }
       const cloneDir = this.orch.cloneRepoDir(task);
       const cacheVol = `adoption-lsp-cache-${task.id}`;
       await run(['rm', '-f', name]).catch(() => {});
