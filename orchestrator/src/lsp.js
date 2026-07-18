@@ -217,12 +217,26 @@ export class LspManager {
       const cloneDir = this.orch.cloneRepoDir(task);
       const cacheVol = `adoption-lsp-cache-${task.id}`;
       await run(['rm', '-f', name]).catch(() => {});
+      // Override the image's ENTRYPOINT (sandbox/entrypoint.sh). That script is
+      // for a *task* container: under `set -euo pipefail` it hard-requires
+      // TASK_ID/BASE_BRANCH and clones the host repo into /workspace/repo — none
+      // of which this container is given or needs (the clone is already
+      // bind-mounted read-only above, the servers are baked into the image, and
+      // the index cache is a separate volume). Left as the entrypoint, it aborts
+      // on the missing env before its final `exec sleep infinity`, so the
+      // detached container exits the instant it starts. `podman run -d` still
+      // reports success (it only waits for the container to *start*), so the name
+      // gets cached and the next `podman exec` then dies with "can only create
+      // exec sessions on running containers: container state improper". Run
+      // `sleep` directly so the container just idles, holding the mounts open for
+      // the server execs.
       const { code, err } = await run([
         'run', '-d', '--name', name,
+        '--entrypoint', 'sleep',
         '-v', `${cloneDir}:/workspace/repo:ro`,
         '-v', `${cacheVol}:/workspace/.lsp-cache`,
         '-w', '/workspace/repo',
-        this.config.image, 'sleep', 'infinity',
+        this.config.image, 'infinity',
       ]);
       if (code !== 0) throw new Error(`could not start LSP container: ${err}`);
       return name;
