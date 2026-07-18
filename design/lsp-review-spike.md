@@ -1,0 +1,385 @@
+# Spike: language-server–backed "find usages" in the review view
+
+**Status:** exploration / decision-support. Not a committed design. Written in
+response to the request: *"During review it'd be useful to click an identifier
+and see how it's used — a type introduced at the top of a file, its usages way
+down. Given the variety of language servers, this should maybe not be
+out-of-the-box and should require setup by the user."* Read `review-view.md`
+(the diff/comment data model) and `container-sandbox.md` (isolation) first; this
+doc builds on both.
+
+## The idea (as posed)
+
+While reviewing a task's diff, let the human **click an identifier and jump to
+where it's used / defined** — a "peek references" / "go to definition" affordance
+like an IDE's, so you don't have to scroll line-by-line to discover that a new
+type declared at line 12 is first used at line 480. The original framing was that
+this should be *opt-in and configured per project*; review settled two things
+against that instinct — **out-of-the-box navigation is a must-have** (it should
+work without per-project setup), and the LSP config, where it exists, should be
+**global/shared across projects**, not re-entered per project. What stays true is
+that it must be a real language server, not a home-grown text or parser
+approximation, and that running one safely is a genuine design constraint.
+
+The short version of the conclusion, argued below: the *UI* half (click →
+resolve position → render results in a **peek pane**) is a bounded, contained
+change that fits the existing render path cleanly. The *engine* half is where the
+real decisions are — and the single dominant one is **where the language server
+runs**, because a real LSP executes project-defined code (build scripts, editor
+plugins, macro/build-script expansion), and running that host-side would punch
+straight through the sandbox that is this product's entire thesis. That security
+fact, not the per-language config burden, is the strongest reason the feature
+must be built deliberately — and it points the implementation at a **dedicated,
+throwaway, read-only-mounted container per review** (§"where does the language
+server run"), decoupled from the agent container's own freeze/thaw lifecycle.
+
+---
+
+## What LSP actually buys, and the three coordinate systems it has to bridge
+
+"Click an identifier, see its usages" maps to a small, well-defined slice of the
+[Language Server Protocol](https://microsoft.github.io/language-server-protocol/):
+
+| Request | What it answers | Review-view use |
+|---|---|---|
+| `textDocument/definition` | where is this symbol declared | jump from a usage up to the type/function decl |
+| `textDocument/references` | every place this symbol is used | the headline feature — "how is this used" |
+| `textDocument/documentHighlight` | same-symbol occurrences **in this file** | cheap in-file highlight, no cross-file index |
+| `textDocument/hover` | type/signature/doc of the symbol | tooltip on hover, a natural companion |
+
+All four are `(textDocument.uri, position{line, character})` in, `Location[]`
+(`uri` + `range`) out — 0-based line/char, LSP's own convention. So the whole
+feature is: **turn a click in the diff into an LSP `position`, ship it to a
+server that has the code indexed, turn the returned `Location[]` back into
+places in the review UI.** The friction is that the review view juggles *three
+different pictures of the code*, and this feature has to bridge them:
+
+1. **The rendered diff** (`ReviewView.tsx`). Lines are `DiffLine`s
+   (`type: 'context'|'add'|'del'`, `oldNo`, `newNo`; `env.d.ts:22`) rendered as
+   hljs token `<span>`s via `dangerouslySetInnerHTML`
+   (`ReviewView.tsx:1341-1358`, and the split-view twin at `:1500-1550`). A
+   **RIGHT** line carries a `newNo`; a **LEFT** (deleted) line carries an
+   `oldNo`. There is **no column information** anywhere — a click lands on a
+   character offset we'd have to recover (see "Resolving the column" below).
+2. **The task's workspace clone** — the actual checked-out tree at
+   `head_commit`, living at the task's `workspace_dir`, a **host bind mount**
+   (`container-sandbox.md`; the orchestrator reads it directly without entering
+   the container). This is the code an LSP would index, and critically it is
+   checked out **at `head_commit`**, so a RIGHT-side `newNo` is *exactly* the
+   file's current line — no migration needed. The **base side has no checkout**
+   in the clone (it's at head, not base_tip), which is why LEFT-anchored clicks
+   are a problem (below).
+3. **The Codebase tab** (`readCodebaseFile`/`searchCodebase`,
+   `orchestrator.js:679`, `git.js:407`) — browses the **project's host repo
+   working tree**, a *different* tree from the task clone, at whatever
+   uncommitted state the human's repo is in. References that land in files
+   **outside the diff** have to be shown *somewhere*; the Codebase tab (or a
+   reuse of its file viewer) is the natural home, but note it's a different tree
+   than the one the LSP indexed, so line numbers there aren't guaranteed to
+   line up.
+
+The happy path — click a RIGHT-side identifier, get references that are also on
+RIGHT-side diff lines — is clean because (1) and (2) share `head_commit`'s line
+numbering. Everything else (LEFT clicks, off-diff results) is the long tail.
+
+---
+
+## The crux: where does the language server run?
+
+A language server is not a passive index. To answer `references` accurately it
+**loads and executes project-defined code**: `tsserver` runs `.ts` config and
+any configured TypeScript server *plugins*; `gopls` shells out to the `go`
+toolchain and build; `rust-analyzer` expands proc-macros and (optionally) runs
+`build.rs`; `clangd` runs the compile database's commands; editor-config files
+(`.vscode/`, `.clangd`, `rust-project.json`) select what runs. **Indexing a repo
+is, in the general case, arbitrary code execution.**
+
+That collides head-on with this product's central guarantee: *the agent's code
+never runs on the host; the only host-side write-back is Adopt/Merge*
+(`CLAUDE.md`; `container-sandbox.md` §6). The diff under review is **agent-
+authored**, unreviewed content. Standing up a language server against it
+**host-side** would execute agent-authored build/config code on the host,
+outside the very sandbox the rest of the system so carefully maintains — a
+sandbox escape dressed up as a dev convenience. This, more than the "language
+servers vary" ergonomics point, is the real reason the feature must be
+deliberate and gated. It reframes the options:
+
+- **(A) Host-side LSP over the workspace clone.** Simplest wiring (the clone is
+  a host bind mount; the orchestrator already runs `git`/`rg` against it), and
+  **rejected** for exactly the reason above: it runs agent code on the host,
+  outside any sandbox. (The one place a host-side LSP *is* safe is the **base
+  side** — `base_tip` is the human's own trusted code, not the agent's; see
+  "Resolving the column" for using that to serve LEFT clicks.)
+- **(B) Exec inside the task's own agent container.** That container has the
+  toolchain and the checked-out tree, but it's **frozen with `podman pause`
+  during review** (`orchestrator.js:318-355`), so this would entangle the LSP
+  with the agent container's freeze/thaw lifecycle — thaw to query, re-pause on
+  idle, without corrupting `system_paused` bookkeeping. Workable, but it couples
+  two concerns that don't need coupling. **Superseded by (C).**
+- **(C) A dedicated, throwaway LSP container per review (recommended).** Spin up
+  a *separate* Podman container for the duration of the review that **mounts the
+  agent clone read-only** and runs the language server against it. This is the
+  human's suggestion in review and it's the right shape:
+    - **It decouples from the agent container entirely** — no thaw/pause dance,
+      no touching `system_paused`. The agent container stays frozen exactly as it
+      is today; the LSP container has its own trivial start-on-review /
+      stop-on-close lifecycle.
+    - **Read-only mount is a second isolation layer.** Even though the server
+      executes project code, it *cannot mutate the clone* (the kernel enforces
+      it, same principle as the read-only host `.git` mount). The server's own
+      scratch/index cache goes to a separate writable volume, not the code tree.
+      Egress can be locked down the same way the agent container's is
+      (`container-sandbox.md`).
+    - **The index volume is persistent, not throwaway** (raised in review). The
+      *container* is disposable per review, but the server's index/cache lives in
+      a named volume keyed to the task and is **retained across review sessions**,
+      so re-opening a review reuses the warm index instead of re-indexing from
+      cold. It is torn down only when the task itself is — at **Adopt/Merge**,
+      which already destroys the container + workspace (`CLAUDE.md`) — so the LSP
+      index rides that same cleanup and never outlives the request.
+    - **It's still a real, isolated boundary** — the code executes in a
+      container, never on the host, so the sandbox thesis holds.
+    - Mechanically it's a second `podman run` + `podman exec … <server> --stdio`
+      speaking JSON-RPC over the exec's stdio, reusing the same `podman.js`
+      primitives (`run`/`exec`/`rm`) `ClaudeSession` already leans on.
+
+**Recommendation on placement: (C).** A dedicated read-only LSP container per
+review keeps every isolation guarantee, needs no changes to the agent container's
+freeze lifecycle, and is the simplest thing that is also safe. (A) is unsafe; (B)
+works but couples lifecycles for no benefit.
+
+---
+
+## Resolving the column (the click → `position` half)
+
+The renderer has line numbers but not columns: a diff line is one hljs-rendered
+HTML string. To get `character` from a click there are two workable routes:
+
+- **`caretPositionFromPoint` / `caretRangeFromPoint`** on the click coordinates
+  to get the text node + offset, then sum offsets to the line start. Zero markup
+  change, but browser-quirky and awkward across the hljs `<span>` nesting.
+- **Token-addressable rendering.** hljs already emits per-token `<span>`s;
+  wrapping *identifier-class* tokens (or all tokens) with a `data-col` start
+  offset makes the click target carry its own column. More markup, but exact,
+  and it doubles as the hover/underline affordance (only identifier tokens light
+  up). This is the sturdier option and localizes the change to the two
+  `dangerouslySetInnerHTML` sites (`ReviewView.tsx:1358`, `:1550`) plus
+  `highlight.ts`'s `highlightHunk`.
+
+Either way the output is `(file, side, line, character)`. For **RIGHT/context**
+clicks, `line = newNo` maps directly onto the clone at `head_commit` — send it as
+LSP `position{ line: newNo-1, character }`. **LEFT** clicks are the interesting
+case (raised in review): that content is `base_tip`, which isn't checked out in
+the head clone — but crucially it is **the human's own base branch, not
+agent-authored code**. So the sandbox argument that forces RIGHT-side indexing
+into a container *doesn't apply to the base side*: indexing `base_tip` executes
+only trusted host-repo code — no different from the human opening their own repo
+in their editor, and the Codebase tab already runs `rg` host-side over that same
+tree. So yes — **LEFT clicks can legitimately be served by a host-side LSP over a
+`base_tip` checkout**, no container needed. The cost is that it's a second,
+parallel execution path (a host-side `git worktree` of `base_tip` + a host LSP)
+serving the rarer case — the reviewer is overwhelmingly asking "where does this
+*new* thing get used," which is RIGHT-side. So v1 can defer LEFT to that
+host-side path (or disable LEFT clicks initially and add it later); either way the
+key correctness point is that base-side indexing is safe on the host precisely
+because it isn't the agent's code.
+
+---
+
+## Rendering results (the `Location[]` → UI half)
+
+**Results always open in a peek pane** — this is a deliberate choice (raised in
+review): rather than scrolling the diff to a target and making the reviewer lose
+their place, every result — whether the usage is in the diff or in a file the
+diff never touched — is shown in an inset **peek pane** anchored to the clicked
+identifier. That preserves the reviewer's linear top-to-bottom pass: they scroll
+the review, get curious about a symbol, peek its definition/usages inline, and
+carry on without their scroll position moving. A `references` result renders as a
+list of `path:line` + a one-line code preview per hit; expanding one opens that
+file's neighborhood in the same peek pane.
+
+The file content the peek renders must come from **the indexed tree** — the LSP
+container's read-only clone at `head_commit` — not from `readCodebaseFile`
+(`orchestrator.js:679`), which reads the *host working tree*, a different tree at
+a different state (see §"three coordinate systems"). So this needs a small new
+orchestrator call: "read file at path from this task's clone." The
+`CodebaseFileView.tsx` viewer is still the right component to reuse for the
+rendering; only its source changes.
+
+---
+
+## Config surface — global, shared, with out-of-the-box defaults
+
+Two things review settled here: navigation must **work out of the box**, and the
+config must be **global (shared across projects)**, not re-entered per project —
+a user with several projects on the same stack shouldn't configure the same
+servers N times. So the model is a **global language→server registry** with two
+layers:
+
+1. **A bundled default set** so common languages Just Work with no setup — the
+   LSP container image ships the usual servers (`typescript-language-server`,
+   `gopls`, `pyright`/`pylsp`, `rust-analyzer`, `clangd`, …) and a built-in
+   `language → { command }` table maps to them. This is what makes it
+   out-of-the-box. Nothing about it is hard-coded to a *particular* language:
+   it's a generic registry, extensible to any server that speaks LSP, consistent
+   with this being a general-purpose dev tool that should cover many stacks.
+2. **A user-level override/extension** stored in the shared app settings (the
+   `~/.adoption` settings the app and orchestrator already share, per `CLAUDE.md`
+   — a single `lsp_servers` blob), so adding or overriding a server is done
+   **once for the whole app**, not per project. Illustrative shape:
+
+```jsonc
+// ~/.adoption settings :: lsp_servers  (global, one place, all projects)
+{
+  "typescript": { "command": ["typescript-language-server", "--stdio"] },
+  "zig":        { "command": ["zls"] }        // extend beyond the bundled defaults
+}
+```
+
+- **Reuse `langFor(filePath)`** (`highlight.ts:65`) to pick the server for a
+  clicked file — the extension→language table already exists; this feature just
+  needs language→server on top of it.
+- **Is sharing configs across projects a security concern?** (Raised in review.)
+  **No.** The shared thing is only a *launch-command registry* — which binary to
+  start for a language. It crosses no isolation boundary, because the actual code
+  execution happens inside the per-review, read-only, throwaway LSP container
+  (§"where does the language server run") that is spun up **per task against that
+  task's own clone**. The config being global doesn't let project A's code run in
+  project B's context — each review still gets its own isolated container over its
+  own tree. Config sharing and execution isolation are orthogonal: share the
+  former freely, keep the latter per-review. The one thing worth a human's
+  attention is that adding a server to the global registry means "I trust this
+  binary to run against any project's diff" — but that's a one-time,
+  user-initiated trust decision, not per-project boilerplate.
+- **A settings UI** slots into `ConfigSettings.tsx` (app-global settings), not
+  the per-project modal — matching where the config now lives; not needed for a
+  spike, listed for scope.
+
+---
+
+## Why not a static / text-based approach (and the tree-sitter question)
+
+An earlier draft proposed a cheaper, always-on baseline — same-identifier
+occurrence highlight and a `ctags`/ripgrep name index — as a first milestone.
+**Rejected in review, correctly:** plain text search is insufficient (it can't
+tell two same-named symbols apart, follow a rename, or resolve which `foo` you
+clicked), and we don't want to hand-roll a parser. A feature that's usually-right
+is worse than none here, because the reviewer can't tell the usually from the
+wrong. So there is **no textual fallback**; the feature is a real language server
+or it isn't shipped.
+
+**Would tree-sitter cover definition / references / type — and is it safe
+host-side?** (Raised in review.) Two separate answers:
+
+- **Safety: yes.** Tree-sitter only *parses* source text into a syntax tree; it
+  never runs build scripts, plugins, or project config. So unlike a real LSP it
+  **is** safe to run directly on the host — no sandbox needed. That's its one
+  real advantage here.
+- **Capability: no, not enough.** Tree-sitter is a parser, not a semantic engine.
+  Via its "tags" queries it can find **definitions and references *by name /
+  syntactic role*** — approximate go-to-definition and a name-keyed usage list.
+  But it has **no scope or type resolution**: it can't distinguish two symbols
+  that share a name (shadowing, overloads, same name in different
+  modules/imports), and it carries **no type information at all**, so the "show
+  me the type" (`hover`) part of the request is simply out of reach. It would
+  deliver a *fuzzier* version of the exact thing text search already gets wrong —
+  which is what review dismissed.
+
+Net: tree-sitter's safety is attractive but its accuracy ceiling is below what
+this feature needs. The three requested operations — go-to-definition, find
+references, and show-type — are precisely the ones that require the semantic
+analysis only a real language server does. So the real LSP path (in an isolated
+container) is the design, and the tree-sitter/tags/text options are recorded here
+as considered-and-rejected, not as a fallback tier.
+
+---
+
+## If we did build the LSP path — smallest viable wiring (sketch, not a greenlight)
+
+1. **A per-review LSP container.** On opening a review, `podman run` a dedicated
+   container from the LSP image, **mounting the task's clone read-only** and a
+   separate writable volume for the server's index/cache. Its lifecycle is its
+   own — started on review-open, torn down (`rm`) on review-close/idle — and
+   **does not touch the agent container's pause state**. Reuses `run`/`exec`/`rm`
+   from `podman.js`.
+2. **`LspSession` in the orchestrator**, modeled on `ClaudeSession`: one
+   `podman exec` per (review, language) into that container running the server
+   over stdio, JSON-RPC framed (`Content-Length` headers), lazily started on
+   first query for a language. Handles the `initialize`/`initialized` handshake
+   and one `references`/`definition`/`hover` call per click.
+3. **IPC surface.** One new command through the existing
+   preload→main→orchestrator stdio bridge (mirroring `searchCodebase`,
+   `preload/index.ts:50`): `lspQuery(taskId, { file, line, character, kind })
+   → Location[]`, plus a "read file from this task's clone" call for the peek
+   pane. No new transport, just more `{id,cmd,args}`.
+4. **Renderer.** Token-addressable rendering in `highlightHunk`; a click handler
+   at the two render sites; a **peek-pane** component (reusing
+   `CodebaseFileView.tsx` for content). This is the only part the human sees, and
+   it's contained.
+
+None of these is large individually; the weight is in the **lifecycle + isolation
+review** of a per-review code-executing container over agent-authored content —
+which the read-only mount + throwaway container is designed to contain.
+
+---
+
+## Risks / failure modes
+
+- **Sandbox escape (the big one).** Indexing agent-authored code runs its
+  build/plugin code. Mitigated by the per-review, **read-only-mounted, throwaway
+  container** (§"where does the language server run") — execution never touches
+  the host and can't mutate the clone; a host-side LSP (option A) stays unsafe and
+  rejected.
+- **Server startup latency.** Spinning up the LSP container and cold-indexing the
+  tree costs a few seconds on the very first click. The human has said this cost
+  is acceptable; keep the container warm within a review session, and — because
+  the index volume persists across sessions until Adopt/Merge (above) — only the
+  first review of a task pays the cold-index cost, not every re-open.
+- **Toolchain/version drift.** The LSP container should carry a toolchain
+  matching what the code expects; a mismatched toolchain yields silently wrong
+  results. Sharing the agent image's toolchain base is the safe default.
+- **LEFT/base and off-diff correctness.** The clone is at `head_commit`, so
+  RIGHT-side clicks map cleanly; base-side content isn't checked out there. v1
+  should scope clicks to RIGHT/context lines and read results from the clone, not
+  the host working tree.
+- **Trusting a globally-registered server.** Adding a server to the shared
+  registry is a "run this binary against any project's diff" decision. It's
+  isolated to the LSP container regardless, but it's a one-time trust choice worth
+  surfacing in the settings UI.
+
+## Recommendation
+
+1. **Build the real LSP; no textual/tree-sitter fallback tier.** Text search and
+   name-based tags are too inaccurate for "which symbol did I click," and
+   tree-sitter can't do types — the three requested ops need real semantic
+   analysis (see §"Why not a static approach").
+2. **Run it in a dedicated, per-review, read-only-mounted, throwaway container**,
+   decoupled from the agent container's freeze/thaw. Isolation holds (execution
+   is contained, the clone can't be mutated) without entangling the agent
+   lifecycle.
+3. **Make navigation out-of-the-box** by shipping common language servers in the
+   LSP image with a built-in generic language→server registry; a **global,
+   shared** user config (in `~/.adoption`) extends/overrides it once for all
+   projects — never per project, and never hard-coded to a particular language.
+4. **Always show results in a peek pane**, sourced from the task's clone, so the
+   reviewer inspects symbols inline during a linear pass without losing scroll
+   position.
+5. **Scope v1 to RIGHT-side clicks and in-clone reads**, where diff line numbers
+   and the indexed tree share `head_commit`; treat LEFT/base as a later,
+   correctness-gated increment.
+
+## Open questions for the human
+
+- **Default server set.** Which languages should the LSP image ship out of the
+  box (TS/JS, Go, Python, Rust, C/C++, …)? The registry is generic, but the image
+  has to actually contain the binaries for a language to work with zero config —
+  so this is a "which do we bake in vs. leave to the shared user config" call, not
+  a limit on what the tool supports.
+- **Peek-pane depth.** For an off-diff reference, how much surrounding context
+  should the peek show by default — a few lines, the whole enclosing
+  function/scope, or an expandable window?
+- **Container warmth vs. cost.** With the index volume now persisted until
+  Adopt/Merge, cold-indexing is a one-time cost, so tearing the *container* down
+  between clicks is much cheaper than it was (restart re-reads a warm index). Keep
+  it up for the whole review session anyway (snappier, some idle use) or spin it
+  up per burst of clicks? A where-to-sit tradeoff, not a blocker.

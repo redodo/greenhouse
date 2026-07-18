@@ -37,6 +37,12 @@ Agents never touch `master` and never commit as the human.
 Read them in that order for the first pass; `orchestrator.md` ties the others
 together.
 
+**Spikes / explorations** (decision-support, not committed designs):
+[`prewarmed-sessions-spike.md`](./prewarmed-sessions-spike.md) (pre-warmed
+forked Claude sessions vs. token usage) and
+[`lsp-review-spike.md`](./lsp-review-spike.md) (click-an-identifier "find
+usages" in the review view, and where a language server could safely run).
+
 ---
 
 ## Lifecycle at a glance
