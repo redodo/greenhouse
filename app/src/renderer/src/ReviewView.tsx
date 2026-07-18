@@ -2016,6 +2016,13 @@ function ReviewNoteBox({
   );
 }
 
+// Plain-text preview of a comment body for the collapsed-thread bar: strip
+// Markdown images (the common case is a screenshot) and collapse whitespace.
+function summarize(body: string): string {
+  const text = body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  return text.length > 100 ? `${text.slice(0, 100)}…` : text;
+}
+
 export function ThreadCard({
   thread,
   taskId,
@@ -2030,6 +2037,16 @@ export function ThreadCard({
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
   const replyAttach = useAttachments();
+  // Resolved threads collapse like GitHub's resolved review conversations —
+  // collapsed by default, expandable, and re-collapsing whenever the human
+  // resolves it again (even if it had been expanded in the meantime).
+  const [expanded, setExpanded] = useState(false);
+  const wasResolved = useRef(thread.status === 'resolved');
+  useEffect(() => {
+    const isResolved = thread.status === 'resolved';
+    if (isResolved && !wasResolved.current) setExpanded(false);
+    wasResolved.current = isResolved;
+  }, [thread.status]);
 
   const sendReply = async () => {
     const body = replyAttach.withAttachments(reply);
@@ -2060,9 +2077,35 @@ export function ThreadCard({
     onReload();
   };
 
+  // Resolved threads collapse to a single summary bar (GitHub-style) until
+  // explicitly expanded.
+  if (thread.status === 'resolved' && !expanded) {
+    const last = thread.comments[thread.comments.length - 1];
+    return (
+      <div className="thread resolved collapsed">
+        <button className="thread-collapsed-bar" onClick={() => setExpanded(true)}>
+          <span className="chevron">▸</span>
+          <span className="tag resolved">resolved</span>
+          {last && (
+            <span className="collapsed-summary">
+              <span className="who">{last.author === 'human' ? 'You' : 'Agent'}</span>
+              {summarize(last.body)}
+            </span>
+          )}
+          <span className="show-resolved">Show resolved</span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={`thread ${thread.status}`}>
       <div className="thread-tags">
+        {thread.status === 'resolved' ? (
+          <button className="thread-collapse-toggle" onClick={() => setExpanded(false)} title="Collapse">
+            ▾
+          </button>
+        ) : null}
         <span className={`tag ${thread.status}`}>{thread.status}</span>
         {thread.anchor_start_line != null && (
           <span className="tag range">

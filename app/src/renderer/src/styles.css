@@ -3463,8 +3463,64 @@ tr.hunk.gap-only td {
   border-left-color: var(--muted);
   opacity: 0.6;
 }
+.thread.collapsed {
+  padding: 0;
+}
+.thread-collapsed-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.thread-collapsed-bar:hover {
+  background: var(--panel3, rgba(255, 255, 255, 0.04));
+}
+.thread-collapsed-bar .chevron {
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.collapsed-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 13px;
+}
+.collapsed-summary .who {
+  font-weight: 600;
+  color: var(--text);
+  margin-right: 6px;
+}
+.show-resolved {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.thread-collapse-toggle {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 11px;
+}
+.thread-collapse-toggle:hover {
+  color: var(--text);
+}
 .thread-tags {
   display: flex;
+  align-items: center;
   gap: 6px;
   margin-bottom: 4px;
 }

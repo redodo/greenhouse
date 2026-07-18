@@ -106,3 +106,60 @@ describe('ThreadCard delete', () => {
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 });
+
+describe('ThreadCard resolved collapse', () => {
+  beforeEach(() => {
+    installApi();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('collapses a resolved thread by default, hiding its reply box', () => {
+    render(
+      <ThreadCard
+        thread={makeThread({ status: 'resolved' })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.getByText('Show resolved')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /Reply…/ })).toBeNull();
+  });
+
+  it('does not collapse an open thread', () => {
+    render(<ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />);
+    expect(screen.queryByText('Show resolved')).toBeNull();
+    expect(screen.getByText('please rename this')).toBeTruthy();
+  });
+
+  it('expands on click, revealing the reply box and a collapse toggle', async () => {
+    render(
+      <ThreadCard
+        thread={makeThread({ status: 'resolved' })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    await userEvent.click(screen.getByText('Show resolved'));
+    expect(screen.getByRole('textbox', { name: /Reply…/ })).toBeTruthy();
+    expect(screen.getByTitle('Collapse')).toBeTruthy();
+  });
+
+  it('re-collapses when the collapse toggle is clicked', async () => {
+    render(
+      <ThreadCard
+        thread={makeThread({ status: 'resolved' })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    await userEvent.click(screen.getByText('Show resolved'));
+    await userEvent.click(screen.getByTitle('Collapse'));
+    expect(screen.getByText('Show resolved')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /Reply…/ })).toBeNull();
+  });
+});
