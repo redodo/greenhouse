@@ -262,7 +262,7 @@ export function TurnActivity({
 }): React.ReactElement | null {
   if (items.length === 0) return null;
   return (
-    <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen} title="Open activity">
+    <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen}>
       <div className="peek-head">
         <span>Agent has worked</span>
         <span className="peek-open">
@@ -315,7 +315,7 @@ export function ActivityPeek({
   const tail = items.slice(-7);
   const tailStart = items.length - tail.length;
   return (
-    <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen} title="Open activity">
+    <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen}>
       <div className="peek-head">
         <span>
           {spin && <span className="spinner" />} {status}
