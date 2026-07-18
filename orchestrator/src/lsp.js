@@ -44,6 +44,55 @@ function uriToPath(uri) {
   return decodeURIComponent(uri.slice('file://'.length));
 }
 
+// Pull the (uri, selection-range) out of an LSP Location | LocationLink. For a
+// LocationLink we want the *selection* range (the identifier), not targetRange
+// (the whole declaration body), so re-querying definition lands on the symbol.
+function locUriRange(loc) {
+  const uri = loc.uri || loc.targetUri;
+  const range = loc.range || loc.targetSelectionRange || loc.targetRange;
+  return uri && range ? { uri, range } : null;
+}
+
+// Follow a definition chain across at most this many hops. A usage → import
+// specifier → re-export → declaration chain is only a few links; the cap (plus
+// the per-chain `seen` set) is just a backstop against a pathological cycle.
+const MAX_DEF_HOPS = 10;
+
+// When a hop lands on an import/re-export but re-querying can't yet get past it,
+// retry: tsserver answers "go to definition" on an imported symbol with the
+// *import specifier* as a fallback while it loads the containing project
+// asynchronously, then resolves the very same query straight to the declaration
+// once loading finishes (~1-2s on a cold server) — with no project-loaded
+// notification we can key off. Bounded so a genuinely unresolvable import
+// (missing module, external dep) gives up quickly.
+const DEF_RESOLVE_RETRIES = 8;
+const DEF_RESOLVE_RETRY_MS = 250;
+
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Does this source line begin an import/re-export binding (as opposed to a real
+// declaration)? Used to decide whether a definition hop is worth chasing
+// further. Best-effort and per-language; a false negative just stops the trace
+// early (no worse than not tracing), a false positive wastes a couple of hops.
+function isImportLine(langId, text) {
+  if (!text) return false;
+  const t = text.trim();
+  switch (langId) {
+    case 'typescript':
+    case 'javascript':
+      // `import ...` or a re-export `export { x } from '...'` / `export * from '...'`.
+      return /^import\b/.test(t) || (/^export\b/.test(t) && /\bfrom\b/.test(t));
+    case 'python':
+      return /^(import|from)\b/.test(t);
+    case 'rust':
+      return /^(pub\s+)?use\b/.test(t);
+    case 'go':
+      return /^import\b/.test(t);
+    default:
+      return false;
+  }
+}
+
 // Pull plain text out of an LSP Hover result (MarkupContent | MarkedString |
 // MarkedString[]). We only want the type/signature line for the peek header.
 function hoverText(hover) {
@@ -350,6 +399,116 @@ export class LspManager {
     session.opened.add(abs);
   }
 
+  // "Go to definition" on an imported symbol resolves only to the nearest
+  // binding — for imported code that's the `import { foo }` specifier or a
+  // re-export line, not the declaration the reviewer actually wants. Follow the
+  // chain: while a hop lands on an import/re-export, re-run definition *at* that
+  // binding to move one link closer to the source, stopping when it reaches a
+  // real declaration (a non-import line). Only hops within the clone (files we
+  // can open and read); an external dep (node_modules, stdlib) is left as-is.
+  async _followToSource(task, session, langId, loc) {
+    let current = loc;
+    const seen = new Set();
+    for (let hop = 0; hop < MAX_DEF_HOPS; hop++) {
+      const ur = locUriRange(current);
+      if (!ur) return current;
+      const key = `${ur.uri}#${ur.range.start.line}:${ur.range.start.character}`;
+      if (seen.has(key)) return current; // cycle guard
+      seen.add(key);
+
+      const abs = uriToPath(ur.uri);
+      if (!abs || !abs.startsWith(session.rootDir + '/')) return current; // outside clone
+      const rel = abs.slice(session.rootDir.length + 1);
+
+      // A real declaration is the answer — only an import/re-export binding is
+      // worth chasing past. This also lets a self-referential definition result
+      // (declaration whose definition is itself) terminate the loop.
+      const lineText = this._lineAt(task, rel, ur.range.start.line);
+      if (!isImportLine(langId, lineText)) return current;
+
+      try {
+        this._ensureOpen(task, session, langId, rel);
+      } catch {
+        return current; // unreadable → can't hop, keep what we have
+      }
+      const forward = await this._resolveForward(session, ur);
+      if (!forward) return current; // import we couldn't resolve past — keep the binding
+      current = forward;
+    }
+    return current;
+  }
+
+  // Re-query definition at an import/re-export binding until it yields a location
+  // that moves *forward* (a different file/position). Retries absorb the async
+  // project-load race (see DEF_RESOLVE_RETRIES): a cold tsserver first echoes the
+  // import specifier, then resolves the same query to the declaration once the
+  // project finishes loading. Returns null if it never gets past the binding.
+  async _resolveForward(session, ur) {
+    for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
+      let res;
+      try {
+        res = await session.client.request('textDocument/definition', {
+          textDocument: { uri: ur.uri },
+          position: { line: ur.range.start.line, character: ur.range.start.character },
+        });
+      } catch {
+        return null;
+      }
+      const fwd = this._pickForward(res, ur);
+      if (fwd) return fwd;
+      if (attempt < DEF_RESOLVE_RETRIES - 1) await delay(DEF_RESOLVE_RETRY_MS);
+    }
+    return null;
+  }
+
+  // From a definition result (Location | Location[] | LocationLink[]), pick a
+  // location that moves *forward* from `from` (different file, or different
+  // position in the same file). Returns null when every candidate is the
+  // location we queried at — i.e. the binding didn't resolve any further.
+  _pickForward(result, from) {
+    if (!result) return null;
+    const arr = Array.isArray(result) ? result : [result];
+    for (const loc of arr) {
+      const ur = locUriRange(loc);
+      if (!ur) continue;
+      const same =
+        ur.uri === from.uri &&
+        ur.range.start.line === from.range.start.line &&
+        ur.range.start.character === from.range.start.character;
+      if (!same) return loc;
+    }
+    return null;
+  }
+
+  // Read a single 0-based line from a file in the clone (host-side), or '' if
+  // unreadable. Used to classify a definition hop as import vs declaration.
+  _lineAt(task, rel, line) {
+    try {
+      const text = fs.readFileSync(path.join(this.orch.cloneRepoDir(task), rel), 'utf8');
+      return text.split('\n')[line] || '';
+    } catch {
+      return '';
+    }
+  }
+
+  // Trace every initial definition location to its source, then drop duplicates
+  // that collapsed onto the same declaration.
+  async _traceDefinitions(task, session, langId, locs) {
+    if (!locs) return locs;
+    const arr = Array.isArray(locs) ? locs : [locs];
+    const traced = [];
+    const seen = new Set();
+    for (const loc of arr) {
+      const final = await this._followToSource(task, session, langId, loc);
+      const ur = locUriRange(final);
+      const key = ur ? `${ur.uri}#${ur.range.start.line}:${ur.range.start.character}` : String(traced.length);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      traced.push(final);
+    }
+    return traced;
+  }
+
   // Normalize an LSP Location | Location[] | LocationLink[] into our shape,
   // repo-relative with a one-line preview read from the clone.
   _normalizeLocations(task, session, locs) {
@@ -407,7 +566,10 @@ export class LspManager {
       const method = kind === 'definition' ? 'textDocument/definition' : 'textDocument/references';
       const params = { textDocument: { uri }, position };
       if (kind === 'references') params.context = { includeDeclaration: true };
-      const locs = await session.client.request(method, params);
+      let locs = await session.client.request(method, params);
+      // Definition on an imported symbol lands on the import/re-export, not the
+      // declaration — trace the chain the rest of the way to the source.
+      if (kind === 'definition') locs = await this._traceDefinitions(task, session, langId, locs);
       return { supported: true, kind, locations: this._normalizeLocations(task, session, locs) };
     } catch (e) {
       return { supported: false, reason: e?.message || String(e) };
