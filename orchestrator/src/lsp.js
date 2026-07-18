@@ -53,6 +53,15 @@ function locUriRange(loc) {
   return uri && range ? { uri, range } : null;
 }
 
+// Does a definition/references result carry at least one usable location? Lets
+// us tell an empty result (a genuine "no definition") apart from an echo of the
+// query position (the cold-server fallback that's worth retrying).
+function hasLocations(result) {
+  if (!result) return false;
+  const arr = Array.isArray(result) ? result : [result];
+  return arr.some((loc) => locUriRange(loc));
+}
+
 // Follow a definition chain across at most this many hops. A usage → import
 // specifier → re-export → declaration chain is only a few links; the cap (plus
 // the per-chain `seen` set) is just a backstop against a pathological cycle.
@@ -438,6 +447,32 @@ export class LspManager {
     return current;
   }
 
+  // The initial go-to-definition query hits the same cold-server race as an
+  // import hop (see DEF_RESOLVE_RETRIES): while tsserver loads the containing
+  // project it echoes the *clicked position itself* as a fallback, then resolves
+  // the very same query to the real declaration once loading finishes. Without
+  // this, a definition lookup on a usage whose project isn't warm yet returns
+  // the clicked line as its own "definition" — the exact same line the reviewer
+  // clicked. Retry while the result only echoes the query position; return as
+  // soon as it moves forward, or immediately on an empty result (a genuine "no
+  // definition", not the fallback — nothing to wait for).
+  async _resolveInitialDefinition(session, uri, position) {
+    const from = { uri, range: { start: position } };
+    let locs;
+    for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
+      try {
+        locs = await session.client.request('textDocument/definition', {
+          textDocument: { uri }, position,
+        });
+      } catch {
+        return locs;
+      }
+      if (!hasLocations(locs) || this._pickForward(locs, from)) return locs;
+      if (attempt < DEF_RESOLVE_RETRIES - 1) await delay(DEF_RESOLVE_RETRY_MS);
+    }
+    return locs;
+  }
+
   // Re-query definition at an import/re-export binding until it yields a location
   // that moves *forward* (a different file/position). Retries absorb the async
   // project-load race (see DEF_RESOLVE_RETRIES): a cold tsserver first echoes the
@@ -563,13 +598,20 @@ export class LspManager {
         });
         return { supported: true, kind, hover: hoverText(hover) };
       }
-      const method = kind === 'definition' ? 'textDocument/definition' : 'textDocument/references';
-      const params = { textDocument: { uri }, position };
-      if (kind === 'references') params.context = { includeDeclaration: true };
-      let locs = await session.client.request(method, params);
-      // Definition on an imported symbol lands on the import/re-export, not the
-      // declaration — trace the chain the rest of the way to the source.
-      if (kind === 'definition') locs = await this._traceDefinitions(task, session, langId, locs);
+      let locs;
+      if (kind === 'definition') {
+        // Resolve the initial query, absorbing the cold-server race where
+        // tsserver echoes the clicked position while loading the project…
+        locs = await this._resolveInitialDefinition(session, uri, position);
+        // …then, since a definition on an imported symbol lands on the
+        // import/re-export rather than the declaration, trace the chain the rest
+        // of the way to the source.
+        locs = await this._traceDefinitions(task, session, langId, locs);
+      } else {
+        locs = await session.client.request('textDocument/references', {
+          textDocument: { uri }, position, context: { includeDeclaration: true },
+        });
+      }
       return { supported: true, kind, locations: this._normalizeLocations(task, session, locs) };
     } catch (e) {
       return { supported: false, reason: e?.message || String(e) };
