@@ -4361,85 +4361,149 @@ code {
   }
 }
 
-/* ---- LSP peek (design/lsp-review-spike.md) ------------------------------- */
-/* Alt-click an identifier in the diff to look up its definition/usages/type.
-   The affordance: with Alt held, code text takes the pointer cursor. */
-.lsp-peek {
+/* ---- LSP side sheet (design/lsp-review-spike.md) ------------------------- */
+/* Hover an identifier in the diff and the .lsp-tok-hl box highlights the token
+   under the pointer; click it to open the side sheet with its definition /
+   references / type. No modifier key, so the gesture never fights text
+   selection the way the old Shift-click did. */
+
+/* The hover highlight that tracks the token. Body-level and position:fixed so
+   it measures against the viewport (not the .detail container block), and
+   pointer-events:none so it never swallows the click it advertises. */
+.lsp-tok-hl {
   position: fixed;
-  z-index: 70; /* above sheets (50) and dropdowns (50); below nothing that matters */
-  max-height: 60vh;
+  z-index: 6; /* above the diff code, below the sheet scrim (50) */
+  display: none;
+  pointer-events: none;
+  background: rgba(254, 128, 25, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(254, 128, 25, 0.55);
+  border-radius: 3px;
+  /* glide to the next token instead of jumping */
+  transition: left 70ms ease, top 70ms ease, width 70ms ease, height 70ms ease;
+}
+.linetext.lsp-hoverable {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsp-tok-hl {
+    transition: none;
+  }
+}
+
+/* Modal side sheet: reuses .sheet-backdrop's flex layout (justify-content:
+   flex-end docks it to the right) and scrim fade; adds a right-edge slide. */
+.lsp-scrim {
+  background: rgba(0, 0, 0, 0.32);
+}
+.lsp-sheet {
+  position: static; /* laid out by the flex backdrop, like .file-rail.sheet */
+  width: 520px;
+  max-width: 94vw;
+  height: 100vh;
+  max-height: 100vh;
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
-  font-size: 12px;
-  overflow: hidden;
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
+  animation: sheet-in-right 220ms var(--m3-emphasized-decelerate);
 }
-.lsp-peek-head {
+.lsp-sheet.closing {
+  animation: sheet-out-right 160ms var(--m3-emphasized-accelerate) forwards;
+}
+@keyframes sheet-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes sheet-out-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsp-sheet {
+    animation: none;
+  }
+}
+.lsp-sheet-head {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px 6px 10px;
+  gap: 10px;
+  padding: 12px 12px 12px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--panel2);
 }
-.lsp-peek-sym {
+.lsp-sheet-sym {
+  flex: 1;
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
-  color: var(--accent);
+  font-size: 15px;
   font-weight: 600;
-  flex: 1;
+  color: var(--accent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lsp-peek-close {
-  border: none;
-  background: none;
-  color: var(--muted);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 2px;
+.lsp-sheet-close {
+  flex: none;
+  font-size: 14px;
 }
-.lsp-peek-close:hover {
-  color: var(--diff-text);
-}
-.lsp-peek-msg {
-  padding: 10px 12px;
-  color: var(--muted);
-}
-.lsp-peek-body {
+.lsp-sheet-body {
+  flex: 1;
   overflow-y: auto;
-  padding: 4px 0 6px;
+  padding: 12px 0 16px;
+  font-size: 12px;
+}
+.lsp-msg {
+  padding: 10px 16px;
+  color: var(--muted);
+}
+.lsp-origin {
+  margin: 0 14px 14px;
+}
+.lsp-origin-file {
+  padding: 0 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the clicked token, highlighted inside its (syntax-highlighted) line */
+.lsp-tok {
+  background: rgba(254, 128, 25, 0.28);
+  color: inherit;
+  border-radius: 3px;
 }
 .lsp-hover {
-  margin: 6px 10px;
-  padding: 6px 8px;
+  margin: 6px 14px;
+  padding: 8px 10px;
   background: var(--code-bg);
+  border: 1px solid var(--border);
   border-radius: 6px;
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--diff-text);
-  max-height: 9em;
+  max-height: 10em;
   overflow-y: auto;
 }
 .lsp-section {
-  margin-top: 4px;
+  margin-top: 8px;
 }
 .lsp-section-title {
-  padding: 4px 10px 2px;
+  padding: 4px 16px 3px;
   color: var(--muted);
   text-transform: uppercase;
   font-size: 10px;
   letter-spacing: 0.05em;
 }
 .lsp-section-empty {
-  padding: 2px 10px 4px;
+  padding: 2px 16px 4px;
   color: var(--muted);
   font-style: italic;
 }
@@ -4458,7 +4522,7 @@ code {
   background: none;
   color: var(--diff-text);
   cursor: pointer;
-  padding: 3px 10px;
+  padding: 3px 16px;
   font-size: 12px;
 }
 .lsp-loc-head:hover {
@@ -4488,24 +4552,35 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.8;
+  opacity: 0.85;
 }
 .lsp-snippet {
-  margin: 0;
-  padding: 4px 0 6px;
+  margin: 4px 0 2px;
+  padding: 6px 0;
   background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
+  font-size: 12px;
   overflow-x: auto;
+}
+.lsp-loc .lsp-snippet {
+  margin: 2px 16px 6px;
 }
 .lsp-snippet-line {
   display: flex;
-  gap: 10px;
-  padding: 0 10px;
+  gap: 12px;
+  padding: 0 12px;
   white-space: pre;
 }
 .lsp-snippet-line.hit {
   background: var(--diff-add-bg);
+}
+/* the origin snippet's clicked line isn't a diff add — tint it with the accent
+   (matching the token mark) rather than the green add wash */
+.lsp-origin .lsp-snippet-line.hit {
+  background: rgba(254, 128, 25, 0.08);
 }
 .lsp-snippet-no {
   color: var(--muted);

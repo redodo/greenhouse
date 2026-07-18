@@ -1,12 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LspLocation, LspResult } from './env';
+import { langFor, highlightLine } from './highlight';
 
-// Review-time "Alt-click an identifier → definition / usages / type"
+// Review-time "click an identifier → definition / references / type"
 // (design/lsp-review-spike.md). This file owns the client half: resolving the
-// clicked column, extracting the identifier under it, and the floating peek
-// pane that renders the language server's answer inline so the reviewer can
-// inspect a symbol without leaving their place in the diff.
+// clicked column, extracting the identifier under it, the hover affordance that
+// highlights the token you're about to inspect, and the side sheet that renders
+// the language server's answer so the reviewer can inspect a symbol without
+// leaving their place in the diff.
 
 // Characters that make up an identifier across the languages we target.
 const IDENT = /[A-Za-z0-9_$]/;
@@ -62,26 +64,188 @@ export function columnAtPoint(span: HTMLElement, x: number, y: number): number |
   return range.toString().length;
 }
 
-export type PeekTarget = {
+// Viewport rect of the characters [start, end) inside a code <span>, walking its
+// text nodes (the span's inner HTML is syntax-highlighted, so the identifier may
+// straddle several hljs <span>s). Used to draw the hover highlight over just the
+// token under the pointer. Code lines don't wrap, so getBoundingClientRect (the
+// union of the range's rects) is the token's box — and unlike getClientRects()[0]
+// it isn't fooled by the leading zero-width rect a range picks up when it starts
+// on a span boundary.
+export function rectForColumns(span: HTMLElement, start: number, end: number): DOMRect | null {
+  const doc = span.ownerDocument;
+  const walker = doc.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+  const range = doc.createRange();
+  let acc = 0;
+  let haveStart = false;
+  let haveEnd = false;
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const len = node.textContent!.length;
+    if (!haveStart && start < acc + len) {
+      range.setStart(node, start - acc);
+      haveStart = true;
+    }
+    if (!haveEnd && end <= acc + len) {
+      range.setEnd(node, end - acc);
+      haveEnd = true;
+      break;
+    }
+    acc += len;
+  }
+  if (!haveStart || !haveEnd) return null;
+  const rect = range.getBoundingClientRect();
+  return rect.width || rect.height ? rect : null;
+}
+
+// A single reused hover-highlight box, driven imperatively rather than through
+// React state — mousemove fires constantly and re-rendering the whole diff on
+// each move would be far too expensive. It's a plain body-level element (so
+// `position: fixed` measures against the viewport, not the .detail container
+// block) toggled/positioned in place.
+let hlBox: HTMLDivElement | null = null;
+let hlSpan: HTMLElement | null = null;
+let hlStart = -1;
+function hlBoxElement(): HTMLDivElement {
+  if (!hlBox) {
+    hlBox = document.createElement('div');
+    hlBox.className = 'lsp-tok-hl';
+    document.body.appendChild(hlBox);
+  }
+  return hlBox;
+}
+export function hideTokenHighlight(): void {
+  if (hlBox) hlBox.style.display = 'none';
+  if (hlSpan) {
+    hlSpan.classList.remove('lsp-hoverable');
+    hlSpan = null;
+  }
+  hlStart = -1;
+}
+
+// Update the hover highlight for the pointer at (x, y) over a code line's span.
+// Returns the identifier under the pointer (or null) so callers share one
+// hit-test. Highlights the token and gives the line a pointer cursor when over
+// an identifier; hides the box otherwise.
+export function updateTokenHighlight(
+  span: HTMLElement,
+  x: number,
+  y: number,
+): { word: string; start: number } | null {
+  const col = columnAtPoint(span, x, y);
+  const text = span.textContent ?? '';
+  const id = col == null ? null : identifierAt(text, col);
+  if (!id) {
+    hideTokenHighlight();
+    return null;
+  }
+  // Dwelling on the same token — skip the layout read + style writes.
+  if (hlSpan === span && hlStart === id.start) return id;
+  const rect = rectForColumns(span, id.start, id.start + id.word.length);
+  if (!rect) {
+    hideTokenHighlight();
+    return null;
+  }
+  const box = hlBoxElement();
+  box.style.left = `${rect.left}px`;
+  box.style.top = `${rect.top}px`;
+  box.style.width = `${rect.width}px`;
+  box.style.height = `${rect.height}px`;
+  box.style.display = 'block';
+  if (hlSpan !== span) {
+    hlSpan?.classList.remove('lsp-hoverable');
+    hlSpan = span;
+    span.classList.add('lsp-hoverable');
+  }
+  hlStart = id.start;
+  return id;
+}
+
+export type LspTarget = {
   file: string;
   word: string;
   line: number; // 1-based line in the head clone (RIGHT-side newNo)
   character: number; // 0-based column (identifier start)
-  x: number; // viewport anchor for the pane
-  y: number;
+  lineText: string; // the clicked line's text (origin snippet fallback + token mark)
 };
 
-function LocationRow({
-  loc,
-  taskId,
-  onOpen,
+// The clicked line rendered with its token marked, syntax-highlighted around it.
+// The identifier is a whole token, so splitting the line at its boundaries and
+// highlighting each part keeps the coloring intact. If the line drifted (the
+// clone no longer has the word where we expect), fall back to a plain
+// highlighted line with no mark.
+function HitLine({
+  text,
+  character,
+  word,
+  lang,
 }: {
-  loc: LspLocation;
-  taskId: string;
-  onOpen?: (loc: LspLocation) => void;
+  text: string;
+  character: number;
+  word: string;
+  lang: string | null;
 }) {
+  const end = character + word.length;
+  if (text.slice(character, end) !== word) {
+    return <span className="lsp-snippet-text" dangerouslySetInnerHTML={{ __html: highlightLine(text, lang) || ' ' }} />;
+  }
+  return (
+    <span className="lsp-snippet-text">
+      <span dangerouslySetInnerHTML={{ __html: highlightLine(text.slice(0, character), lang) }} />
+      <mark className="lsp-tok" dangerouslySetInnerHTML={{ __html: highlightLine(word, lang) }} />
+      <span dangerouslySetInnerHTML={{ __html: highlightLine(text.slice(end), lang) }} />
+    </span>
+  );
+}
+
+// The snippet at the top of the sheet: a small window of the head clone around
+// the clicked token, syntax-highlighted, with the token itself highlighted.
+// Falls back to just the clicked line until (or if) the read resolves.
+function OriginSnippet({ taskId, target }: { taskId: string; target: LspTarget }) {
+  const lang = useMemo(() => langFor(target.file), [target.file]);
+  const [win, setWin] = useState<{ fromLine: number; lines: string[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const from = Math.max(1, target.line - 2);
+    window.api
+      .readTaskFile(taskId, target.file, from, 5)
+      .then((r) => {
+        if (live && r.lines && r.lines.length) setWin({ fromLine: r.fromLine ?? from, lines: r.lines });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [taskId, target.file, target.line]);
+  const view = win ?? { fromLine: target.line, lines: [target.lineText] };
+  return (
+    <div className="lsp-origin">
+      <div className="lsp-origin-file" title={target.file}>
+        {target.file}:{target.line}
+      </div>
+      <pre className="lsp-snippet">
+        {view.lines.map((t, i) => {
+          const n = view.fromLine + i;
+          const hit = n === target.line;
+          return (
+            <div key={n} className={hit ? 'lsp-snippet-line hit' : 'lsp-snippet-line'}>
+              <span className="lsp-snippet-no">{n}</span>
+              {hit ? (
+                <HitLine text={t} character={target.character} word={target.word} lang={lang} />
+              ) : (
+                <span className="lsp-snippet-text" dangerouslySetInnerHTML={{ __html: highlightLine(t, lang) || ' ' }} />
+              )}
+            </div>
+          );
+        })}
+      </pre>
+    </div>
+  );
+}
+
+function LocationRow({ loc, taskId }: { loc: LspLocation; taskId: string }) {
   const [expanded, setExpanded] = useState(false);
   const [snippet, setSnippet] = useState<{ fromLine: number; lines: string[] } | null>(null);
+  const lang = useMemo(() => langFor(loc.path), [loc.path]);
   const toggle = () => {
     const next = !expanded;
     setExpanded(next);
@@ -92,7 +256,6 @@ function LocationRow({
         if (r.lines) setSnippet({ fromLine: r.fromLine ?? from, lines: r.lines });
       });
     }
-    onOpen?.(loc);
   };
   return (
     <li className="lsp-loc">
@@ -100,7 +263,9 @@ function LocationRow({
         <span className="lsp-loc-caret">{expanded ? '▾' : '▸'}</span>
         <span className="lsp-loc-path">{loc.path}</span>
         <span className="lsp-loc-line">:{loc.line}</span>
-        {!expanded && <code className="lsp-loc-preview">{loc.preview}</code>}
+        {!expanded && (
+          <code className="lsp-loc-preview" dangerouslySetInnerHTML={{ __html: highlightLine(loc.preview, lang) }} />
+        )}
       </button>
       {expanded && snippet && (
         <pre className="lsp-snippet">
@@ -109,7 +274,10 @@ function LocationRow({
             return (
               <div key={n} className={n === loc.line ? 'lsp-snippet-line hit' : 'lsp-snippet-line'}>
                 <span className="lsp-snippet-no">{n}</span>
-                <span className="lsp-snippet-text">{t || ' '}</span>
+                <span
+                  className="lsp-snippet-text"
+                  dangerouslySetInnerHTML={{ __html: highlightLine(t, lang) || ' ' }}
+                />
               </div>
             );
           })}
@@ -119,13 +287,13 @@ function LocationRow({
   );
 }
 
-export function LspPeek({
+export function LspSheet({
   taskId,
   target,
   onClose,
 }: {
   taskId: string;
-  target: PeekTarget;
+  target: LspTarget;
   onClose: () => void;
 }) {
   const [hover, setHover] = useState<string | null>(null);
@@ -133,7 +301,14 @@ export function LspPeek({
   const [refs, setRefs] = useState<LspLocation[] | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'unsupported'>('loading');
   const [reason, setReason] = useState<string>('');
-  const ref = useRef<HTMLDivElement>(null);
+  const [closing, setClosing] = useState(false);
+
+  // Play the slide-out before unmounting (mirrors the file-rail sheet).
+  const requestClose = () => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(onClose, 160);
+  };
 
   useEffect(() => {
     let live = true;
@@ -169,55 +344,49 @@ export function LspPeek({
     };
   }, [taskId, target.file, target.line, target.character]);
 
-  // Dismiss on outside click / Escape.
+  // Escape closes the sheet.
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        requestClose();
+      }
     };
-    // Defer so the opening Alt-click doesn't immediately close it.
-    const t = setTimeout(() => window.addEventListener('mousedown', onDown), 0);
     window.addEventListener('keydown', onKey);
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onClose]);
-
-  // Clamp to viewport (the pane is fixed-position at the click point).
-  const maxW = 460;
-  const left = Math.min(target.x, window.innerWidth - maxW - 12);
-  const top = Math.min(target.y + 14, window.innerHeight - 240);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return createPortal(
     <div
-      ref={ref}
-      className="lsp-peek"
-      style={{ left: Math.max(8, left), top: Math.max(8, top), width: maxW }}
+      className={`sheet-backdrop lsp-scrim ${closing ? 'closing' : ''}`}
+      onMouseDown={requestClose}
     >
-      <div className="lsp-peek-head">
-        <code className="lsp-peek-sym">{target.word}</code>
-        <button className="lsp-peek-close" onClick={onClose} title="Close (Esc)">
-          ×
-        </button>
-      </div>
-      {status === 'loading' && <div className="lsp-peek-msg">Looking up…</div>}
-      {status === 'unsupported' && <div className="lsp-peek-msg">{reason}</div>}
-      {status === 'ready' && (
-        <div className="lsp-peek-body">
-          {hover && <pre className="lsp-hover">{hover}</pre>}
-          <Section title="Definition" locs={defs} taskId={taskId} empty="No definition found" />
-          <Section
-            title={`References${refs && refs.length ? ` (${refs.length})` : ''}`}
-            locs={refs}
-            taskId={taskId}
-            empty="No references found"
-          />
+      <aside className={`lsp-sheet ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
+        <header className="lsp-sheet-head">
+          <code className="lsp-sheet-sym">{target.word}</code>
+          <button className="rail-icon-btn lsp-sheet-close" onClick={requestClose} title="Close (Esc)">
+            ✕
+          </button>
+        </header>
+        <div className="lsp-sheet-body">
+          <OriginSnippet taskId={taskId} target={target} />
+          {status === 'loading' && <div className="lsp-msg">Looking up…</div>}
+          {status === 'unsupported' && <div className="lsp-msg">{reason}</div>}
+          {status === 'ready' && (
+            <>
+              {hover && <pre className="lsp-hover">{hover}</pre>}
+              <Section title="Definition" locs={defs} taskId={taskId} empty="No definition found" />
+              <Section
+                title={`References${refs && refs.length ? ` (${refs.length})` : ''}`}
+                locs={refs}
+                taskId={taskId}
+                empty="No references found"
+              />
+            </>
+          )}
         </div>
-      )}
+      </aside>
     </div>,
     document.body,
   );

@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { identifierAt, LspPeek, type PeekTarget } from './lsp-peek';
+import { identifierAt, LspSheet, type LspTarget } from './lsp-peek';
 import type { LspResult } from './env';
 
 describe('identifierAt', () => {
@@ -35,16 +35,15 @@ function installApi(overrides: Record<string, unknown> = {}) {
   return api;
 }
 
-const target: PeekTarget = {
+const target: LspTarget = {
   file: 'src/foo.ts',
   word: 'Widget',
   line: 12,
-  character: 6,
-  x: 100,
-  y: 100,
+  character: 9, // 'Widget' starts at column 9 in lineText below
+  lineText: 'const w: Widget = load()',
 };
 
-describe('LspPeek', () => {
+describe('LspSheet', () => {
   it('renders hover type + definition + references from the language server', async () => {
     const api = installApi();
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> => {
@@ -61,7 +60,7 @@ describe('LspPeek', () => {
       });
     });
 
-    render(<LspPeek taskId="t1" target={target} onClose={() => {}} />);
+    render(<LspSheet taskId="t1" target={target} onClose={() => {}} />);
 
     expect(await screen.findByText('type Widget = { id: string }')).toBeTruthy();
     expect(screen.getByText('Definition')).toBeTruthy();
@@ -74,24 +73,36 @@ describe('LspPeek', () => {
   it('shows the reason when no language server is configured', async () => {
     const api = installApi();
     api.lspQuery.mockResolvedValue({ supported: false, reason: 'no language server for ruby' } as LspResult);
-    render(<LspPeek taskId="t1" target={{ ...target, file: 'x.rb' }} onClose={() => {}} />);
+    render(<LspSheet taskId="t1" target={{ ...target, file: 'x.rb' }} onClose={() => {}} />);
     expect(await screen.findByText('no language server for ruby')).toBeTruthy();
   });
 
   it('expands a reference to peek its surrounding code from the clone', async () => {
+    // Path-aware so the origin snippet's read (of target.file) doesn't collide
+    // with the reference's read of src/bar.ts.
     const api = installApi({
-      readTaskFile: vi.fn().mockResolvedValue({ path: 'src/bar.ts', fromLine: 38, lines: ['a', 'b', 'function use(w: Widget) {', 'd', 'e'], totalLines: 100 }),
+      readTaskFile: vi.fn().mockImplementation((_t: string, path: string, from: number) =>
+        path === 'src/bar.ts'
+          ? Promise.resolve({ path, fromLine: 38, lines: ['a', 'b', 'function use(w: Widget) {', 'd', 'e'], totalLines: 100 })
+          : Promise.resolve({ path, fromLine: from, lines: ['x1', 'x2', 'x3', 'x4', 'x5'], totalLines: 100 }),
+      ),
     });
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> => {
       if (p.kind === 'references')
         return Promise.resolve({ supported: true, kind: 'references', locations: [{ path: 'src/bar.ts', line: 40, character: 2, preview: 'function use(w: Widget) {' }] });
       return Promise.resolve({ supported: true, kind: p.kind as 'hover', hover: null, locations: [] });
     });
-    render(<LspPeek taskId="t1" target={target} onClose={() => {}} />);
+    render(<LspSheet taskId="t1" target={target} onClose={() => {}} />);
     const row = await screen.findByText('src/bar.ts');
     await userEvent.click(row);
     await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/bar.ts', 38, 5));
-    // The hit line is rendered in the snippet.
-    await waitFor(() => expect(screen.getByText('function use(w: Widget) {')).toBeTruthy());
+    // The hit line is rendered in the snippet (syntax-highlighted, so its text is
+    // split across hljs spans — match on the container's textContent).
+    await waitFor(() => {
+      const hit = Array.from(document.querySelectorAll('.lsp-snippet-text')).find(
+        (el) => el.textContent === 'function use(w: Widget) {',
+      );
+      expect(hit).toBeTruthy();
+    });
   });
 });

@@ -4,7 +4,14 @@ import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine, highlightHunk } from './highlight';
-import { LspPeek, columnAtPoint, identifierAt, type PeekTarget } from './lsp-peek';
+import {
+  LspSheet,
+  columnAtPoint,
+  identifierAt,
+  updateTokenHighlight,
+  hideTokenHighlight,
+  type LspTarget,
+} from './lsp-peek';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 import { DiffUnifiedIcon, DiffSplitIcon } from './icons';
@@ -1230,20 +1237,31 @@ const FileDiff = React.memo(function FileDiff({
   const dragRef = useRef(drag);
   dragRef.current = drag;
 
-  // LSP peek (design/lsp-review-spike.md): Alt-click an identifier on a
-  // RIGHT-side line (which maps onto the head clone the server indexed) to look
-  // up its definition / references / type inline, without leaving your place.
-  const [peek, setPeek] = useState<PeekTarget | null>(null);
+  // LSP peek (design/lsp-review-spike.md): hover an identifier on a RIGHT-side
+  // line (which maps onto the head clone the server indexed) to highlight it,
+  // then plain-click to look up its definition / references / type in a side
+  // sheet — no modifier key, so it never fights text selection.
+  const [peek, setPeek] = useState<LspTarget | null>(null);
+  const onCodeHover = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
+    if (drag || side === 'LEFT' || l.newNo == null) return hideTokenHighlight();
+    updateTokenHighlight(e.currentTarget as HTMLElement, e.clientX, e.clientY);
+  };
   const onCodeClick = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
-    if (!e.shiftKey) return; // plain clicks stay text-selection / comment gestures
+    if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return; // plain left click only
     if (side === 'LEFT' || l.newNo == null) return; // v1: RIGHT side only
+    // Don't hijack a text-selection drag that happens to end as a click.
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
     const col = columnAtPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
     if (col == null) return;
     const id = identifierAt(l.text, col);
     if (!id) return;
     e.preventDefault();
-    setPeek({ file: file.path, word: id.word, line: l.newNo, character: id.start, x: e.clientX, y: e.clientY });
+    hideTokenHighlight();
+    setPeek({ file: file.path, word: id.word, line: l.newNo, character: id.start, lineText: l.text });
   };
+  // Drop the imperative hover box if this file unmounts mid-hover.
+  useEffect(() => hideTokenHighlight, []);
   useEffect(() => {
     if (!drag) return;
     const onUp = () => {
@@ -1354,6 +1372,8 @@ const FileDiff = React.memo(function FileDiff({
               <span
                 className="linetext"
                 onClick={(e) => onCodeClick(e, l, side)}
+                onMouseMove={(e) => onCodeHover(e, l, side)}
+                onMouseLeave={hideTokenHighlight}
                 dangerouslySetInnerHTML={{ __html: lineHtml }}
               />
             </div>
@@ -1550,6 +1570,8 @@ const FileDiff = React.memo(function FileDiff({
             <span
               className="linetext"
               onClick={(e) => onCodeClick(e, l, col === 'right' ? 'RIGHT' : 'LEFT')}
+              onMouseMove={(e) => onCodeHover(e, l, col === 'right' ? 'RIGHT' : 'LEFT')}
+              onMouseLeave={hideTokenHighlight}
               dangerouslySetInnerHTML={{ __html: cell.html }}
             />
           </div>
@@ -1749,7 +1771,7 @@ const FileDiff = React.memo(function FileDiff({
         </tbody>
       </table>
       )}
-      {peek && <LspPeek taskId={taskId} target={peek} onClose={() => setPeek(null)} />}
+      {peek && <LspSheet taskId={taskId} target={peek} onClose={() => setPeek(null)} />}
     </div>
   );
 });

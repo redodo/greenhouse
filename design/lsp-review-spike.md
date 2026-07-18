@@ -4,9 +4,18 @@
 `orchestrator/src/lsp.js` (`LspManager`: per-task server, JSON-RPC client,
 definition/references/hover), wired through `orchestrator.js`
 (`lspQuery`/`readTaskFile`, teardown on Adopt/Merge), the stdio server, and
-`preload`; the review UI is `app/src/renderer/src/lsp-peek.tsx` (Alt-click an
-identifier → peek pane) hooked into `ReviewView.tsx`. The container placement,
-global registry, and peek-pane decisions below are what shipped. Written in
+`preload`; the review UI is `app/src/renderer/src/lsp-peek.tsx` (hover an
+identifier to highlight it, click to inspect → **side sheet**) hooked into
+`ReviewView.tsx`. The container placement and global registry decisions below
+are what shipped. The *trigger* and *results container* evolved past what this
+doc first described: the modifier-click affordance went Alt-click → Shift-click
+(which fought text selection) → the current **hover-highlight + plain click**
+(no modifier), and the "peek pane" popover became a **side sheet** (M3) that
+slides in from the right — it leads with a syntax-highlighted snippet of the
+clicked line (the token highlighted in place) and lists the definition/
+references as syntax-highlighted snippets below, closed by `Esc` or a close
+button. The `LspSheet` name and the "render results in a contained pane, not by
+scrolling the diff" rationale still hold; read "peek pane" below as "side sheet". Written in
 response to the request: *"During review it'd be useful to click an identifier
 and see how it's used — a type introduced at the top of a file, its usages way
 down. Given the variety of language servers, this should maybe not be
