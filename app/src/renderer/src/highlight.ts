@@ -70,6 +70,12 @@ export function langFor(filePath: string): string | null {
   return lang && hljs.getLanguage(lang) ? lang : null;
 }
 
+// Resolve a markdown fence's info-string (e.g. the `typescript` in ```typescript)
+// to an hljs language name/alias, or null if hljs doesn't know it.
+export function knownLang(tag: string | null | undefined): string | null {
+  return tag && hljs.getLanguage(tag) ? tag : null;
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }

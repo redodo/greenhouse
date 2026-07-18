@@ -70,6 +70,29 @@ describe('LspSheet', () => {
     expect(screen.getByText(':40')).toBeTruthy();
   });
 
+  it('parses a fenced markdown code block instead of showing raw ``` fences', async () => {
+    const api = installApi();
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> => {
+      if (p.kind === 'hover') {
+        return Promise.resolve({
+          supported: true,
+          kind: 'hover',
+          hover: '```typescript\nfunction needsAttention(t: Task): boolean\n```',
+        });
+      }
+      return Promise.resolve({ supported: true, kind: p.kind as 'definition', locations: [] });
+    });
+    render(<LspSheet taskId="t1" target={target} onClose={() => {}} />);
+    const code = await waitFor(() => {
+      const el = document.querySelector('.lsp-hover-code');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    expect(code.textContent).toBe('function needsAttention(t: Task): boolean');
+    // The raw fence markers must not leak into the rendered text.
+    expect(document.body.textContent).not.toContain('```');
+  });
+
   it('shows the reason when no language server is configured', async () => {
     const api = installApi();
     api.lspQuery.mockResolvedValue({ supported: false, reason: 'no language server for ruby' } as LspResult);

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LspLocation, LspResult } from './env';
-import { langFor, highlightLine } from './highlight';
+import { langFor, knownLang, highlightLine } from './highlight';
 
 // Review-time "click an identifier → definition / references / type"
 // (design/lsp-review-spike.md). This file owns the client half: resolving the
@@ -242,6 +242,58 @@ function OriginSnippet({ taskId, target }: { taskId: string; target: LspTarget }
   );
 }
 
+type HoverSegment = { kind: 'code'; lang: string | null; text: string } | { kind: 'text'; text: string };
+
+// Language servers return hover contents as MarkupContent (markdown): a fenced
+// code block (the signature) optionally followed by prose (the doc comment).
+// Split that markdown into ordered code/text segments so each renders properly
+// instead of dumping the raw ```lang fences on screen (see the reported bug).
+const FENCE = /```(\S*)\n([\s\S]*?)\n?```/g;
+function parseHoverMarkdown(md: string): HoverSegment[] {
+  const segments: HoverSegment[] = [];
+  let last = 0;
+  for (const m of md.matchAll(FENCE)) {
+    const idx = m.index ?? 0;
+    if (idx > last) segments.push({ kind: 'text', text: md.slice(last, idx).trim() });
+    segments.push({ kind: 'code', lang: knownLang(m[1]), text: m[2] });
+    last = idx + m[0].length;
+  }
+  if (last < md.length) segments.push({ kind: 'text', text: md.slice(last).trim() });
+  return segments.filter((s) => s.kind === 'code' || s.text.length > 0);
+}
+
+// The hover panel at the top of the sheet: the language server's markdown,
+// rendered as syntax-highlighted code blocks + plain prose rather than raw
+// markdown source. Falls back to plain text when there's no fenced code (some
+// servers just return a bare signature string with no markdown at all).
+function HoverContent({ hover, fallbackLang }: { hover: string; fallbackLang: string | null }) {
+  const segments = useMemo(() => parseHoverMarkdown(hover), [hover]);
+  if (!segments.some((s) => s.kind === 'code')) {
+    return (
+      <div className="lsp-hover">
+        <pre className="lsp-hover-code">{hover}</pre>
+      </div>
+    );
+  }
+  return (
+    <div className="lsp-hover">
+      {segments.map((s, i) =>
+        s.kind === 'code' ? (
+          <pre
+            key={i}
+            className="lsp-hover-code"
+            dangerouslySetInnerHTML={{ __html: highlightLine(s.text, s.lang ?? fallbackLang) || ' ' }}
+          />
+        ) : (
+          <p key={i} className="lsp-hover-text">
+            {s.text}
+          </p>
+        ),
+      )}
+    </div>
+  );
+}
+
 function LocationRow({ loc, taskId, defaultExpanded = false }: { loc: LspLocation; taskId: string, defaultExpanded?: boolean }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [snippet, setSnippet] = useState<{ fromLine: number; lines: string[] } | null>(null);
@@ -300,6 +352,7 @@ export function LspSheet({
   const [status, setStatus] = useState<'loading' | 'ready' | 'unsupported'>('loading');
   const [reason, setReason] = useState<string>('');
   const [closing, setClosing] = useState(false);
+  const lang = useMemo(() => langFor(target.file), [target.file]);
 
   // Play the slide-out before unmounting (mirrors the file-rail sheet).
   const requestClose = () => {
@@ -373,7 +426,7 @@ export function LspSheet({
           {status === 'unsupported' && <div className="lsp-msg">{reason}</div>}
           {status === 'ready' && (
             <>
-              {hover && <pre className="lsp-hover">{hover}</pre>}
+              {hover && <HoverContent hover={hover} fallbackLang={lang} />}
               <Section title="Definition" locs={defs} taskId={taskId} empty="No definition found" defaultExpandAll />
               <Section
                 title={`References${refs && refs.length ? ` (${refs.length})` : ''}`}

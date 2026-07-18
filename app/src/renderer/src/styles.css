@@ -4479,7 +4479,13 @@ code {
   border-radius: 3px;
 }
 .lsp-hover {
-  margin: 6px 14px;
+  margin: 6px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lsp-hover-code {
+  margin: 0;
   padding: 8px 10px;
   background: var(--code-bg);
   border: 1px solid var(--border);
@@ -4491,6 +4497,13 @@ code {
   color: var(--diff-text);
   max-height: 10em;
   overflow-y: auto;
+}
+.lsp-hover-text {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--diff-text);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .lsp-section {
   margin-top: 8px;
