@@ -17,9 +17,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnPodman, run, ensureImage } from './podman.js';
 
-// File extension → LSP languageId. Deliberately small: the languages we ship a
-// default server for (config.lspServers). Unknown extension → no server → the
-// UI shows "no language server for .x".
+// File extension → server-registry key. Deliberately small: the languages we
+// ship a default server for (config.lspServers). Unknown extension → no server →
+// the UI shows "no language server for .x". This is a *server-selection* key,
+// not the didOpen languageId (see lspLanguageIdForPath): one
+// `typescript-language-server` serves .ts and .tsx alike, so both key to
+// 'typescript' here.
 const EXT_LANGID = {
   ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
   js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
@@ -31,6 +34,29 @@ const EXT_LANGID = {
 export function langIdForPath(filePath) {
   const ext = (filePath.split('.').pop() || '').toLowerCase();
   return EXT_LANGID[ext] || null;
+}
+
+// The languageId for a file's textDocument/didOpen. It is an *override* of
+// langIdForPath (above, the server-registry key): only the extensions in the map
+// below — the JSX dialects — get a different didOpen languageId; every other
+// extension (.ts, .js, .py, .go, .rs, …) falls straight through to langIdForPath
+// and keeps its existing languageId. So this is NOT a second full ext→lang table
+// to keep in sync, and the server registry (config.lspServers) stays keyed by the
+// family name from langIdForPath, never these dialects — which is why .ts and
+// .tsx still share one server.
+//
+// Why override at all: tsserver picks its parser (ScriptKind) from the
+// languageId, so a .tsx/.jsx file opened as plain 'typescript'/'javascript' has
+// JSX *off* and misparses every `<Tag …>` as a comparison / type assertion —
+// silently breaking definition/references/hover for any identifier sharing a line
+// with a JSX element (the most common thing a reviewer clicks in a React file,
+// and the bug this fixes). 'plaintext' backstops a hopped-into file with an
+// extension we don't map.
+const JSX_LANGID_OVERRIDES = { tsx: 'typescriptreact', jsx: 'javascriptreact' };
+
+function lspLanguageIdForPath(filePath) {
+  const ext = (filePath.split('.').pop() || '').toLowerCase();
+  return JSX_LANGID_OVERRIDES[ext] || langIdForPath(filePath) || 'plaintext';
 }
 
 function pathToUri(absPath) {
@@ -396,14 +422,16 @@ export class LspManager {
   }
 
   // textDocument/didOpen a file (from the clone) once per session so the server
-  // has its content. Read host-side from the clone regardless of launcher.
-  _ensureOpen(task, session, langId, relPath) {
+  // has its content. Read host-side from the clone regardless of launcher. The
+  // languageId is derived from the file's own extension (lspLanguageIdForPath),
+  // not the session's server key, so a .tsx/.jsx file is opened with JSX enabled.
+  _ensureOpen(task, session, relPath) {
     const abs = path.posix.join(session.rootDir, relPath);
     if (session.opened.has(abs)) return;
     const hostAbs = path.join(this.orch.cloneRepoDir(task), relPath);
     const text = fs.readFileSync(hostAbs, 'utf8');
     session.client.notify('textDocument/didOpen', {
-      textDocument: { uri: pathToUri(abs), languageId: langId, version: 1, text },
+      textDocument: { uri: pathToUri(abs), languageId: lspLanguageIdForPath(relPath), version: 1, text },
     });
     session.opened.add(abs);
   }
@@ -436,7 +464,7 @@ export class LspManager {
       if (!isImportLine(langId, lineText)) return current;
 
       try {
-        this._ensureOpen(task, session, langId, rel);
+        this._ensureOpen(task, session, rel);
       } catch {
         return current; // unreadable → can't hop, keep what we have
       }
@@ -588,7 +616,7 @@ export class LspManager {
     try {
       const session = await this._ensureSession(task, langId);
       await session.initialized;
-      this._ensureOpen(task, session, langId, file);
+      this._ensureOpen(task, session, file);
       const uri = pathToUri(path.posix.join(session.rootDir, file));
       const position = { line, character };
 
