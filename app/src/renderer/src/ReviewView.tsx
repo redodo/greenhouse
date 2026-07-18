@@ -6,8 +6,7 @@ import { Markdown } from './markdown';
 import { langFor, highlightLine, highlightHunk } from './highlight';
 import {
   LspSheet,
-  columnAtPoint,
-  identifierAt,
+  identifierAtPoint,
   updateTokenHighlight,
   hideTokenHighlight,
   type LspTarget,
@@ -1252,9 +1251,7 @@ const FileDiff = React.memo(function FileDiff({
     // Don't hijack a text-selection drag that happens to end as a click.
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
-    const col = columnAtPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
-    if (col == null) return;
-    const id = identifierAt(l.text, col);
+    const id = identifierAtPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
     if (!id) return;
     e.preventDefault();
     hideTokenHighlight();

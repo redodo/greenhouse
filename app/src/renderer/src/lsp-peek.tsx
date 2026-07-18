@@ -160,6 +160,21 @@ export function updateTokenHighlight(
   return id;
 }
 
+// Resolve the identifier under a pointer over a code line span, combining the
+// caret hit-test (columnAtPoint) with the word scan (identifierAt). This is the
+// generic "what did I click on?" primitive shared by the diff view and the
+// in-sheet snippets, so the gesture resolves the same way wherever a
+// syntax-highlighted line is rendered.
+export function identifierAtPoint(
+  span: HTMLElement,
+  x: number,
+  y: number,
+): { word: string; start: number } | null {
+  const col = columnAtPoint(span, x, y);
+  if (col == null) return null;
+  return identifierAt(span.textContent ?? '', col);
+}
+
 export type LspTarget = {
   file: string;
   word: string;
@@ -168,76 +183,220 @@ export type LspTarget = {
   lineText: string; // the clicked line's text (origin snippet fallback + token mark)
 };
 
-// The clicked line rendered with its token marked, syntax-highlighted around it.
-// The identifier is a whole token, so splitting the line at its boundaries and
-// highlighting each part keeps the coloring intact. If the line drifted (the
-// clone no longer has the word where we expect), fall back to a plain
-// highlighted line with no mark.
-function HitLine({
+// Any deeper peek in the stack is opened by pushing a new target. Snippets deep
+// in the sheet tree reach the stack through this context rather than threading
+// a callback through every intermediate component.
+type PushPeek = (t: LspTarget) => void;
+const PeekContext = React.createContext<PushPeek | null>(null);
+
+// Event handlers that turn a rendered code line into a peekable token surface:
+// hover highlights the identifier under the pointer, click resolves it and
+// hands the `{word, start}` back so the caller (which knows the line's file /
+// number / text) can open the peek. Reused by every in-sheet snippet line so
+// the click-through gesture is identical to the diff's.
+function peekHandlers(onPick: (id: { word: string; start: number }) => void) {
+  return {
+    onMouseMove: (e: React.MouseEvent) =>
+      updateTokenHighlight(e.currentTarget as HTMLElement, e.clientX, e.clientY),
+    onMouseLeave: () => hideTokenHighlight(),
+    onClick: (e: React.MouseEvent) => {
+      if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Don't hijack a text-selection drag that ends as a click.
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return;
+      const id = identifierAtPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
+      if (!id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      hideTokenHighlight();
+      onPick(id);
+    },
+  };
+}
+
+// One syntax-highlighted snippet line. When `mark` matches the token at its
+// column the line is split around it and that token wrapped in <mark> (same
+// coloring-preserving split the origin line always used); otherwise it's a
+// plain highlighted line. When `onPeek` is given the line becomes clickable —
+// hover highlights the token under the pointer, click opens a deeper peek.
+function SnippetLineText({
   text,
-  character,
-  word,
   lang,
+  mark,
+  onPeek,
 }: {
   text: string;
-  character: number;
-  word: string;
   lang: string | null;
+  mark?: { character: number; word: string } | null;
+  onPeek?: (id: { word: string; start: number }) => void;
 }) {
-  const end = character + word.length;
-  if (text.slice(character, end) !== word) {
-    return <span className="lsp-snippet-text" dangerouslySetInnerHTML={{ __html: highlightLine(text, lang) || ' ' }} />;
+  const handlers = onPeek ? peekHandlers(onPeek) : {};
+  const marked = mark && text.slice(mark.character, mark.character + mark.word.length) === mark.word;
+  if (marked) {
+    const end = mark!.character + mark!.word.length;
+    return (
+      <span className="lsp-snippet-text" {...handlers}>
+        <span dangerouslySetInnerHTML={{ __html: highlightLine(text.slice(0, mark!.character), lang) }} />
+        <mark className="lsp-tok" dangerouslySetInnerHTML={{ __html: highlightLine(mark!.word, lang) }} />
+        <span dangerouslySetInnerHTML={{ __html: highlightLine(text.slice(end), lang) }} />
+      </span>
+    );
   }
   return (
-    <span className="lsp-snippet-text">
-      <span dangerouslySetInnerHTML={{ __html: highlightLine(text.slice(0, character), lang) }} />
-      <mark className="lsp-tok" dangerouslySetInnerHTML={{ __html: highlightLine(word, lang) }} />
-      <span dangerouslySetInnerHTML={{ __html: highlightLine(text.slice(end), lang) }} />
-    </span>
+    <span
+      className="lsp-snippet-text"
+      {...handlers}
+      dangerouslySetInnerHTML={{ __html: highlightLine(text, lang) || ' ' }}
+    />
   );
 }
 
-// The snippet at the top of the sheet: a small window of the head clone around
-// the clicked token, syntax-highlighted, with the token itself highlighted.
-// Falls back to just the clicked line until (or if) the read resolves.
-function OriginSnippet({ taskId, target }: { taskId: string; target: LspTarget }) {
-  const lang = useMemo(() => langFor(target.file), [target.file]);
+// A few lines above/below the hit line in the initial window, then more per
+// expand click. Keeping CONTEXT at 2 preserves the original 5-line origin
+// window (and the existing snapshot in the tests).
+const SNIPPET_CONTEXT = 2;
+const SNIPPET_EXPAND = 10; // lines revealed per ⇈/⇊ click, GitHub-diff-style
+
+// A code snippet peeked from the clone at `centerLine` in `file`, syntax-
+// highlighted with the hit line tinted. Like the diff view it can be expanded
+// for more surrounding context — ⇈ reveals lines above, ⇊ below, bounded by
+// line 1 and the file's length (readTaskFile hands back totalLines). Every line
+// is click-through: clicking an identifier pushes a deeper peek onto the stack.
+function ExpandableSnippet({
+  taskId,
+  file,
+  centerLine,
+  lang,
+  mark,
+  fallback,
+}: {
+  taskId: string;
+  file: string;
+  centerLine: number;
+  lang: string | null;
+  mark?: { character: number; word: string } | null;
+  fallback?: string; // shown as a single line until the real window resolves
+}) {
+  const push = React.useContext(PeekContext);
   const [win, setWin] = useState<{ fromLine: number; lines: string[] } | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [busy, setBusy] = useState<'up' | 'down' | null>(null);
+
+  // Initial window: a few lines either side of the hit, read from the same
+  // clone the LSP indexed.
   useEffect(() => {
     let live = true;
-    const from = Math.max(1, target.line - 2);
+    setWin(null);
+    setTotal(null);
+    setBusy(null);
+    const from = Math.max(1, centerLine - SNIPPET_CONTEXT);
     window.api
-      .readTaskFile(taskId, target.file, from, 5)
+      .readTaskFile(taskId, file, from, SNIPPET_CONTEXT * 2 + 1)
       .then((r) => {
-        if (live && r.lines && r.lines.length) setWin({ fromLine: r.fromLine ?? from, lines: r.lines });
+        if (!live) return;
+        if (r.lines && r.lines.length) setWin({ fromLine: r.fromLine ?? from, lines: r.lines });
+        if (typeof r.totalLines === 'number') setTotal(r.totalLines);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [taskId, target.file, target.line]);
-  const view = win ?? { fromLine: target.line, lines: [target.lineText] };
+  }, [taskId, file, centerLine]);
+
+  const grow = (dir: 'up' | 'down') => {
+    if (busy || !win) return;
+    const lastLine = win.fromLine + win.lines.length - 1;
+    let from: number;
+    let count: number;
+    if (dir === 'up') {
+      if (win.fromLine <= 1) return;
+      count = Math.min(SNIPPET_EXPAND, win.fromLine - 1);
+      from = win.fromLine - count;
+    } else {
+      if (total != null && lastLine >= total) return;
+      from = lastLine + 1;
+      count = total != null ? Math.min(SNIPPET_EXPAND, total - lastLine) : SNIPPET_EXPAND;
+    }
+    setBusy(dir);
+    window.api
+      .readTaskFile(taskId, file, from, count)
+      .then((r) => {
+        setBusy(null);
+        if (typeof r.totalLines === 'number') setTotal(r.totalLines);
+        if (!r.lines || !r.lines.length) return;
+        setWin((w) =>
+          !w
+            ? w
+            : dir === 'up'
+              ? { fromLine: from, lines: [...r.lines!, ...w.lines] }
+              : { fromLine: w.fromLine, lines: [...w.lines, ...r.lines!] },
+        );
+      })
+      .catch(() => setBusy(null));
+  };
+
+  const view = win ?? (fallback != null ? { fromLine: centerLine, lines: [fallback] } : null);
+  if (!view) return <pre className="lsp-snippet" />;
+  const lastLine = view.fromLine + view.lines.length - 1;
+  const canUp = win != null && win.fromLine > 1;
+  const canDown = win != null && (total == null || lastLine < total);
+
+  return (
+    <pre className="lsp-snippet">
+      {canUp && (
+        <button className="lsp-snippet-expand" disabled={busy != null} title="Expand up" onClick={() => grow('up')}>
+          ⇈
+        </button>
+      )}
+      {view.lines.map((t, i) => {
+        const n = view.fromLine + i;
+        const hit = n === centerLine;
+        return (
+          <div key={n} className={hit ? 'lsp-snippet-line hit' : 'lsp-snippet-line'}>
+            <span className="lsp-snippet-no">{n}</span>
+            <SnippetLineText
+              text={t}
+              lang={lang}
+              mark={hit ? mark : null}
+              onPeek={
+                push ? (id) => push({ file, word: id.word, line: n, character: id.start, lineText: t }) : undefined
+              }
+            />
+          </div>
+        );
+      })}
+      {canDown && (
+        <button
+          className="lsp-snippet-expand"
+          disabled={busy != null}
+          title="Expand down"
+          onClick={() => grow('down')}
+        >
+          ⇊
+        </button>
+      )}
+    </pre>
+  );
+}
+
+// The snippet at the top of the sheet: a window of the head clone around the
+// clicked token, with the token marked. Falls back to just the clicked line
+// until the read resolves, and is expandable + click-through like every snippet.
+function OriginSnippet({ taskId, target }: { taskId: string; target: LspTarget }) {
+  const lang = useMemo(() => langFor(target.file), [target.file]);
   return (
     <div className="lsp-origin">
       <div className="lsp-origin-file" title={target.file}>
         {target.file}:{target.line}
       </div>
-      <pre className="lsp-snippet">
-        {view.lines.map((t, i) => {
-          const n = view.fromLine + i;
-          const hit = n === target.line;
-          return (
-            <div key={n} className={hit ? 'lsp-snippet-line hit' : 'lsp-snippet-line'}>
-              <span className="lsp-snippet-no">{n}</span>
-              {hit ? (
-                <HitLine text={t} character={target.character} word={target.word} lang={lang} />
-              ) : (
-                <span className="lsp-snippet-text" dangerouslySetInnerHTML={{ __html: highlightLine(t, lang) || ' ' }} />
-              )}
-            </div>
-          );
-        })}
-      </pre>
+      <ExpandableSnippet
+        taskId={taskId}
+        file={target.file}
+        centerLine={target.line}
+        lang={lang}
+        mark={{ character: target.character, word: target.word }}
+        fallback={target.lineText}
+      />
     </div>
   );
 }
@@ -294,22 +453,18 @@ function HoverContent({ hover, fallbackLang }: { hover: string; fallbackLang: st
   );
 }
 
-function LocationRow({ loc, taskId, defaultExpanded = false }: { loc: LspLocation; taskId: string, defaultExpanded?: boolean }) {
+function LocationRow({ loc, taskId, defaultExpanded = false }: { loc: LspLocation; taskId: string; defaultExpanded?: boolean }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const [snippet, setSnippet] = useState<{ fromLine: number; lines: string[] } | null>(null);
   const lang = useMemo(() => langFor(loc.path), [loc.path]);
-  const toggle = () => setExpanded(!expanded);
-  useEffect(() => {
-    if (!expanded || snippet) return;
-    // Peek a small window around the hit, read from the same clone the LSP indexed.
-    const from = Math.max(1, loc.line - 2);
-    window.api.readTaskFile(taskId, loc.path, from, 5).then((r) => {
-      if (r.lines) setSnippet({ fromLine: r.fromLine ?? from, lines: r.lines });
-    });
-  }, [expanded, snippet, taskId, loc.path, loc.line]);
+  // The preview line carries the referenced token's column — recover the token
+  // itself so the expanded snippet marks it, the same way the origin does.
+  const mark = useMemo(() => {
+    const id = identifierAt(loc.preview, loc.character);
+    return id ? { character: id.start, word: id.word } : null;
+  }, [loc.preview, loc.character]);
   return (
     <li className="lsp-loc">
-      <button className="lsp-loc-head" onClick={toggle} title="Show surrounding code">
+      <button className="lsp-loc-head" onClick={() => setExpanded((v) => !v)} title="Show surrounding code">
         <span className="lsp-loc-caret">{expanded ? '▾' : '▸'}</span>
         <span className="lsp-loc-path">{loc.path}</span>
         <span className="lsp-loc-line">:{loc.line}</span>
@@ -317,49 +472,56 @@ function LocationRow({ loc, taskId, defaultExpanded = false }: { loc: LspLocatio
           <code className="lsp-loc-preview" dangerouslySetInnerHTML={{ __html: highlightLine(loc.preview, lang) }} />
         )}
       </button>
-      {expanded && snippet && (
-        <pre className="lsp-snippet">
-          {snippet.lines.map((t, i) => {
-            const n = snippet.fromLine + i;
-            return (
-              <div key={n} className={n === loc.line ? 'lsp-snippet-line hit' : 'lsp-snippet-line'}>
-                <span className="lsp-snippet-no">{n}</span>
-                <span
-                  className="lsp-snippet-text"
-                  dangerouslySetInnerHTML={{ __html: highlightLine(t, lang) || ' ' }}
-                />
-              </div>
-            );
-          })}
-        </pre>
+      {expanded && (
+        <ExpandableSnippet
+          taskId={taskId}
+          file={loc.path}
+          centerLine={loc.line}
+          lang={lang}
+          mark={mark}
+          fallback={loc.preview}
+        />
       )}
     </li>
   );
 }
 
-export function LspSheet({
+// One sheet in the stack: the language server's answer for a single target.
+// Each level owns its own hover/definition/references query so a deeper peek
+// loads independently while the sheets it sits on stay put with their state
+// intact. `depth` is how far back in the stack it is (0 = frontmost); it's
+// nudged `depth * 14px` to the left so the stack fans out (Datadog-style). An
+// inactive (covered) sheet dims and, on a click of its exposed edge, pops the
+// stack back to it.
+function LspSheetPanel({
   taskId,
   target,
-  onClose,
+  depth,
+  active,
+  leaving,
+  canBack,
+  onBack,
+  onCloseAll,
+  onActivate,
+  push,
 }: {
   taskId: string;
   target: LspTarget;
-  onClose: () => void;
+  depth: number;
+  active: boolean;
+  leaving: boolean;
+  canBack: boolean;
+  onBack: () => void;
+  onCloseAll: () => void;
+  onActivate: () => void;
+  push: PushPeek;
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const [defs, setDefs] = useState<LspLocation[] | null>(null);
   const [refs, setRefs] = useState<LspLocation[] | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'unsupported'>('loading');
   const [reason, setReason] = useState<string>('');
-  const [closing, setClosing] = useState(false);
   const lang = useMemo(() => langFor(target.file), [target.file]);
-
-  // Play the slide-out before unmounting (mirrors the file-rail sheet).
-  const requestClose = () => {
-    if (closing) return;
-    setClosing(true);
-    setTimeout(onClose, 160);
-  };
 
   useEffect(() => {
     let live = true;
@@ -395,49 +557,131 @@ export function LspSheet({
     };
   }, [taskId, target.file, target.line, target.character]);
 
-  // Escape closes the sheet.
+  return (
+    <div
+      className={`lsp-slot${active ? '' : ' inactive'}${leaving ? ' leaving' : ''}`}
+      style={{ '--stack-depth': depth } as React.CSSProperties}
+      onMouseDown={(e) => {
+        e.stopPropagation(); // interacting with any sheet must not dismiss the stack
+        if (!active && !leaving) onActivate();
+      }}
+    >
+      <aside className={`lsp-sheet${leaving ? ' closing' : ''}`}>
+        <header className="lsp-sheet-head">
+          {canBack && (
+            <button className="rail-icon-btn lsp-sheet-back" onClick={onBack} title="Back (Esc)">
+              ‹
+            </button>
+          )}
+          <code className="lsp-sheet-sym">{target.word}</code>
+          <button className="rail-icon-btn lsp-sheet-close" onClick={onCloseAll} title="Close (Esc)">
+            ✕
+          </button>
+        </header>
+        <div className="lsp-sheet-body">
+          <PeekContext.Provider value={push}>
+            <OriginSnippet taskId={taskId} target={target} />
+            {status === 'loading' && (
+              <div className="lsp-msg">
+                <span className="spinner" /> Looking up…
+              </div>
+            )}
+            {status === 'unsupported' && <div className="lsp-msg">{reason}</div>}
+            {status === 'ready' && (
+              <>
+                {hover && <HoverContent hover={hover} fallbackLang={lang} />}
+                <Section title="Definition" locs={defs} taskId={taskId} empty="No definition found" defaultExpandAll />
+                <Section
+                  title={`References${refs && refs.length ? ` (${refs.length})` : ''}`}
+                  locs={refs}
+                  taskId={taskId}
+                  empty="No references found"
+                />
+              </>
+            )}
+          </PeekContext.Provider>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+// The peek surface: a stack of sheets (Datadog-style deep-dive). The first is
+// the token clicked in the diff; clicking an identifier inside any snippet
+// pushes a new sheet on top and slides the ones beneath it left, so the trail
+// of what-led-here stays visible and one click of an exposed edge steps back.
+export function LspSheet({
+  taskId,
+  target,
+  onClose,
+}: {
+  taskId: string;
+  target: LspTarget;
+  onClose: () => void;
+}) {
+  const [stack, setStack] = useState<LspTarget[]>(() => [target]);
+  const [closing, setClosing] = useState(false);
+  // While a collapse animates, `collapseTo` is the index that will remain on
+  // top once the sheets above it finish sliding out.
+  const [collapseTo, setCollapseTo] = useState<number | null>(null);
+
+  const closeAll = () => {
+    if (closing) return;
+    hideTokenHighlight();
+    setClosing(true);
+    setTimeout(onClose, 180);
+  };
+  // Slide every sheet past `toIndex` out, then drop them. toIndex < 0 closes
+  // the whole stack.
+  const collapse = (toIndex: number) => {
+    if (closing || collapseTo != null) return;
+    if (toIndex < 0) return closeAll();
+    hideTokenHighlight();
+    setCollapseTo(toIndex);
+    setTimeout(() => {
+      setStack((s) => s.slice(0, toIndex + 1));
+      setCollapseTo(null);
+    }, 180);
+  };
+  const push = (t: LspTarget) => {
+    if (closing || collapseTo != null) return;
+    hideTokenHighlight();
+    setStack((s) => [...s, t]);
+  };
+  const back = () => collapse(stack.length - 2);
+
+  // Escape steps back one sheet (closing the stack from the root).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        requestClose();
+        back();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [stack.length, closing, collapseTo]);
+
+  const top = collapseTo != null ? collapseTo : stack.length - 1;
 
   return createPortal(
-    <div
-      className={`sheet-backdrop lsp-scrim ${closing ? 'closing' : ''}`}
-      onMouseDown={requestClose}
-    >
-      <aside className={`lsp-sheet ${closing ? 'closing' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
-        <header className="lsp-sheet-head">
-          <code className="lsp-sheet-sym">{target.word}</code>
-          <button className="rail-icon-btn lsp-sheet-close" onClick={requestClose} title="Close (Esc)">
-            ✕
-          </button>
-        </header>
-        <div className="lsp-sheet-body">
-          <OriginSnippet taskId={taskId} target={target} />
-          {status === 'loading' && <div className="lsp-msg">Looking up…</div>}
-          {status === 'unsupported' && <div className="lsp-msg">{reason}</div>}
-          {status === 'ready' && (
-            <>
-              {hover && <HoverContent hover={hover} fallbackLang={lang} />}
-              <Section title="Definition" locs={defs} taskId={taskId} empty="No definition found" defaultExpandAll />
-              <Section
-                title={`References${refs && refs.length ? ` (${refs.length})` : ''}`}
-                locs={refs}
-                taskId={taskId}
-                empty="No references found"
-              />
-            </>
-          )}
-        </div>
-      </aside>
+    <div className={`sheet-backdrop lsp-scrim ${closing ? 'closing' : ''}`} onMouseDown={closeAll}>
+      {stack.map((t, i) => (
+        <LspSheetPanel
+          key={i}
+          taskId={taskId}
+          target={t}
+          depth={top - i}
+          active={i === top && !closing && collapseTo == null}
+          leaving={closing || (collapseTo != null && i > collapseTo)}
+          canBack={i > 0}
+          onBack={back}
+          onCloseAll={closeAll}
+          onActivate={() => collapse(i)}
+          push={push}
+        />
+      ))}
     </div>,
     document.body,
   );

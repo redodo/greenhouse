@@ -4372,7 +4372,8 @@ code {
    pointer-events:none so it never swallows the click it advertises. */
 .lsp-tok-hl {
   position: fixed;
-  z-index: 6; /* above the diff code, below the sheet scrim (50) */
+  z-index: 52; /* above the sheet stack (backdrop 50) — the box now tracks tokens
+                  inside the sheet snippets too, not just the diff behind it */
   display: none;
   pointer-events: none;
   background: rgba(254, 128, 25, 0.16);
@@ -4390,13 +4391,38 @@ code {
   }
 }
 
-/* Modal side sheet: reuses .sheet-backdrop's flex layout (justify-content:
-   flex-end docks it to the right) and scrim fade; adds a right-edge slide. */
+/* Modal peek surface: a stack of docked-right side sheets over one scrim
+   (Datadog-style deep-dive). Each sheet lives in a fixed .lsp-slot pinned to the
+   right edge; the slot carries the stack offset (every level below the top is
+   nudged 14px further left, revealing a stepped trail) while the .lsp-sheet
+   inside plays the right-edge slide. Two transforms on two elements so they
+   compose: the slot glides between depths, the sheet slides in/out. */
 .lsp-scrim {
   background: rgba(0, 0, 0, 0.32);
 }
+.lsp-slot {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 100vh;
+  display: flex;
+  /* --stack-depth is 0 for the frontmost sheet, 1 for the one behind it, … */
+  transform: translateX(calc(var(--stack-depth, 0) * -14px));
+  transition: transform 220ms var(--m3-emphasized-decelerate);
+}
+/* A covered sheet dims and invites a click of its exposed left edge to step the
+   stack back to it. The overlay sits above its own sheet's content but below the
+   sheets stacked in front (later slots paint later), so only that edge is live. */
+.lsp-slot.inactive::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.34);
+  cursor: pointer;
+  transition: background 180ms ease;
+}
 .lsp-sheet {
-  position: static; /* laid out by the flex backdrop, like .file-rail.sheet */
+  position: static; /* laid out by the flex slot */
   width: 800px;
   max-width: 94vw;
   height: 100vh;
@@ -4410,6 +4436,11 @@ code {
 }
 .lsp-sheet.closing {
   animation: sheet-out-right 160ms var(--m3-emphasized-accelerate) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsp-slot {
+    transition: none;
+  }
 }
 @keyframes sheet-in-right {
   from {
@@ -4450,6 +4481,12 @@ code {
   flex: none;
   font-size: 14px;
 }
+/* back to the previous sheet in the stack (only shown past the first level) */
+.lsp-sheet-back {
+  flex: none;
+  font-size: 20px;
+  line-height: 1;
+}
 .lsp-sheet-body {
   flex: 1;
   overflow-y: auto;
@@ -4457,8 +4494,16 @@ code {
   font-size: 12px;
 }
 .lsp-msg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 10px 16px;
   color: var(--muted);
+}
+/* the loading spinner defaults to margin-left:auto (right-aligned); pin it back
+   beside the "Looking up…" label */
+.lsp-msg .spinner {
+  margin-left: 0;
 }
 .lsp-origin {
   margin: 0 14px 14px;
@@ -4603,4 +4648,34 @@ code {
 }
 .lsp-snippet-text {
   color: var(--diff-text);
+}
+/* a peekable snippet token gets the pointer cursor (added imperatively by
+   updateTokenHighlight, same as the diff's .linetext) */
+.lsp-snippet-text.lsp-hoverable {
+  cursor: pointer;
+}
+/* GitHub-style expand-context controls inside a snippet: ⇈ reveals lines above
+   the peeked window, ⇊ below. Sticky so they stay put as a wide line scrolls
+   horizontally under them. */
+.lsp-snippet-expand {
+  position: sticky;
+  left: 0;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 1px 0;
+  border: none;
+  background: var(--panel2);
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.lsp-snippet-expand:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+.lsp-snippet-expand:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

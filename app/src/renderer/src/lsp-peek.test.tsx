@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { identifierAt, LspSheet, type LspTarget } from './lsp-peek';
 import type { LspResult } from './env';
@@ -127,5 +127,69 @@ describe('LspSheet', () => {
       );
       expect(hit).toBeTruthy();
     });
+  });
+
+  it('expands a snippet to reveal more surrounding context', async () => {
+    const api = installApi({
+      readTaskFile: vi.fn().mockImplementation((_t: string, path: string, from: number, count: number) =>
+        Promise.resolve({
+          path,
+          fromLine: from,
+          lines: Array.from({ length: count }, (_v, i) => `line${from + i}`),
+          totalLines: 100,
+        }),
+      ),
+    });
+    api.lspQuery.mockResolvedValue({ supported: true, kind: 'hover', hover: null, locations: [] } as LspResult);
+    render(<LspSheet taskId="t1" target={target} onClose={() => {}} />);
+    // The origin snippet reads its initial 5-line window (2 either side of line 12).
+    await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts', 10, 5));
+    const up = await waitFor(() => {
+      const el = document.querySelector('.lsp-snippet-expand[title="Expand up"]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    await userEvent.click(up);
+    // Expanding up reveals a chunk above, clamped so it stops at line 1: the
+    // window started at 10, so 9 lines (1..9) are read.
+    await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts', 1, 9));
+  });
+
+  it('clicks an identifier inside a snippet to push a deeper peek onto the stack', async () => {
+    const api = installApi();
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve({ supported: true, kind: p.kind as 'hover', hover: null, locations: [] }),
+    );
+    // A file with no known language keeps the snippet's text nodes un-fragmented
+    // (no hljs sub-spans), so the stubbed caret lands in a single predictable node.
+    const t: LspTarget = { file: 'src/foo.txt', word: 'Widget', line: 12, character: 9, lineText: 'const w: Widget = load()' };
+    render(<LspSheet taskId="t1" target={t} onClose={() => {}} />);
+    const outer = await waitFor(() => {
+      const el = Array.from(document.querySelectorAll('.lsp-snippet-text')).find(
+        (e) => e.textContent === 'const w: Widget = load()',
+      );
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    expect(document.querySelectorAll('.lsp-sheet').length).toBe(1);
+
+    // jsdom has no caretRangeFromPoint; stub it to place the caret just before
+    // 'load' (column 18) inside the post-mark text node ' = load()'.
+    const post = outer.lastChild as HTMLElement;
+    const range = document.createRange();
+    range.setStart(post.firstChild as Text, 3); // ' = ' | 'load()'
+    range.collapse(true);
+    (document as unknown as { caretRangeFromPoint: () => Range }).caretRangeFromPoint = () => range;
+
+    // fireEvent (not userEvent) so no synthetic hover fires first — the hover
+    // path measures layout via Range.getBoundingClientRect, which jsdom lacks.
+    fireEvent.click(outer);
+
+    // A second sheet is pushed for the clicked identifier, and a back control
+    // appears now that the stack is deeper than one.
+    await waitFor(() => expect(document.querySelectorAll('.lsp-sheet').length).toBe(2));
+    const syms = Array.from(document.querySelectorAll('.lsp-sheet-sym')).map((e) => e.textContent);
+    expect(syms).toContain('load');
+    expect(document.querySelector('.lsp-sheet-back')).toBeTruthy();
   });
 });
