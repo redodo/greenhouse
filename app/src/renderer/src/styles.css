@@ -4397,7 +4397,7 @@ code {
 }
 .lsp-sheet {
   position: static; /* laid out by the flex backdrop, like .file-rail.sheet */
-  width: 520px;
+  width: 800px;
   max-width: 94vw;
   height: 100vh;
   max-height: 100vh;

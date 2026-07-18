@@ -242,21 +242,19 @@ function OriginSnippet({ taskId, target }: { taskId: string; target: LspTarget }
   );
 }
 
-function LocationRow({ loc, taskId }: { loc: LspLocation; taskId: string }) {
-  const [expanded, setExpanded] = useState(false);
+function LocationRow({ loc, taskId, defaultExpanded = false }: { loc: LspLocation; taskId: string, defaultExpanded?: boolean }) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [snippet, setSnippet] = useState<{ fromLine: number; lines: string[] } | null>(null);
   const lang = useMemo(() => langFor(loc.path), [loc.path]);
-  const toggle = () => {
-    const next = !expanded;
-    setExpanded(next);
-    if (next && !snippet) {
-      // Peek a small window around the hit, read from the same clone the LSP indexed.
-      const from = Math.max(1, loc.line - 2);
-      window.api.readTaskFile(taskId, loc.path, from, 5).then((r) => {
-        if (r.lines) setSnippet({ fromLine: r.fromLine ?? from, lines: r.lines });
-      });
-    }
-  };
+  const toggle = () => setExpanded(!expanded);
+  useEffect(() => {
+    if (!expanded || snippet) return;
+    // Peek a small window around the hit, read from the same clone the LSP indexed.
+    const from = Math.max(1, loc.line - 2);
+    window.api.readTaskFile(taskId, loc.path, from, 5).then((r) => {
+      if (r.lines) setSnippet({ fromLine: r.fromLine ?? from, lines: r.lines });
+    });
+  }, [expanded, snippet, taskId, loc.path, loc.line]);
   return (
     <li className="lsp-loc">
       <button className="lsp-loc-head" onClick={toggle} title="Show surrounding code">
@@ -376,7 +374,7 @@ export function LspSheet({
           {status === 'ready' && (
             <>
               {hover && <pre className="lsp-hover">{hover}</pre>}
-              <Section title="Definition" locs={defs} taskId={taskId} empty="No definition found" />
+              <Section title="Definition" locs={defs} taskId={taskId} empty="No definition found" defaultExpandAll />
               <Section
                 title={`References${refs && refs.length ? ` (${refs.length})` : ''}`}
                 locs={refs}
@@ -397,11 +395,13 @@ function Section({
   locs,
   taskId,
   empty,
+  defaultExpandAll = false,
 }: {
   title: string;
   locs: LspLocation[] | null;
   taskId: string;
   empty: string;
+  defaultExpandAll?: boolean;
 }) {
   return (
     <div className="lsp-section">
@@ -409,7 +409,7 @@ function Section({
       {locs && locs.length ? (
         <ul className="lsp-locs">
           {locs.map((loc, i) => (
-            <LocationRow key={`${loc.path}:${loc.line}:${i}`} loc={loc} taskId={taskId} />
+            <LocationRow key={`${loc.path}:${loc.line}:${i}`} loc={loc} taskId={taskId} defaultExpanded={defaultExpandAll}/>
           ))}
         </ul>
       ) : (
