@@ -1617,6 +1617,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .msg-card.live {
   background: none;
@@ -1665,7 +1668,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 12px;
 }
 .msg-card-body {
-  padding: 12px;
+  padding: 0 12px 12px;
 }
 .msg-card-body.empty {
   font-size: 13px;
@@ -1845,7 +1848,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .peek-body {
   padding: 6px 12px 0; /* bottom gap comes from ::after (flex-end eats padding-bottom) */
-  max-height: 124px;
+  max-height: 180px;
   overflow: hidden;
   /* bottom-anchor: newest item fully visible, older ones clipped/faded at top */
   display: flex;

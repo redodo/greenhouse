@@ -312,7 +312,7 @@ export function ActivityPeek({
   activityKey?: string;
   onOpen: () => void;
 }): React.ReactElement {
-  const tail = items.slice(-4);
+  const tail = items.slice(-7);
   const tailStart = items.length - tail.length;
   return (
     <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen} title="Open activity">
