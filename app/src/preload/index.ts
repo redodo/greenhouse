@@ -49,6 +49,19 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFile', { projectId, filePath }),
   searchCodebase: (projectId: string, query: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'searchCodebase', { projectId, query }),
+  lspQuery: (
+    taskId: string,
+    params: { file: string; line: number; character: number; kind: 'definition' | 'references' | 'hover' },
+  ) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'lspQuery', { taskId, params }) as Promise<{
+      supported: boolean;
+      reason?: string;
+      kind?: string;
+      hover?: string | null;
+      locations?: { path: string; line: number; character: number; preview: string }[];
+    }>,
+  readTaskFile: (taskId: string, filePath: string, fromLine?: number, count?: number) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'readTaskFile', { taskId, filePath, fromLine, count }),
   listProjects: () => ipcRenderer.invoke('orchestrator:cmd', 'listProjects', {}),
   getProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getProject', { id }),
   createProject: (args: { name: string; hostGitDir: string }) =>

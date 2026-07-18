@@ -39,6 +39,20 @@ export type DiffFile = {
   status: string;
   hunks: DiffHunk[];
 };
+// One LSP result location, repo-relative, with a one-line preview from the clone.
+export type LspLocation = {
+  path: string;
+  line: number; // 1-based
+  character: number; // 0-based
+  preview: string;
+};
+export type LspResult = {
+  supported: boolean;
+  reason?: string;
+  kind?: 'definition' | 'references' | 'hover';
+  hover?: string | null;
+  locations?: LspLocation[];
+};
 export type Comment = {
   id: string;
   author: 'human' | 'agent';
@@ -274,6 +288,21 @@ declare global {
       listCodebaseFiles(projectId: string): Promise<string[]>;
       readCodebaseFile(projectId: string, filePath: string): Promise<CodebaseFile>;
       searchCodebase(projectId: string, query: string): Promise<CodebaseSearchResponse>;
+      lspQuery(
+        taskId: string,
+        params: {
+          file: string;
+          line: number;
+          character: number;
+          kind: 'definition' | 'references' | 'hover';
+        },
+      ): Promise<LspResult>;
+      readTaskFile(
+        taskId: string,
+        filePath: string,
+        fromLine?: number,
+        count?: number,
+      ): Promise<{ path: string; fromLine?: number; lines?: string[]; content?: string; totalLines: number }>;
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;

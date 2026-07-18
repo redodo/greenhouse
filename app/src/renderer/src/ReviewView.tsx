@@ -4,6 +4,7 @@ import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightLine, highlightHunk } from './highlight';
+import { LspPeek, columnAtPoint, identifierAt, type PeekTarget } from './lsp-peek';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 import { DiffUnifiedIcon, DiffSplitIcon } from './icons';
@@ -1228,6 +1229,21 @@ const FileDiff = React.memo(function FileDiff({
   const [drag, setDrag] = useState<{ side: string; a: number; b: number } | null>(null);
   const dragRef = useRef(drag);
   dragRef.current = drag;
+
+  // LSP peek (design/lsp-review-spike.md): Alt-click an identifier on a
+  // RIGHT-side line (which maps onto the head clone the server indexed) to look
+  // up its definition / references / type inline, without leaving your place.
+  const [peek, setPeek] = useState<PeekTarget | null>(null);
+  const onCodeClick = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
+    if (!e.altKey) return; // plain clicks stay text-selection / comment gestures
+    if (side === 'LEFT' || l.newNo == null) return; // v1: RIGHT side only
+    const col = columnAtPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
+    if (col == null) return;
+    const id = identifierAt(l.text, col);
+    if (!id) return;
+    e.preventDefault();
+    setPeek({ file: file.path, word: id.word, line: l.newNo, character: id.start, x: e.clientX, y: e.clientY });
+  };
   useEffect(() => {
     if (!drag) return;
     const onUp = () => {
@@ -1335,7 +1351,11 @@ const FileDiff = React.memo(function FileDiff({
                 </button>
               )}
               <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
-              <span dangerouslySetInnerHTML={{ __html: lineHtml }} />
+              <span
+                className="linetext"
+                onClick={(e) => onCodeClick(e, l, side)}
+                dangerouslySetInnerHTML={{ __html: lineHtml }}
+              />
             </div>
           </td>
         </tr>
@@ -1527,7 +1547,11 @@ const FileDiff = React.memo(function FileDiff({
               </button>
             )}
             <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
-            <span dangerouslySetInnerHTML={{ __html: cell.html }} />
+            <span
+              className="linetext"
+              onClick={(e) => onCodeClick(e, l, col === 'right' ? 'RIGHT' : 'LEFT')}
+              dangerouslySetInnerHTML={{ __html: cell.html }}
+            />
           </div>
         </td>
       </>
@@ -1725,6 +1749,7 @@ const FileDiff = React.memo(function FileDiff({
         </tbody>
       </table>
       )}
+      {peek && <LspPeek taskId={taskId} target={peek} onClose={() => setPeek(null)} />}
     </div>
   );
 });
