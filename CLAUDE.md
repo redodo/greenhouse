@@ -177,7 +177,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   stream event (a **terminal** MCP tool call — `ask_human`, `submit_for_review`
   — makes the agent stop, and `applySignal`→`endTurnSoon` will control-protocol-
   *interrupt* the turn if it doesn't, keeping the process warm); the orchestrator
-  then frees the concurrency slot. Non-terminal tools (`reply`,
+  then frees the concurrency slot. Non-terminal tools (`serve_preview`,
   `reply_to_comment`, `dispute_comment`, `resolve_comment`) return immediately
   within the same turn. A task waiting on a human still holds no concurrency slot
   (its container is frozen) — see `design/mcp-contract.md` §2 and
@@ -220,10 +220,14 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   (agent commits, rebase) — see `design/review-view.md` §5 for the line-mapping
   algorithm and `orchestrator/src/git.js`'s `migrateLine` for the implementation.
   A bad migration is a display bug only; the anchor is never lost.
-- Free-text fields anywhere in the protocol (summaries, replies, comments) may
-  embed screenshots as inline `data:image/...;base64,...` Markdown images; plain
-  `http(s)` image URLs are intentionally not fetched/rendered (no network calls
-  from the review UI).
+- Free-text fields anywhere in the protocol (summaries, replies, comments) carry
+  screenshots as Markdown images. An **agent** references a file it saved in its
+  container by plain path; the orchestrator copies it out into
+  `~/.adoption/attachments/{uuid}.{ext}` at signal time and rewrites the src to
+  an `attachment://` URL served by the main process (`design/mcp-contract.md`
+  §7). A **human's** pasted screenshot stays an inline `data:image/...;base64,...`
+  URI. Plain `http(s)` image URLs are intentionally not fetched/rendered (no
+  network calls from the review UI).
 
 ## Conventions
 
@@ -232,20 +236,16 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `cd app && bun run build && bash scripts/screenshot.sh` (~2s, headless via
   Xvfb + CDP, no Playwright — see `app/README.md`'s "Screenshotting the app"
   section and the `run` skill for the mechanics). Capturing it locally isn't
-  enough — the screenshot must actually be attached to the review (the
-  `reply` on `submit_for_review`, or an inline `reply`/comment) so the human
-  can see the result without checking out the branch themselves. The default output path
-  (`.agent/attachments/screenshot.png`, repo-root-relative) is deliberate —
-  don't redirect it to `/tmp`: `/tmp` is a per-container tmpfs (see
-  `design/container-sandbox.md`), invisible to the host, so a screenshot
-  written there can never be attached afterwards. If you're a sandboxed task
-  agent, reference the file with the `sandbox-file:` shortcut (e.g.
-  `![state](sandbox-file:.agent/attachments/screenshot.png)`,
-  `design/mcp-contract.md` §7) rather than hand-typing the base64 — the
-  orchestrator inlines it host-side. Otherwise embed the PNG inline as a
-  base64 `data:image/png;base64,...` Markdown image. Plain `http(s)` image
-  links are intentionally not fetched/rendered by the review UI (see "Review
-  view" above), so it has to be one of those two, not a path or URL.
+  enough — the screenshot must actually be attached to the review (in your
+  `submit_for_review` reply, or an inline review-comment reply via
+  `resolve_comment`/`reply_to_comment`) so the human can see the result without
+  checking out the branch themselves. If you're a sandboxed task agent, attach
+  it by saving the PNG to a file and referencing it with a **plain Markdown
+  image** at that file's absolute container path — e.g.
+  `![state](/workspace/repo/.agent/attachments/screenshot.png)`, or any absolute
+  path such as `/tmp/screenshot.png` (`design/mcp-contract.md` §7). The
+  orchestrator copies the file out of the container into its attachments store
+  and rewrites the reference host-side. It must be a saved file, not a URL.
 - **Performance changes to `app/`** touching scroll/render jank should be
   measured the same headless way: `cd app && bash scripts/bench-scroll.sh`
   (~2s, same Xvfb + CDP mechanism as `screenshot.sh`, see `app/README.md`'s

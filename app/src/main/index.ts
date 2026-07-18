@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, screen, shell } from 'electron';
 import { join } from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -15,6 +15,26 @@ app.setName('Greenhouse');
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
+
+// The orchestrator copies each image an agent attaches out of its container
+// into ~/.adoption/attachments as `{uuid}.{ext}` and rewrites the message
+// Markdown to `attachment://img/<name>` (see orchestrator attachments.js). Serve
+// that store over a privileged `attachment:` scheme so the renderer's <img> can
+// load an attachment straight from disk under the img-src CSP — no base64
+// inlined in the DB or the IPC payload. Must be registered before app-ready.
+const attachmentsDir =
+  process.env.ADOPTION_ATTACHMENTS_DIR || path.join(os.homedir(), '.adoption', 'attachments');
+const ATTACHMENT_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+};
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'attachment', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
 
 let client: OrchestratorClient | null = null;
 
@@ -316,6 +336,26 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null); // hide the default File/Edit/View… menu
+
+  // Serve attachment://img/<name> from the attachments store. Names are only
+  // ever `<uuid>.<ext>`, so require exactly that shape: no path separators, no
+  // `..`, nothing to traverse with. (URL parsing already collapses `../` and
+  // basename() strips any leading path, but this is the explicit guarantee.)
+  protocol.handle('attachment', async (request) => {
+    try {
+      const name = path.basename(new URL(request.url).pathname);
+      if (!/^[a-f0-9-]+\.[a-z0-9]+$/i.test(name)) return new Response(null, { status: 400 });
+      const file = path.join(attachmentsDir, name);
+      if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) {
+        return new Response(null, { status: 403 });
+      }
+      const data = await fs.promises.readFile(file);
+      const mime = ATTACHMENT_MIME[path.extname(name).toLowerCase()] || 'application/octet-stream';
+      return new Response(new Uint8Array(data), { headers: { 'Content-Type': mime } });
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+  });
 
   client = new OrchestratorClient();
   // broadcast orchestrator events to every open window

@@ -75,9 +75,11 @@ localhost bind (the port never answers) and says so.
 ## 3. Storage & rendering
 
 - One row per variant in the `preview` table (`db.js`), linked to the task and
-  the `turn_id` of the submission it preceded. The poster is resolved to a
-  `data:` URI in `applySignal` **before storage** (same seam as `sandbox-file:`
-  screenshots), so it survives the workspace being destroyed on Adopt/Merge.
+  the `turn_id` of the submission it preceded. The poster is copied out of the
+  container into the attachments store and rewritten to an `attachment://` URL
+  in `applySignal` **before storage** (`extractPoster`, same seam as screenshot
+  attachments — `mcp-contract.md` §7), so it survives the workspace being
+  destroyed on Adopt/Merge.
 - `getConversation` returns previews alongside messages; `TaskDetail`'s
   `MessageCard` renders the variants (`PreviewStrip`/`PreviewCard`) under the
   matching **submission** card — the "Agent submitted for review" message from

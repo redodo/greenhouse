@@ -53,7 +53,7 @@ import {
   searchAtRevision,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
-import { resolveAttachments, mountEmbeddedImages } from './attachments.js';
+import { extractAttachments, extractPoster, mountEmbeddedImages } from './attachments.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -71,17 +71,17 @@ function readClaudeDefaultModel() {
   }
 }
 
-// Which free-text field of each signal type may carry a `sandbox-file:`
-// attachment reference (mcp-contract.md §7) — resolved in applySignal before
-// the payload is ever stored.
+// Which field of each signal type may carry image attachments (mcp-contract.md
+// §7) — copied out of the container into the attachments store in applySignal,
+// before the payload is stored. All are Markdown-image text fields except
+// serve_preview's `poster`, which is a bare src handled separately.
 const ATTACHMENT_FIELDS = {
   ask_human: 'context',
   submit_for_review: 'reply',
-  reply: 'text',
   reply_to_comment: 'text',
   dispute_comment: 'reasoning',
   resolve_comment: 'text',
-  serve_preview: 'poster', // a `sandbox-file:`/`data:` screenshot poster (live-preview.md)
+  serve_preview: 'poster', // a bare screenshot src (live-preview.md)
 };
 
 // How long a terminal signal (ask_human/submit_for_review) lets the `claude`
@@ -2307,14 +2307,19 @@ export class Orchestrator extends EventEmitter {
 
   // ---- signal → state transition (mcp-contract.md §6) ----------------------
 
-  applySignal(taskId, sig) {
-    const p = sig.payload || {};
-    const attachmentField = ATTACHMENT_FIELDS[sig.type];
-    if (attachmentField && typeof p[attachmentField] === 'string') {
+  applySignal(taskId, signal) {
+    const payload = signal.payload || {};
+    const attachmentField = ATTACHMENT_FIELDS[signal.type];
+    if (attachmentField && typeof payload[attachmentField] === 'string') {
       const task = this.getTask(taskId);
-      if (task) p[attachmentField] = resolveAttachments(p[attachmentField], this.cloneRepoDir(task));
+      if (task && task.container) {
+        const ctx = { container: task.container, attachmentsDir: this.config.attachmentsDir };
+        payload[attachmentField] = signal.type === 'serve_preview'
+          ? extractPoster(payload[attachmentField], ctx)
+          : extractAttachments(payload[attachmentField], ctx);
+      }
     }
-    this.insertSignal(taskId, sig);
+    this.insertSignal(taskId, signal);
     // Terminal signals (mcp-contract.md §2) end the turn. In the old model every
     // turn was a one-shot `claude` process, so ending the turn meant ending the
     // process (SIGINT, to still get the trailing 'result' + total_cost_usd). Now
@@ -2324,36 +2329,26 @@ export class Orchestrator extends EventEmitter {
     // still carries the cumulative total_cost_usd (finalizeTurnCost handles the
     // per-turn delta), and runTurn's classification is lifecycle-based, so
     // whatever subtype that result carries isn't misread as a failure.
-    if (sig.type === 'ask_human' || sig.type === 'submit_for_review') {
+    if (signal.type === 'ask_human' || signal.type === 'submit_for_review') {
       this.endTurnSoon(taskId);
     }
-    switch (sig.type) {
-      case 'reply':
-        // Non-terminal: posted mid-turn, so the turn keeps running (and its
-        // later activity keeps streaming into the live view) instead of
-        // being folded into a finished turn's card — see TaskDetail.tsx's
-        // convoEntries build for why that keeps this reply ahead of the
-        // activity it precedes.
-        this.addMessage(taskId, {
-          author: 'agent', kind: 'reply', body: p.text || '', turnId: this.runningTurnId(taskId),
-        });
-        break;
+    switch (signal.type) {
       case 'ask_human':
         this.updateTask(taskId, {
-          lifecycle: 'CLARIFYING', waiting_for: 'human', pending_payload: JSON.stringify(p),
+          lifecycle: 'CLARIFYING', waiting_for: 'human', pending_payload: JSON.stringify(payload),
           updated_at: now(), unread: 1, // turn-take: ai -> human
         });
         this.addMessage(taskId, {
-          author: 'agent', kind: 'questions', body: p.context || '',
-          payload: { questions: p.questions || [] }, turnId: this.runningTurnId(taskId),
+          author: 'agent', kind: 'questions', body: payload.context || '',
+          payload: { questions: payload.questions || [] }, turnId: this.runningTurnId(taskId),
         });
-        this.emit('task:needs_clarification', { taskId, questions: p.questions || [], context: p.context });
+        this.emit('task:needs_clarification', { taskId, questions: payload.questions || [], context: payload.context });
         break;
       case 'submit_for_review': {
-        const head = p.head_commit || null;
+        const head = payload.head_commit || null;
         this.updateTask(taskId, {
           lifecycle: 'AWAITING_REVIEW', waiting_for: null,
-          head_commit: head, pending_payload: JSON.stringify(p),
+          head_commit: head, pending_payload: JSON.stringify(payload),
           updated_at: now(), unread: 1, // turn-take: ai -> human
         });
         this.recomputeMergeability(taskId);
@@ -2367,32 +2362,32 @@ export class Orchestrator extends EventEmitter {
         this.addMessage(taskId, {
           author: 'agent', kind: 'submission',
           body:
-            p.reply ||
-            (p.reason === 'addressed_comments'
+            payload.reply ||
+            (payload.reason === 'addressed_comments'
               ? 'I addressed the review comments and re-submitted for review.'
-              : p.reason === 'rebased'
+              : payload.reason === 'rebased'
                 ? 'Rebased onto the base branch and re-submitted for review.'
                 : 'I finished the work and submitted it for review.'),
-          payload: { reason: p.reason, head_commit: head, commits: p.commits || [] },
+          payload: { reason: payload.reason, head_commit: head, commits: payload.commits || [] },
           turnId: this.runningTurnId(taskId),
         });
-        this.emit('task:ready_for_review', { taskId, commits: p.commits || [] });
+        this.emit('task:ready_for_review', { taskId, commits: payload.commits || [] });
         break;
       }
       case 'reply_to_comment':
-        this.recordAgentReply(taskId, p.comment_id, 'reply', p.text);
+        this.recordAgentReply(taskId, payload.comment_id, 'reply', payload.text);
         break;
       case 'dispute_comment':
-        this.recordAgentReply(taskId, p.comment_id, 'dispute', p.reasoning);
+        this.recordAgentReply(taskId, payload.comment_id, 'dispute', payload.reasoning);
         break;
       case 'resolve_comment':
-        this.recordAgentReply(taskId, p.comment_id, 'resolve', p.text, p.commits);
+        this.recordAgentReply(taskId, payload.comment_id, 'resolve', payload.text, payload.commits);
         break;
       case 'serve_preview':
         // Non-terminal: register a runnable demo variant, rendered under the
         // submission it precedes (turn_id). The container is frozen for review,
         // so nothing is served yet — launchPreview re-runs `command` on demand.
-        this.insertPreview(taskId, p);
+        this.insertPreview(taskId, payload);
         break;
     }
     this.emit('task:updated', this.getTask(taskId));

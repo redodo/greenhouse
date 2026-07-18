@@ -6,8 +6,8 @@ import { highlightFencedCode } from './highlight';
 // summaries. The whole source is HTML-escaped FIRST, so the only tags in the
 // output are the ones we insert; combined with the renderer CSP (script-src
 // 'self') this is safe to inject. Supports: fenced code, #/##/### headings,
-// bold, italic, strikethrough, inline code, http(s) links, data: URI images (screenshots —
-// see mcp-contract.md "Screenshots"), -/1. lists, and GFM tables. Fenced code is
+// bold, italic, strikethrough, inline code, http(s) links, data:/attachment: images
+// (screenshots — see mcp-contract.md "Screenshots"), -/1. lists, and GFM tables. Fenced code is
 // syntax-highlighted via the shared highlight.ts helper (same tokenizer/theme as
 // the diff and Codebase surfaces), keyed off the fence's info-string language.
 function escapeHtml(s: string): string {
@@ -30,11 +30,13 @@ function unescapeHtml(s: string): string {
     .replace(/&amp;/g, '&');
 }
 
-// Screenshots travel as Markdown images with a data: URI (see mcp-contract.md
-// "Screenshots") so they ride along in the same free-text fields as everything
-// else — no separate attachment channel. Matched before the link syntax below
-// (which would otherwise treat `![alt](url)` as a stray `!` plus a link).
-// data: only (matching the renderer's img-src CSP) — no remote image loading.
+// Screenshots travel as Markdown images. An agent's attachment is an
+// `attachment://` URL (the orchestrator copied the file out of the container
+// into ~/.adoption/attachments and rewrote the Markdown — see mcp-contract.md
+// "Screenshots"); a human-pasted screenshot from the review UI is a data: URI.
+// Both match the renderer's img-src CSP (`'self' data: attachment:`) — no remote
+// image loading. Matched before the link syntax below (which would otherwise
+// treat `![alt](url)` as a stray `!` plus a link).
 function image(s: string): string {
   return s
     // An image opened but never closed — e.g. the agent got cut off mid-
@@ -54,12 +56,19 @@ function image(s: string): string {
       // height was still unknown when we tried to restore scrollTop).
       (_m, alt, u) => `<img src="${u}" alt="${alt}" />`,
     )
-    // A `sandbox-file:` reference (mcp-contract.md §7) that never got rewritten
-    // into a data: URI — that rewrite is supposed to happen host-side, in
-    // applySignal, before the text is ever stored, so seeing this here means
-    // that step was skipped (e.g. an older orchestrator build handled the
-    // signal, or the agent used the shortcut in a field that doesn't support
-    // it). Show a clear notice instead of the raw, meaningless markdown syntax.
+    // Agent attachments: the orchestrator copied the referenced file out of the
+    // container into ~/.adoption/attachments and rewrote the Markdown to this
+    // `attachment://img/<uuid>.<ext>` URL, served by the main process's
+    // `attachment:` protocol (see app/src/main/index.ts, matched by the img-src
+    // CSP). No `loading="lazy"` for the same scroll-restore reason as above.
+    .replace(
+      /!\[([^\]]*)\]\((attachment:\/\/[^\s)]+)\)/g,
+      (_m, alt, u) => `<img src="${u}" alt="${alt}" />`,
+    )
+    // A legacy `sandbox-file:` / bare-path reference from an older orchestrator
+    // build that isn't a resolvable image here (attachments are now copied out
+    // host-side into `attachment://` URLs before storage). Show a clear notice
+    // instead of the raw, meaningless markdown syntax.
     .replace(
       /!\[([^\]]*)\]\(sandbox-file:[^)\s]*\)/g,
       () => '<span class="md-broken-img">⚠ screenshot reference could not be resolved</span>',

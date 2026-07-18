@@ -24,6 +24,12 @@ export const config = {
   // tasksRoot so it survives destroyTask's workspace wipe; removed when the task
   // is deleted.
   lspTreesRoot: process.env.ADOPTION_LSP_TREES_ROOT || path.join(home, '.adoption/lsp-trees'),
+  // Attachments the agent references in its messages are copied out of the
+  // container into here as `{uuid}.{ext}` at signal time (attachments.js's
+  // extractAttachments) and served to the renderer via the `attachment://`
+  // protocol. Global (not per-task) so they outlive a task's workspace, which
+  // Adopt/Merge destroy — the conversation that references them persists.
+  attachmentsDir: process.env.ADOPTION_ATTACHMENTS_DIR || path.join(home, '.adoption/attachments'),
   dbPath: process.env.ADOPTION_DB || path.join(home, '.adoption/orchestrator.db'),
   maxConcurrent: Number(process.env.ADOPTION_MAX_CONCURRENT || 2),
   signalPollMs: Number(process.env.ADOPTION_SIGNAL_POLL_MS || 200),

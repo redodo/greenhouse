@@ -21,13 +21,16 @@ const PROTOCOL_VERSION = '2024-11-05';
 
 let seq = 0;
 
-// --- sandbox-file: pre-validation (mcp-contract.md §7) ----------------------
-// The host re-resolves sandbox-file: refs into data: URIs in applySignal —
-// that stays the canonical resolver. But since this server runs in-container
-// with the same workspace bind mount, it can also check refs *before* ever
-// writing the signal, so a bad path comes back as a normal tool error the
-// agent can see and retry within the same turn, instead of silently landing
-// as "(attachment error: ...)" text only the human discovers later.
+// --- image attachment pre-validation (mcp-contract.md §7) -------------------
+// An agent attaches an image by saving it to a file and referencing it with a
+// plain Markdown image at its **absolute** container path (e.g.
+// `![shot](/workspace/repo/.agent/shot.png)` or `/tmp/shot.png`). At signal time
+// the host copies each referenced file out of the container. This server runs
+// in-container, so it can pre-check every referenced file EXISTS before writing
+// the signal — a missing file, a non-absolute path, or a leftover
+// data:/sandbox-file:/attachment: reference all come back as a normal tool error
+// the agent fixes and retries within the same turn, instead of landing as a
+// broken image the human only discovers later.
 const ATTACHMENT_EXT_MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -37,39 +40,101 @@ const ATTACHMENT_EXT_MIME = {
   '.svg': 'image/svg+xml',
 };
 const ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
-const SANDBOX_FILE_RE = /sandbox-file:([^)\s]+)/g;
 const REPO_ROOT = path.resolve(path.dirname(SIGNAL_FILE), '..');
 
-function validateAttachments(args) {
+// A Markdown image `![alt](src ...)` — captures the src (the first token, or a
+// `<...>`-wrapped one), tolerating an optional title after it.
+const MD_IMAGE_RE = /!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)[^)]*\)/g;
+// The one src the host leaves untouched: an external http(s) link (never
+// fetched by the review UI — rendered as a literal link). Everything else must
+// be an absolute path to a file in the agent's own container. `attachment:` is
+// deliberately NOT here: it's Greenhouse's internal scheme for already-stored
+// attachments, so letting an agent pass one through would let it embed some
+// other conversation's attachment — rejectReservedImageSrc catches it.
+const PASSTHROUGH_SRC_RE = /^https?:/i;
+
+// Reserved schemes an agent must not use as an image src. data:/sandbox-file:
+// are the removed inline mechanisms; attachment: is internal to Greenhouse.
+// Reject with a hint rather than letting the host try to read a bogus "file".
+function rejectReservedImageSrc(src) {
+  if (/^data:/i.test(src)) {
+    throw {
+      code: -32602,
+      message:
+        'attachment error: inline data: images are no longer supported — save the image to a file ' +
+        'and reference it with a plain Markdown image at its absolute container path, e.g. ' +
+        '![shot](/tmp/shot.png)',
+    };
+  }
+  if (/^sandbox-file:/i.test(src)) {
+    throw {
+      code: -32602,
+      message:
+        'attachment error: the sandbox-file: prefix is gone — use the plain absolute container ' +
+        `path, e.g. ![shot](${src.replace(/^sandbox-file:/i, '')})`,
+    };
+  }
+  if (/^attachment:/i.test(src)) {
+    throw {
+      code: -32602,
+      message:
+        'attachment error: attachment: URLs are internal to Greenhouse — reference your own image ' +
+        'by its absolute container path, e.g. ![shot](/tmp/shot.png)',
+    };
+  }
+}
+
+// Validate one referenced image file inside the container. The src must be an
+// absolute container path (e.g. /workspace/repo/.agent/shot.png or /tmp/shot.png)
+// — the host copies straight out of the container, so any absolute path works
+// and there's no workspace-only restriction. Throws an MCP error the agent sees.
+function checkContainerImageFile(src) {
+  if (!path.isAbsolute(src)) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: image path "${src}" must be absolute — give the full path to the file ` +
+        'in your container, e.g. /workspace/repo/.agent/shot.png or /tmp/shot.png',
+    };
+  }
+  const ext = path.extname(src).toLowerCase();
+  if (!ATTACHMENT_EXT_MIME[ext]) {
+    throw {
+      code: -32602,
+      message: `attachment error: unsupported image type "${src}" — use png, jpg, gif, webp, or svg`,
+    };
+  }
+  let stat;
+  try {
+    stat = fs.statSync(src);
+  } catch {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: image file not found "${src}" — save the screenshot to that absolute ` +
+        'path in your container first, then reference it with a plain Markdown image',
+    };
+  }
+  if (!stat.isFile()) {
+    throw { code: -32602, message: `attachment error: "${src}" is not a file` };
+  }
+  if (stat.size > ATTACHMENT_MAX_BYTES) {
+    throw { code: -32602, message: `attachment error: file too large "${src}"` };
+  }
+}
+
+// Every Markdown image in every free-text field must point at a real container
+// file (see checkContainerImageFile). serve_preview's bare `poster` src is
+// validated separately in validateServePreview.
+function validateImages(args) {
   if (!args) return;
   for (const value of Object.values(args)) {
-    if (typeof value !== 'string' || !value.includes('sandbox-file:')) continue;
-    for (const [, relPath] of value.matchAll(SANDBOX_FILE_RE)) {
-      const mime = ATTACHMENT_EXT_MIME[path.extname(relPath).toLowerCase()];
-      if (!mime) {
-        throw { code: -32602, message: `attachment error: unsupported file type "${relPath}"` };
-      }
-      const abs = path.resolve(REPO_ROOT, relPath);
-      if (abs !== REPO_ROOT && !abs.startsWith(REPO_ROOT + path.sep)) {
-        throw {
-          code: -32602,
-          message:
-            `attachment error: path escapes workspace "${relPath}" — sandbox-file: paths must ` +
-            `be relative to the repo root (${REPO_ROOT}), not an absolute path like /tmp/...`,
-        };
-      }
-      let stat;
-      try {
-        stat = fs.statSync(abs);
-      } catch {
-        throw {
-          code: -32602,
-          message: `attachment error: file not found "${relPath}" — save it under the repo checkout first`,
-        };
-      }
-      if (stat.size > ATTACHMENT_MAX_BYTES) {
-        throw { code: -32602, message: `attachment error: file too large "${relPath}"` };
-      }
+    if (typeof value !== 'string' || !value.includes('![')) continue;
+    for (const [, rawSrc] of value.matchAll(MD_IMAGE_RE)) {
+      const src = rawSrc.replace(/^<|>$/g, '').trim();
+      if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
+      rejectReservedImageSrc(src);
+      checkContainerImageFile(src);
     }
   }
 }
@@ -122,30 +187,10 @@ const TOOLS = [
         context: {
           type: 'string',
           description:
-            'Optional: why you are blocked. May include a screenshot: fastest is ' +
-            '`![state](sandbox-file:relative/path.png)` — a path to a file you already ' +
-            'saved in your own workspace — or embed one inline as ' +
-            '`![state](data:image/png;base64,...)`.',
-        },
-      },
-    },
-  },
-  {
-    name: 'reply',
-    description:
-      'Post a quick conversational reply to the human right away, without ending your turn. ' +
-      'Optional — not needed before every big change; use it mainly when the request was, or ' +
-      "raised, a question you already know the answer to. Non-terminal: keep working.",
-    inputSchema: {
-      type: 'object',
-      required: ['text'],
-      properties: {
-        text: {
-          type: 'string',
-          description:
-            'Short Markdown reply (1–2 sentences), addressed directly to the human. May include ' +
-            'a screenshot: `![caption](sandbox-file:relative/path.png)` for a file already saved ' +
-            'in your workspace (fastest), or an inline `data:` URI.',
+            'Optional: why you are blocked. May include a screenshot as a plain Markdown image ' +
+            'pointing at an absolute path to an image in your container — ' +
+            '`![state](/workspace/repo/.agent/state.png)` or `![state](/tmp/state.png)`; the ' +
+            'orchestrator copies it out as an attachment.',
         },
       },
     },
@@ -153,7 +198,14 @@ const TOOLS = [
   {
     name: 'submit_for_review',
     description:
-      'Hand off the branch for review. Terminal: end your turn after calling.',
+      'Hand off the branch for review. Put your sign-off message to the human in the `reply` ' +
+      'field here, along with any review artifact that lets them judge the change in place: a ' +
+      'screenshot or an animated gif (reference the saved file with a plain Markdown image at its ' +
+      'absolute container path — a gif is the better pick for an animation or a short multi-step ' +
+      'flow), or — for a change ' +
+      'whose interactivity is the whole point — a live demo advertised beforehand with ' +
+      'serve_preview. Terminal: this ends your turn — stop immediately after it returns, and do ' +
+      'not call it (or any other tool) again.',
     inputSchema: {
       type: 'object',
       required: ['base_branch', 'head_commit', 'reason'],
@@ -164,9 +216,10 @@ const TOOLS = [
             'Short conversational reply (1–3 sentences) addressed directly to the human, ' +
             'posted as your comment in the request conversation. Speak to them ("I did X ' +
             'because Y — take a look at Z"). Keep it brief; the diff and commits speak for ' +
-            'themselves. May include a screenshot: `![before](sandbox-file:relative/path.png)` ' +
-            'for a file already saved in your workspace (fastest — no need to inline it ' +
-            'yourself), or an inline `data:` URI, e.g. `![before](data:image/png;base64,...)`.',
+            'themselves. May include a screenshot or animated gif as a plain Markdown image ' +
+            'pointing at an absolute path to an image in your container — ' +
+            '`![before](/workspace/repo/.agent/before.png)` or `![before](/tmp/before.png)`; the ' +
+            'orchestrator copies it out as an attachment.',
         },
         base_branch: { type: 'string' },
         head_commit: { type: 'string' },
@@ -224,8 +277,9 @@ const TOOLS = [
         poster: {
           type: 'string',
           description:
-            'Optional screenshot shown until launched: `sandbox-file:relative/path.png` for a ' +
-            'file you already saved (fastest), or an inline `data:image/png;base64,...` URI.',
+            'Optional screenshot shown until launched. An absolute path to an image file in your ' +
+            'container (e.g. `/workspace/repo/.agent/poster.png` or `/tmp/poster.png`); the ' +
+            'orchestrator copies it out as an attachment. Just the path — not Markdown image syntax.',
         },
       },
     },
@@ -242,8 +296,8 @@ const TOOLS = [
           type: 'string',
           description:
             'Short Markdown reply — a sentence or two, like a human author replying inline. ' +
-            'May include a screenshot: `![state](sandbox-file:relative/path.png)` for a file ' +
-            'already saved in your workspace (fastest), or an inline `data:` URI.',
+            'May include a screenshot as a plain Markdown image pointing at an absolute path to ' +
+            'an image in your container — `![state](/workspace/repo/.agent/state.png)` or `/tmp/state.png`.',
         },
       },
     },
@@ -259,9 +313,9 @@ const TOOLS = [
         reasoning: {
           type: 'string',
           description:
-            'Short Markdown reasoning — a sentence or two. May include a screenshot: ' +
-            '`![state](sandbox-file:relative/path.png)` for a file already saved in your ' +
-            'workspace (fastest), or an inline `data:` URI.',
+            'Short Markdown reasoning — a sentence or two. May include a screenshot as a plain ' +
+            'Markdown image pointing at an absolute path to an image in your container — ' +
+            '`![state](/workspace/repo/.agent/state.png)` or `/tmp/state.png`.',
         },
       },
     },
@@ -280,8 +334,8 @@ const TOOLS = [
           type: 'string',
           description:
             'Short Markdown explanation of the fix — a sentence or two. May include a ' +
-            'before/after screenshot: `![after](sandbox-file:relative/path.png)` for a file ' +
-            'already saved in your workspace (fastest), or an inline `data:` URI.',
+            'before/after screenshot as a plain Markdown image pointing at an absolute path to ' +
+            'an image in your container — `![after](/workspace/repo/.agent/after.png)` or `/tmp/after.png`.',
         },
         commits: {
           type: 'array',
@@ -311,6 +365,13 @@ function validateServePreview(args) {
   if (!args.command || typeof args.command !== 'string' || !args.command.trim()) {
     throw { code: -32602, message: 'serve_preview: `command` is required and must be a non-empty string' };
   }
+  // The poster is a bare image src (not Markdown), so validateImages doesn't see
+  // it — check it here the same way: a real container file, no legacy scheme.
+  if (typeof args.poster === 'string' && args.poster.trim() && !PASSTHROUGH_SRC_RE.test(args.poster.trim())) {
+    const poster = args.poster.trim();
+    rejectReservedImageSrc(poster);
+    checkContainerImageFile(poster);
+  }
 }
 
 function callTool(name, args) {
@@ -318,10 +379,14 @@ function callTool(name, args) {
     throw { code: -32602, message: `unknown tool: ${name}` };
   }
   if (name === 'serve_preview') validateServePreview(args);
-  validateAttachments(args);
+  validateImages(args);
   writeSignal(name, args || {});
   const result = TERMINAL.has(name)
-    ? { status: name === 'ask_human' ? 'parked' : 'submitted', end_turn: true }
+    ? {
+        status: name === 'ask_human' ? 'parked' : 'submitted',
+        end_turn: true,
+        note: 'Your turn is over. Stop now — do not call this or any other tool again until the human responds.',
+      }
     : { ok: true };
   // MCP tool results are returned as content blocks.
   return { content: [{ type: 'text', text: JSON.stringify(result) }] };

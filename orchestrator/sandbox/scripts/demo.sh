@@ -98,7 +98,7 @@ resp=$(podman exec "$CTR" bash -lc \
   'printf "%s\n" \
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"d\",\"version\":\"0\"}}}" \
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}" \
-    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"reply\",\"arguments\":{\"text\":\"Working on it.\"}}}" \
+    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"reply_to_comment\",\"arguments\":{\"comment_id\":\"c1\",\"text\":\"Working on it.\"}}}" \
     "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"ask_human\",\"arguments\":{\"questions\":[{\"id\":\"q1\",\"text\":\"Which DB?\",\"kind\":\"choice\",\"options\":[\"pg\",\"sqlite\"]}]}}}" \
     | node /opt/adoption-agent/server.js')
 echo "$resp" | grep -q '"name":"submit_for_review"' && ok "MCP tools/list advertised the tools" || bad "MCP tools/list missing tools"

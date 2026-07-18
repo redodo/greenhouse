@@ -1,14 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 
-// mcp-contract.md §7: agents can reference a screenshot they already saved
-// inside their own workspace instead of inlining base64 in a tool call —
-// `![state](sandbox-file:.agent/attachments/foo.png)`. Resolving that here,
-// host-side, into the same inline `data:` URI the rest of the pipeline
-// already expects means no other code (DB schema, exec-argv prompt, renderer)
-// has to change. This MUST run before the text is ever stored: the workspace
-// is deleted on Adopt/Merge and may be pruned on Abandon, so `repoRoot` won't
-// exist forever.
+// mcp-contract.md §7: an agent attaches a screenshot by saving it to a file and
+// referencing it with a plain Markdown image — `![state](.agent/foo.png)` or an
+// absolute path like `![state](/tmp/foo.png)`. extractAttachments copies each
+// referenced file *out of the container* (podman cp) into the host-side
+// attachments store as `{uuid}.{ext}` and rewrites the Markdown to an
+// `attachment://` URL the renderer can load. This MUST run before the text is
+// stored: the container/workspace are destroyed on Adopt/Merge, so the file has
+// to be pulled into Greenhouse's own storage while the container is still up
+// (which it is — a signal is processed before the container freezes). Reading
+// via podman keeps it inside the container's mount namespace, so nothing on the
+// host is reachable no matter what path (or symlink) the agent references.
 const EXT_MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -23,28 +28,83 @@ const EXT_MIME = {
 };
 
 const MAX_BYTES = 15 * 1024 * 1024; // generous ceiling; just a safety net, not a crop
-const REF_RE = /sandbox-file:([^)\s]+)/g;
+const CONTAINER_REPO_ROOT = '/workspace/repo';
+export const ATTACHMENT_SCHEME = 'attachment';
 
-export function resolveAttachments(text, repoRoot) {
-  if (!text || !repoRoot || !text.includes('sandbox-file:')) return text;
-  return text.replace(REF_RE, (match, relPath) => {
-    const mime = EXT_MIME[path.extname(relPath).toLowerCase()];
-    if (!mime) return `(attachment error: unsupported file type "${relPath}")`;
-    const abs = path.resolve(repoRoot, relPath);
-    if (abs !== repoRoot && !abs.startsWith(repoRoot + path.sep)) {
-      return `(attachment error: path escapes workspace "${relPath}")`;
-    }
-    let buf;
-    try {
-      buf = fs.readFileSync(abs);
-    } catch {
-      return `(attachment error: file not found "${relPath}")`;
-    }
-    if (buf.length > MAX_BYTES) {
-      return `(attachment error: file too large "${relPath}")`;
-    }
-    return `data:${mime};base64,${buf.toString('base64')}`;
+// A Markdown image `![alt](src ...)` split into (prefix, src, suffix) so the src
+// can be swapped while the alt text and any "title" are preserved verbatim.
+const MD_IMAGE_RE = /(!\[[^\]]*\]\(\s*)(<[^>]+>|[^)\s]+)([^)]*\))/g;
+
+// Srcs left untouched: an external link (the review UI never fetches these) or
+// a human-pasted inline image. Everything else is a path to a file in the
+// agent's container. `attachment:` is intentionally NOT passed through: an agent
+// must never reference an existing attachment (that would let it embed another
+// conversation's), so such a src falls through and fails the copy-out below —
+// the in-container validator already rejects it before it reaches here.
+function isPassthroughSrc(src) {
+  return /^(https?:|data:)/i.test(src);
+}
+
+// Copy one file out of the container into `destPath`. `podman cp` reads inside
+// the container's mount namespace, so a symlink there can only ever point at
+// another container file — the host is unreachable. Injectable so callers/tests
+// can supply their own copier. Throws if the file isn't in the container.
+function podmanCopyOut(container, containerPath, destPath) {
+  execFileSync('podman', ['cp', `${container}:${containerPath}`, destPath], {
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
+}
+
+// Copy one referenced container file into the store, returning either
+// { url } (an `attachment://` URL) or { error } (a short reason). Relative refs
+// resolve against the checkout root the agent works in; an absolute container
+// path (e.g. /tmp/shot.png) is used as-is.
+function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCopyOut }) {
+  const ext = path.extname(src).toLowerCase();
+  if (!EXT_MIME[ext]) return { error: `unsupported image type "${src}"` };
+  const containerPath = path.posix.isAbsolute(src)
+    ? src
+    : path.posix.join(CONTAINER_REPO_ROOT, src);
+  const name = `${randomUUID()}${ext}`;
+  const dest = path.join(attachmentsDir, name);
+  try {
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    copyOut(container, containerPath, dest);
+  } catch {
+    return { error: `could not read "${src}" from the container` };
+  }
+  try {
+    if (fs.statSync(dest).size > MAX_BYTES) {
+      fs.rmSync(dest, { force: true });
+      return { error: `file too large "${src}"` };
+    }
+  } catch {
+    /* stat failure is non-fatal — the file was written, keep the reference */
+  }
+  return { url: `${ATTACHMENT_SCHEME}://img/${name}` };
+}
+
+// Rewrite every Markdown image in `text` that points at a container file: copy
+// the file out into `attachmentsDir` as `{uuid}.{ext}` and swap the src for an
+// `attachment://` URL the renderer resolves. Runs host-side in applySignal
+// before the message is stored, while the container is still alive.
+export function extractAttachments(text, ctx) {
+  if (!text || !ctx.container || !text.includes('![')) return text;
+  return text.replace(MD_IMAGE_RE, (match, prefix, rawSrc, suffix) => {
+    const src = rawSrc.replace(/^<|>$/g, '').trim();
+    if (!src || isPassthroughSrc(src)) return match;
+    const r = storeContainerFile(src, ctx);
+    return r.url ? `${prefix}${r.url}${suffix}` : `(attachment error: ${r.error})`;
+  });
+}
+
+// serve_preview's `poster` is a bare src (not Markdown), so it's extracted on
+// its own. On failure the original value is left as-is — the preview card just
+// renders without a poster rather than the whole signal failing.
+export function extractPoster(value, ctx) {
+  if (!value || !ctx.container || isPassthroughSrc(value)) return value;
+  const r = storeContainerFile(value.trim(), ctx);
+  return r.url || value;
 }
 
 // The mirror image of resolveAttachments above, for the other direction: a

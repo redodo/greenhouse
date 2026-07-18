@@ -71,7 +71,6 @@ Tools split into two kinds:
 |----------------------|--------------|
 | `ask_human`          | terminal     |
 | `submit_for_review`  | terminal     |
-| `reply`              | non-terminal |
 | `serve_preview`      | non-terminal |
 | `reply_to_comment`   | non-terminal |
 | `dispute_comment`    | non-terminal |
@@ -139,34 +138,6 @@ next turn by writing `<answers formatted as text>` as a stream-json user message
 to the still-open stdin (see §2, §7) — no `--resume`, so the cache stays warm.
 Only if that process has since died (e.g. an app restart) does the next turn
 respawn and `--resume`.
-
----
-
-### 4.2 `reply` — non-terminal
-
-A quick conversational reply to the human, posted to the request conversation
-immediately, **without ending the turn**. Optional — not expected before every
-big change, just where it earns its keep: mainly when the request was, or
-raised, a question the agent already knows the answer to, so the human gets
-that answer right away instead of waiting for the whole change to land. Unlike
-`submit_for_review`'s `reply` (which arrives once, at the end of the turn, with
-that turn's whole activity attached), this can be called at any point mid-turn;
-the agent keeps working right after.
-
-```jsonc
-// input
-{ "text": "string" }   // short, conversational (1-3 sentences); may embed a
-                        // screenshot as a Markdown image with a data: URI
-// result
-{ "ok": true }
-```
-
-**Orchestrator:** append the text as a time-stamped agent message
-(`kind: "reply"`) in the task conversation right away. Because it doesn't end
-the turn, the activity generated *after* this call keeps streaming into the
-live "agent is working" view rather than being folded into the turn's
-already-rendered history — so in the finished timeline this reply always
-renders **before** the activity for the work it preceded, not after it.
 
 ---
 
@@ -304,7 +275,6 @@ Notes:
 
 ```
 resume(prompt = task + clarification answers) → agent works
-  ↳ reply("Yes, this can reuse the existing session store — no new table needed.") [non-terminal]
   ↳ submit_for_review(reason="initial")            [TERMINAL] → AWAITING_REVIEW, freeze, slot freed
 
 human reviews, submits 3 comments
@@ -321,117 +291,76 @@ human clicks Adopt (mergeability CLEAN)
 
 ---
 
-## 7. Screenshots
+## 7. Screenshots & attachments
 
-Any free-text field in §4 (`ask_human.context`, `submit_for_review.reply`,
-`reply.text`, `reply_to_comment.text`, `dispute_comment.reasoning`,
-`resolve_comment.text`, and the human's comment/note/answer text on the review
-side) MAY embed a screenshot as a standard Markdown image with a `data:` URI:
-
-```
-![before](data:image/png;base64,iVBORw0KGgo...)
-![after](data:image/png;base64,iVBORw0KGgo...)
-```
-
-No new tool parameter or signal shape: this rides in the same string the field
-already carries, so it works everywhere text does — a UI bug screenshot in a
-review comment, a human's sketch of the expected result in an `ask_human`
-answer. The renderer recognizes `data:image/*;base64,...` Markdown images and
-displays them inline; plain `http(s)` image URLs are intentionally **not**
-rendered (no network fetch from the review UI — matches §1's local-only
-guarantee) and remain a literal link. The supported image types are `png`,
-`jpeg`, `gif` (animated GIFs play), `webp`, and `svg+xml` — SVG is safe to
-render because it only ever reaches the DOM as the `src` of an `<img>` (never
-inlined), so scripts inside it don't execute and the `img-src 'self' data:`
-CSP still blocks any external fetch.
-
-**Agent-only shortcut: `sandbox-file:`.** Typing out a full `data:` URI means
-the agent has to *generate the entire base64 blob as output tokens* — for a
-sizeable PNG that's tens of thousands of tokens of pure noise, dominating the
-turn's latency. Instead, the agent can save the file anywhere under its own
-workspace (e.g. a Playwright screenshot written to
-`.agent/attachments/foo.png`) and reference it by path relative to the repo
-root:
+The agent attaches an image by **saving it to a file and referencing it with a
+plain Markdown image** in any free-text field of §4 (`ask_human.context`,
+`submit_for_review.reply`, `reply_to_comment.text`, `dispute_comment.reasoning`,
+`resolve_comment.text`, and `serve_preview.poster`, which is a bare src rather
+than Markdown):
 
 ```
-![state](sandbox-file:.agent/attachments/foo.png)
+![state](/workspace/repo/.agent/state.png)   # an absolute path to an image in the container
+![state](/tmp/state.png)                      # anywhere works — /tmp included
 ```
 
-The orchestrator resolves this **host-side**, in `applySignal`, at the moment
-the signal is processed — reading the file straight off the task's workspace
-bind mount (`container-sandbox.md` §4, already how `signals.jsonl` itself is
-read) and rewriting the reference into the same inline `data:` URI shown
-above before the text is ever stored. This has to happen synchronously on
-signal arrival, not lazily on render, because the workspace is exactly what
-Adopt/Merge destroy and Abandon may prune (§9) — once resolved, the stored
-comment/message is just as self-contained and durable as an inline `data:`
-URI always was. Everything downstream (DB, renderer, exec-argv replay) is
-unchanged and unaware of the shortcut; `sandbox-file:` only exists on the
-agent→orchestrator leg, since only the agent has a workspace to reference.
-Unreadable files, non-image extensions, and paths escaping the workspace
-resolve to an inline `(attachment error: ...)` string rather than failing the
-signal. There's a generous (15MB) size ceiling as a safety net, but no
-prescriptive downscaling — that guidance existed to bound what the agent
-typed out by hand, which no longer applies once the file itself carries the
-bytes.
+There is a **single** attachment mechanism: an **absolute** path to an image in
+the container. The agent no longer inlines `data:` base64, and there's no
+`sandbox-file:` prefix — it just writes the file wherever is convenient,
+including `/tmp`, and points at its absolute path (a non-absolute path is
+rejected in-container, so "relative to what?" never arises). Supported types are
+`png`, `jpeg`, `gif` (animated GIFs play), `webp`, and `svg+xml` (SVG is safe
+because it only ever reaches the DOM as an `<img>` `src`, never inlined, so
+scripts in it don't run and the CSP blocks external fetches).
 
-A path escaping the workspace is not just a wrong prefix to retry with: the
-resolution happens **host-side**, reading only the task's `/workspace` bind
-mount, and nothing outside it is visible from there — in particular, `/tmp`
-inside the container is its own tmpfs (`container-sandbox.md` §4), never
-bind-mounted, so a file saved under `/tmp` is gone the moment the signal
-fires and can never be resolved by any retry; it has to be saved under the
-repo checkout in the first place. The path passed to `sandbox-file:` is
-relative to the repo checkout root, so if the file lives in a subdirectory
-(e.g. a screenshot tool that `cd`s into `app/` first) the reference needs
-that prefix too — `sandbox-file:app/.agent/attachments/foo.png`, not
-`sandbox-file:.agent/attachments/foo.png`.
+**Copy-out, host-side, at signal time.** In `applySignal`, before the payload is
+stored, `orchestrator/src/attachments.js`'s `extractAttachments` (and
+`extractPoster` for the bare poster) rewrites every such Markdown image: it
+copies the referenced file **out of the container** with `podman cp` into the
+attachments store (`config.attachmentsDir`, `~/.adoption/attachments/`) as
+`{uuid}.{ext}`, and swaps the src for an `attachment://img/{uuid}.{ext}` URL. The
+store is global (not per-task) so attachments outlive the task workspace that
+Adopt/Merge destroy — the conversation that references them persists. The
+renderer serves those URLs through a privileged `attachment:` protocol
+registered in the Electron main process (`app/src/main/index.ts`, matched by the
+`img-src 'self' data: attachment:` CSP), reading the file straight from the
+store — no base64 is ever stored in the DB or inlined in a message.
 
-Because that host-side resolution only happens after the signal is written —
-too late for a terminal tool call to be retried in the same turn — the
-in-container MCP server (`orchestrator/sandbox/mcp-server/server.js`) also
-pre-validates every `sandbox-file:` reference (extension, workspace-relative
-path, existence, size) *before* writing the signal, using the same bind
-mount. A bad reference comes back as an ordinary MCP tool error instead of a
-signal, so the agent sees it immediately and can fix the path and retry
-within the turn — including for `ask_human`/`submit_for_review`, since no
-signal means the turn never actually ended. This is a fast, best-effort gate
-only; `applySignal`'s host-side `resolveAttachments` stays the canonical
-resolver of record.
+**Why copy out of the container rather than read the bind mount.** Reading via
+`podman cp` stays inside the container's mount namespace, so (a) any path works,
+including `/tmp` and other non-bind-mounted dirs, removing the "save it under the
+checkout" friction; and (b) nothing on the host is reachable — a symlink the
+agent plants (`evil.png -> /etc/passwd`) resolves to the *container's*
+`/etc/passwd`, never the host's. The sandbox boundary is structural, not a
+path-prefix check the orchestrator has to get right.
 
-Plain inline `data:` URIs (no sandbox file to point at — e.g. the human's own
-attachments from the review UI) used to carry a caution here: the prompt text
-carrying them became a single `claude -p`/exec argument on replay, and Linux
-caps any single execve() argument at MAX_ARG_STRLEN (128KiB) — a prompt with
-a large-enough embedded image blew past that well before total argv size was
-even a factor, failing the spawn with `E2BIG`. This actually happened (a ~300KB
-request_text with an inlined screenshot). Fixed by handing
-the prompt to `claude -p` over stdin instead (`podman exec -i`,
-orchestrator.md §5) — argv now only ever holds fixed flags, so prompt size no
-longer matters.
+**In-container pre-validation.** Because the copy-out runs host-side after the
+signal is written — too late to retry a terminal call in the same turn — the
+in-container MCP server (`orchestrator/sandbox/mcp-server/server.js`) checks
+every referenced image *before* writing the signal: the path is absolute,
+supported extension, the file exists (`/tmp` included), size ≤ 15 MB. A missing
+file, a non-absolute path, or a reserved-scheme reference
+(`data:`/`sandbox-file:`/`attachment:`, each rejected with a targeted hint)
+comes back as an ordinary MCP tool error, so the agent fixes it and retries
+within the turn, including for `ask_human`/`submit_for_review` (no signal means
+the turn never ended). `http(s)` image links are left untouched (the review UI
+never fetches them — matches §1's local-only guarantee) and remain literal
+links; an `attachment:` URL is *not* passed through — an agent must never
+reference an already-stored attachment (it could point at another
+conversation's), so that's rejected too.
 
-**The other direction: mounting instead of inlining.** Removing the argv
-ceiling didn't remove the waste — a human-pasted screenshot embedded as a
-`data:` URI in `task.request_text` or a review comment still becomes literal
-base64 *prompt text* the model has to read token-by-token, the same tens-of-
-thousands-of-tokens cost `sandbox-file:` exists to spare the agent on the way
-out. `orchestrator/src/attachments.js`'s `mountEmbeddedImages` is the mirror
-image of `resolveAttachments`: right before a turn actually runs (`runTurn`,
-after `ensureContainer` has guaranteed the clone exists — doing this any
-earlier, e.g. at enqueue time, would race the entrypoint's `git clone`, which
-requires an empty target directory), it rewrites every inline `data:image/
-...;base64,...` URI in that turn's prompt into a real file under
-`.agent/review-attachments/<turn-id>-<n>.<ext>` on the workspace bind mount,
-swapping the URI for a plain relative path the agent reads like any other
-file in its checkout. Unlike `sandbox-file:`, this never touches what gets
-*stored*: `turn.prompt` in the DB and the human's comment/request text keep
-the original inline `data:` URI forever (that's what the review UI renders),
-only the text actually piped to `claude -p`'s stdin is rewritten, computed
-fresh from workspace files that themselves only need to exist for that one
-`claude -p` invocation — so it's harmless to recompute on every retry or
-resumed turn. A write failure (e.g. a still-thawing workspace) falls back to
-the original inline URI rather than erroring — correct either way, just back
-to paying the token cost.
+**The human's own attachments.** A screenshot the human pastes into the review
+UI has no container to copy from, so it stays an inline `data:` URI in the
+stored comment/request text, and the renderer still renders `data:image/*`
+images for that reason. The mirror-image `mountEmbeddedImages`
+(`attachments.js`) handles the human→agent leg: right before a turn runs it
+writes each inline `data:` URI in that turn's prompt out to a real file under
+`.agent/review-attachments/<turn-id>-<n>.<ext>` in the workspace and swaps the
+URI for that path, so the model reads the image as a file instead of paying tens
+of thousands of tokens to read base64. It never changes what's *stored* (the DB
+keeps the human's original `data:` URI); the rewrite is recomputed from
+workspace files each turn, so it's safe on retries, and a write failure falls
+back to the inline URI.
 
 ---
 
