@@ -119,10 +119,11 @@ describe('LspSheet', () => {
     const row = await screen.findByText('src/bar.ts');
     await userEvent.click(row);
     await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/bar.ts', 38, 5));
-    // The hit line is rendered in the snippet (syntax-highlighted, so its text is
-    // split across hljs spans — match on the container's textContent).
+    // The hit line is rendered in the snippet via the shared CodeView (its code
+    // cell is `.linetext`; syntax-highlighted, so text is split across hljs spans
+    // — match on the container's textContent).
     await waitFor(() => {
-      const hit = Array.from(document.querySelectorAll('.lsp-snippet-text')).find(
+      const hit = Array.from(document.querySelectorAll('.linetext')).find(
         (el) => el.textContent === 'function use(w: Widget) {',
       );
       expect(hit).toBeTruthy();
@@ -165,7 +166,7 @@ describe('LspSheet', () => {
     const t: LspTarget = { file: 'src/foo.txt', word: 'Widget', line: 12, character: 9, lineText: 'const w: Widget = load()' };
     render(<LspSheet taskId="t1" target={t} onClose={() => {}} />);
     const outer = await waitFor(() => {
-      const el = Array.from(document.querySelectorAll('.lsp-snippet-text')).find(
+      const el = Array.from(document.querySelectorAll('.linetext')).find(
         (e) => e.textContent === 'const w: Widget = load()',
       );
       expect(el).toBeTruthy();
@@ -174,10 +175,12 @@ describe('LspSheet', () => {
     expect(document.querySelectorAll('.lsp-sheet').length).toBe(1);
 
     // jsdom has no caretRangeFromPoint; stub it to place the caret just before
-    // 'load' (column 18) inside the post-mark text node ' = load()'.
-    const post = outer.lastChild as HTMLElement;
+    // 'load' (column 18). CodeView marks the token via wrapRanges, so the line's
+    // `.linetext` is [text "const w: ", <mark>Widget</mark>, text " = load()"];
+    // the caret lands in that trailing text node at offset 3 (after ' = ').
+    const post = outer.lastChild as Text; // the " = load()" text node after the <mark>
     const range = document.createRange();
-    range.setStart(post.firstChild as Text, 3); // ' = ' | 'load()'
+    range.setStart(post, 3);
     range.collapse(true);
     (document as unknown as { caretRangeFromPoint: () => Range }).caretRangeFromPoint = () => range;
 

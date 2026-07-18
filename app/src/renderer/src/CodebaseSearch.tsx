@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { CodebaseFileMatch, CodebaseSearchResponse, CodebaseSearchResult } from './env';
 import { SearchIcon } from './icons';
-import { langFor, highlightLine } from './highlight';
+import { langFor, highlightLine, wrapRanges } from './highlight';
 
 type FileGroup = { path: string; matches: CodebaseSearchResult[] };
 
@@ -18,49 +17,6 @@ function groupByFile(results: CodebaseSearchResult[]): FileGroup[] {
     g.matches.push(r);
   }
   return [...map.values()];
-}
-
-// Wraps `<mark>` around the given plaintext char ranges within already
-// hljs-highlighted HTML. Walks the HTML tracking a plaintext offset (tags pass
-// through untouched, HTML entities count as one plaintext char each) so marks
-// land on the right characters regardless of the hljs `<span>`s straddling
-// them; nesting a `<mark>` inside/around those spans is valid HTML, so unlike
-// per-line splitting this needs no tag-balancing.
-function markRanges(html: string, ranges: [number, number][]): string {
-  if (!ranges.length) return html;
-  let out = '';
-  let pos = 0;
-  let ri = 0;
-  let inMark = false;
-  let i = 0;
-  while (i < html.length) {
-    const ch = html[i];
-    if (ch === '<') {
-      const end = html.indexOf('>', i);
-      out += html.slice(i, end + 1);
-      i = end + 1;
-      continue;
-    }
-    let charLen = 1;
-    if (ch === '&') {
-      const end = html.indexOf(';', i);
-      if (end !== -1) charLen = end - i + 1;
-    }
-    if (!inMark && ri < ranges.length && pos === ranges[ri][0]) {
-      out += '<mark>';
-      inMark = true;
-    }
-    out += html.slice(i, i + charLen);
-    pos++;
-    i += charLen;
-    if (inMark && pos === ranges[ri][1]) {
-      out += '</mark>';
-      inMark = false;
-      ri++;
-    }
-  }
-  if (inMark) out += '</mark>';
-  return out;
 }
 
 // Renders a filename match's path as React nodes with the matched substrings
@@ -91,7 +47,7 @@ function renderHit(m: CodebaseSearchResult, lang: string | null): string {
     .map(([s, e]) => [Math.max(0, s - lead), Math.max(0, e - lead)] as [number, number])
     .filter(([s, e]) => e > s)
     .sort((a, b) => a[0] - b[0]);
-  return markRanges(highlightLine(text, lang), ranges);
+  return wrapRanges(highlightLine(text, lang), ranges);
 }
 
 // The results list, split into its own memoized component so that typing —

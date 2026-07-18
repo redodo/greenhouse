@@ -1,6 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CodebaseFile } from './env';
-import { highlightAllLines, langFor } from './highlight';
+import { langFor } from './highlight';
+import CodeView from './CodeView';
+import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
+
+const FIND_HL = 'code-find';
 
 function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -9,12 +13,10 @@ function fmtBytes(n: number): string {
 }
 
 // Main-content pane for the Codebase tab: fetches one file's raw content and
-// renders it as a line-numbered, syntax-highlighted table — same `.lines`
-// styling as ReviewView's diff table, minus the diff/comment machinery.
-// Unlike the diff view (which highlights per-line), this has the whole file
-// up front, so it highlights the full content in one pass via
-// `highlightAllLines` — preserving cross-line grammar state such as
-// multi-line comments/strings and JS embedded in <script> tags.
+// renders it through the shared <CodeView> (line-numbered, syntax-highlighted —
+// same grid/tokenizer/theme as the diff), and adds a Ctrl-F find-within-file
+// that reuses the shared `code-find` primitives so a match looks and behaves the
+// same as the in-diff search (design/code-rendering-spike.md).
 export default function CodebaseFileView({
   projectId,
   filePath,
@@ -90,10 +92,81 @@ export default function CodebaseFileView({
     const content = data.content.endsWith('\n') ? data.content.slice(0, -1) : data.content;
     return content.length ? content.split('\n') : [];
   }, [data]);
-  const html = useMemo(
-    () => (lines.length ? highlightAllLines(lines.join('\n'), lang) : []),
-    [lines, lang],
+
+  // ---- Find within the open file (Ctrl-F) ---------------------------------
+  const [findOpen, setFindOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [count, setCount] = useState(0);
+  const [index, setIndex] = useState(0);
+  const matches = useRef<Range[]>([]);
+  const indexRef = useRef(0);
+  indexRef.current = index;
+  const findInputRef = useRef<HTMLInputElement>(null);
+  const showable = !!data && !data.binary && !data.truncated && lines.length > 0;
+
+  const scrollToCurrent = useCallback((i: number) => {
+    const scroller = rootRef.current?.closest('.detail') as HTMLElement | null;
+    scrollRangeIntoView(matches.current[i], scroller);
+  }, []);
+
+  const refresh = useCallback(
+    (q: string, reset: boolean) => {
+      const root = rootRef.current;
+      const found = root ? collectMatches(root, q, '.code') : [];
+      matches.current = found;
+      setCount(found.length);
+      const i = found.length === 0 ? 0 : reset ? 0 : Math.min(indexRef.current, found.length - 1);
+      setIndex(i);
+      applyHighlights(FIND_HL, found, i);
+      if (found.length) scrollToCurrent(i);
+    },
+    [scrollToCurrent],
   );
+
+  // Re-scan when the rendered file changes underneath an open find.
+  useEffect(() => {
+    if (findOpen) refresh(query, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filePath, data]);
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    setQuery('');
+    matches.current = [];
+    setCount(0);
+    setIndex(0);
+    clearHighlights(FIND_HL);
+  }, []);
+
+  // Drop highlights if the pane unmounts while find is open.
+  useEffect(() => () => clearHighlights(FIND_HL), []);
+
+  // Ctrl/Cmd-F opens (or refocuses) find, suppressing the browser's native
+  // find. Only while a text file is actually shown.
+  useEffect(() => {
+    if (!showable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault();
+        setFindOpen(true);
+        requestAnimationFrame(() => {
+          findInputRef.current?.focus();
+          findInputRef.current?.select();
+        });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showable]);
+
+  const go = (delta: number) => {
+    const n = matches.current.length;
+    if (!n) return;
+    const i = (indexRef.current + delta + n) % n;
+    setIndex(i);
+    applyHighlights(FIND_HL, matches.current, i);
+    scrollToCurrent(i);
+  };
 
   if (!filePath) return <div className="placeholder">Select a file to view its contents.</div>;
   if (!data) return <div className="placeholder">Loading…</div>;
@@ -104,20 +177,50 @@ export default function CodebaseFileView({
 
   return (
     <div className="codebase-file" ref={rootRef}>
-      <div className="codebase-file-head">{filePath}</div>
+      <div className="codebase-file-head">
+        <span className="codebase-file-path" title={filePath}>
+          {filePath}
+        </span>
+        {findOpen && (
+          <div className="codebase-find">
+            <input
+              ref={findInputRef}
+              className="ds-input"
+              autoFocus
+              placeholder="Find in file…"
+              value={query}
+              spellCheck={false}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                refresh(e.target.value, true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  go(e.shiftKey ? -1 : 1);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  closeFind();
+                }
+              }}
+            />
+            <span className="ds-count">{count ? `${index + 1}/${count}` : query ? 'No results' : ''}</span>
+            <div className="ds-nav">
+              <button onClick={() => go(-1)} disabled={count === 0} title="Previous match (Shift-Enter)">
+                ↑
+              </button>
+              <button onClick={() => go(1)} disabled={count === 0} title="Next match (Enter)">
+                ↓
+              </button>
+            </div>
+            <button className="ds-close" onClick={closeFind} title="Close (Esc)">
+              ✕
+            </button>
+          </div>
+        )}
+      </div>
       <div className="codebase-file-body">
-        <table className="lines codebase-lines">
-          <tbody>
-            {lines.map((_, i) => (
-              <tr className={`row ${targetLine === i + 1 ? 'target' : ''}`} key={i} data-ln={i + 1}>
-                <td className="ln">{i + 1}</td>
-                <td className="code">
-                  <span dangerouslySetInnerHTML={{ __html: html[i] }} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <CodeView lines={lines} lang={lang} targetLine={targetLine ?? null} tableClassName="codebase-lines" />
       </div>
     </div>
   );

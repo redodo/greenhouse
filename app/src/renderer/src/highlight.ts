@@ -1,4 +1,10 @@
 import hljs from 'highlight.js'; // full bundle: covers Dockerfile, ini/toml, kotlin, elixir, etc.
+// The hljs token palette (dark; the light variant is authored as
+// [data-mode='light'] .hljs-* overrides in styles.css). Imported here — the one
+// module every code surface already depends on — so no component has to remember
+// to pull it in and none silently relies on another being mounted for colours to
+// exist (harmonized code rendering, design/code-rendering-spike.md).
+import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 
 // Map file extensions to highlight.js languages (only those in the 'common'
 // bundle; unknown → no highlighting, plain escaped text).
@@ -140,6 +146,90 @@ export function highlightHunk(
     if (l.type === 'context') oi++;
     return newHtml[ni++];
   });
+}
+
+// Render a Markdown fenced code block's body to safe, syntax-highlighted HTML
+// (the inner content of a <code>). Input is the RAW (un-escaped) code plus the
+// fence's info-string; hljs escapes its own output, so the result is safe to
+// inject. Shared by markdown.tsx (review summaries/comments/messages) and
+// lsp-peek.tsx (language-server hover markdown) so fenced code looks the same
+// everywhere — and, unlike per-line highlighting, keeps multi-line grammar state
+// (a signature or block comment spanning several lines).
+export function highlightFencedCode(code: string, infoString?: string | null): string {
+  return highlightAllLines(code, knownLang(infoString)).join('\n');
+}
+
+// A run of Markdown split into ordered code/prose segments. Used to render a
+// language server's hover contents (a fenced signature optionally followed by a
+// doc comment) with the code fenced-and-highlighted instead of dumping raw
+// ```lang markers on screen.
+export type MarkdownSegment =
+  | { kind: 'code'; lang: string | null; text: string }
+  | { kind: 'text'; text: string };
+const FENCE = /```(\S*)\n([\s\S]*?)\n?```/g;
+export function parseMarkdownSegments(md: string): MarkdownSegment[] {
+  const segments: MarkdownSegment[] = [];
+  let last = 0;
+  for (const m of md.matchAll(FENCE)) {
+    const idx = m.index ?? 0;
+    if (idx > last) segments.push({ kind: 'text', text: md.slice(last, idx).trim() });
+    segments.push({ kind: 'code', lang: knownLang(m[1]), text: m[2] });
+    last = idx + m[0].length;
+  }
+  if (last < md.length) segments.push({ kind: 'text', text: md.slice(last).trim() });
+  return segments.filter((s) => s.kind === 'code' || s.text.length > 0);
+}
+
+// Wrap the given plaintext char ranges within already-hljs-highlighted HTML in
+// <mark> (or a classed element). Walks the HTML tracking a plaintext offset —
+// tags pass through untouched, HTML entities count as one plaintext char each —
+// so wraps land on the right characters regardless of the hljs <span>s
+// straddling them; nesting an inline element inside/around those spans is valid
+// HTML, so unlike per-line splitting this needs no tag-balancing. Ranges must be
+// sorted ascending and non-overlapping. Shared by codebase search hits
+// (<mark>) and intra-line word-diff (<span class="diff-word-*">).
+export function wrapRanges(
+  html: string,
+  ranges: [number, number][],
+  opts?: { tag?: string; className?: string },
+): string {
+  if (!ranges.length) return html;
+  const tag = opts?.tag ?? 'mark';
+  const open = `<${tag}${opts?.className ? ` class="${opts.className}"` : ''}>`;
+  const close = `</${tag}>`;
+  let out = '';
+  let pos = 0;
+  let ri = 0;
+  let inWrap = false;
+  let i = 0;
+  while (i < html.length) {
+    const ch = html[i];
+    if (ch === '<') {
+      const end = html.indexOf('>', i);
+      out += html.slice(i, end + 1);
+      i = end + 1;
+      continue;
+    }
+    let charLen = 1;
+    if (ch === '&') {
+      const end = html.indexOf(';', i);
+      if (end !== -1) charLen = end - i + 1;
+    }
+    if (!inWrap && ri < ranges.length && pos === ranges[ri][0]) {
+      out += open;
+      inWrap = true;
+    }
+    out += html.slice(i, i + charLen);
+    pos++;
+    i += charLen;
+    if (inWrap && ri < ranges.length && pos === ranges[ri][1]) {
+      out += close;
+      inWrap = false;
+      ri++;
+    }
+  }
+  if (inWrap) out += close;
+  return out;
 }
 
 // Split hljs output (which may contain <span> runs crossing '\n') into one

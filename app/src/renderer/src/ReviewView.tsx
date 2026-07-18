@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { flushSync } from 'react-dom';
-import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
 import { Markdown } from './markdown';
-import { langFor, highlightLine, highlightHunk } from './highlight';
+import { langFor, highlightHunk } from './highlight';
+import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
+import { applyWordDiff } from './word-diff';
+import { CodeCell } from './CodeView';
 import {
   LspSheet,
   identifierAtPoint,
@@ -1223,7 +1225,7 @@ const FileDiff = React.memo(function FileDiff({
   // large diff's off-screen files can skip entirely.
   const lang = useMemo(() => langFor(file.path), [file.path]);
   const html = useMemo(
-    () => (visible ? file.hunks.map((h) => highlightHunk(h.lines, lang)) : null),
+    () => (visible ? file.hunks.map((h) => applyWordDiff(h.lines, highlightHunk(h.lines, lang))) : null),
     [file, lang, visible],
   );
   const stat = useMemo(() => fileStat(file), [file]);
@@ -1352,28 +1354,24 @@ const FileDiff = React.memo(function FileDiff({
           <td className="ln">{l.oldNo ?? ''}</td>
           <td className="ln">{l.newNo ?? ''}</td>
           <td className="code">
-            <div className="cell">
-              {!readOnly && (
-                <button
-                  className="add-comment"
-                  title="Comment on this line — drag to select a range"
-                  onMouseDown={(e) => {
-                    e.preventDefault(); // no text selection while dragging
-                    setDrag({ side, a: line, b: line });
-                  }}
-                >
-                  +
-                </button>
-              )}
-              <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
-              <span
-                className="linetext"
-                onClick={(e) => onCodeClick(e, l, side)}
-                onMouseMove={(e) => onCodeHover(e, l, side)}
-                onMouseLeave={hideTokenHighlight}
-                dangerouslySetInnerHTML={{ __html: lineHtml }}
-              />
-            </div>
+            <CodeCell
+              html={lineHtml}
+              sign={l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
+              addTitle="Comment on this line — drag to select a range"
+              onAddComment={
+                readOnly
+                  ? undefined
+                  : (e) => {
+                      e.preventDefault(); // no text selection while dragging
+                      setDrag({ side, a: line, b: line });
+                    }
+              }
+              lsp={{
+                onClick: (e) => onCodeClick(e, l, side),
+                onMouseMove: (e) => onCodeHover(e, l, side),
+                onMouseLeave: hideTokenHighlight,
+              }}
+            />
           </td>
         </tr>
         {threads?.map((t) => (
@@ -1550,28 +1548,24 @@ const FileDiff = React.memo(function FileDiff({
           className={`code ${cls}${selected ? ' sel' : ''}`}
           onMouseEnter={side && drag && drag.side === side ? () => setDrag({ ...drag, b: anchorLine }) : undefined}
         >
-          <div className="cell">
-            {side && !readOnly && (
-              <button
-                className="add-comment"
-                title="Comment on this line — drag to select a range"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  setDrag({ side: side!, a: anchorLine, b: anchorLine });
-                }}
-              >
-                +
-              </button>
-            )}
-            <span className="sign">{l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}</span>
-            <span
-              className="linetext"
-              onClick={(e) => onCodeClick(e, l, col === 'right' ? 'RIGHT' : 'LEFT')}
-              onMouseMove={(e) => onCodeHover(e, l, col === 'right' ? 'RIGHT' : 'LEFT')}
-              onMouseLeave={hideTokenHighlight}
-              dangerouslySetInnerHTML={{ __html: cell.html }}
-            />
-          </div>
+          <CodeCell
+            html={cell.html}
+            sign={l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
+            addTitle="Comment on this line — drag to select a range"
+            onAddComment={
+              side && !readOnly
+                ? (e) => {
+                    e.preventDefault();
+                    setDrag({ side: side!, a: anchorLine, b: anchorLine });
+                  }
+                : undefined
+            }
+            lsp={{
+              onClick: (e) => onCodeClick(e, l, col === 'right' ? 'RIGHT' : 'LEFT'),
+              onMouseMove: (e) => onCodeHover(e, l, col === 'right' ? 'RIGHT' : 'LEFT'),
+              onMouseLeave: hideTokenHighlight,
+            }}
+          />
         </td>
       </>
     );
@@ -1782,60 +1776,10 @@ const FileDiff = React.memo(function FileDiff({
 // existing text nodes, no DOM mutation) so highlighting never disturbs React's
 // tree or the syntax-highlight markup, and the active hit is centered in the
 // scroll viewport.
+// Match collection + highlight painting are the shared `code-find` primitives
+// (same mechanism the Codebase file find uses); this component owns the diff's
+// search bar, `.cell` scope and `.detail`-scroller centering.
 const SEARCH_HL = 'diff-search';
-const SEARCH_HL_CUR = 'diff-search-current';
-const searchSupported = () =>
-  typeof CSS !== 'undefined' && 'highlights' in CSS && typeof (window as any).Highlight === 'function';
-
-// Every occurrence of `query` (case-insensitive) inside the diff's code cells,
-// in document order. Restricted to `.cell` (the code column) so line-number
-// gutters, the +/− sign glyphs, and the add-comment "+" buttons never match.
-function collectMatches(root: HTMLElement, query: string): Range[] {
-  const ranges: Range[] = [];
-  if (!query) return ranges;
-  const q = query.toLowerCase();
-  root.querySelectorAll<HTMLElement>('.cell').forEach((cell) => {
-    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, {
-      acceptNode(n) {
-        const p = (n as Text).parentElement;
-        if (!p || p.closest('button') || p.closest('.sign')) return NodeFilter.FILTER_REJECT;
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    });
-    let node: Node | null;
-    while ((node = walker.nextNode())) {
-      const text = (node.nodeValue ?? '').toLowerCase();
-      let from = 0;
-      let idx: number;
-      while ((idx = text.indexOf(q, from)) !== -1) {
-        const r = document.createRange();
-        r.setStart(node, idx);
-        r.setEnd(node, idx + q.length);
-        ranges.push(r);
-        from = idx + q.length;
-      }
-    }
-  });
-  return ranges;
-}
-
-function clearSearchHighlights(): void {
-  if (!searchSupported()) return;
-  (CSS as any).highlights.delete(SEARCH_HL);
-  (CSS as any).highlights.delete(SEARCH_HL_CUR);
-}
-
-// All hits get the base highlight; the active one gets a second, higher-priority
-// highlight painted on top of it.
-function applySearchHighlights(ranges: Range[], current: number): void {
-  if (!searchSupported()) return;
-  const H = (window as any).Highlight;
-  (CSS as any).highlights.set(SEARCH_HL, new H(...ranges));
-  const cur = ranges[current];
-  const hc = cur ? new H(cur) : new H();
-  hc.priority = 1;
-  (CSS as any).highlights.set(SEARCH_HL_CUR, hc);
-}
 
 function DiffSearch({
   diffRef,
@@ -1857,14 +1801,8 @@ function DiffSearch({
 
   // Center the active hit in the scroll viewport (the .detail pane).
   const scrollToCurrent = (i: number) => {
-    const r = matches.current[i];
     const scroller = diffRef.current?.closest('.detail') as HTMLElement | null;
-    if (!r || !scroller) return;
-    const rect = r.getBoundingClientRect();
-    if (rect.top === 0 && rect.bottom === 0) return; // detached/collapsed range
-    const sRect = scroller.getBoundingClientRect();
-    const top = scroller.scrollTop + (rect.top - sRect.top) - scroller.clientHeight / 2 + rect.height / 2;
-    scroller.scrollTo({ top: Math.max(0, top) });
+    scrollRangeIntoView(matches.current[i], scroller);
   };
 
   // Re-scan the DOM. `reset` (a fresh query) jumps to the first hit; otherwise
@@ -1877,7 +1815,7 @@ function DiffSearch({
       setCount(found.length);
       const i = found.length === 0 ? 0 : reset ? 0 : Math.min(indexRef.current, found.length - 1);
       setIndex(i);
-      applySearchHighlights(found, i);
+      applyHighlights(SEARCH_HL, found, i);
       if (found.length) scrollToCurrent(i);
     },
     [diffRef],
@@ -1889,7 +1827,7 @@ function DiffSearch({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revKey]);
 
-  useEffect(() => () => clearSearchHighlights(), []);
+  useEffect(() => () => clearHighlights(SEARCH_HL), []);
 
   // Escape closes even when focus has left the input.
   useEffect(() => {
@@ -1929,7 +1867,7 @@ function DiffSearch({
     if (!n) return;
     const i = (indexRef.current + delta + n) % n;
     setIndex(i);
-    applySearchHighlights(matches.current, i);
+    applyHighlights(SEARCH_HL, matches.current, i);
     scrollToCurrent(i);
   };
 

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LspLocation, LspResult } from './env';
-import { langFor, knownLang, highlightLine } from './highlight';
+import { langFor, highlightLine, highlightFencedCode, parseMarkdownSegments } from './highlight';
+import CodeView, { type CodeMark } from './CodeView';
 
 // Review-time "click an identifier → definition / references / type"
 // (design/lsp-review-spike.md). This file owns the client half: resolving the
@@ -189,68 +190,6 @@ export type LspTarget = {
 type PushPeek = (t: LspTarget) => void;
 const PeekContext = React.createContext<PushPeek | null>(null);
 
-// Event handlers that turn a rendered code line into a peekable token surface:
-// hover highlights the identifier under the pointer, click resolves it and
-// hands the `{word, start}` back so the caller (which knows the line's file /
-// number / text) can open the peek. Reused by every in-sheet snippet line so
-// the click-through gesture is identical to the diff's.
-function peekHandlers(onPick: (id: { word: string; start: number }) => void) {
-  return {
-    onMouseMove: (e: React.MouseEvent) =>
-      updateTokenHighlight(e.currentTarget as HTMLElement, e.clientX, e.clientY),
-    onMouseLeave: () => hideTokenHighlight(),
-    onClick: (e: React.MouseEvent) => {
-      if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-      // Don't hijack a text-selection drag that ends as a click.
-      const sel = window.getSelection();
-      if (sel && !sel.isCollapsed) return;
-      const id = identifierAtPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
-      if (!id) return;
-      e.preventDefault();
-      e.stopPropagation();
-      hideTokenHighlight();
-      onPick(id);
-    },
-  };
-}
-
-// One syntax-highlighted snippet line. When `mark` matches the token at its
-// column the line is split around it and that token wrapped in <mark> (same
-// coloring-preserving split the origin line always used); otherwise it's a
-// plain highlighted line. When `onPeek` is given the line becomes clickable —
-// hover highlights the token under the pointer, click opens a deeper peek.
-function SnippetLineText({
-  text,
-  lang,
-  mark,
-  onPeek,
-}: {
-  text: string;
-  lang: string | null;
-  mark?: { character: number; word: string } | null;
-  onPeek?: (id: { word: string; start: number }) => void;
-}) {
-  const handlers = onPeek ? peekHandlers(onPeek) : {};
-  const marked = mark && text.slice(mark.character, mark.character + mark.word.length) === mark.word;
-  if (marked) {
-    const end = mark!.character + mark!.word.length;
-    return (
-      <span className="lsp-snippet-text" {...handlers}>
-        <span dangerouslySetInnerHTML={{ __html: highlightLine(text.slice(0, mark!.character), lang) }} />
-        <mark className="lsp-tok" dangerouslySetInnerHTML={{ __html: highlightLine(mark!.word, lang) }} />
-        <span dangerouslySetInnerHTML={{ __html: highlightLine(text.slice(end), lang) }} />
-      </span>
-    );
-  }
-  return (
-    <span
-      className="lsp-snippet-text"
-      {...handlers}
-      dangerouslySetInnerHTML={{ __html: highlightLine(text, lang) || ' ' }}
-    />
-  );
-}
-
 // A few lines above/below the hit line in the initial window, then more per
 // expand click. Keeping CONTEXT at 2 preserves the original 5-line origin
 // window (and the existing snapshot in the tests).
@@ -336,35 +275,61 @@ function ExpandableSnippet({
   };
 
   const view = win ?? (fallback != null ? { fromLine: centerLine, lines: [fallback] } : null);
-  if (!view) return <pre className="lsp-snippet" />;
+  if (!view) return <div className="lsp-snippet" />;
   const lastLine = view.fromLine + view.lines.length - 1;
   const canUp = win != null && win.fromLine > 1;
   const canDown = win != null && (total == null || lastLine < total);
 
+  // Mark the clicked token on the hit line (when the clone still has it there),
+  // via CodeView's shared `marks` rather than a bespoke line splitter.
+  const hitIdx = centerLine - view.fromLine;
+  const hitText = hitIdx >= 0 && hitIdx < view.lines.length ? view.lines[hitIdx] : '';
+  const marks: CodeMark[] | undefined =
+    mark && hitText.slice(mark.character, mark.character + mark.word.length) === mark.word
+      ? [{ line: centerLine, ranges: [[mark.character, mark.character + mark.word.length]], className: 'lsp-tok' }]
+      : undefined;
+
+  // Every line is click-through: hover highlights the identifier under the
+  // pointer, click pushes a deeper peek onto the stack. One handler set for the
+  // whole CodeView — the clicked `.linetext`'s row `data-ln` recovers the line.
+  const lsp = push
+    ? {
+        onMouseMove: (e: React.MouseEvent) =>
+          updateTokenHighlight(e.currentTarget as HTMLElement, e.clientX, e.clientY),
+        onMouseLeave: () => hideTokenHighlight(),
+        onClick: (e: React.MouseEvent) => {
+          if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed) return; // don't hijack a text-selection drag
+          const span = e.currentTarget as HTMLElement;
+          const id = identifierAtPoint(span, e.clientX, e.clientY);
+          if (!id) return;
+          e.preventDefault();
+          e.stopPropagation();
+          hideTokenHighlight();
+          const tr = span.closest('tr[data-ln]');
+          const n = tr ? Number(tr.getAttribute('data-ln')) : centerLine;
+          push({ file, word: id.word, line: n, character: id.start, lineText: span.textContent ?? '' });
+        },
+      }
+    : undefined;
+
   return (
-    <pre className="lsp-snippet">
+    <div className="lsp-snippet">
       {canUp && (
         <button className="lsp-snippet-expand" disabled={busy != null} title="Expand up" onClick={() => grow('up')}>
           ⇈
         </button>
       )}
-      {view.lines.map((t, i) => {
-        const n = view.fromLine + i;
-        const hit = n === centerLine;
-        return (
-          <div key={n} className={hit ? 'lsp-snippet-line hit' : 'lsp-snippet-line'}>
-            <span className="lsp-snippet-no">{n}</span>
-            <SnippetLineText
-              text={t}
-              lang={lang}
-              mark={hit ? mark : null}
-              onPeek={
-                push ? (id) => push({ file, word: id.word, line: n, character: id.start, lineText: t }) : undefined
-              }
-            />
-          </div>
-        );
-      })}
+      <CodeView
+        lines={view.lines}
+        lang={lang}
+        startLine={view.fromLine}
+        targetLine={centerLine}
+        marks={marks}
+        lsp={lsp}
+        tableClassName="lsp-snippet-view"
+      />
       {canDown && (
         <button
           className="lsp-snippet-expand"
@@ -375,7 +340,7 @@ function ExpandableSnippet({
           ⇊
         </button>
       )}
-    </pre>
+    </div>
   );
 }
 
@@ -401,32 +366,15 @@ function OriginSnippet({ taskId, target }: { taskId: string; target: LspTarget }
   );
 }
 
-type HoverSegment = { kind: 'code'; lang: string | null; text: string } | { kind: 'text'; text: string };
-
-// Language servers return hover contents as MarkupContent (markdown): a fenced
-// code block (the signature) optionally followed by prose (the doc comment).
-// Split that markdown into ordered code/text segments so each renders properly
-// instead of dumping the raw ```lang fences on screen (see the reported bug).
-const FENCE = /```(\S*)\n([\s\S]*?)\n?```/g;
-function parseHoverMarkdown(md: string): HoverSegment[] {
-  const segments: HoverSegment[] = [];
-  let last = 0;
-  for (const m of md.matchAll(FENCE)) {
-    const idx = m.index ?? 0;
-    if (idx > last) segments.push({ kind: 'text', text: md.slice(last, idx).trim() });
-    segments.push({ kind: 'code', lang: knownLang(m[1]), text: m[2] });
-    last = idx + m[0].length;
-  }
-  if (last < md.length) segments.push({ kind: 'text', text: md.slice(last).trim() });
-  return segments.filter((s) => s.kind === 'code' || s.text.length > 0);
-}
-
-// The hover panel at the top of the sheet: the language server's markdown,
+// The hover panel at the top of the sheet: the language server's markdown
+// (MarkupContent — a fenced signature optionally followed by a doc comment),
 // rendered as syntax-highlighted code blocks + plain prose rather than raw
-// markdown source. Falls back to plain text when there's no fenced code (some
-// servers just return a bare signature string with no markdown at all).
+// markdown source. Uses the shared `parseMarkdownSegments` (same fence parser as
+// the Markdown renderer) and `highlightFencedCode` so a multi-line signature
+// keeps its cross-line grammar state. Falls back to plain text when there's no
+// fenced code (some servers just return a bare signature string, no markdown).
 function HoverContent({ hover, fallbackLang }: { hover: string; fallbackLang: string | null }) {
-  const segments = useMemo(() => parseHoverMarkdown(hover), [hover]);
+  const segments = useMemo(() => parseMarkdownSegments(hover), [hover]);
   if (!segments.some((s) => s.kind === 'code')) {
     return (
       <div className="lsp-hover">
@@ -441,7 +389,7 @@ function HoverContent({ hover, fallbackLang }: { hover: string; fallbackLang: st
           <pre
             key={i}
             className="lsp-hover-code"
-            dangerouslySetInnerHTML={{ __html: highlightLine(s.text, s.lang ?? fallbackLang) || ' ' }}
+            dangerouslySetInnerHTML={{ __html: highlightFencedCode(s.text, s.lang ?? fallbackLang) || ' ' }}
           />
         ) : (
           <p key={i} className="lsp-hover-text">

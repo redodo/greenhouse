@@ -1,0 +1,59 @@
+import type { DiffLine } from './env';
+import { wrapRanges } from './highlight';
+
+// Intra-line ("word-level") diff for the review diff: within a changed block,
+// each deleted line is paired with the correspondingly-positioned added line and
+// the characters that actually differ between them are emphasised, so the eye
+// goes straight to *what* changed on a line instead of re-reading the whole
+// thing. Always on (design/code-rendering-spike.md). This is a pure renderer
+// overlay computed from the diff text — no backend involvement.
+
+// Characters that differ between `a` and `b`, as ranges on each side, found by
+// trimming the common prefix and suffix. Returns empty ranges when the two lines
+// share too little to be "the same line edited" (a wholly-rewritten line is
+// already conveyed by the row's add/del wash — marking ~everything twice is just
+// noise).
+export function changedRanges(a: string, b: string): { del: [number, number][]; add: [number, number][] } {
+  if (a === b) return { del: [], add: [] };
+  const maxP = Math.min(a.length, b.length);
+  let p = 0;
+  while (p < maxP && a[p] === b[p]) p++;
+  let s = 0;
+  while (s < maxP - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  const longer = Math.max(a.length, b.length);
+  if (longer > 0 && (p + s) / longer < 0.2) return { del: [], add: [] }; // too dissimilar
+  const del: [number, number][] = a.length - s > p ? [[p, a.length - s]] : [];
+  const add: [number, number][] = b.length - s > p ? [[p, b.length - s]] : [];
+  return { del, add };
+}
+
+// Given a hunk's lines and their already-syntax-highlighted per-line HTML,
+// return new per-line HTML with the changed characters wrapped in
+// <span class="diff-word-del|add"> on positionally-paired del/add lines
+// (GitHub-style: a run of deletions matched index-for-index against the run of
+// additions that immediately follows it). Context lines and any unmatched
+// add/del lines are returned untouched. Works for both the unified and split
+// layouts, since both render from this same per-line HTML.
+export function applyWordDiff(lines: DiffLine[], html: string[]): string[] {
+  const out = html.slice();
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].type !== 'del') {
+      i++;
+      continue;
+    }
+    const dels: number[] = [];
+    while (i < lines.length && lines[i].type === 'del') dels.push(i++);
+    const adds: number[] = [];
+    while (i < lines.length && lines[i].type === 'add') adds.push(i++);
+    const n = Math.min(dels.length, adds.length);
+    for (let k = 0; k < n; k++) {
+      const di = dels[k];
+      const ai = adds[k];
+      const { del, add } = changedRanges(lines[di].text, lines[ai].text);
+      if (del.length) out[di] = wrapRanges(out[di], del, { tag: 'span', className: 'diff-word-del' });
+      if (add.length) out[ai] = wrapRanges(out[ai], add, { tag: 'span', className: 'diff-word-add' });
+    }
+  }
+  return out;
+}

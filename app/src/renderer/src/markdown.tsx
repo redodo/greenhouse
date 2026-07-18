@@ -1,18 +1,33 @@
 import React, { useState } from 'react';
 import ImageModal from './ImageModal';
+import { highlightFencedCode } from './highlight';
 
 // Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
 // summaries. The whole source is HTML-escaped FIRST, so the only tags in the
 // output are the ones we insert; combined with the renderer CSP (script-src
 // 'self') this is safe to inject. Supports: fenced code, #/##/### headings,
 // bold, italic, strikethrough, inline code, http(s) links, data: URI images (screenshots —
-// see mcp-contract.md "Screenshots"), -/1. lists, and GFM tables.
+// see mcp-contract.md "Screenshots"), -/1. lists, and GFM tables. Fenced code is
+// syntax-highlighted via the shared highlight.ts helper (same tokenizer/theme as
+// the diff and Codebase surfaces), keyed off the fence's info-string language.
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+// Inverse of escapeHtml. The whole source is escaped up front (below), but a
+// fenced code block's body must be handed to the syntax highlighter as RAW code
+// — hljs re-escapes its own output, so this stays XSS-safe. `&amp;` last, to
+// mirror escapeHtml doing `&` first.
+function unescapeHtml(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&');
 }
 
 // Screenshots travel as Markdown images with a data: URI (see mcp-contract.md
@@ -104,11 +119,12 @@ export function mdToHtml(src: string): string {
     const line = lines[i];
     if (/^```/.test(line)) {
       closeList();
+      const info = line.slice(3).trim(); // fence info-string → language
       const buf: string[] = [];
       i++;
       while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
       i++;
-      out.push(`<pre><code>${buf.join('\n')}</code></pre>`);
+      out.push(`<pre><code>${highlightFencedCode(unescapeHtml(buf.join('\n')), info)}</code></pre>`);
       continue;
     }
     if (isTableStart(lines, i)) {
