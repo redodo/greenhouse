@@ -632,6 +632,14 @@ export default function TaskDetail({
   // treated the same as "nothing to show" (which would hide the diffError
   // banner behind a disabled tab).
   const noDiff = !inReview || (meta != null && meta.commits === 0 && meta.files === 0 && !meta.diffError);
+
+  // Conversation tab badge: every top-level message except the initial
+  // request, plus every comment in every review thread (mirrors "Files
+  // changed"/"Commits" showing meta's counts once loaded).
+  const commentCount = conversationLoading
+    ? null
+    : messages.filter((m) => m.kind !== 'request').length +
+      (meta?.threads ?? []).reduce((sum, t) => sum + t.comments.length, 0);
   // if the diff empties out from under an open Commits/Checks/Files tab, fall
   // back to Conversation rather than leave a disabled tab showing as active
   useEffect(() => {
@@ -1007,7 +1015,7 @@ export default function TaskDetail({
       <nav className="req-tabs">
         {(
           [
-            ['conversation', 'Conversation', null, false],
+            ['conversation', 'Conversation', commentCount, false],
             ['commits', 'Commits', meta?.commits ?? null, noDiff],
             ['checks', 'Checks', null, noDiff],
             ['files', 'Files changed', meta?.files ?? null, noDiff],
