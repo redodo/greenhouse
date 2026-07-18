@@ -17,6 +17,13 @@ export const config = {
   accountsFile: process.env.ADOPTION_ACCOUNTS_FILE || path.join(home, '.adoption/accounts.json'),
   settingsFile: process.env.ADOPTION_SETTINGS_FILE || path.join(home, '.adoption/settings.json'),
   tasksRoot: process.env.ADOPTION_TASKS_ROOT || path.join(home, '.adoption/tasks'),
+  // Where a finished (adopted/merged) task's reviewed revision is materialized
+  // for the review-view LSP once its workspace clone is gone — a read-only
+  // checkout of adopted_sha, reconstructed from the host repo on demand and
+  // mounted into the LSP container (design/lsp-review-spike.md). Kept out of
+  // tasksRoot so it survives destroyTask's workspace wipe; removed when the task
+  // is deleted.
+  lspTreesRoot: process.env.ADOPTION_LSP_TREES_ROOT || path.join(home, '.adoption/lsp-trees'),
   dbPath: process.env.ADOPTION_DB || path.join(home, '.adoption/orchestrator.db'),
   maxConcurrent: Number(process.env.ADOPTION_MAX_CONCURRENT || 2),
   signalPollMs: Number(process.env.ADOPTION_SIGNAL_POLL_MS || 200),

@@ -36,6 +36,7 @@ import {
   commitList,
   commitDiff,
   fileLinesAtCommit,
+  materializeRevision,
   resolveHostRepoDir,
   resolveRef,
   resolveBaseTip,
@@ -885,6 +886,47 @@ export class Orchestrator extends EventEmitter {
   cloneRepoDir(task) {
     return path.join(task.workspace_dir, 'repo');
   }
+
+  // The on-disk tree the review view + LSP read for a task. While the task is
+  // in flight this is the live clone (checked out at head_commit, so RIGHT-side
+  // diff line numbers map straight onto it). Once the task is adopted/merged the
+  // clone is gone (destroyTask wiped workspace_dir) — so materialize a read-only
+  // checkout of the reviewed revision (adopted_sha) from the host repo on demand
+  // and reuse it, which is what makes LSP work on finished requests.
+  taskRepoDir(task) {
+    const clone = this.cloneRepoDir(task);
+    if (fs.existsSync(clone)) return clone;
+    return this.materializeTaskRevision(task);
+  }
+
+  // Lazily reconstruct a finished task's reviewed tree at adopted_sha under
+  // lspTreesRoot, checked out from the host repo (which holds the objects after
+  // Adopt/Merge). Idempotent: a `revision` marker records which sha is already
+  // materialized so re-opening a review reuses the checkout instead of
+  // re-extracting. The tree is content-only (no `.git`) — enough for a language
+  // server to index and for readTaskFile — and is removed when the task is
+  // deleted (removeTaskRevision, from destroyTask).
+  materializeTaskRevision(task) {
+    if (!task.adopted_sha)
+      throw new Error('task has no reviewed revision to materialize');
+    const base = path.join(this.config.lspTreesRoot, task.id);
+    const repoDir = path.join(base, 'repo');
+    const marker = path.join(base, 'revision');
+    try {
+      if (fs.readFileSync(marker, 'utf8').trim() === task.adopted_sha) return repoDir;
+    } catch { /* not materialized yet (or a stale/partial one) → (re)build below */ }
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.mkdirSync(repoDir, { recursive: true });
+    materializeRevision(this.hostRepoDir(task), task.adopted_sha, repoDir);
+    fs.writeFileSync(marker, task.adopted_sha + '\n');
+    return repoDir;
+  }
+
+  // Drop any materialized done-task LSP tree (see materializeTaskRevision).
+  // Called from destroyTask; a no-op while the task's live clone was in use.
+  removeTaskRevision(task) {
+    fs.rmSync(path.join(this.config.lspTreesRoot, task.id), { recursive: true, force: true });
+  }
   hostRepoDir(task) {
     // host_gitdir may be the worktree, its .git dir, or a bare repo — resolve
     // to a dir git can run in either way.
@@ -899,13 +941,14 @@ export class Orchestrator extends EventEmitter {
     return this.lsp.query(taskId, params);
   }
 
-  // Read a file (or a line window of it) from the task's clone at head_commit —
-  // the tree the LSP indexed — for the review peek pane. Distinct from
+  // Read a file (or a line window of it) from the task's reviewed tree — the
+  // tree the LSP indexed, whether that's the live clone or (once finished) the
+  // materialized adopted_sha checkout — for the review peek pane. Distinct from
   // readCodebaseFile, which reads the project's *host* working tree.
   readTaskFile(taskId, filePath, fromLine, count) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
-    const dir = this.cloneRepoDir(task);
+    const dir = this.taskRepoDir(task);
     const abs = path.resolve(dir, String(filePath || ''));
     // Reachable from the renderer with an arbitrary string — confine to the clone.
     if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes clone');
@@ -2485,6 +2528,10 @@ export class Orchestrator extends EventEmitter {
     // container is gone, so a future task can reuse the block.
     if (task.host_port_base != null) this.updateTask(taskId, { host_port_base: null });
     await rmWorkspace(task.workspace_dir);
+    // Drop any materialized done-task LSP tree. Nothing to remove at Adopt/Merge
+    // (it's built lazily on the first post-adopt review peek); this cleans it up
+    // when the task is finally deleted.
+    this.removeTaskRevision(task);
   }
 
   // Fully delete a task: resources AND all its DB rows (task/turn/signal/

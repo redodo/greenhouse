@@ -338,6 +338,28 @@ which the read-only mount + throwaway container is designed to contain.
 
 ---
 
+## LSP on finished (adopted/merged) requests
+
+The wiring above indexes the task's **live clone**, which is destroyed at
+Adopt/Merge (`destroyTask`) — so on a finished request, whose review is still
+viewable as history, the clone the server would mount is gone. To keep the peek
+working there, the tree the LSP indexes is no longer *only* the clone: it's
+whatever `Orchestrator#taskRepoDir(task)` resolves to — the live clone while the
+task is in flight, or, once it's gone, a **read-only checkout of the reviewed
+revision (`adopted_sha`) materialized on demand from the host repo** (which holds
+those objects after Adopt/Merge). Materialization is `git archive <adopted_sha> |
+tar -x` into `lspTreesRoot/<task>/repo` (`git.js`'s `materializeRevision`) —
+content-only, no `.git`, kept out of `tasksRoot` so it survives the workspace
+wipe, idempotent via a `revision` marker so re-opening a review reuses it, and
+removed when the task is finally deleted (`removeTaskRevision`, from
+`destroyTask`). Everything downstream is unchanged: the LSP container mounts that
+directory read-only exactly as it mounted the clone, and `adopted_sha` is the
+same revision the finished review diffs as its RIGHT side, so line numbers still
+map straight onto the indexed tree. The per-task index cache volume and container
+are still torn down at Adopt/Merge and simply rebuilt lazily on the first peek of
+the finished review (a one-time cold index), the same isolation boundary applying
+to the materialized tree as to the clone.
+
 ## Risks / failure modes
 
 - **Sandbox escape (the big one).** Indexing agent-authored code runs its

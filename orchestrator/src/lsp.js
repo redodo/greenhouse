@@ -1,7 +1,10 @@
 // Language-server–backed "find usages" for the review view
 // (design/lsp-review-spike.md). A per-task LspManager spawns a language server
-// against the task's clone (checked out at head_commit, so RIGHT-side diff line
-// numbers map straight onto it), speaks the small LSP slice we need over
+// against the task's reviewed tree (Orchestrator#taskRepoDir: the live clone
+// checked out at head_commit while in flight, or — once the task is
+// adopted/merged and the clone is gone — a read-only checkout of adopted_sha
+// materialized from the host repo on demand), so RIGHT-side diff line numbers
+// map straight onto it either way. It speaks the small LSP slice we need over
 // JSON-RPC, and returns definition / references / hover for a clicked
 // identifier.
 //
@@ -255,7 +258,7 @@ class LspClient {
 }
 
 export class LspManager {
-  // orch: the Orchestrator, used for getTask/cloneRepoDir and settings.
+  // orch: the Orchestrator, used for getTask/taskRepoDir and settings.
   constructor(orch, cfg) {
     this.orch = orch;
     this.config = cfg;
@@ -283,10 +286,12 @@ export class LspManager {
   }
 
   // Dedicated read-only LSP container for a task (production path). Reuses the
-  // agent image (has the toolchains); mounts the clone read-only at
-  // /workspace/repo and a persistent named volume for the server's index/cache,
-  // keyed to the task so it survives review sessions and is removed only when
-  // the task is (closeTask, called from destroy/adopt/merge).
+  // agent image (has the toolchains); mounts the task's reviewed tree read-only
+  // at /workspace/repo (taskRepoDir: the live clone, or the materialized
+  // adopted_sha checkout once the task is finished) and a persistent named
+  // volume for the server's index/cache, keyed to the task so it survives review
+  // sessions and is removed only when the task is (closeTask, called from
+  // destroy/adopt/merge).
   //
   // The map holds the in-flight creation *promise*, not just the finished name,
   // so concurrent callers share one `podman run`. A single review peek fires
@@ -311,7 +316,7 @@ export class LspManager {
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
         await ensureImage(this.config.image, this.config.imageDir);
       }
-      const cloneDir = this.orch.cloneRepoDir(task);
+      const repoDir = this.orch.taskRepoDir(task);
       const cacheVol = `adoption-lsp-cache-${task.id}`;
       await run(['rm', '-f', name]).catch(() => {});
       // Override the image's ENTRYPOINT (sandbox/entrypoint.sh). That script is
@@ -330,7 +335,7 @@ export class LspManager {
       const { code, err } = await run([
         'run', '-d', '--name', name,
         '--entrypoint', 'sleep',
-        '-v', `${cloneDir}:/workspace/repo:ro`,
+        '-v', `${repoDir}:/workspace/repo:ro`,
         '-v', `${cacheVol}:/workspace/.lsp-cache`,
         '-w', '/workspace/repo',
         this.config.image, 'infinity',
@@ -352,7 +357,7 @@ export class LspManager {
   async _spawnServer(task, server) {
     if (this.config.lspHost) {
       return spawn(server.command[0], server.command.slice(1), {
-        cwd: this.orch.cloneRepoDir(task),
+        cwd: this.orch.taskRepoDir(task),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     }
@@ -364,7 +369,7 @@ export class LspManager {
   // in-container mount path otherwise. URIs the server returns are relative to
   // whichever this is.
   _rootDir(task) {
-    return this.config.lspHost ? this.orch.cloneRepoDir(task) : '/workspace/repo';
+    return this.config.lspHost ? this.orch.taskRepoDir(task) : '/workspace/repo';
   }
 
   // Memoized like _ensureContainer, and for the same reason: the three queries a
@@ -428,7 +433,7 @@ export class LspManager {
   _ensureOpen(task, session, relPath) {
     const abs = path.posix.join(session.rootDir, relPath);
     if (session.opened.has(abs)) return;
-    const hostAbs = path.join(this.orch.cloneRepoDir(task), relPath);
+    const hostAbs = path.join(this.orch.taskRepoDir(task), relPath);
     const text = fs.readFileSync(hostAbs, 'utf8');
     session.client.notify('textDocument/didOpen', {
       textDocument: { uri: pathToUri(abs), languageId: lspLanguageIdForPath(relPath), version: 1, text },
@@ -547,7 +552,7 @@ export class LspManager {
   // unreadable. Used to classify a definition hop as import vs declaration.
   _lineAt(task, rel, line) {
     try {
-      const text = fs.readFileSync(path.join(this.orch.cloneRepoDir(task), rel), 'utf8');
+      const text = fs.readFileSync(path.join(this.orch.taskRepoDir(task), rel), 'utf8');
       return text.split('\n')[line] || '';
     } catch {
       return '';
@@ -587,7 +592,7 @@ export class LspManager {
       let rel = abs.startsWith(session.rootDir + '/') ? abs.slice(session.rootDir.length + 1) : abs;
       let preview = '';
       try {
-        const lines = fs.readFileSync(path.join(this.orch.cloneRepoDir(task), rel), 'utf8').split('\n');
+        const lines = fs.readFileSync(path.join(this.orch.taskRepoDir(task), rel), 'utf8').split('\n');
         preview = (lines[range.start.line] || '').trim().slice(0, 200);
       } catch { /* file outside clone or unreadable → no preview */ }
       out.push({

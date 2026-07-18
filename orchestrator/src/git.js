@@ -218,6 +218,23 @@ export function fileLinesAtCommit(repoDir, commit, filePath, fromLine, count) {
   return lines.slice(start - 1, start - 1 + Math.max(0, count));
 }
 
+// Materialize the tree of `commit` (content only, no `.git`) into `destDir` by
+// piping `git archive` through `tar -x`. Used to reconstruct an already
+// adopted/merged task's reviewed revision from the host repo once its clone is
+// gone, so the review-view language server has a real tree to index — the
+// "dynamically mount the git revision" path for LSP on finished requests.
+// `destDir` must already exist and be empty.
+export function materializeRevision(repoDir, commit, destDir) {
+  const archive = spawnSync('git', ['-C', repoDir, 'archive', '--format=tar', commit], {
+    maxBuffer: 512 * 1024 * 1024,
+  });
+  if (archive.status !== 0)
+    throw new Error(`git archive ${commit} failed: ${(archive.stderr || '').toString().trim()}`);
+  const untar = spawnSync('tar', ['-x', '-C', destDir], { input: archive.stdout });
+  if (untar.status !== 0)
+    throw new Error(`extracting ${commit} into ${destDir} failed: ${(untar.stderr || '').toString().trim()}`);
+}
+
 // --- mergeability (orchestrator.md §8) --------------------------------------
 // CLEAN if head applies onto base with no conflicts. `merge-tree --write-tree`
 // exits non-zero on conflict without touching any ref/worktree. Requires git
