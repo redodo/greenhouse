@@ -39,9 +39,12 @@ together.
 
 **Spikes / explorations** (decision-support, not committed designs):
 [`prewarmed-sessions-spike.md`](./prewarmed-sessions-spike.md) (pre-warmed
-forked Claude sessions vs. token usage) and
+forked Claude sessions vs. token usage),
 [`lsp-review-spike.md`](./lsp-review-spike.md) (click-an-identifier "find
-usages" in the review view, and where a language server could safely run).
+usages" in the review view, and where a language server could safely run), and
+[`code-rendering-spike.md`](./code-rendering-spike.md) (harmonizing the code
+rendering across the Codebase, Review Diff, LSP and Markdown surfaces, making LSP
+cross-available, and where we sit against VS Code).
 
 ---
 
