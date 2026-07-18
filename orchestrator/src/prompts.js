@@ -142,12 +142,13 @@ export function buildPrompt(reason, task, extra = {}) {
         guardrails +
         `\n\nThe human submitted review comments:\n${extra.comments}\n\n` +
         `For each comment, at your discretion: reply_to_comment, dispute_comment, or ` +
-        `make a change and resolve_comment. When a comment asks for a code change — however ` +
-        `small — do NOT tack it on as a new "address review" commit: find the commit already ` +
-        `on the branch that the change belongs in and fold it there by rewriting history ` +
-        `(the fixup workflow above), then pass that amended commit's sha to resolve_comment. ` +
-        `A one-line tweak landing as its own commit on top is exactly the noise to avoid. ` +
-        `You need not act ` +
+        `make a change and resolve_comment. Note resolve_comment does NOT resolve the thread — ` +
+        `only the human can do that; it just records which commit(s) addressed it. When a ` +
+        `comment asks for a code change — however small — do NOT tack it on as a new "address ` +
+        `review" commit: find the commit already on the branch that the change belongs in and ` +
+        `fold it there by rewriting history (the fixup workflow above), then pass that amended ` +
+        `commit's sha to resolve_comment. A one-line tweak landing as its own commit on top is ` +
+        `exactly the noise to avoid. You need not act ` +
         `on every comment. Keep each reply short — a sentence or two, like a human author ` +
         `replying inline, not a report. When done, call submit_for_review (reason ` +
         `"addressed_comments") including a short \`reply\` to the human summarizing how you ` +

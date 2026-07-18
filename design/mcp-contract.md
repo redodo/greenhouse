@@ -253,14 +253,16 @@ calling one tool per comment **at its own discretion**, then ends the round with
 // dispute_comment — pushes back, no code change
 { "comment_id": "string", "reasoning": "string" }
 
-// resolve_comment — made code changes addressing the comment
+// resolve_comment — made code changes addressing the comment (does NOT
+// resolve the thread; only the human can — see review-view.md §3)
 { "comment_id": "string", "text": "string", "commits": ["sha"] }
 
 // all return: { "ok": true }
 ```
 
-Each updates the comment's thread + status in SQLite and pushes to the UI live.
-`resolve_comment.commits` feed live line-migration re-anchoring.
+Each appends a comment (and, for `resolve_comment`, the linked commits) to the
+thread in SQLite and pushes to the UI live — none of them touch thread status.
+Only a human resolving/reopening a thread (`setThreadStatus`) does that.
 
 ---
 

@@ -7,7 +7,8 @@ agent responds to. This document defines the persistent data model and the
 
 > Companion to `mcp-contract.md`. The review-reply tools there
 > (`reply_to_comment` / `dispute_comment` / `resolve_comment`) mutate the
-> entities defined here; `resolve_comment.commits` drives re-anchoring (§5).
+> entities defined here — but none of them change `thread.status`; only the
+> human can resolve a thread (§3).
 
 ---
 
@@ -138,7 +139,7 @@ Mapping to MCP tools (`mcp-contract.md` §4.4):
 |---------------------|--------------------------------------------------------------------------|
 | `reply_to_comment`  | insert `comment(author='agent')`; `thread.agent_action='reply'`          |
 | `dispute_comment`   | insert `comment(author='agent')`; `thread.agent_action='dispute'`        |
-| `resolve_comment`   | insert `comment(author='agent', linked_commits=[…])`; `agent_action='resolve'`, `thread.status='resolved'` |
+| `resolve_comment`   | insert `comment(author='agent', linked_commits=[…])`; `agent_action='resolve'` — status untouched, only a human resolving (setThreadStatus) sets `thread.status='resolved'` |
 | _(untouched)_       | no change; `agent_action=NULL`, `status='open'` (see §7 defer)           |
 
 ---
@@ -233,9 +234,11 @@ map_line(L, diff):
 | resolved   | `resolved` | pinned; shows the agent's resolution + `linked_commits`             |
 
 `resolve_comment.commits` are stored in `comment.linked_commits` and let the UI
-render "resolved by <sha>" and jump to the fixing hunk. A resolved thread is
-**pinned** — not migrated further — since its conversation is closed even as code
-keeps moving.
+render "fixed in <sha>" and jump to the fixing hunk — but the agent calling
+`resolve_comment` does not itself resolve the thread (§3): the human still has
+to click Resolve. Once they do, the thread is **pinned** — not migrated
+further, and collapsed in the UI (GitHub-style) — since its conversation is
+closed even as code keeps moving.
 
 ---
 

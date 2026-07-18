@@ -248,7 +248,7 @@ Applied as each line lands in `signals.jsonl` (envelope from `mcp-contract.md` �
 | `submit_for_review`  | advance `head_commit`; `lifecycle=AWAITING_REVIEW`; **recompute mergeability** (§8); re-anchor open threads (`review-view.md` §5); notify. |
 | `reply_to_comment`   | insert agent `comment`; `thread.agent_action='reply'`.                          |
 | `dispute_comment`    | insert agent `comment`; `thread.agent_action='dispute'`.                        |
-| `resolve_comment`    | insert agent `comment` w/ `linked_commits`; `thread.status='resolved'`.         |
+| `resolve_comment`    | insert agent `comment` w/ `linked_commits`; `agent_action='resolve'` (status untouched — only a human can resolve a thread). |
 
 `reply/dispute/resolve` are non-terminal — several arrive within one
 `review_batch` turn before the closing `submit_for_review`.

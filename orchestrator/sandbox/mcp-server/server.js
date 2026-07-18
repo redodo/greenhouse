@@ -269,7 +269,8 @@ const TOOLS = [
   {
     name: 'resolve_comment',
     description:
-      'Mark a comment resolved with the commits that addressed it. Non-terminal.',
+      'Record the commit(s) that addressed a review comment. This does NOT resolve the ' +
+      "thread — only the human can do that; it just tells them what changed. Non-terminal.",
     inputSchema: {
       type: 'object',
       required: ['comment_id', 'text', 'commits'],

@@ -1125,8 +1125,9 @@ export class Orchestrator extends EventEmitter {
     this.emit('thread:updated', { taskId, threadId });
   }
 
-  // Human marks a thread resolved or reopens it. Agent resolves via the
-  // resolve_comment MCP tool (recordAgentReply).
+  // Human marks a thread resolved or reopens it. Resolving is human-only —
+  // the agent's resolve_comment tool (recordAgentReply) records what it did
+  // but never flips thread status itself.
   setThreadStatus({ taskId, threadId, status }) {
     if (!['open', 'resolved'].includes(status)) throw new Error(`bad status: ${status}`);
     const th = this.db.prepare(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
@@ -2199,7 +2200,10 @@ export class Orchestrator extends EventEmitter {
     this.updateTask(taskId, { mergeability: m });
   }
 
-  // Persist an agent review-reply signal (mcp-contract.md §4.5) onto its thread.
+  // Persist an agent review-reply signal (mcp-contract.md §4.5) onto its
+  // thread. Never touches thread.status — even for a 'resolve' action, the
+  // agent is only recording the commits that addressed the comment; only the
+  // human (setThreadStatus) can actually resolve a thread.
   recordAgentReply(taskId, commentId, action, text, commits) {
     const th = this.db.prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(commentId, taskId);
     if (!th) return; // unknown comment_id — ignore rather than crash
@@ -2216,8 +2220,7 @@ export class Orchestrator extends EventEmitter {
         commits ? JSON.stringify(commits) : null,
         now(),
       );
-    const status = action === 'resolve' ? 'resolved' : th.status;
-    this.db.prepare(`UPDATE thread SET agent_action=?, status=? WHERE id=?`).run(action, status, th.id);
+    this.db.prepare(`UPDATE thread SET agent_action=? WHERE id=?`).run(action, th.id);
     this.emit('thread:updated', { taskId, threadId: th.id, action });
   }
 
