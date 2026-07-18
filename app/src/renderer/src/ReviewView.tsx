@@ -1235,7 +1235,7 @@ const FileDiff = React.memo(function FileDiff({
   // up its definition / references / type inline, without leaving your place.
   const [peek, setPeek] = useState<PeekTarget | null>(null);
   const onCodeClick = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
-    if (!e.altKey) return; // plain clicks stay text-selection / comment gestures
+    if (!e.shiftKey) return; // plain clicks stay text-selection / comment gestures
     if (side === 'LEFT' || l.newNo == null) return; // v1: RIGHT side only
     const col = columnAtPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
     if (col == null) return;
