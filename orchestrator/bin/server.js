@@ -68,6 +68,9 @@ const handlers = {
   listCodebaseFiles: ({ projectId }) => orch.listCodebaseFiles(projectId),
   readCodebaseFile: ({ projectId, filePath }) => orch.readCodebaseFile(projectId, filePath),
   searchCodebase: ({ projectId, query }) => orch.searchCodebase(projectId, query),
+  lspQuery: ({ taskId, params }) => orch.lspQuery(taskId, params),
+  readTaskFile: ({ taskId, filePath, fromLine, count }) =>
+    orch.readTaskFile(taskId, filePath, fromLine, count),
   renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
   changeBaseBranch: ({ taskId, baseBranch }) => orch.changeBaseBranch(taskId, baseBranch),
   markTaskRead: ({ taskId }) => orch.markTaskRead(taskId),

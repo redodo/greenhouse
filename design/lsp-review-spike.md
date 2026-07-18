@@ -1,6 +1,12 @@
 # Spike: language-server–backed "find usages" in the review view
 
-**Status:** exploration / decision-support. Not a committed design. Written in
+**Status:** design rationale → **now implemented**. The engine is
+`orchestrator/src/lsp.js` (`LspManager`: per-task server, JSON-RPC client,
+definition/references/hover), wired through `orchestrator.js`
+(`lspQuery`/`readTaskFile`, teardown on Adopt/Merge), the stdio server, and
+`preload`; the review UI is `app/src/renderer/src/lsp-peek.tsx` (Alt-click an
+identifier → peek pane) hooked into `ReviewView.tsx`. The container placement,
+global registry, and peek-pane decisions below are what shipped. Written in
 response to the request: *"During review it'd be useful to click an identifier
 and see how it's used — a type introduced at the top of a file, its usages way
 down. Given the variety of language servers, this should maybe not be

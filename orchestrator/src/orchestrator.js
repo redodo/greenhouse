@@ -15,6 +15,7 @@ import {
 } from './podman.js';
 import { SignalWatcher } from './signals.js';
 import { ClaudeSession } from './claude-session.js';
+import { LspManager } from './lsp.js';
 import { buildPrompt, NUDGE_PROMPT } from './prompts.js';
 import {
   validateToken,
@@ -127,6 +128,9 @@ export class Orchestrator extends EventEmitter {
     // taskId -> pending auto-stop timer for a launched-but-unattended live
     // preview (design/live-preview.md). See schedulePreviewIdleStop.
     this.previewIdleTimers = new Map();
+    // Review-time language-server engine (design/lsp-review-spike.md): lazily
+    // spins up a per-task server for "click an identifier → definition/usages".
+    this.lsp = new LspManager(this, this.config);
   }
 
   async start() {
@@ -885,6 +889,34 @@ export class Orchestrator extends EventEmitter {
     // host_gitdir may be the worktree, its .git dir, or a bare repo — resolve
     // to a dir git can run in either way.
     return resolveHostRepoDir(task.host_gitdir);
+  }
+
+  // Review-view LSP lookup (design/lsp-review-spike.md): resolve a clicked
+  // identifier to its definition / references / hover-type. `params` is
+  // { file, line, character (0-based), kind }; `file` is repo-relative and
+  // `line`/`character` index the clone at head_commit (RIGHT-side diff lines).
+  async lspQuery(taskId, params) {
+    return this.lsp.query(taskId, params);
+  }
+
+  // Read a file (or a line window of it) from the task's clone at head_commit —
+  // the tree the LSP indexed — for the review peek pane. Distinct from
+  // readCodebaseFile, which reads the project's *host* working tree.
+  readTaskFile(taskId, filePath, fromLine, count) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const dir = this.cloneRepoDir(task);
+    const abs = path.resolve(dir, String(filePath || ''));
+    // Reachable from the renderer with an arbitrary string — confine to the clone.
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes clone');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    const all = fs.readFileSync(abs, 'utf8').split('\n');
+    if (fromLine == null) return { path: filePath, content: all.join('\n'), totalLines: all.length };
+    // 1-based inclusive window around a location, for a peek snippet.
+    const start = Math.max(1, fromLine);
+    const end = Math.min(all.length, start + (count || 1) - 1);
+    return { path: filePath, fromLine: start, lines: all.slice(start - 1, end), totalLines: all.length };
   }
 
   // Extra read-only context dirs → unique /context/<name> mount points.
@@ -2446,6 +2478,7 @@ export class Orchestrator extends EventEmitter {
     if (!task) return;
     this.watcher.unwatch(taskId);
     this.clearPreviewIdleStop(taskId);
+    await this.lsp.closeTask(taskId).catch(() => {}); // stop LSP server + drop its index volume
     this.killSession(taskId); // drop the long-lived claude process before its container goes
     if (task.container) await rm(task.container).catch(() => {});
     // Release the task's host preview-port block back to the pool — its

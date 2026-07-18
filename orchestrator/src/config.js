@@ -43,4 +43,23 @@ export const config = {
   agentName: 'Adoption Agent',
   agentEmail: 'agent@adoption.local',
   protectedBranches: ['master', 'main', 'trunk'],
+  // Review-time "click an identifier → definition/usages/type" (design/lsp-review-spike.md).
+  // Default language→server registry, baked in so common stacks work out of the
+  // box; a user can extend/override it globally via the `lspServers` settings key
+  // (readSettings). Keys are LSP languageIds; `command` is the argv to launch the
+  // server (stdio JSON-RPC). The server runs against the task's clone — inside a
+  // dedicated read-only LSP container in production, or host-side over the clone
+  // when ADOPTION_LSP_HOST=1 (dev / trusted base-side; see LspManager).
+  lspServers: {
+    typescript: { command: ['typescript-language-server', '--stdio'] },
+    javascript: { command: ['typescript-language-server', '--stdio'] },
+    python: { command: ['pyright-langserver', '--stdio'] },
+    go: { command: ['gopls'] },
+    rust: { command: ['rust-analyzer'] },
+  },
+  // When set (ADOPTION_LSP_HOST=1), language servers are spawned directly on the
+  // host over the clone instead of in a container. Safe only for the human's own
+  // trusted base-side code; used in dev/tests. Default off — production uses the
+  // isolated per-review container.
+  lspHost: process.env.ADOPTION_LSP_HOST === '1',
 };

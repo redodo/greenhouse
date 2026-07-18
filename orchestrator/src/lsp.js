@@ -1,0 +1,323 @@
+// Language-server–backed "find usages" for the review view
+// (design/lsp-review-spike.md). A per-task LspManager spawns a language server
+// against the task's clone (checked out at head_commit, so RIGHT-side diff line
+// numbers map straight onto it), speaks the small LSP slice we need over
+// JSON-RPC, and returns definition / references / hover for a clicked
+// identifier.
+//
+// Where the server runs (the spike's crux): production launches a dedicated,
+// read-only-mounted LSP container per task and `podman exec`s the server into
+// it, so indexing agent-authored code never runs on the host. Setting
+// ADOPTION_LSP_HOST=1 spawns the server directly over the clone instead — safe
+// only for trusted (base-side / dev) code, and what the tests use to exercise
+// the real JSON-RPC client without podman.
+
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnPodman, run } from './podman.js';
+
+// File extension → LSP languageId. Deliberately small: the languages we ship a
+// default server for (config.lspServers). Unknown extension → no server → the
+// UI shows "no language server for .x".
+const EXT_LANGID = {
+  ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
+  js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+  py: 'python', pyi: 'python',
+  go: 'go',
+  rs: 'rust',
+};
+
+export function langIdForPath(filePath) {
+  const ext = (filePath.split('.').pop() || '').toLowerCase();
+  return EXT_LANGID[ext] || null;
+}
+
+function pathToUri(absPath) {
+  // Minimal file:// URI. Encode each segment but keep the separators.
+  const enc = absPath.split('/').map(encodeURIComponent).join('/');
+  return 'file://' + (enc.startsWith('/') ? enc : '/' + enc);
+}
+
+function uriToPath(uri) {
+  if (!uri.startsWith('file://')) return null;
+  return decodeURIComponent(uri.slice('file://'.length));
+}
+
+// Pull plain text out of an LSP Hover result (MarkupContent | MarkedString |
+// MarkedString[]). We only want the type/signature line for the peek header.
+function hoverText(hover) {
+  if (!hover || !hover.contents) return null;
+  const c = hover.contents;
+  const one = (v) => (typeof v === 'string' ? v : v && typeof v.value === 'string' ? v.value : '');
+  const raw = Array.isArray(c) ? c.map(one).join('\n') : one(c);
+  return raw.trim() || null;
+}
+
+// One language server process speaking LSP JSON-RPC (Content-Length framing)
+// over a child's stdio. Not a full client — just request/notify + response
+// routing, which is all the review peek needs.
+class LspClient {
+  constructor(proc) {
+    this.proc = proc;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.buf = Buffer.alloc(0);
+    proc.stdout.on('data', (d) => this._onData(d));
+    proc.on('exit', () => {
+      for (const { reject } of this.pending.values()) reject(new Error('language server exited'));
+      this.pending.clear();
+    });
+  }
+
+  _onData(chunk) {
+    this.buf = Buffer.concat([this.buf, chunk]);
+    // Parse as many complete `Content-Length: N\r\n\r\n<body>` frames as buffered.
+    for (;;) {
+      const headerEnd = this.buf.indexOf('\r\n\r\n');
+      if (headerEnd < 0) return;
+      const header = this.buf.slice(0, headerEnd).toString('ascii');
+      const m = header.match(/Content-Length:\s*(\d+)/i);
+      if (!m) {
+        // Unrecoverable framing — drop what we have and wait for the next frame.
+        this.buf = this.buf.slice(headerEnd + 4);
+        continue;
+      }
+      const len = Number(m[1]);
+      const start = headerEnd + 4;
+      if (this.buf.length < start + len) return; // body not fully arrived yet
+      const body = this.buf.slice(start, start + len).toString('utf8');
+      this.buf = this.buf.slice(start + len);
+      let msg;
+      try {
+        msg = JSON.parse(body);
+      } catch {
+        continue;
+      }
+      if (msg.id != null && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        msg.error ? reject(new Error(msg.error.message || 'lsp error')) : resolve(msg.result);
+      }
+      // Server-initiated requests (e.g. workspace/configuration) are ignored;
+      // the servers we use tolerate no reply for the read-only slice we drive.
+    }
+  }
+
+  _send(obj) {
+    const body = Buffer.from(JSON.stringify(obj), 'utf8');
+    this.proc.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
+    this.proc.stdin.write(body);
+  }
+
+  notify(method, params) {
+    this._send({ jsonrpc: '2.0', method, params });
+  }
+
+  request(method, params, timeoutMs = 15000) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`lsp ${method} timed out`));
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
+      this._send({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  dispose() {
+    try { this.proc.kill(); } catch { /* already gone */ }
+  }
+}
+
+export class LspManager {
+  // orch: the Orchestrator, used for getTask/cloneRepoDir and settings.
+  constructor(orch, cfg) {
+    this.orch = orch;
+    this.config = cfg;
+    // taskId -> Map<langId, { client, initialized: Promise, opened: Set<abs> }>
+    this.sessions = new Map();
+    // taskId -> LSP container name (production launcher), lazily created.
+    this.containers = new Map();
+  }
+
+  // Merged registry: baked-in defaults overlaid with the user's global
+  // `lspServers` settings blob (shared across all projects — the config is just
+  // a launch-command map, so sharing it crosses no isolation boundary).
+  _registry() {
+    let user = {};
+    try {
+      user = this.orch.getConfig().settings.lspServers || {};
+    } catch { /* settings unreadable → defaults only */ }
+    return { ...this.config.lspServers, ...user };
+  }
+
+  serverFor(langId) {
+    const entry = this._registry()[langId];
+    return entry && Array.isArray(entry.command) && entry.command.length ? entry : null;
+  }
+
+  // Dedicated read-only LSP container for a task (production path). Reuses the
+  // agent image (has the toolchains); mounts the clone read-only at
+  // /workspace/repo and a persistent named volume for the server's index/cache,
+  // keyed to the task so it survives review sessions and is removed only when
+  // the task is (closeTask, called from destroy/adopt/merge).
+  async _ensureContainer(task) {
+    if (this.containers.has(task.id)) return this.containers.get(task.id);
+    const name = `adoption-lsp-${task.id}`;
+    const cloneDir = this.orch.cloneRepoDir(task);
+    const cacheVol = `adoption-lsp-cache-${task.id}`;
+    await run(['rm', '-f', name]).catch(() => {});
+    const { code, err } = await run([
+      'run', '-d', '--name', name,
+      '-v', `${cloneDir}:/workspace/repo:ro`,
+      '-v', `${cacheVol}:/workspace/.lsp-cache`,
+      '-w', '/workspace/repo',
+      this.config.image, 'sleep', 'infinity',
+    ]);
+    if (code !== 0) throw new Error(`could not start LSP container: ${err}`);
+    this.containers.set(task.id, name);
+    return name;
+  }
+
+  // Launch the language server process for a task+language. Container by
+  // default; host-side spawn over the clone when config.lspHost (dev/base).
+  async _spawnServer(task, server) {
+    if (this.config.lspHost) {
+      return spawn(server.command[0], server.command.slice(1), {
+        cwd: this.orch.cloneRepoDir(task),
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    }
+    const container = await this._ensureContainer(task);
+    return spawnPodman(['exec', '-i', '-w', '/workspace/repo', container, ...server.command]);
+  }
+
+  // The clone dir the server sees as its root — the host path in host mode, the
+  // in-container mount path otherwise. URIs the server returns are relative to
+  // whichever this is.
+  _rootDir(task) {
+    return this.config.lspHost ? this.orch.cloneRepoDir(task) : '/workspace/repo';
+  }
+
+  async _ensureSession(task, langId) {
+    let byLang = this.sessions.get(task.id);
+    if (!byLang) { byLang = new Map(); this.sessions.set(task.id, byLang); }
+    if (byLang.has(langId)) return byLang.get(langId);
+
+    const server = this.serverFor(langId);
+    if (!server) throw new Error(`no language server configured for ${langId}`);
+
+    const proc = await this._spawnServer(task, server);
+    const client = new LspClient(proc);
+    const rootUri = pathToUri(this._rootDir(task));
+    const initialized = client
+      .request('initialize', {
+        processId: process.pid,
+        rootUri,
+        capabilities: {
+          textDocument: {
+            definition: { linkSupport: true },
+            references: {},
+            hover: { contentFormat: ['plaintext', 'markdown'] },
+          },
+        },
+        workspaceFolders: [{ uri: rootUri, name: 'clone' }],
+      })
+      .then(() => client.notify('initialized', {}));
+
+    const session = { client, initialized, opened: new Set(), rootDir: this._rootDir(task) };
+    byLang.set(langId, session);
+    return session;
+  }
+
+  // textDocument/didOpen a file (from the clone) once per session so the server
+  // has its content. Read host-side from the clone regardless of launcher.
+  _ensureOpen(task, session, langId, relPath) {
+    const abs = path.posix.join(session.rootDir, relPath);
+    if (session.opened.has(abs)) return;
+    const hostAbs = path.join(this.orch.cloneRepoDir(task), relPath);
+    const text = fs.readFileSync(hostAbs, 'utf8');
+    session.client.notify('textDocument/didOpen', {
+      textDocument: { uri: pathToUri(abs), languageId: langId, version: 1, text },
+    });
+    session.opened.add(abs);
+  }
+
+  // Normalize an LSP Location | Location[] | LocationLink[] into our shape,
+  // repo-relative with a one-line preview read from the clone.
+  _normalizeLocations(task, session, locs) {
+    if (!locs) return [];
+    const arr = Array.isArray(locs) ? locs : [locs];
+    const out = [];
+    for (const loc of arr) {
+      const uri = loc.uri || loc.targetUri;
+      const range = loc.range || loc.targetSelectionRange || loc.targetRange;
+      if (!uri || !range) continue;
+      const abs = uriToPath(uri);
+      if (!abs) continue;
+      let rel = abs.startsWith(session.rootDir + '/') ? abs.slice(session.rootDir.length + 1) : abs;
+      let preview = '';
+      try {
+        const lines = fs.readFileSync(path.join(this.orch.cloneRepoDir(task), rel), 'utf8').split('\n');
+        preview = (lines[range.start.line] || '').trim().slice(0, 200);
+      } catch { /* file outside clone or unreadable → no preview */ }
+      out.push({
+        path: rel,
+        line: range.start.line + 1, // 1-based for display
+        character: range.start.character,
+        preview,
+      });
+    }
+    return out;
+  }
+
+  // The one method the IPC layer calls. `params`: { file (repo-relative),
+  // line, character (0-based), kind: 'definition'|'references'|'hover' }.
+  async query(taskId, { file, line, character, kind }) {
+    const task = this.orch.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const langId = langIdForPath(file);
+    if (!langId) return { supported: false, reason: `no language mapping for ${file}` };
+    if (!this.serverFor(langId)) return { supported: false, reason: `no language server for ${langId}` };
+
+    const session = await this._ensureSession(task, langId);
+    await session.initialized;
+    this._ensureOpen(task, session, langId, file);
+    const uri = pathToUri(path.posix.join(session.rootDir, file));
+    const position = { line, character };
+
+    if (kind === 'hover') {
+      const hover = await session.client.request('textDocument/hover', {
+        textDocument: { uri }, position,
+      });
+      return { supported: true, kind, hover: hoverText(hover) };
+    }
+    const method = kind === 'definition' ? 'textDocument/definition' : 'textDocument/references';
+    const params = { textDocument: { uri }, position };
+    if (kind === 'references') params.context = { includeDeclaration: true };
+    const locs = await session.client.request(method, params);
+    return { supported: true, kind, locations: this._normalizeLocations(task, session, locs) };
+  }
+
+  // Tear down all of a task's LSP state: server processes, the container, and
+  // its persistent cache volume. Called when the task itself goes away
+  // (Adopt/Merge/delete), so the index never outlives the request.
+  async closeTask(taskId) {
+    const byLang = this.sessions.get(taskId);
+    if (byLang) {
+      for (const s of byLang.values()) s.client.dispose();
+      this.sessions.delete(taskId);
+    }
+    const container = this.containers.get(taskId);
+    if (container) {
+      this.containers.delete(taskId);
+      await run(['rm', '-f', container]).catch(() => {});
+      await run(['volume', 'rm', `adoption-lsp-cache-${taskId}`]).catch(() => {});
+    }
+  }
+}
