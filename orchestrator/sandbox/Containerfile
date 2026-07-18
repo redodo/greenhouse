@@ -35,6 +35,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libgtk-3-0 libxss1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Language servers for the review-view "click an identifier → definition/usages/
+# type" peek (design/lsp-review-spike.md). The orchestrator launches a dedicated
+# read-only LSP container per task reusing THIS image and `podman exec`s the
+# server named in config.lspServers into it, so the servers have to live here —
+# without them that exec exits 127 and the peek fails ("language server exited").
+# Only the npm-based servers are baked in (node is already present, so they're
+# cheap): typescript-language-server (typescript + javascript) and pyright
+# (python). typescript is pinned to 5.x on purpose — typescript-language-server
+# drives the classic `tsserver.js`, which the TypeScript 7 native preview
+# (npm `latest`) no longer ships, so an unpinned install breaks the peek with
+# "Could not find a valid TypeScript installation". gopls/rust-analyzer need a
+# full Go/Rust toolchain and would bloat the image, so they're left out of the
+# default image — a user who needs them points config.lspServers at a custom
+# image; the peek degrades gracefully otherwise.
+#
+# TODO: reconsider baking these into the Claude agent image — it couples the
+# agent container to the review LSP. A dedicated LSP-only image (or installing
+# the servers into the per-task LSP container on demand) would keep the two
+# concerns separate; kept here for now to get the feature running.
+RUN npm install -g typescript@5 typescript-language-server pyright
+
 # Real runs install Claude Code (needs network at build):
 #   podman build --build-arg INSTALL_CLAUDE=true -t adoption-agent:real ...
 ARG INSTALL_CLAUDE=false

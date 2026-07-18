@@ -58,15 +58,46 @@ function hoverText(hover) {
 // over a child's stdio. Not a full client — just request/notify + response
 // routing, which is all the review peek needs.
 class LspClient {
-  constructor(proc) {
+  // onExit: called once when the server process dies (exit or spawn failure),
+  // so the manager can drop the now-dead session instead of caching it.
+  constructor(proc, { onExit } = {}) {
     this.proc = proc;
     this.nextId = 1;
     this.pending = new Map();
     this.buf = Buffer.alloc(0);
+    this.dead = false;
+    // Keep the tail of the server's stderr for diagnostics: a server that dies
+    // during startup (missing binary, bad flag, crash) explains itself here, and
+    // draining the pipe also stops a chatty server from stalling once the OS
+    // buffer fills. Bounded so a long-running noisy server can't grow unbounded.
+    this.stderr = '';
     proc.stdout.on('data', (d) => this._onData(d));
-    proc.on('exit', () => {
-      for (const { reject } of this.pending.values()) reject(new Error('language server exited'));
+    // Writing to a server that has already exited emits an async EPIPE on stdin;
+    // without this listener Node rethrows it as an unhandled 'error' and crashes
+    // the orchestrator. Swallow it — the `exit` handler below is what actually
+    // reports the failure and rejects pending requests.
+    proc.stdin.on('error', () => {});
+    if (proc.stderr) {
+      proc.stderr.on('data', (d) => {
+        this.stderr = (this.stderr + d.toString('utf8')).slice(-4000);
+      });
+    }
+    const die = (reason) => {
+      if (this.dead) return;
+      this.dead = true;
+      const err = new Error(reason);
+      for (const { reject } of this.pending.values()) reject(err);
       this.pending.clear();
+      if (onExit) onExit();
+    };
+    // `error` fires when the process can't be spawned at all (e.g. ENOENT for a
+    // missing server binary in host mode); without a listener Node rethrows it
+    // and takes the whole orchestrator down.
+    proc.on('error', (e) => die(`language server failed to start: ${e.message}`));
+    proc.on('exit', (code, signal) => {
+      const how = signal ? `signal ${signal}` : `code ${code}`;
+      const tail = this.stderr.trim();
+      die(`language server exited (${how})${tail ? `: ${tail.slice(-500)}` : ''}`);
     });
   }
 
@@ -105,9 +136,14 @@ class LspClient {
   }
 
   _send(obj) {
+    if (this.dead) throw new Error('language server is not running');
     const body = Buffer.from(JSON.stringify(obj), 'utf8');
-    this.proc.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
-    this.proc.stdin.write(body);
+    try {
+      this.proc.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
+      this.proc.stdin.write(body);
+    } catch (e) {
+      throw new Error(`language server write failed: ${e.message}`);
+    }
   }
 
   notify(method, params) {
@@ -213,7 +249,15 @@ export class LspManager {
     if (!server) throw new Error(`no language server configured for ${langId}`);
 
     const proc = await this._spawnServer(task, server);
-    const client = new LspClient(proc);
+    const session = { client: null, initialized: null, opened: new Set(), rootDir: this._rootDir(task) };
+    // When the server dies, evict this session so the next query respawns a
+    // fresh one instead of reusing a poisoned (dead-stdin) session forever.
+    const client = new LspClient(proc, {
+      onExit: () => {
+        const m = this.sessions.get(task.id);
+        if (m && m.get(langId) === session) m.delete(langId);
+      },
+    });
     const rootUri = pathToUri(this._rootDir(task));
     const initialized = client
       .request('initialize', {
@@ -230,7 +274,8 @@ export class LspManager {
       })
       .then(() => client.notify('initialized', {}));
 
-    const session = { client, initialized, opened: new Set(), rootDir: this._rootDir(task) };
+    session.client = client;
+    session.initialized = initialized;
     byLang.set(langId, session);
     return session;
   }
@@ -285,23 +330,31 @@ export class LspManager {
     if (!langId) return { supported: false, reason: `no language mapping for ${file}` };
     if (!this.serverFor(langId)) return { supported: false, reason: `no language server for ${langId}` };
 
-    const session = await this._ensureSession(task, langId);
-    await session.initialized;
-    this._ensureOpen(task, session, langId, file);
-    const uri = pathToUri(path.posix.join(session.rootDir, file));
-    const position = { line, character };
+    // A server that won't start or dies mid-request is a degraded-but-expected
+    // condition for a best-effort review peek — not an orchestrator error. Report
+    // it as unsupported (the peek UI shows `reason`) rather than rejecting the IPC
+    // call, which Electron logs as an unhandled "orchestrator:cmd" handler error.
+    try {
+      const session = await this._ensureSession(task, langId);
+      await session.initialized;
+      this._ensureOpen(task, session, langId, file);
+      const uri = pathToUri(path.posix.join(session.rootDir, file));
+      const position = { line, character };
 
-    if (kind === 'hover') {
-      const hover = await session.client.request('textDocument/hover', {
-        textDocument: { uri }, position,
-      });
-      return { supported: true, kind, hover: hoverText(hover) };
+      if (kind === 'hover') {
+        const hover = await session.client.request('textDocument/hover', {
+          textDocument: { uri }, position,
+        });
+        return { supported: true, kind, hover: hoverText(hover) };
+      }
+      const method = kind === 'definition' ? 'textDocument/definition' : 'textDocument/references';
+      const params = { textDocument: { uri }, position };
+      if (kind === 'references') params.context = { includeDeclaration: true };
+      const locs = await session.client.request(method, params);
+      return { supported: true, kind, locations: this._normalizeLocations(task, session, locs) };
+    } catch (e) {
+      return { supported: false, reason: e?.message || String(e) };
     }
-    const method = kind === 'definition' ? 'textDocument/definition' : 'textDocument/references';
-    const params = { textDocument: { uri }, position };
-    if (kind === 'references') params.context = { includeDeclaration: true };
-    const locs = await session.client.request(method, params);
-    return { supported: true, kind, locations: this._normalizeLocations(task, session, locs) };
   }
 
   // Tear down all of a task's LSP state: server processes, the container, and
