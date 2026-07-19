@@ -58,6 +58,14 @@
   --diff-add-ln-bg: #09211a;
   --diff-del-bg: #3c1a2a;
   --diff-del-ln-bg: #341515;
+  /* Word-level diff emphasis (.diff-word-add/-del): a translucent wash of
+     --status-success/-error over the row's add/del background. Dark mode's
+     status colors are bright, so this reads fine as-is; kept as its own var
+     (rather than inlined in the .diff-word-* rule) purely so light mode below
+     can override it with dedicated, more-saturated-but-still-light colors —
+     see that block for why it can't just reuse --status-error/-success. */
+  --diff-word-add-bg: color-mix(in srgb, var(--status-success) 45%, transparent);
+  --diff-word-del-bg: color-mix(in srgb, var(--status-error) 45%, transparent);
   /* Shared semantic status colors (info/error/success/warning), reused across
      shas/tool-names/checks/tags/etc. instead of each call site hardcoding its
      own near-duplicate shade — see [data-mode='light'] for why that mattered. */
@@ -183,6 +191,15 @@
   --diff-add-ln-bg: #c9edd4;
   --diff-del-bg: #fbdce2;
   --diff-del-ln-bg: #f7c9d1;
+  /* Can't just mix light mode's --status-success/-error here like dark mode
+     does: those are tuned dark (for text legibility on a light bg), so
+     mixing them at any real opacity over the already-light row wash produced
+     a muddy, low-contrast patch — the reported "too dark" word-diff. Use
+     literal light, saturated tones instead (GitHub's classic word-diff
+     highlight) that sit visibly above --diff-add-bg/--diff-del-bg while
+     keeping --diff-text legible on top. */
+  --diff-word-add-bg: #acf2bd;
+  --diff-word-del-bg: #fdb8c0;
   --status-info: #14488f;
   --status-error: #96181e;
   --status-success: #1a5423;
@@ -3405,11 +3422,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    paired del/add line, emphasised over the row's add/del wash so the eye lands
    on what changed (design/code-rendering-spike.md). Always on. */
 .diff-word-del {
-  background: color-mix(in srgb, var(--status-error) 45%, transparent);
+  background: var(--diff-word-del-bg);
   border-radius: 2px;
 }
 .diff-word-add {
-  background: color-mix(in srgb, var(--status-success) 45%, transparent);
+  background: var(--diff-word-add-bg);
   border-radius: 2px;
 }
 .row.hunk td,
