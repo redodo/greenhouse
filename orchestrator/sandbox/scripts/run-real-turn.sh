@@ -50,6 +50,7 @@ podman run -d --name "$CTR" \
   -e AGENT_NAME="Adoption Agent" -e AGENT_EMAIL="agent@adoption.local" \
   -v "$WORK":/workspace:rw \
   -v "$HOSTREPO/.git":/origin.git:ro \
+  -v "$PROTO_DIR/mcp-server":/opt/adoption-agent:ro \
   "$IMG" >/dev/null
 for _ in $(seq 1 50); do
   podman exec "$CTR" test -d /workspace/repo/.git 2>/dev/null && break; sleep 0.2

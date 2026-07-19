@@ -50,10 +50,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Claude Code CLI.
 RUN npm install -g @anthropic-ai/claude-code
 
-# The adoption-agent MCP server (stdio) + its registration.
-COPY mcp-server/    /opt/adoption-agent/
-COPY mcp.json       /opt/adoption-agent/mcp.json
-RUN cd /opt/adoption-agent && npm ci --omit=dev
+# The adoption-agent MCP server (stdio) is NOT baked in — the orchestrator
+# bind-mounts mcp-server/ read-only at /opt/adoption-agent when it runs a
+# container, so an edited MCP contract reaches the next container with no image
+# rebuild (see mcp-contract.md §3 and ensureContainer).
 
 # Baked-in git hooks used by every task clone (via core.hooksPath).
 COPY hooks/         /opt/git-hooks/
@@ -257,7 +257,9 @@ which re-syncs that same namespace without touching `host/*`.
     .git/              # clone's own object store (writes land here)
     .agent/signals.jsonl   # MCP signal channel (mcp-contract.md §3)
   /workspace/.home     # HOME: Claude Code session + config (persists across restarts)
-/opt/adoption-agent    # MCP server (from image)
+/opt/adoption-agent    # MCP server — bind-mounted RO from the orchestrator's
+                       #   mcp-server/ sources (NOT baked into the image), so an
+                       #   edited server.js reaches a new container without a rebuild
 /opt/git-hooks         # enforced hooks (from image)
 /tmp                   # tmpfs scratch
 (root fs elsewhere: read-only)

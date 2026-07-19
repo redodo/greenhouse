@@ -2,8 +2,11 @@
 # Drive the stub MCP server over stdio with a scripted JSON-RPC session and
 # print its responses. Runnable standalone (host) or inside the container:
 #   node/bash test-mcp.sh [path-to-server.js]
+# Defaults to the source under mcp-server/ (the server isn't baked into the
+# image any more — the orchestrator bind-mounts it at /opt/adoption-agent — so
+# pass that in-container path explicitly when running this inside a container).
 set -euo pipefail
-SERVER="${1:-/opt/adoption-agent/server.js}"
+SERVER="${1:-$(cd "$(dirname "$0")/.." && pwd)/mcp-server/server.js}"
 
 # The server defaults SIGNAL_FILE to /workspace/repo/.agent/signals.jsonl — the
 # *live* signal channel the orchestrator tails. Running this test on the host

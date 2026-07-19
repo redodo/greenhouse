@@ -2251,6 +2251,26 @@ export class Orchestrator extends EventEmitter {
       for (let p = this.config.previewPortMin; p <= this.config.previewPortMax; p++) {
         previewPorts.push('-p', `127.0.0.1:${portBase + (p - this.config.previewPortMin)}:${p}`);
       }
+      // Bind-mount the MCP-server source (server.js + mcp.json) read-only into the
+      // container at /opt/adoption-agent, rather than baking it into the image. This
+      // is the ONLY way it gets there — an edited MCP contract reaches the next
+      // container unconditionally, with no image rebuild and no cache to get wrong.
+      // (It used to be COPYd into the image, but freshening that copy rode a
+      // two-level content-hash cache — base image srchash → per-project derived
+      // ensureProjectImage hash — that silently failed to invalidate and shipped
+      // agents a stale contract, e.g. still advertising the removed `sandbox-file:`
+      // attachment scheme.) Read-only: an agent must never be able to rewrite its own
+      // MCP server (the signal channel it legitimately writes lives under /workspace,
+      // not here). The sources ship with the orchestrator, so this is a hard runtime
+      // requirement — fail loudly rather than launch a container with no MCP server.
+      const mcpSrc = path.join(this.config.imageDir, 'mcp-server');
+      if (!fs.existsSync(path.join(mcpSrc, 'server.js'))) {
+        throw new Error(
+          `MCP server source not found at ${mcpSrc} — it is bind-mounted into every ` +
+          `task container (no longer baked into the image); point ADOPTION_IMAGE_DIR ` +
+          `at the sandbox sources`,
+        );
+      }
       const { code, err } = await run([
         'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
@@ -2258,6 +2278,7 @@ export class Orchestrator extends EventEmitter {
         ...previewPorts,
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
+        '-v', `${mcpSrc}:/opt/adoption-agent:ro`,
         ...ctxMounts,
         image,
       ]);

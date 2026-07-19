@@ -52,6 +52,7 @@ podman run -d --name "$CTR" \
   -e AGENT_NAME="Adoption Agent" -e AGENT_EMAIL="agent@adoption.local" \
   -v "$WORK":/workspace:rw \
   -v "$HOSTREPO/.git":/origin.git:ro \
+  -v "$(cd "$(dirname "$0")/.." && pwd)/mcp-server":/opt/adoption-agent:ro \
   "$IMG" >/dev/null
 # wait for entrypoint to finish the clone
 for _ in $(seq 1 50); do

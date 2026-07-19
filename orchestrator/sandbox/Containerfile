@@ -78,8 +78,12 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
       rm -rf /var/lib/apt/lists/* ; \
     fi
 
-# Stub MCP server (dependency-free) + its registration.
-COPY mcp-server/ /opt/adoption-agent/
+# The stub MCP server (dependency-free) is NOT baked in — the orchestrator
+# bind-mounts orchestrator/sandbox/mcp-server/ read-only at /opt/adoption-agent
+# when it runs a container (orchestrator.js's ensureContainer), so an edited MCP
+# contract reaches the next container with no image rebuild and no image-cache to
+# invalidate. Anything that `podman run`s this image directly (the standalone
+# scripts/demo.sh, run-real-turn.sh) mounts it the same way.
 
 # Enforced git hooks (identity + protected-branch guards).
 COPY hooks/ /opt/git-hooks/

@@ -132,7 +132,11 @@ export async function rmWorkspace(dir) {
 }
 
 // Hash every file that feeds the image build (Containerfile + everything it
-// COPYs in), so a stale cached image can be told apart from a fresh one.
+// COPYs in), so a stale cached image can be told apart from a fresh one. The
+// MCP server (mcp-server/) is deliberately NOT here: it's no longer baked into
+// the image — the orchestrator bind-mounts it read-only into every container at
+// run time (ensureContainer) — so editing server.js/mcp.json must NOT force an
+// image rebuild; the next container just picks the change up via the mount.
 function hashImageSources(imageDir) {
   const files = [];
   const walk = (p) => {
@@ -143,7 +147,7 @@ function hashImageSources(imageDir) {
       files.push(p);
     }
   };
-  for (const rel of ['Containerfile', 'entrypoint.sh', 'hooks', 'mcp-server']) {
+  for (const rel of ['Containerfile', 'entrypoint.sh', 'hooks']) {
     const p = path.join(imageDir, rel);
     if (fs.existsSync(p)) walk(p);
   }

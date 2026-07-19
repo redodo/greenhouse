@@ -84,8 +84,15 @@ prompt text**, not as a tool return value.
 ## 3. Server & signal channel
 
 - **Server name:** `adoption-agent`
-- **Transport:** stdio MCP server, baked into the container image, registered via
-  the container's `.mcp.json` (or `--mcp-config`).
+- **Transport:** stdio MCP server, registered via the container's `.mcp.json` (or
+  `--mcp-config`). Its sources (`mcp-server/`) are **not** baked into the image —
+  the orchestrator bind-mounts them read-only over `/opt/adoption-agent` at
+  container-create time (`config.imageDir`), so an edited `server.js`/`mcp.json`
+  reaches the next container with no image rebuild and no image-cache to
+  invalidate. (Baking it in meant reaching a task with a *fresh* contract rode a
+  two-level content-hash cache — base image `srchash` → per-project derived image —
+  that repeatedly failed to invalidate and shipped agents a stale contract; the
+  mount removes that class of bug.)
 - **Signal channel:** every tool appends one JSON line to
   `/workspace/.agent/signals.jsonl` on the clone volume. The host orchestrator
   tails this file. File-based (not stdout) so it survives container restarts and
