@@ -45,9 +45,13 @@ let client: OrchestratorClient | null = null;
 let devModeEnabled = false;
 
 // Ctrl+= / Ctrl+- / Ctrl+0 zoom (the native menu that normally provides these
-// accelerators is hidden), plus Ctrl+scroll, applied per window.
+// accelerators is hidden), plus Ctrl+scroll, applied per window. Pinch-to-zoom
+// (trackpad/touchscreen) is disabled by default in Electron, so it's
+// explicitly re-enabled here too — for accessibility, since it's an OS-level
+// gesture users may rely on to zoom the whole window, not just page content.
 function enableZoom(win: BrowserWindow): void {
   const wc = win.webContents;
+  wc.setVisualZoomLevelLimits(1, 3);
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
     if (input.key === '=' || input.key === '+') {
