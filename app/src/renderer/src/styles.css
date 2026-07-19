@@ -3057,7 +3057,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   align-self: stretch;
   z-index: 2;
   background: var(--panel); /* solid, so nothing shows through while stuck */
-  max-height: calc(100vh - var(--head-h, 0px) - var(--bar-h, 48px));
+  /* --scroller-h (measured in RequestDetail.tsx) is the .detail scroller's
+     own visible height — not 100vh, which overshoots by whatever chrome
+     shrinks .detail below the full window (the .workspace frame border,
+     .detail's own padding). Falls back to 100vh before it's measured. */
+  max-height: calc(var(--scroller-h, 100vh) - var(--head-h, 0px) - var(--bar-h, 48px));
   overflow-y: auto;
   user-select: none;
 }

@@ -493,6 +493,24 @@ export default function RequestDetail({
       }
     });
     ro.observe(sticky);
+    // Published as --scroller-h so the files-changed rail's max-height (see
+    // .file-rail in styles.css) can cap itself to how much of the scroller is
+    // actually visible, rather than 100vh — this pane sits inside .workspace's
+    // border and .detail's own padding, both of which shrink the real visible
+    // area below the window's full height. Using raw 100vh there made the
+    // rail a bit taller than the space it's actually given, so once you
+    // scrolled far enough that its sticky position hit that shortfall, it got
+    // shoved up behind the (higher-stacked) review bar instead of releasing
+    // flush beneath it. Content-box height (clientHeight minus the scroller's
+    // own padding), not the full border box: .detail's bottom padding trails
+    // past .detail-pane's own last pixel, so it's dead space the rail can
+    // never actually occupy.
+    const scrollerRo = new ResizeObserver(() => {
+      const cs = getComputedStyle(scroller);
+      const h = scroller.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      pane.style.setProperty('--scroller-h', `${h}px`);
+    });
+    scrollerRo.observe(scroller);
     // rAF-coalesce: touchpad-scroll.ts applies scrollTop 1:1 per wheel
     // event, which can fire well above 60Hz — without this, apply()'s
     // write-then-measure forces a synchronous layout on every one of those
@@ -545,6 +563,7 @@ export default function RequestDetail({
     contentRo.observe(sticky);
     return () => {
       ro.disconnect();
+      scrollerRo.disconnect();
       contentRo.disconnect();
       scroller.removeEventListener('scroll', onScroll);
       if (raf) cancelAnimationFrame(raf);
