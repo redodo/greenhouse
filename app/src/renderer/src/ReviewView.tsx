@@ -685,7 +685,21 @@ export default function ReviewView({
       viewed ? n.add(file.path) : n.delete(file.path); // viewing collapses; unviewing expands
       return n;
     });
-    if (viewed) document.getElementById(fileDomId(file.path))?.scrollIntoView({ block: 'start' });
+    // Collapsing removes the (now-hidden) body below the header, which
+    // doesn't move the header itself — only re-anchor the scroll position
+    // when the header isn't already visible in the `.detail` scroller (e.g.
+    // scrolled deep into a long file), not unconditionally on every toggle.
+    if (viewed) {
+      const el = document.getElementById(fileDomId(file.path));
+      const scroller = el?.closest('.detail');
+      if (el && scroller) {
+        const r = el.getBoundingClientRect();
+        const s = scroller.getBoundingClientRect();
+        if (r.top < s.top || r.top > s.bottom) el.scrollIntoView({ block: 'start' });
+      } else {
+        el?.scrollIntoView({ block: 'start' });
+      }
+    }
   }, [taskId]);
 
   // Computed before the early returns below (and the eager-paths useMemo
