@@ -27,6 +27,10 @@ export function buildPrompt(reason, task, extra = {}) {
   const guardrails =
     `You are an autonomous coding agent in the git repo at /workspace/repo, ` +
     `already on branch task/${task.id}. Never commit to the base branch "${base}". ` +
+    `Your \`$HOME\` is \`/workspace/.home\`, not this repo — Claude Code's own session/config ` +
+    `state and other tools' caches live there on purpose, kept out of the git working tree so ` +
+    `they never show up as untracked clutter in \`git status\` or ride along in a ` +
+    `\`git add -A\`. Don't assume \`$HOME\` resolves to the repo. ` +
     (hasContext
       ? `Additional read-only reference material is mounted under /context/ (ls it) — ` +
         `use it for context but you cannot modify it. `
