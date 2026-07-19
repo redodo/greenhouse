@@ -216,8 +216,23 @@ export function validateProjectContainerfile(content) {
 // instead of baked into the shared base image. Returns the resolved image tag
 // to run. Caller must have already validated `containerfileBody`
 // (validateProjectContainerfile).
+//
+// The hash also folds in `baseImage`'s own `adoption.srchash` label (the same
+// one ensureImage stamps on). Without it, this cache key only ever changes
+// when the project's OWN Containerfile text changes — a base-image rebuild
+// (ensureImage picking up sandbox/mcp-server changes on `main`) left the
+// already-built derived image in place forever, since its `FROM <baseImage>`
+// line names the tag, not its content. Any project with a `.adoption/Containerfile`
+// (this repo included — see `.adoption/Containerfile`) would keep running
+// whatever the base image looked like the first time its derived image was
+// built, however many times ensureImage rebuilt the base since.
 export async function ensureProjectImage(baseImage, containerfileBody) {
-  const hash = crypto.createHash('sha256').update(baseImage).update(containerfileBody).digest('hex').slice(0, 16);
+  const { out: baseSrcHash } = await run([
+    'inspect', '-f', '{{index .Config.Labels "adoption.srchash"}}', baseImage,
+  ]);
+  const hash = crypto.createHash('sha256')
+    .update(baseImage).update(baseSrcHash.trim()).update(containerfileBody)
+    .digest('hex').slice(0, 16);
   const [repo, tag = 'latest'] = baseImage.split(':');
   const projectImage = `${repo}:${tag}-project-${hash}`;
 
