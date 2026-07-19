@@ -562,6 +562,9 @@ export default function App(): React.ReactElement {
   // Which directories are expanded in the Codebase tab's tree, per project —
   // lifted up from CodebaseTree so it can be restored/persisted the same way.
   const [codebaseExpanded, setCodebaseExpanded] = useState<Set<string>>(new Set());
+  // The Codebase tab's selected revision (null = live working tree), per
+  // project — drives the tree/search/file-view (and the LSP peek through them).
+  const [codebaseRevision, setCodebaseRevision] = useState<string | null>(null);
   // Per-project scroll offset of the request list, restored below whenever
   // the Requests tab (re)mounts it — the list fully unmounts while the
   // Codebase tab is active, and is shared across projects, so without this
@@ -611,6 +614,7 @@ export default function App(): React.ReactElement {
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
     setCodebaseFile(projects[id]?.codebase_active_file ?? null);
     setCodebaseExpanded(parseExpandedDirs(projects[id]?.codebase_expanded_dirs));
+    setCodebaseRevision(projects[id]?.codebase_revision ?? null);
   };
 
   useEffect(() => {
@@ -644,6 +648,7 @@ export default function App(): React.ReactElement {
         if (restoredProject) {
           setCodebaseFile(pmap[restoredProject].codebase_active_file ?? null);
           setCodebaseExpanded(parseExpandedDirs(pmap[restoredProject].codebase_expanded_dirs));
+          setCodebaseRevision(pmap[restoredProject].codebase_revision ?? null);
         }
         settingsLoaded.current = true;
       },
@@ -1056,6 +1061,22 @@ export default function App(): React.ReactElement {
     setCodebaseTarget((prev) => ({ line, nonce: (prev?.nonce ?? 0) + 1 }));
   }, []);
 
+  // Switch the Codebase tab's revision and persist it, mirroring the DB write
+  // for the project row so a re-open lands on the same revision.
+  const changeCodebaseRevision = useCallback(
+    (revision: string | null) => {
+      setCodebaseRevision(revision);
+      if (!selectedProject) return;
+      setProjects((prev) => {
+        const p = prev[selectedProject];
+        if (!p || (p.codebase_revision ?? null) === revision) return prev;
+        return { ...prev, [selectedProject]: { ...p, codebase_revision: revision } };
+      });
+      window.api.saveCodebaseRevision(selectedProject, revision);
+    },
+    [selectedProject],
+  );
+
   // Persist which project/tab is open — the one part of "the opened page"
   // that isn't any single task/project's own data (see settings.js) — gated
   // on settingsLoaded so this doesn't overwrite the persisted values with
@@ -1200,9 +1221,16 @@ export default function App(): React.ReactElement {
           </div>
 
           {projectPage === 'codebase' && (
-            <CodebaseSearch key={selectedProject} projectId={selectedProject} onOpen={openCodebaseHit}>
+            <CodebaseSearch
+              key={selectedProject}
+              projectId={selectedProject}
+              revision={codebaseRevision}
+              onRevisionChange={changeCodebaseRevision}
+              onOpen={openCodebaseHit}
+            >
               <CodebaseTree
                 projectId={selectedProject}
+                revision={codebaseRevision}
                 selectedFile={codebaseFile}
                 onSelectFile={selectCodebaseFile}
                 expanded={codebaseExpanded}
@@ -1275,6 +1303,7 @@ export default function App(): React.ReactElement {
             <CodebaseFileView
               projectId={selectedProject}
               filePath={codebaseFile}
+              revision={codebaseRevision}
               initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
               targetLine={codebaseTarget?.line ?? null}
               targetNonce={codebaseTarget?.nonce ?? 0}

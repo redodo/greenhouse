@@ -184,6 +184,29 @@ export type LspTarget = {
   lineText: string; // the clicked line's text (origin snippet fallback + token mark)
 };
 
+// The tree a peek runs against. The review view peeks a task's reviewed clone;
+// the Codebase tab peeks a project's working tree (or the selected revision).
+// Both drive the exact same sheet/snippet UI — only which IPC backs the lookup
+// and the file reads differs, so it's captured here rather than forked.
+export type LspSource =
+  | { kind: 'task'; taskId: string }
+  | { kind: 'codebase'; projectId: string; revision: string | null };
+
+function querySource(
+  source: LspSource,
+  params: { file: string; line: number; character: number; kind: 'definition' | 'references' | 'hover' },
+): Promise<LspResult> {
+  return source.kind === 'task'
+    ? window.api.lspQuery(source.taskId, params)
+    : window.api.lspQueryCodebase(source.projectId, source.revision, params);
+}
+
+function readSourceFile(source: LspSource, file: string, fromLine?: number, count?: number) {
+  return source.kind === 'task'
+    ? window.api.readTaskFile(source.taskId, file, fromLine, count)
+    : window.api.readCodebaseFileLines(source.projectId, source.revision, file, fromLine, count);
+}
+
 // Any deeper peek in the stack is opened by pushing a new target. Snippets deep
 // in the sheet tree reach the stack through this context rather than threading
 // a callback through every intermediate component.
@@ -202,14 +225,14 @@ const SNIPPET_EXPAND = 10; // lines revealed per ⇈/⇊ click, GitHub-diff-styl
 // line 1 and the file's length (readTaskFile hands back totalLines). Every line
 // is click-through: clicking an identifier pushes a deeper peek onto the stack.
 function ExpandableSnippet({
-  taskId,
+  source,
   file,
   centerLine,
   lang,
   mark,
   fallback,
 }: {
-  taskId: string;
+  source: LspSource;
   file: string;
   centerLine: number;
   lang: string | null;
@@ -229,8 +252,7 @@ function ExpandableSnippet({
     setTotal(null);
     setBusy(null);
     const from = Math.max(1, centerLine - SNIPPET_CONTEXT);
-    window.api
-      .readTaskFile(taskId, file, from, SNIPPET_CONTEXT * 2 + 1)
+    readSourceFile(source, file, from, SNIPPET_CONTEXT * 2 + 1)
       .then((r) => {
         if (!live) return;
         if (r.lines && r.lines.length) setWin({ fromLine: r.fromLine ?? from, lines: r.lines });
@@ -240,7 +262,7 @@ function ExpandableSnippet({
     return () => {
       live = false;
     };
-  }, [taskId, file, centerLine]);
+  }, [source, file, centerLine]);
 
   const grow = (dir: 'up' | 'down') => {
     if (busy || !win) return;
@@ -257,8 +279,7 @@ function ExpandableSnippet({
       count = total != null ? Math.min(SNIPPET_EXPAND, total - lastLine) : SNIPPET_EXPAND;
     }
     setBusy(dir);
-    window.api
-      .readTaskFile(taskId, file, from, count)
+    readSourceFile(source, file, from, count)
       .then((r) => {
         setBusy(null);
         if (typeof r.totalLines === 'number') setTotal(r.totalLines);
@@ -347,7 +368,7 @@ function ExpandableSnippet({
 // The snippet at the top of the sheet: a window of the head clone around the
 // clicked token, with the token marked. Falls back to just the clicked line
 // until the read resolves, and is expandable + click-through like every snippet.
-function OriginSnippet({ taskId, target }: { taskId: string; target: LspTarget }) {
+function OriginSnippet({ source, target }: { source: LspSource; target: LspTarget }) {
   const lang = useMemo(() => langFor(target.file), [target.file]);
   return (
     <div className="lsp-origin">
@@ -355,7 +376,7 @@ function OriginSnippet({ taskId, target }: { taskId: string; target: LspTarget }
         {target.file}:{target.line}
       </div>
       <ExpandableSnippet
-        taskId={taskId}
+        source={source}
         file={target.file}
         centerLine={target.line}
         lang={lang}
@@ -401,7 +422,7 @@ function HoverContent({ hover, fallbackLang }: { hover: string; fallbackLang: st
   );
 }
 
-function LocationRow({ loc, taskId, defaultExpanded = false }: { loc: LspLocation; taskId: string; defaultExpanded?: boolean }) {
+function LocationRow({ loc, source, defaultExpanded = false }: { loc: LspLocation; source: LspSource; defaultExpanded?: boolean }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const lang = useMemo(() => langFor(loc.path), [loc.path]);
   // The preview line carries the referenced token's column — recover the token
@@ -422,7 +443,7 @@ function LocationRow({ loc, taskId, defaultExpanded = false }: { loc: LspLocatio
       </button>
       {expanded && (
         <ExpandableSnippet
-          taskId={taskId}
+          source={source}
           file={loc.path}
           centerLine={loc.line}
           lang={lang}
@@ -442,7 +463,7 @@ function LocationRow({ loc, taskId, defaultExpanded = false }: { loc: LspLocatio
 // inactive (covered) sheet dims and, on a click of its exposed edge, pops the
 // stack back to it.
 function LspSheetPanel({
-  taskId,
+  source,
   target,
   depth,
   active,
@@ -453,7 +474,7 @@ function LspSheetPanel({
   onActivate,
   push,
 }: {
-  taskId: string;
+  source: LspSource;
   target: LspTarget;
   depth: number;
   active: boolean;
@@ -484,9 +505,9 @@ function LspSheetPanel({
       return false;
     };
     Promise.all([
-      window.api.lspQuery(taskId, { ...pos, kind: 'hover' }),
-      window.api.lspQuery(taskId, { ...pos, kind: 'definition' }),
-      window.api.lspQuery(taskId, { ...pos, kind: 'references' }),
+      querySource(source, { ...pos, kind: 'hover' }),
+      querySource(source, { ...pos, kind: 'definition' }),
+      querySource(source, { ...pos, kind: 'references' }),
     ])
       .then(([h, d, r]) => {
         if (unsupported(h)) return;
@@ -503,7 +524,7 @@ function LspSheetPanel({
     return () => {
       live = false;
     };
-  }, [taskId, target.file, target.line, target.character]);
+  }, [source, target.file, target.line, target.character]);
 
   return (
     <div
@@ -528,7 +549,7 @@ function LspSheetPanel({
         </header>
         <div className="lsp-sheet-body">
           <PeekContext.Provider value={push}>
-            <OriginSnippet taskId={taskId} target={target} />
+            <OriginSnippet source={source} target={target} />
             {status === 'loading' && (
               <div className="lsp-msg">
                 <span className="spinner" /> Looking up…
@@ -538,11 +559,11 @@ function LspSheetPanel({
             {status === 'ready' && (
               <>
                 {hover && <HoverContent hover={hover} fallbackLang={lang} />}
-                <Section title="Definition" locs={defs} taskId={taskId} empty="No definition found" defaultExpandAll />
+                <Section title="Definition" locs={defs} source={source} empty="No definition found" defaultExpandAll />
                 <Section
                   title={`References${refs && refs.length ? ` (${refs.length})` : ''}`}
                   locs={refs}
-                  taskId={taskId}
+                  source={source}
                   empty="No references found"
                 />
               </>
@@ -559,11 +580,11 @@ function LspSheetPanel({
 // pushes a new sheet on top and slides the ones beneath it left, so the trail
 // of what-led-here stays visible and one click of an exposed edge steps back.
 export function LspSheet({
-  taskId,
+  source,
   target,
   onClose,
 }: {
-  taskId: string;
+  source: LspSource;
   target: LspTarget;
   onClose: () => void;
 }) {
@@ -618,7 +639,7 @@ export function LspSheet({
       {stack.map((t, i) => (
         <LspSheetPanel
           key={i}
-          taskId={taskId}
+          source={source}
           target={t}
           depth={top - i}
           active={i === top && !closing && collapseTo == null}
@@ -638,13 +659,13 @@ export function LspSheet({
 function Section({
   title,
   locs,
-  taskId,
+  source,
   empty,
   defaultExpandAll = false,
 }: {
   title: string;
   locs: LspLocation[] | null;
-  taskId: string;
+  source: LspSource;
   empty: string;
   defaultExpandAll?: boolean;
 }) {
@@ -654,7 +675,7 @@ function Section({
       {locs && locs.length ? (
         <ul className="lsp-locs">
           {locs.map((loc, i) => (
-            <LocationRow key={`${loc.path}:${loc.line}:${i}`} loc={loc} taskId={taskId} defaultExpanded={defaultExpandAll}/>
+            <LocationRow key={`${loc.path}:${loc.line}:${i}`} loc={loc} source={source} defaultExpanded={defaultExpandAll}/>
           ))}
         </ul>
       ) : (

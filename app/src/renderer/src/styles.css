@@ -650,9 +650,114 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    scope/filter controls too) + the ripgrep results list it drives. Sits as a
    fixed bar between .project-tabs and the flex:1 tree/results scroll region. */
 .codebase-search {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 8px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
+}
+
+/* Revision picker — sits above the search field; both scope the same tree. */
+.codebase-rev {
+  position: relative;
+}
+.codebase-rev-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.codebase-rev-btn:hover,
+.codebase-rev-btn.open {
+  border-color: var(--accent);
+}
+.codebase-rev-btn > svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+.codebase-rev-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.codebase-rev-caret {
+  flex: 0 0 auto;
+  color: var(--muted);
+  transform: rotate(90deg);
+  transition: transform 0.12s ease;
+}
+.codebase-rev-caret.open {
+  transform: rotate(-90deg);
+}
+.codebase-rev-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.codebase-rev-section {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.codebase-rev-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.codebase-rev-item:hover {
+  background: var(--panel2);
+}
+.codebase-rev-item.active {
+  background: var(--panel2);
+  color: var(--accent);
+}
+.codebase-rev-item-main {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codebase-rev-item-note {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+}
+.codebase-rev-input {
+  width: 100%;
+  margin: 2px 0 0;
+  font-size: 12px;
 }
 .codebase-search-field {
   display: flex;

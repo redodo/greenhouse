@@ -243,6 +243,31 @@ export function ChevronIcon(props: { className?: string }): React.ReactElement {
   );
 }
 
+// Git-branch glyph for the Codebase tab's revision picker: two nodes on a line
+// with a fork between them.
+export function BranchIcon(props: { className?: string }): React.ReactElement {
+  return (
+    <svg
+      className={props.className}
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="6" cy="4" r="2" />
+      <circle cx="6" cy="20" r="2" />
+      <circle cx="18" cy="7" r="2" />
+      <path d="M6 6v12" />
+      <path d="M18 9c0 4-6 3-6 7" />
+    </svg>
+  );
+}
+
 // Codebase tree's generic file glyph — a dog-eared page, for any file whose
 // extension doesn't map to a more specific icon below.
 export function FileIcon(): React.ReactElement {

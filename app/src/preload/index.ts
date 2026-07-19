@@ -33,6 +33,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseActiveFile', { projectId, filePath }),
   saveCodebaseScroll: (projectId: string, scrollTop: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseScroll', { projectId, scrollTop }),
+  saveCodebaseRevision: (projectId: string, revision: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseRevision', { projectId, revision }),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
   openNewRequest: (projectId: string) => ipcRenderer.send('open-new-request', projectId),
   openConfigWindow: () => ipcRenderer.send('open-config-window'),
@@ -43,17 +45,41 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'checkHostRepo', { hostGitDir }),
   listBranches: (hostGitDir: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listBranches', { hostGitDir }) as Promise<string[]>,
-  listCodebaseFiles: (projectId: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseFiles', { projectId }) as Promise<string[]>,
-  readCodebaseFile: (projectId: string, filePath: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFile', { projectId, filePath }),
-  searchCodebase: (projectId: string, query: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'searchCodebase', { projectId, query }),
+  listCodebaseFiles: (projectId: string, revision?: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseFiles', { projectId, revision }) as Promise<string[]>,
+  readCodebaseFile: (projectId: string, filePath: string, revision?: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFile', { projectId, filePath, revision }),
+  readCodebaseFileLines: (
+    projectId: string,
+    revision: string | null,
+    filePath: string,
+    fromLine?: number,
+    count?: number,
+  ) => ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFileLines', { projectId, revision, filePath, fromLine, count }),
+  searchCodebase: (projectId: string, query: string, revision?: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'searchCodebase', { projectId, query, revision }),
+  listCodebaseRevisions: (projectId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseRevisions', { projectId }) as Promise<{
+      branches: string[];
+      currentBranch: string | null;
+    }>,
   lspQuery: (
     taskId: string,
     params: { file: string; line: number; character: number; kind: 'definition' | 'references' | 'hover' },
   ) =>
     ipcRenderer.invoke('orchestrator:cmd', 'lspQuery', { taskId, params }) as Promise<{
+      supported: boolean;
+      reason?: string;
+      kind?: string;
+      hover?: string | null;
+      locations?: { path: string; line: number; character: number; preview: string }[];
+    }>,
+  lspQueryCodebase: (
+    projectId: string,
+    revision: string | null,
+    params: { file: string; line: number; character: number; kind: 'definition' | 'references' | 'hover' },
+  ) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'lspQueryCodebase', { projectId, revision, params }) as Promise<{
       supported: boolean;
       reason?: string;
       kind?: string;

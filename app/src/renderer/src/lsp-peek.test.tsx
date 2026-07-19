@@ -60,7 +60,7 @@ describe('LspSheet', () => {
       });
     });
 
-    render(<LspSheet taskId="t1" target={target} onClose={() => {}} />);
+    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
 
     expect(await screen.findByText('type Widget = { id: string }')).toBeTruthy();
     expect(screen.getByText('Definition')).toBeTruthy();
@@ -82,7 +82,7 @@ describe('LspSheet', () => {
       }
       return Promise.resolve({ supported: true, kind: p.kind as 'definition', locations: [] });
     });
-    render(<LspSheet taskId="t1" target={target} onClose={() => {}} />);
+    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
     const code = await waitFor(() => {
       const el = document.querySelector('.lsp-hover-code');
       expect(el).toBeTruthy();
@@ -96,7 +96,7 @@ describe('LspSheet', () => {
   it('shows the reason when no language server is configured', async () => {
     const api = installApi();
     api.lspQuery.mockResolvedValue({ supported: false, reason: 'no language server for ruby' } as LspResult);
-    render(<LspSheet taskId="t1" target={{ ...target, file: 'x.rb' }} onClose={() => {}} />);
+    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={{ ...target, file: 'x.rb' }} onClose={() => {}} />);
     expect(await screen.findByText('no language server for ruby')).toBeTruthy();
   });
 
@@ -115,7 +115,7 @@ describe('LspSheet', () => {
         return Promise.resolve({ supported: true, kind: 'references', locations: [{ path: 'src/bar.ts', line: 40, character: 2, preview: 'function use(w: Widget) {' }] });
       return Promise.resolve({ supported: true, kind: p.kind as 'hover', hover: null, locations: [] });
     });
-    render(<LspSheet taskId="t1" target={target} onClose={() => {}} />);
+    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
     const row = await screen.findByText('src/bar.ts');
     await userEvent.click(row);
     await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/bar.ts', 38, 5));
@@ -142,7 +142,7 @@ describe('LspSheet', () => {
       ),
     });
     api.lspQuery.mockResolvedValue({ supported: true, kind: 'hover', hover: null, locations: [] } as LspResult);
-    render(<LspSheet taskId="t1" target={target} onClose={() => {}} />);
+    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
     // The origin snippet reads its initial 5-line window (2 either side of line 12).
     await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts', 10, 5));
     const up = await waitFor(() => {
@@ -164,7 +164,7 @@ describe('LspSheet', () => {
     // A file with no known language keeps the snippet's text nodes un-fragmented
     // (no hljs sub-spans), so the stubbed caret lands in a single predictable node.
     const t: LspTarget = { file: 'src/foo.txt', word: 'Widget', line: 12, character: 9, lineText: 'const w: Widget = load()' };
-    render(<LspSheet taskId="t1" target={t} onClose={() => {}} />);
+    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={t} onClose={() => {}} />);
     const outer = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.linetext')).find(
         (e) => e.textContent === 'const w: Widget = load()',

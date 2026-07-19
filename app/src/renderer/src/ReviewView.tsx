@@ -1762,7 +1762,7 @@ const FileDiff = React.memo(function FileDiff({
         </tbody>
       </table>
       )}
-      {peek && <LspSheet taskId={taskId} target={peek} onClose={() => setPeek(null)} />}
+      {peek && <LspSheet source={{ kind: 'task', taskId }} target={peek} onClose={() => setPeek(null)} />}
     </div>
   );
 });

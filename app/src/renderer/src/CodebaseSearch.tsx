@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CodebaseFileMatch, CodebaseSearchResponse, CodebaseSearchResult } from './env';
 import { SearchIcon } from './icons';
 import { langFor, highlightLine, wrapRanges } from './highlight';
+import CodebaseRevisionPicker from './CodebaseRevisionPicker';
 
 type FileGroup = { path: string; matches: CodebaseSearchResult[] };
 
@@ -155,10 +156,16 @@ const DEBOUNCE_MS = 120;
 
 export default function CodebaseSearch({
   projectId,
+  revision,
+  onRevisionChange,
   onOpen,
   children,
 }: {
   projectId: string | null;
+  // The tab's selected revision (null = working tree); searches run against it,
+  // so switching revision re-runs any active search over the new tree.
+  revision: string | null;
+  onRevisionChange: (revision: string | null) => void;
   onOpen: (path: string, line: number) => void;
   children: React.ReactNode;
 }): React.ReactElement {
@@ -179,7 +186,7 @@ export default function CodebaseSearch({
       const id = ++reqId.current;
       setSearching(true);
       setCommitted(q);
-      const res = await window.api.searchCodebase(projectId, q);
+      const res = await window.api.searchCodebase(projectId, q, revision);
       if (reqId.current !== id) return; // superseded (or cleared)
       setResult(res);
       setSearching(false);
@@ -198,7 +205,7 @@ export default function CodebaseSearch({
         setSelected(null);
       }
     },
-    [projectId, onOpen],
+    [projectId, revision, onOpen],
   );
 
   const reset = useCallback(() => {
@@ -294,6 +301,9 @@ export default function CodebaseSearch({
   return (
     <>
       <div className="codebase-search">
+        {/* Revision selector sits on top of search — both scope the same tree
+            (working tree by default, or a branch/commit). */}
+        <CodebaseRevisionPicker projectId={projectId} revision={revision} onChange={onRevisionChange} />
         {/* A <label> so clicking anywhere in the field — icon, padding, not
             just the input's own box — focuses the input. */}
         <label className="codebase-search-field">

@@ -3,6 +3,13 @@ import type { CodebaseFile } from './env';
 import { langFor } from './highlight';
 import CodeView from './CodeView';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
+import {
+  LspSheet,
+  identifierAtPoint,
+  updateTokenHighlight,
+  hideTokenHighlight,
+  type LspTarget,
+} from './lsp-peek';
 
 const FIND_HL = 'code-find';
 
@@ -20,12 +27,17 @@ function fmtBytes(n: number): string {
 export default function CodebaseFileView({
   projectId,
   filePath,
+  revision,
   initialScrollTop,
   targetLine,
   targetNonce,
 }: {
   projectId: string | null;
   filePath: string | null;
+  // The tab's selected revision (null = working tree). The file is loaded from
+  // it, and the LSP peek is driven against the same revision so lookups resolve
+  // in the tree the reviewer is actually looking at.
+  revision: string | null;
   // Persisted scrollTop for whichever file was open at last restart — only
   // consulted the first time this (project, file) pair is shown this
   // session; scrollMemory below takes over for any file revisited afterward.
@@ -37,20 +49,27 @@ export default function CodebaseFileView({
   targetNonce?: number;
 }): React.ReactElement {
   const [data, setData] = useState<CodebaseFile | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollMemory = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     setData(null);
+    setError(null);
     if (!projectId || !filePath) return;
     let cancelled = false;
-    window.api.readCodebaseFile(projectId, filePath).then((d) => {
-      if (!cancelled) setData(d);
-    });
+    window.api
+      .readCodebaseFile(projectId, filePath, revision)
+      .then((d) => {
+        if (!cancelled) setData(d);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(String(e?.message ?? e));
+      });
     return () => {
       cancelled = true;
     };
-  }, [projectId, filePath]);
+  }, [projectId, filePath, revision]);
 
   // Restore this file's scroll offset once its content has actually
   // rendered (before that, the pane is too short for scrollTop to take), and
@@ -61,7 +80,7 @@ export default function CodebaseFileView({
     if (!projectId || !filePath || !data) return;
     const scroller = rootRef.current?.closest('.detail') as HTMLElement | null;
     if (!scroller) return;
-    const key = `${projectId}:${filePath}`;
+    const key = `${projectId}:${revision ?? '@worktree'}:${filePath}`;
     const mem = scrollMemory.current.get(key) ?? initialScrollTop ?? 0;
     scroller.scrollTop = mem;
     let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -75,7 +94,7 @@ export default function CodebaseFileView({
       scroller.removeEventListener('scroll', onScroll);
       if (saveTimer) clearTimeout(saveTimer);
     };
-  }, [projectId, filePath, data, initialScrollTop]);
+  }, [projectId, filePath, revision, data, initialScrollTop]);
 
   // Jump to a search hit's line once the file has rendered. Runs after the
   // scroll-restore effect above (so it wins when a hit is being opened) and
@@ -92,6 +111,41 @@ export default function CodebaseFileView({
     const content = data.content.endsWith('\n') ? data.content.slice(0, -1) : data.content;
     return content.length ? content.split('\n') : [];
   }, [data]);
+
+  // ---- LSP peek: click an identifier → definition / references / type ------
+  // Same gesture and side sheet as the review view (lsp-peek.tsx), but sourced
+  // from the Codebase tab's project + selected revision rather than a task's
+  // clone, so lookups resolve in whichever tree is on screen.
+  const [peek, setPeek] = useState<LspTarget | null>(null);
+  const lsp = useMemo(
+    () =>
+      filePath
+        ? {
+            onMouseMove: (e: React.MouseEvent) =>
+              updateTokenHighlight(e.currentTarget as HTMLElement, e.clientX, e.clientY),
+            onMouseLeave: () => hideTokenHighlight(),
+            onClick: (e: React.MouseEvent) => {
+              if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+              const sel = window.getSelection();
+              if (sel && !sel.isCollapsed) return; // don't hijack a text selection
+              const span = e.currentTarget as HTMLElement;
+              const id = identifierAtPoint(span, e.clientX, e.clientY);
+              if (!id) return;
+              e.preventDefault();
+              hideTokenHighlight();
+              const tr = span.closest('tr[data-ln]');
+              const n = tr ? Number(tr.getAttribute('data-ln')) : 0;
+              if (!n) return;
+              setPeek({ file: filePath, word: id.word, line: n, character: id.start, lineText: span.textContent ?? '' });
+            },
+          }
+        : undefined,
+    [filePath],
+  );
+  // Drop the imperative hover box if this pane unmounts mid-hover, and close a
+  // stale peek when the file or revision changes underneath it.
+  useEffect(() => hideTokenHighlight, []);
+  useEffect(() => setPeek(null), [filePath, revision]);
 
   // ---- Find within the open file (Ctrl-F) ---------------------------------
   const [findOpen, setFindOpen] = useState(false);
@@ -169,6 +223,7 @@ export default function CodebaseFileView({
   };
 
   if (!filePath) return <div className="placeholder">Select a file to view its contents.</div>;
+  if (error) return <div className="placeholder">{error}</div>;
   if (!data) return <div className="placeholder">Loading…</div>;
   if (data.binary) return <div className="placeholder">Binary file — not shown.</div>;
   if (data.truncated) {
@@ -220,8 +275,21 @@ export default function CodebaseFileView({
         )}
       </div>
       <div className="codebase-file-body">
-        <CodeView lines={lines} lang={lang} targetLine={targetLine ?? null} tableClassName="codebase-lines" />
+        <CodeView
+          lines={lines}
+          lang={lang}
+          targetLine={targetLine ?? null}
+          tableClassName="codebase-lines"
+          lsp={lsp}
+        />
       </div>
+      {peek && projectId && (
+        <LspSheet
+          source={{ kind: 'codebase', projectId, revision }}
+          target={peek}
+          onClose={() => setPeek(null)}
+        />
+      )}
     </div>
   );
 }

@@ -130,12 +130,16 @@ function TreeRow({
 // same project.codebase_* row-column persistence as the active file/scroll.
 export default function CodebaseTree({
   projectId,
+  revision,
   selectedFile,
   onSelectFile,
   expanded,
   onToggle,
 }: {
   projectId: string | null;
+  // The tab's selected revision (null = working tree); the file list is fetched
+  // for it so the tree reflects whichever revision is being browsed.
+  revision: string | null;
   selectedFile: string | null;
   onSelectFile: (path: string) => void;
   expanded: Set<string>;
@@ -147,13 +151,15 @@ export default function CodebaseTree({
     setFiles(null);
     if (!projectId) return;
     let cancelled = false;
-    window.api.listCodebaseFiles(projectId).then((list) => {
+    window.api.listCodebaseFiles(projectId, revision).then((list) => {
       if (!cancelled) setFiles(list);
+    }).catch(() => {
+      if (!cancelled) setFiles([]);
     });
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, revision]);
 
   const tree = useMemo(() => buildTree(files ?? []), [files]);
   const rootRef = useRef<HTMLDivElement>(null);

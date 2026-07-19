@@ -53,7 +53,7 @@ describe('Codebase find-in-file (Ctrl-F)', () => {
 
   it('opens on Ctrl-F, counts + highlights matches, and steps with Enter', async () => {
     const user = userEvent.setup();
-    render(<CodebaseFileView projectId="p1" filePath="src/foo.ts" />);
+    render(<CodebaseFileView projectId="p1" filePath="src/foo.ts" revision={null} />);
     await screen.findByText('src/foo.ts');
 
     expect(screen.queryByPlaceholderText('Find in file…')).toBeNull();
@@ -73,7 +73,7 @@ describe('Codebase find-in-file (Ctrl-F)', () => {
 
   it('reports no results and closes on Escape', async () => {
     const user = userEvent.setup();
-    render(<CodebaseFileView projectId="p1" filePath="src/foo.ts" />);
+    render(<CodebaseFileView projectId="p1" filePath="src/foo.ts" revision={null} />);
     await screen.findByText('src/foo.ts');
     await user.keyboard('{Control>}f{/Control}');
     const input = await screen.findByPlaceholderText('Find in file…');

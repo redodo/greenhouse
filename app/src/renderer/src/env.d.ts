@@ -141,6 +141,7 @@ export type Project = {
   codebase_expanded_dirs: string | null; // JSON array of expanded dir paths, Codebase tab tree
   codebase_active_file: string | null; // last file selected in the Codebase tab
   codebase_scroll_top: number | null; // codebase file viewer scrollTop, restored across restarts
+  codebase_revision: string | null; // Codebase tab's selected revision (branch/commit); null/@worktree = working tree
   sort_order: number; // nav-rail position, manually reorderable (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown)
   created_at: number;
   updated_at: number;
@@ -277,6 +278,7 @@ declare global {
       saveCodebaseExpanded(projectId: string, expandedDirs: string[]): Promise<void>;
       saveCodebaseActiveFile(projectId: string, filePath: string): Promise<void>;
       saveCodebaseScroll(projectId: string, scrollTop: number): Promise<void>;
+      saveCodebaseRevision(projectId: string, revision: string | null): Promise<void>;
       openTaskWindow(taskId: string): void;
       openNewRequest(projectId: string): void;
       openConfigWindow(): void;
@@ -285,11 +287,31 @@ declare global {
       listDirs(partial: string): Promise<string[]>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
-      listCodebaseFiles(projectId: string): Promise<string[]>;
-      readCodebaseFile(projectId: string, filePath: string): Promise<CodebaseFile>;
-      searchCodebase(projectId: string, query: string): Promise<CodebaseSearchResponse>;
+      listCodebaseFiles(projectId: string, revision?: string | null): Promise<string[]>;
+      readCodebaseFile(projectId: string, filePath: string, revision?: string | null): Promise<CodebaseFile>;
+      readCodebaseFileLines(
+        projectId: string,
+        revision: string | null,
+        filePath: string,
+        fromLine?: number,
+        count?: number,
+      ): Promise<{ path: string; fromLine?: number; lines?: string[]; content?: string; totalLines: number }>;
+      searchCodebase(projectId: string, query: string, revision?: string | null): Promise<CodebaseSearchResponse>;
+      listCodebaseRevisions(
+        projectId: string,
+      ): Promise<{ branches: string[]; currentBranch: string | null }>;
       lspQuery(
         taskId: string,
+        params: {
+          file: string;
+          line: number;
+          character: number;
+          kind: 'definition' | 'references' | 'hover';
+        },
+      ): Promise<LspResult>;
+      lspQueryCodebase(
+        projectId: string,
+        revision: string | null,
         params: {
           file: string;
           line: number;
