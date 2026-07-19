@@ -6,7 +6,7 @@ import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import App from './App';
-import TaskWindow from './TaskWindow';
+import RequestWindow from './RequestWindow';
 import NewRequestWindow from './NewRequestWindow';
 import { ConfigWindow } from './ConfigSettings';
 import { installTouchpadScroll } from './touchpad-scroll';
@@ -59,7 +59,7 @@ const root = newMatch ? (
 ) : hash === 'config' ? (
   <ConfigWindow />
 ) : taskMatch ? (
-  <TaskWindow taskId={taskMatch[1]} />
+  <RequestWindow taskId={taskMatch[1]} />
 ) : (
   <App />
 );

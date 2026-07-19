@@ -75,7 +75,7 @@ export default function CodebaseFileView({
   // rendered (before that, the pane is too short for scrollTop to take), and
   // remember further scrolling per (project, file) so switching files and
   // back within the session doesn't reset to the top. Shares the `.detail`
-  // scroller with TaskDetail/ReviewView — same debounce-then-persist policy.
+  // scroller with RequestDetail/ReviewView — same debounce-then-persist policy.
   useEffect(() => {
     if (!projectId || !filePath || !data) return;
     const scroller = rootRef.current?.closest('.detail') as HTMLElement | null;

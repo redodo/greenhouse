@@ -129,7 +129,7 @@ export default function DraftDetail({
   // steal focus into the title field, or subsequent keystrokes meant for
   // navigation get typed into it instead.
   autoFocusTitle?: boolean;
-  // True in the popout window (TaskWindow) — no sidebar of its own to show
+  // True in the popout window (RequestWindow) — no sidebar of its own to show
   // which project the draft belongs to, so show a badge next to the heading.
   standalone?: boolean;
 }): React.ReactElement {

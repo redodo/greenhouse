@@ -432,7 +432,7 @@ export type ReviewMeta = {
 };
 
 // GitHub-PR-style review of an Adoption Request, rendered per tab (owned by
-// TaskDetail): Commits (list → per-commit diff), Checks (mergeability + agent
+// RequestDetail): Commits (list → per-commit diff), Checks (mergeability + agent
 // state), Files changed (diff + inline threads + submit/adopt). Stays mounted
 // on the Conversation tab (rendering nothing) so review data and the tab
 // badges stay fresh.
@@ -696,7 +696,7 @@ export default function ReviewView({
     return set;
   }, [files]);
 
-  // Conversation renders nothing (its UI lives in TaskDetail); bail before
+  // Conversation renders nothing (its UI lives in RequestDetail); bail before
   // the loading box so it never flashes on that tab.
   if (tab === 'conversation') return <></>;
   if (!review) return <div className="review-panel">Loading…</div>;

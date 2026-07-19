@@ -4,7 +4,7 @@ import TokenSettings from './TokenSettings';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
 import ProjectSettingsModal from './ProjectSettingsModal';
-import TaskDetail from './TaskDetail';
+import RequestDetail from './RequestDetail';
 import DraftDetail from './DraftDetail';
 import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
@@ -431,7 +431,7 @@ function useFlipMove(
 // only what's shown beyond the title/date changes (chip vs. state+meta line
 // vs. nothing — grouped mode leans on its section header for status instead
 // of per-row color).
-const TaskRow = React.memo(function TaskRow({
+const RequestRow = React.memo(function RequestRow({
   task: t,
   isSelected,
   density,
@@ -785,8 +785,8 @@ export default function App(): React.ReactElement {
     window.api.createDraft(selectedProject).then((id) => window.api.openTaskWindow(id));
   };
 
-  // Stable identities so memoized TaskRow children below only re-render for
-  // the task they actually apply to (see TaskRow's comment).
+  // Stable identities so memoized RequestRow children below only re-render for
+  // the task they actually apply to (see RequestRow's comment).
   const selectRow = useCallback((id: string) => setSelected((cur) => (cur === id ? null : id)), []);
   const openRowWindow = useCallback((id: string) => window.api.openTaskWindow(id), []);
 
@@ -1107,7 +1107,7 @@ export default function App(): React.ReactElement {
 
   const tokenOk = token?.present && token.validPrefix;
   // The sidebar highlight tracks `selected` urgently; the detail pane renders
-  // off a deferred copy so the (heavy) TaskDetail re-render doesn't block the
+  // off a deferred copy so the (heavy) RequestDetail re-render doesn't block the
   // highlight paint. While they differ, we're mid-switch → show a loading hint.
   const detailSelected = useDeferredValue(selected);
   const current = detailSelected ? tasks[detailSelected] : null;
@@ -1274,7 +1274,7 @@ export default function App(): React.ReactElement {
                     </span>
                   </li>
                 ) : (
-                  <TaskRow
+                  <RequestRow
                     key={e.key}
                     task={e.task}
                     isSelected={selected === e.task.id}
@@ -1325,7 +1325,7 @@ export default function App(): React.ReactElement {
                   autoFocusTitle={current.id === freshDraftId}
                 />
               )}
-              {current && !isDraft(current) && <TaskDetail key={current.id} task={current} />}
+              {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
 
               {!current && (
                 <div className="placeholder">

@@ -351,12 +351,12 @@ function BaseBranchEditor({
 // Right-pane detail for the selected task, organized in GitHub-PR-style tabs:
 // Conversation (the linear time-stamped exchange with the agent), Commits,
 // Checks, and Files changed (the review diff).
-export default function TaskDetail({
+export default function RequestDetail({
   task,
   standalone = false,
 }: {
   task: Task;
-  // True in the popout window (TaskWindow, opened via ctrl/⌘-click or
+  // True in the popout window (RequestWindow, opened via ctrl/⌘-click or
   // middle-click on a sidebar request), which — unlike the main window — has
   // no sidebar of its own to show which project the request belongs to.
   // Gates fetching the project and showing its badge next to the title.
