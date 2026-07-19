@@ -257,16 +257,28 @@ class LspClient {
   }
 }
 
+// A "source" is the tree a peek runs against, decoupled from what supplies it —
+// a task's reviewed clone (review view) or a project's working tree / selected
+// revision (Codebase tab). The Orchestrator builds it; LspManager only needs:
+//   key           unique cache key (`task:<id>` / `cb:<projectId>:<rev>`)
+//   hostDir       host-side path to mount read-only + read files from
+//   containerName / cacheVol   podman names, derived host-side so teardown
+//                              doesn't have to re-resolve hostDir
+// This is what lets the exact same server/container/JSON-RPC machinery serve
+// both surfaces.
 export class LspManager {
-  // orch: the Orchestrator, used for getTask/taskRepoDir and settings.
+  // orch: the Orchestrator, used for settings/config.
   constructor(orch, cfg) {
     this.orch = orch;
     this.config = cfg;
-    // taskId -> Map<langId, Promise<{ client, initialized: Promise, opened: Set<abs> }>>
+    // source.key -> Map<langId, Promise<{ client, initialized: Promise, opened: Set<abs>, rootDir }>>
     this.sessions = new Map();
-    // taskId -> Promise<container name> (production launcher), lazily created.
+    // source.key -> Promise<container name> (production launcher), lazily created.
     // A promise (not the bare name) so concurrent peek queries share one launch.
     this.containers = new Map();
+    // source.key -> source, so teardown (close/evict) can recover a session's
+    // container/cache names without the caller re-resolving them.
+    this.sources = new Map();
   }
 
   // Merged registry: baked-in defaults overlaid with the user's global
@@ -285,23 +297,23 @@ export class LspManager {
     return entry && Array.isArray(entry.command) && entry.command.length ? entry : null;
   }
 
-  // Dedicated read-only LSP container for a task (production path). Reuses the
-  // agent image (has the toolchains); mounts the task's reviewed tree read-only
-  // at /workspace/repo (taskRepoDir: the live clone, or the materialized
-  // adopted_sha checkout once the task is finished) and a persistent named
-  // volume for the server's index/cache, keyed to the task so it survives review
-  // sessions and is removed only when the task is (closeTask, called from
-  // destroy/adopt/merge).
+  // Dedicated read-only LSP container for a source (production path). Reuses the
+  // agent image (has the toolchains); mounts the source's tree read-only at
+  // /workspace/repo (source.hostDir: a task's reviewed clone/materialized
+  // checkout, or a project's working tree / materialized revision) and a
+  // persistent named volume for the server's index/cache, keyed to the source so
+  // it survives review sessions and is removed only when the source is (close,
+  // called from destroy/adopt/merge or a revision switch).
   //
   // The map holds the in-flight creation *promise*, not just the finished name,
   // so concurrent callers share one `podman run`. A single review peek fires
   // three queries at once (hover/definition/references) and they'd otherwise all
-  // race past a name-only check and each `podman run --name adoption-lsp-<id>` —
-  // the first wins, the rest crash with "container name ... is already in use".
-  _ensureContainer(task) {
-    const existing = this.containers.get(task.id);
+  // race past a name-only check and each `podman run --name <name>` — the first
+  // wins, the rest crash with "container name ... is already in use".
+  _ensureContainer(source) {
+    const existing = this.containers.get(source.key);
     if (existing) return existing;
-    const name = `adoption-lsp-${task.id}`;
+    const name = source.containerName;
     const promise = (async () => {
       // Rebuild the sandbox image if its sources changed since it was last
       // built, the same guard the task-container path uses (Orchestrator#ensureContainer).
@@ -316,8 +328,8 @@ export class LspManager {
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
         await ensureImage(this.config.image, this.config.imageDir);
       }
-      const repoDir = this.orch.taskRepoDir(task);
-      const cacheVol = `adoption-lsp-cache-${task.id}`;
+      const repoDir = source.hostDir;
+      const cacheVol = source.cacheVol;
       await run(['rm', '-f', name]).catch(() => {});
       // Override the image's ENTRYPOINT (sandbox/entrypoint.sh). That script is
       // for a *task* container: under `set -euo pipefail` it hard-requires
@@ -343,42 +355,42 @@ export class LspManager {
       if (code !== 0) throw new Error(`could not start LSP container: ${err}`);
       return name;
     })();
-    this.containers.set(task.id, promise);
+    this.containers.set(source.key, promise);
     // A failed launch must not poison the slot: drop the rejected promise so the
     // next query retries instead of re-awaiting the same rejection forever.
     promise.catch(() => {
-      if (this.containers.get(task.id) === promise) this.containers.delete(task.id);
+      if (this.containers.get(source.key) === promise) this.containers.delete(source.key);
     });
     return promise;
   }
 
-  // Launch the language server process for a task+language. Container by
-  // default; host-side spawn over the clone when config.lspHost (dev/base).
-  async _spawnServer(task, server) {
+  // Launch the language server process for a source+language. Container by
+  // default; host-side spawn over the tree when config.lspHost (dev/base).
+  async _spawnServer(source, server) {
     if (this.config.lspHost) {
       return spawn(server.command[0], server.command.slice(1), {
-        cwd: this.orch.taskRepoDir(task),
+        cwd: source.hostDir,
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     }
-    const container = await this._ensureContainer(task);
+    const container = await this._ensureContainer(source);
     return spawnPodman(['exec', '-i', '-w', '/workspace/repo', container, ...server.command]);
   }
 
-  // The clone dir the server sees as its root — the host path in host mode, the
+  // The dir the server sees as its root — the host path in host mode, the
   // in-container mount path otherwise. URIs the server returns are relative to
   // whichever this is.
-  _rootDir(task) {
-    return this.config.lspHost ? this.orch.taskRepoDir(task) : '/workspace/repo';
+  _rootDir(source) {
+    return this.config.lspHost ? source.hostDir : '/workspace/repo';
   }
 
   // Memoized like _ensureContainer, and for the same reason: the three queries a
   // single peek fires share one langId, so without memoization each would spawn
   // its own server (two of them then orphaned, only the last kept in `byLang`).
   // The map holds the in-flight promise so all three await one server launch.
-  _ensureSession(task, langId) {
-    let byLang = this.sessions.get(task.id);
-    if (!byLang) { byLang = new Map(); this.sessions.set(task.id, byLang); }
+  _ensureSession(source, langId) {
+    let byLang = this.sessions.get(source.key);
+    if (!byLang) { byLang = new Map(); this.sessions.set(source.key, byLang); }
     const existing = byLang.get(langId);
     if (existing) return existing;
 
@@ -386,17 +398,17 @@ export class LspManager {
     if (!server) return Promise.reject(new Error(`no language server configured for ${langId}`));
 
     const promise = (async () => {
-      const proc = await this._spawnServer(task, server);
-      const session = { client: null, initialized: null, opened: new Set(), rootDir: this._rootDir(task) };
+      const proc = await this._spawnServer(source, server);
+      const session = { client: null, initialized: null, opened: new Set(), rootDir: this._rootDir(source) };
       // When the server dies, evict this session so the next query respawns a
       // fresh one instead of reusing a poisoned (dead-stdin) session forever.
       const client = new LspClient(proc, {
         onExit: () => {
-          const m = this.sessions.get(task.id);
+          const m = this.sessions.get(source.key);
           if (m && m.get(langId) === promise) m.delete(langId);
         },
       });
-      const rootUri = pathToUri(this._rootDir(task));
+      const rootUri = pathToUri(this._rootDir(source));
       const initialized = client
         .request('initialize', {
           processId: process.pid,
@@ -420,7 +432,7 @@ export class LspManager {
     // A failed launch must not poison the slot: drop the rejected promise so the
     // next query retries instead of re-awaiting the same rejection forever.
     promise.catch(() => {
-      const m = this.sessions.get(task.id);
+      const m = this.sessions.get(source.key);
       if (m && m.get(langId) === promise) m.delete(langId);
     });
     return promise;
@@ -430,10 +442,10 @@ export class LspManager {
   // has its content. Read host-side from the clone regardless of launcher. The
   // languageId is derived from the file's own extension (lspLanguageIdForPath),
   // not the session's server key, so a .tsx/.jsx file is opened with JSX enabled.
-  _ensureOpen(task, session, relPath) {
+  _ensureOpen(source, session, relPath) {
     const abs = path.posix.join(session.rootDir, relPath);
     if (session.opened.has(abs)) return;
-    const hostAbs = path.join(this.orch.taskRepoDir(task), relPath);
+    const hostAbs = path.join(source.hostDir, relPath);
     const text = fs.readFileSync(hostAbs, 'utf8');
     session.client.notify('textDocument/didOpen', {
       textDocument: { uri: pathToUri(abs), languageId: lspLanguageIdForPath(relPath), version: 1, text },
@@ -448,7 +460,7 @@ export class LspManager {
   // binding to move one link closer to the source, stopping when it reaches a
   // real declaration (a non-import line). Only hops within the clone (files we
   // can open and read); an external dep (node_modules, stdlib) is left as-is.
-  async _followToSource(task, session, langId, loc) {
+  async _followToSource(source, session, langId, loc) {
     let current = loc;
     const seen = new Set();
     for (let hop = 0; hop < MAX_DEF_HOPS; hop++) {
@@ -465,11 +477,11 @@ export class LspManager {
       // A real declaration is the answer — only an import/re-export binding is
       // worth chasing past. This also lets a self-referential definition result
       // (declaration whose definition is itself) terminate the loop.
-      const lineText = this._lineAt(task, rel, ur.range.start.line);
+      const lineText = this._lineAt(source, rel, ur.range.start.line);
       if (!isImportLine(langId, lineText)) return current;
 
       try {
-        this._ensureOpen(task, session, rel);
+        this._ensureOpen(source, session, rel);
       } catch {
         return current; // unreadable → can't hop, keep what we have
       }
@@ -550,9 +562,9 @@ export class LspManager {
 
   // Read a single 0-based line from a file in the clone (host-side), or '' if
   // unreadable. Used to classify a definition hop as import vs declaration.
-  _lineAt(task, rel, line) {
+  _lineAt(source, rel, line) {
     try {
-      const text = fs.readFileSync(path.join(this.orch.taskRepoDir(task), rel), 'utf8');
+      const text = fs.readFileSync(path.join(source.hostDir, rel), 'utf8');
       return text.split('\n')[line] || '';
     } catch {
       return '';
@@ -561,13 +573,13 @@ export class LspManager {
 
   // Trace every initial definition location to its source, then drop duplicates
   // that collapsed onto the same declaration.
-  async _traceDefinitions(task, session, langId, locs) {
+  async _traceDefinitions(source, session, langId, locs) {
     if (!locs) return locs;
     const arr = Array.isArray(locs) ? locs : [locs];
     const traced = [];
     const seen = new Set();
     for (const loc of arr) {
-      const final = await this._followToSource(task, session, langId, loc);
+      const final = await this._followToSource(source, session, langId, loc);
       const ur = locUriRange(final);
       const key = ur ? `${ur.uri}#${ur.range.start.line}:${ur.range.start.character}` : String(traced.length);
       if (seen.has(key)) continue;
@@ -579,7 +591,7 @@ export class LspManager {
 
   // Normalize an LSP Location | Location[] | LocationLink[] into our shape,
   // repo-relative with a one-line preview read from the clone.
-  _normalizeLocations(task, session, locs) {
+  _normalizeLocations(source, session, locs) {
     if (!locs) return [];
     const arr = Array.isArray(locs) ? locs : [locs];
     const out = [];
@@ -592,7 +604,7 @@ export class LspManager {
       let rel = abs.startsWith(session.rootDir + '/') ? abs.slice(session.rootDir.length + 1) : abs;
       let preview = '';
       try {
-        const lines = fs.readFileSync(path.join(this.orch.taskRepoDir(task), rel), 'utf8').split('\n');
+        const lines = fs.readFileSync(path.join(source.hostDir, rel), 'utf8').split('\n');
         preview = (lines[range.start.line] || '').trim().slice(0, 200);
       } catch { /* file outside clone or unreadable → no preview */ }
       out.push({
@@ -605,23 +617,24 @@ export class LspManager {
     return out;
   }
 
-  // The one method the IPC layer calls. `params`: { file (repo-relative),
-  // line, character (0-based), kind: 'definition'|'references'|'hover' }.
-  async query(taskId, { file, line, character, kind }) {
-    const task = this.orch.getTask(taskId);
-    if (!task) throw new Error('no such task');
+  // The one method the IPC layer calls. `source` is the tree to run against
+  // (built by the Orchestrator — a task's reviewed tree or a project's
+  // working-tree/revision); `params`: { file (repo-relative), line,
+  // character (0-based), kind: 'definition'|'references'|'hover' }.
+  async query(source, { file, line, character, kind }) {
     const langId = langIdForPath(file);
     if (!langId) return { supported: false, reason: `no language mapping for ${file}` };
     if (!this.serverFor(langId)) return { supported: false, reason: `no language server for ${langId}` };
+    this.sources.set(source.key, source); // remembered so teardown can recover its names
 
     // A server that won't start or dies mid-request is a degraded-but-expected
-    // condition for a best-effort review peek — not an orchestrator error. Report
-    // it as unsupported (the peek UI shows `reason`) rather than rejecting the IPC
+    // condition for a best-effort peek — not an orchestrator error. Report it as
+    // unsupported (the peek UI shows `reason`) rather than rejecting the IPC
     // call, which Electron logs as an unhandled "orchestrator:cmd" handler error.
     try {
-      const session = await this._ensureSession(task, langId);
+      const session = await this._ensureSession(source, langId);
       await session.initialized;
-      this._ensureOpen(task, session, file);
+      this._ensureOpen(source, session, file);
       const uri = pathToUri(path.posix.join(session.rootDir, file));
       const position = { line, character };
 
@@ -639,37 +652,58 @@ export class LspManager {
         // …then, since a definition on an imported symbol lands on the
         // import/re-export rather than the declaration, trace the chain the rest
         // of the way to the source.
-        locs = await this._traceDefinitions(task, session, langId, locs);
+        locs = await this._traceDefinitions(source, session, langId, locs);
       } else {
         locs = await session.client.request('textDocument/references', {
           textDocument: { uri }, position, context: { includeDeclaration: true },
         });
       }
-      return { supported: true, kind, locations: this._normalizeLocations(task, session, locs) };
+      return { supported: true, kind, locations: this._normalizeLocations(source, session, locs) };
     } catch (e) {
       return { supported: false, reason: e?.message || String(e) };
     }
   }
 
-  // Tear down all of a task's LSP state: server processes, the container, and
-  // its persistent cache volume. Called when the task itself goes away
-  // (Adopt/Merge/delete), so the index never outlives the request.
-  async closeTask(taskId) {
-    const byLang = this.sessions.get(taskId);
+  // Tear down all of one source's LSP state: server processes, the container,
+  // and its persistent cache volume. `source` need only carry key/containerName/
+  // cacheVol (teardown never touches hostDir), so a caller that only has the
+  // names — task destroy, without re-materializing the tree — can pass those.
+  async close(source) {
+    const byLang = this.sessions.get(source.key);
     if (byLang) {
-      this.sessions.delete(taskId);
+      this.sessions.delete(source.key);
       // Entries are in-flight session promises; wait for each to settle so an
-      // in-progress launch is disposed rather than leaked past task teardown.
+      // in-progress launch is disposed rather than leaked past teardown.
       for (const p of byLang.values()) {
         try { (await p).client.dispose(); } catch { /* launch failed → nothing to dispose */ }
       }
     }
-    if (this.containers.has(taskId)) {
-      const inflight = this.containers.get(taskId);
-      this.containers.delete(taskId);
+    if (this.containers.has(source.key)) {
+      const inflight = this.containers.get(source.key);
+      this.containers.delete(source.key);
       await Promise.resolve(inflight).catch(() => {}); // let any in-progress `podman run` finish first
-      await run(['rm', '-f', `adoption-lsp-${taskId}`]).catch(() => {});
-      await run(['volume', 'rm', `adoption-lsp-cache-${taskId}`]).catch(() => {});
+      await run(['rm', '-f', source.containerName]).catch(() => {});
+      await run(['volume', 'rm', source.cacheVol]).catch(() => {});
     }
+    this.sources.delete(source.key);
+  }
+
+  // Tear down every codebase session for a project except `keepKey` (the one
+  // just queried). The Codebase tab keeps at most one live server per project —
+  // switching revision leaves the previous revision's server/container orphaned,
+  // so drop them when the new revision is queried. With no keepKey, closes all
+  // of the project's codebase sessions (project deletion). Task sessions
+  // (key `task:*`) are untouched.
+  async closeProjectCodebase(projectId, keepKey = null) {
+    const prefix = `cb:${projectId}:`;
+    const stale = [...this.sources.values()].filter((s) => s.key.startsWith(prefix) && s.key !== keepKey);
+    await Promise.all(stale.map((s) => this.close(s).catch(() => {})));
+  }
+
+  // Tear down every codebase session (app shutdown) — their containers are
+  // detached `sleep infinity` and would otherwise outlive the orchestrator.
+  async closeAllCodebase() {
+    const cb = [...this.sources.values()].filter((s) => s.key.startsWith('cb:'));
+    await Promise.all(cb.map((s) => this.close(s).catch(() => {})));
   }
 }

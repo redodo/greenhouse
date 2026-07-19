@@ -360,6 +360,40 @@ are still torn down at Adopt/Merge and simply rebuilt lazily on the first peek o
 the finished review (a one-time cold index), the same isolation boundary applying
 to the materialized tree as to the clone.
 
+## LSP in the Codebase tab (revision-driven)
+
+The same peek is also wired into the **Codebase tab**, where there is no task —
+you browse the *project's* host repo at a selected **revision** (the live
+working tree by default, or any branch/commit). To serve both surfaces from one
+implementation, `LspManager` no longer takes a `task`: `query`/`close` take a
+neutral **source** `{ key, hostDir, containerName, cacheVol }` that the
+Orchestrator builds. A task source (`taskLspSource`) keeps the historical
+`adoption-lsp-<id>` names and resolves `hostDir` via `taskRepoDir`; a codebase
+source (`codebaseLspSource`) keys per `(project, revision)` and resolves
+`hostDir` to either the working-tree top or a **materialized checkout of the
+revision** — the codebase analog of `materializeTaskRevision`
+(`materializeCodebaseRevision`, keyed per project under
+`lspTreesRoot/cb-<project>/repo` with a `revision` sha marker). Because the tree
+the server indexes *is* the tree the file view loads from (both driven by the
+same revision), `line`/`character` line up exactly, just as RIGHT-side diff lines
+do for a task.
+
+Lifecycle: the tab keeps **one server per project** — `lspQueryCodebase` calls
+`closeProjectCodebase(projectId, keepKey)` before each query, so switching
+revision tears the previous revision's server/container/cache down rather than
+leaking them. Codebase containers (detached `sleep infinity`, like the task LSP
+containers) are dropped on `deleteProject` (`closeProjectCodebase`, plus the
+materialized tree) and on shutdown (`stop` → `closeAllCodebase`), since they'd
+otherwise outlive the orchestrator (task containers are only *paused* at
+shutdown).
+
+Isolation note: the working-tree revision indexes the human's own host repo —
+trusted, base-side code — so it carries the same trust as the base side of any
+review; a selected commit is likewise host-repo history. The read-only mount +
+throwaway container are kept regardless, both for a uniform code path and because
+the production host needn't have the language servers installed (they're baked
+into the image).
+
 ## Risks / failure modes
 
 - **Sandbox escape (the big one).** Indexing agent-authored code runs its

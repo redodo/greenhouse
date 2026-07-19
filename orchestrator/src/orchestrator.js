@@ -45,6 +45,12 @@ import {
   listTrackedFiles,
   searchWorkingTree,
   searchFilenames,
+  resolveCommitish,
+  listFilesAtRevision,
+  readFileAtRevision,
+  readFileLinesAtRevision,
+  filterFilenames,
+  searchAtRevision,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
 import { resolveAttachments, mountEmbeddedImages } from './attachments.js';
@@ -94,6 +100,10 @@ const MAX_SEARCH_RESULTS = 500;
 // Cap on filename matches shown above the content hits — the tracked-file list
 // is finite, but a one-character query can still match most of it.
 const MAX_FILENAME_RESULTS = 50;
+
+// Sentinel the Codebase tab uses for "the live working tree" (its default) as
+// opposed to a committed revision — treated the same as a null/absent revision.
+const WORKTREE_REV = '@worktree';
 
 const START_LIFECYCLE = {
   initial: 'WORKING',
@@ -198,6 +208,9 @@ export class Orchestrator extends EventEmitter {
     if (this.wakeTimer) clearInterval(this.wakeTimer);
     for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
     this.previewIdleTimers.clear();
+    // Codebase-tab LSP containers are detached `sleep infinity` — they'd outlive
+    // the orchestrator, so drop them on shutdown (task containers are paused).
+    await this.lsp.closeAllCodebase().catch(() => {});
 
     const containers = this.db
       .prepare(`SELECT id, container FROM task WHERE container IS NOT NULL AND paused=0`)
@@ -331,6 +344,10 @@ export class Orchestrator extends EventEmitter {
     if (!project) throw new Error('no such project');
     const taskIds = this.db.prepare(`SELECT id FROM task WHERE project_id=?`).all(id).map((r) => r.id);
     for (const taskId of taskIds) await this.deleteTask(taskId);
+    // Tear down any Codebase-tab LSP server/container for this project and drop
+    // its materialized revision checkout.
+    await this.lsp.closeProjectCodebase(id).catch(() => {});
+    fs.rmSync(path.join(this.config.lspTreesRoot, `cb-${id}`), { recursive: true, force: true });
     this.db.prepare(`DELETE FROM project WHERE id=?`).run(id);
     this.emit('project:deleted', { projectId: id });
     return true;
@@ -527,23 +544,40 @@ export class Orchestrator extends EventEmitter {
   }
 
   // --- Codebase tab: browse the project's host repo working tree -----------
-  // Flat file list (tracked + untracked-but-not-ignored); the renderer builds
-  // the nested directory tree client-side.
-  listCodebaseFiles(projectId) {
+  // The tab defaults to the live working tree, but a `revision` (branch/commit)
+  // can be selected instead — `null`/absent means the (dirty) working tree, any
+  // other value is a commit-ish read via git. A revision string is validated to
+  // a real commit here so a bogus value fails loud rather than silently falling
+  // back to the working tree.
+  resolveCodebaseRev(project, revision) {
+    const rev = revision == null ? null : String(revision);
+    if (!rev || rev === WORKTREE_REV) return null;
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    if (!resolveCommitish(dir, rev)) throw new Error(`no such revision: ${rev}`);
+    return rev;
+  }
+
+  // Flat file list (tracked + untracked-but-not-ignored on the working tree, or
+  // the tree's files at a revision); the renderer builds the nested directory
+  // tree client-side.
+  listCodebaseFiles(projectId, revision) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
-    return listTrackedFiles(dir);
+    const rev = this.resolveCodebaseRev(project, revision);
+    return rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
   }
 
-  // Raw file content for the Codebase tab's viewer. Reads straight off disk
-  // (not `git show HEAD:path`) so uncommitted edits show up too — this
-  // browses the live working tree, not a fixed commit.
-  readCodebaseFile(projectId, filePath) {
+  // Raw file content for the Codebase tab's viewer. On the working tree it reads
+  // straight off disk (not `git show HEAD:path`) so uncommitted edits show up
+  // too; at a revision it reads the blob from that commit.
+  readCodebaseFile(projectId, filePath, revision) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
     const rel = String(filePath || '');
+    const rev = this.resolveCodebaseRev(project, revision);
+    if (rev) return readFileAtRevision(dir, rev, rel, MAX_CODEBASE_FILE_SIZE);
     const abs = path.resolve(dir, rel);
     // Reachable from the renderer with an arbitrary string — confine it to
     // the repo rather than trusting the caller not to send '../../etc/passwd'.
@@ -558,27 +592,64 @@ export class Orchestrator extends EventEmitter {
     return { path: rel, size: stat.size, truncated: false, binary, content: binary ? '' : buf.toString('utf8') };
   }
 
-  // Ripgrep search across the project's host repo working tree. Same working-
-  // tree + .gitignore semantics as listCodebaseFiles, so hits line up with the
-  // file tree; `query` is matched literally, not as a regex.
-  async searchCodebase(projectId, query) {
+  // A window of a Codebase file's lines (the readTaskFile analog for the LSP
+  // peek's snippets), read from the working tree or the selected revision.
+  readCodebaseFileLines(projectId, revision, filePath, fromLine, count) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
+    const rel = String(filePath || '');
+    const rev = this.resolveCodebaseRev(project, revision);
+    if (rev) return readFileLinesAtRevision(dir, rev, rel, fromLine, count);
+    const abs = path.resolve(dir, rel);
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes repository');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    const all = fs.readFileSync(abs, 'utf8').split('\n');
+    if (fromLine == null) return { path: rel, content: all.join('\n'), totalLines: all.length };
+    const start = Math.max(1, fromLine);
+    const end = Math.min(all.length, start + (count || 1) - 1);
+    return { path: rel, fromLine: start, lines: all.slice(start - 1, end), totalLines: all.length };
+  }
+
+  // The revisions offered by the Codebase tab's picker: the working tree
+  // (always) plus the repo's branches, with the current branch flagged so the
+  // picker can label it. Arbitrary commits are entered free-text and validated
+  // by resolveCodebaseRev on selection, so they don't need listing here.
+  listCodebaseRevisions(projectId) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const head = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    return {
+      branches: gitListBranches(dir),
+      currentBranch: head.code === 0 && head.out && head.out !== 'HEAD' ? head.out : null,
+    };
+  }
+
+  // Content + filename search across the Codebase tab's tree — ripgrep over the
+  // working tree, or `git grep` at the selected revision. Same literal, smart-
+  // case matching and result shape either way, so hits line up with the tree.
+  async searchCodebase(projectId, query, revision) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const rev = this.resolveCodebaseRev(project, revision);
     // Real-time search fires one call per keystroke; abort the project's
-    // previous in-flight rg so a stale search can't hold CPU or outrace this one.
+    // previous in-flight search so a stale one can't hold CPU or outrace this.
     this.searchAborters.get(projectId)?.abort();
     const ac = new AbortController();
     this.searchAborters.set(projectId, ac);
     try {
-      // Filename matches are surfaced above the ripgrep content hits (see the
-      // renderer). Computed synchronously up front — it's a cheap in-memory
-      // filter over the tracked-file list, unlike the async rg content scan.
-      const fileMatches = searchFilenames(dir, query, MAX_FILENAME_RESULTS);
-      const res = await searchWorkingTree(dir, query, MAX_SEARCH_RESULTS, { signal: ac.signal });
+      // Filename matches are surfaced above the content hits (see the renderer).
+      const files = rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
+      const fileMatches = filterFilenames(files, query, MAX_FILENAME_RESULTS);
+      const res = rev
+        ? await searchAtRevision(dir, rev, query, MAX_SEARCH_RESULTS, { signal: ac.signal })
+        : await searchWorkingTree(dir, query, MAX_SEARCH_RESULTS, { signal: ac.signal });
       // A superseded search is discarded by the renderer regardless; on any
-      // other outcome (hits, none, or rg missing) still attach the filename
-      // matches so filename search keeps working even when rg can't run.
+      // other outcome (hits, none, or the tool missing) still attach the
+      // filename matches so filename search keeps working.
       return res.aborted ? res : { ...res, fileMatches };
     } finally {
       if (this.searchAborters.get(projectId) === ac) this.searchAborters.delete(projectId);
@@ -721,6 +792,13 @@ export class Orchestrator extends EventEmitter {
 
   saveCodebaseScroll(projectId, scrollTop) {
     this.db.prepare(`UPDATE project SET codebase_scroll_top=? WHERE id=?`).run(scrollTop, projectId);
+  }
+
+  // The Codebase tab's selected revision (branch/commit, or null/@worktree for
+  // the working tree). Persisted like the other per-project "where you left off"
+  // state so reopening the tab lands on the same revision.
+  saveCodebaseRevision(projectId, revision) {
+    this.db.prepare(`UPDATE project SET codebase_revision=? WHERE id=?`).run(revision || null, projectId);
   }
 
   answerClarification(taskId, answers) {
@@ -933,12 +1011,83 @@ export class Orchestrator extends EventEmitter {
     return resolveHostRepoDir(task.host_gitdir);
   }
 
+  // The LSP "source" (lsp.js) for a task's reviewed tree. Container/cache names
+  // are the historical `adoption-lsp-<id>` scheme so existing containers still
+  // match. hostDir is resolved lazily (may materialize a finished task's tree),
+  // so use taskLspNames — not this — where only the names are needed (teardown).
+  taskLspNames(task) {
+    return {
+      key: `task:${task.id}`,
+      containerName: `adoption-lsp-${task.id}`,
+      cacheVol: `adoption-lsp-cache-${task.id}`,
+    };
+  }
+  taskLspSource(task) {
+    return { ...this.taskLspNames(task), hostDir: this.taskRepoDir(task) };
+  }
+
+  // The LSP source for the Codebase tab: the project's working tree (default,
+  // `revision` null) or a materialized checkout of the selected revision. Keyed
+  // per (project, revision) — switching revision spins up a distinct container,
+  // and closeProjectCodebase drops the previous one. Names are sanitized to the
+  // podman-legal charset.
+  codebaseLspSource(project, revision) {
+    const rev = this.resolveCodebaseRev(project, revision);
+    const revKey = rev || WORKTREE_REV;
+    const safe = `${project.id}-${revKey}`.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 200);
+    const hostDir = rev
+      ? this.materializeCodebaseRevision(project, rev)
+      : resolveHostRepoDir(project.host_gitdir);
+    return {
+      key: `cb:${project.id}:${revKey}`,
+      hostDir,
+      containerName: `adoption-lsp-cb-${safe}`,
+      cacheVol: `adoption-lsp-cache-cb-${safe}`,
+    };
+  }
+
+  // Materialize a project's revision to a read-only checkout for the Codebase
+  // LSP to index — the codebase analog of materializeTaskRevision, keyed per
+  // project (one live checkout at a time) with a `revision` sha marker so
+  // re-querying the same revision reuses it. Content-only (no `.git`).
+  materializeCodebaseRevision(project, rev) {
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const sha = resolveCommitish(dir, rev);
+    if (!sha) throw new Error(`no such revision: ${rev}`);
+    const base = path.join(this.config.lspTreesRoot, `cb-${project.id}`);
+    const repoDir = path.join(base, 'repo');
+    const marker = path.join(base, 'revision');
+    try {
+      if (fs.readFileSync(marker, 'utf8').trim() === sha) return repoDir;
+    } catch { /* not materialized yet (or a stale one) → (re)build below */ }
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.mkdirSync(repoDir, { recursive: true });
+    materializeRevision(dir, sha, repoDir);
+    fs.writeFileSync(marker, sha + '\n');
+    return repoDir;
+  }
+
   // Review-view LSP lookup (design/lsp-review-spike.md): resolve a clicked
   // identifier to its definition / references / hover-type. `params` is
   // { file, line, character (0-based), kind }; `file` is repo-relative and
   // `line`/`character` index the clone at head_commit (RIGHT-side diff lines).
   async lspQuery(taskId, params) {
-    return this.lsp.query(taskId, params);
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    return this.lsp.query(this.taskLspSource(task), params);
+  }
+
+  // Codebase-tab LSP lookup — the same peek, driven by the tab's selected
+  // revision (working tree by default). `line`/`character` index the file as it
+  // is in that revision, which is the tree the server indexes, so they line up.
+  async lspQueryCodebase(projectId, revision, params) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const source = this.codebaseLspSource(project, revision);
+    // Keep one server per project: drop any other-revision codebase session
+    // before (re)using this one, so switching revision doesn't leak containers.
+    await this.lsp.closeProjectCodebase(projectId, source.key).catch(() => {});
+    return this.lsp.query(source, params);
   }
 
   // Read a file (or a line window of it) from the task's reviewed tree — the
@@ -2521,7 +2670,7 @@ export class Orchestrator extends EventEmitter {
     if (!task) return;
     this.watcher.unwatch(taskId);
     this.clearPreviewIdleStop(taskId);
-    await this.lsp.closeTask(taskId).catch(() => {}); // stop LSP server + drop its index volume
+    await this.lsp.close(this.taskLspNames(task)).catch(() => {}); // stop LSP server + drop its index volume
     this.killSession(taskId); // drop the long-lived claude process before its container goes
     if (task.container) await rm(task.container).catch(() => {});
     // Release the task's host preview-port block back to the pool — its

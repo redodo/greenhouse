@@ -393,12 +393,19 @@ export function listTrackedFiles(repoDir) {
 // spans of every occurrence of the query in the path, for the renderer to
 // <mark>. Cheap in-memory filter, so it's safe to run on every keystroke.
 export function searchFilenames(repoDir, query, maxResults = 50) {
+  return filterFilenames(listTrackedFiles(repoDir), query, maxResults);
+}
+
+// The filename-search core, factored out so it can run over any file list — the
+// working tree's (searchFilenames) or a revision's (`git ls-tree`, see
+// listFilesAtRevision). Same smart-case + ranking + range computation.
+export function filterFilenames(files, query, maxResults = 50) {
   const q = String(query || '');
   if (!q.trim()) return [];
   const caseSensitive = /[A-Z]/.test(q);
   const needle = caseSensitive ? q : q.toLowerCase();
   const matched = [];
-  for (const p of listTrackedFiles(repoDir)) {
+  for (const p of files) {
     const hay = caseSensitive ? p : p.toLowerCase();
     if (!hay.includes(needle)) continue;
     const ranges = [];
@@ -501,6 +508,138 @@ export function searchWorkingTree(repoDir, query, maxResults = 500, { signal } =
         // repo-relative paths listTrackedFiles/the file tree use.
         const relPath = (d.path?.text ?? '').replace(/^\.\//, '');
         results.push({ path: relPath, line: d.line_number ?? 0, text: clipped, ranges });
+      }
+      resolve({ results, truncated });
+    });
+  });
+}
+
+// --- Codebase tab: browsing a specific revision -----------------------------
+// The Codebase tab defaults to the live working tree, but a revision (branch or
+// commit) can be selected instead; these read the tree/files/search at that
+// revision via git rather than off disk. `rev` is any commit-ish git resolves.
+
+// Resolve a commit-ish to its full SHA, or null if it doesn't resolve. Used to
+// validate a typed revision and to key the LSP index by concrete commit.
+export function resolveCommitish(repoDir, rev) {
+  const r = git(repoDir, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
+  return r.code === 0 && r.out ? r.out : null;
+}
+
+// The tracked file list at a revision (the `listTrackedFiles` analog for a
+// commit): everything in the tree, repo-relative, sorted.
+export function listFilesAtRevision(repoDir, rev) {
+  const r = git(repoDir, ['ls-tree', '-r', '--name-only', '-z', rev]);
+  if (r.code !== 0 || !r.out) return [];
+  return r.out.split('\0').filter(Boolean).sort();
+}
+
+// One file's content at a revision, matching readCodebaseFile's shape
+// (truncated/binary flags + size), read from the blob rather than disk.
+export function readFileAtRevision(repoDir, rev, filePath, maxSize) {
+  const spec = `${rev}:${filePath}`;
+  const sizeR = git(repoDir, ['cat-file', '-s', spec]);
+  if (sizeR.code !== 0) throw new Error(`not a file at ${rev}: ${filePath}`);
+  const size = Number(sizeR.out) || 0;
+  if (maxSize != null && size > maxSize) return { path: filePath, size, truncated: true, binary: false, content: '' };
+  const blob = spawnSync('git', ['-C', repoDir, 'cat-file', 'blob', spec], { maxBuffer: 256 * 1024 * 1024 });
+  if (blob.status !== 0) throw new Error(`cannot read ${filePath} at ${rev}: ${(blob.stderr || '').toString().trim()}`);
+  const buf = blob.stdout;
+  const binary = buf.subarray(0, 8000).includes(0);
+  return { path: filePath, size, truncated: false, binary, content: binary ? '' : buf.toString('utf8') };
+}
+
+// A window of a file's lines at a revision (the readTaskFile analog for the LSP
+// peek snippets when a revision is selected). Whole file when `fromLine` is null.
+export function readFileLinesAtRevision(repoDir, rev, filePath, fromLine, count) {
+  const blob = spawnSync('git', ['-C', repoDir, 'cat-file', 'blob', `${rev}:${filePath}`], {
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (blob.status !== 0) throw new Error(`cannot read ${filePath} at ${rev}: ${(blob.stderr || '').toString().trim()}`);
+  const all = blob.stdout.toString('utf8').split('\n');
+  if (fromLine == null) return { path: filePath, content: all.join('\n'), totalLines: all.length };
+  const start = Math.max(1, fromLine);
+  const end = Math.min(all.length, start + (count || 1) - 1);
+  return { path: filePath, fromLine: start, lines: all.slice(start - 1, end), totalLines: all.length };
+}
+
+// Char-index [start,end] spans of every occurrence of `query` in `text`, smart-
+// case (case-insensitive unless the query has an uppercase letter) — the
+// highlight ranges `git grep` doesn't hand us, computed the same way
+// filterFilenames does for paths, then clipped to MAX_MATCH_LINE.
+function occurrenceRanges(text, query) {
+  const caseSensitive = /[A-Z]/.test(query);
+  const hay = caseSensitive ? text : text.toLowerCase();
+  const needle = caseSensitive ? query : query.toLowerCase();
+  const ranges = [];
+  for (let from = 0; needle; ) {
+    const idx = hay.indexOf(needle, from);
+    if (idx === -1) break;
+    ranges.push([idx, idx + needle.length]);
+    from = idx + needle.length;
+  }
+  return ranges;
+}
+
+// Content search at a revision — the `searchWorkingTree` (ripgrep) analog for a
+// committed tree, via `git grep` (ripgrep can't search a git object). Same
+// literal, smart-case matching and result shape (`{ path, line, text, ranges }`
+// capped at maxResults); ranges are computed host-side (occurrenceRanges) since
+// git grep doesn't report submatch offsets. Async + abortable like
+// searchWorkingTree so a superseded keystroke search is killed.
+export function searchAtRevision(repoDir, rev, query, maxResults = 500, { signal } = {}) {
+  const q = String(query || '');
+  if (!q.trim()) return Promise.resolve({ results: [], truncated: false });
+  if (signal?.aborted) return Promise.resolve({ results: [], truncated: false, aborted: true });
+  const smartCase = /[A-Z]/.test(q) ? [] : ['-i'];
+  return new Promise((resolve) => {
+    let child;
+    try {
+      // -z separates fields with NUL so paths/text are parsed unambiguously; -I
+      // skips binary blobs; -F is literal like rg's --fixed-strings.
+      child = spawn('git', ['-C', repoDir, 'grep', '--no-color', '-z', '-I', '-n', '-F', ...smartCase, '-e', q, rev], { signal });
+    } catch (e) {
+      resolve({ results: [], truncated: false, error: String((e && e.message) || e) });
+      return;
+    }
+    const MAX_BYTES = 64 * 1024 * 1024;
+    const outChunks = [];
+    const errChunks = [];
+    let outBytes = 0;
+    const prefix = rev + ':';
+    child.stdout.on('data', (d) => {
+      if (outBytes < MAX_BYTES) outChunks.push(d);
+      outBytes += d.length;
+    });
+    child.stderr.on('data', (d) => errChunks.push(d));
+    child.on('error', (err) => {
+      if (err.name === 'AbortError') return resolve({ results: [], truncated: false, aborted: true });
+      resolve({ results: [], truncated: false, error: String(err.message || err) });
+    });
+    child.on('close', (code) => {
+      if (signal?.aborted) return resolve({ results: [], truncated: false, aborted: true });
+      // git grep exit: 0 = matches, 1 = none, >1 = error.
+      if (code != null && code > 1) {
+        return resolve({ results: [], truncated: false, error: Buffer.concat(errChunks).toString('utf8').trim() || 'search failed' });
+      }
+      const stdout = Buffer.concat(outChunks).toString('utf8');
+      const results = [];
+      let truncated = false;
+      for (const rec of stdout.split('\n')) {
+        if (!rec) continue;
+        // `<rev>:<path>\0<lineno>\0<text>` — the rev prefix is what we passed.
+        const parts = rec.split('\0');
+        if (parts.length < 3) continue;
+        const path = parts[0].startsWith(prefix) ? parts[0].slice(prefix.length) : parts[0];
+        const line = Number(parts[1]) || 0;
+        let text = parts.slice(2).join('\0');
+        if (results.length >= maxResults) { truncated = true; break; }
+        let ranges = occurrenceRanges(text, q);
+        if (text.length > MAX_MATCH_LINE) {
+          text = text.slice(0, MAX_MATCH_LINE);
+          ranges = ranges.filter(([s]) => s < MAX_MATCH_LINE).map(([s, e]) => [s, Math.min(e, MAX_MATCH_LINE)]);
+        }
+        results.push({ path, line, text, ranges });
       }
       resolve({ results, truncated });
     });
