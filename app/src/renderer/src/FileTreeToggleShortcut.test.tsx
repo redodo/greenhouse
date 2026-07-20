@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
 import type { DiffFile, Review, Task } from './env';
@@ -102,6 +102,31 @@ function installDomStubs() {
   };
 }
 
+// Captures the ResizeObserver callback observing `.review-panel` so a test can
+// fire it with a fake width, simulating the narrow-container breakpoint that
+// in the real app comes from the `@container (max-width: 820px)` CSS rule.
+function installResizeObserverSpy() {
+  let cb: ResizeObserverCallback | null = null;
+  (globalThis as any).ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) {
+      cb = callback;
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  (globalThis as any).IntersectionObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  return {
+    fireWidth(width: number) {
+      cb?.([{ contentRect: { width } } as ResizeObserverEntry], null as unknown as ResizeObserver);
+    },
+  };
+}
+
 describe("'f' toggles the file tree sidebar", () => {
   beforeEach(() => {
     installApi();
@@ -139,5 +164,20 @@ describe("'f' toggles the file tree sidebar", () => {
     await user.clear(branchInput);
     await user.type(branchInput, 'f');
     expect(screen.getByTitle('Collapse sidebar')).toBeTruthy();
+  });
+
+  it('opens and closes the mobile overlay sheet instead, on a narrow container', async () => {
+    const ro = installResizeObserverSpy();
+    const user = userEvent.setup();
+    await renderFilesTab();
+    act(() => ro.fireWidth(500)); // narrower than the 820px breakpoint
+
+    expect(screen.queryByTitle('Close')).toBeNull();
+
+    await user.keyboard('f');
+    expect(screen.getByTitle('Close')).toBeTruthy();
+
+    await user.keyboard('f');
+    expect(screen.queryByTitle('Close')).toBeNull();
   });
 });

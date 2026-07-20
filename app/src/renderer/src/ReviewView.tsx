@@ -507,6 +507,24 @@ export default function ReviewView({
   // container overlay sheet (see .file-rail / .file-rail.sheet in styles.css).
   const [railCollapsed, setRailCollapsedState] = useState(() => localStorage.getItem('filesRailCollapsed') === '1');
   const [railSheetOpen, setRailSheetOpen] = useState(false);
+  // Tracks the same narrow-container breakpoint as the `@container (max-width:
+  // 820px)` rule in styles.css, so 'f' (below) knows whether the docked rail
+  // or the overlay sheet is the thing currently on screen. Measured off
+  // `.review-panel` (a direct, unpadded child of the `.detail` scroll
+  // container that the CSS rule actually queries) rather than duplicated via
+  // window size, since the task-list sidebar also eats into that width.
+  const [railNarrow, setRailNarrow] = useState(false);
+  const railNarrowRo = useRef<ResizeObserver | null>(null);
+  // Callback ref, not a plain useRef + effect: the panel only mounts once
+  // `review` has loaded (an earlier render returns a ref-less "Loading…"
+  // placeholder), so an effect keyed on mount alone would observe nothing.
+  const reviewPanelRef = useCallback((el: HTMLDivElement | null) => {
+    railNarrowRo.current?.disconnect();
+    railNarrowRo.current = null;
+    if (!el) return;
+    railNarrowRo.current = new ResizeObserver(([entry]) => setRailNarrow(entry.contentRect.width <= 820));
+    railNarrowRo.current.observe(el);
+  }, []);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const setRailCollapsed = (v: boolean) => {
     localStorage.setItem('filesRailCollapsed', v ? '1' : '0');
@@ -607,7 +625,10 @@ export default function ReviewView({
   }, [tab, diffLayout]);
 
   // 'f' toggles the files-changed sidebar collapsed/expanded, mirroring the
-  // rail's collapse/expand-tab buttons. Ignored while typing in a comment/note
+  // rail's collapse/expand-tab buttons. On a narrow container (see
+  // `railNarrow` above and the matching `@container` rule in styles.css) the
+  // docked rail is replaced by the rail-toggle-row + overlay sheet, so 'f'
+  // opens/closes that sheet instead. Ignored while typing in a comment/note
   // field, and doesn't fire alongside Ctrl/Cmd-F (handled separately below).
   useEffect(() => {
     if (tab !== 'files') return;
@@ -616,11 +637,12 @@ export default function ReviewView({
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
-      setRailCollapsed(!railCollapsed);
+      if (railNarrow) setRailSheetOpen((open) => !open);
+      else setRailCollapsed(!railCollapsed);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, railCollapsed]);
+  }, [tab, railCollapsed, railNarrow]);
 
   // Ctrl/Cmd-F opens (or refocuses) the in-diff search bar on the Files tab,
   // suppressing the browser's native find so it can't pop over ours.
@@ -926,7 +948,7 @@ export default function ReviewView({
 
   // ---- Files changed tab ----------------------------------------------------
   return (
-    <div className="review-panel">
+    <div className="review-panel" ref={reviewPanelRef}>
       <div className="review-bar" ref={barRef}>
         {readOnly ? (
           <>
