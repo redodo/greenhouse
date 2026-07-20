@@ -590,6 +590,22 @@ export default function ReviewView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [tab, diffLayout]);
 
+  // 'f' toggles the files-changed sidebar collapsed/expanded, mirroring the
+  // rail's collapse/expand-tab buttons. Ignored while typing in a comment/note
+  // field, and doesn't fire alongside Ctrl/Cmd-F (handled separately below).
+  useEffect(() => {
+    if (tab !== 'files') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'f' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      setRailCollapsed(!railCollapsed);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, railCollapsed]);
+
   // Ctrl/Cmd-F opens (or refocuses) the in-diff search bar on the Files tab,
   // suppressing the browser's native find so it can't pop over ours.
   useEffect(() => {
