@@ -1859,16 +1859,19 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 12px;
   padding: 4px 10px;
 }
+/* A CI check row is a reset <button> (opens the live-output side sheet on
+   click) wearing .check's own layout/spacing — unlike the built-in
+   Mergeability/Agent rows, which stay plain non-interactive divs. */
 .check-item {
-  display: flex;
-  flex-direction: column;
-  border-bottom: 1px solid var(--border);
+  width: 100%;
+  text-align: left;
+  background: var(--panel);
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
 }
-.check-item:last-child {
-  border-bottom: none;
-}
-.check-item .check {
-  border-bottom: none;
+.check-item:hover {
+  background: var(--panel2);
 }
 .check-cmd {
   font-family: var(--font-mono);
@@ -1889,32 +1892,81 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .check-status.busy {
   color: var(--accent);
 }
-.check-output {
-  margin: 0 12px 10px 46px;
+
+/* Check output side sheet (CheckOutputSheet.tsx): docked-right, slides in like
+   the LSP peek sheet (.lsp-sheet) and shares its backdrop/animation classes;
+   simpler since there's no peek stack here, just one panel. */
+.check-scrim {
+  background: rgba(0, 0, 0, 0.32);
 }
-.check-output > summary {
-  cursor: pointer;
+.check-out-sheet {
+  position: static; /* laid out by the .sheet-backdrop flex row */
+  width: 640px;
+  max-width: 92vw;
+  height: 100vh;
+  max-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
+  animation: sheet-in-right 220ms var(--m3-emphasized-decelerate);
+}
+.check-out-sheet.closing {
+  animation: sheet-out-right 160ms var(--m3-emphasized-accelerate) forwards;
+}
+.check-out-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+.check-out-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.check-out-name {
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.check-out-status {
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+.check-out-cmd {
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
   font-size: 12px;
   color: var(--muted);
-  user-select: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.check-output > summary:hover {
-  color: var(--text);
-}
-.check-output pre {
-  margin: 6px 0 0;
-  padding: 8px 10px;
-  max-height: 280px;
+.check-out-body {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 12px;
   overflow: auto;
   background: var(--panel2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
   font-size: 11px;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.check-out-body.empty {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .check-out-sheet {
+    animation: none;
+  }
 }
 
 /* Conversation tab: the linear time-stamped conversation */

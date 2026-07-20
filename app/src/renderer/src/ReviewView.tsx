@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { flushSync } from 'react-dom';
-import type { Review, Thread, DiffFile, DiffLine, Commit } from './env';
+import type { Review, Thread, DiffFile, DiffLine, Commit, CheckRun } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightHunk } from './highlight';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
@@ -18,6 +18,7 @@ import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 import { DiffUnifiedIcon, DiffSplitIcon } from './icons';
 import ChecksTab from './ChecksTab';
+import CheckOutputSheet from './CheckOutputSheet';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -481,6 +482,12 @@ export default function ReviewView({
   const [composing, setComposing] = useState<Composing | null>(null);
   const barRef = useBarHeightRef();
   const [busy, setBusy] = useState('');
+  // Which CI check's live-output side sheet (Checks tab) is open, by id
+  // rather than the CheckRun object itself — so it stays in sync with
+  // `review.checks` (status/output) as normal review reloads land, rather
+  // than freezing on whatever snapshot was clicked.
+  const [openCheckId, setOpenCheckId] = useState<string | null>(null);
+  const openCheck = openCheckId ? (review?.checks.find((c) => c.id === openCheckId) ?? null) : null;
   // Unified vs. split diff layout — a global app setting (persisted via
   // saveSettings) that can also be flipped right here from the review bar's
   // gear menu. Kept in sync with any other open window via config:updated.
@@ -940,17 +947,23 @@ export default function ReviewView({
   // ---- Checks tab (mergeability + agent state + CI checks, GitHub-style) ----
   if (tab === 'checks') {
     return (
-      <ChecksTab
-        review={review}
-        base={base}
-        working={working}
-        readOnly={readOnly}
-        busy={busy}
-        onRefresh={refresh}
-        onRebase={rebase}
-        onRunChecks={runChecks}
-        onGenerateChecks={generateChecks}
-      />
+      <>
+        <ChecksTab
+          review={review}
+          base={base}
+          working={working}
+          readOnly={readOnly}
+          busy={busy}
+          onRefresh={refresh}
+          onRebase={rebase}
+          onRunChecks={runChecks}
+          onGenerateChecks={generateChecks}
+          onOpenCheck={(c: CheckRun) => setOpenCheckId(c.id)}
+        />
+        {openCheck && (
+          <CheckOutputSheet taskId={taskId} check={openCheck} onClose={() => setOpenCheckId(null)} />
+        )}
+      </>
     );
   }
 

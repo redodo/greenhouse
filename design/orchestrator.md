@@ -359,6 +359,7 @@ Orchestrator → renderer (push), so the inbox and review view stay live:
 - `task:blocked` (rate-limit + wake time)
 - `task:failed` (error detail)
 - `checks:updated` (a CI check's status changed; §12)
+- `checks:output` (a running check's output grew; §12)
 
 Renderer → orchestrator (commands): create task, answer clarification, submit
 review, rebase-with-agent, adopt, abandon, prune, run-checks (§12).
@@ -413,6 +414,17 @@ current head, not a history. Each status transition emits `checks:updated`, so
 the tab streams live. Checks are **advisory only**: a red check never gates
 Adopt/Merge (that stays purely mergeability-gated, §8) — it's information for
 the human reviewer.
+
+**Live output.** Clicking a check in the Checks tab opens a side sheet with its
+command's combined stdout+stderr (merged with `2>&1` inside the container so
+lines stay in true chronological order). While a check runs, `runTaskChecks`
+broadcasts a whole output-so-far snapshot (not a line-by-line delta) via
+`checks:output` at most every 200ms, and persists the same snapshot to
+`check_run.output` — a sheet opened mid-run catches up in one event rather than
+missing whatever already ran, and a fresh `getReview` (e.g. after an app
+restart) still shows the latest known partial output. `checks:updated` is
+deliberately left out of that hot path — it drives a full `getReview` (a git
+diff recompute), too expensive to fire several times a second.
 
 ---
 

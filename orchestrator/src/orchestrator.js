@@ -60,21 +60,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
 
 // CI-checks tuning (design/orchestrator.md §12): hard per-check wall-clock cap
-// (bounds a hung/interactive command) and how much of each check's combined
-// stdout+stderr we keep (the tail, where failures usually are).
+// (bounds a hung/interactive command), how much of each check's combined
+// stdout+stderr we keep (the tail, where failures usually are), and how often
+// a running check's partial output is persisted/broadcast for live tailing
+// (§"CI check output side sheet" below).
 const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 const CHECK_OUTPUT_MAX = 16 * 1024;
+const CHECK_STREAM_INTERVAL_MS = 200;
 
 const tailString = (s, max) => (s.length > max ? s.slice(s.length - max) : s);
 
 // Run one check's command inside the task container, capturing exit code +
 // output and killing it past `timeoutMs` (podman's run() has no timeout, so we
-// grab the child via onSpawn and SIGKILL it). Never rejects.
-function execCheck(container, command, timeoutMs) {
+// grab the child via onSpawn and SIGKILL it). stderr is folded into stdout
+// inside the container (`2>&1`) so `onLine` sees output in true chronological
+// order — the same interleaving a human watching a real terminal would see —
+// rather than two streams we'd otherwise have to stitch back together after
+// the fact. Never rejects.
+function execCheck(container, command, timeoutMs, onLine) {
   return new Promise((resolve) => {
     let timedOut = false;
     let timer = null;
-    run(['exec', container, 'bash', '-lc', `cd /workspace/repo && ${command}`], {
+    run(['exec', container, 'bash', '-lc', `cd /workspace/repo && (${command}) 2>&1`], {
       onSpawn: (p) => {
         timer = setTimeout(() => {
           timedOut = true;
@@ -85,6 +92,7 @@ function execCheck(container, command, timeoutMs) {
           }
         }, timeoutMs);
       },
+      onLine,
     }).then((res) => {
       if (timer) clearTimeout(timer);
       resolve({ ...res, timedOut });
@@ -1328,14 +1336,33 @@ export class Orchestrator extends EventEmitter {
           this.db.prepare(`UPDATE check_run SET status='running', started_at=? WHERE id=?`).run(now(), r.id);
           this.emit('checks:updated', { taskId });
           const startedAt = now();
-          const { code, out, err, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS);
-          const combined = [out, err].filter(Boolean).join('\n');
+          // Live tail (feature: CI check output side sheet): broadcast a whole
+          // output-so-far snapshot at most every CHECK_STREAM_INTERVAL_MS —
+          // replacing, not appending, so a sheet opened mid-run catches up in
+          // one event instead of missing whatever ran before it subscribed.
+          // Snapshots (not per-line deltas) also make the listener trivial: no
+          // ordering/dedup to get right, just render whatever arrived last.
+          let buf = '';
+          let lastEmit = 0;
+          const emitSnapshot = (force) => {
+            const t = now();
+            if (!force && t - lastEmit < CHECK_STREAM_INTERVAL_MS) return;
+            lastEmit = t;
+            const snapshot = tailString(buf, CHECK_OUTPUT_MAX);
+            this.db.prepare(`UPDATE check_run SET output=? WHERE id=?`).run(snapshot, r.id);
+            this.emit('checks:output', { taskId, checkId: r.id, output: snapshot });
+          };
+          const { code, out, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS, (line) => {
+            buf += (buf ? '\n' : '') + line;
+            emitSnapshot(false);
+          });
           const output = tailString(
-            timedOut ? `${combined}\n[check killed after ${CHECK_TIMEOUT_MS / 1000}s]` : combined,
+            timedOut ? `${out}\n[check killed after ${CHECK_TIMEOUT_MS / 1000}s]` : out,
             CHECK_OUTPUT_MAX,
           );
           const status = timedOut ? 'error' : code === 0 ? 'passed' : 'failed';
           upd.run(status, code, output, startedAt, now(), r.id);
+          this.emit('checks:output', { taskId, checkId: r.id, output });
           this.emit('checks:updated', { taskId });
         }),
       );

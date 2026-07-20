@@ -5,8 +5,11 @@ import type { Review, CheckRun, CheckStatus } from './env';
 // Mergeability + Agent status, followed by the repo's CI checks
 // (design/orchestrator.md §12 — commands from `.adoption/checks.yaml` run in
 // the task container after each submission). Presentational: all state + the
-// refresh/rebase/run actions are passed in, so it renders identically from the
-// live app and from tests/screenshots with fixture data.
+// refresh/rebase/run/open-check actions are passed in, so it renders
+// identically from the live app and from tests/screenshots with fixture data.
+// Clicking a CI check calls `onOpenCheck`; the caller owns whether/how that
+// opens the live-output side sheet (CheckOutputSheet.tsx) — this component
+// doesn't reach into IPC itself.
 
 const CHECK_CLASS: Record<CheckStatus, 'ok' | 'fail' | 'busy' | 'neutral'> = {
   passed: 'ok',
@@ -50,6 +53,7 @@ function CiChecks({
   generating,
   onRunChecks,
   onGenerateChecks,
+  onOpenCheck,
 }: {
   checks: CheckRun[];
   configured: boolean;
@@ -59,6 +63,7 @@ function CiChecks({
   generating: boolean;
   onRunChecks: () => void;
   onGenerateChecks: () => void;
+  onOpenCheck: (check: CheckRun) => void;
 }) {
   const anyRunning = running || checks.some((c) => c.status === 'running' || c.status === 'pending');
   return (
@@ -102,26 +107,24 @@ function CiChecks({
         </div>
       ) : (
         checks.map((c) => (
-          <div className="check-item" key={c.id}>
-            <div className={`check ${CHECK_CLASS[c.status]}`}>
-              <span className="check-icon">
-                <CheckIcon status={c.status} />
+          <button
+            type="button"
+            className={`check-item check ${CHECK_CLASS[c.status]}`}
+            key={c.id}
+            onClick={() => onOpenCheck(c)}
+            title="View output"
+          >
+            <span className="check-icon">
+              <CheckIcon status={c.status} />
+            </span>
+            <div className="check-main">
+              <span className="check-name">{c.name}</span>
+              <span className="check-desc">
+                <code className="check-cmd">{c.command}</code>
               </span>
-              <div className="check-main">
-                <span className="check-name">{c.name}</span>
-                <span className="check-desc">
-                  <code className="check-cmd">{c.command}</code>
-                </span>
-              </div>
-              <span className={`check-status ${CHECK_CLASS[c.status]}`}>{statusLabel(c)}</span>
             </div>
-            {c.output ? (
-              <details className="check-output">
-                <summary>Output</summary>
-                <pre>{c.output}</pre>
-              </details>
-            ) : null}
-          </div>
+            <span className={`check-status ${CHECK_CLASS[c.status]}`}>{statusLabel(c)}</span>
+          </button>
         ))
       )}
     </div>
@@ -138,6 +141,7 @@ export default function ChecksTab({
   onRebase,
   onRunChecks,
   onGenerateChecks,
+  onOpenCheck,
 }: {
   review: Review;
   base: string;
@@ -148,6 +152,7 @@ export default function ChecksTab({
   onRebase: () => void;
   onRunChecks: () => void;
   onGenerateChecks: () => void;
+  onOpenCheck: (check: CheckRun) => void;
 }) {
   const merge = review.mergeability;
   const mergeState = review.adopted || merge === 'CLEAN' ? 'ok' : merge === 'CONFLICTS' ? 'fail' : 'neutral';
@@ -210,6 +215,7 @@ export default function ChecksTab({
         generating={busy === 'generating-checks'}
         onRunChecks={onRunChecks}
         onGenerateChecks={onGenerateChecks}
+        onOpenCheck={onOpenCheck}
       />
     </div>
   );

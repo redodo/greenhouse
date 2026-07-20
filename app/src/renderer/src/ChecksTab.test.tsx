@@ -55,6 +55,7 @@ describe('ChecksTab CI checks', () => {
         onRebase={noop}
         onRunChecks={noop}
         onGenerateChecks={noop}
+        onOpenCheck={noop}
       />,
     );
     expect(screen.getByText('Mergeability')).toBeTruthy();
@@ -74,6 +75,7 @@ describe('ChecksTab CI checks', () => {
         onRebase={noop}
         onRunChecks={noop}
         onGenerateChecks={noop}
+        onOpenCheck={noop}
       />,
     );
     expect(screen.getByText('No checks configured')).toBeTruthy();
@@ -93,6 +95,7 @@ describe('ChecksTab CI checks', () => {
         onRebase={noop}
         onRunChecks={noop}
         onGenerateChecks={onGenerateChecks}
+        onOpenCheck={noop}
       />,
     );
     await userEvent.click(screen.getByRole('button', { name: /generate from cloudbuild\.yaml/i }));
@@ -111,30 +114,28 @@ describe('ChecksTab CI checks', () => {
         onRebase={noop}
         onRunChecks={noop}
         onGenerateChecks={noop}
+        onOpenCheck={noop}
       />,
     );
     expect(screen.queryByRole('button', { name: /generate from cloudbuild/i })).toBeNull();
   });
 
-  it('renders each check with status + a duration, and its output on demand', () => {
+  it('renders each check with status + a duration, and opens its output sheet on click', async () => {
+    const onOpenCheck = vi.fn();
+    const buildCheck = check({ id: 'a', name: 'build', status: 'passed', startedAt: 1000, finishedAt: 4200 });
+    const testCheck = check({
+      id: 'b',
+      name: 'test',
+      command: 'bun run test',
+      status: 'failed',
+      exitCode: 1,
+      output: '2 tests failed',
+      startedAt: 1000,
+      finishedAt: 2500,
+    });
     render(
       <ChecksTab
-        review={makeReview({
-          checksConfigured: true,
-          checks: [
-            check({ id: 'a', name: 'build', status: 'passed', startedAt: 1000, finishedAt: 4200 }),
-            check({
-              id: 'b',
-              name: 'test',
-              command: 'bun run test',
-              status: 'failed',
-              exitCode: 1,
-              output: '2 tests failed',
-              startedAt: 1000,
-              finishedAt: 2500,
-            }),
-          ],
-        })}
+        review={makeReview({ checksConfigured: true, checks: [buildCheck, testCheck] })}
         base="main"
         working={false}
         readOnly={false}
@@ -143,14 +144,16 @@ describe('ChecksTab CI checks', () => {
         onRebase={noop}
         onRunChecks={noop}
         onGenerateChecks={noop}
+        onOpenCheck={onOpenCheck}
       />,
     );
     expect(screen.getByText('build')).toBeTruthy();
     expect(screen.getByText('test')).toBeTruthy();
     expect(screen.getByText('passed · 3.2s')).toBeTruthy();
     expect(screen.getByText('failed · exit 1 · 1.5s')).toBeTruthy();
-    // failed check's captured output is available in an expander
-    expect(screen.getByText('2 tests failed')).toBeTruthy();
+    // clicking a check row opens its live-output side sheet
+    await userEvent.click(screen.getByText('test'));
+    expect(onOpenCheck).toHaveBeenCalledWith(testCheck);
   });
 
   it('offers Re-run and calls onRunChecks', async () => {
@@ -166,6 +169,7 @@ describe('ChecksTab CI checks', () => {
         onRebase={noop}
         onRunChecks={onRunChecks}
         onGenerateChecks={noop}
+        onOpenCheck={noop}
       />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Re-run' }));
@@ -184,6 +188,7 @@ describe('ChecksTab CI checks', () => {
         onRebase={noop}
         onRunChecks={noop}
         onGenerateChecks={noop}
+        onOpenCheck={noop}
       />,
     );
     const btn = screen.getByRole('button', { name: 'Running…' }) as HTMLButtonElement;

@@ -32,6 +32,7 @@ for (const ev of [
   'preview:launched',
   'preview:stopped',
   'checks:updated',
+  'checks:output',
   'token:setup',
   'token:updated',
   'accounts:updated',
