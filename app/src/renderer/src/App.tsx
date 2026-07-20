@@ -178,6 +178,10 @@ type ListEntry =
 
 const LIST_EXIT_MS = 240;
 const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
+// Comfortably past the .tgh-pop keyframe's own 120ms delay + 360ms runtime
+// (see styles.css) — how long a group's pop nonce stays positive before
+// resetting itself back to 0 (see popNonces below).
+const TGH_POP_RESET_MS = 600;
 
 function buildListEntries(
   density: Density,
@@ -343,6 +347,7 @@ function useFlipMove(
 ): void {
   const posRef = useRef<Map<string, { top: number; left: number }>>(new Map());
   const wasExitingRef = useRef(false);
+  const wasSwitchedRef = useRef(false);
   const lastResetKey = useRef(resetKey);
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -353,6 +358,17 @@ function useFlipMove(
     // reorder, so animating the delta between them reads as section titles
     // sliding to a new spot. Resync the baseline with no animation instead,
     // same as useAnimatedEntries' `noAnim` treatment of a switch.
+    //
+    // `switched` only catches the commit where resetKey itself changes — but
+    // that commit still renders the *old* project's DOM, because
+    // useAnimatedEntries resyncs its `rendered` state via its own effect,
+    // which runs after this one and lands the new project's entries one
+    // commit later. Positions sampled below are stashed as the baseline on
+    // this switched commit, then compared, on that next commit, against the
+    // new project's freshly-laid-out (and coincidentally same-keyed) headers
+    // — read as a move if not also suppressed. wasSwitchedRef latches the
+    // suppression for that one extra commit, same trick as wasExitingRef
+    // does for the exit-collapse reflow below.
     const switched = resetKey !== lastResetKey.current;
     lastResetKey.current = resetKey;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -374,8 +390,9 @@ function useFlipMove(
     // key-stable — a task bubbling to the top or hopping grouped sections
     // keeps its key), so they still animate normally.
     const exiting = container.querySelector('[data-flip-key].exiting') !== null;
-    const suppress = switched || exiting || wasExitingRef.current;
+    const suppress = switched || wasSwitchedRef.current || exiting || wasExitingRef.current;
     wasExitingRef.current = exiting;
+    wasSwitchedRef.current = switched;
     // If opts.scale is set, the two items trading places also scale as they
     // cross, so the pair reads as one hopping over the other rather than
     // sliding past flat — see opts.scale.targetWidth's call site for how the
@@ -533,21 +550,47 @@ export default function App(): React.ReactElement {
   });
   // Per-group animation nonce for the collapsed-header "pop" — see the
   // arrival-detection effect further down (needs groupedList) for how it's
-  // bumped, and the list render for how it keys the header's inner span.
+  // bumped, and the list render for how it keys the header's inner span. Left
+  // nonzero indefinitely, it would replay on plain navigation: the sidebar's
+  // request list fully unmounts while the Codebase tab is active (see
+  // listScrollMemory above), so a positive nonce still sitting in state from
+  // an earlier arrival would remount the header's inner span with `tgh-pop`
+  // already applied the next time the Requests tab (re)mounts, even though
+  // nothing just arrived. popResetTimers (below) bounds each nonce's positive
+  // window to just past the keyframe's own duration so it's back to 0 well
+  // before any such remount.
   const [popNonces, setPopNonces] = useState<Record<string, number>>({});
-  const toggleGroup = useCallback((key: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      localStorage.setItem('collapsedSections', JSON.stringify([...next]));
-      return next;
-    });
-    // Drop any pending pop nonce: it keys the header's inner span (see the
-    // list render below), so a stale one would replay the pop keyframe the
-    // next time this section's header happens to remount.
-    setPopNonces((p) => (p[key] ? { ...p, [key]: 0 } : p));
+  const popResetTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(
+    () => () => {
+      for (const t of popResetTimers.current.values()) clearTimeout(t);
+    },
+    [],
+  );
+  const clearPopReset = useCallback((key: string) => {
+    const timer = popResetTimers.current.get(key);
+    if (timer) {
+      clearTimeout(timer);
+      popResetTimers.current.delete(key);
+    }
   }, []);
+  const toggleGroup = useCallback(
+    (key: string) => {
+      setCollapsedGroups((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        localStorage.setItem('collapsedSections', JSON.stringify([...next]));
+        return next;
+      });
+      // Drop any pending pop nonce: it keys the header's inner span (see the
+      // list render below), so a stale one would replay the pop keyframe the
+      // next time this section's header happens to remount.
+      clearPopReset(key);
+      setPopNonces((p) => (p[key] ? { ...p, [key]: 0 } : p));
+    },
+    [clearPopReset],
+  );
   // Which project page the tab strip under the project title has selected.
   const [projectPage, setProjectPage] = useState<ProjectPage>('requests');
   // Selected file in the Codebase tab's directory tree (main pane shows its
@@ -804,7 +847,9 @@ export default function App(): React.ReactElement {
   // it. Detected by diffing each group's count against the previous commit's;
   // the nonce keys the header's inner span so each increment remounts it and
   // replays the pop keyframe. Reset across project switches, where counts
-  // change wholesale without anything having arrived.
+  // change wholesale without anything having arrived. The bump is undone
+  // again after TGH_POP_RESET_MS (see popNonces above) so the nonce doesn't
+  // sit positive forever — only long enough to play once.
   const prevGroupCounts = useRef<{ project: string | null; counts: Record<string, number> } | null>(null);
   useEffect(() => {
     const counts: Record<string, number> = {};
@@ -815,9 +860,17 @@ export default function App(): React.ReactElement {
     for (const g of GROUPS) {
       if (collapsedGroups.has(g.key) && counts[g.key] > prev.counts[g.key]) {
         setPopNonces((p) => ({ ...p, [g.key]: (p[g.key] ?? 0) + 1 }));
+        clearPopReset(g.key);
+        popResetTimers.current.set(
+          g.key,
+          setTimeout(() => {
+            popResetTimers.current.delete(g.key);
+            setPopNonces((p) => (p[g.key] ? { ...p, [g.key]: 0 } : p));
+          }, TGH_POP_RESET_MS),
+        );
       }
     }
-  }, [groupedList, selectedProject, collapsedGroups]);
+  }, [groupedList, selectedProject, collapsedGroups, clearPopReset]);
 
   // Flattened header+row sequence the sidebar actually renders — see
   // useAnimatedEntries/useFlipMove above for why this is flat rather than
