@@ -44,7 +44,10 @@ forked Claude sessions vs. token usage),
 usages" in the review view, and where a language server could safely run), and
 [`code-rendering-spike.md`](./code-rendering-spike.md) (harmonizing the code
 rendering across the Codebase, Review Diff, LSP and Markdown surfaces, making LSP
-cross-available, and where we sit against VS Code).
+cross-available, and where we sit against VS Code), and
+[`lsp-features-spike.md`](./lsp-features-spike.md) (which further LSP requests —
+occurrence highlight, diagnostics, semantic tokens, outline, and more — to add
+next, and at what cost given the current engine).
 
 ---
 
