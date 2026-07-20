@@ -886,6 +886,29 @@ export default function ReviewView({
       load();
     }
   };
+  // "Generate from cloudbuild.yaml": file a fresh request in this task's project
+  // that runs the `generate-checks` skill to add a .adoption/checks.yaml. It
+  // opens in its own window so the human can watch it run without losing this
+  // review.
+  const generateChecks = async () => {
+    setBusy('generating-checks');
+    try {
+      const id = await window.api.createTask({
+        title: 'Add .adoption/checks.yaml',
+        requestText:
+          'Generate a `.adoption/checks.yaml` for this repo from its existing ' +
+          '`cloudbuild.yaml` file(s) so submissions get CI checks. Use the ' +
+          '`generate-checks` skill.',
+        baseBranch: base,
+        projectId: review.task.project_id,
+      });
+      window.api.openTaskWindow(id);
+    } catch (e: any) {
+      alert('Filing the request failed: ' + (e?.message || e));
+    } finally {
+      setBusy('');
+    }
+  };
 
   // ---- Commits tab (GitHub-style commit list; click → that commit's diff) --
   if (tab === 'commits') {
@@ -926,6 +949,7 @@ export default function ReviewView({
         onRefresh={refresh}
         onRebase={rebase}
         onRunChecks={runChecks}
+        onGenerateChecks={generateChecks}
       />
     );
   }

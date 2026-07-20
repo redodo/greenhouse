@@ -54,6 +54,7 @@ describe('ChecksTab CI checks', () => {
         onRefresh={noop}
         onRebase={noop}
         onRunChecks={noop}
+        onGenerateChecks={noop}
       />,
     );
     expect(screen.getByText('Mergeability')).toBeTruthy();
@@ -72,10 +73,47 @@ describe('ChecksTab CI checks', () => {
         onRefresh={noop}
         onRebase={noop}
         onRunChecks={noop}
+        onGenerateChecks={noop}
       />,
     );
     expect(screen.getByText('No checks configured')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /run checks/i })).toBeNull();
+  });
+
+  it('offers to generate checks from cloudbuild.yaml when none are configured', async () => {
+    const onGenerateChecks = vi.fn();
+    render(
+      <ChecksTab
+        review={makeReview({ checksConfigured: false })}
+        base="main"
+        working={false}
+        readOnly={false}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={noop}
+        onGenerateChecks={onGenerateChecks}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /generate from cloudbuild\.yaml/i }));
+    expect(onGenerateChecks).toHaveBeenCalledOnce();
+  });
+
+  it('hides the generate button on an adopted (read-only) review', () => {
+    render(
+      <ChecksTab
+        review={makeReview({ checksConfigured: false, adopted: true })}
+        base="main"
+        working={false}
+        readOnly={true}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={noop}
+        onGenerateChecks={noop}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /generate from cloudbuild/i })).toBeNull();
   });
 
   it('renders each check with status + a duration, and its output on demand', () => {
@@ -104,6 +142,7 @@ describe('ChecksTab CI checks', () => {
         onRefresh={noop}
         onRebase={noop}
         onRunChecks={noop}
+        onGenerateChecks={noop}
       />,
     );
     expect(screen.getByText('build')).toBeTruthy();
@@ -126,6 +165,7 @@ describe('ChecksTab CI checks', () => {
         onRefresh={noop}
         onRebase={noop}
         onRunChecks={onRunChecks}
+        onGenerateChecks={noop}
       />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Re-run' }));
@@ -143,6 +183,7 @@ describe('ChecksTab CI checks', () => {
         onRefresh={noop}
         onRebase={noop}
         onRunChecks={noop}
+        onGenerateChecks={noop}
       />,
     );
     const btn = screen.getByRole('button', { name: 'Running…' }) as HTMLButtonElement;

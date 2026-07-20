@@ -47,14 +47,18 @@ function CiChecks({
   readOnly,
   working,
   running,
+  generating,
   onRunChecks,
+  onGenerateChecks,
 }: {
   checks: CheckRun[];
   configured: boolean;
   readOnly: boolean;
   working: boolean;
   running: boolean;
+  generating: boolean;
   onRunChecks: () => void;
+  onGenerateChecks: () => void;
 }) {
   const anyRunning = running || checks.some((c) => c.status === 'running' || c.status === 'pending');
   return (
@@ -76,6 +80,17 @@ function CiChecks({
               Add a <code>.adoption/checks.yaml</code> to run CI checks on each submission.
             </span>
           </div>
+          {!readOnly && (
+            <div className="check-actions">
+              <button
+                onClick={onGenerateChecks}
+                disabled={generating}
+                title="File a request that generates .adoption/checks.yaml from this repo's cloudbuild.yaml"
+              >
+                {generating ? 'Filing…' : 'Generate from cloudbuild.yaml'}
+              </button>
+            </div>
+          )}
         </div>
       ) : checks.length === 0 ? (
         <div className="check neutral">
@@ -122,6 +137,7 @@ export default function ChecksTab({
   onRefresh,
   onRebase,
   onRunChecks,
+  onGenerateChecks,
 }: {
   review: Review;
   base: string;
@@ -131,6 +147,7 @@ export default function ChecksTab({
   onRefresh: () => void;
   onRebase: () => void;
   onRunChecks: () => void;
+  onGenerateChecks: () => void;
 }) {
   const merge = review.mergeability;
   const mergeState = review.adopted || merge === 'CLEAN' ? 'ok' : merge === 'CONFLICTS' ? 'fail' : 'neutral';
@@ -190,7 +207,9 @@ export default function ChecksTab({
         readOnly={readOnly}
         working={working}
         running={busy === 'running-checks'}
+        generating={busy === 'generating-checks'}
         onRunChecks={onRunChecks}
+        onGenerateChecks={onGenerateChecks}
       />
     </div>
   );
