@@ -836,6 +836,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   overflow-y: auto;
   padding: 4px 0 8px;
   font-size: var(--code-font-size);
+  direction: rtl; /* scrollbar on the left, like .task-list above */
+}
+.codebase-results > * {
+  direction: ltr;
 }
 .codebase-results-summary {
   padding: 6px 12px;
@@ -983,6 +987,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   /* makes each row's offsetParent the list itself, so useFlipMove's
      offsetTop reads as a clean in-content offset (see App.tsx useFlipMove) */
   position: relative;
+  /* Chromium puts the scrollbar on the direction's trailing edge, so an rtl
+     container draws it on the left; flip each row back to ltr so text/layout
+     read normally — only the scrollbar itself stays mirrored. text-align also
+     needs resetting: Chromium's UA stylesheet gives `li` a `text-align:
+     match-parent`, which resolves against *this* rtl direction and would
+     otherwise right-align every row despite the `direction: ltr` reset. */
+  direction: rtl;
+}
+.task-list > li {
+  direction: ltr;
+  text-align: left;
 }
 .task-list .empty {
   color: var(--muted);
@@ -4208,6 +4223,7 @@ code {
   overflow-y: auto;
   padding: 6px 0;
   font-size: 13px;
+  direction: rtl; /* scrollbar on the left, like .task-list above */
 }
 .tree-row {
   display: flex;
@@ -4218,6 +4234,7 @@ code {
   cursor: pointer;
   color: var(--text);
   white-space: nowrap;
+  direction: ltr; /* undo .tree's rtl (scrollbar-only flip) */
 }
 .tree-row:hover {
   background: var(--panel2);
