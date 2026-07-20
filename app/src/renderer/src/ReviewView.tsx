@@ -444,6 +444,7 @@ function FileRailSheet({
 export type ReviewTab = 'conversation' | 'commits' | 'checks' | 'files';
 export type ReviewMeta = {
   commits: number;
+  commitShas: string[]; // full SHAs on the current chain (base..head), oldest→newest
   files: number;
   additions: number;
   deletions: number;
@@ -576,6 +577,7 @@ export default function ReviewView({
       }
       onMeta?.({
         commits: r.commits.length,
+        commitShas: r.commits.map((c) => c.sha),
         files: r.diff.files.length,
         additions,
         deletions,

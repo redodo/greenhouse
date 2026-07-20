@@ -289,6 +289,28 @@ export function BranchIcon(props: { className?: string }): React.ReactElement {
   );
 }
 
+// Git-commit glyph (a node on a line) for the timeline's commit changelog row.
+export function CommitIcon(props: { className?: string }): React.ReactElement {
+  return (
+    <svg
+      className={props.className}
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="3.5" />
+      <path d="M12 2v6.5" />
+      <path d="M12 15.5V22" />
+    </svg>
+  );
+}
+
 // Codebase tree's generic file glyph — a dog-eared page, for any file whose
 // extension doesn't map to a more specific icon below.
 export function FileIcon(): React.ReactElement {

@@ -6,7 +6,7 @@ import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './Activi
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
-import { BranchIcon } from './icons';
+import { BranchIcon, CommitIcon } from './icons';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 
@@ -116,6 +116,7 @@ const KIND_LABEL: Record<Message['kind'], string> = {
   questions: 'needs clarification',
   reply: 'replied',
   submission: 'submitted for review',
+  commits: 'committed', // rendered by CommitsAction, not MessageCard; here for type completeness
 };
 
 function parsePayload(msg?: Message): any {
@@ -255,6 +256,101 @@ function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
       <span className="timeline-action-time" title={new Date(msg.created_at).toLocaleString()}>
         {fmtStamp(msg.created_at)}
       </span>
+    </div>
+  );
+}
+
+// The orchestrator-derived commit changelog, rendered as a GitHub-style timeline
+// item: a commit node on the rail, a header line ("Agent pushed 2 commits" /
+// "Agent force-pushed from `abc1234` to `def5678`"), and the commit list beneath.
+// The commits are computed host-side from the branch — the agent no longer
+// self-reports them — so this always reflects what actually landed.
+//
+// Commits that are no longer on the branch's final chain (superseded by a later
+// force-push/amend) are hidden by default: the "N commits" count carries a dotted
+// underline and expands them on click. Each commit row opens that commit's diff
+// in Files changed, exactly like the Commits tab.
+function CommitsAction({
+  msg,
+  liveShas,
+  onOpenCommit,
+}: {
+  msg: Message;
+  liveShas: Set<string> | null;
+  onOpenCommit: (sha: string) => void;
+}): React.ReactElement {
+  const payload = parsePayload(msg);
+  const who = msg.author === 'human' ? 'You' : 'Agent';
+  const commits: { sha?: string; shortSha?: string; subject?: string }[] = payload.commits || [];
+  const n = commits.length;
+  // Until we know the current chain (meta still loading), assume every commit is
+  // live rather than flashing them all as hidden.
+  const isOrphan = (sha?: string): boolean => !!liveShas && !!sha && !liveShas.has(sha);
+  const hidden = commits.filter((c) => isOrphan(c.sha)).length;
+  const [expanded, setExpanded] = useState(false);
+  const showAll = expanded || hidden === 0;
+  const visible = showAll ? commits : commits.filter((c) => !isOrphan(c.sha));
+
+  const count = n === 1 ? '1 commit' : `${n} commits`;
+  const countEl =
+    hidden > 0 ? (
+      <button
+        type="button"
+        className="timeline-commits-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+        title={expanded ? 'Hide superseded commits' : 'Show superseded commits'}
+      >
+        {count}
+      </button>
+    ) : (
+      count
+    );
+  const header: React.ReactNode =
+    payload.action === 'force-pushed' ? (
+      <>
+        force-pushed
+        {payload.fromShort && payload.toShort ? (
+          <>
+            {' '}
+            from <code>{payload.fromShort}</code> to <code>{payload.toShort}</code>
+          </>
+        ) : null}
+        {hidden > 0 ? <> ({countEl})</> : null}
+      </>
+    ) : (
+      <>pushed {countEl}</>
+    );
+  return (
+    <div className="timeline-commits">
+      <div className="timeline-action">
+        <span className="timeline-action-icon" aria-hidden="true">
+          <CommitIcon />
+        </span>
+        <span className="timeline-action-text">
+          <span className="timeline-action-who">{who}</span> {header}
+        </span>
+        <span className="timeline-action-time" title={new Date(msg.created_at).toLocaleString()}>
+          {fmtStamp(msg.created_at)}
+        </span>
+      </div>
+      {visible.length > 0 && (
+        <ul className="timeline-commits-list">
+          {visible.map((c, i) => (
+            <li key={c.sha ?? i}>
+              <button
+                type="button"
+                className={`timeline-commit${isOrphan(c.sha) ? ' superseded' : ''}`}
+                onClick={() => c.sha && onOpenCommit(c.sha)}
+                title="View this commit's changes"
+              >
+                <code>{c.shortSha || (c.sha || '').slice(0, 7)}</code>
+                <span className="timeline-commit-subject">{c.subject}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -467,6 +563,14 @@ export default function RequestDetail({
   }, [tab]);
   const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
+  // The commits still on the branch's final chain — used to hide commits a later
+  // force-push superseded from the timeline's changelog rows. Null until loaded.
+  const liveShas = meta ? new Set(meta.commitShas) : null;
+  // Open a commit's diff in Files changed (same path the Commits tab uses).
+  const openCommit = (sha: string): void => {
+    setCommitView(sha);
+    setTab('files');
+  };
   const { items: activity, ready: activityReady } = useActivity(task.id);
   const { messages, previews, loading: conversationLoading } = useConversation(task.id);
   // Fetched once for the "account: X" badge below — same config the compose
@@ -1186,6 +1290,13 @@ export default function RequestDetail({
                   entry.type === 'message' ? (
                     entry.msg.kind === 'rebase' ? (
                       <TimelineAction key={entry.msg.id} msg={entry.msg} />
+                    ) : entry.msg.kind === 'commits' ? (
+                      <CommitsAction
+                        key={entry.msg.id}
+                        msg={entry.msg}
+                        liveShas={liveShas}
+                        onOpenCommit={openCommit}
+                      />
                     ) : (
                       <MessageCard
                         key={entry.msg.id}
@@ -1323,10 +1434,7 @@ export default function RequestDetail({
             tab={tab}
             view={commitView}
             setView={setCommitView}
-            onOpenCommit={(sha) => {
-              setCommitView(sha);
-              setTab('files');
-            }}
+            onOpenCommit={openCommit}
             onMeta={setMeta}
           />
         )}

@@ -2128,6 +2128,90 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
 }
 
+/* The commit changelog on the timeline: a "committed / force-pushed" action row
+   (reusing .timeline-action's node-on-the-rail shape) with the derived commit
+   list boxed beneath it, aligned to sit under the action's text (past the node). */
+.timeline-commits {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.timeline-commits-list {
+  list-style: none;
+  margin: 0 0 0 50px; /* line up under the action text: 12px indent + 28px node + 10px gap */
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.timeline-commits-list li {
+  min-width: 0;
+}
+/* Each commit row is a button — clicking opens that commit's diff in Files
+   changed, like the Commits tab. */
+.timeline-commit {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  margin: 0 -6px; /* let the hover highlight bleed to the box padding edge */
+  border: none;
+  border-radius: 5px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+.timeline-commit:hover {
+  background: var(--panel2);
+}
+.timeline-commit > code {
+  flex: none;
+  background: var(--panel2);
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: var(--text);
+}
+.timeline-commit:hover > code {
+  background: var(--surface-hover);
+}
+.timeline-commit-subject {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A commit superseded by a later force-push, revealed via the count toggle. */
+.timeline-commit.superseded > code,
+.timeline-commit.superseded .timeline-commit-subject {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+/* The "N commits" count is a toggle when some of its commits are hidden
+   (superseded): a dotted underline signals it expands the box. */
+.timeline-commits-toggle {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.timeline-commits-toggle:hover {
+  color: var(--text);
+}
+
 /* Agent activity as a timeline row (see ActivityPane's ActivityRow): the same
    GitHub-style node-on-the-rail shape as a rebase action, but with the agent's
    orange node, the description on the left and the tokens/cost/step stats

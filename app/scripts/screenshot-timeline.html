@@ -1,0 +1,159 @@
+<!doctype html>
+<!--
+  Static harness for the conversation timeline's commit-changelog item
+  (CommitsAction in src/renderer/src/RequestDetail.tsx). Like the bench-*.html
+  harnesses it loads the REAL production stylesheet (src/renderer/src/styles.css)
+  and reproduces the exact DOM the React component emits (same class names /
+  structure) so the styling + the expand/collapse interaction are faithful,
+  without needing a live orchestrator + a task in AWAITING_REVIEW. The tiny
+  inline script mirrors the component's `expanded` state toggle. Driven by
+  scripts/screenshot-timeline.sh (Xvfb + Electron + CDP → PNG, or a GIF of the
+  expand interaction).
+
+  SHAs below are internally consistent: the first push's tip is e4f5a6b (the
+  newest of its two commits); the force-push moves the tip e4f5a6b → 9d8c7b6 and
+  rewrites both commits, so the first two (a1b2c3d, e4f5a6b) are superseded and
+  hidden by default; the final chain is {7c6d5e4, 9d8c7b6}.
+-->
+<html data-theme="blue" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        max-width: 660px;
+        margin: 0 auto;
+        padding: 22px 20px 32px;
+      }
+      .harness h1 {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin: 0 0 14px;
+      }
+      /* The real CommitsAction simply doesn't render the <ul> while collapsed;
+         the harness keeps it in the DOM and toggles [hidden], so restore the
+         display:none the .timeline-commits-list { display:flex } rule overrides. */
+      .timeline-commits-list[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="harness">
+      <h1>Conversation timeline</h1>
+      <div class="detail-body">
+        <div class="tl-track">
+          <!-- human request bubble (existing MessageCard, for context) -->
+          <div class="msg-card human">
+            <div class="msg-card-head">
+              <span class="msg-card-who human">You</span>
+              <span class="msg-card-kind">requested</span>
+              <span class="msg-card-time">Jul 20 14:02</span>
+            </div>
+            <div class="msg-card-body msg-md">
+              Commits in timeline — show a proper GitHub-style changelog item
+              when the agent's branch moves.
+            </div>
+          </div>
+
+          <!-- commit changelog — first submission (2 commits, later superseded) -->
+          <div class="timeline-commits" data-item="pushed">
+            <div class="timeline-action">
+              <span class="timeline-action-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v6.5"/><path d="M12 15.5V22"/></svg>
+              </span>
+              <span class="timeline-action-text">
+                <span class="timeline-action-who">Agent</span> pushed
+                <button type="button" class="timeline-commits-toggle" aria-expanded="false" title="Show superseded commits">2 commits</button>
+              </span>
+              <span class="timeline-action-time">Jul 20 14:31</span>
+            </div>
+            <!-- both commits superseded → hidden until the toggle expands them -->
+            <ul class="timeline-commits-list" hidden>
+              <li><button type="button" class="timeline-commit superseded" title="View this commit's changes"><code>a1b2c3d</code><span class="timeline-commit-subject">orchestrator: derive commit changelog from branch tip</span></button></li>
+              <li><button type="button" class="timeline-commit superseded" title="View this commit's changes"><code>e4f5a6b</code><span class="timeline-commit-subject">app: render commit changelog as a timeline item</span></button></li>
+            </ul>
+          </div>
+
+          <!-- agent submission bubble (existing MessageCard, for context) -->
+          <div class="msg-card agent">
+            <div class="msg-card-head">
+              <span class="msg-card-who agent">Agent</span>
+              <span class="msg-card-kind">submitted for review</span>
+              <span class="msg-card-time">Jul 20 14:31</span>
+            </div>
+            <div class="msg-card-body msg-md">
+              Moved the commit list out of the submit payload — the orchestrator
+              now computes it from the branch and shows it as its own timeline
+              row. Take a look.
+            </div>
+          </div>
+
+          <!-- agent rebase action, for context -->
+          <div class="timeline-action">
+            <span class="timeline-action-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 6v12"/><path d="M18 9c0 4-6 3-6 7"/></svg>
+            </span>
+            <span class="timeline-action-text">
+              <span class="timeline-action-who">Agent</span> triggered rebase onto <code>main</code>
+            </span>
+            <span class="timeline-action-time">Jul 20 15:04</span>
+          </div>
+
+          <!-- commit changelog — after rebase/amend (force-pushed, current chain) -->
+          <div class="timeline-commits" data-item="force-pushed">
+            <div class="timeline-action">
+              <span class="timeline-action-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v6.5"/><path d="M12 15.5V22"/></svg>
+              </span>
+              <span class="timeline-action-text">
+                <span class="timeline-action-who">Agent</span> force-pushed from <code>e4f5a6b</code> to <code>9d8c7b6</code>
+              </span>
+              <span class="timeline-action-time">Jul 20 15:12</span>
+            </div>
+            <ul class="timeline-commits-list">
+              <li><button type="button" class="timeline-commit" title="View this commit's changes"><code>7c6d5e4</code><span class="timeline-commit-subject">orchestrator: derive commit changelog from branch tip</span></button></li>
+              <li><button type="button" class="timeline-commit" title="View this commit's changes"><code>9d8c7b6</code><span class="timeline-commit-subject">app: render commit changelog as a timeline item</span></button></li>
+            </ul>
+          </div>
+
+          <!-- agent re-submission bubble, for context -->
+          <div class="msg-card agent">
+            <div class="msg-card-head">
+              <span class="msg-card-who agent">Agent</span>
+              <span class="msg-card-kind">submitted for review</span>
+              <span class="msg-card-time">Jul 20 15:12</span>
+            </div>
+            <div class="msg-card-body msg-md">
+              Rebased onto <code>main</code> and folded the review fix into the
+              existing commits — re-submitting.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Mirror CommitsAction's expand toggle: clicking the dotted "N commits"
+      // count shows/hides the superseded-commit box.
+      for (const btn of document.querySelectorAll('.timeline-commits-toggle')) {
+        const list = btn.closest('.timeline-commits').querySelector('.timeline-commits-list');
+        btn.addEventListener('click', () => {
+          const open = list.hasAttribute('hidden');
+          if (open) list.removeAttribute('hidden');
+          else list.setAttribute('hidden', '');
+          btn.setAttribute('aria-expanded', String(open));
+          btn.title = open ? 'Hide superseded commits' : 'Show superseded commits';
+        });
+      }
+    </script>
+  </body>
+</html>
