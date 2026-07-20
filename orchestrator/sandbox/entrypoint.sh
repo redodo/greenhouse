@@ -15,6 +15,16 @@ AGENT_EMAIL="${AGENT_EMAIL:-agent@adoption.local}"
 export HOME=/workspace/.home                # session + config persist on bind mount
 mkdir -p "$HOME"
 
+# Seed the image's baked-in global agent skills into the persistent HOME so
+# Claude Code discovers them as personal skills (~/.claude/skills) for every
+# project, not just repos that ship their own .claude/skills. Copied on every
+# start (idempotent) so a rebuilt image that adds/updates a skill reaches new
+# containers; overwrites the baked copies without touching anything else there.
+if [ -d /opt/agent-skills ]; then
+  mkdir -p "$HOME/.claude/skills"
+  cp -a /opt/agent-skills/. "$HOME/.claude/skills/"
+fi
+
 REPO=/workspace/repo
 
 if [ ! -d "$REPO/.git" ]; then

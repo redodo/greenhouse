@@ -147,7 +147,7 @@ function hashImageSources(imageDir) {
       files.push(p);
     }
   };
-  for (const rel of ['Containerfile', 'entrypoint.sh', 'hooks']) {
+  for (const rel of ['Containerfile', 'entrypoint.sh', 'hooks', 'skills']) {
     const p = path.join(imageDir, rel);
     if (fs.existsSync(p)) walk(p);
   }

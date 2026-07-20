@@ -85,6 +85,13 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
 # invalidate. Anything that `podman run`s this image directly (the standalone
 # scripts/demo.sh, run-real-turn.sh) mounts it the same way.
 
+# Global agent skills, available to EVERY project's agent (not just repos that
+# ship their own .claude/skills). Baked in here and seeded into the agent's
+# persistent HOME by the entrypoint so Claude Code discovers them regardless of
+# which repo the task is working on — e.g. `generate-checks`, which writes a
+# `.adoption/checks.yaml` from a repo's existing cloudbuild.yaml.
+COPY skills/ /opt/agent-skills/
+
 # Enforced git hooks (identity + protected-branch guards).
 COPY hooks/ /opt/git-hooks/
 RUN chmod +x /opt/git-hooks/*
