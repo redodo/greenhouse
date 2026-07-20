@@ -120,6 +120,27 @@ export function PlusIcon(): React.ReactElement {
   );
 }
 
+// "No newline at end of file" marker: a circle with a minus, shown at the end
+// of the last line of a file that lacks a trailing newline (code + diff views).
+export function NoNewlineIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="12"
+      height="12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </svg>
+  );
+}
+
 // Project-tab icon: angle brackets, for the "Codebase" page.
 export function CodeIcon(): React.ReactElement {
   return (

@@ -1,5 +1,6 @@
 import React, { forwardRef, useMemo } from 'react';
 import { highlightAllLines, wrapRanges } from './highlight';
+import { NoNewlineIcon } from './icons';
 
 // Pointer handlers for the LSP token overlay (hover-highlight an identifier,
 // click to peek its definition/references). Lives on the shared cell so the
@@ -23,12 +24,16 @@ export function CodeCell({
   onAddComment,
   addTitle,
   lsp,
+  noNewline,
 }: {
   html: string;
   sign?: string;
   onAddComment?: (e: React.MouseEvent) => void;
   addTitle?: string;
   lsp?: CodeCellLsp;
+  // Mark this line as the last line of a file with no trailing newline, drawing
+  // a small end-of-file indicator after the code text.
+  noNewline?: boolean;
 }): React.ReactElement {
   return (
     <div className="cell">
@@ -45,6 +50,11 @@ export function CodeCell({
         onMouseLeave={lsp?.onMouseLeave}
         dangerouslySetInnerHTML={{ __html: html }}
       />
+      {noNewline && (
+        <span className="no-newline" title="No newline at end of file" aria-label="No newline at end of file">
+          <NoNewlineIcon />
+        </span>
+      )}
     </div>
   );
 }
@@ -82,12 +92,15 @@ export type CodeViewProps = {
   // any identifier opens a deeper peek). Each handler's `e.currentTarget` is that
   // line's `.linetext`; the row's `data-ln` recovers which line it is.
   lsp?: CodeCellLsp;
+  // When true, the file has no trailing newline — draw the end-of-file
+  // indicator on the last rendered line (mirrors the diff view's marker).
+  noTrailingNewline?: boolean;
 };
 
 export type CodeMark = { line: number; ranges: [number, number][]; className: string };
 
 export default forwardRef<HTMLDivElement, CodeViewProps>(function CodeView(
-  { lines, lang, startLine = 1, targetLine, tableClassName, marks, lsp },
+  { lines, lang, startLine = 1, targetLine, tableClassName, marks, lsp, noTrailingNewline },
   ref,
 ) {
   // Highlight the whole content in one pass, then index per line — preserves
@@ -110,7 +123,7 @@ export default forwardRef<HTMLDivElement, CodeViewProps>(function CodeView(
               <tr className={`row ${targetLine === ln ? 'target' : ''}`} key={ln} data-ln={ln}>
                 <td className="ln">{ln}</td>
                 <td className="code">
-                  <CodeCell html={cellHtml} lsp={lsp} />
+                  <CodeCell html={cellHtml} lsp={lsp} noNewline={noTrailingNewline && i === lines.length - 1} />
                 </td>
               </tr>
             );

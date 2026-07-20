@@ -85,3 +85,35 @@ describe('Codebase find-in-file (Ctrl-F)', () => {
     await waitFor(() => expect(screen.queryByPlaceholderText('Find in file…')).toBeNull());
   });
 });
+
+describe('Codebase no-newline-at-EOF indicator', () => {
+  beforeEach(() => installDomStubs());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('marks the last line when the file has no trailing newline', async () => {
+    installApi('const a = 1;\nconst b = 2;');
+    const { container } = render(<CodebaseFileView projectId="p1" filePath="src/foo.ts" revision={null} />);
+    await screen.findByText('src/foo.ts');
+
+    const markers = await waitFor(() => {
+      const found = container.querySelectorAll('.no-newline');
+      expect(found.length).toBe(1);
+      return found;
+    });
+    // …and it sits on the last rendered row, not an earlier one.
+    const rows = container.querySelectorAll('tr[data-ln]');
+    expect(rows[rows.length - 1].contains(markers[0])).toBe(true);
+  });
+
+  it('shows no indicator when the file ends with a newline', async () => {
+    installApi('const a = 1;\nconst b = 2;\n');
+    const { container } = render(<CodebaseFileView projectId="p1" filePath="src/foo.ts" revision={null} />);
+    await screen.findByText('src/foo.ts');
+    // wait for content to render, then assert no marker
+    await waitFor(() => expect(container.querySelectorAll('tr[data-ln]').length).toBe(2));
+    expect(container.querySelectorAll('.no-newline').length).toBe(0);
+  });
+});

@@ -1450,6 +1450,7 @@ const FileDiff = React.memo(function FileDiff({
             <CodeCell
               html={lineHtml}
               sign={l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
+              noNewline={l.noNewline}
               addTitle="Comment on this line — drag to select a range"
               onAddComment={
                 readOnly
@@ -1644,6 +1645,7 @@ const FileDiff = React.memo(function FileDiff({
           <CodeCell
             html={cell.html}
             sign={l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
+            noNewline={l.noNewline}
             addTitle="Comment on this line — drag to select a range"
             onAddComment={
               side && !readOnly

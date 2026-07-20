@@ -112,6 +112,9 @@ export default function CodebaseFileView({
     const content = data.content.endsWith('\n') ? data.content.slice(0, -1) : data.content;
     return content.length ? content.split('\n') : [];
   }, [data]);
+  // A non-empty file whose content doesn't end in a newline — mark its last
+  // line, matching how the diff view flags the same condition.
+  const noTrailingNewline = !!data && !data.binary && !data.truncated && !!data.content && !data.content.endsWith('\n');
 
   // ---- LSP peek: click an identifier → definition / references / type ------
   // Same gesture and side sheet as the review view (lsp-peek.tsx), but sourced
@@ -306,6 +309,7 @@ export default function CodebaseFileView({
           targetLine={targetLine ?? null}
           tableClassName="codebase-lines"
           lsp={lsp}
+          noTrailingNewline={noTrailingNewline}
         />
       </div>
       {peek && peekSource && <LspSheet source={peekSource} target={peek} onClose={() => setPeek(null)} />}

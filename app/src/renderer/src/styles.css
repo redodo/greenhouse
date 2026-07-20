@@ -3675,6 +3675,16 @@ tr.hunk.gap-only td {
   width: 1ch;
   color: var(--muted);
 }
+/* "No newline at end of file" marker — a small circle-minus after the code
+   text of a file's last line (code + diff views), mirroring GitHub's cue. */
+.no-newline {
+  display: inline-flex;
+  vertical-align: text-bottom;
+  align-items: center;
+  margin-left: 6px;
+  color: var(--status-error);
+  cursor: default;
+}
 .add-comment {
   position: absolute;
   left: -2px;
