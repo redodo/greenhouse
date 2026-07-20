@@ -967,11 +967,16 @@ export class Orchestrator extends EventEmitter {
 
   // The on-disk tree the review view + LSP read for a task. While the task is
   // in flight this is the live clone (checked out at head_commit, so RIGHT-side
-  // diff line numbers map straight onto it). Once the task is adopted/merged the
-  // clone is gone (destroyTask wiped workspace_dir) — so materialize a read-only
-  // checkout of the reviewed revision (adopted_sha) from the host repo on demand
-  // and reuse it, which is what makes LSP work on finished requests.
+  // diff line numbers map straight onto it). Once the task is adopted/merged,
+  // destroyTask wipes workspace_dir in the background (deferDestroyTask) rather
+  // than before the human sees the result — so this checks lifecycle rather
+  // than clone existence, otherwise a review peek that lands mid-teardown could
+  // read a clone that's concurrently being rm -rf'd out from under it. Once
+  // it's gone this materializes a read-only checkout of the reviewed revision
+  // (adopted_sha) from the host repo on demand and reuses it, which is what
+  // makes LSP work on finished requests.
   taskRepoDir(task) {
+    if (['ADOPTED', 'MERGED'].includes(task.lifecycle)) return this.materializeTaskRevision(task);
     const clone = this.cloneRepoDir(task);
     if (fs.existsSync(clone)) return clone;
     return this.materializeTaskRevision(task);
@@ -1493,8 +1498,8 @@ export class Orchestrator extends EventEmitter {
       adopted_base_sha: baseSha,
     });
     this.persistActivity(taskId); // snapshot before the workspace is wiped
-    await this.destroyTask(taskId);
     this.emit('task:updated', this.getTask(taskId));
+    this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
     return result;
   }
 
@@ -1542,8 +1547,8 @@ export class Orchestrator extends EventEmitter {
       adopted_base_sha: baseSha,
     });
     this.persistActivity(taskId); // snapshot before the workspace is wiped
-    await this.destroyTask(taskId);
     this.emit('task:updated', this.getTask(taskId));
+    this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
     return result;
   }
 
@@ -1574,8 +1579,8 @@ export class Orchestrator extends EventEmitter {
       adopted_base_sha: baseSha,
     });
     this.persistActivity(taskId); // snapshot before the workspace is wiped
-    await this.destroyTask(taskId);
     this.emit('task:updated', this.getTask(taskId));
+    this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
     return result;
   }
 
@@ -2678,6 +2683,20 @@ export class Orchestrator extends EventEmitter {
   }
 
   // ---- teardown ------------------------------------------------------------
+
+  // Adopt/Merge/Force-apply only need destroyTask's *side effects* eventually —
+  // the human-visible state (lifecycle/adopted_*) is already committed and
+  // emitted by the time this is called. Tearing down the LSP server, the agent
+  // container, and (especially) `rmWorkspace`'s recursive delete of the whole
+  // clone can take several seconds on a real repo; running it as a fire-and-
+  // forget deferred job instead of awaiting it inline is what makes Adopt/Merge
+  // return to the human immediately instead of blocking on cleanup they can't
+  // see and don't need to wait for.
+  deferDestroyTask(taskId) {
+    this.destroyTask(taskId).catch((e) => {
+      process.stderr.write(`[destroyTask ${taskId}] deferred teardown failed: ${e?.stack || e}\n`);
+    });
+  }
 
   // Free the task's resources (container + workspace) but keep its DB rows.
   // Used by Adopt, which keeps the task as history.

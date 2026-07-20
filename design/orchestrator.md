@@ -307,8 +307,10 @@ no container exec needed.
   1. rebase `task/<id>` onto the current base tip in the clone (clean by
      precondition);
   2. fast-forward the host `base_branch` to the rebased tip;
-  3. `lifecycle=ADOPTED`; destroy container + workspace dir (`container-sandbox.md`
-     §9).
+  3. `lifecycle=ADOPTED`, committed and reported to the human immediately; the
+     container + workspace dir (`container-sandbox.md` §9) are then destroyed
+     as a deferred background job, since that teardown is the slow part and
+     the human doesn't need to wait on it.
 
   Caveat: if `base_branch` is the *checked-out* branch in the host working tree, a
   plain ref update is refused — needs a working-tree-aware update (or refuse Adopt
