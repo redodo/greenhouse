@@ -310,6 +310,22 @@ function buildFileTree(files: DiffFile[]): TreeEntry[] {
   return root;
 }
 
+function flattenTree(entries: TreeEntry[]): DiffFile[] {
+  const out: DiffFile[] = [];
+  for (const e of entries) {
+    if (e.kind === 'file') out.push(e.file);
+    else out.push(...flattenTree(e.children));
+  }
+  return out;
+}
+
+// Reorders files to match the file-tree's directory-first, alphabetical
+// order, so the diff sections below scroll in the same order the sidebar
+// lists them in (git's own diff order doesn't group directories together).
+function sortFilesLikeTree(files: DiffFile[]): DiffFile[] {
+  return flattenTree(buildFileTree(files));
+}
+
 const fileDomId = (path: string) => `file:${path}`;
 
 function TreeNode({
@@ -721,10 +737,11 @@ export default function ReviewView({
 
   // Computed before the early returns below (and the eager-paths useMemo
   // right after) so hook order stays identical across tabs/loading states —
-  // `files`'s identity is otherwise stable (review.diff.files/viewFiles
+  // `rawFiles`'s identity is otherwise stable (review.diff.files/viewFiles
   // don't change reference except on an actual reload), so it's a fine
-  // useMemo dependency.
-  const files = review ? (view === 'ALL' ? review.diff.files : (viewFiles ?? [])) : EMPTY_FILES;
+  // useMemo dependency; `files` is re-sorted to match the tree order.
+  const rawFiles = review ? (view === 'ALL' ? review.diff.files : (viewFiles ?? [])) : EMPTY_FILES;
+  const files = useMemo(() => sortFilesLikeTree(rawFiles), [rawFiles]);
   // Which files default to fully rendered on first mount, instead of a
   // lazy placeholder: everything up to a few screens' worth of estimated
   // height. Below that, a file only mounts once IntersectionObserver
