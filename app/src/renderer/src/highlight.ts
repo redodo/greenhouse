@@ -5,6 +5,11 @@ import hljs from 'highlight.js'; // full bundle: covers Dockerfile, ini/toml, ko
 // to pull it in and none silently relies on another being mounted for colours to
 // exist (harmonized code rendering, design/code-rendering-spike.md).
 import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
+import hcl from './hcl-lang';
+
+// highlight.js has no bundled Terraform/HCL grammar (see hcl-lang.ts), unlike
+// every other language below which ships with the 'full bundle' import above.
+hljs.registerLanguage('hcl', hcl);
 
 // Map file extensions to highlight.js languages (only those in the 'common'
 // bundle; unknown → no highlighting, plain escaped text).
@@ -42,6 +47,9 @@ const EXT_LANG: Record<string, string> = {
   ini: 'ini',
   cfg: 'ini',
   conf: 'ini',
+  tf: 'hcl',
+  tfvars: 'hcl',
+  hcl: 'hcl',
   ex: 'elixir',
   exs: 'elixir',
   lua: 'lua',

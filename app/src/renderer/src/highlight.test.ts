@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { wrapRanges, highlightFencedCode, parseMarkdownSegments } from './highlight';
+import { wrapRanges, highlightFencedCode, parseMarkdownSegments, langFor } from './highlight';
 
 describe('wrapRanges', () => {
   it('wraps a plaintext char range across hljs token spans', () => {
@@ -29,6 +29,37 @@ describe('highlightFencedCode', () => {
     const out = highlightFencedCode('<script>alert(1)</script>', 'not-a-lang');
     expect(out).toContain('&lt;script&gt;');
     expect(out).not.toContain('<script>');
+  });
+});
+
+describe('langFor', () => {
+  it('maps Terraform/HCL extensions to the hcl grammar', () => {
+    expect(langFor('infra/database.tf')).toBe('hcl');
+    expect(langFor('prod.tfvars')).toBe('hcl');
+    expect(langFor('.terraform.lock.hcl')).toBe('hcl');
+  });
+});
+
+describe('highlightFencedCode (hcl)', () => {
+  it('highlights resource blocks, interpolation and heredocs', () => {
+    const out = highlightFencedCode(
+      [
+        'resource "google_sql_database" "default" {',
+        '  name  = "${local.service_name}"',
+        '  count = 1',
+        '  filter = chomp(<<-EOT',
+        '    a query',
+        '  EOT',
+        '  )',
+        '}',
+      ].join('\n'),
+      'hcl',
+    );
+    expect(out).toContain('hljs-keyword'); // resource
+    expect(out).toContain('hljs-attr'); // name / count / filter
+    expect(out).toContain('hljs-subst'); // ${local.service_name}
+    expect(out).toContain('hljs-number'); // 1
+    expect(out).toContain('EOT'); // heredoc body survives
   });
 });
 
