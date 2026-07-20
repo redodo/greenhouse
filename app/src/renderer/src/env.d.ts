@@ -81,6 +81,18 @@ export type Commit = {
   date: string;
   body?: string;
 };
+export type CheckStatus = 'pending' | 'running' | 'passed' | 'failed' | 'error';
+export type CheckRun = {
+  id: string;
+  name: string;
+  command: string;
+  status: CheckStatus;
+  exitCode: number | null;
+  output: string | null;
+  headCommit: string | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+};
 export type Review = {
   task: Task;
   diff: { files: DiffFile[] };
@@ -92,6 +104,8 @@ export type Review = {
   adopted: boolean;
   adoptedBranch: string | null;
   viewedFiles: Record<string, string>;
+  checks: CheckRun[];
+  checksConfigured: boolean;
 };
 export type DiffResult = { ref: string; files: DiffFile[]; error?: string };
 export type ActivityItem = {
@@ -384,6 +398,7 @@ declare global {
       openExternal(url: string): Promise<boolean>;
       refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
       rebaseWithAgent(taskId: string): Promise<void>;
+      runChecks(taskId: string): Promise<{ checks: CheckRun[] }>;
       destroyTask(taskId: string): Promise<boolean>;
       deleteTask(taskId: string): Promise<boolean>;
       retryTask(taskId: string): Promise<void>;

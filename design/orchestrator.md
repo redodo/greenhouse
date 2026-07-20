@@ -358,9 +358,58 @@ Orchestrator → renderer (push), so the inbox and review view stay live:
 - `thread:updated` (agent reply/dispute/resolve; re-anchor results)
 - `task:blocked` (rate-limit + wake time)
 - `task:failed` (error detail)
+- `checks:updated` (a CI check's status changed; §12)
 
 Renderer → orchestrator (commands): create task, answer clarification, submit
-review, rebase-with-agent, adopt, abandon, prune.
+review, rebase-with-agent, adopt, abandon, prune, run-checks (§12).
+
+---
+
+## 12. CI checks
+
+A GitHub-PR-style "checks" surface, run per request and shown in the review's
+Checks tab alongside the built-in Mergeability + Agent status.
+
+**Opt-in via a repo-committed manifest.** A repo enables checks by committing
+`.adoption/checks.yaml` (sibling of the `.adoption/Containerfile` in
+`container-sandbox.md`). It is deliberately **not** Google Cloud Build's
+`cloudbuild.yaml`: real Cloud Build runs each step in its own
+`gcr.io/cloud-builders/*` image pulled over the network and often needs GCP
+credentials — infeasible under the sandbox's Anthropic-only egress allowlist
+(`container-sandbox.md` §8). Instead this is a minimal, same-shape manifest
+whose steps run as plain shell commands **inside the task's own container**:
+
+```yaml
+checks:
+  - name: build
+    run: cd app && bun install && bun run build
+  - name: test
+    run: |
+      cd app
+      bun run test
+```
+
+Each check's `run` is executed with `bash -lc` in the clone's `/workspace/repo`
+(so it reuses whatever toolchain `.adoption/Containerfile` installed); `name`
+labels it; the **exit code** decides pass/fail. Unlike `.adoption/Containerfile`
+(read only from the base branch, since it can alter the sandbox), the manifest
+is read from the task's **working tree at head**, so a request that adds/edits a
+check runs the new version — GitHub-Actions-style. The parser
+(`orchestrator/src/checks.js`) is a tiny dependency-free YAML subset (top-level
+`checks:` optional; `|`/`>` block scalars; unknown keys ignored).
+
+**Execution.** `runTaskChecks` mirrors `recomputeMergeability` as a host-driven
+refresh: it fires automatically after every `submit_for_review` (against the new
+head) and on demand from the Checks tab's *Run checks* button (`runChecks`
+command). Because the commands run *inside* the container, it thaws a
+review-frozen container first (idempotently unthawing before each exec, since
+the turn-end freeze can land mid-run and an exec against a paused cgroup would
+hang), bounds each check with a hard wall-clock timeout, and re-freezes an
+`AWAITING_REVIEW` container it thawed. A run **replaces** the task's prior
+`check_run` rows wholesale — the table is a *snapshot* against the current head,
+not a history. Each status transition emits `checks:updated`, so the tab streams
+live. Checks are **advisory only**: a red check never gates Adopt/Merge (that
+stays purely mergeability-gated, §8) — it's information for the human reviewer.
 
 ---
 

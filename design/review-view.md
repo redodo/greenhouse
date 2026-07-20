@@ -155,7 +155,13 @@ human clicks Submit Review → review.state='submitted'
 agent round (reply/dispute/resolve + new commits) → submit_for_review
                       → head_commit advances → RE-ANCHOR all open threads (§5)
                       → recompute mergeability, refresh diff
+                      → re-run CI checks against the new head (orchestrator.md §12)
 ```
+
+The review's **Checks tab** shows, GitHub-style: the host-computed Mergeability
+and Agent status, plus the repo's CI checks (`.adoption/checks.yaml` commands
+run per submission — `orchestrator.md` §12). CI checks are advisory: they never
+gate Adopt/Merge.
 
 Re-anchoring (recomputing every thread's display position) runs whenever the
 commit a thread is anchored against is no longer the current head/base, i.e.:

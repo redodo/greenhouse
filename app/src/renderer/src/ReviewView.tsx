@@ -17,6 +17,7 @@ import {
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 import { DiffUnifiedIcon, DiffSplitIcon } from './icons';
+import ChecksTab from './ChecksTab';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -582,7 +583,10 @@ export default function ReviewView({
   useEffect(() => {
     load();
     return window.api.onEvent(({ name, data }) => {
-      if ((name === 'thread:updated' || name === 'task:updated') && (!data || data.taskId === taskId || data.id === taskId)) {
+      if (
+        (name === 'thread:updated' || name === 'task:updated' || name === 'checks:updated') &&
+        (!data || data.taskId === taskId || data.id === taskId)
+      ) {
         load();
       }
     });
@@ -871,6 +875,17 @@ export default function ReviewView({
     await window.api.rebaseWithAgent(taskId);
     load();
   };
+  const runChecks = async () => {
+    setBusy('running-checks');
+    try {
+      await window.api.runChecks(taskId);
+    } catch (e: any) {
+      alert('Running checks failed: ' + (e?.message || e));
+    } finally {
+      setBusy('');
+      load();
+    }
+  };
 
   // ---- Commits tab (GitHub-style commit list; click → that commit's diff) --
   if (tab === 'commits') {
@@ -899,61 +914,19 @@ export default function ReviewView({
     );
   }
 
-  // ---- Checks tab (mergeability + agent state, GitHub-checks style) --------
+  // ---- Checks tab (mergeability + agent state + CI checks, GitHub-style) ----
   if (tab === 'checks') {
-    const merge = review.mergeability;
-    const mergeState = review.adopted || merge === 'CLEAN' ? 'ok' : merge === 'CONFLICTS' ? 'fail' : 'neutral';
     return (
-      <div className="review-panel">
-        <div className="checks">
-          <div className={`check ${mergeState}`}>
-            <span className="check-icon">{mergeState === 'ok' ? '✓' : mergeState === 'fail' ? '✕' : '·'}</span>
-            <div className="check-main">
-              <span className="check-name">Mergeability</span>
-              <span className="check-desc">
-                {review.adopted
-                  ? review.task.lifecycle === 'MERGED'
-                    ? `merged into ${review.adoptedBranch}`
-                    : `adopted as ${review.adoptedBranch}`
-                  : merge === 'CLEAN'
-                    ? `merges cleanly into ${base}`
-                    : merge === 'CONFLICTS'
-                      ? `has conflicts with ${base}`
-                      : `not checked against ${base} yet`}
-              </span>
-            </div>
-            {!readOnly && (
-              <div className="check-actions">
-                <button onClick={refresh} disabled={!!busy || working} title={`git fetch origin + recheck against ${base}`}>
-                  {busy === 'refreshing' ? 'Refreshing…' : 'Refresh'}
-                </button>
-                {merge === 'CONFLICTS' && !working && (
-                  <button onClick={rebase} title={`Have the agent rebase onto ${base}`}>
-                    Rebase onto {base}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-          <div className={`check ${review.task.paused ? 'neutral' : working ? 'busy' : 'ok'}`}>
-            <span className="check-icon">
-              {review.task.paused ? '⏸' : working ? <span className="spinner" /> : '✓'}
-            </span>
-            <div className="check-main">
-              <span className="check-name">Agent</span>
-              <span className="check-desc">
-                {review.task.paused
-                  ? 'paused'
-                  : review.task.run_state === 'running'
-                    ? 'working on this request'
-                    : review.task.run_state === 'blocked'
-                      ? 'rate-limited — waiting to resume'
-                      : 'idle'}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <ChecksTab
+        review={review}
+        base={base}
+        working={working}
+        readOnly={readOnly}
+        busy={busy}
+        onRefresh={refresh}
+        onRebase={rebase}
+        onRunChecks={runChecks}
+      />
     );
   }
 

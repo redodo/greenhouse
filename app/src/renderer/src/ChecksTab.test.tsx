@@ -1,0 +1,151 @@
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import ChecksTab from './ChecksTab';
+import type { CheckRun, Review } from './env';
+
+function makeReview(overrides: Partial<Review> = {}): Review {
+  return {
+    task: { lifecycle: 'AWAITING_REVIEW', run_state: 'idle', paused: 0 },
+    diff: { files: [] },
+    diffError: null,
+    threads: [],
+    commits: [],
+    mergeability: 'CLEAN',
+    headCommit: 'abc123',
+    adopted: false,
+    adoptedBranch: null,
+    viewedFiles: {},
+    checks: [],
+    checksConfigured: false,
+    ...overrides,
+  } as unknown as Review;
+}
+
+function check(overrides: Partial<CheckRun> = {}): CheckRun {
+  return {
+    id: 'ck1',
+    name: 'build',
+    command: 'bun run build',
+    status: 'passed',
+    exitCode: 0,
+    output: null,
+    headCommit: 'abc123',
+    startedAt: 1000,
+    finishedAt: 4200,
+    ...overrides,
+  };
+}
+
+const noop = () => {};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('ChecksTab CI checks', () => {
+  it('always shows the built-in Mergeability + Agent checks', () => {
+    render(
+      <ChecksTab
+        review={makeReview()}
+        base="main"
+        working={false}
+        readOnly={false}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={noop}
+      />,
+    );
+    expect(screen.getByText('Mergeability')).toBeTruthy();
+    expect(screen.getByText('Agent')).toBeTruthy();
+    expect(screen.getByText('merges cleanly into main')).toBeTruthy();
+  });
+
+  it('prompts to add a manifest when no checks are configured', () => {
+    render(
+      <ChecksTab
+        review={makeReview({ checksConfigured: false })}
+        base="main"
+        working={false}
+        readOnly={false}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={noop}
+      />,
+    );
+    expect(screen.getByText('No checks configured')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /run checks/i })).toBeNull();
+  });
+
+  it('renders each check with status + a duration, and its output on demand', () => {
+    render(
+      <ChecksTab
+        review={makeReview({
+          checksConfigured: true,
+          checks: [
+            check({ id: 'a', name: 'build', status: 'passed', startedAt: 1000, finishedAt: 4200 }),
+            check({
+              id: 'b',
+              name: 'test',
+              command: 'bun run test',
+              status: 'failed',
+              exitCode: 1,
+              output: '2 tests failed',
+              startedAt: 1000,
+              finishedAt: 2500,
+            }),
+          ],
+        })}
+        base="main"
+        working={false}
+        readOnly={false}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={noop}
+      />,
+    );
+    expect(screen.getByText('build')).toBeTruthy();
+    expect(screen.getByText('test')).toBeTruthy();
+    expect(screen.getByText('passed · 3.2s')).toBeTruthy();
+    expect(screen.getByText('failed · exit 1 · 1.5s')).toBeTruthy();
+    // failed check's captured output is available in an expander
+    expect(screen.getByText('2 tests failed')).toBeTruthy();
+  });
+
+  it('offers Re-run and calls onRunChecks', async () => {
+    const onRunChecks = vi.fn();
+    render(
+      <ChecksTab
+        review={makeReview({ checksConfigured: true, checks: [check()] })}
+        base="main"
+        working={false}
+        readOnly={false}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={onRunChecks}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Re-run' }));
+    expect(onRunChecks).toHaveBeenCalledOnce();
+  });
+
+  it('disables the run button while a check is running', () => {
+    render(
+      <ChecksTab
+        review={makeReview({ checksConfigured: true, checks: [check({ status: 'running' })] })}
+        base="main"
+        working={false}
+        readOnly={false}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={noop}
+      />,
+    );
+    const btn = screen.getByRole('button', { name: 'Running…' }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+  });
+});

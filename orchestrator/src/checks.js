@@ -1,0 +1,175 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+// CI checks for a request (design/orchestrator.md §12).
+//
+// A repo opts in by committing a Greenhouse-specific checks manifest at
+// `.adoption/checks.yaml` (sibling of the existing `.adoption/Containerfile`).
+// It is deliberately NOT Google Cloud Build's `cloudbuild.yaml`: real Cloud
+// Build runs each step in its own `gcr.io/cloud-builders/*` image pulled over
+// the network and often needs GCP credentials — infeasible under the sandbox's
+// Anthropic-only egress allowlist (design/container-sandbox.md §8). Instead we
+// define our own minimal, same-shape manifest whose steps run as plain shell
+// commands inside the task's own container. Format:
+//
+//   # .adoption/checks.yaml
+//   checks:
+//     - name: build
+//       run: cd app && bun install && bun run build
+//     - name: test
+//       run: |
+//         cd app
+//         bun run test
+//
+// Each check's `run` is executed with `bash -lc` in the clone's /workspace/repo,
+// so a check reuses whatever toolchain the project's `.adoption/Containerfile`
+// installed. `name` labels it in the review's Checks tab; the exit code decides
+// pass/fail. The top-level `checks:` key is optional (a bare top-level list is
+// also accepted).
+
+export const CHECKS_FILES = ['.adoption/checks.yaml', '.adoption/checks.yml'];
+
+// Strip a single layer of matching surrounding quotes from a scalar.
+function unquote(s) {
+  if (s.length >= 2 && ((s[0] === '"' && s.endsWith('"')) || (s[0] === "'" && s.endsWith("'")))) {
+    return s.slice(1, -1);
+  }
+  return s;
+}
+
+const stripInlineComment = (s) => {
+  // Drop a trailing ` # ...` comment from an unquoted scalar (leave `#` that is
+  // part of a quoted value or glued to text alone).
+  if (s[0] === '"' || s[0] === "'") return s;
+  const m = s.match(/\s#.*$/);
+  return m ? s.slice(0, m.index) : s;
+};
+
+// Parse the tiny YAML subset the checks manifest uses. Returns
+// { checks: [{ name, run }], errors: [string] }. Intentionally forgiving:
+// unknown keys are ignored (forward-compat), tabs count as two spaces, and a
+// list item may carry its first key inline (`- name: build`). `run` may be an
+// inline scalar or a `|` block scalar (`>` is accepted as folded).
+export function parseChecks(text) {
+  const checks = [];
+  const errors = [];
+  const lines = String(text || '').split(/\r?\n/);
+  const indentOf = (s) => s.replace(/\t/g, '  ').match(/^ */)[0].length;
+
+  // Read the value after `key:`. For a `|`/`>` block scalar, consume following
+  // lines indented deeper than the key and return them joined; otherwise the
+  // inline scalar. `keyIndent` is the indent of the key's own line.
+  const readValue = (valTok, keyIndent, start) => {
+    const t = valTok.trim();
+    if (t === '|' || t === '|-' || t === '>' || t === '>-') {
+      const fold = t[0] === '>';
+      const block = [];
+      let base = null;
+      let j = start;
+      for (; j < lines.length; j++) {
+        if (lines[j].trim() === '') {
+          block.push('');
+          continue;
+        }
+        if (indentOf(lines[j]) <= keyIndent) break;
+        const norm = lines[j].replace(/\t/g, '  ');
+        if (base === null) base = norm.match(/^ */)[0].length;
+        block.push(norm.slice(base));
+      }
+      while (block.length && block[block.length - 1] === '') block.pop();
+      return { value: block.join(fold ? ' ' : '\n'), next: j };
+    }
+    return { value: unquote(stripInlineComment(t).trim()), next: start };
+  };
+
+  const setKey = (item, key, value) => {
+    const k = key.toLowerCase();
+    if (k === 'name' || k === 'run') item[k] = value;
+    // other keys ignored (forward-compat)
+  };
+
+  let cur = null;
+  const flush = () => {
+    if (cur) checks.push(cur);
+    cur = null;
+  };
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed[0] === '#' || /^checks:\s*(#.*)?$/.test(trimmed)) {
+      i++;
+      continue;
+    }
+    const li = line.match(/^(\s*)-\s+(.*)$/);
+    if (li) {
+      flush();
+      cur = {};
+      const keyIndent = indentOf(line);
+      i++;
+      const kv = li[2].match(/^([A-Za-z_][\w-]*):\s*(.*)$/);
+      if (kv) {
+        const { value, next } = readValue(kv[2], keyIndent, i);
+        setKey(cur, kv[1], value);
+        i = next;
+      } else {
+        errors.push(`line ${i}: list item is not a "key: value" mapping`);
+      }
+      continue;
+    }
+    const kv = line.match(/^(\s*)([A-Za-z_][\w-]*):\s*(.*)$/);
+    if (kv && cur) {
+      const keyIndent = kv[1].length;
+      i++;
+      const { value, next } = readValue(kv[3], keyIndent, i);
+      setKey(cur, kv[2], value);
+      i = next;
+      continue;
+    }
+    errors.push(`line ${i + 1}: could not parse "${trimmed}"`);
+    i++;
+  }
+  flush();
+
+  // Validate + normalize: a check needs a non-empty `run`; auto-name the rest.
+  const normalized = [];
+  checks.forEach((c, idx) => {
+    const run = (c.run || '').trim();
+    if (!run) {
+      errors.push(`check ${idx + 1}${c.name ? ` ("${c.name}")` : ''}: missing "run" command`);
+      return;
+    }
+    normalized.push({ name: (c.name || '').trim() || `check ${idx + 1}`, run });
+  });
+  return { checks: normalized, errors };
+}
+
+// Locate and parse the checks manifest under a repo working tree. Returns
+// { found, path, checks, errors }. `found` distinguishes "no manifest" (opt-out,
+// no checks run) from "manifest with zero valid checks" (a config error worth
+// surfacing).
+export function readChecksConfig(repoDir) {
+  for (const rel of CHECKS_FILES) {
+    const abs = path.join(repoDir, rel);
+    let text;
+    try {
+      text = fs.readFileSync(abs, 'utf8');
+    } catch {
+      continue;
+    }
+    return { found: true, path: rel, ...parseChecks(text) };
+  }
+  return { found: false, path: null, checks: [], errors: [] };
+}
+
+// Cheap existence probe for getReview (avoids parsing on every review read).
+export function hasChecksConfig(repoDir) {
+  return CHECKS_FILES.some((rel) => {
+    try {
+      return fs.statSync(path.join(repoDir, rel)).isFile();
+    } catch {
+      return false;
+    }
+  });
+}

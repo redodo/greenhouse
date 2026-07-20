@@ -31,6 +31,7 @@ for (const ev of [
   'preview:added',
   'preview:launched',
   'preview:stopped',
+  'checks:updated',
   'token:setup',
   'token:updated',
   'accounts:updated',
@@ -101,6 +102,7 @@ const handlers = {
   closePreview: (args) => orch.closePreview(args),
   refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),
   rebaseWithAgent: ({ taskId }) => orch.rebaseWithAgent(taskId),
+  runChecks: ({ taskId }) => orch.runChecks({ taskId }),
   destroyTask: async ({ taskId }) => {
     await orch.destroyTask(taskId);
     return true;

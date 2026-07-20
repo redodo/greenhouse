@@ -152,12 +152,32 @@ CREATE TABLE IF NOT EXISTS preview (
   created_at  INTEGER NOT NULL
 );
 
+-- CI checks (design/orchestrator.md §12): one row per check defined in the
+-- repo's .adoption/checks.yaml, holding the LATEST run of that check for the
+-- task. A run replaces the task's prior rows wholesale (runTaskChecks deletes
+-- then re-inserts), so this is a snapshot of the current checks against
+-- head_commit, not a history — analogous to GitHub's per-PR check runs.
+CREATE TABLE IF NOT EXISTS check_run (
+  id          TEXT PRIMARY KEY,
+  task_id     TEXT NOT NULL,
+  name        TEXT NOT NULL,        -- check label (from .adoption/checks.yaml)
+  command     TEXT NOT NULL,        -- the shell command run in the container's /workspace/repo
+  status      TEXT NOT NULL,        -- pending | running | passed | failed | error
+  exit_code   INTEGER,              -- process exit code (null until it exits)
+  output      TEXT,                 -- captured tail of combined stdout+stderr
+  head_commit TEXT,                 -- the head the check ran against
+  started_at  INTEGER,
+  finished_at INTEGER,
+  created_at  INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_message_task ON message(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
 CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_check_run_task ON check_run(task_id, created_at);
 `;
 
 // Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS

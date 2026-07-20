@@ -24,6 +24,7 @@ import {
 } from './token.js';
 import { readAccounts, writeAccounts, newAccountId, publicAccount } from './accounts.js';
 import { readSettings, writeSettings } from './settings.js';
+import { readChecksConfig, hasChecksConfig } from './checks.js';
 import {
   git,
   structuredDiff,
@@ -57,6 +58,39 @@ import { extractAttachments, extractPoster, mountEmbeddedImages } from './attach
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
+
+// CI-checks tuning (design/orchestrator.md §12): hard per-check wall-clock cap
+// (bounds a hung/interactive command) and how much of each check's combined
+// stdout+stderr we keep (the tail, where failures usually are).
+const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
+const CHECK_OUTPUT_MAX = 16 * 1024;
+
+const tailString = (s, max) => (s.length > max ? s.slice(s.length - max) : s);
+
+// Run one check's command inside the task container, capturing exit code +
+// output and killing it past `timeoutMs` (podman's run() has no timeout, so we
+// grab the child via onSpawn and SIGKILL it). Never rejects.
+function execCheck(container, command, timeoutMs) {
+  return new Promise((resolve) => {
+    let timedOut = false;
+    let timer = null;
+    run(['exec', container, 'bash', '-lc', `cd /workspace/repo && ${command}`], {
+      onSpawn: (p) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          try {
+            p.kill('SIGKILL');
+          } catch {
+            /* already gone */
+          }
+        }, timeoutMs);
+      },
+    }).then((res) => {
+      if (timer) clearTimeout(timer);
+      resolve({ ...res, timedOut });
+    });
+  });
+}
 
 // Claude Code's own configured model, read from the host's `claude` settings
 // (not the Configuration-modal's `settings.js`, which is this app's separate
@@ -1201,7 +1235,130 @@ export class Orchestrator extends EventEmitter {
       adopted: refs.adopted,
       adoptedBranch: task.adopted_branch,
       viewedFiles: JSON.parse(task.viewed_files || '{}'),
+      checks: this.getChecks(taskId),
+      checksConfigured: this.hasChecks(task),
     };
+  }
+
+  // ---- CI checks (design/orchestrator.md §12) ------------------------------
+
+  // Current checks for a task (latest run of each), for the review's Checks tab.
+  getChecks(taskId) {
+    return this.db
+      .prepare(
+        `SELECT id, name, command, status,
+                exit_code AS exitCode, output,
+                head_commit AS headCommit,
+                started_at AS startedAt, finished_at AS finishedAt
+           FROM check_run WHERE task_id=? ORDER BY created_at`,
+      )
+      .all(taskId);
+  }
+
+  // Does this task's repo define a `.adoption/checks.yaml`? True also when a
+  // prior run left rows behind (e.g. an adopted task whose live clone is gone),
+  // so the Checks tab keeps showing the last result rather than "not configured".
+  hasChecks(task) {
+    const clone = this.cloneRepoDir(task);
+    if (fs.existsSync(clone) && hasChecksConfig(clone)) return true;
+    return this.db.prepare(`SELECT 1 FROM check_run WHERE task_id=? LIMIT 1`).get(task.id) != null;
+  }
+
+  // Run the repo's `.adoption/checks.yaml` checks against the task's head, in
+  // its own container (design/orchestrator.md §12). Mirrors recomputeMergeability
+  // as a host-triggered, per-submit refresh — but the commands run *inside* the
+  // container (execRepo territory), so we thaw a frozen review container first
+  // and re-freeze it after. Replaces the task's prior check rows wholesale; each
+  // check's exit code decides pass/fail. Advisory only — never gates Adopt/Merge.
+  // Fire-and-forget safe (returns the final rows; callers may ignore).
+  async runTaskChecks(taskId, { trigger = 'manual' } = {}) {
+    const task = this.getTask(taskId);
+    if (!task) return { checks: [] };
+    // Only meaningful while a live container + clone exist.
+    if (!task.container || !['WORKING', 'AWAITING_REVIEW', 'REBASING'].includes(task.lifecycle)) {
+      return { checks: this.getChecks(taskId) };
+    }
+    this._checksBusy ||= new Set();
+    if (this._checksBusy.has(taskId)) return { checks: this.getChecks(taskId) }; // a run is already in flight
+    this._checksBusy.add(taskId);
+    const container = task.container;
+    let wasPaused = false;
+    try {
+      const cfg = readChecksConfig(this.cloneRepoDir(task));
+      // A fresh run replaces the prior one entirely (snapshot, not history).
+      this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
+      if (!cfg.checks.length) {
+        this.emit('checks:updated', { taskId });
+        return { checks: [], errors: cfg.errors };
+      }
+      const head = task.head_commit || null;
+      const ins = this.db.prepare(
+        `INSERT INTO check_run (id,task_id,name,command,status,head_commit,created_at)
+         VALUES (?,?,?,?,'pending',?,?)`,
+      );
+      const rows = cfg.checks.map((c) => {
+        const id = randomUUID().slice(0, 8);
+        ins.run(id, taskId, c.name, c.run, head, now());
+        return { id, ...c };
+      });
+      this.emit('checks:updated', { taskId });
+
+      // Thaw if frozen for review; remember so we can restore the frozen state.
+      try {
+        wasPaused = await isPaused(container);
+      } catch {
+        /* treat as not paused */
+      }
+      const upd = this.db.prepare(
+        `UPDATE check_run SET status=?, exit_code=?, output=?, started_at=?, finished_at=? WHERE id=?`,
+      );
+      for (const r of rows) {
+        // Idempotently unthaw before each exec: the turn-end freeze can land
+        // between checks, and an exec against a paused cgroup would hang.
+        await unpause(container).catch(() => {});
+        if (!(await isRunning(container).catch(() => false))) await run(['start', container]).catch(() => {});
+        this.db.prepare(`UPDATE check_run SET status='running', started_at=? WHERE id=?`).run(now(), r.id);
+        this.emit('checks:updated', { taskId });
+        const startedAt = now();
+        const { code, out, err, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS);
+        const combined = [out, err].filter(Boolean).join('\n');
+        const output = tailString(
+          timedOut ? `${combined}\n[check killed after ${CHECK_TIMEOUT_MS / 1000}s]` : combined,
+          CHECK_OUTPUT_MAX,
+        );
+        const status = timedOut ? 'error' : code === 0 ? 'passed' : 'failed';
+        upd.run(status, code, output, startedAt, now(), r.id);
+        this.emit('checks:updated', { taskId });
+      }
+    } catch (e) {
+      // Surface a whole-run failure as an errored placeholder rather than crashing.
+      this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
+      this.db
+        .prepare(
+          `INSERT INTO check_run (id,task_id,name,command,status,output,created_at)
+           VALUES (?,?,?,?,'error',?,?)`,
+        )
+        .run(randomUUID().slice(0, 8), taskId, 'checks', '', String(e.message || e), now());
+      this.emit('checks:updated', { taskId });
+    } finally {
+      // Restore the review-frozen state if we thawed it and nothing else needs
+      // it running (no active turn; still parked awaiting review).
+      try {
+        const t2 = this.getTask(taskId);
+        if (wasPaused && t2 && !this.runningTurnId(taskId) && t2.lifecycle === 'AWAITING_REVIEW' && !t2.paused) {
+          await pause(container).catch(() => {});
+        }
+      } catch {
+        /* best effort */
+      }
+      this._checksBusy.delete(taskId);
+    }
+    return { checks: this.getChecks(taskId) };
+  }
+
+  // Renderer-triggered manual (re-)run from the Checks tab's "Run checks" button.
+  async runChecks({ taskId }) {
+    return this.runTaskChecks(taskId, { trigger: 'manual' });
   }
 
   // Mark/unmark a file as "viewed" in the review, keyed by a content hash the
@@ -2379,6 +2536,10 @@ export class Orchestrator extends EventEmitter {
         });
         this.recomputeMergeability(taskId);
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
+        // Kick off the repo's CI checks against the new head (§12). Async and
+        // best-effort: it thaws/re-freezes the container itself and must not
+        // block the signal handler or fail the submit if checks error out.
+        this.runTaskChecks(taskId, { trigger: 'submit' }).catch(() => {});
         // the agent's short reply to the human is a conversation message; the
         // turn's activity rides along via turn_id. Older agents (no `reply`
         // param) fall back to a stock line per submit reason. tokens_used/
@@ -2732,6 +2893,7 @@ export class Orchestrator extends EventEmitter {
     this.db.prepare(`DELETE FROM message WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM signal WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM preview WHERE task_id=?`).run(taskId);
+    this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM turn WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);
     this.emit('task:deleted', { taskId });

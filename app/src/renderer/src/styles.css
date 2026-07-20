@@ -1834,6 +1834,89 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 4px 10px;
 }
 
+/* CI checks (design/orchestrator.md §12): the repo's .adoption/checks.yaml
+   commands, shown under the built-in Mergeability/Agent checks. */
+.ci-checks {
+  display: flex;
+  flex-direction: column;
+  border-top: 4px solid var(--panel2);
+}
+.ci-checks-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.ci-checks-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.ci-checks-head button {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.check-item {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--border);
+}
+.check-item:last-child {
+  border-bottom: none;
+}
+.check-item .check {
+  border-bottom: none;
+}
+.check-cmd {
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 11px;
+}
+.check-status {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.check-status.ok {
+  color: #9be3b4;
+}
+.check-status.fail {
+  color: #f0a0a0;
+}
+.check-status.busy {
+  color: var(--accent);
+}
+.check-output {
+  margin: 0 12px 10px 46px;
+}
+.check-output > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  user-select: none;
+}
+.check-output > summary:hover {
+  color: var(--text);
+}
+.check-output pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 280px;
+  overflow: auto;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* Conversation tab: the linear time-stamped conversation */
 .convo-timeline {
   display: flex;

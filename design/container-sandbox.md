@@ -99,6 +99,13 @@ hash of the base image + file content, so unrelated repos/tasks share a
 cached build whenever their extension is byte-identical, and an edited file
 triggers exactly one rebuild.
 
+A sibling manifest, **`.adoption/checks.yaml`**, defines the repo's CI checks —
+shell commands run inside this container after each submission and surfaced in
+the review's Checks tab (`orchestrator.md` §12). Unlike the Containerfile it is
+read from the task's working tree at head (checks are not a sandbox boundary —
+the agent already runs arbitrary code here), so a check can rely on whatever the
+`.adoption/Containerfile` installed.
+
 A **warm/long-lived container with agent-installed packages** was considered
 as an alternative and rejected for now: it conflicts with "one container per
 task" and "image is prebuilt" above, containers are destroyed after

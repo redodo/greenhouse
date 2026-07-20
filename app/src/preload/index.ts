@@ -167,6 +167,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'refreshUpstream', { taskId }),
   rebaseWithAgent: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'rebaseWithAgent', { taskId }),
+  runChecks: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'runChecks', { taskId }),
   destroyTask: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'destroyTask', { taskId }),
   deleteTask: (taskId: string) =>
