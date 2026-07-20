@@ -1274,6 +1274,11 @@ const FileDiff = React.memo(function FileDiff({
   // then plain-click to look up its definition / references / type in a side
   // sheet — no modifier key, so it never fights text selection.
   const [peek, setPeek] = useState<LspTarget | null>(null);
+  // Stable identity across re-renders — the peek's data-fetch effect depends
+  // on `source` by reference, so a fresh literal here on every render would
+  // re-trigger it (and reset the sheet to "Looking up…") on any unrelated
+  // re-render (e.g. dragging the split divider) while it's open.
+  const peekSource = useMemo(() => ({ kind: 'task' as const, taskId }), [taskId]);
   const onCodeHover = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
     if (drag || side === 'LEFT' || l.newNo == null) return hideTokenHighlight();
     updateResolvableHighlight(
@@ -1811,7 +1816,7 @@ const FileDiff = React.memo(function FileDiff({
         </tbody>
       </table>
       )}
-      {peek && <LspSheet source={{ kind: 'task', taskId }} target={peek} onClose={() => setPeek(null)} />}
+      {peek && <LspSheet source={peekSource} target={peek} onClose={() => setPeek(null)} />}
     </div>
   );
 });

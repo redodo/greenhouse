@@ -118,6 +118,14 @@ export default function CodebaseFileView({
   // from the Codebase tab's project + selected revision rather than a task's
   // clone, so lookups resolve in whichever tree is on screen.
   const [peek, setPeek] = useState<LspTarget | null>(null);
+  // Stable identity across re-renders — the peek's data-fetch effect depends
+  // on `source` by reference, so a fresh literal here on every render would
+  // re-trigger it (and reset the sheet to "Looking up…") on any unrelated
+  // re-render while it's open.
+  const peekSource = useMemo(
+    () => (projectId ? { kind: 'codebase' as const, projectId, revision } : null),
+    [projectId, revision],
+  );
   const lsp = useMemo(
     () =>
       filePath && projectId
@@ -300,13 +308,7 @@ export default function CodebaseFileView({
           lsp={lsp}
         />
       </div>
-      {peek && projectId && (
-        <LspSheet
-          source={{ kind: 'codebase', projectId, revision }}
-          target={peek}
-          onClose={() => setPeek(null)}
-        />
-      )}
+      {peek && peekSource && <LspSheet source={peekSource} target={peek} onClose={() => setPeek(null)} />}
     </div>
   );
 }
