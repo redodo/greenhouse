@@ -1293,7 +1293,6 @@ export class Orchestrator extends EventEmitter {
     if (this._checksBusy.has(taskId)) return { checks: this.getChecks(taskId) }; // a run is already in flight
     this._checksBusy.add(taskId);
     const container = task.container;
-    let wasPaused = false;
     try {
       const cfg = readChecksConfig(this.cloneRepoDir(task));
       // A fresh run replaces the prior one entirely (snapshot, not history).
@@ -1314,15 +1313,11 @@ export class Orchestrator extends EventEmitter {
       });
       this.emit('checks:updated', { taskId });
 
-      // Thaw if frozen for review; remember so we can restore the frozen state.
-      try {
-        wasPaused = await isPaused(container);
-      } catch {
-        /* treat as not paused */
-      }
-      // Unthaw once up front (idempotent) rather than per-check: the checks
-      // below now all exec concurrently, so there's no longer a gap "between
-      // checks" for the turn-end freeze to land in.
+      // Thaw (idempotent) up front. This races the still-finishing turn's own
+      // freeze on a submit-triggered run — runTurn's finally block checks
+      // _checksBusy and defers to us instead of pausing underneath an active
+      // exec, so we're the sole owner of this container's frozen state until
+      // our own finally block below hands it back.
       await unpause(container).catch(() => {});
       if (!(await isRunning(container).catch(() => false))) await run(['start', container]).catch(() => {});
       const upd = this.db.prepare(
@@ -1377,11 +1372,19 @@ export class Orchestrator extends EventEmitter {
         .run(randomUUID().slice(0, 8), taskId, 'checks', '', String(e.message || e), now());
       this.emit('checks:updated', { taskId });
     } finally {
-      // Restore the review-frozen state if we thawed it and nothing else needs
-      // it running (no active turn; still parked awaiting review).
+      // Restore the review-frozen state if nothing else needs it running (no
+      // active turn; still parked awaiting review) — not just when *this* run
+      // found it already paused: a submit-triggered run thaws a container
+      // that's still mid-turn (not yet paused, since the turn-end freeze
+      // defers to us — see runTurn's finally block), so we're just as often
+      // the one responsible for freezing it down once we're done.
       try {
         const t2 = this.getTask(taskId);
-        if (wasPaused && t2 && !this.runningTurnId(taskId) && t2.lifecycle === 'AWAITING_REVIEW' && !t2.paused) {
+        // run_state, not runningTurnId: the latter always resolves to *some*
+        // turn (falling back to the most recently enqueued one, by design,
+        // for message attribution) so it's never falsy once a task has had a
+        // turn at all — useless as an "is a turn active" check.
+        if (t2 && t2.run_state !== 'running' && t2.lifecycle === 'AWAITING_REVIEW' && !t2.paused) {
           await pause(container).catch(() => {});
         }
       } catch {
@@ -2277,9 +2280,15 @@ export class Orchestrator extends EventEmitter {
         // running — otherwise an app shutdown pauses it and marks system_paused
         // (stop()), which the scheduler then treats as "don't start turns"
         // (nextQueuedTurn), silently stranding a subsequent retry turn 'queued'.
+        // Skip it entirely while runTaskChecks has this same container thawed
+        // for an in-flight CI run (submit_for_review kicks one off right
+        // before this turn ends) — freezing mid-exec would hang the check
+        // against a paused cgroup for the rest of its CHECK_TIMEOUT_MS. That
+        // run's own finally block re-freezes once it's done.
         if (
           (['AWAITING_REVIEW', 'CLARIFYING', 'FAILED'].includes(t2.lifecycle) || t2.run_state === 'blocked') &&
-          t2.container
+          t2.container &&
+          !this._checksBusy?.has(task.id)
         ) {
           const live = this.liveSessions.get(task.id);
           if (live?.alive) await pause(t2.container).catch(() => {});

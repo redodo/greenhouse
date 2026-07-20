@@ -403,17 +403,25 @@ check runs the new version — GitHub-Actions-style. The parser
 refresh: it fires automatically after every `submit_for_review` (against the new
 head) and on demand from the Checks tab's *Run checks* button (`runChecks`
 command). Because the commands run *inside* the container, it thaws a
-review-frozen container first (idempotently, since the turn-end freeze can
-otherwise land mid-run and an exec against a paused cgroup would hang), then
-runs all of a request's checks **concurrently** as independent `podman exec`
-sessions against that one container — wall-clock is roughly the slowest check
-rather than their sum — bounds each with a hard wall-clock timeout, and
-re-freezes an `AWAITING_REVIEW` container it thawed. A run **replaces** the
-task's prior `check_run` rows wholesale — the table is a *snapshot* against the
-current head, not a history. Each status transition emits `checks:updated`, so
-the tab streams live. Checks are **advisory only**: a red check never gates
-Adopt/Merge (that stays purely mergeability-gated, §8) — it's information for
-the human reviewer.
+review-frozen container first, then runs all of a request's checks
+**concurrently** as independent `podman exec` sessions against that one
+container — wall-clock is roughly the slowest check rather than their sum —
+bounds each with a hard wall-clock timeout, and re-freezes an `AWAITING_REVIEW`
+container it thawed once idle again. The `submit_for_review` trigger fires
+before the turn that called it has actually finished ending, so the container
+it thaws is normally still fully running, not yet paused — a straight race
+against that turn's own end-of-turn freeze, which would otherwise land mid-run
+and hang every check's `podman exec` against a newly-paused cgroup until its
+timeout. Rather than re-thawing per check (which only shrinks the race window,
+and doesn't close it for a single long-running check), the turn's own
+finally-block freeze checks a `_checksBusy` set and defers entirely to
+whichever check run is in flight for that task — the checks run owns the
+container's frozen state for its whole duration and hands it back in its own
+`finally`. A run **replaces** the task's prior `check_run` rows wholesale — the
+table is a *snapshot* against the current head, not a history. Each status
+transition emits `checks:updated`, so the tab streams live. Checks are
+**advisory only**: a red check never gates Adopt/Merge (that stays purely
+mergeability-gated, §8) — it's information for the human reviewer.
 
 **Live output.** Clicking a check in the Checks tab opens a side sheet with its
 command's combined stdout+stderr (merged with `2>&1` inside the container so
