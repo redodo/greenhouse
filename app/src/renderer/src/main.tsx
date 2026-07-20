@@ -31,13 +31,13 @@ installSelectAllGuard();
 // overrides in styles.css; :root's purple default covers the pre-load flash.
 const applyTheme = (c: Config): void => {
   const t = c.settings.theme;
-  document.documentElement.dataset.theme = THEME_KEYS.includes(t) ? t : 'purple';
+  document.documentElement.dataset.theme = THEME_KEYS.includes(t) ? t : 'blue';
 };
 // Light/dark is a separate attribute from theme so either can vary
 // independently — `data-theme` still supplies the hue, `data-mode` flips the
 // lightness curve (see the [data-mode='light'] block in styles.css).
 const applyMode = (c: Config): void => {
-  document.documentElement.dataset.mode = c.settings.mode === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.mode = c.settings.mode === 'dark' ? 'dark' : 'light';
 };
 // Same reasoning as theme/mode above: every window has its own `document`, so
 // the font vars must be (re)applied per-window rather than relying on App.tsx,

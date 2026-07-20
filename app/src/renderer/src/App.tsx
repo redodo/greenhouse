@@ -536,7 +536,7 @@ export default function App(): React.ReactElement {
   });
   // Configured on the Configuration screen (Config settings), not here — it's
   // an app-level preference shared across popout windows, same as baseDir/model.
-  const [density, setDensity] = useState<Density>('cozy');
+  const [density, setDensity] = useState<Density>('grouped');
   // Which grouped-density sections are folded up to just their header (with a
   // count pill). Purely a view preference, so it lives in localStorage next to
   // sidebarW rather than in the DB, and applies across projects.

@@ -8,12 +8,12 @@ import { THEME_OPTIONS, themeSwatch } from './themes';
 const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
   { key: 'cozy', label: 'Cozy', hint: 'Two lines with status and cost — more detail per request' },
-  { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first' },
+  { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first (default)' },
 ];
 
 const MODE_OPTIONS: { key: string; label: string; hint: string }[] = [
-  { key: 'dark', label: 'Dark', hint: 'Dark surfaces (default)' },
-  { key: 'light', label: 'Light', hint: 'Light surfaces' },
+  { key: 'dark', label: 'Dark', hint: 'Dark surfaces' },
+  { key: 'light', label: 'Light', hint: 'Light surfaces (default)' },
 ];
 
 const DIFF_LAYOUT_OPTIONS: { key: string; label: string; hint: string }[] = [
@@ -49,11 +49,11 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
-  const [inboxDensity, setInboxDensity] = useState('cozy');
+  const [inboxDensity, setInboxDensity] = useState('grouped');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
-  const [theme, setTheme] = useState('purple');
-  const [mode, setMode] = useState('dark');
+  const [theme, setTheme] = useState('blue');
+  const [mode, setMode] = useState('light');
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
@@ -70,11 +70,11 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
-      setInboxDensity(c.settings.inboxDensity || 'cozy');
+      setInboxDensity(c.settings.inboxDensity || 'grouped');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
-      setTheme(c.settings.theme || 'purple');
-      setMode(c.settings.mode === 'light' ? 'light' : 'dark');
+      setTheme(c.settings.theme || 'blue');
+      setMode(c.settings.mode === 'dark' ? 'dark' : 'light');
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
