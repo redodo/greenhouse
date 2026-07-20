@@ -443,6 +443,8 @@ export type ReviewTab = 'conversation' | 'commits' | 'checks' | 'files';
 export type ReviewMeta = {
   commits: number;
   files: number;
+  additions: number;
+  deletions: number;
   pending: number;
   threads: Thread[]; // full threads, rendered as the Conversation timeline
   diffError: string | null; // set when the diff/commit-list computation failed
@@ -557,9 +559,18 @@ export default function ReviewView({
   // memoized FileDiff children as onReload without busting their memoization.
   const load = useCallback(() => {
     window.api.getReview(taskId).then((r) => {
+      let additions = 0;
+      let deletions = 0;
+      for (const f of r.diff.files) {
+        const s = fileStat(f);
+        additions += s.add;
+        deletions += s.del;
+      }
       onMeta?.({
         commits: r.commits.length,
         files: r.diff.files.length,
+        additions,
+        deletions,
         pending: r.threads.filter((t) => t.submitted === 0).length,
         threads: r.threads,
         diffError: r.diffError,

@@ -53,6 +53,34 @@ function useConversation(taskId: string): {
 // Tab order for the GitHub-PR-style nav, shared with the h/l shortcut below.
 const REVIEW_TABS: ReviewTab[] = ['conversation', 'commits', 'checks', 'files'];
 
+// GitHub-style quick diffstat shown at the right of the tab nav: +added
+// -removed plus a 5-block bar shaded green/red in proportion, so the size of
+// the change is visible without opening Files changed.
+const DIFFSTAT_BLOCKS = 5;
+function DiffStat({ additions, deletions }: { additions: number; deletions: number }): React.ReactElement {
+  const total = additions + deletions;
+  // At least one block each for add/del if that side has any changes at all,
+  // so a lopsided diff (e.g. +297 -11) still shows a sliver of red.
+  let addBlocks = total === 0 ? 0 : Math.round((additions / total) * DIFFSTAT_BLOCKS);
+  let delBlocks = total === 0 ? 0 : DIFFSTAT_BLOCKS - addBlocks;
+  if (additions > 0 && addBlocks === 0) { addBlocks = 1; delBlocks = Math.max(0, delBlocks - 1); }
+  if (deletions > 0 && delBlocks === 0) { delBlocks = 1; addBlocks = Math.max(0, addBlocks - 1); }
+  return (
+    <div
+      className="req-tabs-diffstat"
+      title={`${additions} addition${additions === 1 ? '' : 's'}, ${deletions} deletion${deletions === 1 ? '' : 's'}`}
+    >
+      <span className="adds">+{additions}</span>
+      <span className="dels">−{deletions}</span>
+      <span className="rtd-blocks">
+        {Array.from({ length: DIFFSTAT_BLOCKS }, (_, i) => (
+          <span key={i} className={`rtd-block ${i < addBlocks ? 'add' : i < addBlocks + delBlocks ? 'del' : ''}`} />
+        ))}
+      </span>
+    </div>
+  );
+}
+
 // Per-task scroll offset of the `.detail` scroller, so switching back to a
 // request restores where you left off instead of wherever the previously
 // viewed task happened to leave the (shared, never-unmounted) scroller.
@@ -1051,6 +1079,9 @@ export default function RequestDetail({
             {count != null && count !== 0 && <span className="tab-count">{count}</span>}
           </button>
         ))}
+        {!noDiff && meta && (meta.additions > 0 || meta.deletions > 0) && (
+          <DiffStat additions={meta.additions} deletions={meta.deletions} />
+        )}
       </nav>
       </div>
       {/* sized to (expanded − current) header height each frame so the total

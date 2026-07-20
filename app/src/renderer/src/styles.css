@@ -1696,6 +1696,33 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .tab-empty {
   color: var(--muted);
 }
+.req-tabs-diffstat {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  white-space: nowrap;
+}
+.rtd-blocks {
+  display: flex;
+  gap: 2px;
+}
+.rtd-block {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--panel2);
+}
+.rtd-block.add {
+  background: var(--status-success);
+}
+.rtd-block.del {
+  background: var(--status-error);
+}
 
 /* Commits tab: GitHub-style commit list */
 .commits-list {
