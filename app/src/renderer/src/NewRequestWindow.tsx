@@ -227,20 +227,27 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         )}
       </div>
 
-      <div className="grid">
-        <input
-          ref={titleRef}
-          placeholder="Title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <BranchAutocomplete
-          value={baseBranch}
-          onChange={setBaseBranch}
-          hostGitDir={project?.host_gitdir ?? ''}
-        />
+      <div className="grid grid-title">
+        <label className="field">
+          <span>Title</span>
+          <input
+            ref={titleRef}
+            placeholder="Title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Base branch</span>
+          <BranchAutocomplete
+            value={baseBranch}
+            onChange={setBaseBranch}
+            hostGitDir={project?.host_gitdir ?? ''}
+          />
+        </label>
       </div>
 
+      <label className="field-label">Description</label>
       <RichTextArea
         placeholder="Describe the feature to implement… (paste a screenshot to attach it)"
         value={requestText}

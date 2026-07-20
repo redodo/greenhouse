@@ -4162,11 +4162,19 @@ section {
 }
 .compose-window .grid,
 .config-window .grid,
+.draft-detail .grid,
 .modal .grid {
   display: grid;
   grid-template-columns: 1fr 160px;
-  gap: 10px;
+  gap: 20px;
   margin-bottom: 10px;
+}
+/* Title + base-branch row: base branch is a short ref, not prose — give it a
+   quarter of the row instead of the fixed 160px used elsewhere (e.g. Model/
+   Effort). */
+.compose-window .grid-title,
+.draft-detail .grid-title {
+  grid-template-columns: 3fr 1fr;
 }
 /* A window/pane's own title, with a badge for its project to the left —
    used wherever a request's title is shown somewhere with no sidebar of its
