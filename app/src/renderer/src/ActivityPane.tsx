@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ActivityItem } from './env';
 import { Markdown } from './markdown';
-import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon } from './icons';
+import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon, AgentIcon } from './icons';
 
 // Custom line icons (see icons.tsx), replacing the old unicode-emoji map.
 // 'text' (the agent's own prose) gets its own strong-contrast treatment in
@@ -235,9 +235,63 @@ function ActivityStats({
   );
 }
 
-// Activity box for a completed turn: same chrome as the live ActivityPeek
-// below, minus the peek body — a finished turn has no "latest steps" to
-// preview, just the summary header. Clicking opens the activity side sheet.
+// The agent's node + one-line label + stats readout, rendered as a compact
+// GitHub-style timeline row like a rebase action (see RequestDetail's
+// TimelineAction) rather than a bordered card: an orange agent node on the
+// conversation rail, the description on the left, and the tokens/cost/step
+// stats on the right. Clicking the row opens the activity side sheet. The live
+// variant (ActivityPeek below) reuses this row and adds a peek box under it.
+function ActivityRow({
+  label,
+  spin = false,
+  tokens = 0,
+  cached = 0,
+  input = 0,
+  output = 0,
+  cacheCreation = 0,
+  cost = 0,
+  count,
+  onOpen,
+}: {
+  label: React.ReactNode;
+  spin?: boolean;
+  tokens?: number;
+  cached?: number;
+  input?: number;
+  output?: number;
+  cacheCreation?: number;
+  cost?: number;
+  count: number;
+  onOpen?: () => void;
+}): React.ReactElement {
+  return (
+    <button className="activity-action" onClick={onOpen}>
+      {/* the node holds the loading indicator while the turn is running, and
+          the agent face once it's done */}
+      <span className="activity-action-node" aria-hidden="true">
+        {spin ? <span className="spinner" /> : <AgentIcon />}
+      </span>
+      <span className="activity-action-main">
+        <span className="activity-action-label">{label}</span>
+        <span className="peek-open">
+          <ActivityStats
+            tokens={tokens}
+            cached={cached}
+            input={input}
+            output={output}
+            cacheCreation={cacheCreation}
+            cost={cost}
+            count={count}
+          />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+// A completed turn's activity: just the timeline row ("Agent has worked") — a
+// finished turn has no "latest steps" to preview, so no peek box. Clicking
+// opens the activity side sheet.
 export function TurnActivity({
   items,
   tokens = 0,
@@ -256,32 +310,31 @@ export function TurnActivity({
   output?: number;
   cacheCreation?: number;
   cost?: number;
-  // Identifies this box so the expanding sheet can find it as its morph anchor.
+  // Identifies this row so the expanding sheet can find it as its morph anchor.
   activityKey?: string;
   onOpen?: () => void;
 }): React.ReactElement | null {
   if (items.length === 0) return null;
   return (
-    <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen}>
-      <div className="peek-head">
-        <span>Agent has worked</span>
-        <span className="peek-open">
-          <ActivityStats
-            tokens={tokens}
-            cached={cached}
-            input={input}
-            output={output}
-            cacheCreation={cacheCreation}
-            cost={cost}
-            count={items.length}
-          />
-        </span>
-      </div>
-    </button>
+    <div className="activity-live" data-activity-key={activityKey}>
+      <ActivityRow
+        label="Agent has worked"
+        tokens={tokens}
+        cached={cached}
+        input={input}
+        output={output}
+        cacheCreation={cacheCreation}
+        cost={cost}
+        count={items.length}
+        onOpen={onOpen}
+      />
+    </div>
   );
 }
 
-// A clickable box that peeks at the most recent activity; opens the full sheet.
+// The in-progress turn: the live timeline row ("Agent is working…") plus a peek
+// box under it, in the same orange box style, previewing the most recent steps.
+// Clicking either opens the full sheet.
 export function ActivityPeek({
   items,
   status,
@@ -308,42 +361,41 @@ export function ActivityPeek({
   // false until the initial backfill has painted; while false the peek box's
   // resize is not animated, so opening a task doesn't animate the box height.
   settled?: boolean;
-  // Identifies this box so the expanding sheet can find it as its morph anchor.
+  // Identifies this block so the expanding sheet can find it as its morph anchor.
   activityKey?: string;
   onOpen: () => void;
 }): React.ReactElement {
   const tail = items.slice(-7);
   const tailStart = items.length - tail.length;
   return (
-    <button className="activity-peek" data-activity-key={activityKey} onClick={onOpen}>
-      <div className="peek-head">
-        <span>
-          {spin && <span className="spinner" />} {status}
-        </span>
-        <span className="peek-open">
-          <ActivityStats
-            tokens={tokens}
-            cached={cached}
-            input={input}
-            output={output}
-            cacheCreation={cacheCreation}
-            cost={cost}
-            count={items.length}
-          />
-        </span>
-      </div>
-      {/* Always mounted (even when empty) so the max-height transition below
-          animates the peek box's resize as the first/next step arrives,
-          rather than the body popping in at full height. Keyed by absolute
-          position in `items` (not the slice index) so an already-shown item
-          keeps its key as the tail window slides — only a genuinely new item
-          mounts fresh and plays the entrance animation. */}
-      <div className={`peek-body ${tail.length === 0 ? 'empty' : ''} ${settled ? '' : 'no-anim'}`}>
-        {tail.map((it, i) => (
-          <ActItem key={tailStart + i} it={it} />
-        ))}
-      </div>
-    </button>
+    <div className="activity-live" data-activity-key={activityKey}>
+      <ActivityRow
+        label={status}
+        spin={spin}
+        tokens={tokens}
+        cached={cached}
+        input={input}
+        output={output}
+        cacheCreation={cacheCreation}
+        cost={cost}
+        count={items.length}
+        onOpen={onOpen}
+      />
+      {/* Only shown once there are steps to peek at — states with no activity
+          (building the image, launching, paused) show just the row above.
+          Keyed by absolute position in `items` (not the slice index) so an
+          already-shown item keeps its key as the tail window slides — only a
+          genuinely new item mounts fresh and plays the entrance animation. */}
+      {tail.length > 0 && (
+        <button className="activity-peek-box" onClick={onOpen}>
+          <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
+            {tail.map((it, i) => (
+              <ActItem key={tailStart + i} it={it} />
+            ))}
+          </div>
+        </button>
+      )}
+    </div>
   );
 }
 

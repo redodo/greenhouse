@@ -1985,27 +1985,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-direction: column;
   gap: 12px;
 }
-.msg-card.live {
-  background: none;
-  border: none;
-  border-radius: 0;
-  overflow: visible;
-}
-.msg-card.live .activity-peek {
-  margin-bottom: 0;
-}
-/* the activity card itself (.activity-peek) supplies its own
-   border/background — this wrapper only exists so it sits in the timeline
-   flow like any other card; spacing between cards comes from the
-   .convo-timeline flex gap, not the peek's own margin */
+/* Agent-activity entries (live "working…" row + peek box, or a finished
+   "has worked" row) are GitHub-style timeline rows on the rail, not bordered
+   cards — the row/box supply their own chrome, so these wrappers are just
+   transparent so the entry sits in the timeline flow like any other item. */
+.msg-card.live,
 .msg-card.activity {
   background: none;
   border: none;
   border-radius: 0;
   overflow: visible;
-}
-.msg-card.activity .activity-peek {
-  margin-bottom: 0;
 }
 .msg-card-head {
   display: flex;
@@ -2139,6 +2128,108 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
 }
 
+/* Agent activity as a timeline row (see ActivityPane's ActivityRow): the same
+   GitHub-style node-on-the-rail shape as a rebase action, but with the agent's
+   orange node, the description on the left and the tokens/cost/step stats
+   pushed to the right. The live variant stacks a peek box under this row. */
+.activity-live {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* When the live activity is the last item on the timeline, cap the rail at the
+   working node: the continuous rail would otherwise run down the gutter left of
+   the peek box with nothing below it. Paint the pane background over that gutter
+   from the node's bottom (the row is exactly one 28px node tall) down through
+   the gap and past the box, so the timeline ends at the circle. `top` sits flush
+   at the node's bottom edge, so it never clips the disc above. */
+.tl-track > .msg-card.live:last-child .activity-live::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 28px;
+  bottom: 0;
+  width: 50px; /* the gutter left of the indented peek box (the rail sits at 25px) */
+  background: var(--bg);
+}
+.activity-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0 0 0 12px; /* nudge the node + text right, off the cards' left edge */
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  color: var(--muted);
+  cursor: pointer;
+}
+/* the agent's node on the rail — same 28px disc as a rebase node, but in the
+   activity box's orange chrome (see .timeline-action-icon for the neutral one) */
+.activity-action-node {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--activity-bg2);
+  border: 1px solid var(--activity-border);
+  color: var(--accent);
+}
+.activity-action:hover .activity-action-node {
+  border-color: var(--accent);
+}
+/* the description with the stats sitting directly beside it (not pushed to the
+   far edge), each separated by a gap rather than a divider — see .peek-open */
+.activity-action-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.activity-action-label {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+}
+.activity-action:hover .activity-action-label {
+  color: var(--accent);
+}
+/* while working, the loading indicator sits in the node circle in place of the
+   agent face — reset the base .spinner's margin-left:auto (a right-align meant
+   for other contexts) so it stays centered in the disc */
+.activity-action-node .spinner {
+  margin: 0;
+  color: var(--accent);
+}
+/* the live peek box under the working row, in the same orange box chrome as
+   the activity chrome elsewhere. Indented to line up under the row's label
+   (12px row pad + 28px node + 10px gap), so the rail still peeks out to its
+   left as it does between other timeline items. */
+.activity-peek-box {
+  display: block;
+  margin-left: 50px;
+  width: calc(100% - 50px);
+  text-align: left;
+  background: var(--activity-bg);
+  border: 1px solid var(--activity-border);
+  border-radius: 10px;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+}
+.activity-peek-box:hover {
+  border-color: var(--accent);
+}
+
 /* the reply box that hands the turn back to the agent */
 .convo-composer {
   margin-bottom: 0;
@@ -2207,33 +2298,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
 }
 
-/* activity peek box (below the request section) */
-.activity-peek {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: var(--activity-bg);
-  border: 1px solid var(--activity-border);
-  border-radius: 10px;
-  padding: 0;
-  cursor: pointer;
-  overflow: hidden;
-  margin-bottom: 20px; /* separate from the section below (peek is a button, not a section) */
-}
-.activity-peek:hover {
-  border-color: var(--accent);
-}
-.peek-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  background: var(--activity-bg2);
-  border-bottom: 1px solid var(--activity-border);
-  font-weight: 600;
-  font-size: 13px;
-}
-.peek-head .spinner,
 .activity-head .spinner {
   color: var(--accent);
   margin-right: 4px;
@@ -2241,14 +2305,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .peek-open {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 14px; /* space between stats — a gap, not a divider */
   color: var(--muted);
   font-weight: 400;
   font-size: 12px;
-}
-.peek-stat {
-  padding-right: 8px;
-  border-right: 1px solid var(--activity-border);
 }
 .token-stat {
   /* orange, not the neutral --muted, so the hover cue reads as part of the
@@ -2299,14 +2359,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   justify-content: flex-end;
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px);
   mask-image: linear-gradient(to bottom, transparent, #000 24px);
-  /* animates the peek box resizing as the body appears/grows; empty->124px
-     is a real max-height change (not auto), so this transitions cleanly */
+  /* animates the peek box resizing as new steps grow the body toward its
+     max-height (a real max-height change, not auto, so this transitions cleanly) */
   transition: max-height 220ms var(--m3-emphasized-decelerate);
-}
-/* max-height animates back up to the 124px set on the base .peek-body rule
-   above once this class is removed (i.e. a step arrives) */
-.peek-body.empty {
-  max-height: 0;
 }
 /* suppress the resize transition until the initial backfill has painted, so
    opening a task shows the box at its natural height instead of animating up

@@ -461,3 +461,34 @@ export function DoneActivityIcon(): React.ReactElement {
     </svg>
   );
 }
+
+// The agent's node on the conversation rail (see ActivityPane's activity rows):
+// a small robot head — antenna, rounded head, two eyes, side ears — sitting in
+// the orange activity node the same way the branch glyph sits in a rebase node.
+export function AgentIcon(props: { className?: string }): React.ReactElement {
+  return (
+    <svg
+      className={props.className}
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* antenna */}
+      <path d="M12 3.5V6" />
+      <circle cx="12" cy="2.4" r="1.1" fill="currentColor" stroke="none" />
+      {/* head */}
+      <rect x="4.5" y="6" width="15" height="12" rx="3.5" />
+      {/* ears */}
+      <path d="M2.5 11v2M21.5 11v2" />
+      {/* eyes */}
+      <circle cx="9.5" cy="12" r="1.15" fill="currentColor" stroke="none" />
+      <circle cx="14.5" cy="12" r="1.15" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
