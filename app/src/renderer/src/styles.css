@@ -3239,8 +3239,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   /* --scroller-h (measured in RequestDetail.tsx) is the .detail scroller's
      own visible height — not 100vh, which overshoots by whatever chrome
      shrinks .detail below the full window (the .workspace frame border,
-     .detail's own padding). Falls back to 100vh before it's measured. */
-  max-height: calc(var(--scroller-h, 100vh) - var(--head-h, 0px) - var(--bar-h, 48px));
+     .detail's own padding). Falls back to 100vh before it's measured.
+     A real `height` (not just `max-height`) so the rail always fills the
+     available space instead of shrinking to match a short diff column —
+     align-self: stretch only stretches an otherwise-auto cross size, and a
+     shorter `.diff` sibling made that auto size shorter than the room the
+     rail actually has. */
+  height: calc(var(--scroller-h, 100vh) - var(--head-h, 0px) - var(--bar-h, 48px));
   overflow-y: auto;
   user-select: none;
 }
