@@ -743,6 +743,10 @@ export class Orchestrator extends EventEmitter {
         author: 'human',
         kind: 'rebase',
         body: `Changed the base branch from \`${prev}\` to \`${next}\`. Please rebase onto \`${next}\`.`,
+        // Structured so the review view can render this as a compact GitHub-style
+        // timeline action ("changed the base branch from X to Y") rather than a
+        // full comment card; body stays as the fallback for pre-payload messages.
+        payload: { event: 'base-change', from: prev, to: next },
       });
       this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', this.getTask(taskId)));
       this.updateTask(taskId, { unread: 0 }); // turn-take: human -> ai
@@ -1661,6 +1665,8 @@ export class Orchestrator extends EventEmitter {
     this.addMessage(taskId, {
       author: 'human', kind: 'rebase',
       body: `Please rebase onto \`${task.base_branch}\` — the base has moved.`,
+      // Rendered as a compact timeline action too (see the base-change one above).
+      payload: { event: 'base-moved', to: task.base_branch },
     });
     this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', task));
     this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai

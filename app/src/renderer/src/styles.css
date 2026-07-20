@@ -2060,6 +2060,85 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin-bottom: 0;
 }
 
+/* The conversation as a GitHub-style timeline. The comment cards are unchanged
+   — same full width, same constant left reading edge — they just sit on top of
+   a continuous vertical rail drawn behind them; the rail only peeks out in the
+   gaps between cards and, most visibly, under the base-branch/rebase actions,
+   which sit *between* the cards as a circular node on that rail. Per-item
+   spacing is the same 14px gap the timeline always used. */
+.tl-track {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+/* the rail: one continuous line down the left. It runs the full height of the
+   track but is painted behind the opaque comment cards (z-index 0 vs the cards'
+   1), so it's visible only in the inter-card gaps and beside the flat action
+   rows — reading as a thread the cards rest on rather than an indent. */
+.tl-track::before {
+  content: '';
+  position: absolute;
+  left: 25px; /* centred on the action nodes (12px indent + 14px node radius) */
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: var(--border);
+  z-index: 0;
+}
+.tl-track > .msg-card {
+  position: relative;
+  z-index: 1;
+}
+
+/* Compact GitHub-style timeline action (base-branch change / rebase request):
+   a branch node on the rail plus one muted line + timestamp, sitting between
+   the comment cards rather than as a bordered card of its own. Transparent, so
+   the rail shows through above and below its node. */
+.timeline-action {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 12px; /* nudge the node + text right, off the cards' left edge */
+  font-size: 13px;
+  color: var(--muted);
+}
+.timeline-action-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.timeline-action-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  line-height: 1.4;
+}
+.timeline-action-who {
+  font-weight: 600;
+  color: var(--text);
+}
+.timeline-action-text code {
+  background: var(--panel2);
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 12px;
+}
+.timeline-action-time {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 /* the reply box that hands the turn back to the agent */
 .convo-composer {
   margin-bottom: 0;

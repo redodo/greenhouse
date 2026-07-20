@@ -6,6 +6,7 @@ import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './Activi
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
+import { BranchIcon } from './icons';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 
@@ -203,6 +204,57 @@ function MessageCard({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// Render a short one-line action string with `backtick` spans turned into
+// inline <code>, without pulling in the full block Markdown renderer — a
+// timeline action is a single inline sentence, not a comment body.
+function inlineCode(text: string): React.ReactNode {
+  return text
+    .split('`')
+    .map((seg, i) => (i % 2 === 1 ? <code key={i}>{seg}</code> : <React.Fragment key={i}>{seg}</React.Fragment>));
+}
+
+// A base-branch / rebase event, rendered as a compact GitHub-style timeline
+// action — a branch-icon node on the conversation's rail plus one muted line +
+// time — sitting between the comment cards rather than as a full card of its
+// own. New messages carry a structured payload ({event, from, to}); older ones
+// fall back to their sentence body.
+function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
+  const payload = parsePayload(msg);
+  const who = msg.author === 'human' ? 'You' : 'Agent';
+  let text: React.ReactNode;
+  if (payload.event === 'base-change') {
+    text = (
+      <>
+        changed the base branch from <code>{payload.from}</code> to <code>{payload.to}</code>
+      </>
+    );
+  } else if (payload.event === 'base-moved') {
+    text = (
+      <>
+        requested a rebase onto <code>{payload.to}</code> — the base moved
+      </>
+    );
+  } else {
+    // Legacy message with no structured payload: lowercase the sentence's first
+    // letter so it reads on from "You …", keeping its `code` spans.
+    const body = (msg.body || 'requested a rebase').replace(/^./, (c) => c.toLowerCase());
+    text = inlineCode(body);
+  }
+  return (
+    <div className="timeline-action">
+      <span className="timeline-action-icon" aria-hidden="true">
+        <BranchIcon />
+      </span>
+      <span className="timeline-action-text">
+        <span className="timeline-action-who">{who}</span> {text}
+      </span>
+      <span className="timeline-action-time" title={new Date(msg.created_at).toLocaleString()}>
+        {fmtStamp(msg.created_at)}
+      </span>
     </div>
   );
 }
@@ -681,11 +733,12 @@ export default function RequestDetail({
   const noDiff = !inReview || (meta != null && meta.commits === 0 && meta.files === 0 && !meta.diffError);
 
   // Conversation tab badge: every top-level message except the initial
-  // request, plus every comment in every review thread (mirrors "Files
-  // changed"/"Commits" showing meta's counts once loaded).
+  // request and lightweight timeline actions (rebases), plus every comment in
+  // every review thread (mirrors "Files changed"/"Commits" showing meta's
+  // counts once loaded).
   const commentCount = conversationLoading
     ? null
-    : messages.filter((m) => m.kind !== 'request').length +
+    : messages.filter((m) => m.kind !== 'request' && m.kind !== 'rebase').length +
       (meta?.threads ?? []).reduce((sum, t) => sum + t.comments.length, 0);
   // if the diff empties out from under an open Commits/Checks/Files tab, fall
   // back to Conversation rather than leave a disabled tab showing as active
@@ -1127,55 +1180,63 @@ export default function RequestDetail({
               </section>
             )}
 
-            {convoEntries.map((entry) =>
-              entry.type === 'message' ? (
-                <MessageCard
-                  key={entry.msg.id}
-                  msg={entry.msg}
-                  threads={meta?.threads ?? []}
-                  previews={
-                    entry.msg.kind === 'submission' && entry.msg.turn_id
-                      ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
-                      : []
-                  }
-                  taskId={task.id}
-                  readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
-                  onOpenFiles={() => setTab('files')}
-                />
-              ) : (
-                <div className="msg-card agent activity" key={`activity-${entry.turn}`}>
-                  <TurnActivity
-                    items={entry.items}
-                    tokens={entry.tokens}
-                    cached={entry.cached}
-                    input={entry.input}
-                    output={entry.output}
-                    cacheCreation={entry.cacheCreation}
-                    cost={entry.cost}
-                    activityKey={entry.turn}
-                    onOpen={() => setSheetKey(entry.turn)}
-                  />
-                </div>
-              )
-            )}
+            {(convoEntries.length > 0 || showLive) && (
+              <div className="tl-track">
+                {convoEntries.map((entry) =>
+                  entry.type === 'message' ? (
+                    entry.msg.kind === 'rebase' ? (
+                      <TimelineAction key={entry.msg.id} msg={entry.msg} />
+                    ) : (
+                      <MessageCard
+                        key={entry.msg.id}
+                        msg={entry.msg}
+                        threads={meta?.threads ?? []}
+                        previews={
+                          entry.msg.kind === 'submission' && entry.msg.turn_id
+                            ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
+                            : []
+                        }
+                        taskId={task.id}
+                        readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
+                        onOpenFiles={() => setTab('files')}
+                      />
+                    )
+                  ) : (
+                    <div className="msg-card agent activity" key={`activity-${entry.turn}`}>
+                      <TurnActivity
+                        items={entry.items}
+                        tokens={entry.tokens}
+                        cached={entry.cached}
+                        input={entry.input}
+                        output={entry.output}
+                        cacheCreation={entry.cacheCreation}
+                        cost={entry.cost}
+                        activityKey={entry.turn}
+                        onOpen={() => setSheetKey(entry.turn)}
+                      />
+                    </div>
+                  )
+                )}
 
-            {/* the agent's in-progress comment: its activity so far, live */}
-            {showLive && (
-              <div className="msg-card agent live">
-                <ActivityPeek
-                  items={looseActivity}
-                  status={status.label}
-                  spin={status.spin}
-                  tokens={task.current_turn_tokens_used ?? 0}
-                  cached={task.current_turn_cache_read_tokens ?? 0}
-                  input={task.current_turn_input_tokens ?? 0}
-                  output={task.current_turn_output_tokens ?? 0}
-                  cacheCreation={task.current_turn_cache_creation_tokens ?? 0}
-                  cost={task.current_turn_cost_usd ?? 0}
-                  settled={activityReady}
-                  activityKey="live"
-                  onOpen={() => setSheetKey('live')}
-                />
+                {/* the agent's in-progress comment: its activity so far, live */}
+                {showLive && (
+                  <div className="msg-card agent live">
+                    <ActivityPeek
+                      items={looseActivity}
+                      status={status.label}
+                      spin={status.spin}
+                      tokens={task.current_turn_tokens_used ?? 0}
+                      cached={task.current_turn_cache_read_tokens ?? 0}
+                      input={task.current_turn_input_tokens ?? 0}
+                      output={task.current_turn_output_tokens ?? 0}
+                      cacheCreation={task.current_turn_cache_creation_tokens ?? 0}
+                      cost={task.current_turn_cost_usd ?? 0}
+                      settled={activityReady}
+                      activityKey="live"
+                      onOpen={() => setSheetKey('live')}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
