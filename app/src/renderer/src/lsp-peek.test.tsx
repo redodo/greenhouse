@@ -2,7 +2,15 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { identifierAt, ensureResolvable, LspSheet, type LspTarget } from './lsp-peek';
+import {
+  identifierAt,
+  identifierStarts,
+  ensureResolvable,
+  warmResolvable,
+  HOVER_RESOLVE_DEBOUNCE_MS,
+  LspSheet,
+  type LspTarget,
+} from './lsp-peek';
 import type { LspResult } from './env';
 
 describe('identifierAt', () => {
@@ -112,6 +120,83 @@ describe('ensureResolvable', () => {
     );
     await expect(ensureResolvable(source, 'src/f.ts', 1, 0)).resolves.toBe(true);
     await expect(ensureResolvable(source, 'src/f.ts', 1, 4)).resolves.toBe(false);
+  });
+});
+
+describe('identifierStarts', () => {
+  it('returns the start column of each identifier, skipping punctuation and pure numbers', () => {
+    expect(identifierStarts('const fooBar = makeThing(x);')).toEqual([0, 6, 15, 25]);
+    expect(identifierStarts('  a = 42 + b0')).toEqual([2, 11]); // '42' is a pure number, skipped
+    expect(identifierStarts('   ')).toEqual([]);
+  });
+});
+
+// The prefetch the review asked for: check every token when the file/diff loads
+// so the highlight is ready by hover time rather than gated behind the debounce
+// + round trip. Verified at the resolvable-cache layer (where the latency
+// lives), not via real mousemove/caret APIs jsdom lacks.
+describe('warmResolvable', () => {
+  const empty: LspResult = { supported: true, locations: [] };
+
+  it('prefetches every identifier so a later hover fires no new queries', async () => {
+    const api = installApi();
+    api.lspQuery.mockResolvedValue(empty);
+    const src = { kind: 'task' as const, taskId: 'warm-t' };
+    // 'const'(0) 'foo'(6) 'bar'(12) → 3 positions × (definition + references) = 6 queries.
+    const cancel = warmResolvable(src, 'src/warm-a.ts', [{ line: 5, text: 'const foo = bar;' }]);
+    await waitFor(() => expect(api.lspQuery).toHaveBeenCalledTimes(6));
+    const afterWarm = api.lspQuery.mock.calls.length;
+    // Hovering (== ensureResolvable) any warmed token now resolves from cache.
+    await expect(ensureResolvable(src, 'src/warm-a.ts', 5, 6)).resolves.toBe(false);
+    expect(api.lspQuery.mock.calls.length).toBe(afterWarm);
+    cancel();
+  });
+
+  it('caps a single call and skips positions already cached', async () => {
+    const api = installApi();
+    api.lspQuery.mockResolvedValue(empty);
+    const src = { kind: 'task' as const, taskId: 'warm-c' };
+    // Pre-cache one position via a normal lookup; warming must not re-fetch it.
+    await ensureResolvable(src, 'src/warm-b.ts', 1, 0); // 'a' at col 0
+    const afterSeed = api.lspQuery.mock.calls.length;
+    const cancel = warmResolvable(src, 'src/warm-b.ts', [{ line: 1, text: 'a = b' }]);
+    // Only 'b' (col 4) is new → one more position, two more queries.
+    await waitFor(() => expect(api.lspQuery).toHaveBeenCalledTimes(afterSeed + 2));
+    cancel();
+  });
+
+  it('warmed tokens resolve instantly — measured cold-hover vs warm-hover latency', async () => {
+    const api = installApi();
+    const RTT = 30; // simulated server round-trip (real LSP RTT is unknowable headless)
+    api.lspQuery.mockImplementation((): Promise<LspResult> => new Promise((r) => setTimeout(() => r(empty), RTT)));
+    const src = { kind: 'task' as const, taskId: 'warm-m' };
+    const file = 'src/warm-m.ts';
+
+    // Cold: a never-seen token pays the definition+references round trip (fired
+    // in parallel, ~one RTT), and in the hover path the debounce sits in front.
+    const t0 = performance.now();
+    await ensureResolvable(src, file, 1, 0);
+    const coldLookupMs = performance.now() - t0;
+    const coldHoverMs = HOVER_RESOLVE_DEBOUNCE_MS + coldLookupMs;
+
+    // Warm a different line up front, then measure a hover on one of its tokens.
+    const cancel = warmResolvable(src, file, [{ line: 2, text: 'const foo = bar;' }]);
+    await waitFor(() => expect(api.lspQuery).toHaveBeenCalledTimes(2 + 6)); // 2 cold + 6 warm
+    const callsBefore = api.lspQuery.mock.calls.length;
+    const t1 = performance.now();
+    await ensureResolvable(src, file, 2, 6); // 'foo', already warmed
+    const warmHoverMs = performance.now() - t1;
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[lsp-prefetch] cold first-hover ≈ ${coldHoverMs.toFixed(1)}ms ` +
+        `(debounce ${HOVER_RESOLVE_DEBOUNCE_MS} + lookup ${coldLookupMs.toFixed(1)}) → ` +
+        `warm hover ${warmHoverMs.toFixed(2)}ms, ${api.lspQuery.mock.calls.length - callsBefore} extra queries`,
+    );
+
+    expect(api.lspQuery.mock.calls.length).toBe(callsBefore); // no new round trip on a warmed hover
+    expect(warmHoverMs).toBeLessThan(coldLookupMs); // instant vs a full round trip
+    cancel();
   });
 });
 

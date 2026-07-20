@@ -10,6 +10,7 @@ import {
   LspSheet,
   identifierAtPoint,
   updateResolvableHighlight,
+  warmResolvable,
   hideTokenHighlight,
   type LspTarget,
 } from './lsp-peek';
@@ -1298,6 +1299,17 @@ const FileDiff = React.memo(function FileDiff({
   };
   // Drop the imperative hover box if this file unmounts mid-hover.
   useEffect(() => hideTokenHighlight, []);
+  // Prefetch resolvability for this file's identifiers the moment it's shown,
+  // so hovering a token paints instantly instead of after the debounce + lookup.
+  // Only RIGHT-side lines (add/context, non-null newNo) are hoverable, so only
+  // those are worth warming; the canceller drops queued work if the file
+  // scrolls back out / unmounts before warming finishes.
+  useEffect(() => {
+    if (!visible) return;
+    const lines: { line: number; text: string }[] = [];
+    for (const h of file.hunks) for (const l of h.lines) if (l.newNo != null) lines.push({ line: l.newNo, text: l.text });
+    return warmResolvable({ kind: 'task', taskId }, file.path, lines);
+  }, [visible, file, taskId]);
   useEffect(() => {
     if (!drag) return;
     const onUp = () => {

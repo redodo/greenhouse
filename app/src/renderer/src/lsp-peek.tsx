@@ -270,8 +270,9 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
 
 // A hover must dwell on the same token this long before it's worth a round
 // trip — otherwise sweeping the pointer across a line fires one lookup per
-// identifier it merely passes over.
-const HOVER_RESOLVE_DEBOUNCE_MS = 120;
+// identifier it merely passes over. Exported so the prefetch below (and its
+// test) can reason about the latency it removes.
+export const HOVER_RESOLVE_DEBOUNCE_MS = 120;
 
 // Drop-in replacement for `updateTokenHighlight` at every hover call site.
 // Same signature plus the (source, file, line) the token lives at, so it can
@@ -329,6 +330,102 @@ export function updateResolvableHighlight(
       if (ok && resolveTimerKey === key) updateTokenHighlight(span, x, y);
     });
   }, HOVER_RESOLVE_DEBOUNCE_MS);
+}
+
+// ---- Eager prefetch: warm the resolvable cache on file/diff load ----------
+// The gate above is honest but latent — the first hover of any token pays the
+// debounce plus a definition+references round trip before its box appears
+// (design/lsp-features-spike.md §"Prefetch vs. on-demand"). Because the verdict
+// is cached by position, we can pay that cost up front for every identifier on
+// the lines a file/diff renders, the moment it loads: by the time the pointer
+// arrives the answer is already cached and `updateResolvableHighlight` paints
+// synchronously (its `cached === true` branch) — no debounce, no query.
+//
+// This is deliberately the position-scoped prefetch the spike calls "one round
+// trip per identifier", kept bounded by (a) warming only a file's *rendered*
+// lines, as it scrolls into view — not the whole tree; (b) de-duping to
+// distinct positions and skipping ones already cached; (c) draining through a
+// small global concurrency pool so a burst neither floods the server nor
+// starves a live hover; and (d) a ceiling on positions per call. A single-
+// request engine feature (textDocument/semanticTokens) would collapse this to
+// one call per file — see the spike — but needs server plumbing this doesn't.
+
+// The distinct identifier start columns in a line, in order — every position
+// worth a resolvability lookup (pure numbers excluded, matching identifierAt).
+export function identifierStarts(text: string): number[] {
+  const starts: number[] = [];
+  let i = 0;
+  while (i < text.length) {
+    if (!IDENT.test(text[i])) {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < text.length && IDENT.test(text[i])) i++;
+    if (!/^[0-9]+$/.test(text.slice(start, i))) starts.push(start);
+  }
+  return starts;
+}
+
+const WARM_CONCURRENCY = 4; // low, so warming leaves headroom for live hovers
+const WARM_MAX_POSITIONS = 1500; // per call; anything past this still resolves on hover
+
+type WarmToken = { cancelled: boolean };
+type WarmItem = { source: LspSource; file: string; line: number; character: number; token: WarmToken };
+const warmQueue: WarmItem[] = [];
+let warmActive = 0;
+
+function pumpWarm(): void {
+  while (warmActive < WARM_CONCURRENCY) {
+    const item = warmQueue.shift();
+    if (!item) return;
+    if (item.token.cancelled) continue;
+    // Already known (warmed or hovered earlier) — nothing to fetch.
+    if (resolvableCache.has(resolveKey(item.source, item.file, item.line, item.character))) continue;
+    warmActive++;
+    // ensureResolvable fills resolvableCache and dedupes against any in-flight
+    // hover for the same token, so this is pure cache-warming, never a
+    // duplicate. Defer into a promise + swallow so a failure (even a synchronous
+    // one, e.g. the query bridge absent) can never throw out of the mount effect
+    // that scheduled the prefetch — a warm-up going wrong must stay invisible.
+    Promise.resolve()
+      .then(() => ensureResolvable(item.source, item.file, item.line, item.character))
+      .catch(() => {})
+      .finally(() => {
+        warmActive--;
+        pumpWarm();
+      });
+  }
+}
+
+// Prefetch resolvability for every identifier on `lines` (each a 1-based line
+// number + its text) so a later hover is instant. Returns a canceller that
+// drops this call's still-queued lookups (a mid-flight one is cheap and just
+// fills the cache anyway) — call it when the file/diff it warmed is torn down
+// or replaced so a rapid file switch can't leave a backlog of dead work.
+export function warmResolvable(
+  source: LspSource,
+  file: string,
+  lines: { line: number; text: string }[],
+): () => void {
+  const token: WarmToken = { cancelled: false };
+  let queued = 0;
+  for (const { line, text } of lines) {
+    for (const character of identifierStarts(text)) {
+      if (queued >= WARM_MAX_POSITIONS) break;
+      if (resolvableCache.has(resolveKey(source, file, line, character))) continue;
+      warmQueue.push({ source, file, line, character, token });
+      queued++;
+    }
+    if (queued >= WARM_MAX_POSITIONS) break;
+  }
+  pumpWarm();
+  return () => {
+    token.cancelled = true;
+    for (let i = warmQueue.length - 1; i >= 0; i--) {
+      if (warmQueue[i].token === token) warmQueue.splice(i, 1);
+    }
+  };
 }
 
 // Any deeper peek in the stack is opened by pushing a new target. Snippets deep

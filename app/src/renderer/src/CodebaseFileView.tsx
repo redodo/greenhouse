@@ -7,6 +7,7 @@ import {
   LspSheet,
   identifierAtPoint,
   updateResolvableHighlight,
+  warmResolvable,
   hideTokenHighlight,
   type LspTarget,
 } from './lsp-peek';
@@ -151,6 +152,17 @@ export default function CodebaseFileView({
   // stale peek when the file or revision changes underneath it.
   useEffect(() => hideTokenHighlight, []);
   useEffect(() => setPeek(null), [filePath, revision]);
+  // Prefetch resolvability for the whole file on load so hovering an identifier
+  // highlights it instantly rather than after the debounce + lookup; the
+  // canceller drops queued work when the file/revision changes underneath it.
+  useEffect(() => {
+    if (!filePath || !projectId || !lines.length) return;
+    return warmResolvable(
+      { kind: 'codebase', projectId, revision },
+      filePath,
+      lines.map((text, i) => ({ line: i + 1, text })),
+    );
+  }, [filePath, projectId, revision, lines]);
 
   // ---- Find within the open file (Ctrl-F) ---------------------------------
   const [findOpen, setFindOpen] = useState(false);
