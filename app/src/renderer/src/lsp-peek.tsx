@@ -106,6 +106,11 @@ export function rectForColumns(span: HTMLElement, start: number, end: number): D
 let hlBox: HTMLDivElement | null = null;
 let hlSpan: HTMLElement | null = null;
 let hlStart = -1;
+// The pending "is this token actually resolvable?" check (see
+// updateResolvableHighlight below) — tracked here too so hiding the box always
+// also cancels whatever debounce/lookup was in flight for it.
+let resolveTimer: ReturnType<typeof setTimeout> | null = null;
+let resolveTimerKey: string | null = null;
 function hlBoxElement(): HTMLDivElement {
   if (!hlBox) {
     hlBox = document.createElement('div');
@@ -121,6 +126,11 @@ export function hideTokenHighlight(): void {
     hlSpan = null;
   }
   hlStart = -1;
+  if (resolveTimer) {
+    clearTimeout(resolveTimer);
+    resolveTimer = null;
+  }
+  resolveTimerKey = null;
 }
 
 // Update the hover highlight for the pointer at (x, y) over a code line's span.
@@ -205,6 +215,120 @@ function readSourceFile(source: LspSource, file: string, fromLine?: number, coun
   return source.kind === 'task'
     ? window.api.readTaskFile(source.taskId, file, fromLine, count)
     : window.api.readCodebaseFileLines(source.projectId, source.revision, file, fromLine, count);
+}
+
+// ---- Gated hover highlight: only light up a token the server actually
+// resolves ------------------------------------------------------------------
+// `identifierAt` alone can't tell a real symbol from a keyword, a typo, or
+// text in a file with no configured language server — it just matches
+// identifier *shape*. Highlighting (and thus implying "click me") on shape
+// alone is misleading, so before painting the box we confirm the language
+// server actually has something for this exact position: either a definition
+// or a reference (references catches hovering a declaration itself, whose own
+// "go to definition" often has nowhere further to go but which is included in
+// its own reference list via `includeDeclaration` — lsp.js:658). Both are
+// requests already shipped; no new engine work. A symbol resolving outside the
+// indexed tree (an external dependency — see lsp-features-spike.md's
+// diagnostics section on why those aren't installed here) or an unconfigured
+// language both correctly come back "not resolvable".
+
+// Per-(source, file, line, character) cache — re-hovering the exact same
+// occurrence is then instant. `resolvablePending` dedupes concurrent lookups
+// for the same token (e.g. two mousemove events landing before the first
+// reply arrives).
+const resolvableCache = new Map<string, boolean>();
+const resolvablePending = new Map<string, Promise<boolean>>();
+
+function resolveKey(source: LspSource, file: string, line: number, character: number): string {
+  return `${JSON.stringify(source)}|${file}|${line}|${character}`;
+}
+
+// Exported (alongside `identifierAt`) so the resolvability decision — the part
+// review asked for — has direct test coverage without needing to simulate
+// real layout/caret APIs jsdom doesn't implement (what the mousemove-driven
+// `updateResolvableHighlight` above it needs).
+export function ensureResolvable(source: LspSource, file: string, line: number, character: number): Promise<boolean> {
+  const key = resolveKey(source, file, line, character);
+  const cached = resolvableCache.get(key);
+  if (cached != null) return Promise.resolve(cached);
+  const pending = resolvablePending.get(key);
+  if (pending) return pending;
+  const pos = { file, line: line - 1, character }; // 0-based for the LSP, like every other query call site
+  const p = Promise.all([
+    querySource(source, { ...pos, kind: 'definition' }),
+    querySource(source, { ...pos, kind: 'references' }),
+  ])
+    .then(([d, r]) => (d.locations?.length ?? 0) > 0 || (r.locations?.length ?? 0) > 0)
+    .catch(() => false);
+  resolvablePending.set(key, p);
+  p.then((ok) => {
+    resolvableCache.set(key, ok);
+    resolvablePending.delete(key);
+  });
+  return p;
+}
+
+// A hover must dwell on the same token this long before it's worth a round
+// trip — otherwise sweeping the pointer across a line fires one lookup per
+// identifier it merely passes over.
+const HOVER_RESOLVE_DEBOUNCE_MS = 120;
+
+// Drop-in replacement for `updateTokenHighlight` at every hover call site.
+// Same signature plus the (source, file, line) the token lives at, so it can
+// ask the server before showing the affordance. Until a token's resolvability
+// is known, no box is drawn — a delayed-but-honest highlight beats an
+// instant-but-misleading one.
+export function updateResolvableHighlight(
+  source: LspSource,
+  file: string,
+  line: number,
+  span: HTMLElement,
+  x: number,
+  y: number,
+): void {
+  const col = columnAtPoint(span, x, y);
+  const text = span.textContent ?? '';
+  const id = col == null ? null : identifierAt(text, col);
+  if (!id) {
+    hideTokenHighlight();
+    return;
+  }
+  const key = resolveKey(source, file, line, id.start);
+  // A pending debounce/lookup left over from a *different* token (the pointer
+  // can jump straight from one identifier to another between mousemoves) is
+  // now stale — drop it, so its answer can't land late and paint a box over
+  // whatever is actually hovered by the time it arrives.
+  if (resolveTimerKey !== null && resolveTimerKey !== key) {
+    if (resolveTimer) {
+      clearTimeout(resolveTimer);
+      resolveTimer = null;
+    }
+    resolveTimerKey = null;
+  }
+  const cached = resolvableCache.get(key);
+  if (cached === false) {
+    hideTokenHighlight();
+    return;
+  }
+  if (cached === true) {
+    updateTokenHighlight(span, x, y);
+    return;
+  }
+  // Unknown yet. Already debouncing/awaiting this exact token from an earlier
+  // mousemove on it — nothing new to do (and don't re-hide, which would
+  // needlessly re-toggle classes on every one of the many mousemoves a single
+  // dwell generates).
+  if (resolveTimerKey === key) return;
+  hideTokenHighlight(); // new token, not yet known — no affordance until confirmed
+  resolveTimerKey = key;
+  resolveTimer = setTimeout(() => {
+    resolveTimer = null;
+    ensureResolvable(source, file, line, id.start).then((ok) => {
+      // The pointer may have moved to a different token (or off it entirely)
+      // by the time the answer arrives; only paint if it's still this one.
+      if (ok && resolveTimerKey === key) updateTokenHighlight(span, x, y);
+    });
+  }, HOVER_RESOLVE_DEBOUNCE_MS);
 }
 
 // Any deeper peek in the stack is opened by pushing a new target. Snippets deep
@@ -315,8 +439,12 @@ function ExpandableSnippet({
   // whole CodeView — the clicked `.linetext`'s row `data-ln` recovers the line.
   const lsp = push
     ? {
-        onMouseMove: (e: React.MouseEvent) =>
-          updateTokenHighlight(e.currentTarget as HTMLElement, e.clientX, e.clientY),
+        onMouseMove: (e: React.MouseEvent) => {
+          const span = e.currentTarget as HTMLElement;
+          const tr = span.closest('tr[data-ln]');
+          const n = tr ? Number(tr.getAttribute('data-ln')) : centerLine;
+          updateResolvableHighlight(source, file, n, span, e.clientX, e.clientY);
+        },
         onMouseLeave: () => hideTokenHighlight(),
         onClick: (e: React.MouseEvent) => {
           if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;

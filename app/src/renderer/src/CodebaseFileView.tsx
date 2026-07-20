@@ -6,7 +6,7 @@ import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView }
 import {
   LspSheet,
   identifierAtPoint,
-  updateTokenHighlight,
+  updateResolvableHighlight,
   hideTokenHighlight,
   type LspTarget,
 } from './lsp-peek';
@@ -119,10 +119,15 @@ export default function CodebaseFileView({
   const [peek, setPeek] = useState<LspTarget | null>(null);
   const lsp = useMemo(
     () =>
-      filePath
+      filePath && projectId
         ? {
-            onMouseMove: (e: React.MouseEvent) =>
-              updateTokenHighlight(e.currentTarget as HTMLElement, e.clientX, e.clientY),
+            onMouseMove: (e: React.MouseEvent) => {
+              const span = e.currentTarget as HTMLElement;
+              const tr = span.closest('tr[data-ln]');
+              const n = tr ? Number(tr.getAttribute('data-ln')) : 0;
+              if (!n) return hideTokenHighlight();
+              updateResolvableHighlight({ kind: 'codebase', projectId, revision }, filePath, n, span, e.clientX, e.clientY);
+            },
             onMouseLeave: () => hideTokenHighlight(),
             onClick: (e: React.MouseEvent) => {
               if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -140,7 +145,7 @@ export default function CodebaseFileView({
             },
           }
         : undefined,
-    [filePath],
+    [filePath, projectId, revision],
   );
   // Drop the imperative hover box if this pane unmounts mid-hover, and close a
   // stale peek when the file or revision changes underneath it.

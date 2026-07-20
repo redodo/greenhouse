@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { identifierAt, LspSheet, type LspTarget } from './lsp-peek';
+import { identifierAt, ensureResolvable, LspSheet, type LspTarget } from './lsp-peek';
 import type { LspResult } from './env';
 
 describe('identifierAt', () => {
@@ -42,6 +42,78 @@ const target: LspTarget = {
   character: 9, // 'Widget' starts at column 9 in lineText below
   lineText: 'const w: Widget = load()',
 };
+
+// The gating decision behind the hover highlight (review asked that only
+// tokens the server actually resolves get the "click me" affordance) — tested
+// directly rather than by simulating mousemove + real caret/layout APIs, which
+// jsdom doesn't implement.
+describe('ensureResolvable', () => {
+  const source = { kind: 'task' as const, taskId: 't1' };
+  const empty: LspResult = { supported: true, locations: [] };
+
+  it('resolves true when the server finds a definition or a reference', async () => {
+    const api = installApi();
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve(
+        p.kind === 'definition'
+          ? { supported: true, kind: 'definition', locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }] }
+          : empty,
+      ),
+    );
+    await expect(ensureResolvable(source, 'src/a.ts', 1, 0)).resolves.toBe(true);
+  });
+
+  it('resolves false for a keyword-shaped token with no definition or references', async () => {
+    const api = installApi();
+    api.lspQuery.mockResolvedValue(empty);
+    await expect(ensureResolvable(source, 'src/b.ts', 1, 0)).resolves.toBe(false);
+  });
+
+  it('resolves false (not an error) when the language is unsupported', async () => {
+    const api = installApi();
+    api.lspQuery.mockResolvedValue({ supported: false, reason: 'no language server for ruby' } as LspResult);
+    await expect(ensureResolvable(source, 'src/c.rb', 1, 0)).resolves.toBe(false);
+  });
+
+  it('caches by (source, file, line, character): a second lookup of the same token refires nothing', async () => {
+    const api = installApi();
+    api.lspQuery.mockResolvedValue({
+      supported: true,
+      kind: 'definition',
+      locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }],
+    });
+    await ensureResolvable(source, 'src/d.ts', 1, 0);
+    const callsAfterFirst = api.lspQuery.mock.calls.length;
+    await ensureResolvable(source, 'src/d.ts', 1, 0);
+    expect(api.lspQuery.mock.calls.length).toBe(callsAfterFirst);
+  });
+
+  it('dedupes concurrent lookups of the same token into one pair of requests', async () => {
+    const api = installApi();
+    api.lspQuery.mockResolvedValue(empty);
+    const [a, b] = await Promise.all([
+      ensureResolvable(source, 'src/e.ts', 1, 0),
+      ensureResolvable(source, 'src/e.ts', 1, 0),
+    ]);
+    expect(a).toBe(false);
+    expect(b).toBe(false);
+    // One `definition` + one `references` request total, not two of each.
+    expect(api.lspQuery.mock.calls.length).toBe(2);
+  });
+
+  it('queries a different token independently (no cross-token cache collision)', async () => {
+    const api = installApi();
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string; character: number }): Promise<LspResult> =>
+      Promise.resolve(
+        p.character === 0 && p.kind === 'definition'
+          ? { supported: true, kind: 'definition', locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }] }
+          : empty,
+      ),
+    );
+    await expect(ensureResolvable(source, 'src/f.ts', 1, 0)).resolves.toBe(true);
+    await expect(ensureResolvable(source, 'src/f.ts', 1, 4)).resolves.toBe(false);
+  });
+});
 
 describe('LspSheet', () => {
   it('renders hover type + definition + references from the language server', async () => {

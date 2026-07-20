@@ -9,7 +9,7 @@ import { CodeCell } from './CodeView';
 import {
   LspSheet,
   identifierAtPoint,
-  updateTokenHighlight,
+  updateResolvableHighlight,
   hideTokenHighlight,
   type LspTarget,
 } from './lsp-peek';
@@ -1275,7 +1275,14 @@ const FileDiff = React.memo(function FileDiff({
   const [peek, setPeek] = useState<LspTarget | null>(null);
   const onCodeHover = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
     if (drag || side === 'LEFT' || l.newNo == null) return hideTokenHighlight();
-    updateTokenHighlight(e.currentTarget as HTMLElement, e.clientX, e.clientY);
+    updateResolvableHighlight(
+      { kind: 'task', taskId },
+      file.path,
+      l.newNo,
+      e.currentTarget as HTMLElement,
+      e.clientX,
+      e.clientY,
+    );
   };
   const onCodeClick = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
     if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return; // plain left click only
