@@ -35,6 +35,7 @@ import {
   MergeConflictError,
   migrateLine,
   commitList,
+  commitChangelog,
   commitDiff,
   fileLinesAtCommit,
   materializeRevision,
@@ -2581,7 +2582,14 @@ export class Orchestrator extends EventEmitter {
         this.emit('task:needs_clarification', { taskId, questions: payload.questions || [], context: payload.context });
         break;
       case 'submit_for_review': {
-        const head = payload.head_commit || null;
+        // Resolve the branch tip from the clone ourselves rather than trusting
+        // an agent-reported head_commit — the clone is the source of truth, and
+        // the orchestrator derives the timeline changelog from it below.
+        const task = this.getTask(taskId);
+        const prevHead = task.head_commit || null;
+        const repo = this.cloneRepoDir(task);
+        let head = git(repo, ['rev-parse', '--verify', '--quiet', `task/${taskId}`]).out || null;
+        if (!head) head = payload.head_commit || prevHead; // odd states: fall back
         this.updateTask(taskId, {
           lifecycle: 'AWAITING_REVIEW', waiting_for: null,
           head_commit: head, pending_payload: JSON.stringify(payload),
@@ -2593,6 +2601,26 @@ export class Orchestrator extends EventEmitter {
         // best-effort: it thaws/re-freezes the container itself and must not
         // block the signal handler or fail the submit if checks error out.
         this.runTaskChecks(taskId, { trigger: 'submit' }).catch(() => {});
+        // Derive a GitHub-style changelog of how the branch moved (committed /
+        // force-pushed, prev→new) and record it as its own timeline item, sitting
+        // just above the reply so the conversation reads "commits, then note".
+        // Best-effort: a git hiccup here must not fail the submit.
+        let changelog = null;
+        try {
+          const baseSha =
+            resolveBaseTip(this.hostRepoDir(task), repo, task.base_branch) ||
+            resolveRef(repo, task.base_branch);
+          changelog = commitChangelog(repo, baseSha, prevHead, head);
+        } catch {
+          /* leave changelog null */
+        }
+        if (changelog) {
+          this.addMessage(taskId, {
+            author: 'agent', kind: 'commits', body: '',
+            payload: { event: 'commits', ...changelog },
+            turnId: this.runningTurnId(taskId),
+          });
+        }
         // the agent's short reply to the human is a conversation message; the
         // turn's activity rides along via turn_id. Older agents (no `reply`
         // param) fall back to a stock line per submit reason. tokens_used/
@@ -2608,10 +2636,10 @@ export class Orchestrator extends EventEmitter {
               : payload.reason === 'rebased'
                 ? 'Rebased onto the base branch and re-submitted for review.'
                 : 'I finished the work and submitted it for review.'),
-          payload: { reason: payload.reason, head_commit: head, commits: payload.commits || [] },
+          payload: { reason: payload.reason, head_commit: head },
           turnId: this.runningTurnId(taskId),
         });
-        this.emit('task:ready_for_review', { taskId, commits: payload.commits || [] });
+        this.emit('task:ready_for_review', { taskId, commits: changelog ? changelog.commits : [] });
         break;
       }
       case 'reply_to_comment':
@@ -2621,7 +2649,10 @@ export class Orchestrator extends EventEmitter {
         this.recordAgentReply(taskId, payload.comment_id, 'dispute', payload.reasoning);
         break;
       case 'resolve_comment':
-        this.recordAgentReply(taskId, payload.comment_id, 'resolve', payload.text, payload.commits);
+        // The commits that addressed the comment now surface as the timeline's
+        // commit changelog on the next submit, so resolve_comment no longer
+        // carries (nor records) a self-reported commit list.
+        this.recordAgentReply(taskId, payload.comment_id, 'resolve', payload.text);
         break;
       case 'serve_preview':
         // Non-terminal: register a runnable demo variant, rendered under the

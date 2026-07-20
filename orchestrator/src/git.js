@@ -193,6 +193,40 @@ export function commitList(repoDir, base, head) {
   });
 }
 
+// --- commit changelog (timeline "Agent committed / force-pushed" item) ------
+// Describe how the task branch's tip moved from `prevHead` to `newHead`, the way
+// GitHub shows branch activity in a PR timeline — so the orchestrator can derive
+// the changelog itself rather than trusting an agent-reported commit list.
+// Returns null when nothing moved (prevHead === newHead, or no head at all).
+//   - No previous head, or newHead descends from prevHead (history preserved):
+//     action 'pushed', listing the commits added since prevHead (or since
+//     `base` for the first submission).
+//   - Otherwise the history was rewritten (amend / rebase / squash): action
+//     'force-pushed' from prevHead to newHead, listing the branch's current
+//     commits since `base` (prevHead..newHead is meaningless after a rewrite).
+export function commitChangelog(repoDir, base, prevHead, newHead) {
+  if (!newHead || prevHead === newHead) return null;
+  const short = (sha) => (sha ? git(repoDir, ['rev-parse', '--short', sha]).out || sha.slice(0, 7) : null);
+  const ff = prevHead
+    ? git(repoDir, ['merge-base', '--is-ancestor', prevHead, newHead]).code === 0
+    : true;
+  const action = ff ? 'pushed' : 'force-pushed';
+  const from = ff ? prevHead || base : base;
+  const commits = commitList(repoDir, from, newHead).map(({ sha, shortSha, subject }) => ({
+    sha,
+    shortSha,
+    subject,
+  }));
+  return {
+    action,
+    from: prevHead || null,
+    fromShort: short(prevHead),
+    to: newHead,
+    toShort: short(newHead),
+    commits,
+  };
+}
+
 // Structured diff of a single commit (against its parent; against the empty
 // tree for a root commit).
 export function commitDiff(repoDir, sha) {

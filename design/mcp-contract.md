@@ -196,18 +196,25 @@ comments, and after a rebase.
                                     // comment in the request conversation,
                                     // with the turn's activity attached)
   "base_branch": "string",          // base this was built on
-  "head_commit": "string",          // task branch tip sha
-  "commits": [{ "sha": "string", "subject": "string" }],
   "reason": "initial" | "addressed_comments" | "rebased"
 }
 // result
 { "status": "submitted", "end_turn": true }
 ```
 
-**Orchestrator:** `WORKING`/`REBASING` → `AWAITING_REVIEW`; recompute
-**mergeability** against the current base tip; freeze the container; update the
-Adoption Request view; append the agent's `reply` to the task conversation as a
-time-stamped message.
+The agent does **not** report the head commit or a commit list. The orchestrator
+resolves the branch tip itself from the clone (the source of truth) and derives a
+GitHub-style **commit changelog** by comparing the new tip against the previously
+recorded head: a fast-forward becomes a "committed N commits" timeline item, a
+rewritten history (amend / rebase / squash) becomes a "force-pushed from X to Y"
+item. Each is a standalone entry on the conversation timeline, listing the
+commits that moved.
+
+**Orchestrator:** `WORKING`/`REBASING` → `AWAITING_REVIEW`; resolve the new
+`head_commit` from the clone; recompute **mergeability** against the current base
+tip; freeze the container; update the Adoption Request view; append the derived
+commit changelog and the agent's `reply` to the task conversation as time-stamped
+messages.
 
 ---
 
@@ -232,15 +239,17 @@ calling one tool per comment **at its own discretion**, then ends the round with
 { "comment_id": "string", "reasoning": "string" }
 
 // resolve_comment — made code changes addressing the comment (does NOT
-// resolve the thread; only the human can — see review-view.md §3)
-{ "comment_id": "string", "text": "string", "commits": ["sha"] }
+// resolve the thread; only the human can — see review-view.md §3). No commit
+// list: the commits surface as the timeline's commit changelog on the next
+// submit_for_review (§4.3).
+{ "comment_id": "string", "text": "string" }
 
 // all return: { "ok": true }
 ```
 
-Each appends a comment (and, for `resolve_comment`, the linked commits) to the
-thread in SQLite and pushes to the UI live — none of them touch thread status.
-Only a human resolving/reopening a thread (`setThreadStatus`) does that.
+Each appends a comment to the thread in SQLite and pushes to the UI live — none
+of them touch thread status. Only a human resolving/reopening a thread
+(`setThreadStatus`) does that.
 
 ---
 
@@ -286,7 +295,7 @@ resume(prompt = task + clarification answers) → agent works
 
 human reviews, submits 3 comments
 resume(prompt = comment batch) → thaw
-  ↳ resolve_comment(c1, commits=[…])               [non-terminal]
+  ↳ resolve_comment(c1, text=…)                    [non-terminal]
   ↳ dispute_comment(c2, reasoning=…)               [non-terminal]
   ↳ reply_to_comment(c3, "handled in c1's fix")    [non-terminal]
   ↳ (c4 left untouched — agent's call)

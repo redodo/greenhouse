@@ -208,7 +208,7 @@ const TOOLS = [
       'not call it (or any other tool) again.',
     inputSchema: {
       type: 'object',
-      required: ['base_branch', 'head_commit', 'reason'],
+      required: ['base_branch', 'reason'],
       properties: {
         reply: {
           type: 'string',
@@ -222,17 +222,6 @@ const TOOLS = [
             'orchestrator copies it out as an attachment.',
         },
         base_branch: { type: 'string' },
-        head_commit: { type: 'string' },
-        commits: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              sha: { type: 'string' },
-              subject: { type: 'string' },
-            },
-          },
-        },
         reason: { enum: ['initial', 'addressed_comments', 'rebased'] },
       },
     },
@@ -323,11 +312,13 @@ const TOOLS = [
   {
     name: 'resolve_comment',
     description:
-      'Record the commit(s) that addressed a review comment. This does NOT resolve the ' +
-      "thread — only the human can do that; it just tells them what changed. Non-terminal.",
+      'Mark a review comment as addressed by your latest changes. This does NOT resolve the ' +
+      "thread — only the human can do that; it just tells them you've handled it. The commits " +
+      'you make appear on their own in the conversation timeline, so you no longer report SHAs ' +
+      'here. Non-terminal.',
     inputSchema: {
       type: 'object',
-      required: ['comment_id', 'text', 'commits'],
+      required: ['comment_id', 'text'],
       properties: {
         comment_id: { type: 'string' },
         text: {
@@ -336,15 +327,6 @@ const TOOLS = [
             'Short Markdown explanation of the fix — a sentence or two. May include a ' +
             'before/after screenshot as a plain Markdown image pointing at an absolute path to ' +
             'an image in your container — `![after](/workspace/repo/.agent/after.png)` or `/tmp/after.png`.',
-        },
-        commits: {
-          type: 'array',
-          items: { type: 'string' },
-          description:
-            'SHAs of the commit(s) the fix now lives in. Prefer folding the change into ' +
-            'the existing commit it belongs in (git commit --amend, or --fixup + ' +
-            'rebase --autosquash) and passing that commit\'s new sha here — not a fresh ' +
-            '"address review" commit stacked on top of the branch.',
         },
       },
     },

@@ -245,10 +245,10 @@ Applied as each line lands in `signals.jsonl` (envelope from `mcp-contract.md` �
 | signal `type`        | effect on state                                                                 |
 |----------------------|---------------------------------------------------------------------------------|
 | `ask_human`          | `lifecycle=CLARIFYING`, `waiting_for='human'`; store questions; notify inbox. Turn ends on exit. |
-| `submit_for_review`  | advance `head_commit`; `lifecycle=AWAITING_REVIEW`; **recompute mergeability** (§8); re-anchor open threads (`review-view.md` §5); notify. |
+| `submit_for_review`  | resolve `head_commit` from the clone; `lifecycle=AWAITING_REVIEW`; append the derived commit changelog to the timeline (committed / force-pushed vs. the prior head); **recompute mergeability** (§8); re-anchor open threads (`review-view.md` §5); notify. |
 | `reply_to_comment`   | insert agent `comment`; `thread.agent_action='reply'`.                          |
 | `dispute_comment`    | insert agent `comment`; `thread.agent_action='dispute'`.                        |
-| `resolve_comment`    | insert agent `comment` w/ `linked_commits`; `agent_action='resolve'` (status untouched — only a human can resolve a thread). |
+| `resolve_comment`    | insert agent `comment`; `agent_action='resolve'` (status untouched — only a human can resolve a thread; the commits surface as the timeline changelog on the next `submit_for_review`). |
 
 `reply/dispute/resolve` are non-terminal — several arrive within one
 `review_batch` turn before the closing `submit_for_review`.
