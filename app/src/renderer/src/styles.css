@@ -851,6 +851,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   min-width: 0;
   background: none;
   border: none;
+  border-radius: 0;
   outline: none;
   color: var(--text);
   font-size: 12px;
