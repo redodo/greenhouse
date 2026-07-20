@@ -167,7 +167,13 @@ export function parseDiff(raw) {
       if (tag === '+') hunk.lines.push({ type: 'add', oldNo: null, newNo: newNo++, text });
       else if (tag === '-') hunk.lines.push({ type: 'del', oldNo: oldNo++, newNo: null, text });
       else if (tag === ' ') hunk.lines.push({ type: 'context', oldNo: oldNo++, newNo: newNo++, text });
-      // '\' (No newline at end of file) and anything else: ignore
+      else if (tag === '\\' && hunk.lines.length) {
+        // '\ No newline at end of file' — applies to the immediately preceding
+        // line (the last line of whichever side lacks a trailing newline). Flag
+        // it so the UI can mark that line rather than dropping the information.
+        hunk.lines[hunk.lines.length - 1].noNewline = true;
+      }
+      // anything else: ignore
     }
   }
   return { files };

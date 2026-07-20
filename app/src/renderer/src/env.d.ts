@@ -24,6 +24,10 @@ export type DiffLine = {
   oldNo: number | null;
   newNo: number | null;
   text: string;
+  // Set when this is the last line of its side and that side's file has no
+  // trailing newline (git's '\ No newline at end of file' marker). Drives the
+  // small end-of-file indicator in the diff view.
+  noNewline?: boolean;
 };
 export type DiffHunk = {
   oldStart: number;
