@@ -289,6 +289,59 @@
   color: #b0530e;
 }
 
+/* The imported base16 theme (see gruvbox-dark-hard.css) explicitly leaves
+   .hljs-params/.hljs-property uncolored ("purposely do not highlight these
+   things"). That reads fine for languages where a signature is mostly bare
+   names, but Python (and TS) signatures are dense with type annotations,
+   defaults and keyword args — for a diff that's mostly a function signature,
+   leaving all of that in the plain foreground color makes the whole hunk look
+   flat. Recolor both scopes using the theme's own "attr" bucket (numbers/
+   constants/XML attributes) rather than inventing a new hue; nested scopes
+   (strings, built-ins, etc.) still win since their rules set color directly on
+   the descendant span. `[data-mode=...]` attribute selectors used on both
+   branches (rather than a bare `.hljs-params` for dark) so specificity, not
+   import order, decides which wins. */
+[data-mode='dark'] .hljs-params,
+[data-mode='dark'] .hljs-property {
+  color: #fe8019;
+}
+[data-mode='light'] .hljs-params,
+[data-mode='light'] .hljs-property {
+  color: #af3a03;
+}
+
+/* Same base16-theme gap as params/property above, but for a different reason:
+   the vendor stylesheet's own "Selector" group (base0E, the same bucket as
+   .hljs-type/.hljs-keyword) has .hljs-selector-id/-class/-attr/-pseudo
+   commented out of its selector list entirely — only .hljs-selector-tag made
+   the cut. Base CSS/SCSS/LESS highlighting is almost entirely selectors
+   (`.foo#bar[data-x]:hover`), so those three left a CSS diff nearly as flat as
+   Python params did. Complete the group rather than inventing a new hue. */
+[data-mode='dark'] .hljs-selector-id,
+[data-mode='dark'] .hljs-selector-class,
+[data-mode='dark'] .hljs-selector-attr,
+[data-mode='dark'] .hljs-selector-pseudo {
+  color: #d3869b;
+}
+[data-mode='light'] .hljs-selector-id,
+[data-mode='light'] .hljs-selector-class,
+[data-mode='light'] .hljs-selector-attr,
+[data-mode='light'] .hljs-selector-pseudo {
+  color: #8f3f71;
+}
+
+/* highlight.ts's markTypeRefs heuristic wraps bare PascalCase identifiers
+   (type annotations, generic args — usage sites hljs grammars never tag,
+   only definitions) in .hljs-type-ref. Reuses the theme's "Classes" bucket
+   (base0A) rather than a new hue, since a type usage and a class definition
+   are the same kind of thing. */
+[data-mode='dark'] .hljs-type-ref {
+  color: #fabd2f;
+}
+[data-mode='light'] .hljs-type-ref {
+  color: #b57614;
+}
+
 /* theme the scrollbars to match the dark-green palette.
    The standard scrollbar-width/scrollbar-color properties, when set to a
    non-auto value, OVERRIDE all ::-webkit-scrollbar-* rules in Chromium — which

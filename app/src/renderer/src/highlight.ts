@@ -86,6 +86,65 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// hljs grammars tag a *definition* (`class Foo`, `def foo`) but, for most
+// languages, never tag a *usage* of a type/class name — `market: Market` only
+// tags the `market:` as hljs-params; `Market` itself is indistinguishable from
+// any other bareword and falls through to the plain foreground color. That's
+// the biggest single source of "this diff looks flat" for languages leaning on
+// type annotations (Python, TS, Java, ...), since annotations/generics are
+// mostly PascalCase names referencing a type. There's no semantic info to draw
+// on here (no type checker), so this is a heuristic: wrap bare
+// PascalCase-looking identifiers in their own span so they pick up a color,
+// skipping any text already inside a scope hljs *did* tag (strings/comments
+// obviously, but also keyword/title/number/etc. — those already have a color
+// and re-wrapping risks visually conflicting with it).
+const TYPE_REF_SKIP_SCOPES = new Set([
+  'hljs-comment',
+  'hljs-string',
+  'hljs-doctag',
+  'hljs-regexp',
+  'hljs-keyword',
+  'hljs-built_in',
+  'hljs-title',
+  'hljs-number',
+  'hljs-symbol',
+  'hljs-literal',
+  'hljs-variable',
+  'hljs-attr',
+  'hljs-name',
+  'hljs-tag',
+  'hljs-template-variable',
+  'hljs-subst',
+  'hljs-selector-tag',
+  'hljs-meta',
+]);
+const PASCAL_CASE = /\b[A-Z][A-Za-z0-9_]*\b/g;
+
+function markTypeRefs(html: string): string {
+  let out = '';
+  let i = 0;
+  const openClasses: string[] = []; // innermost open tag's `class` attr value, one per nesting level
+  while (i < html.length) {
+    if (html[i] === '<') {
+      const end = html.indexOf('>', i);
+      const tag = html.slice(i, end + 1);
+      if (tag.startsWith('</')) openClasses.pop();
+      else openClasses.push(/class="([^"]*)"/.exec(tag)?.[1] ?? '');
+      out += tag;
+      i = end + 1;
+      continue;
+    }
+    const next = html.indexOf('<', i);
+    const end = next === -1 ? html.length : next;
+    const text = html.slice(i, end);
+    const top = openClasses[openClasses.length - 1];
+    const skip = top !== undefined && top.split(/\s+/).some((c) => TYPE_REF_SKIP_SCOPES.has(c));
+    out += skip ? text : text.replace(PASCAL_CASE, (m) => `<span class="hljs-type-ref">${m}</span>`);
+    i = end;
+  }
+  return out;
+}
+
 // Highlight a single line to safe HTML (hljs escapes the input). Falls back to
 // escaped plain text when no language / on error. Per-line highlighting loses
 // cross-line state (block comments/strings) — fine for isolated snippets (e.g.
@@ -93,7 +152,7 @@ function escapeHtml(s: string): string {
 export function highlightLine(code: string, lang: string | null): string {
   if (!lang) return escapeHtml(code);
   try {
-    return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+    return markTypeRefs(hljs.highlight(code, { language: lang, ignoreIllegals: true }).value);
   } catch {
     return escapeHtml(code);
   }
@@ -110,7 +169,7 @@ export function highlightAllLines(text: string, lang: string | null): string[] {
   if (!lang) return text.split('\n').map(escapeHtml);
   let html: string;
   try {
-    html = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+    html = markTypeRefs(hljs.highlight(text, { language: lang, ignoreIllegals: true }).value);
   } catch {
     return text.split('\n').map(escapeHtml);
   }
