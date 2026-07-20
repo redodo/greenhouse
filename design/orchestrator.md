@@ -402,14 +402,17 @@ check runs the new version — GitHub-Actions-style. The parser
 refresh: it fires automatically after every `submit_for_review` (against the new
 head) and on demand from the Checks tab's *Run checks* button (`runChecks`
 command). Because the commands run *inside* the container, it thaws a
-review-frozen container first (idempotently unthawing before each exec, since
-the turn-end freeze can land mid-run and an exec against a paused cgroup would
-hang), bounds each check with a hard wall-clock timeout, and re-freezes an
-`AWAITING_REVIEW` container it thawed. A run **replaces** the task's prior
-`check_run` rows wholesale — the table is a *snapshot* against the current head,
-not a history. Each status transition emits `checks:updated`, so the tab streams
-live. Checks are **advisory only**: a red check never gates Adopt/Merge (that
-stays purely mergeability-gated, §8) — it's information for the human reviewer.
+review-frozen container first (idempotently, since the turn-end freeze can
+otherwise land mid-run and an exec against a paused cgroup would hang), then
+runs all of a request's checks **concurrently** as independent `podman exec`
+sessions against that one container — wall-clock is roughly the slowest check
+rather than their sum — bounds each with a hard wall-clock timeout, and
+re-freezes an `AWAITING_REVIEW` container it thawed. A run **replaces** the
+task's prior `check_run` rows wholesale — the table is a *snapshot* against the
+current head, not a history. Each status transition emits `checks:updated`, so
+the tab streams live. Checks are **advisory only**: a red check never gates
+Adopt/Merge (that stays purely mergeability-gated, §8) — it's information for
+the human reviewer.
 
 ---
 

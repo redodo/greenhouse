@@ -1268,8 +1268,11 @@ export class Orchestrator extends EventEmitter {
   // its own container (design/orchestrator.md §12). Mirrors recomputeMergeability
   // as a host-triggered, per-submit refresh — but the commands run *inside* the
   // container (execRepo territory), so we thaw a frozen review container first
-  // and re-freeze it after. Replaces the task's prior check rows wholesale; each
-  // check's exit code decides pass/fail. Advisory only — never gates Adopt/Merge.
+  // and re-freeze it after. Checks run concurrently (independent `podman exec`
+  // sessions against the same container) rather than one at a time, so overall
+  // wall-clock is roughly the slowest check, not the sum of all of them.
+  // Replaces the task's prior check rows wholesale; each check's exit code
+  // decides pass/fail. Advisory only — never gates Adopt/Merge.
   // Fire-and-forget safe (returns the final rows; callers may ignore).
   async runTaskChecks(taskId, { trigger = 'manual' } = {}) {
     const task = this.getTask(taskId);
@@ -1309,27 +1312,33 @@ export class Orchestrator extends EventEmitter {
       } catch {
         /* treat as not paused */
       }
+      // Unthaw once up front (idempotent) rather than per-check: the checks
+      // below now all exec concurrently, so there's no longer a gap "between
+      // checks" for the turn-end freeze to land in.
+      await unpause(container).catch(() => {});
+      if (!(await isRunning(container).catch(() => false))) await run(['start', container]).catch(() => {});
       const upd = this.db.prepare(
         `UPDATE check_run SET status=?, exit_code=?, output=?, started_at=?, finished_at=? WHERE id=?`,
       );
-      for (const r of rows) {
-        // Idempotently unthaw before each exec: the turn-end freeze can land
-        // between checks, and an exec against a paused cgroup would hang.
-        await unpause(container).catch(() => {});
-        if (!(await isRunning(container).catch(() => false))) await run(['start', container]).catch(() => {});
-        this.db.prepare(`UPDATE check_run SET status='running', started_at=? WHERE id=?`).run(now(), r.id);
-        this.emit('checks:updated', { taskId });
-        const startedAt = now();
-        const { code, out, err, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS);
-        const combined = [out, err].filter(Boolean).join('\n');
-        const output = tailString(
-          timedOut ? `${combined}\n[check killed after ${CHECK_TIMEOUT_MS / 1000}s]` : combined,
-          CHECK_OUTPUT_MAX,
-        );
-        const status = timedOut ? 'error' : code === 0 ? 'passed' : 'failed';
-        upd.run(status, code, output, startedAt, now(), r.id);
-        this.emit('checks:updated', { taskId });
-      }
+      // Run every check concurrently against the same container — independent
+      // exec sessions, so they don't block on each other the way a sequential
+      // loop would.
+      await Promise.all(
+        rows.map(async (r) => {
+          this.db.prepare(`UPDATE check_run SET status='running', started_at=? WHERE id=?`).run(now(), r.id);
+          this.emit('checks:updated', { taskId });
+          const startedAt = now();
+          const { code, out, err, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS);
+          const combined = [out, err].filter(Boolean).join('\n');
+          const output = tailString(
+            timedOut ? `${combined}\n[check killed after ${CHECK_TIMEOUT_MS / 1000}s]` : combined,
+            CHECK_OUTPUT_MAX,
+          );
+          const status = timedOut ? 'error' : code === 0 ? 'passed' : 'failed';
+          upd.run(status, code, output, startedAt, now(), r.id);
+          this.emit('checks:updated', { taskId });
+        }),
+      );
     } catch (e) {
       // Surface a whole-run failure as an errored placeholder rather than crashing.
       this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
