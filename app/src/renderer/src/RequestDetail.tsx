@@ -112,7 +112,7 @@ const KIND_LABEL: Record<Message['kind'], string> = {
   request: 'requested',
   answer: 'answered',
   review: 'reviewed',
-  rebase: 'requested a rebase',
+  rebase: 'triggered a rebase',
   questions: 'needs clarification',
   reply: 'replied',
   submission: 'submitted for review',
@@ -235,13 +235,13 @@ function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
   } else if (payload.event === 'base-moved') {
     text = (
       <>
-        requested a rebase onto <code>{payload.to}</code> — the base moved
+        triggered rebase onto <code>{payload.to}</code>
       </>
     );
   } else {
     // Legacy message with no structured payload: lowercase the sentence's first
     // letter so it reads on from "You …", keeping its `code` spans.
-    const body = (msg.body || 'requested a rebase').replace(/^./, (c) => c.toLowerCase());
+    const body = (msg.body || 'triggered a rebase').replace(/^./, (c) => c.toLowerCase());
     text = inlineCode(body);
   }
   return (

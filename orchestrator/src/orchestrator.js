@@ -1664,7 +1664,9 @@ export class Orchestrator extends EventEmitter {
     if (!task) throw new Error('no such task');
     this.addMessage(taskId, {
       author: 'human', kind: 'rebase',
-      body: `Please rebase onto \`${task.base_branch}\` — the base has moved.`,
+      // A log of the action taken, not an instruction — the actual rebase
+      // instruction goes to the agent separately via buildPrompt('rebase', ...) below.
+      body: `triggered rebase onto \`${task.base_branch}\`.`,
       // Rendered as a compact timeline action too (see the base-change one above).
       payload: { event: 'base-moved', to: task.base_branch },
     });
