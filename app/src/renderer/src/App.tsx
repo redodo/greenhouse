@@ -10,8 +10,6 @@ import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
 import CodebaseSearch from './CodebaseSearch';
 import { LIFECYCLE_COLORS } from './lifecycle';
-import { resolveMonoFont } from './monoFonts';
-import { resolveMainFont } from './mainFonts';
 import {
   ChevronIcon,
   CodeIcon,
@@ -658,16 +656,6 @@ export default function App(): React.ReactElement {
       const d = c.settings.inboxDensity;
       if (d === 'compact' || d === 'cozy' || d === 'grouped') setDensity(d);
     };
-    const applyMonoFont = (c: Config) => {
-      document.documentElement.style.setProperty('--font-mono', resolveMonoFont(c.settings.monoFont));
-      document.documentElement.style.setProperty(
-        '--mono-ligatures',
-        c.settings.monoLigatures === false ? 'none' : 'normal',
-      );
-    };
-    const applyMainFont = (c: Config) => {
-      document.documentElement.style.setProperty('--font-sans', resolveMainFont(c.settings.mainFont));
-    };
     // 'dot' switches the spinner back to the old breathing dot; anything else
     // (default 'morph') uses the M3 morphing shape — see styles.css.
     const applyLoadingIndicator = (c: Config) => {
@@ -682,8 +670,6 @@ export default function App(): React.ReactElement {
     };
     window.api.getConfig().then((c) => {
       applyDensity(c);
-      applyMonoFont(c);
-      applyMainFont(c);
       applyLoadingIndicator(c);
       applyProjectIconAnim(c);
     });
@@ -692,8 +678,6 @@ export default function App(): React.ReactElement {
       else if (name === 'token:updated') setToken(data as TokenStatus);
       else if (name === 'config:updated') {
         applyDensity(data as Config);
-        applyMonoFont(data as Config);
-        applyMainFont(data as Config);
         applyLoadingIndicator(data as Config);
         applyProjectIconAnim(data as Config);
       }

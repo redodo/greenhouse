@@ -13,6 +13,8 @@ import { installTouchpadScroll } from './touchpad-scroll';
 import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
 import { THEME_KEYS } from './themes';
+import { resolveMonoFont } from './monoFonts';
+import { resolveMainFont } from './mainFonts';
 import type { Config } from './env';
 import './styles.css';
 
@@ -37,14 +39,30 @@ const applyTheme = (c: Config): void => {
 const applyMode = (c: Config): void => {
   document.documentElement.dataset.mode = c.settings.mode === 'light' ? 'light' : 'dark';
 };
+// Same reasoning as theme/mode above: every window has its own `document`, so
+// the font vars must be (re)applied per-window rather than relying on App.tsx,
+// whose effect only ever runs in the main window — popouts (task, new-request,
+// config) were otherwise stuck on the bundled default fonts regardless of what
+// the user picked in Configuration.
+const applyMonoFont = (c: Config): void => {
+  document.documentElement.style.setProperty('--font-mono', resolveMonoFont(c.settings.monoFont));
+  document.documentElement.style.setProperty('--mono-ligatures', c.settings.monoLigatures === false ? 'none' : 'normal');
+};
+const applyMainFont = (c: Config): void => {
+  document.documentElement.style.setProperty('--font-sans', resolveMainFont(c.settings.mainFont));
+};
 window.api.getConfig().then((c) => {
   applyTheme(c);
   applyMode(c);
+  applyMonoFont(c);
+  applyMainFont(c);
 });
 window.api.onEvent(({ name, data }) => {
   if (name === 'config:updated') {
     applyTheme(data as Config);
     applyMode(data as Config);
+    applyMonoFont(data as Config);
+    applyMainFont(data as Config);
   }
 });
 
