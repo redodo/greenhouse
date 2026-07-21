@@ -6,6 +6,13 @@
 // can be driven and captured without a live orchestrator + task. Bundled
 // standalone by screenshot-image-flip.sh via esbuild (this file is never
 // wired into the app's own electron-vite build).
+//
+// Rendered inside <React.StrictMode>, matching how the real app mounts
+// (main.tsx). This is load-bearing, not decorative: StrictMode double-invokes
+// layout effects in a dev build, and an earlier transition-toggle FLIP relied
+// on rAF/paint ordering that survived a single invocation but snapped open
+// under the doubled one — so a harness without StrictMode captured a clean
+// animation the actual app never played. Keep this wrapper.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Markdown } from '../src/renderer/src/markdown';
@@ -41,4 +48,8 @@ function Harness(): React.ReactElement {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
-createRoot(root).render(<Harness />);
+createRoot(root).render(
+  <React.StrictMode>
+    <Harness />
+  </React.StrictMode>,
+);
