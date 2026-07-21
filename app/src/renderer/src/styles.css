@@ -1537,11 +1537,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 0 10px;
 }
 .detail-subhead {
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 10px;
 }
 .detail-title {
+  z-index: 2;
   font-size: 22px;
   margin: 0;
   cursor: text;
