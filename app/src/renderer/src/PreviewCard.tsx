@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Preview } from './env';
 
 // Live-preview cards (design/live-preview.md): the agent advertises one or more
@@ -24,6 +25,12 @@ type State =
 
 // The fullscreen, interactive demo — a real sandboxed iframe filling a modal,
 // with a loading indicator while the container/server is still coming up.
+// Portaled to document.body: PreviewCard mounts inside `.tl-track > .msg-card`
+// (the timeline card), which sets `position: relative` + `z-index: 1` and so
+// establishes its own stacking context — same as ImageModal's — which caps
+// this backdrop's z-index inside it and lets the sticky request header
+// (`.detail-sticky`, z-index 40, outside that stacking context) paint over
+// the "fullscreen" demo instead of being covered by it.
 function PreviewModal({
   url,
   label,
@@ -58,7 +65,7 @@ function PreviewModal({
   useEffect(() => {
     if (url) iframeRef.current?.focus();
   }, [url]);
-  return (
+  return createPortal(
     <div
       className={`preview-modal-backdrop${closing ? ' closing' : ''}`}
       onClick={requestClose}
@@ -100,7 +107,8 @@ function PreviewModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
