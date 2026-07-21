@@ -2392,6 +2392,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   justify-content: center;
   font-size: 12px;
   flex: 0 0 auto;
+  /* Checks update live (checks:updated), so the badge used to hard-cut its
+     colour as a check went pending → running → passed/failed. Crossfade the
+     status colours (the glyph inside still swaps) so the change reads as a
+     transition, not a flicker. */
+  transition:
+    background-color 260ms var(--m3-emphasized),
+    color 260ms var(--m3-emphasized);
 }
 .check.ok .check-icon {
   background: #1e5b38;
@@ -2469,9 +2476,20 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: none;
   border-radius: 0;
   cursor: pointer;
+  /* rows arrive when checks first populate / re-run — mount them like list items */
+  animation: m3-list-in 200ms var(--m3-emphasized-decelerate);
 }
 .check-item:hover {
   background: var(--panel2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .check-item {
+    animation: none;
+  }
+  .check-icon,
+  .check-status {
+    transition: none;
+  }
 }
 .check-cmd {
   font-family: var(--font-mono);
@@ -2482,6 +2500,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex: 0 0 auto;
   font-size: 12px;
   color: var(--muted);
+  transition: color 260ms var(--m3-emphasized);
 }
 .check-status.ok {
   color: #9be3b4;
