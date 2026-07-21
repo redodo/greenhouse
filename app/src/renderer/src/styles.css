@@ -2183,6 +2183,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   align-items: center;
   justify-content: center;
   z-index: 60; /* above the sticky review bar (30) */
+  /* Same scrim-fade + card scale-in as .modal / .preview-modal. A confirm
+     dialog often stacks on top of an already-open modal (e.g. "Delete
+     project?" over project settings), so a second scrim + card snapping in
+     instantly is especially jarring. */
+  animation: scrim-in 140ms linear;
 }
 .confirm {
   background: var(--panel);
@@ -2191,6 +2196,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 20px;
   width: 440px;
   max-width: 90vw;
+  animation: preview-modal-in 200ms var(--m3-emphasized-decelerate);
+}
+@media (prefers-reduced-motion: reduce) {
+  .confirm-backdrop,
+  .confirm {
+    animation: none;
+  }
 }
 .confirm h3 {
   margin: 0 0 8px;
@@ -3542,6 +3554,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   align-items: center;
   justify-content: center;
   z-index: 60; /* above the sticky review bar (30) and the activity sheet (50) */
+  /* Fade the scrim + scale the card in on open, reusing the .preview-modal
+     pattern below — the settings/token/new-project modals used to snap in a
+     single frame while every other overlay (preview modal, activity sheet,
+     context popover) eased. */
+  animation: scrim-in 140ms linear;
 }
 .modal {
   background: var(--panel);
@@ -3552,6 +3569,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   max-width: 90vw;
   max-height: 90vh;
   overflow-y: auto;
+  animation: preview-modal-in 200ms var(--m3-emphasized-decelerate);
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal {
+    animation: none;
+  }
 }
 .modal-head {
   display: flex;
