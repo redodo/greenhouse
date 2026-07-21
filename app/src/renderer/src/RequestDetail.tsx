@@ -291,19 +291,30 @@ function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
 // underline and expands them on click. Each commit row opens that commit's diff
 // in Files changed, exactly like the Commits tab.
 //
+// A superseded commit's diff can only be shown while the task's clone is alive —
+// git keeps the orphaned objects around during review, but Adopt/Merge fetch only
+// the final chain into the host repo and then destroy the clone, so afterward
+// those commits are genuinely gone. Rather than preserve them (dead-object refs in
+// the user's repo = noise + complexity), we just stop linking them once the task
+// is integrated: `orphansAvailable` is false then, and superseded rows render as
+// plain, non-clickable text. Live commits stay clickable regardless (they survive
+// in the host repo).
+//
 // The `auto-rebased` action is the special case a Merge triggers when the base
 // moved out from under the task: the system rebases the work onto the base tip,
 // so its commits get brand-new hashes and land in the merge as-is. It reads
 // "Auto-rebased N commits upon `base`" (no actor — the system did it), and the
 // whole commit box toggles behind the underlined count, shown by default when
 // these commits are the ones in the final merge (see `inFinalMerge`).
-function CommitsAction({
+export function CommitsAction({
   msg,
   liveShas,
+  orphansAvailable,
   onOpenCommit,
 }: {
   msg: Message;
   liveShas: Set<string> | null;
+  orphansAvailable: boolean;
   onOpenCommit: (sha: string) => void;
 }): React.ReactElement {
   const payload = parsePayload(msg);
@@ -314,6 +325,9 @@ function CommitsAction({
   // Until we know the current chain (meta still loading), assume every commit is
   // live rather than flashing them all as hidden.
   const isOrphan = (sha?: string): boolean => !!liveShas && !!sha && !liveShas.has(sha);
+  // A row is clickable only if its diff can still be resolved: live commits always,
+  // superseded ones only while the clone exists (i.e. before Adopt/Merge).
+  const linkable = (sha?: string): boolean => !!sha && (orphansAvailable || !isOrphan(sha));
   const hidden = commits.filter((c) => isOrphan(c.sha)).length;
   // Are these commits the ones the final merge landed? (an auto-rebase's are.)
   const inFinalMerge = !liveShas || commits.some((c) => c.sha && liveShas.has(c.sha));
@@ -391,19 +405,36 @@ function CommitsAction({
       </div>
       {visible.length > 0 && (
         <ul className="timeline-commits-list">
-          {visible.map((c, i) => (
-            <li key={c.sha ?? i}>
-              <button
-                type="button"
-                className={`timeline-commit${isOrphan(c.sha) ? ' superseded' : ''}`}
-                onClick={() => c.sha && onOpenCommit(c.sha)}
-                title="View this commit's changes"
-              >
+          {visible.map((c, i) => {
+            const orphan = isOrphan(c.sha);
+            const inner = (
+              <>
                 <code>{c.shortSha || (c.sha || '').slice(0, 7)}</code>
                 <span className="timeline-commit-subject">{c.subject}</span>
-              </button>
-            </li>
-          ))}
+              </>
+            );
+            return (
+              <li key={c.sha ?? i}>
+                {linkable(c.sha) ? (
+                  <button
+                    type="button"
+                    className={`timeline-commit${orphan ? ' superseded' : ''}`}
+                    onClick={() => c.sha && onOpenCommit(c.sha)}
+                    title="View this commit's changes"
+                  >
+                    {inner}
+                  </button>
+                ) : (
+                  <span
+                    className="timeline-commit superseded gone"
+                    title="Superseded by a later force-push — no longer available now that the task has been integrated"
+                  >
+                    {inner}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -1415,6 +1446,7 @@ export default function RequestDetail({
                         key={entry.msg.id}
                         msg={entry.msg}
                         liveShas={liveShas}
+                        orphansAvailable={!['ADOPTED', 'MERGED'].includes(task.lifecycle)}
                         onOpenCommit={openCommit}
                       />
                     ) : (

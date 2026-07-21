@@ -220,7 +220,13 @@ GitHub-style **commit changelog** by comparing the new tip against the previousl
 recorded head: a fast-forward becomes a "committed N commits" timeline item, a
 rewritten history (amend / rebase / squash) becomes a "force-pushed from X to Y"
 item. Each is a standalone entry on the conversation timeline, listing the
-commits that moved.
+commits that moved. Commits a rewrite superseded are shown (crossed-out, behind
+the "N commits" toggle) but only stay **clickable** while the task's clone is
+alive — git keeps the orphaned objects around during review, but Adopt/Merge pull
+only the final chain into the host repo and then destroy the clone, so afterward
+those commits are gone. Rather than preserve dead objects in the user's repo, the
+review view simply renders them as plain, non-clickable text once the task is
+integrated (live commits stay clickable — they survive in the host repo).
 
 **Orchestrator:** `WORKING`/`REBASING` → `AWAITING_REVIEW`; resolve the new
 `head_commit` from the clone; recompute **mergeability** against the current base

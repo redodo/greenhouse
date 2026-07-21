@@ -2758,6 +2758,18 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-decoration: line-through;
   opacity: 0.6;
 }
+/* Once the task is integrated the clone is gone, so a superseded commit's diff
+   can't be shown anymore — it renders as plain, non-clickable text (a <span>,
+   not a button) rather than a dead link. Drop the button affordances. */
+.timeline-commit.gone {
+  cursor: default;
+}
+.timeline-commit.gone:hover {
+  background: none;
+}
+.timeline-commit.gone:hover > code {
+  background: var(--panel2);
+}
 /* The "N commits" count is a toggle when some of its commits are hidden
    (superseded): a dotted underline signals it expands the box. */
 .timeline-commits-toggle {
