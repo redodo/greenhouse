@@ -114,6 +114,13 @@
   --hue: 26;
   --sat: 0.95;
 }
+/* Slate gray — the same ramp as the hue themes above, but with the saturation
+   dialed almost all the way down so the cool blue hue survives only as a faint
+   tint over what reads as neutral gray chrome. */
+[data-theme='slate'] {
+  --hue: 215;
+  --sat: 0.22;
+}
 /* Purple doesn't need --hue/--sat for its own (dark) palette — it keeps the
    :root literals above — but the light-mode block below rotates by hue for
    every theme including purple, so it needs the pair defined too. */
@@ -124,7 +131,8 @@
 [data-theme='blue'],
 [data-theme='green'],
 [data-theme='red'],
-[data-theme='orange'] {
+[data-theme='orange'],
+[data-theme='slate'] {
   --bg: hsl(var(--hue) calc(68% * var(--sat)) 5%);
   --panel: hsl(var(--hue) calc(59% * var(--sat)) 12%);
   --panel2: hsl(var(--hue) calc(50% * var(--sat)) 20%);

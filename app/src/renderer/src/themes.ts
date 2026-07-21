@@ -18,6 +18,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
   { key: 'green', label: 'Green', hue: 145, sat: 0.95 },
   { key: 'red', label: 'Red', hue: 356, sat: 0.9 },
   { key: 'orange', label: 'Orange', hue: 26, sat: 0.95 },
+  { key: 'slate', label: 'Slate', hue: 215, sat: 0.22 },
 ];
 
 export const THEME_KEYS: string[] = THEME_OPTIONS.map((t) => t.key);
