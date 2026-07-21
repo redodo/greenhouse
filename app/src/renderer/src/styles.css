@@ -4832,6 +4832,8 @@ tr.hunk.gap-only td {
   background: var(--accent);
   border: none;
   color: #fff;
+  /* fade rather than blink on/off as the pointer moves across diff rows */
+  transition: opacity 80ms ease;
 }
 .row:hover .add-comment {
   opacity: 1;
