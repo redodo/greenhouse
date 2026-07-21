@@ -4,9 +4,12 @@
 # way scripts/screenshot.sh grabs the real app — but loading the static harness
 # (real stylesheet + component markup) so no orchestrator/task is needed.
 #
-# Output ending in .gif captures the dot traveling the connector path and the
-# incoming step sliding into the peek box as it arrives (needs ffmpeg);
-# otherwise a single PNG of the static connector line. Clipped to .harness.
+# Output ending in .gif captures both dots traveling the connector path —
+# the second starting mid-flight of the first, so a step landing while an
+# earlier one is still en route gets its own dot instead of cutting the first
+# one's animation short — and each incoming step sliding into the peek box as
+# its dot arrives (needs ffmpeg); otherwise a single PNG of the static
+# connector line. Clipped to .harness.
 #
 # Usage: scripts/screenshot-activity-connector.sh [output.png|output.gif]  (needs `bun install`)
 set -euo pipefail
@@ -97,35 +100,51 @@ async function main() {
   };
 
   if (process.env.MODE !== 'gif') {
-    await evalJs(`window.seekDot(0); true`); // dot parked/invisible → just the line
+    await evalJs(`window.seekDot1(0); window.seekDot2(0); true`); // both dots parked/invisible → just the line
     await shot(process.env.OUT_PATH);
     console.log('wrote', process.env.OUT_PATH);
     ws.close();
     return;
   }
 
-  // Sample the dot's real (paused) animation by seeking its currentTime across
-  // the 360ms travel, so the GIF shows the actual M3 accelerate motion; reveal
-  // the incoming step as the dot nears the box.
+  // Sample each dot's real (paused) animation by seeking its currentTime across
+  // the 360ms travel, so the GIF shows the actual M3 accelerate motion. dot2's
+  // clock starts GAP ms into dot1's travel — a second step landing while the
+  // first is still en route — so both dots are visibly in flight at once,
+  // which is the whole point of this fix (previously the second would have
+  // cut the first's animation short instead of getting its own dot). Each
+  // step is revealed as its own dot nears the box.
   const dir = process.env.FRAMEDIR;
   const DUR = 360;
-  const N = 24;
+  const GAP = 150;
+  const END = GAP + DUR;
+  const N = 36;
   let frame = 0;
   const cap = async () => { await shot(`${dir}/${String(frame++).padStart(4, '0')}.png`); };
+  const frameAt = async (wallclock) => {
+    const t1 = Math.min(Math.max(wallclock, 0), DUR);
+    const t2 = Math.min(Math.max(wallclock - GAP, 0), DUR);
+    await evalJs(`
+      window.seekDot1(${t1});
+      window.seekDot2(${t2});
+      ${wallclock >= DUR * 0.7 ? 'window.showStep1(true);' : ''}
+      ${wallclock >= GAP + DUR * 0.7 ? 'window.showStep2(true);' : ''}
+      true
+    `);
+  };
 
-  // hold at start (dot parked, step not yet arrived)
-  await evalJs(`window.seekDot(0); window.showStep(false); true`);
+  // hold at start (both dots parked, no steps arrived)
+  await frameAt(0);
   await cap(); await cap();
-  // seek the dot's animation 0 → DUR at uniform time steps (the acceleration
-  // then shows as growing per-frame travel toward the box)
+  // walk the combined timeline 0 → END at uniform steps
   for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    await evalJs(`window.seekDot(${t * DUR}); ${t >= 0.7 ? 'window.showStep(true);' : ''} true`);
+    const wallclock = (i / N) * END;
+    await frameAt(wallclock);
     await new Promise(r => setTimeout(r, 8));
     await cap();
   }
-  // hold at end (dot gone, step landed)
-  await evalJs(`window.seekDot(${DUR}); window.showStep(true); true`);
+  // hold at end (both dots gone, both steps landed)
+  await frameAt(END);
   await cap(); await cap(); await cap(); await cap();
   console.log('captured', frame, 'frames in', dir);
   ws.close();

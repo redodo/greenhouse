@@ -115,18 +115,29 @@ function ThoughtCard({ it }: { it: ActivityItem }): React.ReactElement {
 // off the node rather than floating loose beside the rail. Coordinates are in the
 // same px space as the surrounding layout: the node's bottom-centre sits at
 // (26, 28) (12px row pad + 14px node radius across; 28px node tall) and the peek
-// box's left edge at x=50 (its 50px indent). `pulse` bumps once per newly-arrived
-// step; each bump re-mounts the traveling dot (keyed on `pulse`) so its one-shot
-// travel animation replays, arriving at the box as that step slides in. The dot's
-// offset-path in CSS uses this same path string — keep the two in sync.
+// box's left edge at x=50 (its 50px indent). `dots` holds one entry per
+// newly-arrived step still mid-travel — each gets its own dot element (keyed on
+// its id), so a step landing while an earlier dot is still en route doesn't cut
+// that one off: both play out side by side on the same path instead of the new
+// one replacing it. A dot removes itself (via `onDone`) once its one-shot travel
+// finishes. The dot's offset-path in CSS uses this same path string — keep the
+// two in sync.
 const CONNECTOR_PATH = 'M26 28 V38 Q26 50 38 50 H50';
-function ActivityConnector({ pulse }: { pulse: number }): React.ReactElement {
+function ActivityConnector({
+  dots,
+  onDotDone,
+}: {
+  dots: number[];
+  onDotDone: (id: number) => void;
+}): React.ReactElement {
   return (
     <div className="activity-connector" aria-hidden="true">
       <svg width="56" height="56" viewBox="0 0 56 56" fill="none">
         <path className="connector-line" d={CONNECTOR_PATH} />
       </svg>
-      {pulse > 0 && <span key={pulse} className="connector-dot" />}
+      {dots.map((id) => (
+        <span key={id} className="connector-dot" onAnimationEnd={() => onDotDone(id)} />
+      ))}
     </div>
   );
 }
@@ -493,15 +504,24 @@ export function ActivityPeek({
   const rest = items.map((it, i) => ({ it, i })).filter(({ it }) => it.kind !== 'text');
   const tail = rest.slice(-7);
 
-  // Fire the connector's traveling dot once per newly-arrived step — but only
-  // after the initial backfill has settled, so opening a task mid-turn doesn't
-  // replay the dot for every step that was already there.
-  const [pulse, setPulse] = useState(0);
+  // Fire one connector dot per newly-arrived step — but only after the initial
+  // backfill has settled, so opening a task mid-turn doesn't replay the dot for
+  // every step that was already there. Dots accumulate rather than replace each
+  // other so a step landing mid-travel gets its own dot alongside the one still
+  // in flight (see ActivityConnector); each removes itself from the list when
+  // its animation ends.
+  const [dots, setDots] = useState<number[]>([]);
+  const nextDotId = useRef(0);
   const prevLen = useRef(items.length);
   useEffect(() => {
-    if (settled && items.length > prevLen.current) setPulse((p) => p + 1);
+    if (settled && items.length > prevLen.current) {
+      const added = items.length - prevLen.current;
+      const newDots = Array.from({ length: added }, () => nextDotId.current++);
+      setDots((d) => [...d, ...newDots]);
+    }
     prevLen.current = items.length;
   }, [items.length, settled]);
+  const onDotDone = (id: number): void => setDots((d) => d.filter((x) => x !== id));
 
   return (
     <div className="activity-live" data-activity-key={activityKey}>
@@ -521,7 +541,7 @@ export function ActivityPeek({
           (building the image, launching, paused) show just the row above. */}
       {(lastThoughtIdx >= 0 || tail.length > 0) && (
         <>
-          <ActivityConnector pulse={pulse} />
+          <ActivityConnector dots={dots} onDotDone={onDotDone} />
           <button className="activity-peek-box" onClick={onOpen}>
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
             {tail.length > 0 && (

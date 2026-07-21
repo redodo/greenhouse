@@ -9,14 +9,19 @@
   traveling dot render faithfully without needing a live orchestrator + a task
   mid-turn.
 
-  The dot is the real .connector-dot element running the real CSS animation from
-  styles.css (offset-path travel on M3 emphasized-accelerate + the fade); the
-  harness just pauses it and lets scripts/screenshot-activity-connector.sh seek
-  its currentTime (via window.seekDot) so the browser itself computes each frame's
+  There are two .connector-dot elements (dot1/dot2) — the real elements
+  ActivityConnector now renders one-per-in-flight-step, running the real CSS
+  animation from styles.css (offset-path travel on M3 emphasized-accelerate +
+  the fade). The harness pauses both and lets
+  scripts/screenshot-activity-connector.sh seek their currentTime independently
+  (via window.seekDot1/seekDot2) so the browser itself computes each frame's
   eased position — the GIF is the actual runtime motion sampled by the capture
-  script instead of the clock, not a re-implementation of the easing.
-  window.showStep reveals the incoming step so the GIF shows it sliding into the
-  box as the dot arrives.
+  script instead of the clock, not a re-implementation of the easing. dot2 is
+  started partway through dot1's travel, demonstrating the fix this harness was
+  updated for: a step landing while an earlier dot is still en route no longer
+  cuts that dot's animation short, it gets a sibling dot instead and both are
+  in flight at once. window.showStep1/showStep2 reveal each incoming step so
+  the GIF shows it sliding into the box as its dot arrives.
 -->
 <html data-theme="blue" data-mode="light">
   <head>
@@ -42,15 +47,15 @@
         letter-spacing: 0.04em;
         margin: 0 0 18px;
       }
-      /* Freeze the dot's real animation at its start so the capture script can
-         seek it (window.seekDot) frame by frame; the browser computes the eased
-         position/opacity at each sought time. */
+      /* Freeze both dots' real animations at their start so the capture script can
+         seek them (window.seekDot1/seekDot2) frame by frame; the browser computes
+         the eased position/opacity at each sought time. */
       .connector-dot {
         animation-play-state: paused !important;
       }
-      /* The incoming step starts hidden and is revealed (window.showStep) as the
-         dot nears the box, so the GIF shows it entering. Its own m3-act-in still
-         plays when it un-hides. */
+      /* Each incoming step starts hidden and is revealed (window.showStep1/2) as
+         its dot nears the box, so the GIF shows it entering. Its own m3-act-in
+         still plays when it un-hides. */
       .act.incoming {
         display: none;
       }
@@ -90,7 +95,7 @@
                   <span class="peek-open">
                     <span class="peek-stat token-stat">12.3k tokens</span>
                     <span class="peek-stat">$0.08</span>
-                    4 steps
+                    5 steps
                     <span class="chev-close chevron">
                       <span class="chev-glyph" aria-hidden>›</span>
                       <span class="close-glyph" aria-hidden>✕</span>
@@ -99,12 +104,14 @@
                 </span>
               </button>
 
-              <!-- ActivityConnector: the rounded elbow + traveling dot -->
+              <!-- ActivityConnector: the rounded elbow + two traveling dots, one
+                   per step still in flight -->
               <div class="activity-connector" aria-hidden="true">
                 <svg width="56" height="56" viewBox="0 0 56 56" fill="none">
                   <path class="connector-line" d="M26 28 V38 Q26 50 38 50 H50" />
                 </svg>
-                <span class="connector-dot"></span>
+                <span class="connector-dot" id="dot1"></span>
+                <span class="connector-dot" id="dot2"></span>
               </div>
 
               <!-- the peek box -->
@@ -150,14 +157,27 @@
                     </div>
                     <span class="act-time">09:15:07</span>
                   </div>
-                  <!-- the incoming step: revealed as the dot arrives (window.showStep) -->
-                  <div class="act tool incoming">
+                  <!-- the two steps that land during this clip: step1 arrives with
+                       dot1, step2 (which showed up mid-flight of dot1, hence dot2)
+                       arrives right after with dot2. Revealed via
+                       window.showStep1/showStep2 as each dot arrives. -->
+                  <div class="act tool incoming step1">
                     <span class="act-icon">
                       <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 6.75a5.25 5.25 0 0 1 6.775-5.025.75.75 0 0 1 .313 1.248l-3.32 3.319c.063.475.276.934.641 1.299.365.365.824.578 1.3.64l3.318-3.319a.75.75 0 0 1 1.248.313 5.25 5.25 0 0 1-5.472 6.756c-1.018-.086-1.87.1-2.309.634L7.344 21.3A3.298 3.298 0 1 1 2.7 16.657l8.684-7.151c.533-.44.72-1.291.634-2.309A5.342 5.342 0 0 1 12 6.75ZM4.117 19.125a.75.75 0 0 1 .75-.75h.008a.75.75 0 0 1 .75.75v.008a.75.75 0 0 1-.75.75h-.008a.75.75 0 0 1-.75-.75v-.008Z" /></svg>
                     </span>
                     <div class="act-body">
                       <span class="act-tool">Bash</span>
                       <span class="act-text">bun run build</span>
+                    </div>
+                    <span class="act-time">09:15:09</span>
+                  </div>
+                  <div class="act tool incoming step2">
+                    <span class="act-icon">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 6.75a5.25 5.25 0 0 1 6.775-5.025.75.75 0 0 1 .313 1.248l-3.32 3.319c.063.475.276.934.641 1.299.365.365.824.578 1.3.64l3.318-3.319a.75.75 0 0 1 1.248.313 5.25 5.25 0 0 1-5.472 6.756c-1.018-.086-1.87.1-2.309.634L7.344 21.3A3.298 3.298 0 1 1 2.7 16.657l8.684-7.151c.533-.44.72-1.291.634-2.309A5.342 5.342 0 0 1 12 6.75ZM4.117 19.125a.75.75 0 0 1 .75-.75h.008a.75.75 0 0 1 .75.75v.008a.75.75 0 0 1-.75.75h-.008a.75.75 0 0 1-.75-.75v-.008Z" /></svg>
+                    </span>
+                    <div class="act-body">
+                      <span class="act-tool">Bash</span>
+                      <span class="act-text">bun run test</span>
                     </div>
                     <span class="act-time">09:15:09</span>
                   </div>
@@ -169,17 +189,25 @@
       </div>
     </div>
     <script>
-      const dot = document.querySelector('.connector-dot');
-      const incoming = document.querySelector('.act.incoming');
-      // The dot's real CSS animation is paused (see the style above); seek both
+      const dot1 = document.querySelector('#dot1');
+      const dot2 = document.querySelector('#dot2');
+      const step1 = document.querySelector('.act.incoming.step1');
+      const step2 = document.querySelector('.act.incoming.step2');
+      // Each dot's real CSS animation is paused (see the style above); seek both
       // its tracks (travel + fade) to a given time so the browser computes the
       // eased position/opacity — the capture script samples these times for the
-      // GIF, so the frames are the true runtime motion.
-      window.seekDot = (ms) => {
-        for (const a of dot.getAnimations()) a.currentTime = ms;
+      // GIF, so the frames are the true runtime motion. The two dots are seeked
+      // independently so dot2's travel can start while dot1 is still mid-flight.
+      window.seekDot1 = (ms) => {
+        for (const a of dot1.getAnimations()) a.currentTime = ms;
       };
-      window.showStep = (on) => incoming.classList.toggle('show', !!on);
-      window.seekDot(0);
+      window.seekDot2 = (ms) => {
+        for (const a of dot2.getAnimations()) a.currentTime = ms;
+      };
+      window.showStep1 = (on) => step1.classList.toggle('show', !!on);
+      window.showStep2 = (on) => step2.classList.toggle('show', !!on);
+      window.seekDot1(0);
+      window.seekDot2(0);
     </script>
   </body>
 </html>

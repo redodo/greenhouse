@@ -2941,15 +2941,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   stroke-width: 2.5;
   stroke-linecap: round;
 }
-/* The dot that runs the elbow just before a new step lands in the box. It's
-   re-mounted per step (keyed on the step count in ActivityConnector), so this
-   one-shot travel replays each time; between steps it's parked at the path
-   start at opacity 0. offset-path must match CONNECTOR_PATH in ActivityPane.
-   The travel uses M3 emphasized-accelerate — a soft push off the node that
-   speeds up into the box — so it reads as delivering the step. The fade is a
-   separate keyframe track (kept off the travel keyframes, which would otherwise
-   fragment offset-distance into eased sub-segments and flatten the acceleration)
-   and runs on its own linear timing. */
+/* The dot that runs the elbow just before a new step lands in the box. One is
+   mounted per step (see the `dots` list in ActivityConnector/ActivityPeek), so
+   a step landing while an earlier dot is still traveling gets its own sibling
+   dot rather than cutting the first one's animation short — both can be
+   in flight on the path at once. Each dot removes itself on animationend.
+   offset-path must match CONNECTOR_PATH in ActivityPane. The travel uses M3
+   emphasized-accelerate — a soft push off the node that speeds up into the
+   box — so it reads as delivering the step. The fade is a separate keyframe
+   track (kept off the travel keyframes, which would otherwise fragment
+   offset-distance into eased sub-segments and flatten the acceleration) and
+   runs on its own linear timing. */
 .connector-dot {
   position: absolute;
   top: 0;
