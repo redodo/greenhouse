@@ -1,0 +1,206 @@
+<!doctype html>
+<!--
+  Static harness for the request header's scroll-driven FLIP (the sticky-header
+  effect in src/renderer/src/RequestDetail.tsx). Like the other bench-*/
+  screenshot-* harnesses it loads the REAL production stylesheet
+  (src/renderer/src/styles.css) and reproduces the exact DOM the React component
+  emits (same class names / structure), then ports the header effect's
+  measure()/apply() verbatim, so both the styling AND the animation are faithful
+  without needing a live orchestrator + a task in review. The mockup content
+  (a MERGED "commits in timeline" request) mirrors the feature request's image.
+
+  window.__frame(scrollTopPx) sets the scroll position and runs the ported
+  apply() synchronously — the same thing the real (rAF-coalesced) scroll handler
+  does — so scripts/screenshot-flip.sh can scrub scroll 0→120px over the
+  Chrome DevTools Protocol and capture the subhead FLIPping up beside the title.
+-->
+<html data-theme="blue" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* In the real app .detail is flex:1 inside the workspace column; here it
+         just needs a fixed size to be a scroller (styles.css already gives it
+         overflow-y:auto + the 24px side padding the sticky header bleeds into). */
+      .detail {
+        width: 1000px;
+        height: 560px;
+        margin: 0 auto;
+        border: 1px solid var(--border);
+        background: var(--bg);
+      }
+      /* filler paragraphs so there's real content to scroll under the header */
+      .filler {
+        color: var(--muted);
+        line-height: 1.7;
+        margin: 14px 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="detail">
+      <div class="detail-pane" id="pane">
+        <div class="detail-sticky" id="sticky">
+          <div class="detail-head">
+            <div class="title-with-badge">
+              <h2 class="detail-title" title="Click to rename">commits in timeline</h2>
+            </div>
+            <div class="detail-subhead">
+              <span class="badge" style="background: #6b46c1">MERGED</span>
+              <code class="id">01524d24</code>
+              <span class="base editable" title="Click to change the base branch">base: main</span>
+              <span class="base">model: opus</span>
+              <span class="base">effort: high</span>
+              <span class="base">account: Default</span>
+              <span class="base context-badge">context: 1 dir(s)</span>
+              <button class="delete-btn">Delete</button>
+            </div>
+          </div>
+
+          <nav class="req-tabs">
+            <button class="req-tab active">Conversation<span class="tab-count">3</span></button>
+            <button class="req-tab">Commits<span class="tab-count">2</span></button>
+            <button class="req-tab">Checks</button>
+            <button class="req-tab">Files changed<span class="tab-count">2</span></button>
+            <div class="req-tabs-diffstat" title="42 additions, 8 deletions">
+              <span class="adds">+42</span>
+              <span class="dels">−8</span>
+              <span class="rtd-blocks">
+                <span class="rtd-block add"></span>
+                <span class="rtd-block add"></span>
+                <span class="rtd-block add"></span>
+                <span class="rtd-block add"></span>
+                <span class="rtd-block del"></span>
+              </span>
+            </div>
+          </nav>
+        </div>
+        <div class="head-spacer" id="spacer" aria-hidden></div>
+
+        <div class="detail-body">
+          <div class="tl-track">
+            <div class="msg-card human">
+              <div class="msg-card-head">
+                <span class="msg-card-who human">You</span>
+                <span class="msg-card-kind">requested</span>
+                <span class="msg-card-time">Jul 21 09:02</span>
+              </div>
+              <div class="msg-card-body msg-md">
+                Make the request header content move with a FLIP-based animation
+                driven by scroll position, so the subtitle slides up beside the
+                title instead of just fading out.
+              </div>
+            </div>
+            <div class="msg-card agent">
+              <div class="msg-card-head">
+                <span class="msg-card-who agent">Agent</span>
+                <span class="msg-card-kind">submitted for review</span>
+                <span class="msg-card-time">Jul 21 09:41</span>
+              </div>
+              <div class="msg-card-body msg-md">
+                The subhead badges now FLIP from their own row up beside the
+                title as you scroll — measured once per layout and interpolated
+                by scroll position, so it scrubs seamlessly with the shrink.
+              </div>
+            </div>
+            <p class="filler">
+              Scroll to watch the MERGED / id / base / model / effort / account /
+              context badges lift out of their row and settle in beside the title
+              while it shrinks. The title keeps the same start and end position it
+              has today; only the subtitle moves.
+            </p>
+            <p class="filler">
+              Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do
+              eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim
+              ad minim veniam, quis nostrud exercitation ullamco laboris.
+            </p>
+            <p class="filler">
+              Duis aute irure dolor in reprehenderit in voluptate velit esse
+              cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat
+              cupidatat non proident, sunt in culpa qui officia deserunt.
+            </p>
+            <p class="filler">
+              Curabitur pretium tincidunt lacus. Nulla gravida orci a odio. Nullam
+              varius, turpis et commodo pharetra, est eros bibendum elit, nec luctus
+              magna felis sollicitudin mauris.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // --- Ported verbatim from RequestDetail.tsx's sticky-header effect ------
+      // (only the scroll-memory / read-marking bookkeeping is dropped — that's
+      // app state, not part of the animation). Kept in lock-step with the real
+      // measure()/apply() so this harness can't drift from shipped behavior.
+      const pane = document.getElementById('pane');
+      const sticky = document.getElementById('sticky');
+      const spacer = document.getElementById('spacer');
+      const scroller = pane.closest('.detail');
+      const RANGE = 120;
+      const head = sticky.querySelector('.detail-head');
+      const subhead = sticky.querySelector('.detail-subhead');
+      const lerp = (a, b, p) => a + (b - a) * p;
+      let h0 = 0, headH0 = 0, headH1 = 0;
+      let sL0 = 0, sT0 = 0;
+      let sL1 = 0, sT1 = 0;
+
+      const measure = () => {
+        sticky.classList.remove('flip');
+        sticky.style.setProperty('--shrink', '0');
+        head.style.height = '';
+        subhead.style.left = subhead.style.top = '';
+        headH0 = head.offsetHeight;
+        sL0 = subhead.offsetLeft;
+        sT0 = subhead.offsetTop;
+        h0 = sticky.getBoundingClientRect().height;
+        const st = scroller.scrollTop;
+        sticky.classList.add('flip-measuring');
+        headH1 = head.offsetHeight;
+        sL1 = subhead.offsetLeft;
+        sT1 = subhead.offsetTop;
+        sticky.classList.remove('flip-measuring');
+        if (scroller.scrollTop !== st) scroller.scrollTop = st;
+      };
+      const apply = () => {
+        const p = Math.min(1, Math.max(0, scroller.scrollTop / RANGE));
+        sticky.style.setProperty('--shrink', String(p));
+        if (p === 0) {
+          sticky.classList.remove('flip');
+          head.style.height = '';
+          subhead.style.left = subhead.style.top = '';
+        } else {
+          sticky.classList.add('flip');
+          head.style.height = lerp(headH0, headH1, p) + 'px';
+          subhead.style.left = lerp(sL0, sL1, p) + 'px';
+          subhead.style.top = lerp(sT0, sT1, p) + 'px';
+        }
+        const h = sticky.getBoundingClientRect().height;
+        pane.style.setProperty('--head-h', (h - 1) + 'px');
+        spacer.style.height = Math.max(0, h0 - h) + 'px';
+      };
+      measure();
+      apply();
+      new ResizeObserver(() => {
+        if (scroller.scrollTop <= 0) { measure(); apply(); }
+      }).observe(sticky);
+      let raf = 0;
+      scroller.addEventListener('scroll', () => {
+        if (raf) return;
+        raf = requestAnimationFrame(() => { raf = 0; apply(); });
+      }, { passive: true });
+
+      // Deterministic driver for the CDP capture script: jump to a scroll
+      // offset and run apply() synchronously (what the rAF handler does).
+      window.__frame = (px) => { scroller.scrollTop = px; apply(); };
+      window.__range = RANGE;
+    </script>
+  </body>
+</html>

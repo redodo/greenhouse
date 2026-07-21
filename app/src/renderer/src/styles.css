@@ -1479,6 +1479,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding-right: 24px;
 }
 .detail-sticky .detail-head {
+  position: relative; /* offset parent for the FLIPped subhead (see below) */
   gap: calc(10px * (1 - var(--shrink, 0)));
   margin-bottom: calc(16px * (1 - var(--shrink, 0)));
   padding-top: calc(8px * var(--shrink, 0));
@@ -1492,10 +1493,41 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      shrinking for a moment after scrolling stops with no matching spacer
      update — visible as the margin snapping smaller then bouncing back. */
 }
-.detail-sticky .detail-subhead {
-  overflow: clip; /* collapse cleanly; clipped areas don't hit-test */
-  max-height: calc(40px * (1 - var(--shrink, 0)));
-  opacity: calc(1 - var(--shrink, 0));
+/* Scroll-driven FLIP: rather than the subhead (badges) collapsing/fading as the
+   header shrinks, it rides up beside the shrinking title onto a single compact
+   row. RequestDetail measures both layouts and writes the subhead's left/top
+   each frame; these rules only (a) shape the absolute, live subhead used while
+   scrolling (.flip) and (b) the measurement-only compact row (.flip-measuring)
+   it reads its target position from. At rest (p=0) neither class is present, so
+   the header stays in ordinary flow — identical to before. */
+.detail-sticky.flip .detail-subhead {
+  position: absolute;
+  right: 10px; /* == .detail-head's padding-right — pins the row's right edge
+                  (where Delete sits via margin-left:auto), so only `left` moves */
+  margin: 0;
+  /* left/top are set per-frame (lerp of the measured expanded→compact boxes).
+     With the right edge pinned, growing `left` shrinks the subhead from the
+     left, sliding its badges clear of the shrinking title while Delete stays
+     put. `left` is title-width- (not container-width-) derived, so this needs
+     no re-measure on resize. */
+}
+/* Measurement only — toggled synchronously by the JS (never painted): the real
+   compact row (title at its --shrink:1 size, subhead flexed in beside it) so its
+   exact box can be read instead of estimated from the title's rendered width. */
+.detail-sticky.flip-measuring .detail-head {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 8px; /* the compact header's top padding (== 8px * --shrink at 1) */
+}
+.detail-sticky.flip-measuring .detail-title,
+.detail-sticky.flip-measuring .title-edit {
+  font-size: 15px; /* == 22px - 7px, the --shrink:1 title size */
+  white-space: nowrap;
+}
+.detail-sticky.flip-measuring .detail-subhead {
+  flex: 1; /* fill the row to the right so Delete lands at the true right edge */
+  min-width: 0;
 }
 .detail-head {
   display: flex;

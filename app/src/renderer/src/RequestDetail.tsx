@@ -359,8 +359,9 @@ const CONTEXT_POPOVER_CLOSE_MS = 100;
 
 // Hover popover for the header's "context: N dir(s)" badge, listing the
 // actual dirs. Portaled to <body> and positioned from the trigger's live
-// bounding rect rather than nested in the DOM, because detail-subhead clips
-// overflow (to animate its shrink-on-scroll) and would otherwise hide it.
+// bounding rect rather than nested in the DOM: on scroll the subhead is
+// absolutely repositioned (the FLIP beside the title) inside the sticky
+// header, which a nested popover would ride along with / get clipped by.
 // Anchored to the trigger's right edge (it sits near the header's right
 // side) so it grows leftward with its content instead of guessing a width.
 function ContextDirsBadge({ dirs }: { dirs: string[] }): React.ReactElement {
@@ -448,8 +449,9 @@ function BaseBranchEditor({
     : branches;
 
   // The suggestion list is portaled to <body> and fixed-positioned under the
-  // input: the subhead it lives in uses `overflow: clip` for the sticky-header
-  // shrink, which would otherwise clip a normal absolutely-positioned dropdown.
+  // input: the subhead it lives in is itself absolutely repositioned during the
+  // sticky-header FLIP, which a normal absolutely-positioned dropdown would ride
+  // along with; portaling pins it to the input's live rect instead.
   useLayoutEffect(() => {
     if (!open || !filtered.length) {
       setPos(null);
@@ -593,12 +595,15 @@ export default function RequestDetail({
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
   // shrink continuously with scroll position. A scroll handler maps the first
-  // 120px of scroll to --shrink (0..1); CSS interpolates the header's sizes
-  // from it (see .detail-sticky). The spacer below the header is set to
-  // exactly (expanded height − current height) in the same frame, so total
-  // content height stays constant — no scroll feedback or jump-back. The
-  // current height is also published as --head-h so the review bar / commit
-  // rail / file headers stack seamlessly below.
+  // 120px of scroll to --shrink (0..1); CSS interpolates the title's size from
+  // it (see .detail-sticky). The subhead (badges) doesn't just fade — it FLIPs:
+  // it rides from its own row below the title up beside it as the header
+  // collapses, scrubbed by the same scroll position rather than a timed
+  // transition. The spacer below the header is set to exactly (expanded height −
+  // current height) in the same frame, so total content height stays constant —
+  // no scroll feedback or jump-back. The current height is also published as
+  // --head-h so the review bar / commit rail / file headers stack seamlessly
+  // below.
   const paneRef = useRef<HTMLDivElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
   const spacerRef = useRef<HTMLDivElement>(null);
@@ -609,7 +614,22 @@ export default function RequestDetail({
     const scroller = pane?.closest('.detail') as HTMLElement | null;
     if (!pane || !sticky || !spacer || !scroller) return;
     const RANGE = 120; // scroll distance over which the header collapses
-    let h0 = 0; // expanded (p=0) header height
+    // FLIP endpoints for the subhead: it moves from its own row below the title
+    // (expanded, First) up beside it on a single row (compact, Last) instead of
+    // fading. We measure both layouts and interpolate its top-left each frame;
+    // its right edge is CSS-pinned (Delete stays far-right in both), so only
+    // left/top move — and `left` is title-width- (not container-width-) derived,
+    // so nothing goes stale on resize. The title just shrinks its font-size via
+    // CSS. (offsetHeight is border-box — matching what we assign to style.height.)
+    const head = sticky.querySelector('.detail-head') as HTMLElement | null;
+    const subhead = sticky.querySelector('.detail-subhead') as HTMLElement | null;
+    if (!head || !subhead) return;
+    const lerp = (a: number, b: number, p: number): number => a + (b - a) * p;
+    let h0 = 0; // expanded (p=0) sticky height — sizes the head-spacer
+    let headH0 = 0; // .detail-head height, expanded / compact
+    let headH1 = 0;
+    let sL0 = 0, sT0 = 0; // subhead left/top, expanded (in flow)
+    let sL1 = 0, sT1 = 0; // subhead left/top, compact (beside title)
     // onScroll (below) can't tell a real user scroll apart from a 'scroll'
     // event that's merely a side effect of *this* mount settling in — and
     // there are two distinct sources of those on every task switch: (a) our
@@ -647,9 +667,29 @@ export default function RequestDetail({
       scrollMemory.set(task.id, mem0);
     }
 
-    const measureExpanded = () => {
+    // Measure both FLIP endpoints. First reads the natural expanded flow, then
+    // briefly toggles `.flip-measuring` to lay out the real compact row and read
+    // the subhead's exact box there. The toggle is synchronous — no paint
+    // happens between add/remove, so there's never a flash — but reading
+    // offsetHeight in the (shorter) compact layout can clamp the scroller's
+    // scrollTop if we're already scrolled, so snapshot and restore it around
+    // the toggle.
+    const measure = () => {
+      sticky.classList.remove('flip');
       sticky.style.setProperty('--shrink', '0');
+      head.style.height = '';
+      subhead.style.left = subhead.style.top = '';
+      headH0 = head.offsetHeight;
+      sL0 = subhead.offsetLeft;
+      sT0 = subhead.offsetTop;
       h0 = sticky.getBoundingClientRect().height;
+      const st = scroller.scrollTop;
+      sticky.classList.add('flip-measuring');
+      headH1 = head.offsetHeight;
+      sL1 = subhead.offsetLeft;
+      sT1 = subhead.offsetTop;
+      sticky.classList.remove('flip-measuring');
+      if (scroller.scrollTop !== st) scroller.scrollTop = st;
     };
     const apply = () => {
       const p = Math.min(1, Math.max(0, scroller.scrollTop / RANGE));
@@ -661,18 +701,36 @@ export default function RequestDetail({
       // does need to reach the review rail/file headers below, so it stays
       // on `pane`.
       sticky.style.setProperty('--shrink', String(p));
+      // At rest (p=0) leave the header in ordinary flow so it — and the
+      // ResizeObserver below — behave exactly as the un-morphed header. Once
+      // scrolling, slide the subhead's absolute top-left from its measured
+      // expanded→compact endpoints (its right edge is CSS-pinned, so growing
+      // `left` slides its badges clear of the shrinking title while Delete
+      // stays put) and pin .detail-head's height so the tabs ride up as the two
+      // rows merge into one.
+      if (p === 0) {
+        sticky.classList.remove('flip');
+        head.style.height = '';
+        subhead.style.left = subhead.style.top = '';
+      } else {
+        sticky.classList.add('flip');
+        head.style.height = `${lerp(headH0, headH1, p)}px`;
+        subhead.style.left = `${lerp(sL0, sL1, p)}px`;
+        subhead.style.top = `${lerp(sT0, sT1, p)}px`;
+      }
       const h = sticky.getBoundingClientRect().height;
       // -1px: tuck the next sticky layer 1px underneath so rounding can't open a seam
       pane.style.setProperty('--head-h', `${h - 1}px`);
       spacer.style.height = `${Math.max(0, h0 - h)}px`;
     };
-    measureExpanded();
+    measure();
     apply();
-    // re-measure the expanded height when header content changes (e.g. the
-    // title wraps after a rename) — only trustworthy while fully expanded
+    // re-measure both endpoints when header content changes (e.g. the title
+    // wraps after a rename) — only trustworthy while fully expanded, and at p=0
+    // the header is back in natural flow so `sticky`'s own size tracks it.
     const ro = new ResizeObserver(() => {
       if (scroller.scrollTop <= 0) {
-        measureExpanded();
+        measure();
         apply();
       }
     });
