@@ -2846,6 +2846,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-align: left;
   color: var(--muted);
   cursor: pointer;
+  z-index: 3;
 }
 /* the agent's node on the rail — same 28px disc as a rebase node, but in the
    activity box's orange chrome (see .timeline-action-icon for the neutral one) */
@@ -2915,6 +2916,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 0;
   overflow: hidden;
   cursor: pointer;
+  z-index: 3;
 }
 .activity-peek-box:hover {
   border-color: var(--accent);
@@ -2963,8 +2965,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   opacity: 0;
   offset-path: path('M26 28 V38 Q26 50 38 50 H50');
   animation:
-    connector-dot-travel 360ms var(--m3-emphasized-accelerate),
-    connector-dot-fade 360ms linear;
+    connector-dot-travel 240ms var(--m3-emphasized-accelerate),
+    connector-dot-fade 240ms var(--m3-emphasized-accelerate);
 }
 @keyframes connector-dot-travel {
   from {
