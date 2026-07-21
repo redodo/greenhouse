@@ -5113,6 +5113,17 @@ tr.hunk.gap-only td {
   border-color: #8a2a2a;
   color: #e88;
 }
+.composer {
+  /* Opens under a diff line when the + is clicked (or a range drag-selected).
+     It used to snap in as its textarea grabbed autofocus in the same frame;
+     ease it open like an activity step so the click has a visible response. */
+  animation: m3-act-in 200ms var(--m3-emphasized-decelerate);
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer {
+    animation: none;
+  }
+}
 .composer textarea {
   font-family: var(--font-sans);
 }
