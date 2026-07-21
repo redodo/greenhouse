@@ -1,10 +1,13 @@
 // The selectable UI themes. Purple is the original hand-tuned palette (kept
-// as exact literals in styles.css :root); the other four rotate it to a single
-// hue (plus a saturation dial for the warm ones) via the shared hsl() ramp —
-// see the [data-theme='…'] blocks in styles.css. `hue`/`sat` here MUST match
-// those blocks; they're duplicated only to render the swatch preview in the
-// Configuration screen. `main.tsx` applies the chosen key as the document's
-// `data-theme` attribute. Purple's hue/sat below are just for its swatch.
+// as exact literals in styles.css :root); blue/green/red/orange/slate rotate it
+// to a single hue (plus a saturation dial for the warm ones) via the shared
+// hsl() ramp — see the [data-theme='…'] blocks in styles.css. `hue`/`sat` here
+// MUST match those blocks; they're duplicated only to render the swatch preview
+// in the Configuration screen. The remaining themes (gruvbox, solarized, …) are
+// NOT hue rotations — they carry their own literal light/dark palettes in
+// styles.css and pin `swatch` to their signature color. `main.tsx` applies the
+// chosen key as the document's `data-theme` attribute. Purple's hue/sat below
+// are just for its swatch.
 export type ThemeOption = {
   key: string;
   label: string;
@@ -23,10 +26,17 @@ export const THEME_OPTIONS: ThemeOption[] = [
   { key: 'red', label: 'Red', hue: 356, sat: 0.9 },
   { key: 'orange', label: 'Orange', hue: 26, sat: 0.95 },
   { key: 'slate', label: 'Slate', hue: 215, sat: 0.22 },
-  // Gruvbox — not a hue rotation but its own literal light/dark palettes (see
-  // the [data-theme='gruvbox'] blocks in styles.css); the mode toggle picks
-  // gruvbox-dark vs gruvbox-light. hue/sat are only a fallback for the swatch.
+  // The themes below are NOT hue rotations either — each ports a popular
+  // syntax-highlight palette as its own literal light/dark surface tokens (see
+  // the matching [data-theme='…'] and [data-theme='…'][data-mode='light'] blocks
+  // in styles.css); the mode toggle picks the dark vs light variant. hue/sat are
+  // only a fallback for the swatch, so each pins `swatch` to its signature color.
   { key: 'gruvbox', label: 'Gruvbox', hue: 26, sat: 0.95, swatch: '#fe8019' },
+  { key: 'solarized', label: 'Solarized', hue: 205, sat: 0.7, swatch: '#268bd2' },
+  { key: 'dracula', label: 'Dracula', hue: 265, sat: 0.9, swatch: '#bd93f9' },
+  { key: 'nord', label: 'Nord', hue: 193, sat: 0.4, swatch: '#88c0d0' },
+  { key: 'monokai', label: 'Monokai', hue: 32, sat: 0.98, swatch: '#fd971f' },
+  { key: 'onedark', label: 'One Dark', hue: 207, sat: 0.82, swatch: '#61afef' },
 ];
 
 export const THEME_KEYS: string[] = THEME_OPTIONS.map((t) => t.key);

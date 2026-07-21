@@ -174,6 +174,210 @@
   --status-success: #b8bb26; /* gruvbox green */
   --status-warning: #fabd2f; /* gruvbox yellow */
 }
+/* Solarized (dark) — Ethan Schoonover's base03→base01 teal surfaces with the
+   fixed accent set (blue/red/green/yellow). Like gruvbox, its own literal
+   palette rather than a hue rotation; the light variant is the base3→base2
+   block further down. */
+[data-theme='solarized'] {
+  --hue: 193;
+  --sat: 0.7;
+  --bg: #002b36; /* base03 */
+  --panel: #073642; /* base02 */
+  --panel2: #0d4450;
+  --border: #1a5462;
+  --surface-hover: #114b58;
+  --nav-rail: #04303b;
+  --rail-hover: #0a3d49;
+  --scrollbar-hover: #586e75; /* base01 */
+  --scrollbar-active: #657b83; /* base00 */
+  --muted-tint: #839496; /* base0 */
+  --muted-tint-dim: #586e75; /* base01 */
+  --code-bg: #002b36;
+  --code-bg-alt: #073642;
+  --file-head-bg: #04333f;
+  --stripe: #043039;
+  --badge-bg: #0d4450;
+  --badge-fg: #93a1a1;
+  --text: #93a1a1; /* base1 — emphasized foreground */
+  --muted: #839496; /* base0 */
+  --accent: #268bd2; /* solarized blue */
+  --activity-bg: #10303f;
+  --activity-bg2: #123a4d;
+  --activity-border: #235d78;
+  --diff-text: #93a1a1;
+  --diff-ln: #586e75;
+  --diff-hunk: #657b83;
+  --diff-add-bg: #0d3524;
+  --diff-add-ln-bg: #0a2c1d;
+  --diff-del-bg: #3a151c;
+  --diff-del-ln-bg: #300f16;
+  --status-info: #268bd2; /* blue */
+  --status-error: #dc322f; /* red */
+  --status-success: #859900; /* green */
+  --status-warning: #b58900; /* yellow */
+}
+/* Dracula (dark) — the classic #282a36 surfaces, #f8f8f2 foreground and the
+   purple/pink/cyan accent family. Light variant below is the official "Alucard"
+   palette. */
+[data-theme='dracula'] {
+  --hue: 265;
+  --sat: 0.9;
+  --bg: #282a36;
+  --panel: #2f313f;
+  --panel2: #3b3e50;
+  --border: #4b4f66;
+  --surface-hover: #414459;
+  --nav-rail: #22242f;
+  --rail-hover: #2c2e3b;
+  --scrollbar-hover: #565872;
+  --scrollbar-active: #6272a4; /* comment */
+  --muted-tint: #7b7fa3;
+  --muted-tint-dim: #565872;
+  --code-bg: #21222c;
+  --code-bg-alt: #282a36;
+  --file-head-bg: #24252f;
+  --stripe: #23242e;
+  --badge-bg: #44475a; /* current line */
+  --badge-fg: #f8f8f2;
+  --text: #f8f8f2; /* foreground */
+  --muted: #9ea2c4;
+  --accent: #bd93f9; /* dracula purple */
+  --activity-bg: #33283f;
+  --activity-bg2: #402f4f;
+  --activity-border: #5b4275;
+  --diff-text: #f8f8f2;
+  --diff-ln: #6272a4;
+  --diff-hunk: #7b83b0;
+  --diff-add-bg: #22372b;
+  --diff-add-ln-bg: #1c2f24;
+  --diff-del-bg: #45222e;
+  --diff-del-ln-bg: #3a1b26;
+  --status-info: #8be9fd; /* cyan */
+  --status-error: #ff5555; /* red */
+  --status-success: #50fa7b; /* green */
+  --status-warning: #f1fa8c; /* yellow */
+}
+/* Nord (dark) — the Polar Night surfaces (nord0→nord3) with Frost accents and
+   the Aurora status colors. Light variant below uses the Snow Storm palette. */
+[data-theme='nord'] {
+  --hue: 220;
+  --sat: 0.28;
+  --bg: #2e3440; /* nord0 */
+  --panel: #3b4252; /* nord1 */
+  --panel2: #434c5e; /* nord2 */
+  --border: #4c566a; /* nord3 */
+  --surface-hover: #464f62;
+  --nav-rail: #292f3a;
+  --rail-hover: #353b48;
+  --scrollbar-hover: #4c566a;
+  --scrollbar-active: #616e88;
+  --muted-tint: #8b93a5;
+  --muted-tint-dim: #4c566a;
+  --code-bg: #2b303b;
+  --code-bg-alt: #2e3440;
+  --file-head-bg: #2a2f3a;
+  --stripe: #2b3039;
+  --badge-bg: #434c5e;
+  --badge-fg: #eceff4;
+  --text: #eceff4; /* nord6 */
+  --muted: #a3abbd;
+  --accent: #88c0d0; /* nord8 frost */
+  --activity-bg: #2f3a44;
+  --activity-bg2: #384752;
+  --activity-border: #4a6773;
+  --diff-text: #e5e9f0; /* nord5 */
+  --diff-ln: #616e88;
+  --diff-hunk: #7b88a1;
+  --diff-add-bg: #333f36;
+  --diff-add-ln-bg: #2c3730;
+  --diff-del-bg: #402e33;
+  --diff-del-ln-bg: #37282c;
+  --status-info: #81a1c1; /* nord9 */
+  --status-error: #bf616a; /* nord11 */
+  --status-success: #a3be8c; /* nord14 */
+  --status-warning: #ebcb8b; /* nord13 */
+}
+/* Monokai (dark) — the Sublime #272822 surfaces and #f8f8f2 foreground. Accent
+   is the warm orange so it stays distinct from the pink/green/red status set;
+   light variant below darkens each accent for a cream background. */
+[data-theme='monokai'] {
+  --hue: 32;
+  --sat: 0.98;
+  --bg: #272822;
+  --panel: #2f302a;
+  --panel2: #3c3d34;
+  --border: #4e4f42;
+  --surface-hover: #45463c;
+  --nav-rail: #21221d;
+  --rail-hover: #2b2c26;
+  --scrollbar-hover: #75715e; /* comment */
+  --scrollbar-active: #908b76;
+  --muted-tint: #a6a284;
+  --muted-tint-dim: #75715e;
+  --code-bg: #1e1f1a;
+  --code-bg-alt: #272822;
+  --file-head-bg: #23241f;
+  --stripe: #23241e;
+  --badge-bg: #49483e; /* selection */
+  --badge-fg: #f8f8f2;
+  --text: #f8f8f2;
+  --muted: #b0ac93;
+  --accent: #fd971f; /* monokai orange */
+  --activity-bg: #3a2e18;
+  --activity-bg2: #4a3a1e;
+  --activity-border: #6a5228;
+  --diff-text: #f8f8f2;
+  --diff-ln: #75715e;
+  --diff-hunk: #908b76;
+  --diff-add-bg: #2c3a17;
+  --diff-add-ln-bg: #243012;
+  --diff-del-bg: #45182b;
+  --diff-del-ln-bg: #3a1424;
+  --status-info: #66d9ef; /* cyan */
+  --status-error: #f92672; /* pink/red */
+  --status-success: #a6e22e; /* green */
+  --status-warning: #e6db74; /* yellow */
+}
+/* One Dark (dark) — Atom's #282c34 surfaces and #abb2bf foreground with the
+   signature blue accent; light variant below is Atom's One Light palette. */
+[data-theme='onedark'] {
+  --hue: 207;
+  --sat: 0.82;
+  --bg: #282c34;
+  --panel: #2f343f;
+  --panel2: #3a4150;
+  --border: #4b5263; /* gutter */
+  --surface-hover: #3e4451; /* selection */
+  --nav-rail: #21252b;
+  --rail-hover: #2b2f38;
+  --scrollbar-hover: #4b5263;
+  --scrollbar-active: #5c6370; /* comment */
+  --muted-tint: #7f8799;
+  --muted-tint-dim: #5c6370;
+  --code-bg: #21252b;
+  --code-bg-alt: #282c34;
+  --file-head-bg: #24272f;
+  --stripe: #24282f;
+  --badge-bg: #3e4451;
+  --badge-fg: #abb2bf;
+  --text: #abb2bf; /* foreground */
+  --muted: #7f8797;
+  --accent: #61afef; /* one dark blue */
+  --activity-bg: #2b3540;
+  --activity-bg2: #33404e;
+  --activity-border: #3f5468;
+  --diff-text: #abb2bf;
+  --diff-ln: #5c6370;
+  --diff-hunk: #767d8c;
+  --diff-add-bg: #263528;
+  --diff-add-ln-bg: #1f2c21;
+  --diff-del-bg: #3b2529;
+  --diff-del-ln-bg: #311e22;
+  --status-info: #61afef; /* blue */
+  --status-error: #e06c75; /* red */
+  --status-success: #98c379; /* green */
+  --status-warning: #e5c07b; /* yellow */
+}
 [data-theme='blue'],
 [data-theme='green'],
 [data-theme='red'],
@@ -305,6 +509,213 @@
   --status-error: #9d0006; /* gruvbox-light red */
   --status-success: #79740e; /* gruvbox-light green */
   --status-warning: #b57614; /* gruvbox-light yellow */
+}
+/* Solarized (light) — base3→base2 surfaces, base00/base01 text, the same accent
+   family as the dark variant (dialed slightly darker where needed to stay legible
+   on the cream background). Two-attribute selector so it outranks the generic
+   [data-mode='light'] hue block above. */
+[data-theme='solarized'][data-mode='light'] {
+  --bg: #fdf6e3; /* base3 */
+  --panel: #f7efd5;
+  --panel2: #eee8d5; /* base2 */
+  --border: #d9d2ba;
+  --surface-hover: #efe8cf;
+  --nav-rail: #e4ddc4;
+  --rail-hover: #ede6cd;
+  --scrollbar-hover: #93a1a1; /* base1 */
+  --scrollbar-active: #839496; /* base0 */
+  --muted-tint: #657b83; /* base00 */
+  --muted-tint-dim: #93a1a1; /* base1 */
+  --code-bg: #fdf6e3;
+  --code-bg-alt: #f4edd6;
+  --file-head-bg: #f0e9d2;
+  --stripe: #f4edd7;
+  --badge-bg: #eee8d5;
+  --badge-fg: #586e75;
+  --text: #586e75; /* base01 */
+  --muted: #657b83; /* base00 */
+  --accent: #268bd2; /* blue */
+  --activity-bg: #f0e6c8;
+  --activity-bg2: #e9ddb8;
+  --activity-border: #d3c391;
+  --activity-text: #5c4a12;
+  --diff-text: #586e75;
+  --diff-ln: #93a1a1;
+  --diff-hunk: #839496;
+  --diff-add-bg: #e4ecc9;
+  --diff-add-ln-bg: #d8e3b3;
+  --diff-del-bg: #f6ddd6;
+  --diff-del-ln-bg: #f0cabf;
+  --diff-word-add-bg: #cbe08f;
+  --diff-word-del-bg: #f3b3a6;
+  --status-info: #268bd2; /* blue */
+  --status-error: #c1272d; /* red, darkened */
+  --status-success: #6c7a00; /* green, darkened */
+  --status-warning: #9c6b00; /* yellow, darkened */
+}
+/* Dracula (light) — the official "Alucard" palette: warm #fffbeb background,
+   near-black foreground and the darkened purple/red/green accent set. */
+[data-theme='dracula'][data-mode='light'] {
+  --bg: #fffbeb;
+  --panel: #f6f2e2;
+  --panel2: #ece7d3;
+  --border: #d8d3bd;
+  --surface-hover: #efead8;
+  --nav-rail: #e6e1cd;
+  --rail-hover: #eee9d6;
+  --scrollbar-hover: #b8b39a;
+  --scrollbar-active: #9c9880;
+  --muted-tint: #6c664b; /* alucard comment */
+  --muted-tint-dim: #a49e82;
+  --code-bg: #fffdf5;
+  --code-bg-alt: #f6f1df;
+  --file-head-bg: #f1ecd9;
+  --stripe: #f5f0dd;
+  --badge-bg: #ece7d3;
+  --badge-fg: #644ac9;
+  --text: #1f1f1f; /* alucard foreground */
+  --muted: #6c664b;
+  --accent: #644ac9; /* alucard purple */
+  --activity-bg: #ece4f6;
+  --activity-bg2: #e0d5f0;
+  --activity-border: #c3b4e6;
+  --activity-text: #4a2f96;
+  --diff-text: #1f1f1f;
+  --diff-ln: #8f8a70;
+  --diff-hunk: #6c664b;
+  --diff-add-bg: #dcefce;
+  --diff-add-ln-bg: #cce4b8;
+  --diff-del-bg: #f6d8d3;
+  --diff-del-ln-bg: #f0c5bd;
+  --diff-word-add-bg: #bfe0a0;
+  --diff-word-del-bg: #f2b3a8;
+  --status-info: #036a96; /* cyan */
+  --status-error: #cb3a2a; /* red */
+  --status-success: #14710a; /* green */
+  --status-warning: #a34d14; /* orange */
+}
+/* Nord (light) — the Snow Storm palette (nord6→nord4 surfaces, nord0 text) with
+   the Frost/Aurora accents darkened enough to read on the light background. */
+[data-theme='nord'][data-mode='light'] {
+  --bg: #eceff4; /* nord6 */
+  --panel: #e5e9f0; /* nord5 */
+  --panel2: #dbe1ec;
+  --border: #c2cbdb;
+  --surface-hover: #e0e5ee;
+  --nav-rail: #d3dae6;
+  --rail-hover: #dde2ec;
+  --scrollbar-hover: #aeb6c6;
+  --scrollbar-active: #9098a9;
+  --muted-tint: #4c566a; /* nord3 */
+  --muted-tint-dim: #7b869c;
+  --code-bg: #f2f4f8;
+  --code-bg-alt: #e8ecf2;
+  --file-head-bg: #e4e8f0;
+  --stripe: #e9edf3;
+  --badge-bg: #dbe1ec;
+  --badge-fg: #3b4252;
+  --text: #2e3440; /* nord0 */
+  --muted: #4c566a; /* nord3 */
+  --accent: #5e81ac; /* nord10 */
+  --activity-bg: #e0e6f0;
+  --activity-bg2: #d3ddec;
+  --activity-border: #aebfda;
+  --activity-text: #3b5178;
+  --diff-text: #2e3440;
+  --diff-ln: #7b869c;
+  --diff-hunk: #4c566a;
+  --diff-add-bg: #dde8d3;
+  --diff-add-ln-bg: #cddcbe;
+  --diff-del-bg: #f0dadc;
+  --diff-del-ln-bg: #e8c8cb;
+  --diff-word-add-bg: #c3d9a8;
+  --diff-word-del-bg: #e8b3b8;
+  --status-info: #5e81ac; /* nord10 */
+  --status-error: #a3454f; /* nord11, darkened */
+  --status-success: #5e7346; /* nord14, darkened */
+  --status-warning: #97701f; /* nord13, darkened */
+}
+/* Monokai (light) — a cream background with #272822 text and the accent family
+   darkened from the dark variant so keywords/strings keep contrast on white. */
+[data-theme='monokai'][data-mode='light'] {
+  --bg: #fafaf5;
+  --panel: #f2f1e6;
+  --panel2: #e9e8d8;
+  --border: #d6d4bf;
+  --surface-hover: #edecdd;
+  --nav-rail: #e2e0cd;
+  --rail-hover: #ecebdc;
+  --scrollbar-hover: #b8b49a;
+  --scrollbar-active: #9c9880;
+  --muted-tint: #6b6754;
+  --muted-tint-dim: #9d9a82;
+  --code-bg: #fcfcf7;
+  --code-bg-alt: #f2f1e4;
+  --file-head-bg: #efeddb;
+  --stripe: #f2f1e2;
+  --badge-bg: #e9e8d8;
+  --badge-fg: #4a4636;
+  --text: #272822;
+  --muted: #6b6754;
+  --accent: #c26a00; /* orange, darkened */
+  --activity-bg: #f7e7c8;
+  --activity-bg2: #f0d9a8;
+  --activity-border: #d8b46a;
+  --activity-text: #8a5200;
+  --diff-text: #272822;
+  --diff-ln: #9d9a82;
+  --diff-hunk: #6b6754;
+  --diff-add-bg: #e2edc6;
+  --diff-add-ln-bg: #d3e3ab;
+  --diff-del-bg: #f7d6e0;
+  --diff-del-ln-bg: #f0c0d0;
+  --diff-word-add-bg: #c8dd8f;
+  --diff-word-del-bg: #f2a9c4;
+  --status-info: #1c8bb0; /* cyan, darkened */
+  --status-error: #c41e5a; /* pink/red, darkened */
+  --status-success: #5a8a0e; /* green, darkened */
+  --status-warning: #a67c00; /* yellow, darkened */
+}
+/* One Dark → One Light — Atom's #fafafa surfaces, #383a42 text and the darkened
+   blue/red/green accent family. */
+[data-theme='onedark'][data-mode='light'] {
+  --bg: #fafafa;
+  --panel: #f0f0f1;
+  --panel2: #e5e5e6;
+  --border: #d3d3d5;
+  --surface-hover: #ececed;
+  --nav-rail: #e0e0e2;
+  --rail-hover: #eaeaeb;
+  --scrollbar-hover: #b6b6b8;
+  --scrollbar-active: #9d9d9f;
+  --muted-tint: #696c77;
+  --muted-tint-dim: #a0a1a7;
+  --code-bg: #fcfcfc;
+  --code-bg-alt: #f0f0f0;
+  --file-head-bg: #eeeeee;
+  --stripe: #f2f2f2;
+  --badge-bg: #e5e5e6;
+  --badge-fg: #383a42;
+  --text: #383a42; /* one light foreground */
+  --muted: #696c77;
+  --accent: #4078f2; /* one light blue */
+  --activity-bg: #e5edfd;
+  --activity-bg2: #d5e2fb;
+  --activity-border: #a9c2f6;
+  --activity-text: #2f5bd0;
+  --diff-text: #383a42;
+  --diff-ln: #a0a1a7;
+  --diff-hunk: #696c77;
+  --diff-add-bg: #dcedd8;
+  --diff-add-ln-bg: #cbe4c5;
+  --diff-del-bg: #fadcdc;
+  --diff-del-ln-bg: #f4c8c8;
+  --diff-word-add-bg: #b9e0b2;
+  --diff-word-del-bg: #f2b3b3;
+  --status-info: #4078f2; /* blue */
+  --status-error: #ca3431; /* red, darkened */
+  --status-success: #40883f; /* green */
+  --status-warning: #986801; /* one light yellow/orange */
 }
 ::selection {
   background: #773300; /* vim Visual */
