@@ -26,8 +26,8 @@
   --panel2: #2a1a4d; /* raised: headers, hover/active, code */
   --border: #4a2a6a; /* brighter purple dividers */
   --surface-hover: #3a2666; /* hovered rows/cards */
-  --nav-rail: #20122a; /* slightly lighter than the sidebar (--panel) */
-  --rail-hover: #25163c; /* project rail hover: between --nav-rail and the avatar's --panel2, so hovering reads as a highlight without matching (and blending with) the icon disc */
+  --nav-rail: #140a24; /* darker than the sidebar (--panel), between it and --bg, so the nav strip reads as a distinct strip instead of washing into the sidebar */
+  --rail-hover: #1e1236; /* project rail hover: between --nav-rail and the avatar's --panel2, so hovering reads as a highlight without matching (and blending with) the icon disc */
   --scrollbar-hover: #6a4a8a; /* brighter thumb on hover */
   --scrollbar-active: #8a6aaa; /* lighter still while grabbed */
   --muted-tint: #9683b8; /* low-contrast purple — de-emphasized rows (e.g. done tasks), not a gray */
@@ -138,8 +138,12 @@
   --panel2: hsl(var(--hue) calc(50% * var(--sat)) 20%);
   --border: hsl(var(--hue) calc(43% * var(--sat)) 29%);
   --surface-hover: hsl(var(--hue) calc(46% * var(--sat)) 28%);
-  --nav-rail: hsl(var(--hue) calc(40% * var(--sat)) 12%);
-  --rail-hover: hsl(var(--hue) calc(45% * var(--sat)) 16%);
+  /* Rail sits BELOW --panel (12%), between it and --bg (5%), so the nav strip
+     reads as distinct from the sidebar rather than blending into it; --rail-hover
+     lands between the rail and --panel2 (20%) so a hovered item reads as a
+     highlight. (An earlier 12% rail matched --panel and washed the two together.) */
+  --nav-rail: hsl(var(--hue) calc(45% * var(--sat)) 8%);
+  --rail-hover: hsl(var(--hue) calc(45% * var(--sat)) 14%);
   --scrollbar-hover: hsl(var(--hue) calc(30% * var(--sat)) 42%);
   --scrollbar-active: hsl(var(--hue) calc(27% * var(--sat)) 54%);
   --muted-tint: hsl(var(--hue) calc(27% * var(--sat)) 62%);
