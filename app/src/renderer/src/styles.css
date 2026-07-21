@@ -2032,7 +2032,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   gap: 12px;
 }
 /* Agent-activity entries (live "working…" row + peek box, or a finished
-   "has worked" row) are GitHub-style timeline rows on the rail, not bordered
+   "worked" row) are GitHub-style timeline rows on the rail, not bordered
    cards — the row/box supply their own chrome, so these wrappers are just
    transparent so the entry sits in the timeline flow like any other item. */
 .msg-card.live,
@@ -2337,8 +2337,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 13px;
   color: var(--text);
 }
-/* the "Agent has worked" label keeps only "Agent" (a <strong>) bold; the
-   trailing "has worked for <duration>" reads at normal weight (see WorkedLabel).
+/* the "Agent worked" label keeps only "Agent" (a <strong>) bold; the
+   trailing "worked for <duration>" reads at normal weight (see WorkedLabel).
    Also used in the expanded activity-sheet header, which renders the same node. */
 .activity-action-label strong,
 .activity-head strong {
@@ -2542,7 +2542,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .token-tooltip dt {
   font-size: 12px;
-  /* same color as the box's own "Agent has worked" header text */
+  /* same color as the box's own "Agent worked" header text */
   color: var(--text);
   white-space: nowrap;
 }

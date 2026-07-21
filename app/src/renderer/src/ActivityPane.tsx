@@ -355,7 +355,7 @@ function ActivityRow({
 
 // Human-friendly turn duration ("31 seconds", "5 minutes"), the dominant unit
 // only — matches how the request asked for it to read. Returns '' for a
-// non-positive/unknown duration so the label falls back to plain "has worked".
+// non-positive/unknown duration so the label falls back to plain "worked".
 export function fmtDuration(ms?: number): string {
   if (!ms || ms <= 0) return '';
   const s = Math.round(ms / 1000);
@@ -367,7 +367,7 @@ export function fmtDuration(ms?: number): string {
   return `${h} hour${h === 1 ? '' : 's'}`;
 }
 
-// The "Agent has worked [for <duration>]" label, with only "Agent" bold and the
+// The "Agent worked [for <duration>]" label, with only "Agent" bold and the
 // rest normal weight (see .activity-action-note). Shared by the collapsed row
 // and the expanded sheet header so both read identically.
 export function WorkedLabel({ durationMs }: { durationMs?: number }): React.ReactElement {
@@ -378,12 +378,12 @@ export function WorkedLabel({ durationMs }: { durationMs?: number }): React.Reac
   return (
     <>
       <strong>Agent</strong>
-      <span className="activity-action-note">{dur ? ` has worked for ${dur}` : ' has worked'}</span>
+      <span className="activity-action-note">{dur ? ` worked for ${dur}` : ' worked'}</span>
     </>
   );
 }
 
-// A completed turn's activity: just the timeline row ("Agent has worked") — a
+// A completed turn's activity: just the timeline row ("Agent worked") — a
 // finished turn has no "latest steps" to preview, so no peek box. Clicking
 // opens the activity side sheet.
 export function TurnActivity({
