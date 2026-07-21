@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Account, ActivityItem, Message, Preview, Project, Task, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
-import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './ActivityPane';
+import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
@@ -1095,6 +1095,7 @@ export default function RequestDetail({
         output: number;
         cacheCreation: number;
         cost: number;
+        durationMs: number;
       }
   )[] = [
     ...messages.map((m) => ({ type: 'message' as const, ts: m.created_at, msg: m })),
@@ -1126,6 +1127,7 @@ export default function RequestDetail({
           output: i === segments.length - 1 ? (payload.output_tokens ?? 0) : 0,
           cacheCreation: i === segments.length - 1 ? (payload.cache_creation_tokens ?? 0) : 0,
           cost: i === segments.length - 1 ? (payload.cost_usd ?? 0) : 0,
+          durationMs: i === segments.length - 1 ? (payload.duration_ms ?? 0) : 0,
         }));
       }),
   ].sort((a, b) => a.ts - b.ts);
@@ -1182,7 +1184,7 @@ export default function RequestDetail({
           }
         : openEntry && openEntry.type === 'activity'
           ? {
-              label: 'Agent has worked',
+              label: <WorkedLabel durationMs={openEntry.durationMs} />,
               spin: false,
               tokens: openEntry.tokens,
               cached: openEntry.cached,
@@ -1434,6 +1436,7 @@ export default function RequestDetail({
                     <div className="msg-card agent activity" key={`activity-${entry.turn}`}>
                       <TurnActivity
                         items={entry.items}
+                        durationMs={entry.durationMs}
                         tokens={entry.tokens}
                         cached={entry.cached}
                         input={entry.input}

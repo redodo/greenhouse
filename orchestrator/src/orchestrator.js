@@ -992,7 +992,8 @@ export class Orchestrator extends EventEmitter {
   finalizeTurnCost(taskId, turnId) {
     const t = this.db
       .prepare(
-        `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd
+        `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd,
+                started_at, ended_at
          FROM turn WHERE id=?`,
       )
       .get(turnId);
@@ -1000,6 +1001,9 @@ export class Orchestrator extends EventEmitter {
       .prepare(`SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission')`)
       .get(turnId);
     if (!t || !msg) return;
+    // How long the agent actually worked this turn (started_at → ended_at, both
+    // host-stamped) — surfaced in the UI's "Agent has worked" row.
+    const duration_ms = t.started_at && t.ended_at ? Math.max(0, t.ended_at - t.started_at) : 0;
     const payload = {
       ...(msg.payload ? JSON.parse(msg.payload) : {}),
       tokens_used: t.tokens_used || 0,
@@ -1008,6 +1012,7 @@ export class Orchestrator extends EventEmitter {
       output_tokens: t.output_tokens || 0,
       cache_creation_tokens: t.cache_creation_tokens || 0,
       cost_usd: t.cost_usd || 0,
+      duration_ms,
     };
     this.db.prepare(`UPDATE message SET payload=? WHERE id=?`).run(JSON.stringify(payload), msg.id);
     const message = this.db.prepare(`SELECT * FROM message WHERE id=?`).get(msg.id);

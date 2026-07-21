@@ -289,11 +289,42 @@ function ActivityRow({
   );
 }
 
+// Human-friendly turn duration ("31 seconds", "5 minutes"), the dominant unit
+// only — matches how the request asked for it to read. Returns '' for a
+// non-positive/unknown duration so the label falls back to plain "has worked".
+export function fmtDuration(ms?: number): string {
+  if (!ms || ms <= 0) return '';
+  const s = Math.round(ms / 1000);
+  if (s < 1) return '';
+  if (s < 60) return `${s} second${s === 1 ? '' : 's'}`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} minute${m === 1 ? '' : 's'}`;
+  const h = Math.round(m / 60);
+  return `${h} hour${h === 1 ? '' : 's'}`;
+}
+
+// The "Agent has worked [for <duration>]" label, with only "Agent" bold and the
+// rest normal weight (see .activity-action-note). Shared by the collapsed row
+// and the expanded sheet header so both read identically.
+export function WorkedLabel({ durationMs }: { durationMs?: number }): React.ReactElement {
+  const dur = fmtDuration(durationMs);
+  // The leading space is a non-breaking one: the collapsed row lays the label
+  // out as an inline-flex container, which trims a normal leading text space
+  // between its two children (it survives fine in the inline sheet header too).
+  return (
+    <>
+      <strong>Agent</strong>
+      <span className="activity-action-note">{dur ? ` has worked for ${dur}` : ' has worked'}</span>
+    </>
+  );
+}
+
 // A completed turn's activity: just the timeline row ("Agent has worked") — a
 // finished turn has no "latest steps" to preview, so no peek box. Clicking
 // opens the activity side sheet.
 export function TurnActivity({
   items,
+  durationMs = 0,
   tokens = 0,
   cached = 0,
   input = 0,
@@ -304,6 +335,7 @@ export function TurnActivity({
   onOpen,
 }: {
   items: ActivityItem[];
+  durationMs?: number;
   tokens?: number;
   cached?: number;
   input?: number;
@@ -318,7 +350,7 @@ export function TurnActivity({
   return (
     <div className="activity-live" data-activity-key={activityKey}>
       <ActivityRow
-        label="Agent has worked"
+        label={<WorkedLabel durationMs={durationMs} />}
         tokens={tokens}
         cached={cached}
         input={input}

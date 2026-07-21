@@ -2325,6 +2325,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 13px;
   color: var(--text);
 }
+/* the "Agent has worked" label keeps only "Agent" (a <strong>) bold; the
+   trailing "has worked for <duration>" reads at normal weight (see WorkedLabel).
+   Also used in the expanded activity-sheet header, which renders the same node. */
+.activity-action-label strong,
+.activity-head strong {
+  font-weight: 600;
+}
+.activity-action-note {
+  font-weight: 400;
+}
 .activity-action:hover .activity-action-label {
   color: var(--accent);
 }
