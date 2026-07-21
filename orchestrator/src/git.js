@@ -202,8 +202,13 @@ export function commitList(repoDir, base, head) {
 //     action 'pushed', listing the commits added since prevHead (or since
 //     `base` for the first submission).
 //   - Otherwise the history was rewritten (amend / rebase / squash): action
-//     'force-pushed' from prevHead to newHead, listing the branch's current
-//     commits since `base` (prevHead..newHead is meaningless after a rewrite).
+//     'force-pushed', from the (now-orphaned) old tip to newHead.
+// The listed commits are only the ones THIS push introduced, so each commit
+// appears in exactly the push that added it: a fast-forward lists what it added
+// on top of the old tip; a force-push lists only the commits after the point the
+// old and new histories diverge (their merge-base) — the ones actually
+// rewritten/added — not the untouched commits below it (those already show under
+// the earlier push that introduced them, struck through there once orphaned).
 export function commitChangelog(repoDir, base, prevHead, newHead) {
   if (!newHead || prevHead === newHead) return null;
   const short = (sha) => (sha ? git(repoDir, ['rev-parse', '--short', sha]).out || sha.slice(0, 7) : null);
@@ -211,12 +216,20 @@ export function commitChangelog(repoDir, base, prevHead, newHead) {
     ? git(repoDir, ['merge-base', '--is-ancestor', prevHead, newHead]).code === 0
     : true;
   const action = ff ? 'pushed' : 'force-pushed';
-  const from = ff ? prevHead || base : base;
+  const from = !prevHead
+    ? base
+    : ff
+      ? prevHead
+      : git(repoDir, ['merge-base', prevHead, newHead]).out || base;
   const commits = commitList(repoDir, from, newHead).map(({ sha, shortSha, subject }) => ({
     sha,
     shortSha,
     subject,
   }));
+  // `from`/`to` describe how the ref itself moved: for a force-push that's the
+  // literal old tip (now orphaned) → the new tip, the way GitHub labels a
+  // force-push. The orphaned old tip stays findable, struck through, in the
+  // earlier push's listing.
   return {
     action,
     from: prevHead || null,
