@@ -1,0 +1,112 @@
+<!doctype html>
+<!--
+  Static harness for the "limit image sizes" feature (message-attached images
+  in markdown.tsx): a max-width/max-height cap on every image, and a
+  side-by-side flex row (.md-img-row) for consecutive image-only paragraphs
+  that wraps to a new row once the column is too narrow to fit them.
+
+  Like screenshot-timeline.html, this loads the REAL production stylesheet
+  (src/renderer/src/styles.css) and the REAL markup mdToHtml() produces for
+  the sample message bodies below (generated via markdown.tsx directly, not
+  hand-written) — same MessageCard classnames (msg-card / msg-md), just
+  without needing a live orchestrator + task. The two attached images are
+  small synthetic placeholder SVGs (not real screenshots) chosen only for
+  their differing size/aspect ratio, to keep this fixture light to check in.
+
+  Driven by scripts/screenshot-images.sh (Xvfb + Electron + CDP → PNG).
+-->
+<html data-theme="blue" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        margin: 0;
+        padding: 22px 20px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+      }
+      .harness h1 {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin: 0 0 10px;
+      }
+      .demo-col {
+        display: flex;
+        flex-direction: column;
+      }
+      .demo-wide {
+        width: 640px;
+      }
+      .demo-narrow {
+        width: 340px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="harness">
+      <div class="demo-col demo-wide">
+        <h1>Wide message — two images side by side</h1>
+        <div class="msg-card agent">
+          <div class="msg-card-head">
+            <span class="msg-card-who agent">Agent</span>
+            <span class="msg-card-kind">replied</span>
+            <span class="msg-card-time">Jul 21 14:31</span>
+          </div>
+          <div class="msg-card-body msg-md">
+            <div class="md">
+<p>Here are two screenshots attached in one message:</p>
+<div class="md-img-row"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NjAiIGhlaWdodD0iNTQwIiB2aWV3Qm94PSIwIDAgOTYwIDU0MCI+PHJlY3Qgd2lkdGg9Ijk2MCIgaGVpZ2h0PSI1NDAiIGZpbGw9IiMzYjZlYTUiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNjgiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiPlNjcmVlbnNob3QgQSAoOTYweDU0MCk8L3RleHQ+PC9zdmc+" alt="screenshot a" /><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MDAiIGhlaWdodD0iNzYwIiB2aWV3Qm94PSIwIDAgNTAwIDc2MCI+PHJlY3Qgd2lkdGg9IjUwMCIgaGVpZ2h0PSI3NjAiIGZpbGw9IiM0YThhNmYiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNjMiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiPlNjcmVlbnNob3QgQiAoNTAweDc2MCk8L3RleHQ+PC9zdmc+" alt="screenshot b" /></div>
+<p>Sample placeholder images — only their size/aspect ratio matters here, not their content.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo-col demo-narrow">
+        <h1>Narrow message — same two images, wraps to stacked</h1>
+        <div class="msg-card agent">
+          <div class="msg-card-head">
+            <span class="msg-card-who agent">Agent</span>
+            <span class="msg-card-kind">replied</span>
+            <span class="msg-card-time">Jul 21 14:31</span>
+          </div>
+          <div class="msg-card-body msg-md">
+            <div class="md">
+<p>Here are two screenshots attached in one message:</p>
+<div class="md-img-row"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NjAiIGhlaWdodD0iNTQwIiB2aWV3Qm94PSIwIDAgOTYwIDU0MCI+PHJlY3Qgd2lkdGg9Ijk2MCIgaGVpZ2h0PSI1NDAiIGZpbGw9IiMzYjZlYTUiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNjgiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiPlNjcmVlbnNob3QgQSAoOTYweDU0MCk8L3RleHQ+PC9zdmc+" alt="screenshot a" /><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MDAiIGhlaWdodD0iNzYwIiB2aWV3Qm94PSIwIDAgNTAwIDc2MCI+PHJlY3Qgd2lkdGg9IjUwMCIgaGVpZ2h0PSI3NjAiIGZpbGw9IiM0YThhNmYiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNjMiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiPlNjcmVlbnNob3QgQiAoNTAweDc2MCk8L3RleHQ+PC9zdmc+" alt="screenshot b" /></div>
+<p>Sample placeholder images — only their size/aspect ratio matters here, not their content.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo-col demo-wide">
+        <h1>Single image — capped, no row wrapper</h1>
+        <div class="msg-card agent">
+          <div class="msg-card-head">
+            <span class="msg-card-who agent">Agent</span>
+            <span class="msg-card-kind">replied</span>
+            <span class="msg-card-time">Jul 21 14:31</span>
+          </div>
+          <div class="msg-card-body msg-md">
+            <div class="md">
+<p>A single attached screenshot still gets the same size cap, just laid out full-width (no row wrapper needed for one image):</p>
+<p><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NjAiIGhlaWdodD0iNTQwIiB2aWV3Qm94PSIwIDAgOTYwIDU0MCI+PHJlY3Qgd2lkdGg9Ijk2MCIgaGVpZ2h0PSI1NDAiIGZpbGw9IiMzYjZlYTUiLz48dGV4dCB4PSI1MCUiIHk9IjUwJSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNjgiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiPlNjcmVlbnNob3QgQSAoOTYweDU0MCk8L3RleHQ+PC9zdmc+" alt="screenshot a" /></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

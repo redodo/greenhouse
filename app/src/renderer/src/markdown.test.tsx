@@ -50,4 +50,34 @@ describe('mdToHtml image handling', () => {
     expect(html).toContain('md-broken-img');
     expect(html).not.toContain('<img');
   });
+
+  it('does not wrap a single standalone image in a row', () => {
+    const html = mdToHtml('![x](attachment://img/a.png)');
+    expect(html).not.toContain('md-img-row');
+    expect(html).toContain('<img src="attachment://img/a.png" alt="x" />');
+  });
+
+  it('wraps consecutive image-only lines in a side-by-side row', () => {
+    const html = mdToHtml(
+      '![before](attachment://img/a.png)\n![after](attachment://img/b.png)',
+    );
+    expect(html).toContain(
+      '<div class="md-img-row"><img src="attachment://img/a.png" alt="before" />' +
+        '<img src="attachment://img/b.png" alt="after" /></div>',
+    );
+  });
+
+  it('wraps consecutive image-only paragraphs (separated by a blank line) in a row', () => {
+    const html = mdToHtml(
+      '![before](attachment://img/a.png)\n\n![after](attachment://img/b.png)',
+    );
+    expect(html).toContain('<div class="md-img-row">');
+    expect(html).toContain('<img src="attachment://img/a.png" alt="before" />');
+    expect(html).toContain('<img src="attachment://img/b.png" alt="after" />');
+  });
+
+  it('does not merge an image paragraph followed by a text paragraph', () => {
+    const html = mdToHtml('![x](attachment://img/a.png)\n\nsome text after');
+    expect(html).not.toContain('md-img-row');
+  });
 });

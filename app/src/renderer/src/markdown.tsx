@@ -113,6 +113,36 @@ function alignAttr(cell: string): string {
   return a ? ` style="text-align:${a}"` : '';
 }
 
+// A block is "image-only" if it's a paragraph made up of nothing but <img>
+// tags (and whitespace) — i.e. every line in it was a bare `![alt](url)`.
+const IMG_ONLY_P = /^<p>(?:\s*<img\b[^>]*>)+\s*<\/p>$/;
+const IMG_TAG = /<img\b[^>]*>/g;
+
+// Screenshots are commonly attached as a run of consecutive image-only
+// paragraphs (e.g. a before/after pair). Group each such run into one flex
+// row (`.md-img-row`, styles.css) so they lay out side by side when they fit
+// and wrap otherwise, instead of stacking full-width one per line. A run of
+// exactly one image is left as a plain paragraph — no row wrapper needed.
+function collapseImageRows(blocks: string[]): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < blocks.length) {
+    if (!IMG_ONLY_P.test(blocks[i])) {
+      out.push(blocks[i]);
+      i++;
+      continue;
+    }
+    const start = i;
+    const imgs: string[] = [];
+    while (i < blocks.length && IMG_ONLY_P.test(blocks[i])) {
+      imgs.push(...(blocks[i].match(IMG_TAG) || []));
+      i++;
+    }
+    out.push(imgs.length > 1 ? `<div class="md-img-row">${imgs.join('')}</div>` : blocks[start]);
+  }
+  return out;
+}
+
 export function mdToHtml(src: string): string {
   const lines = escapeHtml(src || '').split('\n');
   const out: string[] = [];
@@ -218,7 +248,7 @@ export function mdToHtml(src: string): string {
     out.push(`<p>${inline(para.join(' '))}</p>`);
   }
   closeList();
-  return out.join('\n');
+  return collapseImageRows(out).join('\n');
 }
 
 export function Markdown({ source }: { source: string }): React.ReactElement {

@@ -2878,6 +2878,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .act-md .md p {
   margin: 4px 0;
 }
+.act-md .md-img-row {
+  margin: 4px 0;
+}
 .act-md .md blockquote {
   margin: 4px 0;
 }
@@ -3556,11 +3559,28 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .md img {
   max-width: 100%;
+  max-height: 360px;
   display: block;
   margin: 6px 0;
   border-radius: 8px;
   border: 1px solid var(--border);
   cursor: zoom-in;
+}
+/* A run of consecutive image-only paragraphs (markdown.tsx's collapseImageRows)
+   — lay screenshots side by side when they fit, wrap to the next row
+   otherwise. flex-shrink: 0 keeps each image at its natural capped size
+   rather than squeezing them to fit a single line. */
+.md-img-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+.md-img-row img {
+  margin: 0;
+  max-width: min(320px, 100%);
+  max-height: 240px;
+  flex: 0 0 auto;
 }
 .md-broken-img {
   display: inline-block;
@@ -4333,6 +4353,9 @@ tr.hunk.gap-only td {
   margin-bottom: 0;
 }
 .msg-md .md p {
+  margin: 4px 0;
+}
+.msg-md .md-img-row {
   margin: 4px 0;
 }
 .msg-md .md ul,
