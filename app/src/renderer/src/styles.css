@@ -30,6 +30,7 @@
   --rail-hover: #1e1236; /* project rail hover: between --nav-rail and the avatar's --panel2, so hovering reads as a highlight without matching (and blending with) the icon disc */
   --scrollbar-hover: #6a4a8a; /* brighter thumb on hover */
   --scrollbar-active: #8a6aaa; /* lighter still while grabbed */
+  --scroll-shadow: rgba(0, 0, 0, 0.16); /* top/bottom fade on scrollable sidebar lists — kept faint (echoes the request-header shrink shadow); a dark shadow reads on both dark and light panels, so it needs no per-mode override */
   --muted-tint: #9683b8; /* low-contrast purple — de-emphasized rows (e.g. done tasks), not a gray */
   --muted-tint-dim: #5c4a73; /* darker still — secondary line on done rows, so the title stays the most prominent thing */
   --code-bg: #09041f; /* deepest surface: code / diff body */
@@ -1573,6 +1574,27 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-list > li {
   direction: ltr;
   text-align: left;
+}
+/* Scroll shadows on the sidebar's scrollable lists (requests + codebase tree):
+   faint top/bottom fades that appear only when there's more content past that
+   edge — deliberately soft, echoing the request header's shrink drop shadow
+   (styles.css ~2225) rather than a heavy pool. Pure CSS, no JS. Two "cover"
+   gradients in --panel (the list's own background) ride WITH the content
+   (background-attachment: local) and sit flush at the very top/bottom of it,
+   masking the shadow at rest; the two soft linear shadow gradients are pinned
+   to the element's edges (scroll), so scrolling slides a cover away and
+   reveals the shadow beneath it. All layers are full-width, so the rtl
+   scrollbar flip on these containers doesn't affect them. */
+.task-list,
+.tree {
+  background-image: linear-gradient(var(--panel) 30%, transparent),
+    linear-gradient(transparent, var(--panel) 70%),
+    linear-gradient(to bottom, var(--scroll-shadow), transparent),
+    linear-gradient(to top, var(--scroll-shadow), transparent);
+  background-position: center top, center bottom, center top, center bottom;
+  background-size: 100% 40px, 100% 40px, 100% 9px, 100% 9px;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
 }
 .task-list .empty {
   color: var(--muted);
