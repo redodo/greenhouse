@@ -3584,6 +3584,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin-bottom: 18px;
   cursor: pointer;
   font-size: 13px;
+  /* Appears/disappears live on token:updated and shoves the detail content
+     down. Ease its arrival in rather than having it snap the layout. */
+  animation: m3-act-in 200ms var(--m3-emphasized-decelerate);
+}
+@media (prefers-reduced-motion: reduce) {
+  .banner {
+    animation: none;
+  }
 }
 
 /* token modal */
@@ -4122,6 +4130,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .repo-check.bad {
   color: var(--status-error);
+  /* the red validation / submit-failure line eases in instead of blinking
+     into place right where the user is looking after clicking submit */
+  animation: m3-act-in 180ms var(--m3-emphasized-decelerate);
+}
+@media (prefers-reduced-motion: reduce) {
+  .repo-check.bad {
+    animation: none;
+  }
 }
 .field {
   display: flex;
