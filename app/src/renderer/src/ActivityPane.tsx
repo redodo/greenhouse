@@ -90,6 +90,70 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
   );
 }
 
+// The contents of one elevated-thought card: the same thought (prose) rendering
+// as ActItem's 'text' branch — strong icon, Markdown body, timestamp — but bare
+// (no .act row chrome), so the .thought-card wrapper owns the card look.
+function ThoughtCard({ it }: { it: ActivityItem }): React.ReactElement {
+  return (
+    <>
+      <span className="act-icon strong">
+        <ThoughtIcon />
+      </span>
+      <div className="act-body">
+        <div className="act-text act-md">
+          <Markdown source={it.text} />
+        </div>
+      </div>
+      {it.ts ? <span className="act-time">{fmtTime(it.ts)}</span> : null}
+    </>
+  );
+}
+
+// The single most-recent thought (agent prose), pinned in its own card at the
+// top of the peek box. When a newer thought arrives it flip-replaces the
+// previous one: the outgoing card flips out (rotateX away, then held edge-on)
+// while the incoming card flips in behind it, like a flip-board tile turning
+// over. Only the latest thought is ever shown here — the older steps keep
+// flowing (minus their thoughts) in the peek body below.
+function ElevatedThought({ it, id }: { it: ActivityItem; id: number }): React.ReactElement {
+  // `id` is the thought's absolute index in the activity stream, so it changes
+  // only when a genuinely newer thought appears (not on unrelated re-renders).
+  const [shown, setShown] = useState({ it, id });
+  const [prev, setPrev] = useState<{ it: ActivityItem; id: number } | null>(null);
+
+  useEffect(() => {
+    if (id === shown.id) return;
+    // A newer thought arrived. Under reduced motion just swap it in; otherwise
+    // keep the current one around as the outgoing card so both play the flip.
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    if (!reduce) setPrev(shown);
+    setShown({ it, id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  return (
+    <div className="elevated-thought">
+      {prev && (
+        <div className="thought-card flip-out" key={`out-${prev.id}`} aria-hidden>
+          <ThoughtCard it={prev.it} />
+        </div>
+      )}
+      <div
+        className={`thought-card ${prev ? 'flip-in' : ''}`}
+        key={`in-${shown.id}`}
+        // Clear the outgoing card once the incoming flip-in finishes (it's the
+        // last of the two animations to end). Guard against bubbled child
+        // animationend events so only this card's own flip clears it.
+        onAnimationEnd={(e) => {
+          if (e.currentTarget === e.target) setPrev(null);
+        }}
+      >
+        <ThoughtCard it={shown.it} />
+      </div>
+    </div>
+  );
+}
+
 // The tokens/cost/step-count readout shared by every activity header — the
 // two collapsed boxes (below) and the expanded sheet (ActivitySheet), so
 // opening a box shows literally the same head content, just bigger.
@@ -397,8 +461,15 @@ export function ActivityPeek({
   activityKey?: string;
   onOpen: () => void;
 }): React.ReactElement {
-  const tail = items.slice(-7);
-  const tailStart = items.length - tail.length;
+  // The latest thought (agent prose) is lifted out and pinned at the top of the
+  // box (see ElevatedThought); the remaining steps flow below it, so thoughts
+  // aren't shown twice. Track each surviving step's absolute index so it keeps a
+  // stable key as the 7-item window slides — only a genuinely new step mounts
+  // fresh and plays the entrance animation.
+  let lastThoughtIdx = -1;
+  for (let i = 0; i < items.length; i++) if (items[i].kind === 'text') lastThoughtIdx = i;
+  const rest = items.map((it, i) => ({ it, i })).filter(({ it }) => it.kind !== 'text');
+  const tail = rest.slice(-7);
   return (
     <div className="activity-live" data-activity-key={activityKey}>
       <ActivityRow
@@ -414,17 +485,17 @@ export function ActivityPeek({
         onOpen={onOpen}
       />
       {/* Only shown once there are steps to peek at — states with no activity
-          (building the image, launching, paused) show just the row above.
-          Keyed by absolute position in `items` (not the slice index) so an
-          already-shown item keeps its key as the tail window slides — only a
-          genuinely new item mounts fresh and plays the entrance animation. */}
-      {tail.length > 0 && (
+          (building the image, launching, paused) show just the row above. */}
+      {(lastThoughtIdx >= 0 || tail.length > 0) && (
         <button className="activity-peek-box" onClick={onOpen}>
-          <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
-            {tail.map((it, i) => (
-              <ActItem key={tailStart + i} it={it} />
-            ))}
-          </div>
+          {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
+          {tail.length > 0 && (
+            <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
+              {tail.map(({ it, i }) => (
+                <ActItem key={i} it={it} />
+              ))}
+            </div>
+          )}
         </button>
       )}
     </div>

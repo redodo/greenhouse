@@ -2376,6 +2376,65 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-peek-box:hover {
   border-color: var(--accent);
 }
+/* The latest thought (agent prose), pinned flush at the top of the peek box —
+   set apart from the quieter steps flowing below it by the raised activity
+   background and a single bottom divider (the peek box supplies the outer
+   border/rounded corners, which clip this strip's top corners to match). The
+   grid stacks the outgoing + incoming cards in one cell during a flip so the
+   box sizes to the taller of the two; `perspective` gives the rotateX depth. */
+.elevated-thought {
+  display: grid;
+  perspective: 900px;
+}
+.elevated-thought > .thought-card {
+  grid-area: 1 / 1;
+}
+.thought-card {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 12px;
+  font-size: 12px;
+  background: var(--activity-bg2);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 50%, var(--activity-border));
+  transform-origin: center;
+  backface-visibility: hidden;
+}
+/* Flip-replace: the outgoing card tilts away over the first half and holds
+   edge-on (forwards); the incoming card waits edge-on (fill: both) then tilts
+   in over the second half — sequential, so the two never overlap face-on. */
+.thought-card.flip-out {
+  animation: thought-flip-out 220ms var(--m3-emphasized-accelerate) forwards;
+}
+.thought-card.flip-in {
+  animation: thought-flip-in 220ms var(--m3-emphasized-decelerate) 220ms both;
+}
+@keyframes thought-flip-out {
+  from {
+    transform: rotateX(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: rotateX(90deg);
+    opacity: 0;
+  }
+}
+@keyframes thought-flip-in {
+  from {
+    transform: rotateX(-90deg);
+    opacity: 0;
+  }
+  to {
+    transform: rotateX(0deg);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thought-card.flip-out,
+  .thought-card.flip-in {
+    animation: none;
+  }
+}
 
 /* the reply box that hands the turn back to the agent */
 .convo-composer {
