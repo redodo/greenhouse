@@ -13,7 +13,6 @@ const DEFAULTS = {
   effort: '',
   maxConcurrent: '',
   previewIdleTimeoutSec: '',
-  inboxDensity: 'grouped',
   diffLayout: 'unified',
   loadingIndicator: 'morph',
   theme: 'blue',

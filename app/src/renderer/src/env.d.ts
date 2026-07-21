@@ -268,7 +268,6 @@ export type AppSettings = {
   effort: string;
   maxConcurrent: string;
   previewIdleTimeoutSec: string;
-  inboxDensity: string;
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
   theme: string; // 'purple' | 'blue' | 'green' | 'red' | 'orange'

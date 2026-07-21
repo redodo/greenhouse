@@ -231,11 +231,10 @@ separate "move" animation. Findings:
   `padding + border` (border-box), leaving a *sliver* that only vanishes at
   unmount — the section's bottom divider visibly snaps up at the very end. So
   height, both paddings, and the bottom border all transition to 0 together.
-- **Specificity trap.** The density rules
-  (`.task-list.density-* .task-item { padding … }`) outranked an earlier
-  `.task-item.exiting` padding, which is exactly how that sliver survived —
-  the collapse rule is written as physical longhands with `.task-list` prefixed
-  to win specificity.
+- **Specificity trap.** An earlier, more specific `.task-item` padding rule
+  once outranked `.task-item.exiting`'s padding, which is exactly how that
+  sliver survived — the collapse rule is written as physical longhands with
+  `.task-list` prefixed to win specificity.
 - **`ease-in-out`, not an M3 curve, for the collapse.** This transition drives
   every row below it; the asymmetric emphasized curves dump ~half the travel
   into two frames at one end, seen as a visible jump of the section's bottom

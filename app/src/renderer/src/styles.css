@@ -1730,21 +1730,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 12px 14px;
   font-size: 13px;
 }
-/* full-bleed email-inbox rows */
+/* full-bleed email-inbox rows — tighter than a bare title/date pair might
+   suggest, since grouped mode leans on its section header for status rather
+   than a per-row state/progress line, so more requests fit without scrolling */
 .task-item {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 10px 14px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--border);
   border-left: 3px solid transparent;
   cursor: pointer;
-}
-/* compact/grouped trade the state/progress line for a tighter row so more
-   requests fit without scrolling */
-.task-list.density-compact .task-item,
-.task-list.density-grouped .task-item {
-  padding: 6px 14px;
 }
 .task-group-header {
   padding: 10px 14px 4px;
@@ -1866,9 +1862,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    its own floors at padding+border (border-box), leaving a sliver that
    vanishes only at unmount, i.e. the section's bottom divider visibly snaps
    up at the end. Also why the paddings must collapse here at all, and as
-   physical longhands with `.task-list` prefixed for specificity: the
-   density rules' `.task-list.density-* .task-item { padding: … }` (0,3,0)
-   silently outranked an earlier `.task-item.exiting` (0,2,0) padding-block,
+   physical longhands with `.task-list` prefixed for specificity: a bare
+   `.task-item.exiting` (0,2,0) padding-block was once silently outranked by
+   another `.task-item` padding rule (0,1,0 but with a later cascade position),
    which is exactly how that sliver survived. ease-in-out rather than either
    M3 emphasized curve: this transition drives every row below it, and both
    asymmetric curves dump ~half the travel into two frames at one end or the
@@ -1945,10 +1941,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 50%;
   flex: 0 0 8px;
 }
-/* replaces the dot for a running task in compact/grouped rows — same slot,
-   same size as .dot, but breathing orange (var(--accent)) instead of a
-   static lifecycle color, since "running" is the one state worth calling
-   out at a glance there */
+/* replaces the dot for a running task — same slot, same size as .dot, but
+   breathing orange (var(--accent)) instead of a static lifecycle color,
+   since "running" is the one state worth calling out at a glance there */
 .task-item .dot-spinner {
   background: var(--accent);
   clip-path: circle(50%);
@@ -1999,12 +1994,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-item.resolved .ti-date {
   color: var(--muted-tint-dim);
 }
-/* the state/cost/progress line reads more prominent than a dimmed title if
-   left at the default --muted brightness — push it dimmer still so the
-   title (what the row is actually about) stays the eye's first stop */
-.task-item.resolved .ti-row2 {
-  color: var(--muted-tint-dim);
-}
 /* selected row stays fully bright regardless of done-dimming above */
 .task-item.active .ti-title {
   color: var(--text);
@@ -2013,46 +2002,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    staying at the extra-dim done tone, in both light and dark themes */
 .task-item.active .ti-date {
   color: var(--muted);
-}
-/* compact mode: only attention-worthy states get a colored chip, everything
-   else stays quiet (the dot already carries the lifecycle color) */
-.ti-chip {
-  flex: 0 0 auto;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  padding: 2px 6px;
-  border-radius: 3px;
-}
-.ti-row2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-left: 16px;
-  color: var(--muted);
-  font-size: 11px;
-  min-width: 0;
-}
-.ti-row2 .ti-state {
-  flex: 0 0 auto;
-  text-transform: capitalize;
-}
-/* cozy mode: same contrast rule as the compact chip — only states needing
-   attention get a colored pill, the rest stay plain muted text */
-.ti-row2 .ti-state.attn {
-  color: #fff;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 3px;
-}
-.ti-row2 .ti-state .spinner {
-  color: var(--accent);
-}
-.ti-row2 .ti-cost {
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
 }
 .detail {
   position: relative;

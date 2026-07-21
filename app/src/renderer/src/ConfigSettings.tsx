@@ -5,12 +5,6 @@ import { MONO_FONTS, resolveMonoFont } from './monoFonts';
 import { MAIN_FONTS, resolveMainFont } from './mainFonts';
 import { THEME_OPTIONS, themeSwatch } from './themes';
 
-const DENSITY_OPTIONS: { key: string; label: string; hint: string }[] = [
-  { key: 'compact', label: 'Compact', hint: 'One line per request — most requests visible at once' },
-  { key: 'cozy', label: 'Cozy', hint: 'Two lines with status and cost — more detail per request' },
-  { key: 'grouped', label: 'Grouped', hint: 'Sectioned by status — scan what needs you first (default)' },
-];
-
 const MODE_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'dark', label: 'Dark', hint: 'Dark surfaces' },
   { key: 'light', label: 'Light', hint: 'Light surfaces (default)' },
@@ -49,7 +43,6 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
-  const [inboxDensity, setInboxDensity] = useState('grouped');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
   const [theme, setTheme] = useState('blue');
@@ -70,7 +63,6 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
-      setInboxDensity(c.settings.inboxDensity || 'grouped');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
       setTheme(c.settings.theme || 'blue');
@@ -95,19 +87,10 @@ function ConfigForm({
       effort,
       maxConcurrent,
       previewIdleTimeoutSec,
-      inboxDensity,
     });
     setConfig(c);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
-  };
-
-  // Applies immediately (no Save click needed) since it's cosmetic, not a
-  // task-affecting default like the fields above.
-  const chooseDensity = async (d: string) => {
-    setInboxDensity(d);
-    const c = await window.api.saveSettings({ inboxDensity: d });
-    setConfig(c);
   };
 
   // Cosmetic + apply-immediately: the review view listens for config:updated
@@ -212,22 +195,6 @@ function ConfigForm({
                 Prefills the repository path on a new project — you can still change it there.
               </p>
               <PathAutocomplete value={baseDir} onChange={setBaseDir} placeholder="/home/you/proj" />
-
-              <label className="field-label">Request list layout</label>
-              <p className="hint">How requests are laid out in the inbox list. Applies immediately.</p>
-              <div className="density-row" role="tablist" aria-label="Listing density">
-                {DENSITY_OPTIONS.map((d) => (
-                  <button
-                    key={d.key}
-                    type="button"
-                    className={`density-btn ${inboxDensity === d.key ? 'active' : ''}`}
-                    title={d.hint}
-                    onClick={() => chooseDensity(d.key)}
-                  >
-                    {d.label}
-                  </button>
-                ))}
-              </div>
             </>
           )}
 

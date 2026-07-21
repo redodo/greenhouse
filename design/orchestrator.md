@@ -150,7 +150,7 @@ one blob:
   the row's own load.
 - Which project/tab is currently open isn't any one row's data, so it stays in
   `settings.js`'s JSON file (`lastProjectId`/`lastProjectPage`) alongside the
-  other app-level preferences (`inboxDensity` etc.).
+  other app-level preferences (`diffLayout` etc.).
 
 Scroll writes are debounced client-side (a tick fires well above 60Hz); the
 rest are plain writes on the discrete user action that changes them.

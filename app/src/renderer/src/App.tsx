@@ -127,27 +127,11 @@ function byInboxOrder(a: Task, b: Task): number {
   return (b.updated_at ?? 0) - (a.updated_at ?? 0);
 }
 
-function stateLabel(t: Task): string {
-  if (t.paused) return 'paused';
-  if (t.run_state === 'running') return 'working…';
-  if (t.run_state === 'blocked') return 'rate-limited';
-  if (t.waiting_for === 'human') return 'needs you';
-  return t.lifecycle.replace(/_/g, ' ').toLowerCase();
-}
-
 // The only cases worth spending contrast on: everything else relies on the
 // (already-present) muted dot/text, so color stays scarce and meaningful.
 function needsAttention(t: Task): boolean {
   return t.waiting_for === 'human' || t.lifecycle === 'FAILED' || t.run_state === 'blocked';
 }
-
-function fmtCost(t: Task): string | null {
-  if (!t.tokens_used) return null;
-  const tok = t.tokens_used >= 1000 ? `${Math.round(t.tokens_used / 1000)}k tok` : `${t.tokens_used} tok`;
-  return `$${t.cost_usd.toFixed(2)} · ${tok}`;
-}
-
-type Density = 'compact' | 'cozy' | 'grouped';
 
 const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
   { key: 'draft', label: 'Draft', filter: isDraft },
@@ -161,7 +145,7 @@ const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
 // mount keyframe (see .task-item/.task-group-header in styles.css) just
 // plays automatically on insert. The other two motions need help, since
 // React gives nothing left in the DOM to animate once a key disappears:
-//  - "disappear" (a task leaves `list`, or a whole density=grouped section
+//  - "disappear" (a task leaves `list`, or a whole grouped section
 //    empties out): useAnimatedEntries keeps the departing row/header mounted
 //    an extra beat, flagged `exiting`, so it can play the CSS collapse
 //    transition instead of just vanishing — and because collapsing its
@@ -184,12 +168,9 @@ const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
 const TGH_POP_RESET_MS = 600;
 
 function buildListEntries(
-  density: Density,
-  list: Task[],
   groupedList: Record<string, Task[]>,
   collapsed: ReadonlySet<string>,
 ): ListEntry[] {
-  if (density !== 'grouped') return list.map((t) => ({ key: t.id, kind: 'item', task: t }));
   const out: ListEntry[] = [];
   for (const g of GROUPS) {
     const items = groupedList[g.key];
@@ -454,14 +435,11 @@ function useFlipMove(
 // such event re-renders every row in the sidebar, not just the one that
 // changed. Props are kept referentially stable by the caller (useCallback
 // above, plus `isSelected` narrowed to a bool) specifically so this bails
-// out in the common case; shared markup across the three density modes —
-// only what's shown beyond the title/date changes (chip vs. state+meta line
-// vs. nothing — grouped mode leans on its section header for status instead
-// of per-row color).
+// out in the common case. Grouped mode leans on its section header for
+// status instead of per-row color, so a row only ever shows title/date.
 const RequestRow = React.memo(function RequestRow({
   task: t,
   isSelected,
-  density,
   exiting,
   noAnim,
   onSelect,
@@ -469,7 +447,6 @@ const RequestRow = React.memo(function RequestRow({
 }: {
   task: Task;
   isSelected: boolean;
-  density: Density;
   exiting: boolean;
   noAnim: boolean;
   onSelect: (id: string) => void;
@@ -491,7 +468,7 @@ const RequestRow = React.memo(function RequestRow({
       }}
     >
       <div className="ti-row1">
-        {(density === 'compact' || density === 'grouped') && t.run_state === 'running' && !t.paused ? (
+        {t.run_state === 'running' && !t.paused ? (
           <span className="dot dot-spinner" aria-hidden />
         ) : (
           <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
@@ -499,25 +476,8 @@ const RequestRow = React.memo(function RequestRow({
         <span className={`ti-title ${t.unread ? 'unread' : ''}`}>
           {isDraft(t) && !t.title.trim() ? <em className="ti-placeholder">untitled draft</em> : t.title}
         </span>
-        {density === 'compact' && needsAttention(t) && (
-          <span className="ti-chip" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }}>
-            {stateLabel(t)}
-          </span>
-        )}
         <span className="ti-date">{fmtWhen(t.updated_at)}</span>
       </div>
-      {density === 'cozy' && (
-        <div className="ti-row2">
-          <span
-            className={`ti-state ${needsAttention(t) ? 'attn' : ''}`}
-            style={needsAttention(t) ? { background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' } : undefined}
-          >
-            {t.run_state === 'running' && !t.paused && <span className="spinner" />}{' '}
-            {stateLabel(t)}
-          </span>
-          {fmtCost(t) && <span className="ti-cost">{fmtCost(t)}</span>}
-        </div>
-      )}
     </li>
   );
 });
@@ -546,10 +506,7 @@ export default function App(): React.ReactElement {
     const v = Number(localStorage.getItem('sidebarW'));
     return v >= 220 && v <= 600 ? v : 300;
   });
-  // Configured on the Configuration screen (Config settings), not here — it's
-  // an app-level preference shared across popout windows, same as baseDir/model.
-  const [density, setDensity] = useState<Density>('grouped');
-  // Which grouped-density sections are folded up to just their header (with a
+  // Which grouped sections are folded up to just their header (with a
   // count pill). Purely a view preference, so it lives in localStorage next to
   // sidebarW rather than in the DB, and applies across projects.
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
@@ -707,10 +664,6 @@ export default function App(): React.ReactElement {
       },
     );
     window.api.tokenStatus().then(setToken);
-    const applyDensity = (c: Config) => {
-      const d = c.settings.inboxDensity;
-      if (d === 'compact' || d === 'cozy' || d === 'grouped') setDensity(d);
-    };
     // 'dot' switches the spinner back to the old breathing dot; anything else
     // (default 'morph') uses the M3 morphing shape — see styles.css.
     const applyLoadingIndicator = (c: Config) => {
@@ -724,7 +677,6 @@ export default function App(): React.ReactElement {
         c.settings.animateProjectIcon === false ? 'off' : 'on';
     };
     window.api.getConfig().then((c) => {
-      applyDensity(c);
       applyLoadingIndicator(c);
       applyProjectIconAnim(c);
     });
@@ -732,7 +684,6 @@ export default function App(): React.ReactElement {
       if (name === 'task:updated') upsert(data as Task);
       else if (name === 'token:updated') setToken(data as TokenStatus);
       else if (name === 'config:updated') {
-        applyDensity(data as Config);
         applyLoadingIndicator(data as Config);
         applyProjectIconAnim(data as Config);
       }
@@ -829,28 +780,25 @@ export default function App(): React.ReactElement {
   const selectRow = useCallback((id: string) => setSelected((cur) => (cur === id ? null : id)), []);
   const openRowWindow = useCallback((id: string) => window.api.openTaskWindow(id), []);
 
-  // Grouped density re-buckets the whole list into 3 groups; memoized so a
-  // task update elsewhere doesn't re-filter it (list itself only changes
-  // when tasks/selectedProject do — see the `list` useMemo above).
+  // Re-buckets the whole list into GROUPS' sections; memoized so a task
+  // update elsewhere doesn't re-filter it (list itself only changes when
+  // tasks/selectedProject do — see the `list` useMemo above).
   const groupedList = useMemo(() => {
     const out: Record<string, Task[]> = {};
     for (const g of GROUPS) out[g.key] = list.filter(g.filter);
     return out;
   }, [list]);
 
-  // In grouped density, the screen shows each GROUPS bucket in turn (Needs
-  // you, then In progress, then Done) rather than one flat time-sorted list —
-  // so navigation has to walk that same bucketed order, or j/k can jump to a
-  // task that isn't visually adjacent whenever a later-timestamped task sits
-  // in an earlier-rendered bucket. Reuses the memoized groupedList so the
-  // per-group filtering isn't repeated here. Collapsed sections' rows aren't
-  // rendered, so they're skipped here too — j/k walks what's visible.
+  // The screen shows each GROUPS bucket in turn (Needs you, then In progress,
+  // then Done) rather than one flat time-sorted list — so navigation has to
+  // walk that same bucketed order, or j/k can jump to a task that isn't
+  // visually adjacent whenever a later-timestamped task sits in an
+  // earlier-rendered bucket. Reuses the memoized groupedList so the per-group
+  // filtering isn't repeated here. Collapsed sections' rows aren't rendered,
+  // so they're skipped here too — j/k walks what's visible.
   const displayOrder = useMemo(
-    () =>
-      density === 'grouped'
-        ? GROUPS.flatMap((g) => (collapsedGroups.has(g.key) ? [] : groupedList[g.key]))
-        : list,
-    [list, groupedList, density, collapsedGroups],
+    () => GROUPS.flatMap((g) => (collapsedGroups.has(g.key) ? [] : groupedList[g.key])),
+    [groupedList, collapsedGroups],
   );
 
   // The playful bit: when a task lands in a *collapsed* section (finishes and
@@ -890,8 +838,8 @@ export default function App(): React.ReactElement {
   // then just a position change of the same React key, so it animates as a
   // move instead of unmounting from one section and remounting in another.
   const listEntries = useMemo(
-    () => buildListEntries(density, list, groupedList, collapsedGroups),
-    [density, list, groupedList, collapsedGroups],
+    () => buildListEntries(groupedList, collapsedGroups),
+    [groupedList, collapsedGroups],
   );
   const renderedEntries = useAnimatedEntries(listEntries, selectedProject);
   useFlipMove(listRef, selectedProject);
@@ -1289,7 +1237,7 @@ export default function App(): React.ReactElement {
           )}
 
           {projectPage === 'requests' && (
-            <ul className={`task-list density-${density}`} ref={listRef}>
+            <ul className="task-list" ref={listRef}>
               {list.length === 0 && (
                 <li className="empty">
                   {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
@@ -1327,7 +1275,6 @@ export default function App(): React.ReactElement {
                     key={e.key}
                     task={e.task}
                     isSelected={selected === e.task.id}
-                    density={density}
                     exiting={e.exiting}
                     noAnim={e.noAnim}
                     onSelect={selectRow}

@@ -117,7 +117,6 @@ function makeConfig(patch: Partial<Config['settings']>): Config {
       effort: '',
       maxConcurrent: '1',
       previewIdleTimeoutSec: '60',
-      inboxDensity: 'grouped',
       diffLayout: 'unified',
       loadingIndicator: 'morph',
       theme: 'purple',
