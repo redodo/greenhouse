@@ -9,8 +9,17 @@ const FLIP_CLOSE_MS = 160;
 const OPEN_EASING = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
 const CLOSE_EASING = 'cubic-bezier(0.3, 0, 0.8, 0.15)';
 
+// Scroll-to-zoom bounds. 1 = the natural fitted size (capped by .img-modal's
+// max-width/height); the image never zooms out past that, only further in.
+const MAX_ZOOM = 12;
+const ZOOM_SENSITIVITY = 0.0015;
+
 function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+function clamp(n: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, n));
 }
 
 // The CSS transform that maps `el`'s current (untransformed) box onto `rect`.
@@ -59,17 +68,44 @@ export default function ImageModal({
 }): React.ReactElement {
   const imgRef = useRef<HTMLImageElement>(null);
   const animRef = useRef<Animation | null>(null);
+  // Scroll-to-zoom transform, kept in a ref (not state) so the wheel handler
+  // stays cheap — it writes straight to el.style rather than re-rendering. `ready`
+  // gates it off until the open FLIP has finished, so wheeling mid-animation
+  // can't fight WAAPI for the same `transform`.
+  const zoomRef = useRef({ scale: 1, tx: 0, ty: 0 });
+  const readyRef = useRef(false);
   const [closing, setClosing] = useState(false);
+
+  const applyZoom = (): void => {
+    const el = imgRef.current;
+    if (!el) return;
+    const { scale, tx, ty } = zoomRef.current;
+    el.style.transform = scale === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${scale})`;
+    // Only pixelate once enlarged past the natural fit — at scale 1 the image is
+    // usually downscaled, where crisp-pixel sampling looks worse than the default.
+    el.style.imageRendering = scale > 1 ? 'pixelated' : '';
+    el.style.cursor = scale > 1 ? 'zoom-out' : '';
+  };
 
   useLayoutEffect(() => {
     const el = imgRef.current;
-    if (!el || !sourceRect || reducedMotion()) return undefined;
+    if (!el) return undefined;
+    zoomRef.current = { scale: 1, tx: 0, ty: 0 };
+    readyRef.current = false;
+    if (!sourceRect || reducedMotion()) {
+      readyRef.current = true;
+      return undefined;
+    }
     const play = () => {
       animRef.current?.cancel();
-      animRef.current = el.animate(
+      const anim = el.animate(
         [{ transform: transformOnto(el, sourceRect) }, { transform: 'none' }],
         { duration: FLIP_OPEN_MS, easing: OPEN_EASING },
       );
+      animRef.current = anim;
+      anim.onfinish = () => {
+        readyRef.current = true;
+      };
     };
     // A cached/data: src is already `complete`; an attachment:// one may still
     // be resolving through the custom protocol handler, so wait for it — the
@@ -79,14 +115,50 @@ export default function ImageModal({
     return () => el.removeEventListener('load', play);
   }, [sourceRect]);
 
+  // Wheel-to-zoom: scale about the cursor so the point under it stays put. Kept
+  // as a non-passive native listener because React's synthetic wheel handler is
+  // passive and can't preventDefault (which would otherwise scroll the page).
+  useEffect(() => {
+    const el = imgRef.current;
+    if (!el) return undefined;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (!readyRef.current) return;
+      const cur = zoomRef.current;
+      const next = clamp(cur.scale * Math.exp(-e.deltaY * ZOOM_SENSITIVITY), 1, MAX_ZOOM);
+      if (next === cur.scale) return;
+      if (next === 1) {
+        zoomRef.current = { scale: 1, tx: 0, ty: 0 };
+      } else {
+        // Keep the layout point under the cursor fixed: with a center transform
+        // origin, the displayed center sits at (untransformed center + t), so the
+        // cursor's offset from the current displayed center scales by 1 - next/cur.
+        const rect = el.getBoundingClientRect();
+        const dx = e.clientX - (rect.left + rect.width / 2);
+        const dy = e.clientY - (rect.top + rect.height / 2);
+        const f = 1 - next / cur.scale;
+        zoomRef.current = { scale: next, tx: cur.tx + dx * f, ty: cur.ty + dy * f };
+      }
+      applyZoom();
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   const requestClose = (): void => {
     if (closing) return;
     setClosing(true);
     const el = imgRef.current;
     if (el && sourceRect && !reducedMotion()) {
-      // Drop the open animation's transform before measuring so transformOnto
-      // reads the natural (untransformed) box, then FLIP back onto the thumbnail.
+      // Drop the open animation's transform and any scroll-zoom before measuring
+      // so transformOnto reads the natural (untransformed) box, then FLIP back
+      // onto the thumbnail.
       animRef.current?.cancel();
+      readyRef.current = false;
+      zoomRef.current = { scale: 1, tx: 0, ty: 0 };
+      el.style.transform = '';
+      el.style.imageRendering = '';
+      el.style.cursor = '';
       const anim = el.animate(
         [{ transform: 'none' }, { transform: transformOnto(el, sourceRect) }],
         { duration: FLIP_CLOSE_MS, easing: CLOSE_EASING, fill: 'forwards' },
