@@ -299,19 +299,86 @@ export function mergeability(repoDir, base, head) {
   return 'UNKNOWN';
 }
 
+// --- commit re-authoring (on adopt / merge) ---------------------------------
+// The host repo's configured git author (local → global → system, exactly as a
+// plain `git commit` there would resolve it). Returns null if either field is
+// unset — callers then leave the agent's identity untouched rather than guess.
+export function hostGitAuthor(hostRepoDir) {
+  const name = git(hostRepoDir, ['config', 'user.name']).out;
+  const email = git(hostRepoDir, ['config', 'user.email']).out;
+  if (!name || !email) return null;
+  return { name, email };
+}
+
+// Rewrite every commit in `base..head` so its AUTHOR becomes `author`
+// (name/email), preserving each commit's tree, parents, committer identity,
+// author/committer dates, and full message verbatim — so any Co-Authored-By
+// trailer survives untouched. Uses `commit-tree` plumbing, so it needs neither
+// a checkout nor a clean working tree (adopt/forceApply never touch the clone's
+// worktree). Returns the rewritten head sha (a dangling object — the caller
+// must point a ref at it), or the original head when the range is empty.
+export function reauthorRange(repoDir, base, head, author) {
+  const US = '\x1f';
+  const listed = git(repoDir, ['rev-list', '--reverse', '--topo-order', '--parents', `${base}..${head}`]);
+  if (listed.code !== 0 || !listed.out) return head; // nothing in range to rewrite
+  const remap = new Map(); // old sha -> re-authored sha
+  for (const line of listed.out.split('\n')) {
+    const [sha, ...parents] = line.trim().split(/\s+/).filter(Boolean);
+    const tree = gitOrThrow(repoDir, ['rev-parse', `${sha}^{tree}`]);
+    // committer identity + both dates come straight from the original commit;
+    // only the author name/email are overridden.
+    const meta = gitOrThrowRaw(repoDir, ['show', '-s', `--format=%cn${US}%ce${US}%cD${US}%aD`, sha]).replace(/\n$/, '');
+    const [cn, ce, cD, aD] = meta.split(US);
+    const message = gitOrThrowRaw(repoDir, ['log', '-1', '--format=%B', sha]).replace(/\n+$/, '\n');
+    const args = ['-C', repoDir, 'commit-tree', tree];
+    for (const p of parents) args.push('-p', remap.get(p) || p); // remap in-range parents
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: author.name,
+      GIT_AUTHOR_EMAIL: author.email,
+      GIT_AUTHOR_DATE: aD,
+      GIT_COMMITTER_NAME: cn,
+      GIT_COMMITTER_EMAIL: ce,
+      GIT_COMMITTER_DATE: cD,
+    };
+    const res = spawnSync('git', args, { encoding: 'utf8', input: message, env });
+    if (res.status !== 0) throw new Error(`commit-tree for ${sha} failed: ${(res.stderr || '').trim()}`);
+    remap.set(sha, res.stdout.trim());
+  }
+  return remap.get(head) || head;
+}
+
+// Re-author a task branch's own commits (those in `baseSha..tip`) to the host
+// repo's configured git author, then point the clone's task branch at the
+// rewritten tip so the caller's `git fetch … refs/heads/<taskBranch>` imports
+// the re-authored objects. No-op (returns the current tip) when the host has no
+// configured author or the base tip is unknown (can't scope the range).
+function reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseSha) {
+  const tip = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
+  const author = hostGitAuthor(hostRepoDir);
+  if (!author || !baseSha) return tip;
+  const rewritten = reauthorRange(cloneRepoDir, baseSha, tip, author);
+  if (rewritten !== tip) {
+    gitOrThrow(cloneRepoDir, ['update-ref', `refs/heads/${taskBranch}`, rewritten, tip]);
+  }
+  return rewritten;
+}
+
 // --- Adopt -------------------------------------------------------------------
 // Import the task's work into the host repo as a NEW branch. Never touches the
 // base branch, HEAD, or the working tree — it only creates a ref. The base
 // branch was just the starting point the agent built on; the human decides how
 // to integrate the new branch (merge/PR) afterward.
-export function adopt({ hostRepoDir, cloneRepoDir, taskBranch, newBranch }) {
+export function adopt({ hostRepoDir, cloneRepoDir, taskBranch, newBranch, baseSha }) {
   if (!newBranch) throw new Error('a branch name is required');
-  const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
 
   // never clobber an existing branch
   if (git(hostRepoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${newBranch}`]).code === 0) {
     throw new Error(`branch "${newBranch}" already exists — choose another name`);
   }
+
+  // re-author the agent's commits to the host git author before importing them
+  const sha = reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseSha);
 
   // bring the commits' objects into the host repo, then create the ref
   gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
@@ -353,17 +420,23 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
     git(cloneRepoDir, ['rebase', '--abort']);
     throw new MergeConflictError(`rebase onto ${base} has conflicts — resolve them manually`);
   }
-  const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
-
+  const rebasedTip = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
   // Did the rebase actually rewrite the task's commits (base had moved since the
-  // agent last committed)? If so, the commits that land on base carry brand-new
-  // hashes — the ones recorded at submit time are now superseded. Describe the
-  // move so the caller can publish an "auto-rebased" timeline event listing the
-  // real merged commits (a no-op rebase, base already an ancestor, leaves the tip
-  // unchanged and yields null).
+  // agent last committed)? Decide this from the rebase alone, BEFORE re-authoring
+  // (which always changes the shas) so a no-op rebase isn't misreported.
+  const didRebase = rebasedTip !== preRebaseTip;
+
+  // Re-author the task's commits to the host git author (see reauthorForHost).
+  const sha = reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseSha);
+
+  // If the commits were rewritten (rebase and/or re-author), the ones that land
+  // on base carry brand-new hashes — the ones recorded at submit time are now
+  // superseded. Describe the move so the caller can publish an "auto-rebased"
+  // timeline event listing the real merged commits (a no-op rebase onto an
+  // unchanged base leaves the tip unchanged and yields null).
   const short = (s) => git(cloneRepoDir, ['rev-parse', '--short', s]).out || s.slice(0, 7);
   const rebased =
-    sha !== preRebaseTip
+    didRebase
       ? {
           base,
           from: preRebaseTip,
@@ -417,7 +490,10 @@ export function forceApplyToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }
     throw new Error(`base branch "${base}" does not exist in the host repo`);
   }
   const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', base]);
-  const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
+
+  // re-author the agent's commits (those not already on base) to the host git
+  // author before importing them
+  const sha = reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseSha);
 
   // bring the task commits' objects into the host repo
   gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);

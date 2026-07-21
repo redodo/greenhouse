@@ -1746,6 +1746,7 @@ export class Orchestrator extends EventEmitter {
       cloneRepoDir: this.cloneRepoDir(task),
       taskBranch: `task/${task.id}`,
       newBranch,
+      baseSha,
     });
     this.addMessage(taskId, {
       author: 'human', kind: 'integration', body: '',
