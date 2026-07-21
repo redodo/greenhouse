@@ -1563,17 +1563,23 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   /* makes each row's offsetParent the list itself, so useFlipMove's
      offsetTop reads as a clean in-content offset (see App.tsx useFlipMove) */
   position: relative;
-  /* Chromium puts the scrollbar on the direction's trailing edge, so an rtl
-     container draws it on the left; flip each row back to ltr so text/layout
-     read normally — only the scrollbar itself stays mirrored. text-align also
-     needs resetting: Chromium's UA stylesheet gives `li` a `text-align:
-     match-parent`, which resolves against *this* rtl direction and would
-     otherwise right-align every row despite the `direction: ltr` reset. */
-  direction: rtl;
+  /* Mirror trick to put the scrollbar on the left: flipping the container
+     horizontally moves Chromium's scrollbar to the (now-visual) left edge,
+     then flipping each row back cancels the mirror for its content. This
+     used to be `direction: rtl` (+ un-flip each row to ltr), which reads as
+     the more obvious tool for the job, but Chromium's `background-attachment:
+     local` painting area for an rtl scrolling box doesn't line up with its
+     `scroll` one — it comes up ~1 scrollbar-width short on the physical
+     right, independent of `background-size`/`-position`/`-origin`/`-clip`
+     (verified empirically, not found documented anywhere), which left the
+     scroll-shadow gradient below peeking out past its own masking cover on
+     that edge. The transform never had that gap: it mirrors the whole
+     painted box (scrollbar included) post-layout, so both background layers
+     stay aligned. */
+  transform: scaleX(-1);
 }
 .task-list > li {
-  direction: ltr;
-  text-align: left;
+  transform: scaleX(-1);
 }
 /* Scroll shadows on the sidebar's scrollable lists (requests + codebase tree):
    faint top/bottom fades that appear only when there's more content past that
@@ -1583,8 +1589,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    (background-attachment: local) and sit flush at the very top/bottom of it,
    masking the shadow at rest; the two soft linear shadow gradients are pinned
    to the element's edges (scroll), so scrolling slides a cover away and
-   reveals the shadow beneath it. All layers are full-width, so the rtl
-   scrollbar flip on these containers doesn't affect them. */
+   reveals the shadow beneath it. All layers are full-width and symmetric, so
+   the scrollbar-flip mirror on these containers (above/below) doesn't affect
+   them. */
 .task-list,
 .tree {
   background-image: linear-gradient(var(--panel) 30%, transparent),
@@ -5464,7 +5471,7 @@ code {
   overflow-y: auto;
   padding: 6px 0;
   font-size: 13px;
-  direction: rtl; /* scrollbar on the left, like .task-list above */
+  transform: scaleX(-1); /* scrollbar on the left, via the mirror trick — see .task-list above */
 }
 .tree-row {
   display: flex;
@@ -5475,7 +5482,7 @@ code {
   cursor: pointer;
   color: var(--text);
   white-space: nowrap;
-  direction: ltr; /* undo .tree's rtl (scrollbar-only flip) */
+  transform: scaleX(-1); /* undo .tree's mirror (scrollbar-only flip) */
 }
 .tree-row:hover {
   background: var(--panel2);
