@@ -789,7 +789,7 @@ export class Orchestrator extends EventEmitter {
       this.addMessage(taskId, {
         author: 'human',
         kind: 'rebase',
-        body: `Changed the base branch from \`${prev}\` to \`${next}\`. Please rebase onto \`${next}\`.`,
+        body: `Changed the base branch from \`${prev}\` to \`${next}\`.`,
         // Structured so the review view can render this as a compact GitHub-style
         // timeline action ("changed the base branch from X to Y") rather than a
         // full comment card; body stays as the fallback for pre-payload messages.
