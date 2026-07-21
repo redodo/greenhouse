@@ -34,13 +34,22 @@ function forcePushMsg(): Message {
 const liveShas = new Set(['live0000000000000000000000000000000000ee']);
 
 describe('CommitsAction superseded-commit links', () => {
+  it('a superseded commit is shown struck through by default (no toggle)', () => {
+    const onOpen = vi.fn();
+    render(
+      <CommitsAction msg={forcePushMsg()} liveShas={liveShas} orphansAvailable={true} onOpenCommit={onOpen} />,
+    );
+    // shown in place, not hidden behind a count toggle
+    expect(screen.queryByRole('button', { name: /commits?/i })).toBeNull();
+    const row = screen.getByText('superseded work').closest('.timeline-commit')!;
+    expect(row.className).toContain('superseded');
+  });
+
   it('during review, a superseded commit is a clickable link to its diff', async () => {
     const onOpen = vi.fn();
     render(
       <CommitsAction msg={forcePushMsg()} liveShas={liveShas} orphansAvailable={true} onOpenCommit={onOpen} />,
     );
-    // hidden by default behind the count toggle — expand it
-    await userEvent.click(screen.getByRole('button', { name: /commits?/i }));
     const row = screen.getByText('superseded work').closest('.timeline-commit')!;
     expect(row.tagName).toBe('BUTTON');
     await userEvent.click(row as HTMLElement);
@@ -52,7 +61,6 @@ describe('CommitsAction superseded-commit links', () => {
     render(
       <CommitsAction msg={forcePushMsg()} liveShas={liveShas} orphansAvailable={false} onOpenCommit={onOpen} />,
     );
-    await userEvent.click(screen.getByRole('button', { name: /commits?/i }));
     const row = screen.getByText('superseded work').closest('.timeline-commit')!;
     expect(row.tagName).toBe('SPAN'); // rendered as plain text, not a button
     expect(row.className).toContain('gone');

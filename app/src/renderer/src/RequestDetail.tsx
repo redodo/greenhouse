@@ -308,10 +308,12 @@ function TimelineAction({ msg, entering }: { msg: Message; entering?: boolean })
 // The commits are computed host-side from the branch — the agent no longer
 // self-reports them — so this always reflects what actually landed.
 //
-// Commits that are no longer on the branch's final chain (superseded by a later
-// force-push/amend) are hidden by default: the "N commits" count carries a dotted
-// underline and expands them on click. Each commit row opens that commit's diff
-// in Files changed, exactly like the Commits tab.
+// Each push lists only the commits it introduced (the orchestrator scopes a
+// force-push's list to the commits after the point history diverged), so a given
+// commit appears in exactly one listing. A commit later superseded by a rewrite
+// stays in the listing that first pushed it, rendered struck through in place
+// rather than hidden — that's how a dropped commit remains visible. Each commit
+// row opens that commit's diff in Files changed, exactly like the Commits tab.
 //
 // A superseded commit's diff can only be shown while the task's clone is alive —
 // git keeps the orphaned objects around during review, but Adopt/Merge fetch only
@@ -352,38 +354,26 @@ export function CommitsAction({
   // A row is clickable only if its diff can still be resolved: live commits always,
   // superseded ones only while the clone exists (i.e. before Adopt/Merge).
   const linkable = (sha?: string): boolean => !!sha && (orphansAvailable || !isOrphan(sha));
-  const hidden = commits.filter((c) => isOrphan(c.sha)).length;
   // Are these commits the ones the final merge landed? (an auto-rebase's are.)
   const inFinalMerge = !liveShas || commits.some((c) => c.sha && liveShas.has(c.sha));
-  // null = follow the default (auto-rebase: show when in the final merge; else
-  // show the whole box); an explicit boolean once the human clicks the toggle.
+  // null = follow the default (show when in the final merge); an explicit boolean
+  // once the human clicks the toggle. Only the auto-rebase box is collapsible.
   const [expanded, setExpanded] = useState<boolean | null>(null);
-  // Auto-rebase toggles the ENTIRE box (its commits aren't superseded, they're the
-  // merge); the pushed/force-pushed rows toggle only the superseded commits within.
+  // A pushed/force-pushed listing always shows every commit the push introduced —
+  // including any later superseded by a rewrite, struck through in place (each
+  // commit appears only in the push that added it, so there's nothing to hide).
+  // Auto-rebase is the exception: its whole box toggles behind the count.
   const showBox = autoRebased ? (expanded ?? inFinalMerge) : true;
-  const showAll = autoRebased ? true : (expanded ?? false) || hidden === 0;
-  const visible = !showBox ? [] : showAll ? commits : commits.filter((c) => !isOrphan(c.sha));
+  const visible = showBox ? commits : [];
 
   const count = n === 1 ? '1 commit' : `${n} commits`;
-  const toggleable = autoRebased || hidden > 0;
-  const toggled = autoRebased ? showBox : (expanded ?? false);
-  const countEl = toggleable ? (
+  const countEl = autoRebased ? (
     <button
       type="button"
       className="timeline-commits-toggle"
-      aria-expanded={toggled}
-      onClick={() =>
-        setExpanded((v) => !(v ?? (autoRebased ? inFinalMerge : false)))
-      }
-      title={
-        autoRebased
-          ? toggled
-            ? 'Hide the rebased commits'
-            : 'Show the rebased commits'
-          : toggled
-            ? 'Hide superseded commits'
-            : 'Show superseded commits'
-      }
+      aria-expanded={showBox}
+      onClick={() => setExpanded((v) => !(v ?? inFinalMerge))}
+      title={showBox ? 'Hide the rebased commits' : 'Show the rebased commits'}
     >
       {count}
     </button>
@@ -409,7 +399,6 @@ export function CommitsAction({
           from <code>{payload.fromShort}</code> to <code>{payload.toShort}</code>
         </>
       ) : null}
-      {hidden > 0 ? <> ({countEl})</> : null}
     </>
   ) : (
     <>pushed {countEl}</>
