@@ -3935,8 +3935,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
   color: var(--muted);
+}
+.field > span {
+  font-size: 12px;
 }
 .field select {
   background: var(--panel2);
@@ -3944,7 +3946,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--text);
   border-radius: 8px;
   padding: 8px 10px;
-  font: inherit;
+  font-size: 14px;
+  font-family: inherit;
 }
 /* Segmented control: single-click switch between mutually-exclusive options
    (e.g. the new-request Claude-account picker). */
