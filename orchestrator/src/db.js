@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS message (
   id         TEXT PRIMARY KEY,
   task_id    TEXT NOT NULL,
   author     TEXT NOT NULL,        -- human | agent
-  kind       TEXT NOT NULL,        -- request | answer | review | rebase | questions | reply | submission
+  kind       TEXT NOT NULL,        -- request | answer | review | rebase | questions | reply | submission | commits | integration
   body       TEXT NOT NULL,        -- markdown
   payload    TEXT,                 -- JSON extras (questions, thread ids, …)
   turn_id    TEXT,                 -- agent messages: the turn that produced this reply

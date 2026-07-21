@@ -316,6 +316,17 @@ no container exec needed.
   plain ref update is refused — needs a working-tree-aware update (or refuse Adopt
   while that branch is checked out, prompting the human to switch). See open items.
 
+- **Timeline events for the outcome.** Adopt/Merge/Force-apply each append an
+  `integration` message (`payload.event='adopted'|'merged'`) so the conversation
+  ends on a timeline event ("You merged this into `main`") rather than a
+  lifecycle-only banner. When **Merge-to-base** rebases the work onto a base tip
+  that moved since the agent committed, the merged commits get new hashes; the
+  orchestrator additionally appends a `commits` message with
+  `action='auto-rebased'` (listing the rebased commits that actually landed),
+  placed just *before* the `merged` event. Without it, the submit-time changelog
+  would be the only commit item and would read as nothing but superseded
+  (crossed-out) commits, since none of its SHAs survive the rebase.
+
 ---
 
 ## 9. Freeze/thaw & crash recovery

@@ -1742,6 +1742,10 @@ export class Orchestrator extends EventEmitter {
       taskBranch: `task/${task.id}`,
       newBranch,
     });
+    this.addMessage(taskId, {
+      author: 'human', kind: 'integration', body: '',
+      payload: { event: 'adopted', branch: result.branch },
+    });
     this.updateTask(taskId, {
       lifecycle: 'ADOPTED',
       adopted_branch: result.branch,
@@ -1791,6 +1795,20 @@ export class Orchestrator extends EventEmitter {
         `rebase onto the latest ${task.base_branch}. (${e.message})`,
       );
     }
+    // If the merge auto-rebased onto a moved base, the merged commits have new
+    // hashes — publish that as its own timeline item (listing the real merged
+    // commits) just before the "merged" event, so the changelog doesn't read as
+    // nothing-but-superseded commits (the pre-rebase set recorded at submit).
+    if (result.rebased) {
+      this.addMessage(taskId, {
+        author: 'human', kind: 'commits', body: '',
+        payload: { event: 'commits', action: 'auto-rebased', ...result.rebased },
+      });
+    }
+    this.addMessage(taskId, {
+      author: 'human', kind: 'integration', body: '',
+      payload: { event: 'merged', branch: result.branch },
+    });
     this.updateTask(taskId, {
       lifecycle: 'MERGED',
       adopted_branch: result.branch,
@@ -1822,6 +1840,10 @@ export class Orchestrator extends EventEmitter {
       cloneRepoDir: this.cloneRepoDir(task),
       taskBranch: `task/${task.id}`,
       base: task.base_branch,
+    });
+    this.addMessage(taskId, {
+      author: 'human', kind: 'integration', body: '',
+      payload: { event: 'merged', branch: result.branch },
     });
     this.updateTask(taskId, {
       lifecycle: 'MERGED',

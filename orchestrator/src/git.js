@@ -334,12 +334,36 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
   // tree, so the history that lands on base is linear.
   gitOrThrow(cloneRepoDir, ['fetch', hostRepoDir, base]);
   gitOrThrow(cloneRepoDir, ['checkout', taskBranch]);
+  const preRebaseTip = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
   const r = git(cloneRepoDir, ['rebase', baseSha]);
   if (r.code !== 0) {
     git(cloneRepoDir, ['rebase', '--abort']);
     throw new MergeConflictError(`rebase onto ${base} has conflicts — resolve them manually`);
   }
   const sha = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
+
+  // Did the rebase actually rewrite the task's commits (base had moved since the
+  // agent last committed)? If so, the commits that land on base carry brand-new
+  // hashes — the ones recorded at submit time are now superseded. Describe the
+  // move so the caller can publish an "auto-rebased" timeline event listing the
+  // real merged commits (a no-op rebase, base already an ancestor, leaves the tip
+  // unchanged and yields null).
+  const short = (s) => git(cloneRepoDir, ['rev-parse', '--short', s]).out || s.slice(0, 7);
+  const rebased =
+    sha !== preRebaseTip
+      ? {
+          base,
+          from: preRebaseTip,
+          fromShort: short(preRebaseTip),
+          to: sha,
+          toShort: short(sha),
+          commits: commitList(cloneRepoDir, baseSha, sha).map(({ sha, shortSha, subject }) => ({
+            sha,
+            shortSha,
+            subject,
+          })),
+        }
+      : null;
 
   // bring the rebased commits' objects into the host repo
   gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
@@ -360,7 +384,7 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
     // so this is always a fast-forward.
     gitOrThrow(hostRepoDir, ['update-ref', `refs/heads/${base}`, sha, baseSha]);
   }
-  return { branch: base, baseSha, taskSha: sha };
+  return { branch: base, baseSha, taskSha: sha, rebased };
 }
 
 // --- Force apply to base -----------------------------------------------------
