@@ -5964,10 +5964,16 @@ code {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 20px;
+  font-size: 32.5px;
   color: var(--muted);
   background: var(--bg);
+}
+/* Override the global .spinner's margin-left: auto (a right-align trick used
+   elsewhere) — inside this centered flex row it instead shoves the spinner
+   and label over to the right edge. */
+.preview-modal-loading .spinner {
+  margin-left: 0;
 }
 
 /* header "context: N dir(s)" badge + hover popover listing the dirs */
