@@ -2897,6 +2897,74 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-peek-box:hover {
   border-color: var(--accent);
 }
+/* The rounded elbow linking the working node to the peek box (drawn by
+   ActivityConnector). Absolutely positioned over the top-left of .activity-live
+   so its path coordinates land in the same px space as the layout: the node's
+   bottom-centre at (26,28), the peek box's left edge at x=50. z-index:2 keeps
+   the stroke above the rail-cap (.activity-live::after, which paints --bg over
+   this same gutter to end the timeline at the node) so it isn't painted over,
+   and pointer-events:none lets clicks fall through to the row/box behind it. */
+.activity-connector {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 56px;
+  height: 56px;
+  z-index: 2;
+  pointer-events: none;
+}
+.connector-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+/* The dot that runs the elbow just before a new step lands in the box. It's
+   re-mounted per step (keyed on the step count in ActivityConnector), so this
+   one-shot travel replays each time; between steps it's parked at the path
+   start at opacity 0. offset-path must match CONNECTOR_PATH in ActivityPane.
+   The travel uses M3 emphasized-accelerate — a soft push off the node that
+   speeds up into the box — so it reads as delivering the step. The fade is a
+   separate keyframe track (kept off the travel keyframes, which would otherwise
+   fragment offset-distance into eased sub-segments and flatten the acceleration)
+   and runs on its own linear timing. */
+.connector-dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  offset-path: path('M26 28 V38 Q26 50 38 50 H50');
+  animation:
+    connector-dot-travel 360ms var(--m3-emphasized-accelerate),
+    connector-dot-fade 360ms linear;
+}
+@keyframes connector-dot-travel {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+@keyframes connector-dot-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  20%,
+  85% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .connector-dot {
+    display: none;
+  }
+}
 /* The latest thought (agent prose), pinned flush at the top of the peek box —
    set apart from the quieter steps flowing below it by the raised activity
    background and a single bottom divider (the peek box supplies the outer
