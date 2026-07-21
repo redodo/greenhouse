@@ -80,6 +80,8 @@ function makeReview(): Review {
     adopted: false,
     adoptedBranch: null,
     viewedFiles: {},
+    checks: [],
+    checksConfigured: false,
   };
 }
 

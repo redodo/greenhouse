@@ -109,6 +109,7 @@ function makeConfig(patch: Partial<Config['settings']>): Config {
     models: [],
     efforts: [],
     defaultMaxConcurrent: 1,
+    defaultPreviewIdleTimeoutSec: 300,
     accounts: [],
     settings: {
       baseDir: '',
