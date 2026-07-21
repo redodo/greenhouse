@@ -5544,6 +5544,31 @@ code {
   color: var(--text);
   white-space: nowrap;
   transform: scaleX(-1); /* undo .tree's mirror (scrollbar-only flip) */
+  /* The chevron rotates on toggle but the revealed children used to pop in.
+     Fade each newly shown row in — expanding a folder keys only its children
+     as new nodes, so just those animate (same populate-on-mount idea as .act
+     / .check-item). Its own keyframe rather than m3-list-in because the row
+     carries transform: scaleX(-1) above for the scrollbar-flip mirror; a
+     bare translateY entrance would replace that transform and matrix-morph
+     the row through a horizontal squish/flip, so tree-row-in keeps the
+     scaleX(-1) in both keyframes and only rides translateY. Collapse still
+     unmounts instantly. */
+  animation: tree-row-in 200ms var(--m3-emphasized-decelerate);
+}
+@keyframes tree-row-in {
+  from {
+    opacity: 0;
+    transform: scaleX(-1) translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(-1) translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-row {
+    animation: none;
+  }
 }
 .tree-row:hover {
   background: var(--panel2);
