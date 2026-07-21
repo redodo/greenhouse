@@ -30,8 +30,9 @@ function transformOnto(el: HTMLElement, rect: DOMRect): string {
 // transition (First/Last/Invert/Play): once the enlarged <img> has its real
 // laid-out rect (centered, capped by .img-modal's max-width/max-height), it's
 // snapped back to exactly cover the thumbnail with no transition (Invert),
-// then that transform is cleared on the next frame so the browser animates it
-// open (Play); closing runs the same snap in reverse before unmounting. Without
+// then, once that inverted state has actually painted, the transform is cleared
+// so the browser animates it open (Play); closing runs the same snap in reverse
+// before unmounting. Without
 // a sourceRect, or under prefers-reduced-motion, the image just appears/
 // disappears with the backdrop's plain fade.
 export default function ImageModal({
@@ -52,10 +53,18 @@ export default function ImageModal({
     const play = () => {
       el.style.transition = 'none';
       el.style.transform = transformOnto(el, sourceRect);
-      el.getBoundingClientRect(); // force reflow so the invert above applies before it's cleared
+      // Two rAFs, not one: play() runs inside useLayoutEffect, i.e. before the
+      // freshly-mounted <img>'s first paint. A single rAF clears the invert
+      // during that same first rendering cycle, so Chromium's very first paint
+      // is already at the final position — there's no painted "from" state, so
+      // the transition snaps open. The outer rAF lets the inverted state paint
+      // once (a forced reflow flushes layout but never paints); the inner rAF
+      // then clears it, so the transition animates from a real painted baseline.
       requestAnimationFrame(() => {
-        el.style.transition = `transform ${FLIP_OPEN_MS}ms var(--m3-emphasized-decelerate, ease)`;
-        el.style.transform = '';
+        requestAnimationFrame(() => {
+          el.style.transition = `transform ${FLIP_OPEN_MS}ms var(--m3-emphasized-decelerate, ease)`;
+          el.style.transform = '';
+        });
       });
     };
     // A cached/data: src is already `complete`; an attachment:// one may still
