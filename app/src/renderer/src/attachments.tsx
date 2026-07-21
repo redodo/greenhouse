@@ -82,13 +82,19 @@ export type Attachments = ReturnType<typeof useAttachments>;
 // The Slack-style preview row under a comment box: one thumbnail per attached
 // image, each with a remove button.
 export function AttachmentStrip({ attach }: { attach: Attachments }): React.ReactElement | null {
-  const [enlarged, setEnlarged] = useState<string | null>(null);
+  const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
   if (attach.isEmpty) return null;
   return (
     <div className="attach-strip">
       {attach.images.map((a) => (
         <div className="attach-thumb" key={a.id}>
-          <img src={a.url} alt="attached screenshot" onClick={() => setEnlarged(a.url)} />
+          <img
+            src={a.url}
+            alt="attached screenshot"
+            onClick={(e) =>
+              setEnlarged({ src: a.url, rect: e.currentTarget.getBoundingClientRect() })
+            }
+          />
           <button
             type="button"
             className="attach-remove"
@@ -99,7 +105,13 @@ export function AttachmentStrip({ attach }: { attach: Attachments }): React.Reac
           </button>
         </div>
       ))}
-      {enlarged && <ImageModal src={enlarged} onClose={() => setEnlarged(null)} />}
+      {enlarged && (
+        <ImageModal
+          src={enlarged.src}
+          sourceRect={enlarged.rect}
+          onClose={() => setEnlarged(null)}
+        />
+      )}
     </div>
   );
 }

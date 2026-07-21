@@ -3,6 +3,7 @@ node_modules/
 
 # build output
 app/out/
+app/scripts/*.bundle.js
 dist/
 *.tsbuildinfo
 

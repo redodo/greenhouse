@@ -3000,7 +3000,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   overflow-y: auto;
   padding-right: 4px;
 }
-/* click-to-enlarge lightbox for attached/embedded images */
+/* click-to-enlarge lightbox for attached/embedded images. The backdrop plays a
+   plain scrim fade (scrim-in/-out, shared with the preview modal); the image
+   itself is FLIP-animated from the clicked thumbnail's rect by ImageModal.tsx
+   via an inline `transform`/`transition`, not by anything here. */
 .img-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -3010,12 +3013,21 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   justify-content: center;
   z-index: 60;
   cursor: zoom-out;
+  animation: scrim-in 140ms linear;
+}
+.img-modal-backdrop.closing {
+  animation: scrim-out 160ms linear forwards;
 }
 .img-modal {
   max-width: 90vw;
   max-height: 90vh;
   border-radius: 8px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .img-modal-backdrop {
+    animation: none;
+  }
 }
 .token-status {
   margin: 8px 0 4px;

@@ -252,18 +252,27 @@ export function mdToHtml(src: string): string {
 }
 
 export function Markdown({ source }: { source: string }): React.ReactElement {
-  const [enlarged, setEnlarged] = useState<string | null>(null);
+  const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
   return (
     <>
       <div
         className="md"
         onClick={(e) => {
           const target = e.target as HTMLElement;
-          if (target.tagName === 'IMG') setEnlarged((target as HTMLImageElement).src);
+          if (target.tagName === 'IMG') {
+            const img = target as HTMLImageElement;
+            setEnlarged({ src: img.src, rect: img.getBoundingClientRect() });
+          }
         }}
         dangerouslySetInnerHTML={{ __html: mdToHtml(source) }}
       />
-      {enlarged && <ImageModal src={enlarged} onClose={() => setEnlarged(null)} />}
+      {enlarged && (
+        <ImageModal
+          src={enlarged.src}
+          sourceRect={enlarged.rect}
+          onClose={() => setEnlarged(null)}
+        />
+      )}
     </>
   );
 }
