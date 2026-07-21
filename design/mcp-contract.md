@@ -87,12 +87,24 @@ prompt text**, not as a tool return value.
 - **Transport:** stdio MCP server, registered via the container's `.mcp.json` (or
   `--mcp-config`). Its sources (`mcp-server/`) are **not** baked into the image —
   the orchestrator bind-mounts them read-only over `/opt/adoption-agent` at
-  container-create time (`config.imageDir`), so an edited `server.js`/`mcp.json`
-  reaches the next container with no image rebuild and no image-cache to
-  invalidate. (Baking it in meant reaching a task with a *fresh* contract rode a
-  two-level content-hash cache — base image `srchash` → per-project derived image —
-  that repeatedly failed to invalidate and shipped agents a stale contract; the
-  mount removes that class of bug.)
+  container-create time, so an edited `server.js`/`mcp.json` reaches the next
+  container with no image rebuild and no image-cache to invalidate. (Baking it in
+  meant reaching a task with a *fresh* contract rode a two-level content-hash
+  cache — base image `srchash` → per-project derived image — that repeatedly
+  failed to invalidate and shipped agents a stale contract; the mount removes
+  that class of bug.) The mount source is a **snapshot of `config.imageDir`'s
+  `mcp-server/` taken once per orchestrator-process lifetime**
+  (`Orchestrator#mcpServerDir`), not that directory read live — this repo is
+  self-hosting, so `config.imageDir` sits inside the very working tree a task's
+  own Merge-to-base/Adopt just advanced. Mounting it live would let a task
+  created after such a merge (but before the next app restart) run against a
+  newer contract than the still-running `orchestrator.js`'s signal handling
+  expects — silently dropping whatever the contract change added/removed (this
+  actually happened: a task created right after a merge that dropped
+  `submit_for_review`'s `head_commit`/`commits` args, without an app restart,
+  got the new schema in-container while the stale process still read those
+  payload fields as `undefined`). A restart re-snapshots, picking up the new
+  contract and the new `orchestrator.js` together.
 - **Signal channel:** every tool appends one JSON line to
   `/workspace/.agent/signals.jsonl` on the clone volume. The host orchestrator
   tails this file. File-based (not stdout) so it survives container restarts and

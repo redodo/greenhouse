@@ -185,6 +185,47 @@ export class Orchestrator extends EventEmitter {
     // Review-time language-server engine (design/lsp-review-spike.md): lazily
     // spins up a per-task server for "click an identifier → definition/usages".
     this.lsp = new LspManager(this, this.config);
+    // Lazily set by mcpServerDir() the first time a container is started.
+    this._mcpServerSnapshotDir = null;
+  }
+
+  // The MCP server sources bind-mounted read-only into every task container.
+  // This is snapshotted into a process-lifetime tmp dir on first use instead of
+  // bind-mounting `imageDir/mcp-server` directly, so it can't drift out from
+  // under the orchestrator.js code that's actually parsing the signals it
+  // produces: this repo is self-hosting (CLAUDE.md), so `imageDir/mcp-server`
+  // sits in the very working tree a task's own "Merge to base"/Adopt just
+  // advanced — its content changes on disk the moment such a task lands, but
+  // this already-running process's orchestrator.js does NOT reload (Node
+  // caches ES modules at import time; only a restart picks up new code). Live-
+  // mounting the on-disk copy would let a task created after such a merge (and
+  // before the next restart) run against a NEWER mcp-contract than the code
+  // interpreting its signals expects — e.g. one task hit this immediately
+  // after 79c103a/f8d3f35 landed on main (which dropped
+  // submit_for_review's head_commit/commits args) without an app restart: the
+  // container got the new schema, the agent stopped sending those args as
+  // instructed, and the still-old orchestrator.js in memory read
+  // `payload.head_commit`/`payload.commits` as undefined and silently recorded
+  // no commit changelog and a null head_commit. Snapshotting here ties the
+  // contract an agent sees to the same code version handling it for as long as
+  // this process lives; a restart (which is what actually picks up new
+  // orchestrator.js anyway) takes a fresh snapshot too.
+  mcpServerDir() {
+    if (this._mcpServerSnapshotDir && fs.existsSync(this._mcpServerSnapshotDir)) {
+      return this._mcpServerSnapshotDir;
+    }
+    const src = path.join(this.config.imageDir, 'mcp-server');
+    if (!fs.existsSync(path.join(src, 'server.js'))) {
+      throw new Error(
+        `MCP server source not found at ${src} — it is bind-mounted into every ` +
+        `task container (no longer baked into the image); point ADOPTION_IMAGE_DIR ` +
+        `at the sandbox sources`,
+      );
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-mcp-server-'));
+    fs.cpSync(src, dir, { recursive: true });
+    this._mcpServerSnapshotDir = dir;
+    return dir;
   }
 
   async start() {
@@ -285,6 +326,11 @@ export class Orchestrator extends EventEmitter {
             }),
         ),
     );
+
+    if (this._mcpServerSnapshotDir) {
+      fs.rmSync(this._mcpServerSnapshotDir, { recursive: true, force: true });
+      this._mcpServerSnapshotDir = null;
+    }
   }
 
   // ---- public API (mirrors the IPC commands in orchestrator.md §10) --------
@@ -2468,25 +2514,18 @@ export class Orchestrator extends EventEmitter {
         previewPorts.push('-p', `127.0.0.1:${portBase + (p - this.config.previewPortMin)}:${p}`);
       }
       // Bind-mount the MCP-server source (server.js + mcp.json) read-only into the
-      // container at /opt/adoption-agent, rather than baking it into the image. This
-      // is the ONLY way it gets there — an edited MCP contract reaches the next
-      // container unconditionally, with no image rebuild and no cache to get wrong.
-      // (It used to be COPYd into the image, but freshening that copy rode a
-      // two-level content-hash cache — base image srchash → per-project derived
-      // ensureProjectImage hash — that silently failed to invalidate and shipped
-      // agents a stale contract, e.g. still advertising the removed `sandbox-file:`
-      // attachment scheme.) Read-only: an agent must never be able to rewrite its own
-      // MCP server (the signal channel it legitimately writes lives under /workspace,
-      // not here). The sources ship with the orchestrator, so this is a hard runtime
-      // requirement — fail loudly rather than launch a container with no MCP server.
-      const mcpSrc = path.join(this.config.imageDir, 'mcp-server');
-      if (!fs.existsSync(path.join(mcpSrc, 'server.js'))) {
-        throw new Error(
-          `MCP server source not found at ${mcpSrc} — it is bind-mounted into every ` +
-          `task container (no longer baked into the image); point ADOPTION_IMAGE_DIR ` +
-          `at the sandbox sources`,
-        );
-      }
+      // container at /opt/adoption-agent, rather than baking it into the image —
+      // an edited MCP contract reaches the next container with no image rebuild
+      // and no image-cache to get wrong. (It used to be COPYd into the image, but
+      // freshening that copy rode a two-level content-hash cache — base image
+      // srchash → per-project derived ensureProjectImage hash — that silently
+      // failed to invalidate and shipped agents a stale contract, e.g. still
+      // advertising the removed `sandbox-file:` attachment scheme.) Read-only: an
+      // agent must never be able to rewrite its own MCP server (the signal channel
+      // it legitimately writes lives under /workspace, not here). Mounted from
+      // mcpServerDir()'s process-lifetime snapshot rather than imageDir/mcp-server
+      // directly — see that method's comment for why.
+      const mcpSrc = this.mcpServerDir();
       const { code, err } = await run([
         'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
