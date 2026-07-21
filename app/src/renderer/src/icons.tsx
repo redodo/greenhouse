@@ -311,6 +311,28 @@ export function CommitIcon(props: { className?: string }): React.ReactElement {
   );
 }
 
+// Check-in-a-circle glyph for the timeline's "adopted / merged" integration
+// event — the moment the task's work lands back in the human's repo.
+export function IntegratedIcon(props: { className?: string }): React.ReactElement {
+  return (
+    <svg
+      className={props.className}
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 12.5l2.5 2.5 4.5-5.5" />
+    </svg>
+  );
+}
+
 // Codebase tree's generic file glyph — a dog-eared page, for any file whose
 // extension doesn't map to a more specific icon below.
 export function FileIcon(): React.ReactElement {

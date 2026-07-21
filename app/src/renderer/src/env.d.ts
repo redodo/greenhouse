@@ -126,7 +126,16 @@ export type Message = {
   id: string;
   task_id: string;
   author: 'human' | 'agent';
-  kind: 'request' | 'answer' | 'review' | 'rebase' | 'questions' | 'reply' | 'submission' | 'commits';
+  kind:
+    | 'request'
+    | 'answer'
+    | 'review'
+    | 'rebase'
+    | 'questions'
+    | 'reply'
+    | 'submission'
+    | 'commits'
+    | 'integration';
   body: string;
   payload: string | null; // JSON extras: questions, threadIds, commits…
   turn_id: string | null; // agent messages: the turn whose activity prepared this reply

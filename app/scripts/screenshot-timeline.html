@@ -1,19 +1,24 @@
 <!doctype html>
 <!--
-  Static harness for the conversation timeline's commit-changelog item
-  (CommitsAction in src/renderer/src/RequestDetail.tsx). Like the bench-*.html
-  harnesses it loads the REAL production stylesheet (src/renderer/src/styles.css)
-  and reproduces the exact DOM the React component emits (same class names /
-  structure) so the styling + the expand/collapse interaction are faithful,
-  without needing a live orchestrator + a task in AWAITING_REVIEW. The tiny
-  inline script mirrors the component's `expanded` state toggle. Driven by
-  scripts/screenshot-timeline.sh (Xvfb + Electron + CDP → PNG, or a GIF of the
-  expand interaction).
+  Static harness for the conversation timeline's commit-changelog + integration
+  items (CommitsAction / TimelineAction in src/renderer/src/RequestDetail.tsx).
+  Like the bench-*.html harnesses it loads the REAL production stylesheet
+  (src/renderer/src/styles.css) and reproduces the exact DOM the React
+  components emit (same class names / structure) so the styling + the
+  expand/collapse interaction are faithful, without needing a live orchestrator
+  + a task in AWAITING_REVIEW. The tiny inline script mirrors each component's
+  toggle state. Driven by scripts/screenshot-timeline.sh (Xvfb + Electron + CDP
+  → PNG, or a GIF of the expand interaction).
 
-  SHAs below are internally consistent: the first push's tip is e4f5a6b (the
-  newest of its two commits); the force-push moves the tip e4f5a6b → 9d8c7b6 and
-  rewrites both commits, so the first two (a1b2c3d, e4f5a6b) are superseded and
-  hidden by default; the final chain is {7c6d5e4, 9d8c7b6}.
+  Scenario = the "base moved" merge (the bug this fixes): the agent pushes two
+  commits (a1b2c3d, e4f5a6b); by the time the human merges, `main` has advanced,
+  so the merge auto-rebases the work onto the new base tip, giving both commits
+  brand-new hashes {7c6d5e4, 9d8c7b6}. The submit-time "pushed" item's commits
+  are now superseded (crossed out, hidden behind its count) — before this change
+  that was the ONLY commit box, so the changelog read as nothing-but-crossed-out
+  commits. The new "Auto-rebased 2 commits upon `main`" item lists the commits
+  that actually landed (shown by default, since they're the ones in the merge),
+  and the merge itself is now its own timeline event just below it.
 -->
 <html data-theme="blue" data-mode="light">
   <head>
@@ -60,12 +65,13 @@
               <span class="msg-card-time">Jul 20 14:02</span>
             </div>
             <div class="msg-card-body msg-md">
-              Commits in timeline — show a proper GitHub-style changelog item
-              when the agent's branch moves.
+              Rebase included in timeline and commits — surface the merge-time
+              auto-rebase so the changelog isn't all crossed-out commits.
             </div>
           </div>
 
-          <!-- commit changelog — first submission (2 commits, later superseded) -->
+          <!-- commit changelog — the agent's submission (2 commits, later
+               superseded by the merge-time auto-rebase → hidden by default) -->
           <div class="timeline-commits" data-item="pushed">
             <div class="timeline-action">
               <span class="timeline-action-icon" aria-hidden="true">
@@ -77,10 +83,10 @@
               </span>
               <span class="timeline-action-time">Jul 20 14:31</span>
             </div>
-            <!-- both commits superseded → hidden until the toggle expands them -->
+            <!-- both commits superseded by the merge rebase → hidden until toggled -->
             <ul class="timeline-commits-list" hidden>
-              <li><button type="button" class="timeline-commit superseded" title="View this commit's changes"><code>a1b2c3d</code><span class="timeline-commit-subject">orchestrator: derive commit changelog from branch tip</span></button></li>
-              <li><button type="button" class="timeline-commit superseded" title="View this commit's changes"><code>e4f5a6b</code><span class="timeline-commit-subject">app: render commit changelog as a timeline item</span></button></li>
+              <li><button type="button" class="timeline-commit superseded" title="View this commit's changes"><code>a1b2c3d</code><span class="timeline-commit-subject">orchestrator: record the merge-time auto-rebase as a timeline item</span></button></li>
+              <li><button type="button" class="timeline-commit superseded" title="View this commit's changes"><code>e4f5a6b</code><span class="timeline-commit-subject">app: render auto-rebase + integration timeline events</span></button></li>
             </ul>
           </div>
 
@@ -92,66 +98,64 @@
               <span class="msg-card-time">Jul 20 14:31</span>
             </div>
             <div class="msg-card-body msg-md">
-              Moved the commit list out of the submit payload — the orchestrator
-              now computes it from the branch and shows it as its own timeline
-              row. Take a look.
+              Published the merge-time auto-rebase as its own timeline item and
+              turned the adopt/merge outcome into a timeline event. Take a look.
             </div>
           </div>
 
-          <!-- agent rebase action, for context -->
-          <div class="timeline-action">
-            <span class="timeline-action-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 6v12"/><path d="M18 9c0 4-6 3-6 7"/></svg>
-            </span>
-            <span class="timeline-action-text">
-              <span class="timeline-action-who">Agent</span> triggered rebase onto <code>main</code>
-            </span>
-            <span class="timeline-action-time">Jul 20 15:04</span>
-          </div>
-
-          <!-- commit changelog — after rebase/amend (force-pushed, current chain) -->
-          <div class="timeline-commits" data-item="force-pushed">
+          <!-- NEW: merge-time auto-rebase — its commits ARE the ones that landed
+               in the merge, so the box is shown by default (toggle to hide) -->
+          <div class="timeline-commits" data-item="auto-rebased">
             <div class="timeline-action">
               <span class="timeline-action-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v6.5"/><path d="M12 15.5V22"/></svg>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 6v12"/><path d="M18 9c0 4-6 3-6 7"/></svg>
               </span>
               <span class="timeline-action-text">
-                <span class="timeline-action-who">Agent</span> force-pushed from <code>e4f5a6b</code> to <code>9d8c7b6</code>
+                Auto-rebased
+                <button type="button" class="timeline-commits-toggle" aria-expanded="true" title="Hide the rebased commits">2 commits</button>
+                upon <code>main</code>
               </span>
               <span class="timeline-action-time">Jul 20 15:12</span>
             </div>
             <ul class="timeline-commits-list">
-              <li><button type="button" class="timeline-commit" title="View this commit's changes"><code>7c6d5e4</code><span class="timeline-commit-subject">orchestrator: derive commit changelog from branch tip</span></button></li>
-              <li><button type="button" class="timeline-commit" title="View this commit's changes"><code>9d8c7b6</code><span class="timeline-commit-subject">app: render commit changelog as a timeline item</span></button></li>
+              <li><button type="button" class="timeline-commit" title="View this commit's changes"><code>7c6d5e4</code><span class="timeline-commit-subject">orchestrator: record the merge-time auto-rebase as a timeline item</span></button></li>
+              <li><button type="button" class="timeline-commit" title="View this commit's changes"><code>9d8c7b6</code><span class="timeline-commit-subject">app: render auto-rebase + integration timeline events</span></button></li>
             </ul>
           </div>
 
-          <!-- agent re-submission bubble, for context -->
-          <div class="msg-card agent">
-            <div class="msg-card-head">
-              <span class="msg-card-who agent">Agent</span>
-              <span class="msg-card-kind">submitted for review</span>
-              <span class="msg-card-time">Jul 20 15:12</span>
-            </div>
-            <div class="msg-card-body msg-md">
-              Rebased onto <code>main</code> and folded the review fix into the
-              existing commits — re-submitting.
-            </div>
+          <!-- NEW: the merge outcome, now its own timeline event (green check) -->
+          <div class="timeline-action">
+            <span class="timeline-action-icon integration" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5.5"/></svg>
+            </span>
+            <span class="timeline-action-text">
+              <span class="timeline-action-who">You</span> merged this into <code>main</code>
+            </span>
+            <span class="timeline-action-time">Jul 20 15:13</span>
           </div>
         </div>
       </div>
     </div>
     <script>
-      // Mirror CommitsAction's expand toggle: clicking the dotted "N commits"
-      // count shows/hides the superseded-commit box.
+      // Mirror the toggle in CommitsAction: clicking the dotted "N commits" count
+      // shows/hides its commit box. The "pushed" item hides only its superseded
+      // commits; the "auto-rebased" item toggles the whole (live) box.
       for (const btn of document.querySelectorAll('.timeline-commits-toggle')) {
-        const list = btn.closest('.timeline-commits').querySelector('.timeline-commits-list');
+        const box = btn.closest('.timeline-commits');
+        const list = box.querySelector('.timeline-commits-list');
+        const rebased = box.dataset.item === 'auto-rebased';
         btn.addEventListener('click', () => {
           const open = list.hasAttribute('hidden');
           if (open) list.removeAttribute('hidden');
           else list.setAttribute('hidden', '');
           btn.setAttribute('aria-expanded', String(open));
-          btn.title = open ? 'Hide superseded commits' : 'Show superseded commits';
+          btn.title = rebased
+            ? open
+              ? 'Hide the rebased commits'
+              : 'Show the rebased commits'
+            : open
+              ? 'Hide superseded commits'
+              : 'Show superseded commits';
         });
       }
     </script>

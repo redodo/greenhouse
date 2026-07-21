@@ -2140,6 +2140,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   color: var(--muted);
 }
+/* The adopt/merge integration event: a success-tinted check node so the work
+   landing back in the repo reads as the timeline's terminal, positive beat. */
+.timeline-action-icon.integration {
+  color: var(--status-success);
+  border-color: color-mix(in srgb, var(--status-success) 40%, var(--border));
+  background: color-mix(in srgb, var(--status-success) 12%, var(--panel2));
+}
 .timeline-action-text {
   flex: 0 1 auto;
   min-width: 0;

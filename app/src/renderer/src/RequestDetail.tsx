@@ -6,7 +6,7 @@ import { useActivity, ActivityPeek, ActivitySheet, TurnActivity } from './Activi
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
-import { BranchIcon, CommitIcon } from './icons';
+import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 
@@ -117,6 +117,7 @@ const KIND_LABEL: Record<Message['kind'], string> = {
   reply: 'replied',
   submission: 'submitted for review',
   commits: 'committed', // rendered by CommitsAction, not MessageCard; here for type completeness
+  integration: 'integrated', // rendered by TimelineAction, not MessageCard; here for type completeness
 };
 
 function parsePayload(msg?: Message): any {
@@ -226,6 +227,10 @@ function inlineCode(text: string): React.ReactNode {
 function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
   const payload = parsePayload(msg);
   const who = msg.author === 'human' ? 'You' : 'Agent';
+  // The "adopted / merged" events are the work landing back in the human's repo —
+  // a distinct, terminal moment, so they get a success-tinted check node rather
+  // than the branch-icon rail the base/rebase actions share.
+  const integration = payload.event === 'adopted' || payload.event === 'merged';
   let text: React.ReactNode;
   if (payload.event === 'base-change') {
     text = (
@@ -239,6 +244,18 @@ function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
         triggered rebase onto <code>{payload.to}</code>
       </>
     );
+  } else if (payload.event === 'merged') {
+    text = (
+      <>
+        merged this into <code>{payload.branch}</code>
+      </>
+    );
+  } else if (payload.event === 'adopted') {
+    text = (
+      <>
+        adopted this as branch <code>{payload.branch}</code>
+      </>
+    );
   } else {
     // Legacy message with no structured payload: lowercase the sentence's first
     // letter so it reads on from "You …", keeping its `code` spans.
@@ -247,8 +264,11 @@ function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
   }
   return (
     <div className="timeline-action">
-      <span className="timeline-action-icon" aria-hidden="true">
-        <BranchIcon />
+      <span
+        className={`timeline-action-icon${integration ? ' integration' : ''}`}
+        aria-hidden="true"
+      >
+        {integration ? <IntegratedIcon /> : <BranchIcon />}
       </span>
       <span className="timeline-action-text">
         <span className="timeline-action-who">{who}</span> {text}
@@ -270,6 +290,13 @@ function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
 // force-push/amend) are hidden by default: the "N commits" count carries a dotted
 // underline and expands them on click. Each commit row opens that commit's diff
 // in Files changed, exactly like the Commits tab.
+//
+// The `auto-rebased` action is the special case a Merge triggers when the base
+// moved out from under the task: the system rebases the work onto the base tip,
+// so its commits get brand-new hashes and land in the merge as-is. It reads
+// "Auto-rebased N commits upon `base`" (no actor — the system did it), and the
+// whole commit box toggles behind the underlined count, shown by default when
+// these commits are the ones in the final merge (see `inFinalMerge`).
 function CommitsAction({
   msg,
   liveShas,
@@ -281,54 +308,82 @@ function CommitsAction({
 }): React.ReactElement {
   const payload = parsePayload(msg);
   const who = msg.author === 'human' ? 'You' : 'Agent';
+  const autoRebased = payload.action === 'auto-rebased';
   const commits: { sha?: string; shortSha?: string; subject?: string }[] = payload.commits || [];
   const n = commits.length;
   // Until we know the current chain (meta still loading), assume every commit is
   // live rather than flashing them all as hidden.
   const isOrphan = (sha?: string): boolean => !!liveShas && !!sha && !liveShas.has(sha);
   const hidden = commits.filter((c) => isOrphan(c.sha)).length;
-  const [expanded, setExpanded] = useState(false);
-  const showAll = expanded || hidden === 0;
-  const visible = showAll ? commits : commits.filter((c) => !isOrphan(c.sha));
+  // Are these commits the ones the final merge landed? (an auto-rebase's are.)
+  const inFinalMerge = !liveShas || commits.some((c) => c.sha && liveShas.has(c.sha));
+  // null = follow the default (auto-rebase: show when in the final merge; else
+  // show the whole box); an explicit boolean once the human clicks the toggle.
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  // Auto-rebase toggles the ENTIRE box (its commits aren't superseded, they're the
+  // merge); the pushed/force-pushed rows toggle only the superseded commits within.
+  const showBox = autoRebased ? (expanded ?? inFinalMerge) : true;
+  const showAll = autoRebased ? true : (expanded ?? false) || hidden === 0;
+  const visible = !showBox ? [] : showAll ? commits : commits.filter((c) => !isOrphan(c.sha));
 
   const count = n === 1 ? '1 commit' : `${n} commits`;
-  const countEl =
-    hidden > 0 ? (
-      <button
-        type="button"
-        className="timeline-commits-toggle"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
-        title={expanded ? 'Hide superseded commits' : 'Show superseded commits'}
-      >
-        {count}
-      </button>
-    ) : (
-      count
-    );
-  const header: React.ReactNode =
-    payload.action === 'force-pushed' ? (
-      <>
-        force-pushed
-        {payload.fromShort && payload.toShort ? (
-          <>
-            {' '}
-            from <code>{payload.fromShort}</code> to <code>{payload.toShort}</code>
-          </>
-        ) : null}
-        {hidden > 0 ? <> ({countEl})</> : null}
-      </>
-    ) : (
-      <>pushed {countEl}</>
-    );
+  const toggleable = autoRebased || hidden > 0;
+  const toggled = autoRebased ? showBox : (expanded ?? false);
+  const countEl = toggleable ? (
+    <button
+      type="button"
+      className="timeline-commits-toggle"
+      aria-expanded={toggled}
+      onClick={() =>
+        setExpanded((v) => !(v ?? (autoRebased ? inFinalMerge : false)))
+      }
+      title={
+        autoRebased
+          ? toggled
+            ? 'Hide the rebased commits'
+            : 'Show the rebased commits'
+          : toggled
+            ? 'Hide superseded commits'
+            : 'Show superseded commits'
+      }
+    >
+      {count}
+    </button>
+  ) : (
+    count
+  );
+  const header: React.ReactNode = autoRebased ? (
+    <>
+      Auto-rebased {countEl}
+      {payload.base ? (
+        <>
+          {' '}
+          upon <code>{payload.base}</code>
+        </>
+      ) : null}
+    </>
+  ) : payload.action === 'force-pushed' ? (
+    <>
+      force-pushed
+      {payload.fromShort && payload.toShort ? (
+        <>
+          {' '}
+          from <code>{payload.fromShort}</code> to <code>{payload.toShort}</code>
+        </>
+      ) : null}
+      {hidden > 0 ? <> ({countEl})</> : null}
+    </>
+  ) : (
+    <>pushed {countEl}</>
+  );
   return (
     <div className="timeline-commits">
       <div className="timeline-action">
         <span className="timeline-action-icon" aria-hidden="true">
-          <CommitIcon />
+          {autoRebased ? <BranchIcon /> : <CommitIcon />}
         </span>
         <span className="timeline-action-text">
-          <span className="timeline-action-who">{who}</span> {header}
+          {autoRebased ? header : <><span className="timeline-action-who">{who}</span> {header}</>}
         </span>
         <span className="timeline-action-time" title={new Date(msg.created_at).toLocaleString()}>
           {fmtStamp(msg.created_at)}
@@ -895,13 +950,18 @@ export default function RequestDetail({
   const noDiff = !inReview || (meta != null && meta.commits === 0 && meta.files === 0 && !meta.diffError);
 
   // Conversation tab badge: every top-level message except the initial
-  // request and lightweight timeline actions (rebases), plus every comment in
-  // every review thread (mirrors "Files changed"/"Commits" showing meta's
-  // counts once loaded).
+  // request and lightweight timeline actions (rebases, integration events),
+  // plus every comment in every review thread (mirrors "Files changed"/"Commits"
+  // showing meta's counts once loaded).
   const commentCount = conversationLoading
     ? null
-    : messages.filter((m) => m.kind !== 'request' && m.kind !== 'rebase').length +
+    : messages.filter((m) => m.kind !== 'request' && m.kind !== 'rebase' && m.kind !== 'integration')
+        .length +
       (meta?.threads ?? []).reduce((sum, t) => sum + t.comments.length, 0);
+  // Whether the adopt/merge outcome is already in the timeline (as an integration
+  // event); if not — an older task integrated before that existed — fall back to
+  // the static banner below.
+  const hasIntegrationMsg = messages.some((m) => m.kind === 'integration');
   // if the diff empties out from under an open Commits/Checks/Files tab, fall
   // back to Conversation rather than leave a disabled tab showing as active
   useEffect(() => {
@@ -1346,7 +1406,7 @@ export default function RequestDetail({
               <div className="tl-track">
                 {convoEntries.map((entry) =>
                   entry.type === 'message' ? (
-                    entry.msg.kind === 'rebase' ? (
+                    entry.msg.kind === 'rebase' || entry.msg.kind === 'integration' ? (
                       <TimelineAction key={entry.msg.id} msg={entry.msg} />
                     ) : entry.msg.kind === 'commits' ? (
                       <CommitsAction
@@ -1431,14 +1491,18 @@ export default function RequestDetail({
               </section>
             )}
 
-            {task.lifecycle === 'ADOPTED' && !conversationLoading && (
+            {/* The adopt/merge outcome now lands as a timeline event (see
+                TimelineAction's integration events). These banners are the
+                fallback for tasks integrated before that existed, so their
+                conversation still shows the outcome. */}
+            {task.lifecycle === 'ADOPTED' && !conversationLoading && !hasIntegrationMsg && (
               <section className="adopted">
                 ✓ Adopted as branch <code>{task.adopted_branch}</code> in your repo (the diff in
                 Files changed is read-only).
               </section>
             )}
 
-            {task.lifecycle === 'MERGED' && !conversationLoading && (
+            {task.lifecycle === 'MERGED' && !conversationLoading && !hasIntegrationMsg && (
               <section className="adopted">
                 ✓ Merged into <code>{task.adopted_branch}</code> in your repo (the diff in Files
                 changed is read-only).
