@@ -385,6 +385,55 @@
   --status-success: #98c379; /* green */
   --status-warning: #e5c07b; /* yellow */
 }
+/* High Contrast (dark) — an accessibility-focussed palette, not a hue
+   rotation: true black base with panels/borders spaced in large luminance
+   jumps (not subtle tints) so every surface boundary is visible without
+   relying on color, pure white text, and a yellow accent (highest-contrast
+   hue against both black and white). Status colors are lightened well past
+   the other themes' so pass/fail/info reads clearly at small sizes. Light
+   variant is the inverse: pure white base, pure black text/borders. */
+[data-theme='high-contrast'] {
+  --hue: 50;
+  --sat: 1;
+  --bg: #000000;
+  --panel: #121212;
+  --panel2: #1e1e1e;
+  --border: #e0e0e0; /* bright, deliberately high-contrast divider */
+  --surface-hover: #2a2a2a;
+  --nav-rail: #000000;
+  --rail-hover: #1a1a1a;
+  --scrollbar-hover: #d0d0d0;
+  --scrollbar-active: #ffffff;
+  --scroll-shadow: rgba(255, 255, 255, 0.3);
+  --muted-tint: #d0d0d0;
+  --muted-tint-dim: #8a8a8a;
+  --code-bg: #000000;
+  --code-bg-alt: #121212;
+  --file-head-bg: #0a0a0a;
+  --stripe: #0a0a0a;
+  --badge-bg: #3a3000;
+  --badge-fg: #ffe066;
+  --text: #ffffff;
+  --muted: #e6e6e6;
+  --accent: #ffd400; /* max-contrast yellow against both black and white */
+  --activity-bg: #2a2200;
+  --activity-bg2: #3a2e00;
+  --activity-border: #ffd400;
+  --activity-text: var(--text);
+  --diff-text: #ffffff;
+  --diff-ln: #c0c0c0;
+  --diff-hunk: #ffffff;
+  --diff-add-bg: #003d00;
+  --diff-add-ln-bg: #002900;
+  --diff-del-bg: #4d0000;
+  --diff-del-ln-bg: #330000;
+  --diff-word-add-bg: #00a000;
+  --diff-word-del-bg: #b00000;
+  --status-info: #66b2ff;
+  --status-error: #ff6666;
+  --status-success: #4ade80;
+  --status-warning: #ffd400;
+}
 [data-theme='blue'],
 [data-theme='green'],
 [data-theme='red'],
@@ -724,6 +773,49 @@
   --status-error: #ca3431; /* red, darkened */
   --status-success: #40883f; /* green */
   --status-warning: #986801; /* one light yellow/orange */
+}
+/* High Contrast (light) — pure white base, pure black text/borders; the
+   accent stays the same yellow but darkened so it still passes contrast on
+   white (raw #ffd400 is too light on #ffffff). */
+[data-theme='high-contrast'][data-mode='light'] {
+  --bg: #ffffff;
+  --panel: #f5f5f5;
+  --panel2: #e8e8e8;
+  --border: #000000;
+  --surface-hover: #dcdcdc;
+  --nav-rail: #ffffff;
+  --rail-hover: #ececec;
+  --scrollbar-hover: #4d4d4d;
+  --scrollbar-active: #000000;
+  --scroll-shadow: rgba(0, 0, 0, 0.3);
+  --muted-tint: #2b2b2b;
+  --muted-tint-dim: #5c5c5c;
+  --code-bg: #ffffff;
+  --code-bg-alt: #f5f5f5;
+  --file-head-bg: #eeeeee;
+  --stripe: #f0f0f0;
+  --badge-bg: #3a3000;
+  --badge-fg: #ffffff;
+  --text: #000000;
+  --muted: #1a1a1a;
+  --accent: #7a5c00; /* darkened yellow — passes AA on white, still reads as the same accent */
+  --activity-bg: #fff6cc;
+  --activity-bg2: #ffec99;
+  --activity-border: #7a5c00;
+  --activity-text: #4d3900;
+  --diff-text: #000000;
+  --diff-ln: #3a3a3a;
+  --diff-hunk: #000000;
+  --diff-add-bg: #c8f0c8;
+  --diff-add-ln-bg: #a6e6a6;
+  --diff-del-bg: #f7c8c8;
+  --diff-del-ln-bg: #f0a6a6;
+  --diff-word-add-bg: #7fe07f;
+  --diff-word-del-bg: #ef8a8a;
+  --status-info: #0050a0;
+  --status-error: #a00000;
+  --status-success: #006400;
+  --status-warning: #7a5c00;
 }
 ::selection {
   background: #773300; /* vim Visual */

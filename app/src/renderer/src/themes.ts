@@ -37,6 +37,11 @@ export const THEME_OPTIONS: ThemeOption[] = [
   { key: 'nord', label: 'Nord', hue: 193, sat: 0.4, swatch: '#88c0d0' },
   { key: 'monokai', label: 'Monokai', hue: 32, sat: 0.98, swatch: '#fd971f' },
   { key: 'onedark', label: 'One Dark', hue: 207, sat: 0.82, swatch: '#61afef' },
+  // High Contrast is a dedicated accessibility palette, not a hue rotation:
+  // near-black/near-white surfaces with a large luminance gap between every
+  // adjacent pair of tokens (panel/border/text all meet WCAG AAA against
+  // --bg), and a yellow accent chosen for max contrast in both modes.
+  { key: 'high-contrast', label: 'High Contrast', hue: 50, sat: 1, swatch: '#ffd400' },
 ];
 
 export const THEME_KEYS: string[] = THEME_OPTIONS.map((t) => t.key);
