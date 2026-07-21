@@ -2344,7 +2344,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--text);
   font-weight: 600;
 }
-.req-tab.active::after {
+/* Underline indicator lives on every tab, scaled to zero width until active,
+   same hand-off approach as .project-tab::after above. */
+.req-tab::after {
   content: '';
   position: absolute;
   left: 14px;
@@ -2353,6 +2355,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   height: 2px;
   border-radius: 1px;
   background: var(--accent);
+  transform: scaleX(0);
+  transition: transform 180ms var(--m3-emphasized);
+}
+.req-tab.active::after {
+  transform: scaleX(1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .req-tab::after {
+    transition: none;
+  }
 }
 .tab-count {
   background: var(--panel2);
