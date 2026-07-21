@@ -33,6 +33,7 @@ Agents never touch `master` and never commit as the human.
 | [`container-sandbox.md`](./container-sandbox.md) | Isolation: Podman rootless, the read-only `.git` mount, the RW bind-mounted clone, forced commit identity + hooks, credential injection, egress allowlist. |
 | [`orchestrator.md`](./orchestrator.md) | The Electron main-process spine: task schema, turn scheduling under a semaphore, signal→transition mapping, rate-limit handling, host-side git (mergeability, rebase, Adopt). |
 | [`observability.md`](./observability.md) | Proposed **Insights** project page: vendor-neutral usage-metric ingestion/storage and turning an anomaly into a pre-filled Request. |
+| [`animations.md`](./animations.md) | The `app/` renderer's motion design system: the M3 "Emphasized" easing tokens, when to reach for a CSS keyframe vs. transition vs. JS FLIP, the "don't replay on mount/switch" contract, and the pitfalls each was earned from. |
 
 Read them in that order for the first pass; `orchestrator.md` ties the others
 together.

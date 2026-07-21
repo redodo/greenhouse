@@ -1,0 +1,398 @@
+# Animations — the motion design system
+
+How the `app/` renderer animates, and *why* each piece is done the way it is.
+Adoption Agent's UI leans on motion heavily — almost every appearance,
+disappearance, reorder, and live value change is animated — while staying
+**snappy**: short durations, interruptible, and never a barrier to the next
+click. The vocabulary is **Material Design 3 (M3) "Emphasized" motion**, and the
+workhorse technique for anything that moves rather than just fades is **FLIP**
+(First / Last / Invert / Play).
+
+This document collects findings accumulated one animation at a time (see the
+`app:` commits — "ease … in", "slide …", "crossfade …", "FLIP …", and the
+several "fix the … snapping / flashing / firing" follow-ups). It is the place to
+look before adding a new animation, and the place to record the trap you just
+hit so the next one doesn't.
+
+> Companion to nothing in `orchestrator/` — this is purely `app/` renderer
+> concern. The tokens live in `app/src/renderer/src/styles.css` (`:root` at the
+> bottom); the JS FLIP helpers live in `App.tsx` (`useFlipMove`,
+> `useAnimatedEntries`) and `ImageModal.tsx`. Behavioural contracts are pinned
+> by `SidebarAnimations.test.tsx` and `ConvoTimelineAnim.test.tsx`.
+
+---
+
+## 1. Principles
+
+1. **M3-inspired.** We borrow Material Design 3's *motion* system, not its
+   look: the "Emphasized" easing family (a snappy take-off with a very soft
+   landing) and its directional decelerate/accelerate variants for elements
+   that enter/leave the screen. Durations sit in M3's short range.
+2. **Animate most things, stay snappy.** The default answer to "should this
+   change be animated?" is *yes* — a new row, a status colour, a reorder, a
+   panel opening. But durations are short (70–360 ms; most are 180–240 ms),
+   curves are front-loaded so motion *starts* fast, and nothing blocks input.
+   The goal is that the UI feels alive and continuous, never that you wait on it.
+3. **No hard cuts for live data.** The app is event-driven — `task:updated`,
+   `checks:updated`, streamed agent output all mutate the UI mid-view. A value
+   that changes under the user's eyes should *transition*, not flicker: crossfade
+   a colour, morph a width, ease a new row in.
+4. **Animate genuine events, not renders.** The hard part isn't playing an
+   animation — it's *not* playing it at the wrong time. A mount, a tab switch, a
+   task reload, or a stray re-render (a token-usage tick fires one per streamed
+   chunk) must not replay entrance/arrival animations. Every entrance animation
+   in the app is gated to fire only on a real arrival (§5).
+5. **`prefers-reduced-motion` is not optional** (§8). Every animation has a
+   reduced-motion escape hatch, in CSS and in JS.
+
+---
+
+## 2. Motion tokens
+
+All easing is defined once in `styles.css`'s `:root` and referenced by variable,
+so a curve is never copy-pasted per component. There are three curves plus a
+bespoke loader curve.
+
+| Token | Curve | Meaning | Use for |
+|-------|-------|---------|---------|
+| `--m3-emphasized` | `linear(…)` (sampled, see below) | on-screen morph: snappy take-off, very soft landing | things that stay on screen and change shape/position/colour (tab underline, check-colour crossfade, loader morph) |
+| `--m3-emphasized-decelerate` | `cubic-bezier(0.05, 0.7, 0.1, 1)` | **entering**: fast in, soft landing | anything appearing (mount keyframes, sheets/modals/popovers sliding in, list rows) |
+| `--m3-emphasized-accelerate` | `cubic-bezier(0.3, 0, 0.8, 0.15)` | **leaving**: soft start, quick out | anything disappearing (sheets/scrims closing, exit fades, the connector dot delivering into the box) |
+
+The split is the core M3 idea: a continuously-present element uses the
+symmetric-ish `--m3-emphasized`; an element crossing the screen boundary uses
+the *directional* variant matching its direction (decelerate to arrive, accelerate
+to depart). Pick by asking "is this thing entering, leaving, or already here?"
+
+**JS mirrors of these strings.** The Web Animations API (`el.animate()`) wants a
+plain easing string — `var(--m3-…)` resolves to nothing there — so the curves are
+duplicated as string constants next to the code that uses them
+(`M3_EMPHASIZED_DECELERATE` in `App.tsx`; `OPEN_EASING`/`CLOSE_EASING` in
+`ImageModal.tsx`). Keep those in sync with the CSS token if you ever retune a
+curve.
+
+**The loader morph curve** (`--m3-emphasized` as a `linear()` with dozens of
+samples) is generated, not hand-written: `gen-m3-shapes.mjs` samples M3's
+two-segment Bézier path interpolator into a `linear()` easing so the loading
+indicator can morph between shapes on the authentic M3 curve. Rotation is baked
+into the morph keyframes (a fixed `rotate:` step per shape) so it rides the same
+curve; a separate `scale` pulse throbs once every 4th beat as each morph settles
+(see the `.spinner` / `m3-morph` / `m3-scale` block).
+
+**Duration palette.** Roughly 70–360 ms, chosen by role, not arbitrarily:
+
+- **70–120 ms** — micro-feedback that must feel instant (opacity hover fades,
+  small popover/menu open, hover affordances).
+- **140–160 ms** — scrims, exit/close motions (exits are shorter than their
+  matching entrance — soft-start-quick-out).
+- **180–220 ms** — the bread-and-butter entrance range: list rows, sheets,
+  modals, timeline entries, thought flip, image-enlarge FLIP open (220 ms).
+- **240 ms** — the list-reorder FLIP move.
+- **320 ms** — the activity-sheet container transform (a larger travel, so a
+  touch longer to read as one continuous grow).
+- **260 ms** — the check-status colour crossfade (deliberately slower so a
+  live status change reads as a transition, not a blink).
+- **360 ms** — the one "playful" beat, the `tgh-pop` "caught it" swell.
+
+Note the asymmetry convention: an exit is usually ~⅔ its entrance
+(e.g. sheet in 220 ms / out 160 ms; enlarge open 220 ms / close 160 ms).
+
+---
+
+## 3. Choosing a technique
+
+Three tools, in rough order of preference (cheapest / most declarative first):
+
+1. **CSS `@keyframes` on mount** — for an *appearance* where a genuinely new DOM
+   node exists. A new React key is a new node, so the entrance is just an
+   `animation:` on the element's base rule; no JS. This is how list rows,
+   timeline entries, sheets, and popovers enter (`m3-list-in`, `m3-act-in`,
+   `sheet-in-*`, `popover-in`).
+2. **CSS `transition:`** — for a *state morph* on an element that stays mounted:
+   a colour, a width, a `transform: scaleX()`. Used for the check-status
+   crossfade and the tab underline handoff. Cheap, interruptible, reversible for
+   free.
+3. **JS FLIP (`el.animate()`)** — only when neither of the above can express the
+   motion, i.e. a **layout change the browser gives you no transition for**: a
+   pure reorder (positions swap but no add/remove — nothing for CSS to animate),
+   or a morph between two *different* elements/positions (a thumbnail growing
+   into a lightbox). See §4.
+
+An **exit** is the awkward case: React unmounts the node immediately, leaving
+nothing to animate. The pattern is to keep the departing node mounted an extra
+beat with an `.exiting`/`.closing` class carrying the exit transition, then
+unmount on a timer (`useAnimatedEntries` for list rows; the `closing` state in
+the sheet components). See §5.
+
+---
+
+## 4. FLIP, in depth
+
+FLIP = measure **First** position, let the DOM reach its **Last** position,
+**Invert** the delta with a transform so it *looks* unmoved, then **Play** the
+transform back to zero. Two canonical implementations, worth studying before
+writing a third.
+
+### 4.1 List reorder — `useFlipMove` (`App.tsx`)
+
+Animates the request list and nav-rail project list reordering. Findings baked
+into this ~100-line hook, each earned from a bug:
+
+- **No dependency array, no separate "First" capture.** React has already moved
+  the DOM nodes by the time the effect runs, so the changed position *is* the
+  Last; the previous commit's stashed positions are the First. Every commit
+  re-measures and diffs.
+- **Measure with `offsetTop`/`offsetLeft`, never `getBoundingClientRect()`.**
+  This is the crux of the "list randomly drifts as one" bug. A rect folds in
+  *every current transform* — the `m3-list-in` entrance keyframe and FLIP's own
+  in-flight transform. Sampling a rect mid-transform records a displaced
+  baseline; the next stray commit (a token tick, a selection change) samples it
+  settled, sees a phantom delta, fires a fresh transform — a self-sustaining
+  feedback loop that nudges the whole list ~6 px on every re-render.
+  `offsetTop` is a *layout* offset: it excludes transforms and is invariant
+  under scroll, so only a genuine reflow/reorder registers. (`.task-list` is
+  `position: relative` so each row's `offsetParent` is the list itself.)
+- **`composite: 'add'`, not the default `'replace'`.** `.task-list > li` carries
+  a permanent `scaleX(-1)` (it undoes the list's own mirror, used to move the
+  scrollbar to the left edge). `'replace'` would own the transform property for
+  the animation and blow that static value away — the row would render backwards
+  for every move. `'add'` composes the FLIP translate *on top of* the permanent
+  mirror. `m3-list-in`'s mount keyframe has the identical issue, fixed with
+  `animation-composition: add` in CSS. (This is what commit *"stop the
+  request-list FLIP/mount animations flashing mirrored"* fixed.)
+- **Suppress on switch and on exit-collapse.** A project switch swaps in a
+  disjoint list; a shared `data-flip-key` between the two projects (e.g. both
+  have a `section:active` header) is coincidental, not a move — animating it
+  reads as headers sliding to new spots. And while any row is mid-`.exiting`,
+  its height collapse already reflows the rows below (a real layout change CSS
+  animates for free); FLIP must not *also* animate that reflow or the two fight.
+  Both cases keep re-snapshotting positions (to keep the baseline fresh) but
+  skip the `el.animate()`, and each latches suppression for one extra commit
+  (`wasSwitchedRef` / `wasExitingRef`) because the disjoint/collapsed DOM lands
+  one commit after the trigger. Genuine reorders are key-stable, so they never
+  create an `.exiting` node and always animate.
+- **Optional scale-on-cross, single continuous curve.** The nav rail opts into
+  scaling the two swapping items as they cross (one reads as hopping over the
+  other). All three keyframes share *one* `--m3-emphasized-decelerate` curve
+  rather than splitting it ease-in / ease-out around the 50 % peak: a split
+  gives each half its own zero-velocity endpoint at the seam, which reads as a
+  jarring stall right at the peak.
+
+### 4.2 Element-to-element morph — `ImageModal.tsx` (click-to-enlarge)
+
+A clicked thumbnail grows into a centered lightbox and shrinks back on close.
+
+- The caller captures the thumbnail's `getBoundingClientRect()` **at click time**
+  (`sourceRect`), before the modal covers it. Once the enlarged `<img>` has its
+  real laid-out rect, `transformOnto()` computes the transform mapping the image
+  onto the thumbnail, and WAAPI interpolates from "covering the thumbnail" back
+  to "natural position". Close runs the same transform in reverse, then unmounts.
+- **Use `el.animate()` keyframes, not a toggled inline CSS transition.** WAAPI
+  applies the first keyframe as the animation's own starting value and
+  interpolates from there *regardless of whether that state was ever painted* —
+  so it has no dependency on rAF/paint ordering or a forced-reflow baseline. The
+  transition-toggle approach worked in production builds but under a
+  dev/StrictMode double-invoked layout effect the invert-then-clear dance re-ran
+  across the first paint and the modal **snapped open** instead of animating.
+  Keyframing both endpoints removes the timing dependence entirely. (Commits
+  *"fix the message-image enlarge FLIP snapping open …"* and *"… under
+  dev/StrictMode"*.)
+- The modal is **portaled to `document.body`** so ancestor stacking contexts
+  (`.msg-card`, `.timeline-action` — `position: relative` + `z-index`) can't cap
+  its backdrop below sibling sticky headers/rows.
+
+**FLIP checklist for a new one:** capture First before the layout change; diff
+against the settled Last; invert with a transform; play to zero; and mind
+whatever *static* transform already sits on the element (compose, don't replace)
+and whatever *paint timing* your environment gives you (prefer WAAPI keyframes
+over rAF/reflow tricks).
+
+---
+
+## 5. Entrances, exits, and the "don't replay" contract
+
+### 5.1 Mount keyframes
+
+Appearance is a mount keyframe on the element's base rule — `m3-list-in`
+(`opacity 0` + `translateY(-6px)` → settled) for list rows/headers, `m3-act-in`
+for timeline/activity entries and the various eased-in affordances (token
+banner, inline validation errors, diff comment composer, "ease … in" commits).
+All use `--m3-emphasized-decelerate` at 180–220 ms.
+
+### 5.2 Exit collapse (`useAnimatedEntries` + `.exiting`)
+
+React unmounts immediately, so departing list rows/headers are kept mounted for
+`LIST_EXIT_MS` with an `.exiting` class, re-inserted at the position of their
+nearest surviving neighbour so they **collapse in place** rather than the list
+snapping shorter. The height collapse reflows the rows below for free — no
+separate "move" animation. Findings:
+
+- **Collapse the whole box on one curve to zero.** `height: 0` alone floors at
+  `padding + border` (border-box), leaving a *sliver* that only vanishes at
+  unmount — the section's bottom divider visibly snaps up at the very end. So
+  height, both paddings, and the bottom border all transition to 0 together.
+- **Specificity trap.** The density rules
+  (`.task-list.density-* .task-item { padding … }`) outranked an earlier
+  `.task-item.exiting` padding, which is exactly how that sliver survived —
+  the collapse rule is written as physical longhands with `.task-list` prefixed
+  to win specificity.
+- **`ease-in-out`, not an M3 curve, for the collapse.** This transition drives
+  every row below it; the asymmetric emphasized curves dump ~half the travel
+  into two frames at one end, seen as a visible jump of the section's bottom
+  edge. `ease-in-out` is gentle at both ends. (Opacity still uses the accelerate
+  fade — content should vanish early.)
+- **`interpolate-size: allow-keywords`** lets the collapse run from the row's
+  real `height: auto`. An earlier `max-height` version spent ~80 % of its
+  duration in the dead zone above the row's natural height and read as a
+  late snap. (Chromium-only, which is all Electron needs.)
+
+### 5.3 Sheets, scrims, modals, popovers
+
+The side sheets (LSP peek, check output), the live-preview modal, the confirm
+dialogs and menus all follow the same shape: a `scrim-in` (140 ms linear) backing
+a directional slide/scale-in on `--m3-emphasized-decelerate` (200–220 ms), and a
+matching `closing` class that plays a shorter `sheet-out-*`/`scrim-out` on
+`--m3-emphasized-accelerate` (`forwards`) before unmount.
+
+### 5.4 The "don't replay on mount / switch / reload" contract
+
+This is the most-tested behaviour in the animation system, because getting it
+wrong is what makes animations feel broken. The rule: **entrance and arrival
+animations fire only on a genuine live event**, never on initial populate, tab
+switch, or task reload.
+
+- **Sidebar** (`useAnimatedEntries`, guarded by `SidebarAnimations.test.tsx`): a
+  project switch swaps straight to the new entries flagged `noAnim` (skips the
+  mount keyframe — `.no-anim`) and clears exit bookkeeping; a same-signature
+  re-render just refreshes in-place data without touching exit state; only a
+  real add/remove/reorder animates. `useFlipMove` mirrors the switch suppression.
+- **Conversation timeline** (`useFreshEntries`, guarded by
+  `ConvoTimelineAnim.test.tsx`): only keys that are genuinely *new since the last
+  render of a populated track* ease in — the initial populate, the
+  empty→loaded async fetch, and switching away-and-back (which tears down to
+  empty then reloads whole) all animate nothing. A fresh key animates once, then
+  clears.
+- **`tgh-pop`** (the "caught it" swell on a collapsed section header when a task
+  lands in it) is keyed by a per-section nonce so it replays only on real
+  arrival, and explicitly *not* on an unrelated tab switch — a case
+  `SidebarAnimations.test.tsx` pins directly.
+
+When adding a new entrance animation, the first question is not "what curve" but
+"how do I know this is a real arrival and not a re-render?"
+
+---
+
+## 6. Live-value transitions (no hard cuts)
+
+Because the UI mutates under live events, discrete value changes are softened:
+
+- **Check status colour** crossfades over 260 ms (`background-color` + `color`
+  on `--m3-emphasized`) as a check goes pending → running → passed/failed — the
+  glyph still swaps, but the colour reads as a transition, not a flicker.
+- **Tab underline** (Requests/Codebase, project pages): the underline lives on
+  *every* tab as a `::after` scaled to `scaleX(0)`, and switching shrinks the old
+  and grows the new at once (`transform 180ms var(--m3-emphasized)`) so it *hands
+  off* between tabs instead of teleporting. Crucially the **label colour/weight
+  is not transitioned** — the clicked tab must read active instantly, or fading
+  its colour in makes it look de-emphasized for a beat.
+- **`tgh-count`** (the collapsed-section row count) scale-ins on each change
+  (remounted by its count), and the numbers ease.
+- **Codebase tree rows** ease in when a folder expands; **attachment thumbnails**
+  ease into the strip; the **diff "add comment" affordance** fades in on row
+  hover; the **inline comment composer** eases open.
+
+---
+
+## 7. Signature motifs (bespoke)
+
+The elaborate, hand-tuned pieces that give the app its character — each documents
+its own tuning in-code:
+
+- **Activity sheet container transform** (`ActivitySheet`, `ActivityPane.tsx`):
+  the peek box *grows* from the clicked node into a full panel and shrinks back —
+  M3's signature "container transform". It's a **JS-driven CSS transition** on
+  `top/left/width/height/border-radius` (320 ms, `--m3-emphasized`): measure the
+  anchor rect, set `transition: none` and apply it, force a commit
+  (`void sheet.offsetWidth`), then in a `requestAnimationFrame` turn the
+  transition on and apply the target rect. A hidden `position: fixed` probe
+  (`fixedOrigin`) detects whether an ancestor became the containing block so all
+  rects share one origin. The chevron→close glyph is the **same element type** in
+  both states so React never remounts it — otherwise the rotate/opacity crossfade
+  would just snap. Its scrim animates `background-color`, **not opacity**: an
+  ancestor's opacity multiplies through its whole subtree, so fading the scrim's
+  opacity would fade the growing box too; painting only `background-color` keeps
+  the box opaque while the backdrop darkens. (LSP peek sheets stack the same way
+  with two *composed* transforms — the slot glides between depths while the sheet
+  slides in.)
+- **Loading indicator** (`.spinner` / `m3-morph`): an M3 shape morph on the
+  generated `linear()` curve with rotation baked into the keyframes and a subtle
+  scale throb once every 4th beat as each shape settles. Reduced motion (and the
+  `loadingIndicator: dot` setting) fall back to a plain `pulse` disc.
+- **Activity connector dot** (`.connector-dot`, `ActivityPane.tsx`): a dot runs a
+  rounded-elbow `offset-path` from the working node into the peek box just before
+  a step lands — reading as *delivering* the step. One dot is mounted per step
+  (siblings, so overlapping deliveries don't cut each other short; each removes
+  itself on `animationend`). Travel uses `--m3-emphasized-accelerate` (soft push,
+  speeds into the box); the fade is a **separate keyframe track** so it doesn't
+  fragment `offset-distance` into eased sub-segments and flatten the
+  acceleration. `offset-path` must match `CONNECTOR_PATH` in the component.
+- **Thought flip-replace** (`.thought-card`): the latest agent thought, pinned at
+  the top of the peek, swaps with a sequential `rotateX` flip — the outgoing card
+  tilts to edge-on and holds (`forwards`), then the incoming card (delayed,
+  `fill: both`) tilts in — so the two never overlap face-on. A CSS grid stacks
+  both cards in one cell so the box sizes to the taller; `perspective` +
+  `backface-visibility: hidden` give the depth.
+
+---
+
+## 8. `prefers-reduced-motion`
+
+A standing requirement, honoured in both layers:
+
+- **CSS** — ~25 `@media (prefers-reduced-motion: reduce)` blocks, one beside each
+  animation, setting `animation: none` / `transition: none` (or `display: none`
+  for the purely decorative connector dot). When adding an animation, add its
+  reduced-motion opt-out in the same block.
+- **JS** — the WAAPI animations check `window.matchMedia('(prefers-reduced-motion:
+  reduce)')` before animating and fall back to an instant state change:
+  `useFlipMove` skips the transform, `ImageModal` appears/disappears with just
+  the backdrop fade, `ActivityPane` skips its motion. (Note `window.matchMedia`
+  may be absent under test — guard with `?.`.)
+
+---
+
+## 9. Recurring pitfalls — a checklist
+
+Distilled from the bugs above; skim before shipping a new animation:
+
+1. **Reading a rect mid-transform** → feedback loop / drift. Prefer layout
+   offsets (`offsetTop`) or WAAPI's own keyframe baseline; never diff a
+   `getBoundingClientRect()` that may include an in-flight transform.
+2. **An animation clobbering a static transform.** If the element carries a
+   permanent transform (e.g. the `scaleX(-1)` scrollbar-mirror-undo), either
+   compose — `composite: 'add'` (WAAPI) / `animation-composition: add` (CSS) — or,
+   if you own the keyframes, bake the static transform into every keyframe's
+   `from`/`to` (how `tree-row-in` keeps its `scaleX(-1)` instead of matrix-morphing
+   through a horizontal flip). Replacing it renders the element backwards.
+3. **Depending on rAF/paint order for a FLIP baseline** → snaps open under
+   StrictMode / dev double-invoke. Keyframe both endpoints so WAAPI supplies the
+   start value itself.
+4. **Replaying entrances on mount / switch / reload.** Gate every entrance on a
+   real arrival (`noAnim` / fresh-key set / per-arrival nonce). This is the
+   default bug, not the edge case.
+5. **`height: 0` leaving a border-box sliver.** Collapse padding + border on the
+   same curve, and check no higher-specificity rule out-ranks your exit padding.
+6. **Asymmetric (emphasized) curves on a transition that drives sibling
+   layout.** Use `ease-in-out` when a collapse/grow reflows other rows, so their
+   edge doesn't jump at one end.
+7. **Splitting one continuous motion into ease-in + ease-out halves** → a
+   zero-velocity stall at the seam. One curve across all keyframes.
+8. **Fading the colour of a control the user just clicked** → it looks
+   de-emphasized for a beat. Transition the indicator, snap the active state.
+9. **Opacity on a scrim/wrapper fades its children too** — an ancestor's opacity
+   multiplies through the whole subtree. Animate `background-color` (this
+   element's own layer) when a box inside must stay opaque as the backdrop darkens.
+10. **Remounting the element you're trying to crossfade** → the transition snaps.
+    Keep it the same element type across states (swap contents, not the node), and
+    guard bubbled child `animationend` with `e.currentTarget === e.target`.
+11. **Not honouring `prefers-reduced-motion`** in either CSS or JS.
