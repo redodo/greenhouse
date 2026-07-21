@@ -51,6 +51,26 @@ function useConversation(taskId: string): {
   return { messages, previews, loading };
 }
 
+// Which of `keys` just arrived live and are worth animating in. Suppresses the
+// initial populate (empty → loaded) and the empty → loaded step after a
+// task/tab switch — those aren't live arrivals, so replaying a mount keyframe
+// across the whole timeline would just be a cascade of noise (same reason the
+// request list skips its entrance on a project switch). Once the list has been
+// non-empty at least once, any key absent from the previous render counts as a
+// live arrival. Reads its ref during render and advances it after commit, so a
+// StrictMode double-invoke stays consistent.
+export function useFreshEntries(keys: string[]): Set<string> {
+  const prev = useRef<Set<string>>(new Set());
+  const fresh = new Set<string>();
+  if (prev.current.size > 0) {
+    for (const k of keys) if (!prev.current.has(k)) fresh.add(k);
+  }
+  useEffect(() => {
+    prev.current = new Set(keys);
+  });
+  return fresh;
+}
+
 // Tab order for the GitHub-PR-style nav, shared with the h/l shortcut below.
 const REVIEW_TABS: ReviewTab[] = ['conversation', 'commits', 'checks', 'files'];
 
@@ -140,6 +160,7 @@ function MessageCard({
   taskId,
   readOnly,
   onOpenFiles,
+  entering,
 }: {
   msg: Message;
   threads: Thread[];
@@ -147,13 +168,14 @@ function MessageCard({
   taskId: string;
   readOnly: boolean;
   onOpenFiles: () => void;
+  entering?: boolean;
 }): React.ReactElement {
   const payload = parsePayload(msg);
   const questions: { id: string; text: string }[] = payload.questions || [];
   const commits: { sha?: string; subject?: string }[] = payload.commits || [];
   const msgThreads = threads.filter((t) => (payload.threadIds || []).includes(t.id));
   return (
-    <div className={`msg-card ${msg.author}`}>
+    <div className={`msg-card ${msg.author} ${entering ? 'entering' : ''}`}>
       <div className="msg-card-head">
         <span className={`msg-card-who ${msg.author}`}>{msg.author === 'human' ? 'You' : 'Agent'}</span>
         <span className="msg-card-kind">{KIND_LABEL[msg.kind] ?? msg.kind}</span>
@@ -224,7 +246,7 @@ function inlineCode(text: string): React.ReactNode {
 // time — sitting between the comment cards rather than as a full card of its
 // own. New messages carry a structured payload ({event, from, to}); older ones
 // fall back to their sentence body.
-function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
+function TimelineAction({ msg, entering }: { msg: Message; entering?: boolean }): React.ReactElement {
   const payload = parsePayload(msg);
   const who = msg.author === 'human' ? 'You' : 'Agent';
   // The "adopted / merged" events are the work landing back in the human's repo —
@@ -263,7 +285,7 @@ function TimelineAction({ msg }: { msg: Message }): React.ReactElement {
     text = inlineCode(body);
   }
   return (
-    <div className="timeline-action">
+    <div className={`timeline-action${entering ? ' entering' : ''}`}>
       <span
         className={`timeline-action-icon${integration ? ' integration' : ''}`}
         aria-hidden="true"
@@ -311,11 +333,13 @@ export function CommitsAction({
   liveShas,
   orphansAvailable,
   onOpenCommit,
+  entering,
 }: {
   msg: Message;
   liveShas: Set<string> | null;
   orphansAvailable: boolean;
   onOpenCommit: (sha: string) => void;
+  entering?: boolean;
 }): React.ReactElement {
   const payload = parsePayload(msg);
   const who = msg.author === 'human' ? 'You' : 'Agent';
@@ -391,7 +415,7 @@ export function CommitsAction({
     <>pushed {countEl}</>
   );
   return (
-    <div className="timeline-commits">
+    <div className={`timeline-commits${entering ? ' entering' : ''}`}>
       <div className="timeline-action">
         <span className="timeline-action-icon" aria-hidden="true">
           {autoRebased ? <BranchIcon /> : <CommitIcon />}
@@ -1163,6 +1187,13 @@ export default function RequestDetail({
       }),
   ].sort((a, b) => a.ts - b.ts);
 
+  // Which timeline entries just arrived live (agent posted, human replied, a
+  // commit push landed) so only those ease in — not the whole track on initial
+  // load or when switching back to this tab/task. Keys mirror the map below.
+  const freshEntries = useFreshEntries(
+    convoEntries.map((e) => (e.type === 'message' ? e.msg.id : `activity-${e.turn}`)),
+  );
+
   // The steps the activity side sheet shows, re-derived from the live sources
   // on every render so an open sheet tracks its box rather than a frozen
   // click-time copy. 'live' follows the in-progress turn's loose steps (so new
@@ -1440,7 +1471,7 @@ export default function RequestDetail({
                 {convoEntries.map((entry) =>
                   entry.type === 'message' ? (
                     entry.msg.kind === 'rebase' || entry.msg.kind === 'integration' ? (
-                      <TimelineAction key={entry.msg.id} msg={entry.msg} />
+                      <TimelineAction key={entry.msg.id} msg={entry.msg} entering={freshEntries.has(entry.msg.id)} />
                     ) : entry.msg.kind === 'commits' ? (
                       <CommitsAction
                         key={entry.msg.id}
@@ -1448,6 +1479,7 @@ export default function RequestDetail({
                         liveShas={liveShas}
                         orphansAvailable={!['ADOPTED', 'MERGED'].includes(task.lifecycle)}
                         onOpenCommit={openCommit}
+                        entering={freshEntries.has(entry.msg.id)}
                       />
                     ) : (
                       <MessageCard
@@ -1462,10 +1494,14 @@ export default function RequestDetail({
                         taskId={task.id}
                         readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
                         onOpenFiles={() => setTab('files')}
+                        entering={freshEntries.has(entry.msg.id)}
                       />
                     )
                   ) : (
-                    <div className="msg-card agent activity" key={`activity-${entry.turn}`}>
+                    <div
+                      className={`msg-card agent activity ${freshEntries.has(`activity-${entry.turn}`) ? 'entering' : ''}`}
+                      key={`activity-${entry.turn}`}
+                    >
                       <TurnActivity
                         items={entry.items}
                         durationMs={entry.durationMs}

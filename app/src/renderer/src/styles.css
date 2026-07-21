@@ -2698,6 +2698,24 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   position: relative;
   z-index: 1;
 }
+/* A conversation entry that just arrived live — an agent reply/question, a
+   human message, a commit-push or rebase/adopt action — eases in instead of
+   snapping onto the rail. The `entering` flag is set only for genuinely new
+   entries (see useFreshEntries), so the whole timeline doesn't replay on
+   initial load or when switching back to this tab. New entries append at the
+   bottom, so m3-act-in's translateY(6px) rise matches. */
+.tl-track > .msg-card.entering,
+.tl-track > .timeline-action.entering,
+.tl-track > .timeline-commits.entering {
+  animation: m3-act-in 220ms var(--m3-emphasized-decelerate);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-track > .msg-card.entering,
+  .tl-track > .timeline-action.entering,
+  .tl-track > .timeline-commits.entering {
+    animation: none;
+  }
+}
 
 /* Compact GitHub-style timeline action (base-branch change / rebase request):
    a branch node on the rail plus one muted line + timestamp, sitting between
