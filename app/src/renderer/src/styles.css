@@ -5149,6 +5149,15 @@ tr.hunk.gap-only td {
   border-radius: 8px;
   overflow: hidden;
   background: var(--panel2);
+  /* Pasted/dropped screenshots resolve their data URL a frame or two after
+     the paste, so the thumb used to snap into the strip. Ease it in (same
+     keyframe as an activity step arriving) so it reads as "attached". */
+  animation: m3-act-in 200ms var(--m3-emphasized-decelerate);
+}
+@media (prefers-reduced-motion: reduce) {
+  .attach-thumb {
+    animation: none;
+  }
 }
 .attach-thumb img {
   display: block;
