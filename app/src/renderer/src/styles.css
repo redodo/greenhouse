@@ -48,6 +48,12 @@
      light mode tints it a deep, Material-style orange so the copy reads as
      part of the orange activity chrome — see [data-mode='light']. */
   --activity-text: var(--text);
+  /* Tool-call/result copy inside activity steps: same hue/saturation as
+     --activity-bg, just lightened (darkened in light mode, see
+     [data-mode='light']) — a relative-color lightness shift instead of a
+     color-mix toward white/black, which stayed true to the background's hue
+     but washed out its saturation. */
+  --activity-mono-text: hsl(from var(--activity-bg) h s calc(l + 40));
   /* Diff/code-view text — separate from --text since the diff body has always
      used a slightly different gruvbox tone; kept as its own var (rather than
      just reusing --text) so dark mode stays byte-identical. */
@@ -446,6 +452,7 @@
   --activity-bg2: #f7d5a8;
   --activity-border: #e0a860;
   --activity-text: #8a3a00; /* Material-style deep orange for activity copy */
+  --activity-mono-text: hsl(from var(--activity-bg) h s calc(l - 50));
   --diff-text: #2b2417;
   --diff-ln: #4d4d63;
   --diff-hunk: #4d4d63;
@@ -3340,7 +3347,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .act-time {
   flex: 0 0 auto;
-  color: var(--muted);
+  color: var(--activity-mono-text);
   font-size: 10px;
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
@@ -3351,7 +3358,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .act.result .act-text {
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
-  color: var(--muted);
+  color: var(--activity-mono-text);
 }
 .act.text .act-text {
   color: var(--activity-text);
