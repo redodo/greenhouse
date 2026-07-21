@@ -1512,11 +1512,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* Theme picker — like the density row, but each button carries a hue swatch. */
 .theme-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin: 4px 0 10px;
 }
 .theme-btn {
-  flex: 1;
+  flex: 1 1 calc(33.33% - 4px);
+  min-width: 90px;
   display: flex;
   align-items: center;
   justify-content: center;
