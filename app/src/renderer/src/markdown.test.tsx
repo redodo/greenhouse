@@ -1,6 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { mdToHtml } from './markdown';
 
+describe('mdToHtml blockquotes', () => {
+  it('renders a `> ` line as a blockquote', () => {
+    const html = mdToHtml('> quoted text');
+    expect(html).toContain('<blockquote>quoted text</blockquote>');
+  });
+
+  it('merges consecutive quote lines into one blockquote', () => {
+    const html = mdToHtml('> line one\n> line two');
+    expect(html).toContain('<blockquote>line one line two</blockquote>');
+  });
+
+  it('supports inline formatting inside a blockquote', () => {
+    const html = mdToHtml('> some **bold** text');
+    expect(html).toContain('<blockquote>some <strong>bold</strong> text</blockquote>');
+  });
+
+  it('does not treat a mid-word > as a blockquote', () => {
+    const html = mdToHtml('a > b');
+    expect(html).not.toContain('<blockquote>');
+  });
+});
+
 // Attachments reach the renderer as `attachment://img/<uuid>.<ext>` URLs (the
 // orchestrator copies the agent's file out of its container into
 // ~/.adoption/attachments and rewrites the Markdown before storage). The

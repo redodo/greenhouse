@@ -163,6 +163,20 @@ export function mdToHtml(src: string): string {
       i++;
       continue;
     }
+    const bq = line.match(/^&gt;\s?(.*)$/);
+    if (bq) {
+      closeList();
+      const buf = [bq[1]];
+      i++;
+      while (i < lines.length) {
+        const next = lines[i].match(/^&gt;\s?(.*)$/);
+        if (!next) break;
+        buf.push(next[1]);
+        i++;
+      }
+      out.push(`<blockquote>${inline(buf.join(' '))}</blockquote>`);
+      continue;
+    }
     const ul = line.match(/^[-*]\s+(.*)$/);
     if (ul) {
       if (list !== 'ul') {
@@ -196,7 +210,7 @@ export function mdToHtml(src: string): string {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(#{1,4}\s|[-*]\s|\d+\.\s|```)/.test(lines[i]) &&
+      !/^(#{1,4}\s|[-*]\s|\d+\.\s|```|&gt;)/.test(lines[i]) &&
       !isTableStart(lines, i)
     ) {
       para.push(lines[i++]);

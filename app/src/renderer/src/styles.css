@@ -2807,6 +2807,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .act-md .md p {
   margin: 4px 0;
 }
+.act-md .md blockquote {
+  margin: 4px 0;
+}
 .act-md .md ul,
 .act-md .md ol {
   margin: 4px 0;
@@ -3473,6 +3476,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .md a {
   color: var(--accent);
+}
+.md blockquote {
+  margin: 6px 0;
+  padding: 2px 10px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
 }
 .md img {
   max-width: 100%;
