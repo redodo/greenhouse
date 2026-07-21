@@ -328,6 +328,18 @@ function useAnimatedEntries(
 // it either), so only a genuine reflow/reorder registers. (`.task-list` is
 // `position: relative` in styles.css so each row's `offsetParent` is the list
 // itself, keeping `offsetTop` a clean in-content offset.)
+//
+// `composite: 'add'` below is the other half of coexisting with a *static*
+// transform: `.task-list > li` carries its own permanent `scaleX(-1)` (styles.css
+// — undoes the list's own mirror, used to put the scrollbar on the left; see
+// that rule's comment) as a real, non-animated CSS value. `el.animate()`'s
+// default `composite: 'replace'` would fully own the "transform" property for
+// the animation's duration, blowing away that base value — the row would
+// render un-mirrored (backwards) for every FLIP move. `'add'` composes the
+// two instead of one clobbering the other, so the row keeps its permanent
+// mirror-undo *and* eases through the translate. `m3-list-in`'s mount
+// keyframe has the identical issue and is fixed the same way, with
+// `animation-composition: add` (see styles.css).
 function useFlipMove(
   containerRef: React.RefObject<HTMLElement | null>,
   resetKey: string | null,
@@ -422,12 +434,12 @@ function useFlipMove(
             { transform: `translate(${dx / 2}px, ${dy / 2}px) scale(${peak})`, offset: 0.5 },
             { transform: 'translate(0px, 0px) scale(1)' },
           ],
-          { duration: 240, easing: M3_EMPHASIZED_DECELERATE },
+          { duration: 240, easing: M3_EMPHASIZED_DECELERATE, composite: 'add' },
         );
       } else {
         el.animate(
           [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-          { duration: 240, easing: M3_EMPHASIZED_DECELERATE },
+          { duration: 240, easing: M3_EMPHASIZED_DECELERATE, composite: 'add' },
         );
       }
     });

@@ -1599,6 +1599,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   transform: scaleX(-1);
 }
 .task-list > li {
+  /* Permanent mirror-undo for this row's own content (and its own box —
+     `.task-item.active`'s border-left-color below relies on this to stay a
+     *left* border rather than flip to the right). `.task-list > li` is also
+     `[data-flip-key]`'s FLIP target and `m3-list-in`'s entrance target
+     (App.tsx useFlipMove / this file's `.task-item, .task-group-header`
+     rule) — both animate this same element's `transform`, so both use
+     `composite: 'add'`/`animation-composition: add` to layer their
+     translate on top of this static scaleX(-1) instead of replacing it
+     outright (the Web Animations/CSS Animations default) for their
+     duration, which used to make a moving/arriving row flash mirrored. */
   transform: scaleX(-1);
 }
 /* Scroll shadows on the sidebar's scrollable lists (requests + codebase tree):
@@ -1748,6 +1758,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   overflow: hidden;
   interpolate-size: allow-keywords;
   animation: m3-list-in 200ms var(--m3-emphasized-decelerate);
+  /* compose with, don't replace, this row's own permanent scaleX(-1)
+     mirror-undo (see `.task-list > li` above) for the animation's duration */
+  animation-composition: add;
 }
 /* Rows/headers swapped in by a project switch (see useAnimatedEntries in
    App.tsx) skip the entrance keyframe entirely — switching projects should
