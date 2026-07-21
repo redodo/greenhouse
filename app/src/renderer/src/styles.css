@@ -128,6 +128,52 @@
   --hue: 262;
   --sat: 1;
 }
+/* Gruvbox (dark) — its own hand-tuned warm palette, NOT a hue rotation, so it
+   overrides the :root purple surfaces with the real gruvbox backgrounds
+   (bg0_h → bg2) rather than joining the hsl() ramp group below. The gruvbox
+   foreground/accent/diff tokens in :root are already the right colors, so this
+   block only has to restate them where a warmer/authentic value reads better
+   (--muted as gruvbox gray, brighter status colors). The light variant lives in
+   its own [data-theme='gruvbox'][data-mode='light'] block after the generic
+   light block, so it wins on specificity. */
+[data-theme='gruvbox'] {
+  --hue: 42;
+  --sat: 0.9;
+  --bg: #1d2021; /* bg0_hard — deepest */
+  --panel: #282828; /* bg0 */
+  --panel2: #3c3836; /* bg1 */
+  --border: #504945; /* bg2 */
+  --surface-hover: #453f3a; /* between bg1 and bg2 */
+  --nav-rail: #222526; /* just below --panel, so the strip reads distinct */
+  --rail-hover: #32302f; /* between rail and --panel2 */
+  --scrollbar-hover: #665c54; /* bg3 */
+  --scrollbar-active: #7c6f64; /* bg4 */
+  --muted-tint: #a89984; /* fg4 — de-emphasized rows */
+  --muted-tint-dim: #665c54; /* bg3 */
+  --code-bg: #1d2021; /* matches the gruvbox-dark-hard hljs surface */
+  --code-bg-alt: #282828;
+  --file-head-bg: #232728;
+  --stripe: #24211f;
+  --badge-bg: #504945;
+  --badge-fg: #ebdbb2;
+  --text: #ebdbb2; /* fg1 */
+  --muted: #a89984; /* fg4 — readable gruvbox secondary text */
+  --accent: #fe8019; /* gruvbox orange */
+  --activity-bg: #3c2f1c;
+  --activity-bg2: #4d3f26;
+  --activity-border: #6a5a34;
+  --diff-text: #ebdbb2;
+  --diff-ln: #928374; /* gruvbox gray */
+  --diff-hunk: #928374;
+  --diff-add-bg: #2b3018;
+  --diff-add-ln-bg: #232711;
+  --diff-del-bg: #3d211c;
+  --diff-del-ln-bg: #331a17;
+  --status-info: #83a598; /* gruvbox blue */
+  --status-error: #fb4934; /* gruvbox red */
+  --status-success: #b8bb26; /* gruvbox green */
+  --status-warning: #fabd2f; /* gruvbox yellow */
+}
 [data-theme='blue'],
 [data-theme='green'],
 [data-theme='red'],
@@ -216,6 +262,49 @@
   --status-error: #96181e;
   --status-success: #1a5423;
   --status-warning: #6e3a0c;
+}
+/* Gruvbox (light) — the authentic gruvbox-light palette (bg0 → bg2 surfaces,
+   fg0/fg1 text, the "faded" accent set). Two-attribute selector so it outranks
+   the generic hue-based [data-mode='light'] block above and fully replaces its
+   surfaces/text/diff/status for this theme. */
+[data-theme='gruvbox'][data-mode='light'] {
+  --bg: #fbf1c7; /* bg0 — lightest */
+  --panel: #f4e8c1;
+  --panel2: #ebdbb2; /* bg1 */
+  --border: #d5c4a1; /* bg2 */
+  --surface-hover: #ecdcb0;
+  --nav-rail: #d5c4a1; /* darker than the panels, grounds the strip on light */
+  --rail-hover: #e2d2a8;
+  --scrollbar-hover: #bdae93; /* bg3 */
+  --scrollbar-active: #a89984; /* bg4 */
+  --muted-tint: #7c6f64; /* fg4 */
+  --muted-tint-dim: #a89984;
+  --code-bg: #f9f5d7; /* bg0_hard light */
+  --code-bg-alt: #f2e5bc;
+  --file-head-bg: #eee0b5;
+  --stripe: #f2e8c0;
+  --badge-bg: #d5c4a1;
+  --badge-fg: #504945;
+  --text: #282828; /* fg0 */
+  --muted: #665c54; /* fg3 */
+  --accent: #af3a03; /* gruvbox-light orange */
+  --activity-bg: #f6e0b5;
+  --activity-bg2: #efd39a;
+  --activity-border: #d5a95f;
+  --activity-text: #8a3a00;
+  --diff-text: #3c3836; /* fg1 */
+  --diff-ln: #7c6f64;
+  --diff-hunk: #7c6f64;
+  --diff-add-bg: #dfe9b8;
+  --diff-add-ln-bg: #d1e0a0;
+  --diff-del-bg: #f6d5c4;
+  --diff-del-ln-bg: #f0c3ab;
+  --diff-word-add-bg: #c8d977;
+  --diff-word-del-bg: #f3ad97;
+  --status-info: #076678; /* gruvbox-light blue */
+  --status-error: #9d0006; /* gruvbox-light red */
+  --status-success: #79740e; /* gruvbox-light green */
+  --status-warning: #b57614; /* gruvbox-light yellow */
 }
 ::selection {
   background: #773300; /* vim Visual */
