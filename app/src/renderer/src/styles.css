@@ -1303,6 +1303,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  /* Ease open like .context-popover — the caret already rotates on toggle
+     (above), so the panel itself snapping in read as inconsistent. */
+  transform-origin: top;
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
 }
 .codebase-rev-section {
   padding: 6px 8px 2px;
@@ -3931,6 +3935,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  /* anchored under the merge button's caret at the top-right */
+  transform-origin: top right;
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
 }
 .review-bar .merge-menu-pop .mm-item {
   display: flex;
@@ -4051,6 +4058,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   max-height: 220px;
   overflow-y: auto;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transform-origin: top;
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
 }
 .path-suggestions li {
   padding: 6px 8px;
@@ -5827,7 +5836,11 @@ code {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .context-popover {
+  /* every dropdown/popover reusing the popover-in keyframe */
+  .context-popover,
+  .codebase-rev-menu,
+  .merge-menu-pop,
+  .path-suggestions {
     animation: none;
   }
 }
