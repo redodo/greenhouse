@@ -5435,6 +5435,18 @@ section {
 .draft-detail .grid-title {
   grid-template-columns: 3fr 1fr;
 }
+/* Optional "Build on" (tip) field: an existing branch/commit the agent reworks,
+   distinct from the base branch it merges into (github-integration-spike.md §4).
+   Full-width under the Title/Base row, with an inline hint that it's optional. */
+.compose-window .compose-tip,
+.draft-detail .compose-tip {
+  margin-bottom: 10px;
+}
+.field-hint {
+  font-size: 11px;
+  font-weight: normal;
+  opacity: 0.7;
+}
 /* A window/pane's own title, with a badge for its project to the left —
    used wherever a request's title is shown somewhere with no sidebar of its
    own (the detached new-request window, the draft compose form, and the

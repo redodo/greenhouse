@@ -222,7 +222,9 @@ if [ ! -d /workspace/repo/.git ]; then
   [ -n "$url" ] && git remote add origin "$url" && \
     git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*"
   git config core.hooksPath /opt/git-hooks        # G4/G5 hooks
-  git checkout -b "task/$TASK_ID"                 # never work on the base branch
+  # Fork off TIP when set (existing work to rework, github-integration-spike.md
+  # §4), else BASE_BRANCH. BASE_BRANCH stays the merge target either way.
+  git checkout -b "task/$TASK_ID" "${TIP:-$BASE_BRANCH}"  # never work on the base branch
 else
   cd /workspace/repo                              # Resume: clone already exists
 fi
@@ -336,7 +338,8 @@ The Claude subscription auth is provided at runtime, never in the image:
   network, and is never written to the persisted `/workspace` volume.
 - Rotate by regenerating the token; no image rebuild needed.
 
-The same env-file carries `TASK_ID`, `BASE_BRANCH`, and the identity vars (§6).
+The same env-file carries `TASK_ID`, `BASE_BRANCH`, the optional `TIP` fork
+point, and the identity vars (§6).
 
 ---
 

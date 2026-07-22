@@ -178,7 +178,8 @@ export type Task = {
   id: string;
   title: string;
   request_text: string;
-  base_branch: string;
+  base_branch: string; // merge target: diff base, mergeability, rebase target
+  tip: string | null; // optional fork point (existing work to rework); null = fork off base_branch
   project_id: string;
   lifecycle: string;
   run_state: string;
@@ -255,6 +256,7 @@ export type DraftPatch = {
   title?: string;
   requestText?: string;
   baseBranch?: string;
+  tip?: string; // optional fork point; '' clears it (fork off base_branch)
   contextDirs?: string[];
   model?: string;
   effort?: string;
@@ -362,6 +364,7 @@ declare global {
         title: string;
         requestText: string;
         baseBranch: string;
+        tip?: string;
         projectId: string;
         contextDirs?: string[];
         model?: string;

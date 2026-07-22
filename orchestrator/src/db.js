@@ -240,6 +240,12 @@ const MIGRATIONS = [
   // Default extra context dirs applied to every new request in this project
   // (each request can still drop them) — JSON array of absolute host paths.
   ['project', 'context_dirs', 'TEXT'],
+  // Optional fork point: an existing branch/commit whose work the agent should
+  // build on / rework (github-integration-spike.md §4's "tip"). Null = fork the
+  // task branch off `base_branch` (the default). Distinct from `base_branch`,
+  // which stays the merge target (diff base, mergeability, rebase target) either
+  // way — see entrypoint.sh's fork-point resolution.
+  ['task', 'tip', 'TEXT'],
 ];
 
 function migrate(db) {

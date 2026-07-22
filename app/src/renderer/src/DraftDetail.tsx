@@ -12,11 +12,13 @@ function BranchAutocomplete({
   onChange,
   onCommit,
   hostGitDir,
+  placeholder = 'Base branch',
 }: {
   value: string;
   onChange: (v: string) => void;
   onCommit: () => void;
   hostGitDir: string;
+  placeholder?: string;
 }): React.ReactElement {
   const [branches, setBranches] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
@@ -52,7 +54,7 @@ function BranchAutocomplete({
   return (
     <div className="path-field">
       <input
-        placeholder="Base branch"
+        placeholder={placeholder}
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
@@ -148,6 +150,7 @@ export default function DraftDetail({
   const [requestText, setRequestText] = useState(initialSplit.text);
   const requestAttach = useAttachments(initialSplit.attachments);
   const [baseBranch, setBaseBranch] = useState(task.base_branch);
+  const [tip, setTip] = useState(task.tip ?? '');
   const [contextDirs, setContextDirs] = useState<string[]>(() => parseContextDirs(task.context_dirs));
   // The context dirs the draft was seeded with (the project's defaults, which
   // every new request inherits). Captured once at mount so `dirty` can tell
@@ -230,7 +233,7 @@ export default function DraftDetail({
     contextDirs.length !== seededContextDirs.current.length ||
     contextDirs.some((d, i) => d !== seededContextDirs.current[i]);
   const dirty =
-    !!title.trim() || !!requestText.trim() || contextDirsChanged || !requestAttach.isEmpty;
+    !!title.trim() || !!requestText.trim() || contextDirsChanged || !requestAttach.isEmpty || !!tip.trim();
 
   const addCtx = () => {
     const d = ctxDraft.trim();
@@ -258,6 +261,7 @@ export default function DraftDetail({
       title,
       requestText: composed(),
       baseBranch,
+      tip,
       contextDirs,
       model,
       effort,
@@ -311,6 +315,7 @@ export default function DraftDetail({
         title,
         requestText: composed(),
         baseBranch,
+        tip,
         contextDirs,
         model,
         effort,
@@ -362,6 +367,19 @@ export default function DraftDetail({
           />
         </label>
       </div>
+
+      <label className="field compose-tip">
+        <span>
+          Build on <span className="field-hint">optional — an existing branch or commit to rework; defaults to the base branch</span>
+        </span>
+        <BranchAutocomplete
+          value={tip}
+          onChange={setTip}
+          onCommit={() => save({ tip })}
+          hostGitDir={project?.host_gitdir ?? ''}
+          placeholder="Fork off the base branch"
+        />
+      </label>
 
       <label className="field-label">Description</label>
       <RichTextArea

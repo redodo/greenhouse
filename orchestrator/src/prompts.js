@@ -18,6 +18,7 @@ export const NUDGE_PROMPT =
 
 export function buildPrompt(reason, task, extra = {}) {
   const base = task.base_branch;
+  const tip = task.tip;
   let hasContext = false;
   try {
     hasContext = JSON.parse(task.context_dirs || '[]').length > 0;
@@ -27,6 +28,12 @@ export function buildPrompt(reason, task, extra = {}) {
   const guardrails =
     `You are an autonomous coding agent in the git repo at /workspace/repo, ` +
     `already on branch task/${task.id}. Never commit to the base branch "${base}". ` +
+    (tip
+      ? `This branch was forked from \`${tip}\`, not from "${base}" directly — treat \`${tip}\` ` +
+        `as existing work you're building on and may rework, so read it before you start rather ` +
+        `than assuming a clean slate. "${base}" is still the branch this work ultimately merges ` +
+        `into (and what your diff is reviewed against). `
+      : '') +
     `Your \`$HOME\` is \`/workspace/.home\`, not this repo — Claude Code's own session/config ` +
     `state and other tools' caches live there on purpose, kept out of the git working tree so ` +
     `they never show up as untracked clutter in \`git status\` or ride along in a ` +

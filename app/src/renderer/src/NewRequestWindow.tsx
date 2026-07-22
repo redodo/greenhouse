@@ -11,10 +11,12 @@ function BranchAutocomplete({
   value,
   onChange,
   hostGitDir,
+  placeholder = 'Base branch',
 }: {
   value: string;
   onChange: (v: string) => void;
   hostGitDir: string;
+  placeholder?: string;
 }): React.ReactElement {
   const [branches, setBranches] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
@@ -49,7 +51,7 @@ function BranchAutocomplete({
   return (
     <div className="path-field">
       <input
-        placeholder="Base branch"
+        placeholder={placeholder}
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
@@ -107,6 +109,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
   const [requestText, setRequestText] = useState('');
   const requestAttach = useAttachments();
   const [baseBranch, setBaseBranch] = useState('origin/master');
+  const [tip, setTip] = useState('');
   const [contextDirs, setContextDirs] = useState<string[]>([]);
   const [ctxDraft, setCtxDraft] = useState('');
   const [model, setModel] = useState('');
@@ -154,6 +157,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
     model !== defaults.model ||
     effort !== defaults.effort ||
     !!accountId ||
+    !!tip ||
     baseBranch !== defaults.baseBranch;
 
   // Escape closes the window, confirming first if there are unsaved changes.
@@ -195,6 +199,7 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
         title: title || 'Untitled',
         requestText: requestAttach.withAttachments(requestText),
         baseBranch,
+        tip,
         projectId: project.id,
         contextDirs,
         model: model || undefined,
@@ -246,6 +251,18 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
           />
         </label>
       </div>
+
+      <label className="field compose-tip">
+        <span>
+          Build on <span className="field-hint">optional — an existing branch or commit to rework; defaults to the base branch</span>
+        </span>
+        <BranchAutocomplete
+          value={tip}
+          onChange={setTip}
+          hostGitDir={project?.host_gitdir ?? ''}
+          placeholder="Fork off the base branch"
+        />
+      </label>
 
       <label className="field-label">Description</label>
       <RichTextArea

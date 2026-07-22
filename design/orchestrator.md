@@ -44,7 +44,8 @@ CREATE TABLE task (
   id             TEXT PRIMARY KEY,
   title          TEXT NOT NULL,
   request_text   TEXT NOT NULL,          -- the human's feature request
-  base_branch    TEXT NOT NULL,          -- host branch the task builds on
+  base_branch    TEXT NOT NULL,          -- merge target: diff base, mergeability, rebase target
+  tip            TEXT,                    -- optional fork point (existing work to rework); null = fork off base_branch
   base_tip_clone TEXT,                   -- base sha captured at clone time
   session_id     TEXT NOT NULL,          -- Claude Code --session-id (== id)
   container      TEXT,                    -- podman container name (null before first run)

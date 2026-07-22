@@ -6,6 +6,7 @@ type DraftPatch = {
   title?: string;
   requestText?: string;
   baseBranch?: string;
+  tip?: string; // optional fork point; '' clears it (fork off base_branch)
   contextDirs?: string[];
   model?: string;
   effort?: string;
@@ -105,6 +106,7 @@ const api = {
     title: string;
     requestText: string;
     baseBranch: string;
+    tip?: string;
     projectId: string;
     contextDirs?: string[];
     model?: string;

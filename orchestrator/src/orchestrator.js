@@ -442,7 +442,7 @@ export class Orchestrator extends EventEmitter {
     return true;
   }
 
-  createTask({ title, requestText, baseBranch, projectId, contextDirs, model, effort, accountId }) {
+  createTask({ title, requestText, baseBranch, tip, projectId, contextDirs, model, effort, accountId }) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     // Re-validate the project's repo still resolves — it was only checked once,
@@ -474,14 +474,17 @@ export class Orchestrator extends EventEmitter {
     // account that no longer exists, drop it to null so it falls back to the
     // default account at container-launch time (tokenForTask).
     const acctId = accountId && this.accounts.some((a) => a.id === accountId) ? accountId : null;
+    // Optional fork point (github-integration-spike.md §4). Empty/absent → null,
+    // so entrypoint.sh forks the task branch off base_branch as before.
+    const tipRef = tip && String(tip).trim() ? String(tip).trim() : null;
     this.db
       .prepare(
-        `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+        `INSERT INTO task (id,title,request_text,base_branch,tip,host_gitdir,project_id,session_id,
            workspace_dir,context_dirs,model,effort,account_id,lifecycle,run_state,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
       )
       .run(
-        id, title, requestText, baseBranch, project.host_gitdir, projectId, uuid, ws,
+        id, title, requestText, baseBranch, tipRef, project.host_gitdir, projectId, uuid, ws,
         JSON.stringify(ctx), effectiveModel, effectiveEffort, acctId, t, t,
       );
     // Remembered so the new-request form can default to it next time (per project).
@@ -553,6 +556,8 @@ export class Orchestrator extends EventEmitter {
     if ('title' in patch) fields.title = String(patch.title ?? '');
     if ('requestText' in patch) fields.request_text = String(patch.requestText ?? '');
     if (patch.baseBranch) fields.base_branch = String(patch.baseBranch);
+    // Optional fork point; empty string clears it (fork off base_branch instead).
+    if ('tip' in patch) fields.tip = patch.tip && String(patch.tip).trim() ? String(patch.tip).trim() : null;
     if ('contextDirs' in patch) {
       const ctx = Array.isArray(patch.contextDirs)
         ? patch.contextDirs.map((d) => path.resolve(d)).filter(Boolean)
@@ -2579,6 +2584,7 @@ export class Orchestrator extends EventEmitter {
       const { code, err } = await run([
         'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
+        '-e', `TIP=${task.tip || ''}`,
         '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,
         ...previewPorts,
         '-v', `${task.workspace_dir}:/workspace:rw`,

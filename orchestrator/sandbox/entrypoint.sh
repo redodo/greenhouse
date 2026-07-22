@@ -9,6 +9,7 @@ set -euo pipefail
 
 : "${TASK_ID:?TASK_ID required}"
 : "${BASE_BRANCH:?BASE_BRANCH required}"
+TIP="${TIP:-}"                              # optional fork point (see checkout below)
 AGENT_NAME="${AGENT_NAME:-Adoption Agent}"
 AGENT_EMAIL="${AGENT_EMAIL:-agent@adoption.local}"
 
@@ -28,7 +29,7 @@ fi
 REPO=/workspace/repo
 
 if [ ! -d "$REPO/.git" ]; then
-  echo "[entrypoint] first spawn: cloning from read-only /origin.git, base '$BASE_BRANCH'"
+  echo "[entrypoint] first spawn: cloning from read-only /origin.git, base '$BASE_BRANCH'${TIP:+, fork from '$TIP'}"
   git clone "file:///origin.git" "$REPO"
   cd "$REPO"
 
@@ -69,19 +70,25 @@ if [ ! -d "$REPO/.git" ]; then
   git config user.email "$AGENT_EMAIL"
   git config core.hooksPath /opt/git-hooks
 
-  # Branch the task off the base ref (a local branch, or a remote ref like
-  # host/master). Never work on the base itself. `git clone` only ever
-  # creates a local branch for the source repo's checked-out HEAD at clone
-  # time, so a bare BASE_BRANCH naming any other branch (the common case —
-  # the host repo is rarely sitting on exactly that branch) only exists here
-  # as host/$BASE_BRANCH. `checkout -b <new> <start>` doesn't DWIM its
-  # start-point the way plain `checkout <branch>` does, so it fails outright
-  # on a bare name that isn't already local — resolve it ourselves first.
-  BASE_REF="$BASE_BRANCH"
-  if ! git rev-parse --verify --quiet "$BASE_REF" >/dev/null; then
-    BASE_REF="host/$BASE_BRANCH"
+  # Branch the task off its FORK POINT — TIP when set (an existing branch/commit
+  # whose work the agent should build on / rework, github-integration-spike.md
+  # §4's "tip"), otherwise BASE_BRANCH. Either way BASE_BRANCH stays the merge
+  # target: mergeability, the review diff base, and the rebase target are all
+  # computed against it host-side, independent of where the branch forked from.
+  # Never work on the base itself. `git clone` only ever creates a local branch
+  # for the source repo's checked-out HEAD at clone time, so a bare fork-point
+  # name (a branch/commit other than that HEAD — the common case, the host repo
+  # is rarely sitting on exactly it) only exists here as host/<name>.
+  # `checkout -b <new> <start>` doesn't DWIM its start-point the way plain
+  # `checkout <branch>` does, so it fails outright on a bare name that isn't
+  # already local — resolve it ourselves first (a raw SHA or an origin/<x>
+  # snapshot ref resolves as-is; a bare branch name falls back to host/<name>).
+  FORK_POINT="${TIP:-$BASE_BRANCH}"
+  FORK_REF="$FORK_POINT"
+  if ! git rev-parse --verify --quiet "$FORK_REF" >/dev/null; then
+    FORK_REF="host/$FORK_POINT"
   fi
-  git checkout -b "task/$TASK_ID" "$BASE_REF"
+  git checkout -b "task/$TASK_ID" "$FORK_REF"
 
   mkdir -p "$REPO/.agent"                   # MCP signal channel lives here
   : > "$REPO/.agent/signals.jsonl"
