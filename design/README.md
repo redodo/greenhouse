@@ -48,7 +48,11 @@ rendering across the Codebase, Review Diff, LSP and Markdown surfaces, making LS
 cross-available, and where we sit against VS Code), and
 [`lsp-features-spike.md`](./lsp-features-spike.md) (which further LSP requests —
 occurrence highlight, diagnostics, semantic tokens, outline, and more — to add
-next, and at what cost given the current engine).
+next, and at what cost given the current engine), and
+[`github-integration-spike.md`](./github-integration-spike.md) (pushing a
+request's work to GitHub as a PR while keeping the request open, then mirroring
+the PR's comments/attachments/checks back into the app read-only — and why the
+"agent sees, human controls" boundary is already the sandbox's default).
 
 ---
 
