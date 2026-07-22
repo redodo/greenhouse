@@ -249,11 +249,11 @@ export default function NewRequestWindow({ projectId }: { projectId: string }): 
 
       <label className="field-label">Description</label>
       <RichTextArea
-        placeholder="Describe the feature to implement… (paste a screenshot to attach it)"
+        placeholder="Describe the feature to implement… (drop a file or paste a screenshot to attach)"
         value={requestText}
         minRows={5}
         onChange={setRequestText}
-        onImageFiles={requestAttach.addFiles}
+        onFiles={requestAttach.addFiles}
         onSubmit={create}
       />
       <AttachmentStrip attach={requestAttach} />

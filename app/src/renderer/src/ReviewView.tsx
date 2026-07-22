@@ -2075,7 +2075,7 @@ function CommentComposer({
         value={draft}
         placeholder={placeholder}
         onChange={setDraft}
-        onImageFiles={draftAttach.addFiles}
+        onFiles={draftAttach.addFiles}
         onSubmit={send}
       />
       <AttachmentStrip attach={draftAttach} />
@@ -2116,7 +2116,7 @@ function ReviewNoteBox({
           placeholder="Optional review note"
           value={note}
           onChange={setNote}
-          onImageFiles={noteAttach.addFiles}
+          onFiles={noteAttach.addFiles}
           onSubmit={() => {
             if (!busy && (pendingCount > 0 || note || !noteAttach.isEmpty)) send();
           }}
@@ -2251,10 +2251,10 @@ export function ThreadCard({
         <div className="thread-reply">
           <RichTextArea
             minRows={1}
-            placeholder="Reply… (paste a screenshot to attach it)"
+            placeholder="Reply… (drop a file or paste a screenshot to attach)"
             value={reply}
             onChange={setReply}
-            onImageFiles={replyAttach.addFiles}
+            onFiles={replyAttach.addFiles}
             onSubmit={() => {
               if (!replying && (reply.trim() || !replyAttach.isEmpty)) sendReply();
             }}

@@ -55,7 +55,7 @@ import {
   searchAtRevision,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
-import { extractAttachments, extractPoster, mountEmbeddedImages } from './attachments.js';
+import { extractAttachments, extractPoster, mountEmbeddedAttachments } from './attachments.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -2214,13 +2214,19 @@ export class Orchestrator extends EventEmitter {
         }
       };
 
-      // The stored turn.prompt keeps any inline `data:image/...;base64,...`
-      // screenshot exactly as the human typed/pasted it (that's what the DB
-      // and review UI render forever); only the text actually handed to the
-      // model swaps those for real files under the now-guaranteed-to-exist
-      // clone, so it isn't forced to read the image back out of its own base64
-      // as prompt text (attachments.js's mountEmbeddedImages).
-      let promptForStdin = mountEmbeddedImages(turn.prompt, this.cloneRepoDir(t), turn.id);
+      // The stored turn.prompt keeps the human's attachments exactly as
+      // composed (an inline `data:` screenshot, or an `attachment://file/…`
+      // reference into the store — that's what the DB and review UI render
+      // forever); only the text actually handed to the model materializes those
+      // as real files under the now-guaranteed-to-exist clone, so it isn't forced
+      // to read a screenshot back out of its own base64, nor handed a dead
+      // `attachment://` URL for a file (attachments.js's mountEmbeddedAttachments).
+      let promptForStdin = mountEmbeddedAttachments(
+        turn.prompt,
+        this.cloneRepoDir(t),
+        turn.id,
+        this.config.attachmentsDir,
+      );
 
       // Drive the turn and classify how it ended, looping only for the "turn
       // ended cleanly but the agent never called a terminal MCP tool" case: it

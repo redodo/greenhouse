@@ -41,6 +41,10 @@ const api = {
   zoomBy: (delta: number) => ipcRenderer.send('zoom-by', delta),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
   listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
+  // Persist a human-attached regular file into the shared attachments store,
+  // returning its `attachment://file/<uuid>.<ext>` URL (see main's handler).
+  saveAttachment: (name: string, bytes: Uint8Array) =>
+    ipcRenderer.invoke('save-attachment', name, bytes) as Promise<string>,
   checkHostRepo: (hostGitDir: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'checkHostRepo', { hostGitDir }),
   listBranches: (hostGitDir: string) =>

@@ -146,7 +146,7 @@ export default function DraftDetail({
   const [title, setTitle] = useState(task.title);
   const initialSplit = splitAttachments(task.request_text);
   const [requestText, setRequestText] = useState(initialSplit.text);
-  const requestAttach = useAttachments(initialSplit.urls);
+  const requestAttach = useAttachments(initialSplit.attachments);
   const [baseBranch, setBaseBranch] = useState(task.base_branch);
   const [contextDirs, setContextDirs] = useState<string[]>(() => parseContextDirs(task.context_dirs));
   // The context dirs the draft was seeded with (the project's defaults, which
@@ -215,7 +215,7 @@ export default function DraftDetail({
   // handler's own debounced save would miss the new image — this catches it
   // once the image actually lands in the list. Skipped on the initial mount
   // (nothing changed yet) to avoid a redundant write of the unchanged draft.
-  const attachKey = requestAttach.images.map((a) => a.id).join(',');
+  const attachKey = requestAttach.attachments.map((a) => a.id).join(',');
   const mounted = useRef(false);
   useEffect(() => {
     if (!mounted.current) {
@@ -365,14 +365,14 @@ export default function DraftDetail({
 
       <label className="field-label">Description</label>
       <RichTextArea
-        placeholder="Describe the feature to implement… (paste a screenshot to attach it)"
+        placeholder="Describe the feature to implement… (drop a file or paste a screenshot to attach)"
         value={requestText}
         minRows={5}
         onChange={(v) => {
           setRequestText(v);
           queueSave({ requestText: requestAttach.withAttachments(v) });
         }}
-        onImageFiles={requestAttach.addFiles}
+        onFiles={requestAttach.addFiles}
         onSubmit={create}
       />
       <AttachmentStrip attach={requestAttach} />

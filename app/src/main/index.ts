@@ -3,6 +3,7 @@ import { join } from 'path';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { OrchestratorClient } from './orchestrator-client';
 
 app.setName('Greenhouse');
@@ -394,6 +395,20 @@ app.whenReady().then(() => {
     wc.setZoomLevel(clamped);
   });
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
+  // Persist a human-attached regular file into the same ~/.adoption/attachments
+  // store the agent's copy-out writes to, returning an
+  // `attachment://file/<uuid>.<ext>` URL. Only this small URL then rides in the
+  // message text/DB — the (possibly large, verbatim) bytes stay out of it, just
+  // like an agent attachment. The `<uuid>.<ext>` shape matches what the
+  // `attachment:` protocol handler above will serve.
+  ipcMain.handle('save-attachment', (_e, name: string, bytes: Uint8Array) => {
+    const m = /\.([a-z0-9]+)$/i.exec(name || '');
+    const ext = m ? `.${m[1].toLowerCase()}` : '.bin';
+    const file = `${randomUUID()}${ext}`;
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    fs.writeFileSync(path.join(attachmentsDir, file), Buffer.from(bytes));
+    return `attachment://file/${file}`;
+  });
   // Open a live-preview demo in the user's real browser. Restricted to the
   // loopback http(s) origins the orchestrator publishes previews on, so a
   // stray URL in agent-authored text can't turn this into an arbitrary opener.

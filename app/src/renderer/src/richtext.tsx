@@ -1,12 +1,12 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { imageFilesFrom } from './attachments';
+import { filesFrom } from './attachments';
 
 // Slack-style rich comment box: a contentEditable with inline formatting
 // shortcuts (⌘/Ctrl-B bold, ⌘/Ctrl-I italic, ⌘/Ctrl-Shift-X strikethrough,
 // ⌘/Ctrl-Shift-C inline code — no toolbar) that serializes to Markdown, the
 // format every free-text field already carries on the wire (mcp-contract.md
-// §4/§7). Pasted/dropped images are handed to `onImageFiles` (the Slack-style
-// attachment strip) instead of being inserted inline.
+// §4/§7). Pasted/dropped files (images and regular files) are handed to
+// `onFiles` (the Slack-style attachment strip) instead of being inserted inline.
 
 // Wrap `inner` in a Markdown marker, keeping surrounding whitespace outside
 // the markers (`**bold **text` is not valid emphasis).
@@ -74,7 +74,7 @@ export default function RichTextArea({
   className = '',
   autoFocus,
   minRows = 1,
-  onImageFiles,
+  onFiles,
   onSubmit,
 }: {
   value: string;
@@ -83,7 +83,7 @@ export default function RichTextArea({
   className?: string;
   autoFocus?: boolean;
   minRows?: number;
-  onImageFiles?: (files: File[]) => void;
+  onFiles?: (files: File[]) => void;
   // Ctrl/Cmd-Enter submits (e.g. posting a comment) without adding a newline.
   onSubmit?: () => void;
 }): React.ReactElement {
@@ -179,13 +179,14 @@ export default function RichTextArea({
     }
   };
 
-  // Images go to the attachment strip; everything else pastes as plain text
-  // (keeps the editor's DOM limited to what the serializer understands).
+  // Files (images and regular files) go to the attachment strip; everything
+  // else pastes as plain text (keeps the editor's DOM limited to what the
+  // serializer understands).
   const onPaste = (e: React.ClipboardEvent) => {
     e.preventDefault();
-    const files = imageFilesFrom(e.clipboardData?.items);
+    const files = filesFrom(e.clipboardData?.items);
     if (files.length) {
-      onImageFiles?.(files);
+      onFiles?.(files);
       return;
     }
     const text = e.clipboardData?.getData('text/plain') ?? '';
@@ -193,10 +194,10 @@ export default function RichTextArea({
   };
 
   const onDrop = (e: React.DragEvent) => {
-    const files = imageFilesFrom(e.dataTransfer?.files);
+    const files = filesFrom(e.dataTransfer?.files);
     if (!files.length) return;
     e.preventDefault();
-    onImageFiles?.(files);
+    onFiles?.(files);
   };
 
   return (

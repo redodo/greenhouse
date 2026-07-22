@@ -1576,12 +1576,12 @@ export default function RequestDetail({
                   minRows={3}
                   placeholder={
                     composerMode === 'answer'
-                      ? 'Answer the agent… (paste a screenshot or sketch to attach it)'
+                      ? 'Answer the agent… (drop a file or paste a screenshot to attach)'
                       : 'Reply to the agent… sends any pending review comments and hands it the turn'
                   }
                   value={answer}
                   onChange={setAnswer}
-                  onImageFiles={answerAttach.addFiles}
+                  onFiles={answerAttach.addFiles}
                 />
                 <AttachmentStrip attach={answerAttach} />
                 <div className="clarify-actions">

@@ -7,7 +7,8 @@ import { highlightFencedCode } from './highlight';
 // output are the ones we insert; combined with the renderer CSP (script-src
 // 'self') this is safe to inject. Supports: fenced code, #/##/### headings,
 // bold, italic, strikethrough, inline code, http(s) links, data:/attachment: images
-// (screenshots — see mcp-contract.md "Screenshots"), -/1. lists, and GFM tables. Fenced code is
+// (screenshots — see mcp-contract.md "Screenshots"), data:/attachment: file
+// attachments (rendered as filename chips), -/1. lists, and GFM tables. Fenced code is
 // syntax-highlighted via the shared highlight.ts helper (same tokenizer/theme as
 // the diff and Codebase surfaces), keyed off the fence's info-string language.
 function escapeHtml(s: string): string {
@@ -75,8 +76,36 @@ function image(s: string): string {
     );
 }
 
+// A regular-file attachment (mcp-contract.md §7): the human attached a
+// non-image file, serialized as a Markdown *link* (not an image) whose target is
+// an inline `data:` URI (or an `attachment://` URL). It has no preview — render
+// a chip showing just the filename+extension (the link text). The data: URI
+// itself never enters the DOM (it can be tens of MB of base64); only the name
+// does. Matched before the http(s) link rule in inline() below.
+const FILE_CHIP_ICON =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />' +
+  '<path d="M14 2.5V7h4" /></svg>';
+function fileAttachment(s: string): string {
+  return (
+    s
+      // A file link cut off mid-base64 (no ')' to close) would otherwise dump
+      // raw base64 as visible text — show a short notice instead.
+      .replace(
+        /\[([^\]]*)\]\(data:[^);\s]+;base64,[A-Za-z0-9+/=]*$/,
+        () => '<span class="md-broken-img">⚠ file attachment was cut off</span>',
+      )
+      .replace(
+        /\[([^\]]+)\]\((?:data:[^)\s]+|attachment:\/\/[^)\s]+)\)/g,
+        (_m, name) =>
+          `<span class="md-file-chip">${FILE_CHIP_ICON}<span class="md-file-name">${name}</span></span>`,
+      )
+  );
+}
+
 function inline(s: string): string {
-  return image(s)
+  return fileAttachment(image(s))
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       (_m, t, u) => `<a href="${u}" target="_blank" rel="noreferrer">${t}</a>`,

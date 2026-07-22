@@ -81,3 +81,46 @@ describe('mdToHtml image handling', () => {
     expect(html).not.toContain('md-img-row');
   });
 });
+
+// A regular (non-image) file attaches as a Markdown *link* whose target is an
+// inline data: URI (a human paste) or a stored attachment:// URL, with the
+// filename as the link text. The renderer shows it as a filename chip with no
+// preview — and, crucially, never dumps the (possibly huge) data: URI into the
+// DOM as visible text.
+describe('mdToHtml file attachments', () => {
+  it('renders a data: file link as a filename chip, not a broken link', () => {
+    const html = mdToHtml('[input.csv](data:text/csv;base64,YSxiLGMK)');
+    expect(html).toContain('md-file-chip');
+    expect(html).toContain('<span class="md-file-name">input.csv</span>');
+    // the base64 payload must not leak into the rendered output as text
+    expect(html).not.toContain('YSxiLGMK');
+    expect(html).not.toContain('<img');
+  });
+
+  it('renders an attachment:// file link as a filename chip', () => {
+    const html = mdToHtml('[data.json](attachment://file/abc-123.json)');
+    expect(html).toContain('md-file-chip');
+    expect(html).toContain('<span class="md-file-name">data.json</span>');
+    expect(html).not.toContain('<img');
+  });
+
+  it('keeps a screenshot image and a file chip side by side in one block', () => {
+    const html = mdToHtml(
+      '![screenshot](data:image/png;base64,iVBORw0KGgo=)\n[notes.txt](data:text/plain;base64,aGk=)',
+    );
+    expect(html).toContain('<img src="data:image/png;base64,iVBORw0KGgo=" alt="screenshot" />');
+    expect(html).toContain('<span class="md-file-name">notes.txt</span>');
+  });
+
+  it('shows a notice for a file link cut off mid-base64 instead of dumping text', () => {
+    const html = mdToHtml('[big.bin](data:application/octet-stream;base64,QUJD');
+    expect(html).toContain('md-broken-img');
+    expect(html).not.toContain('QUJD');
+  });
+
+  it('leaves an ordinary http(s) link alone', () => {
+    const html = mdToHtml('see [the docs](https://example.com/x)');
+    expect(html).toContain('<a href="https://example.com/x"');
+    expect(html).not.toContain('md-file-chip');
+  });
+});

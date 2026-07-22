@@ -386,15 +386,27 @@ conversation's), so that's rejected too.
 **The human's own attachments.** A screenshot the human pastes into the review
 UI has no container to copy from, so it stays an inline `data:` URI in the
 stored comment/request text, and the renderer still renders `data:image/*`
-images for that reason. The mirror-image `mountEmbeddedImages`
-(`attachments.js`) handles the human→agent leg: right before a turn runs it
-writes each inline `data:` URI in that turn's prompt out to a real file under
-`.agent/review-attachments/<turn-id>-<n>.<ext>` in the workspace and swaps the
-URI for that path, so the model reads the image as a file instead of paying tens
-of thousands of tokens to read base64. It never changes what's *stored* (the DB
-keeps the human's original `data:` URI); the rewrite is recomputed from
-workspace files each turn, so it's safe on retries, and a write failure falls
-back to the inline URI.
+images for that reason. The human can also attach a **regular (non-image) file**
+(drop or paste it into any compose box) — for extra context, or as input to the
+program the agent is building for verification. Unlike a screenshot (small,
+re-encoded), a regular file is potentially large and stored verbatim, so it is
+**not** base64'd into the message: the main process writes it into the same
+`~/.adoption/attachments` store the agent copy-out uses (via the
+`save-attachment` IPC) and only its `attachment://file/<uuid>.<ext>` URL rides in
+the message text. A regular file has no preview — it rides as a Markdown *link*
+(`[name.ext](attachment://file/…)`, distinct from the `![alt](…)` image form) and
+the renderer shows it as a filename chip. The mirror-image
+`mountEmbeddedAttachments` (`attachments.js`) handles the human→agent leg for
+both: right before a turn runs it materializes each attachment in that turn's
+prompt as a real file under `.agent/review-attachments/<turn-id>-<n>…` in the
+workspace and swaps the reference for that path — a screenshot decoded from its
+inline base64 to a keyed image path, a regular file copied out of the store to a
+path that keeps its original filename — so the model reads the attachment as a
+file instead of paying tens of thousands of tokens to read base64 (or being
+handed a dead `attachment://` URL it can't open). It never changes what's
+*stored* (the DB keeps the human's original reference); the rewrite is recomputed
+from workspace files each turn, so it's safe on retries, and a write failure
+leaves the original reference in place.
 
 ---
 

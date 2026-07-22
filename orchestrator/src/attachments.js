@@ -109,36 +109,74 @@ export function extractPoster(value, ctx) {
 
 // The mirror image of resolveAttachments above, for the other direction: a
 // turn's prompt text (built from the human's request/comments/answers) may
-// itself carry inline `data:image/...;base64,...` screenshots the human
-// pasted into the review UI. Sent as-is, that base64 becomes literal prompt
-// *text* handed to the model — tens of thousands of tokens of noise for a
-// sizeable PNG, same waste `sandbox-file:` exists to spare the agent on the
-// way out. Since the workspace is a real directory the container already has
-// mounted, we can spare the model that too: write each embedded image out as
-// a real file under the task's own workspace and swap the data: URI for a
-// plain relative-path Markdown image the agent can view with its own file
-// tools. Unlike resolveAttachments, this never has to run before storage —
-// the DB/review UI keep the original inline `data:` URI forever (that's what
-// renders the human's comment); this only rewrites the text actually handed
-// to `claude -p`, computed fresh each turn from workspace files that are
-// themselves recreated every turn, so it's safe to call repeatedly (retries,
-// resumed turns) without needing to dedupe against earlier writes.
-const DATA_URI_RE = /data:(image\/(?:png|jpe?g|gif|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)/gi;
+// itself carry attachments the human added in the review UI:
+//   - a screenshot, as `![alt](data:image/...;base64,...)` (inline in the text)
+//   - a regular file, as `[name.ext](attachment://file/<uuid>.<ext>)` (a
+//     reference into the shared attachments store — the bytes live there, not
+//     in the message)
+// Handed to the model verbatim, a screenshot's base64 is tens of thousands of
+// tokens of prompt noise, and a bare `attachment://` URL is a dead reference the
+// container can't open. Since the workspace is a real directory the container
+// already has mounted, materialize each one as a real file under the task's own
+// workspace and swap the reference for a plain relative path the agent can open
+// with its own file tools (a regular file can then be fed straight into whatever
+// it's building, as program input): a screenshot's base64 is decoded to a keyed
+// image file; a stored regular file is copied out of the attachments store,
+// keeping its original filename so the agent can refer to it. Unlike
+// resolveAttachments, this never has to run before storage — the DB/review UI
+// keep the original reference forever (that's what renders the human's comment);
+// this only rewrites the text actually handed to `claude -p`, computed fresh
+// each turn from workspace files that are themselves recreated every turn, so
+// it's safe to call repeatedly (retries, resumed turns) without needing to
+// dedupe against earlier writes.
+const SCREENSHOT_DATA_RE = /!\[([^\]]*)\]\((data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/gi;
+const FILE_STORE_RE = /\[([^\]]*)\]\((attachment:\/\/file\/[^)\s]+)\)/gi;
+// A stored attachment name is only ever `<uuid>.<ext>` (main/attachments.js
+// mint them). Enforce that before reading, so a crafted src can't traverse out
+// of the store.
+const STORE_NAME_RE = /^[a-f0-9-]+\.[a-z0-9]+$/i;
 const MIME_EXT = Object.fromEntries(Object.entries(EXT_MIME).map(([ext, mime]) => [mime, ext]));
+const REVIEW_ATTACHMENTS_DIR = path.join('.agent', 'review-attachments');
 
-export function mountEmbeddedImages(text, repoRoot, keyPrefix) {
-  if (!text || !repoRoot || !text.includes('data:image/')) return text;
+export function mountEmbeddedAttachments(text, repoRoot, keyPrefix, attachmentsDir) {
+  if (!text || !repoRoot) return text;
   let n = 0;
-  return text.replace(DATA_URI_RE, (match, mime, b64) => {
-    const ext = MIME_EXT[mime.toLowerCase()] || '.png';
-    const relPath = path.join('.agent', 'review-attachments', `${keyPrefix}-${n++}${ext}`);
+  const materialize = (relPath, writer) => {
     try {
       const abs = path.join(repoRoot, relPath);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, Buffer.from(b64, 'base64'));
+      writer(abs);
+      return relPath;
     } catch {
-      return match; // best-effort: fall back to the inline data URI, still correct, just costs tokens
+      return null; // best-effort: leave the original reference in place
     }
-    return relPath;
-  });
+  };
+  // Screenshots: inline base64 → a keyed image file.
+  if (text.includes('data:image/')) {
+    text = text.replace(SCREENSHOT_DATA_RE, (match, alt, dataUri) => {
+      const mime = dataUri.slice('data:'.length, dataUri.indexOf(';'));
+      const relPath = path.join(REVIEW_ATTACHMENTS_DIR, `${keyPrefix}-${n}${MIME_EXT[mime.toLowerCase()] || '.png'}`);
+      const b64 = dataUri.slice(dataUri.indexOf(',') + 1);
+      const out = materialize(relPath, (abs) => fs.writeFileSync(abs, Buffer.from(b64, 'base64')));
+      if (out) n++;
+      return out ? `![${alt}](${out})` : match;
+    });
+  }
+  // Regular files: copy out of the attachments store, keeping the human's
+  // original filename (from the link text) so the agent can refer to it.
+  if (attachmentsDir && text.includes('attachment://file/')) {
+    text = text.replace(FILE_STORE_RE, (match, label, url) => {
+      const storeName = path.basename(url);
+      if (!STORE_NAME_RE.test(storeName)) return match;
+      const base = path.basename(label || '').replace(/[^\w.\-]+/g, '_');
+      const ext = path.extname(base) || path.extname(storeName) || '';
+      const stem = (ext ? base.slice(0, base.length - ext.length) : base) || 'file';
+      const relPath = path.join(REVIEW_ATTACHMENTS_DIR, `${keyPrefix}-${n}-${stem}${ext}`);
+      const src = path.join(attachmentsDir, storeName);
+      const out = materialize(relPath, (abs) => fs.copyFileSync(src, abs));
+      if (out) n++;
+      return out ? `[${label}](${out})` : match;
+    });
+  }
+  return text;
 }
