@@ -8,7 +8,8 @@
     "adoption-demo": "bin/demo.js"
   },
   "scripts": {
-    "demo": "node bin/demo.js"
+    "demo": "node bin/demo.js",
+    "test": "node --experimental-sqlite --experimental-test-module-mocks --test"
   },
   "engines": {
     "node": ">=22.5"

@@ -2484,6 +2484,22 @@ export class Orchestrator extends EventEmitter {
       // the plain start() check below would skip it and leave the cgroup frozen.
       if (await isPaused(name)) await unpause(name);
       else if (!(await isRunning(name))) await run(['start', name]);
+      // If the thaw didn't produce a running container, rebuild it from scratch.
+      // A container frozen before an app restart or a host reboot can be
+      // impossible to thaw: podman can leave a container that was `pause`d when
+      // the machine went down marked "paused" but with a dead freezer cgroup, so
+      // `unpause` fails and `start` refuses ("cannot start a paused container").
+      // Left as-is, the turn dies in the clone-wait loop below with an opaque
+      // "container exited during setup" whose surfaced logs are the stale
+      // first-spawn clone — exactly the failure a submitted-after-restart review
+      // hits. The clone + Claude session live on the /workspace bind mount, not
+      // in the container, so recreating under the same name loses nothing (same
+      // reconstruct-from-the-mount recovery the explicit recreate path relies on)
+      // and the re-run entrypoint takes its resume branch against the existing
+      // clone. Recurses once: the recreate call skips this branch entirely.
+      if (!(await isRunning(name))) {
+        return this.ensureContainer(task, { recreate: true });
+      }
     } else {
       const token = this.tokenForTask(task);
       if (!token) {
@@ -2590,10 +2606,14 @@ export class Orchestrator extends EventEmitter {
         break;
       }
       // if the container exited (e.g. clone failed), surface its logs instead
-      // of an opaque timeout.
+      // of an opaque timeout. Merge stdout and stderr: the entrypoint's own
+      // progress ("[entrypoint] resume: …", "ready on branch: …") goes to
+      // stdout, so preferring stderr alone would show only git's clone/checkout
+      // chatter and hide where setup actually stopped — misleading on a resume,
+      // which produces no git output at all.
       if (!(await isRunning(name))) {
         const { out, err } = await run(['logs', name]);
-        const tail = (err || out).split('\n').filter(Boolean).slice(-3).join(' — ');
+        const tail = [out, err].join('\n').split('\n').filter(Boolean).slice(-4).join(' — ');
         throw new Error(`container exited during setup: ${tail || 'no logs'}`);
       }
       await sleep(100);
