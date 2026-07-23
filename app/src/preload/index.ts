@@ -191,6 +191,7 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'saveToken', { token, label }),
   beginTokenSetup: (label?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'beginTokenSetup', { label }),
+  beginLogin: (label?: string) => ipcRenderer.invoke('orchestrator:cmd', 'beginLogin', { label }),
   listAccounts: () => ipcRenderer.invoke('orchestrator:cmd', 'listAccounts', {}),
   addAccount: (label: string, token: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'addAccount', { label, token }),

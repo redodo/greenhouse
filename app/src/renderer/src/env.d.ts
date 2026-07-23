@@ -21,14 +21,21 @@ export type UsageStatus = {
   error: string | null;
 };
 
-// One authenticated Claude subscription. Never carries the raw token.
+// One authenticated Claude subscription. Never carries a raw token/accessToken/
+// refreshToken. `type` is 'setup-token' (a `claude setup-token`, inference-only —
+// the only kind that can run a task, see orchestrator's tokenForTask) or 'login'
+// (a full `claude auth login`, carries `user:profile` so usage.js can show real
+// numbers — see orchestrator/src/oauth.js). Older accounts predate the field and
+// are always 'setup-token'.
 export type Account = {
   id: string;
   label: string;
+  type: 'setup-token' | 'login';
   present: boolean;
   validPrefix?: boolean;
   prefix?: string;
   length?: number;
+  scopes?: string[];
   savedAt?: number;
 };
 
@@ -463,6 +470,7 @@ declare global {
       tokenStatus(): Promise<TokenStatus>;
       saveToken(token: string, label?: string): Promise<TokenStatus>;
       beginTokenSetup(label?: string): Promise<{ started: boolean; reason?: string }>;
+      beginLogin(label?: string): Promise<{ started: boolean; reason?: string }>;
       listAccounts(): Promise<Account[]>;
       addAccount(label: string, token: string): Promise<Account[]>;
       removeAccount(id: string): Promise<Account[]>;
