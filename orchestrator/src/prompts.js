@@ -70,6 +70,18 @@ export function buildPrompt(reason, task, extra = {}) {
     `and ideally a \`poster\` screenshot. Call it once per variant if you built alternatives — ` +
     `the human can launch and compare each. Don't rely on a server you started yourself ` +
     `staying up (the container is frozen during review); the \`command\` is re-run on launch. ` +
+    `If the change reshapes the architecture, a data flow, or an interaction between components ` +
+    `rather than just a localized code change, also attach a diagram — but pick it deliberately. ` +
+    `First decide the one question it needs to answer (the high-level components? one flow's ` +
+    `data path? how two services interact over time? the shape of the data?), then choose the ` +
+    `smallest fitting vocabulary: C4-style context/container/component for structure, a sequence ` +
+    `diagram for an interaction over time, a domain/ER diagram for data shape, a state/event ` +
+    `diagram for event-driven behavior. One question per diagram — never combine several, and ` +
+    `never mix abstraction levels within one (no function names inside a diagram of services). ` +
+    `Minimize crossing lines, prefer a single flow direction, group related elements, and never ` +
+    `encode meaning with color alone — pair it with a second channel (shape, border style, an ` +
+    `icon, a label). Write regular SVGs for anything architecture related. Skip the diagram ` +
+    `entirely for changes too small to have a shape worth drawing. ` +
     `If part of the request (or of a review comment) is really its own separate piece of work ` +
     `— too big to fold into this one, or a tangent worth its own review — don't silently drop ` +
     `it or cram it in: call \`suggest_task\` (non-terminal) with a title and description for it. ` +
