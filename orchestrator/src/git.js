@@ -134,19 +134,36 @@ export function parseDiff(raw) {
     }
     if (!file) continue;
 
-    if (line.startsWith('new file')) file.status = 'added';
-    else if (line.startsWith('deleted file')) file.status = 'deleted';
-    else if (line.startsWith('rename from ')) file.oldPath = line.slice('rename from '.length);
-    else if (line.startsWith('rename to ')) {
-      file.path = line.slice('rename to '.length);
-      file.status = 'renamed';
-    } else if (line.startsWith('--- ')) {
-      const p = line.slice(4);
-      if (p !== '/dev/null') file.oldPath = p.replace(/^a\//, '');
-    } else if (line.startsWith('+++ ')) {
-      const p = line.slice(4);
-      if (p !== '/dev/null') file.path = p.replace(/^b\//, '');
-    } else if (line.startsWith('@@')) {
+    // Header metadata (mode changes, renames, ---/+++) only ever appears before a
+    // file's first hunk. Once `hunk` is set, a line merely *starting with* one of
+    // these prefixes is hunk content, not metadata — e.g. a deleted line whose own
+    // text begins with `-- ` (a SQL/Lua-style comment) becomes `--- ...` once
+    // tagged with the diff's leading `-`, colliding with the `--- a/<path>` marker.
+    if (!hunk) {
+      if (line.startsWith('new file')) {
+        file.status = 'added';
+        continue;
+      } else if (line.startsWith('deleted file')) {
+        file.status = 'deleted';
+        continue;
+      } else if (line.startsWith('rename from ')) {
+        file.oldPath = line.slice('rename from '.length);
+        continue;
+      } else if (line.startsWith('rename to ')) {
+        file.path = line.slice('rename to '.length);
+        file.status = 'renamed';
+        continue;
+      } else if (line.startsWith('--- ')) {
+        const p = line.slice(4);
+        if (p !== '/dev/null') file.oldPath = p.replace(/^a\//, '');
+        continue;
+      } else if (line.startsWith('+++ ')) {
+        const p = line.slice(4);
+        if (p !== '/dev/null') file.path = p.replace(/^b\//, '');
+        continue;
+      }
+    }
+    if (line.startsWith('@@')) {
       const m = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/);
       if (m) {
         oldNo = Number(m[1]);
