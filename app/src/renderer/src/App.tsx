@@ -1,6 +1,7 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Config, Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
+import UsageBars from './UsageBars';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
 import ProjectSettingsModal from './ProjectSettingsModal';
@@ -1143,6 +1144,7 @@ export default function App(): React.ReactElement {
           </button>
         </div>
         <div className="rail-spacer" />
+        <UsageBars onOpenToken={() => setShowToken(true)} />
         <button
           className="rail-item"
           title={tokenOk ? 'Claude token' : 'No valid Claude token — click to set one'}

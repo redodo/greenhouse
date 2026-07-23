@@ -23,6 +23,7 @@ import {
   extractUrl,
 } from './token.js';
 import { readAccounts, writeAccounts, newAccountId, publicAccount } from './accounts.js';
+import { fetchUsage } from './usage.js';
 import { readSettings, writeSettings } from './settings.js';
 import { readChecksConfig, hasChecksConfig } from './checks.js';
 import {
@@ -188,6 +189,12 @@ export class Orchestrator extends EventEmitter {
     this.lsp = new LspManager(this, this.config);
     // Lazily set by mcpServerDir() the first time a container is started.
     this._mcpServerSnapshotDir = null;
+    // Cached subscription usage limits (5h/weekly/weekly-Fable) for the
+    // default account — see refreshUsage()/usage.js. Populated on start() and
+    // refreshed on a timer, so a fresh renderer window gets the last-known
+    // values immediately from getUsage() instead of waiting on a network round
+    // trip.
+    this.usage = { fetchedAt: null, session: null, week: null, fable: null, error: null };
   }
 
   // The MCP server sources bind-mounted read-only into every task container.
@@ -242,6 +249,8 @@ export class Orchestrator extends EventEmitter {
     // (no other event would trigger a tick while everything is blocked/idle).
     this.wakeTimer = setInterval(() => this.tick(), 30_000);
     this.tick();
+    this.refreshUsage();
+    this.usageTimer = setInterval(() => this.refreshUsage(), 5 * 60_000);
   }
 
   // Undo stop()'s shutdown-time pause for every container it froze itself —
@@ -291,6 +300,7 @@ export class Orchestrator extends EventEmitter {
   async stop() {
     this.watcher.stop();
     if (this.wakeTimer) clearInterval(this.wakeTimer);
+    if (this.usageTimer) clearInterval(this.usageTimer);
     for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
     this.previewIdleTimers.clear();
     // Codebase-tab LSP containers are detached `sleep infinity` — they'd outlive
@@ -1942,6 +1952,35 @@ export class Orchestrator extends EventEmitter {
     writeAccounts(this.config.accountsFile, this.accounts);
     this.emit('accounts:updated', this.listAccounts());
     this.emit('token:updated', this.getTokenStatus());
+    this.refreshUsage(); // new/changed account → don't wait for the poll timer
+  }
+
+  // ---- usage limits (subscription 5h/weekly/weekly-Fable, usage.js) --------
+  //
+  // Polled on a timer (start()/stop()) and refreshed on demand (accounts
+  // changing, or the sidebar's manual refresh) against the default account —
+  // same "first account" convention as getTokenStatus()/tokenForTask(). Never
+  // throws: a failure (no account, network, unrecognized response) is stored
+  // as `this.usage.error` and the last-known good buckets are kept as-is so
+  // the UI can show stale-but-real numbers rather than blanking out.
+  async refreshUsage() {
+    const token = this.accounts[0]?.token;
+    if (!token) {
+      this.usage = { ...this.usage, error: 'no Claude account configured' };
+      this.emit('usage:updated', this.usage);
+      return this.usage;
+    }
+    try {
+      this.usage = { ...(await fetchUsage(token)), error: null };
+    } catch (e) {
+      this.usage = { ...this.usage, error: (e && e.message) || String(e) };
+    }
+    this.emit('usage:updated', this.usage);
+    return this.usage;
+  }
+
+  getUsage() {
+    return this.usage;
   }
 
   listAccounts() {

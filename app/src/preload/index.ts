@@ -194,6 +194,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'addAccount', { label, token }),
   removeAccount: (id: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'removeAccount', { id }),
+  usageStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'usageStatus', {}),
+  refreshUsage: () => ipcRenderer.invoke('orchestrator:cmd', 'refreshUsage', {}),
   onEvent: (cb: (evt: { name: string; data: any }) => void) => {
     const listener = (_e: IpcRendererEvent, evt: { name: string; data: any }) => cb(evt);
     ipcRenderer.on('orchestrator:event', listener);

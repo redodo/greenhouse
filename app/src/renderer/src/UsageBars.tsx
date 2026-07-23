@@ -1,0 +1,179 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { UsageBucket, UsageStatus } from './env';
+
+// Sidebar usage widget: three thin progress bars (5h session / weekly / weekly
+// Fable) in the nav rail, with a detail popover on hover — mirrors claude.ai's
+// own "Usage limits" settings page. Data comes from the same undocumented
+// account-usage endpoint that page and the Claude Code CLI itself read from
+// (orchestrator/src/usage.js); a bucket is `null` whenever that data isn't
+// available (no account configured, fetch failed, or the response didn't have
+// a matching field) rather than showing a fabricated number.
+
+function levelColor(utilization: number | null | undefined): string {
+  if (utilization == null) return 'var(--border)';
+  if (utilization >= 90) return 'var(--status-error)';
+  if (utilization >= 70) return 'var(--status-warning)';
+  return 'var(--status-info)';
+}
+
+function formatResets(resetsAt: number | null, nowMs: number): string {
+  if (!resetsAt) return '';
+  const diff = resetsAt - nowMs;
+  if (diff <= 0) return 'resets shortly';
+  if (diff < 24 * 60 * 60 * 1000) {
+    const mins = Math.round(diff / 60000);
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return h > 0 ? `resets in ${h} hr ${m} min` : `resets in ${m} min`;
+  }
+  const d = new Date(resetsAt);
+  const weekday = d.toLocaleDateString(undefined, { weekday: 'short' });
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return `resets ${weekday} ${time}`;
+}
+
+function agoText(fetchedAt: number | null, nowMs: number): string {
+  if (!fetchedAt) return 'never';
+  const diff = nowMs - fetchedAt;
+  if (diff < 60_000) return 'less than a minute ago';
+  const mins = Math.round(diff / 60000);
+  if (mins < 60) return `${mins} min ago`;
+  return `${Math.round(mins / 60)} hr ago`;
+}
+
+function UsageRow({ title, bucket }: { title: string; bucket: UsageBucket | null }): React.ReactElement {
+  const pct = bucket?.utilization ?? null;
+  return (
+    <div className="usage-row">
+      <div className="usage-row-labels">
+        <span className="usage-row-title">{title}</span>
+        <span className="usage-row-reset">{bucket ? formatResets(bucket.resetsAt, Date.now()) : 'no data'}</span>
+      </div>
+      <div className="usage-row-bar-wrap">
+        <span className="usage-row-track">
+          <span
+            className="usage-row-fill"
+            style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%`, background: levelColor(pct) }}
+          />
+        </span>
+        <span className="usage-row-pct">{pct != null ? `${Math.round(pct)}%` : '—'}</span>
+      </div>
+    </div>
+  );
+}
+
+export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void }): React.ReactElement {
+  const [usage, setUsage] = useState<UsageStatus | null>(null);
+  const [hover, setHover] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    window.api.usageStatus().then(setUsage);
+    return window.api.onEvent(({ name, data }) => {
+      if (name === 'usage:updated') setUsage(data as UsageStatus);
+    });
+  }, []);
+
+  const showPopover = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const estHeight = 280;
+    setPos({ top: Math.max(8, Math.min(r.top, window.innerHeight - estHeight - 12)), left: r.right + 8 });
+    setHover(true);
+  };
+  const hidePopover = () => setHover(false);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await window.api.refreshUsage();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const rows: { label: string; bucket: UsageBucket | null }[] = [
+    { label: '5h', bucket: usage?.session ?? null },
+    { label: 'weekly', bucket: usage?.week ?? null },
+    { label: 'fable', bucket: usage?.fable ?? null },
+  ];
+
+  return (
+    <div
+      className="rail-item rail-usage"
+      ref={ref}
+      title="Usage limits"
+      onMouseEnter={showPopover}
+      onMouseLeave={hidePopover}
+    >
+      <span className="rail-icon usage-mini">
+        {rows.map((r) => (
+          <span className="usage-mini-track" key={r.label}>
+            <span
+              className="usage-mini-fill"
+              style={{
+                width: `${Math.max(0, Math.min(100, r.bucket?.utilization ?? 0))}%`,
+                background: levelColor(r.bucket?.utilization),
+              }}
+            />
+          </span>
+        ))}
+      </span>
+      <span className="rail-label">Usage</span>
+
+      {hover &&
+        pos &&
+        createPortal(
+          <div
+            className="usage-popover"
+            style={{ top: pos.top, left: pos.left }}
+            onMouseEnter={() => setHover(true)}
+            onMouseLeave={hidePopover}
+          >
+            <div className="usage-popover-head">Your usage limits</div>
+
+            <UsageRow title="Current session" bucket={usage?.session ?? null} />
+
+            <div className="usage-popover-section">Weekly limits</div>
+            <UsageRow title="All models" bucket={usage?.week ?? null} />
+            <UsageRow title="Fable" bucket={usage?.fable ?? null} />
+
+            {usage?.error && (
+              <div className="usage-popover-error">
+                {usage.error === 'no Claude account configured' ? (
+                  <>
+                    No Claude account configured.{' '}
+                    {onOpenToken && (
+                      <a onClick={onOpenToken} role="button">
+                        Add one
+                      </a>
+                    )}
+                  </>
+                ) : (
+                  `Usage data unavailable (${usage.error})`
+                )}
+              </div>
+            )}
+
+            <div className="usage-popover-foot">
+              <span>
+                {usage?.fetchedAt ? `Last updated: ${agoText(usage.fetchedAt, Date.now())}` : 'Not yet fetched'}
+              </span>
+              <button
+                className="usage-refresh-btn"
+                title="Refresh now"
+                onClick={refresh}
+                disabled={refreshing}
+              >
+                {refreshing ? '…' : '⟳'}
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}

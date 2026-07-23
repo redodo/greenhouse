@@ -8,6 +8,19 @@ export type TokenStatus = {
   savedAt?: number;
 };
 
+// One subscription usage-limit bucket (5h session / weekly / weekly Fable) —
+// see orchestrator/src/usage.js. null when the underlying data isn't
+// available (no matching bucket in the response, or the endpoint hasn't
+// been fetched yet).
+export type UsageBucket = { utilization: number; resetsAt: number | null };
+export type UsageStatus = {
+  fetchedAt: number | null;
+  session: UsageBucket | null;
+  week: UsageBucket | null;
+  fable: UsageBucket | null;
+  error: string | null;
+};
+
 // One authenticated Claude subscription. Never carries the raw token.
 export type Account = {
   id: string;
@@ -450,6 +463,8 @@ declare global {
       listAccounts(): Promise<Account[]>;
       addAccount(label: string, token: string): Promise<Account[]>;
       removeAccount(id: string): Promise<Account[]>;
+      usageStatus(): Promise<UsageStatus>;
+      refreshUsage(): Promise<UsageStatus>;
       onEvent(cb: (evt: { name: string; data: any }) => void): () => void;
     };
   }
