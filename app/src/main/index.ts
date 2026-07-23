@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
+import icon from '../../resources/icon.png?asset';
 import { OrchestratorClient } from './orchestrator-client';
 
 app.setName('Greenhouse');
@@ -223,6 +224,7 @@ function createWindow(): void {
     minWidth: 600,
     minHeight: 300,
     title: 'Greenhouse',
+    icon,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false },
   });
   if (saved?.isMaximized) mainWin.maximize();
@@ -260,6 +262,7 @@ function spawnWindow(
     minHeight: 300,
     title,
     show: false,
+    icon,
     useContentSize: opts.contentSize,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false },
   };
@@ -341,6 +344,10 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null); // hide the default File/Edit/View… menu
+
+  // macOS ignores the per-window `icon` option (the dock/app icon comes from the
+  // bundle), so set it explicitly for dev/unpackaged runs.
+  app.dock?.setIcon(icon);
 
   // Serve attachment://img/<name> from the attachments store. Names are only
   // ever `<uuid>.<ext>`, so require exactly that shape: no path separators, no
