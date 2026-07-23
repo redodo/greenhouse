@@ -160,7 +160,8 @@ describe("'f' toggles the file tree sidebar", () => {
     expect(screen.queryByTitle('Show file tree')).toBeNull();
 
     // typing "f" into a text field (e.g. the adopt-branch input) must not toggle it
-    const adoptBtn = screen.getByRole('button', { name: 'Adopt as branch…' });
+    await user.click(screen.getByTitle('More apply options'));
+    const adoptBtn = screen.getByRole('menuitem', { name: /Adopt as branch…/ });
     await user.click(adoptBtn);
     const branchInput = screen.getByDisplayValue(/feature\//);
     await user.clear(branchInput);

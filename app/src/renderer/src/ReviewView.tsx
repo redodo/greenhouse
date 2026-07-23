@@ -989,32 +989,13 @@ export default function ReviewView({
                 <span className="spinner" />{' '}
                 {review.task.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
               </span>
-            ) : (
-              <span
-                className={`merge ${review.mergeability}`}
-                title={`Does this merge cleanly into ${base}? See the Checks tab.`}
-              >
-                {review.mergeability === 'CLEAN'
-                  ? `mergeable with ${base}`
-                  : review.mergeability === 'CONFLICTS'
-                    ? `conflicts with ${base}`
-                    : review.mergeability}
-              </span>
-            )}
+            ) : null}
             {rendering && (
               <span className="merge working" title="Rendering the diff…">
                 <span className="spinner" /> rendering…
               </span>
             )}
             <ReviewNoteBox pendingCount={pendingCount} busy={!!busy} busyLabel={busy} onSubmit={submit} />
-            <button
-              className="adopt"
-              onClick={() => setAdoptBranch(`feature/${slug(review.task.title)}`)}
-              disabled={!!busy || working}
-              title={working ? 'Wait for the agent to finish' : 'Import as a new branch'}
-            >
-              Adopt as branch…
-            </button>
             <MergeMenu
               base={base}
               busy={busy}
@@ -1022,6 +1003,7 @@ export default function ReviewView({
               mergeConflicts={review.mergeability === 'CONFLICTS'}
               onMerge={mergeToBase}
               onForceApply={forceApply}
+              onAdopt={() => setAdoptBranch(`feature/${slug(review.task.title)}`)}
             />
           </>
         )}
@@ -1146,11 +1128,10 @@ export default function ReviewView({
 // this doubles as the "control it from the files-changed view" affordance the
 // config modal also exposes.
 // Split button: primary "Merge to {base}" plus a caret opening extra apply
-// options. "Force apply" lives here rather than as its own top-level button
-// because it's the rarer, destructive sibling of Merge — same target ({base}),
-// different (overwrite vs. fast-forward) semantics. Unlike Merge it's not gated
-// by mergeability (the whole point is applying a rework that diverged from base),
-// so the caret stays enabled even when the primary Merge is disabled on conflicts.
+// options (Adopt as branch, Force apply) to save header space. Neither is
+// gated by mergeability — Adopt targets a new branch, not {base}, and Force
+// apply's whole point is applying a rework that diverged from base — so the
+// caret stays enabled even when the primary Merge is disabled on conflicts.
 function MergeMenu({
   base,
   busy,
@@ -1158,6 +1139,7 @@ function MergeMenu({
   mergeConflicts,
   onMerge,
   onForceApply,
+  onAdopt,
 }: {
   base: string;
   busy: string;
@@ -1165,6 +1147,7 @@ function MergeMenu({
   mergeConflicts: boolean;
   onMerge: () => void;
   onForceApply: () => void;
+  onAdopt: () => void;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -1207,6 +1190,17 @@ function MergeMenu({
       </button>
       {open && (
         <div className="merge-menu-pop" role="menu">
+          <button
+            className="mm-item"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onAdopt();
+            }}
+          >
+            <span className="mm-title">Adopt as branch…</span>
+            <span className="mm-desc">Import this work as a new branch in your repo</span>
+          </button>
           <button
             className="mm-item"
             role="menuitem"

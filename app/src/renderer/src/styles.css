@@ -4095,18 +4095,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 20px;
   margin-left: 8px;
 }
-.merge.CLEAN {
-  background: #1e5b38;
-  color: #9be3b4;
-}
-.merge.CONFLICTS {
-  background: #6a2020;
-  color: #f0a0a0;
-}
-.merge.UNKNOWN {
-  background: #33402f;
-  color: var(--muted);
-}
 .merge.ADOPTED {
   background: var(--badge-bg);
   color: var(--badge-fg);
