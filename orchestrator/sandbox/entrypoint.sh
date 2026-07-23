@@ -12,6 +12,15 @@ set -euo pipefail
 TIP="${TIP:-}"                              # optional fork point (see checkout below)
 AGENT_NAME="${AGENT_NAME:-Adoption Agent}"
 AGENT_EMAIL="${AGENT_EMAIL:-agent@adoption.local}"
+# Commit identity: the host repo's own git user, injected by the orchestrator via
+# git's own GIT_AUTHOR_*/GIT_COMMITTER_* env vars so the agent authors/commits AS
+# THE USER from the start (github-integration-spike.md §1, relaxing G4) — which is
+# why Adopt/Merge/Publish no longer have to re-author the range. git honors these
+# directly (they reach the per-turn `podman exec` via the container env); we also
+# mirror them into git config below. Falls back to the agent identity when none
+# was injected (the standalone sandbox scripts, or a host repo with no user set).
+GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-$AGENT_NAME}"
+GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$AGENT_EMAIL}"
 
 export HOME=/workspace/.home                # session + config persist on bind mount
 mkdir -p "$HOME"
@@ -65,9 +74,9 @@ if [ ! -d "$REPO/.git" ]; then
     git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*" 2>/dev/null || true
   fi
 
-  # Enforced identity + hooks (G4/G5 in container-sandbox.md).
-  git config user.name  "$AGENT_NAME"
-  git config user.email "$AGENT_EMAIL"
+  # Commit identity (host user; see GIT_AUTHOR_* above) + hooks (G4/G5, container-sandbox.md §6).
+  git config user.name  "$GIT_AUTHOR_NAME"
+  git config user.email "$GIT_AUTHOR_EMAIL"
   git config core.hooksPath /opt/git-hooks
 
   # Branch the task off its FORK POINT — TIP when set (an existing branch/commit

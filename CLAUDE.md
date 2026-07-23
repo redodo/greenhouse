@@ -270,3 +270,11 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   under `orchestrator/src/` and `app/src/` is the source of truth; treat
   `design/*.md` as the rationale/intent layer, and update it if you deliberately
   change behavior it documents.
+- **Deprecating code** you can't delete yet (a still-needed fallback, a
+  migration shim, a superseded path kept for old data) — tag it so it can later
+  be found and junked confidently rather than lingering unnoticed. Put a single
+  greppable line next to the declaration (a comment in JS, `#` in shell):
+  `@deprecated <YYYY-MM-DD> — <why it still exists> Safe to remove once
+  <condition>.` The date is when it became deprecated; grep `@deprecated` to
+  audit what's collectable and since when (e.g. `reauthorForHost` in
+  `orchestrator/src/git.js`, dead since commits-as-user).

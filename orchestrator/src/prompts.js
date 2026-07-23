@@ -101,6 +101,9 @@ export function buildPrompt(reason, task, extra = {}) {
     `use \`git commit --amend\` / \`git reset --soft\`. This is safe to do freely: your ` +
     `branch is a throwaway clone nobody else has pulled, and the review re-anchors every ` +
     `open comment to your rewritten commits each time you submit. ` +
+    `Your git commit identity is already configured for you — normally the repository owner's ` +
+    `own name/email, so your work lands authored as them — so just commit normally and don't ` +
+    `set or override \`user.name\`/\`user.email\`. ` +
     `If you ever need to rebase your branch onto "${base}" (including on your own initiative ` +
     `mid-task, not just when asked to), run \`git fetch host ${base}\` then ` +
     `\`git rebase FETCH_HEAD\` — do NOT run \`git rebase ${base}\` or \`git rebase ` +

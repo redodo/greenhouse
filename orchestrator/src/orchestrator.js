@@ -29,6 +29,7 @@ import {
   git,
   structuredDiff,
   mergeability,
+  hostGitAuthor,
   adopt,
   mergeToBase,
   forceApplyToBase,
@@ -2581,11 +2582,22 @@ export class Orchestrator extends EventEmitter {
       // mcpServerDir()'s process-lifetime snapshot rather than imageDir/mcp-server
       // directly — see that method's comment for why.
       const mcpSrc = this.mcpServerDir();
+      // Commit identity: author as the host repo's own git user from the start
+      // (github-integration-spike.md §1) so nothing has to be re-authored on the
+      // way back into the host repo. Passed as git's own GIT_AUTHOR_*/
+      // GIT_COMMITTER_* vars (author == committer). Falls back to the agent
+      // identity when the host repo has no user configured (entrypoint.sh mirrors
+      // this default).
+      const hostAuthor = hostGitAuthor(this.hostRepoDir(task));
+      const gitName = hostAuthor?.name || this.config.agentName;
+      const gitEmail = hostAuthor?.email || this.config.agentEmail;
       const { code, err } = await run([
         'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `TIP=${task.tip || ''}`,
         '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,
+        '-e', `GIT_AUTHOR_NAME=${gitName}`, '-e', `GIT_AUTHOR_EMAIL=${gitEmail}`,
+        '-e', `GIT_COMMITTER_NAME=${gitName}`, '-e', `GIT_COMMITTER_EMAIL=${gitEmail}`,
         ...previewPorts,
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,

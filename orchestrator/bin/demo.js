@@ -84,7 +84,19 @@ async function main() {
     console.log('GREETING   :', fs.existsSync(path.join(repo, 'GREETING.txt'))
       ? JSON.stringify(fs.readFileSync(path.join(repo, 'GREETING.txt'), 'utf8'))
       : '(missing)');
-    console.log('author     :', g("log -1 --format=%ae"));
+    // commits-as-user (github-integration-spike.md §1): the agent should author
+    // AND commit under the host repo's own git user (set to ada@example.com in
+    // makeHostRepo), not the bot identity — so nothing needs re-authoring on the
+    // way back into the host repo.
+    const authorEmail = g("log -1 --format=%ae");
+    const committerEmail = g("log -1 --format=%ce");
+    console.log('author     :', authorEmail, '/ committer:', committerEmail);
+    if (authorEmail !== 'ada@example.com' || committerEmail !== 'ada@example.com') {
+      throw new Error(
+        `expected the agent to commit as the host user (ada@example.com), got ` +
+        `author=${authorEmail} committer=${committerEmail}`,
+      );
+    }
 
     const sigs = orch.db
       .prepare(`SELECT type FROM signal WHERE task_id=? ORDER BY id`)

@@ -26,7 +26,7 @@ network. This document pins each guarantee to a mechanism.
 | G1 | Agent has full access to its worktree/clone | RW volume at `/workspace` |
 | G2 | Host repo is only ever *read* | `<repo>/.git` bind-mounted `:ro`; kernel rejects writes |
 | G3 | Agent cannot push code into the host repo | Only git remote is the RO local mount; no network path to it |
-| G4 | Agent cannot commit as the human | Forced identity env + `pre-commit` hook (§6) |
+| G4 | Agent commits under one injected identity (normally the host user), never a forged third-party one | Injected `GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity env + `pre-commit` hook (§6). Relaxed from the original "cannot commit as the human": since `github-integration-spike.md` §1 the agent commits *as* the user on purpose, so nothing needs re-authoring on adopt/merge/publish — safe because nothing lands without a human-gated write-back. |
 | G5 | Agent never commits to `master`/`main` | `pre-commit`/`pre-push` hook (§6) |
 | G6 | No data exfiltration / rogue pushes to remotes | Egress allowlist → Anthropic API only (§8) |
 | G7 | Subscription credential never persists in the image | Injected at `run` via env/secret (§7) |
@@ -285,18 +285,30 @@ the container is stopped and restarted (freeze/thaw, §9).
 
 ## 6. Git identity enforcement (G4, G5)
 
-**Forced identity** via the task env-file (§7):
+**Injected identity** via the task env-file (§7). Since
+`github-integration-spike.md` §1 the commit identity is normally the **host
+repo's own git user**, injected by the orchestrator via git's own
+`GIT_AUTHOR_*`/`GIT_COMMITTER_*` env vars so the agent **authors and commits as
+the user from the start** (this is a deliberate relaxation of G4 — see below —
+that removes the need to re-author the range on the way back into the host
+repo). It falls back to the fixed agent identity when the host repo has no user
+configured:
 
 ```sh
-GIT_AUTHOR_NAME="Adoption Agent"
-GIT_AUTHOR_EMAIL="agent@adoption.local"
-GIT_COMMITTER_NAME="Adoption Agent"
-GIT_COMMITTER_EMAIL="agent@adoption.local"
+GIT_AUTHOR_NAME="Ada Lovelace"        # the host repo's user.name / user.email,
+GIT_AUTHOR_EMAIL="ada@example.com"    # injected by the orchestrator as both the
+GIT_COMMITTER_NAME="Ada Lovelace"     # author and the committer
+GIT_COMMITTER_EMAIL="ada@example.com"
+AGENT_NAME="Adoption Agent"           # fallback identity when the host has none
+AGENT_EMAIL="agent@adoption.local"
 ```
 
-These override any `git config`, and the container can't see the host's global
-config anyway. Belt-and-suspenders hooks (`/opt/git-hooks`, enforced via
-`core.hooksPath`):
+These are git's own identity variables, so git honors them directly; the
+entrypoint also mirrors them into `git config user.name/user.email` (falling
+back to `AGENT_*`), and the container can't see the host's global config. This
+is **still a single, known identity** — the agent cannot commit as an arbitrary
+third party, it just now commits as the *user* rather than as a bot.
+Belt-and-suspenders hooks (`/opt/git-hooks`, enforced via `core.hooksPath`):
 
 `pre-commit`:
 ```sh
@@ -306,9 +318,10 @@ branch="$(git symbolic-ref --short HEAD)"
 case "$branch" in
   master|main) echo "refusing to commit on $branch" >&2; exit 1 ;;   # G5
 esac
+expected="${GIT_AUTHOR_EMAIL:-${AGENT_EMAIL:-agent@adoption.local}}"
 email="$(git config user.email || true)"
-[ "$email" = "agent@adoption.local" ] || {                            # G4
-  echo "refusing: commit identity is not the agent ($email)" >&2; exit 1; }
+[ "$email" = "$expected" ] || {                                       # G4
+  echo "refusing: commit identity is not $expected ($email)" >&2; exit 1; }
 ```
 
 `pre-push` (defense-in-depth; there is no network remote to push to anyway):

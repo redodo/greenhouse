@@ -370,6 +370,13 @@ export function reauthorRange(repoDir, base, head, author) {
 // rewritten tip so the caller's `git fetch … refs/heads/<taskBranch>` imports
 // the re-authored objects. No-op (returns the current tip) when the host has no
 // configured author or the base tip is unknown (can't scope the range).
+//
+// @deprecated 2026-07-23 — since commits-as-user (github-integration-spike.md
+// §1) the agent already authors/commits as the host user, so this reproduces
+// identical SHAs and is a no-op; it survives only to normalize *legacy*
+// agent-identity task branches (created before that change) on the way into the
+// host repo. Safe to remove once no such pre-commits-as-user task branches
+// remain to adopt/merge/publish.
 function reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseSha) {
   const tip = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
   const author = hostGitAuthor(hostRepoDir);

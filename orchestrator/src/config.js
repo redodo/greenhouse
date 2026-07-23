@@ -67,6 +67,12 @@ export const config = {
   // reopening the demo counts as "still interacting with it". Overridable
   // per-user via the Configuration modal (Orchestrator#previewIdleTimeoutMs).
   previewIdleTimeoutSec: Number(process.env.ADOPTION_PREVIEW_IDLE_TIMEOUT_SEC || 60),
+  // Fallback commit identity. Since github-integration-spike.md §1 the agent
+  // normally commits AS THE HOST USER (the host repo's own git user.name/email,
+  // injected at container launch as git's GIT_AUTHOR_*/GIT_COMMITTER_* vars), so
+  // no re-authoring is needed on the way back into the host repo. These are used
+  // only when the host repo has no user configured — the container still gets a
+  // valid, known identity.
   agentName: 'Adoption Agent',
   agentEmail: 'agent@adoption.local',
   protectedBranches: ['master', 'main', 'trunk'],
