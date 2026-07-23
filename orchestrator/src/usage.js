@@ -1,24 +1,24 @@
 // Claude subscription usage limits (5h session / weekly / weekly Fable),
 // fetched from the same account-usage endpoint Claude Code's own CLI and
 // claude.ai's "Usage limits" settings page read from — there is no public,
-// documented API for this. The endpoint and its Bearer-token auth (the same
-// `sk-ant-oat01-…` setup-token this app already stores per account, see
-// accounts.js) were confirmed by inspecting the Claude Code CLI binary's own
-// property accesses and by a live probe (an invalid token gets back a real
-// `401 authentication_error`, not a 404 — the endpoint exists and expects this
+// documented API for this. The endpoint and its Bearer-token auth were
+// confirmed by inspecting the Claude Code CLI binary's own property accesses
+// and by a live probe (an invalid token gets back a real `401
+// authentication_error`, not a 404 — the endpoint exists and expects this
 // auth). The exact response shape is NOT documented, so every field below is
 // read defensively: a shape we don't recognize just leaves that bucket null
 // rather than fabricating a number. This could change or break without
 // notice — it's not a stable contract Anthropic has committed to.
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 
-// A 403 here always means the same thing: every account this app holds comes
-// from `claude setup-token`, which mints an inference-only token that
-// permanently lacks the `user:profile` scope this endpoint requires (confirmed
-// by inspecting the Claude Code CLI binary) — a full `claude login` session
-// would have it, but this app doesn't support driving that flow yet. Surface
-// that plainly instead of a raw HTTP dump; UsageBars.tsx matches this exact
-// string to render it without the generic wrapper.
+// A 403 means a plain `claude setup-token` — this app's original, still-
+// default credential kind (accounts.js) — which mints an inference-only token
+// permanently lacking the `user:profile` scope this endpoint requires
+// (confirmed by inspecting the Claude Code CLI binary). A 'login' account
+// (Orchestrator#beginLogin, a full `claude auth login`) has that scope and
+// won't hit this; refreshUsage() prefers one when present. Surface the
+// setup-token case plainly instead of a raw HTTP dump; UsageBars.tsx matches
+// this exact string to render it without the generic wrapper.
 export const SCOPE_ERROR =
   'Usage limits require a full account login (not available with a setup-token)';
 

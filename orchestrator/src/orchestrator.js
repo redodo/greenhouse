@@ -24,6 +24,7 @@ import {
 } from './token.js';
 import { readAccounts, writeAccounts, newAccountId, publicAccount } from './accounts.js';
 import { fetchUsage } from './usage.js';
+import { refreshLogin } from './oauth.js';
 import { readSettings, writeSettings } from './settings.js';
 import { readChecksConfig, hasChecksConfig } from './checks.js';
 import {
@@ -830,6 +831,11 @@ export class Orchestrator extends EventEmitter {
   // Defaults/options for the request-creation form: Claude Code's own
   // configured model (informational), the valid model/effort choices, and the
   // user's app-level defaults (Configuration modal) that prefill new requests.
+  // `accounts` here is specifically the request-creation account picker's
+  // options, so it's filtered to setup-token accounts only — a 'login'
+  // account can't run a task (tokenForTask) and would just be a confusing,
+  // silently-overridden choice if offered here. TokenSettings' account
+  // management view uses listAccounts() directly to see both kinds.
   getConfig() {
     return {
       defaultModel: readClaudeDefaultModel(),
@@ -838,7 +844,7 @@ export class Orchestrator extends EventEmitter {
       defaultMaxConcurrent: this.config.maxConcurrent,
       defaultPreviewIdleTimeoutSec: this.config.previewIdleTimeoutSec,
       settings: readSettings(this.config.settingsFile),
-      accounts: this.listAccounts(),
+      accounts: this.listAccounts().filter((a) => a.type !== 'login'),
     };
   }
 
@@ -1958,25 +1964,53 @@ export class Orchestrator extends EventEmitter {
   // ---- usage limits (subscription 5h/weekly/weekly-Fable, usage.js) --------
   //
   // Polled on a timer (start()/stop()) and refreshed on demand (accounts
-  // changing, or the sidebar's manual refresh) against the default account —
-  // same "first account" convention as getTokenStatus()/tokenForTask(). Never
-  // throws: a failure (no account, network, unrecognized response) is stored
-  // as `this.usage.error` and the last-known good buckets are kept as-is so
-  // the UI can show stale-but-real numbers rather than blanking out.
+  // changing, or the sidebar's manual refresh). Prefers a 'login' account if
+  // one exists — it's the only kind that can actually return real numbers
+  // (see usage.js's SCOPE_ERROR) — else falls back to the first account (same
+  // "first account" convention as getTokenStatus()/tokenForTask(), just
+  // lower-priority here than a login account). A setup-token-only setup still
+  // hits SCOPE_ERROR, which is the correct, honest outcome. Never throws: a
+  // failure (no account, network, unrecognized response) is stored as
+  // `this.usage.error` and the last-known good buckets are kept as-is so the
+  // UI can show stale-but-real numbers rather than blanking out.
   async refreshUsage() {
-    const token = this.accounts[0]?.token;
-    if (!token) {
+    const account = this.accounts.find((a) => a.type === 'login') || this.accounts[0];
+    if (!account) {
       this.usage = { ...this.usage, error: 'no Claude account configured' };
       this.emit('usage:updated', this.usage);
       return this.usage;
     }
     try {
+      const token = await this.getAccessToken(account);
       this.usage = { ...(await fetchUsage(token)), error: null };
     } catch (e) {
       this.usage = { ...this.usage, error: (e && e.message) || String(e) };
     }
     this.emit('usage:updated', this.usage);
     return this.usage;
+  }
+
+  // A ready-to-use access token for `account`: a setup-token account's own
+  // stored token, unchanged (it's already long-lived); a 'login' account's
+  // accessToken, refreshed first via oauth.js's refreshLogin() if it's at/near
+  // expiry. Refreshed tokens are persisted back (quietly — no accounts:updated
+  // spam on every usage poll) so the next call reuses them rather than
+  // refreshing again. Throws LoginExpiredError (oauth.js) if the refresh_token
+  // itself is dead — refreshUsage surfaces that message as-is, distinct from a
+  // transient network failure.
+  async getAccessToken(account) {
+    if (!account) return '';
+    if ((account.type || 'setup-token') !== 'login') return account.token || '';
+    const EXPIRY_SKEW_MS = 60_000;
+    if (account.expiresAt && account.expiresAt - EXPIRY_SKEW_MS > now()) return account.accessToken || '';
+    const fresh = await refreshLogin({
+      refreshToken: account.refreshToken,
+      clientId: account.clientId,
+      scopes: account.scopes,
+    });
+    Object.assign(account, fresh);
+    writeAccounts(this.config.accountsFile, this.accounts);
+    return account.accessToken;
   }
 
   getUsage() {
@@ -1988,21 +2022,28 @@ export class Orchestrator extends EventEmitter {
   }
 
   // The raw token a task should run under: its selected account if set (and
-  // still present), else the first account as a default. Empty when none.
+  // still present and runnable), else the first runnable account as a
+  // default. Empty when none. A 'login' account never runs a task (see
+  // beginLogin) — its broader-than-inference scope has no business inside a
+  // sandboxed container, so it's skipped here even if explicitly selected.
   tokenForTask(task) {
+    const runnable = (a) => (a.type || 'setup-token') === 'setup-token';
     if (task && task.account_id) {
       const a = this.accounts.find((x) => x.id === task.account_id);
-      if (a) return a.token;
-      // account was removed since the task was created — fall back to the
-      // default so the task can still run rather than hard-failing.
+      if (a && runnable(a)) return a.token;
+      // account was removed, or isn't runnable — fall back to the default so
+      // the task can still run rather than hard-failing.
     }
-    return this.accounts[0] ? this.accounts[0].token : '';
+    const def = this.accounts.find(runnable);
+    return def ? def.token : '';
   }
 
   // Backward-compatible single-token status (App's "no token → tasks can't
-  // run" banner): reports the first/default account.
+  // run" banner): reports the first runnable (setup-token) account — a
+  // 'login'-only setup correctly still shows "no token", since tasks can't
+  // run under one (see tokenForTask).
   getTokenStatus() {
-    const a = this.accounts[0];
+    const a = this.accounts.find((x) => (x.type || 'setup-token') === 'setup-token');
     if (!a) return { present: false };
     const p = publicAccount(a);
     return { present: true, validPrefix: p.validPrefix, prefix: p.prefix, length: p.length, savedAt: p.savedAt };
@@ -2087,6 +2128,101 @@ export class Orchestrator extends EventEmitter {
     // safety timeout so a stalled browser login doesn't hang forever
     setTimeout(() => {
       if (this.tokenSetupProc === proc) proc.kill();
+    }, 5 * 60 * 1000);
+
+    return { started: true };
+  }
+
+  // Second, higher-privilege one-click flow: spawn `claude auth login
+  // --claudeai` (full interactive browser OAuth — a different CLI subcommand
+  // from `setup-token`, confirmed by inspecting the CLI binary) on the host,
+  // with CLAUDE_CONFIG_DIR pointed at a throwaway scratch dir so it can never
+  // read or clobber the invoking host user's own `~/.claude/.credentials.json`
+  // — this spawns on the host same as beginTokenSetup, but a login credential
+  // is higher-stakes than a setup-token (it's the human's actual claude.ai
+  // session, carrying `user:profile` and more, not just inference access).
+  // Same auto-open-browser UX as setup-token (both are the CLI's own
+  // OAuth-with-local-callback-listener flow under the hood); on success reads
+  // the resulting {accessToken, refreshToken, expiresAt, scopes} straight out
+  // of the scratch dir's .credentials.json (the same file+shape `claude auth
+  // login` itself writes, under its `claudeAiOauth` key) and saves it as a new
+  // 'login'-type account (accounts.js) — oauth.js's refreshLogin() keeps it
+  // alive going forward without ever spawning the CLI again. Emits
+  // 'login:setup' events mirroring token:setup's phases.
+  beginLogin({ label } = {}) {
+    if (this.loginProc) return { started: false, reason: 'already running' };
+    const emit = (phase, extra = {}) => this.emit('login:setup', { phase, ...extra });
+    const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-login-'));
+    const cleanup = () => {
+      try {
+        fs.rmSync(scratchDir, { recursive: true, force: true });
+      } catch {
+        /* best-effort — a leftover scratch dir under os.tmpdir() is harmless */
+      }
+    };
+    let buf = '';
+    let urlSent = false;
+
+    const proc = spawn('claude', ['auth', 'login', '--claudeai'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, CLAUDE_CONFIG_DIR: scratchDir },
+    });
+    this.loginProc = proc;
+    emit('started');
+
+    const onChunk = (d) => {
+      buf += d.toString();
+      if (!urlSent) {
+        const url = extractUrl(buf);
+        if (url) {
+          urlSent = true;
+          emit('url', { url }); // fallback link in case auto-open didn't fire
+        }
+      }
+    };
+    proc.stdout.on('data', onChunk);
+    proc.stderr.on('data', onChunk);
+
+    const finish = (code) => {
+      this.loginProc = null;
+      try {
+        if (code !== 0) throw new Error(`login exited with code ${code}`);
+        const raw = fs.readFileSync(path.join(scratchDir, '.credentials.json'), 'utf8');
+        const creds = JSON.parse(raw).claudeAiOauth;
+        if (!creds || !creds.accessToken || !creds.refreshToken || !creds.expiresAt) {
+          throw new Error('no credentials written — login did not complete');
+        }
+        const acct = {
+          id: newAccountId(),
+          label: String(label || '').trim() || 'Untitled',
+          type: 'login',
+          accessToken: creds.accessToken,
+          refreshToken: creds.refreshToken,
+          expiresAt: creds.expiresAt,
+          scopes: creds.scopes || [],
+          clientId: creds.clientId,
+          savedAt: now(),
+        };
+        this.accounts.push(acct);
+        this.persistAccounts();
+        emit('done', { status: publicAccount(acct) });
+      } catch (e) {
+        emit('failed', { error: String(e && e.message ? e.message : e) });
+      } finally {
+        cleanup();
+      }
+    };
+
+    proc.on('error', (e) => {
+      this.loginProc = null;
+      cleanup();
+      emit('failed', { error: `could not launch 'claude': ${e.message}` });
+    });
+    proc.on('close', finish);
+
+    // safety timeout so a stalled browser login doesn't hang forever
+    setTimeout(() => {
+      if (this.loginProc === proc) proc.kill();
     }, 5 * 60 * 1000);
 
     return { started: true };

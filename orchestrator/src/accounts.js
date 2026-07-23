@@ -3,13 +3,23 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { TOKEN_PREFIX } from './token.js';
 
-// Multiple Claude subscriptions ("accounts"), each a labelled long-lived
-// setup-token. Stored as a JSON array at config.accountsFile (mode 600 —
-// it holds raw tokens, like the single-token file it supersedes). The
+// Multiple Claude subscriptions ("accounts"), each either a labelled
+// long-lived setup-token or a labelled full-login OAuth credential (see
+// oauth.js). Stored as a JSON array at config.accountsFile (mode 600 — it
+// holds raw tokens, like the single-token file it supersedes). The
 // pre-multi-account single token file (config.tokenFile) is migrated in on
 // first load; see Orchestrator#loadAccounts.
 //
-// Shape on disk: [{ id, label, token, savedAt }].
+// Shape on disk:
+//   setup-token (default when `type` is absent — every account predates the
+//   `type` field): { id, label, token, savedAt }
+//   login (from Orchestrator#beginLogin):
+//   { id, label, type: 'login', accessToken, refreshToken, expiresAt, scopes,
+//     clientId, savedAt }
+// A login account is never baked into a task's sandboxed container (see
+// Orchestrator#tokenForTask) — only ever used host-side to fetch usage data,
+// to keep its broader-than-inference scope's blast radius down to this
+// process alone.
 
 export function readAccounts(file) {
   try {
@@ -30,12 +40,25 @@ export function newAccountId() {
 }
 
 // Public view of one account for the UI/config: same present/shape/savedAt
-// fields as token.js's tokenStatus, plus id+label, but never the raw token.
+// fields as token.js's tokenStatus, plus id+label+type, but never a raw
+// token/accessToken/refreshToken.
 export function publicAccount(a) {
+  const type = a.type === 'login' ? 'login' : 'setup-token';
+  if (type === 'login') {
+    return {
+      id: a.id,
+      label: a.label || 'Untitled',
+      type,
+      present: true,
+      scopes: a.scopes || [],
+      savedAt: a.savedAt,
+    };
+  }
   const raw = a.token || '';
   return {
     id: a.id,
     label: a.label || 'Untitled',
+    type,
     present: true,
     validPrefix: raw.startsWith(TOKEN_PREFIX),
     prefix: raw.slice(0, 14),
