@@ -10,6 +10,11 @@ import type { UsageBucket, UsageStatus } from './env';
 // available (no account configured, fetch failed, or the response didn't have
 // a matching field) rather than showing a fabricated number.
 
+// Mirrors the literal string orchestrator/src/usage.js throws for a 403 (setup-tokens
+// permanently lack the scope the usage endpoint requires) — matched here to render a
+// clean message instead of falling through to the generic "unavailable (...)" case.
+const SCOPE_ERROR = 'Usage limits require a full account login (not available with a setup-token)';
+
 function levelColor(utilization: number | null | undefined): string {
   if (utilization == null) return 'var(--border)';
   if (utilization >= 90) return 'var(--status-error)';
@@ -152,6 +157,8 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
                       </a>
                     )}
                   </>
+                ) : usage.error === SCOPE_ERROR ? (
+                  <>{SCOPE_ERROR}.</>
                 ) : (
                   `Usage data unavailable (${usage.error})`
                 )}

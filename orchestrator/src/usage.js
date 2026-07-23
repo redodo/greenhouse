@@ -12,6 +12,16 @@
 // notice — it's not a stable contract Anthropic has committed to.
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 
+// A 403 here always means the same thing: every account this app holds comes
+// from `claude setup-token`, which mints an inference-only token that
+// permanently lacks the `user:profile` scope this endpoint requires (confirmed
+// by inspecting the Claude Code CLI binary) — a full `claude login` session
+// would have it, but this app doesn't support driving that flow yet. Surface
+// that plainly instead of a raw HTTP dump; UsageBars.tsx matches this exact
+// string to render it without the generic wrapper.
+export const SCOPE_ERROR =
+  'Usage limits require a full account login (not available with a setup-token)';
+
 function bucket(raw) {
   if (!raw || typeof raw.utilization !== 'number') return null;
   const resetsAt = raw.resets_at ? Date.parse(raw.resets_at) : NaN;
@@ -45,6 +55,7 @@ export async function fetchUsage(token, fetchImpl = fetch) {
     },
   });
   if (!res.ok) {
+    if (res.status === 403) throw new Error(SCOPE_ERROR);
     const body = await res.text().catch(() => '');
     throw new Error(`usage fetch failed: HTTP ${res.status}${body ? ` — ${body.slice(0, 200)}` : ''}`);
   }
