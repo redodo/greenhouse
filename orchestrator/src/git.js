@@ -388,12 +388,17 @@ function reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseSha) {
   return rewritten;
 }
 
-// --- Adopt -------------------------------------------------------------------
-// Import the task's work into the host repo as a NEW branch. Never touches the
-// base branch, HEAD, or the working tree — it only creates a ref. The base
-// branch was just the starting point the agent built on; the human decides how
-// to integrate the new branch (merge/PR) afterward.
-export function adopt({ hostRepoDir, cloneRepoDir, taskBranch, newBranch, baseSha }) {
+// --- Materialize a task branch in the host repo ------------------------------
+// Turn a clone's task branch into a real LOCAL branch in the host repo:
+// re-author to the host git author if needed (a no-op now that the agent
+// commits as the user — github-integration-spike.md §1 — so this only rewrites
+// legacy agent-identity ranges), bring the objects across, and point
+// `newBranch` at the (possibly rewritten) tip. Never touches the base branch,
+// HEAD, or the working tree — it only creates a ref. This is the shared seam
+// between Adopt and a future Publish-to-GitHub (being scoped as a separate
+// task): both materialize the branch host-side, and Publish additionally
+// pushes it to the remote.
+export function materializeBranch({ hostRepoDir, cloneRepoDir, taskBranch, newBranch, baseSha }) {
   if (!newBranch) throw new Error('a branch name is required');
 
   // never clobber an existing branch
@@ -408,6 +413,15 @@ export function adopt({ hostRepoDir, cloneRepoDir, taskBranch, newBranch, baseSh
   gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
   gitOrThrow(hostRepoDir, ['branch', newBranch, sha]);
   return { branch: newBranch, sha };
+}
+
+// --- Adopt -------------------------------------------------------------------
+// Import the task's work into the host repo as a NEW branch. The base branch was
+// just the starting point the agent built on; the human decides how to integrate
+// the new branch (merge/PR) afterward. Adopt is exactly "materialize the branch
+// and stop" — the thin wrapper keeps that intent named at the call site.
+export function adopt(args) {
+  return materializeBranch(args);
 }
 
 // Thrown specifically when the merge itself conflicts (as opposed to setup
