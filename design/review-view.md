@@ -141,6 +141,7 @@ Mapping to MCP tools (`mcp-contract.md` §4.4):
 | `dispute_comment`   | insert `comment(author='agent')`; `thread.agent_action='dispute'`        |
 | `resolve_comment`   | insert `comment(author='agent', linked_commits=[…])`; `agent_action='resolve'` — status untouched, only a human resolving (setThreadStatus) sets `thread.status='resolved'` |
 | _(untouched)_       | no change; `agent_action=NULL`, `status='open'` (see §7 defer)           |
+| `suggest_task`      | insert `task_suggestion(comment_id=thread.id, …)` (`mcp-contract.md` §4.3b) — doesn't touch the thread row itself; the UI joins matching rows in as `thread.suggestions` (usually 0 or 1, but calling it more than once against the same comment_id is allowed — e.g. to refine an earlier suggestion — and every one renders its own "create this follow-up" button, or, once filed, a link) alongside the thread's comments |
 
 ---
 

@@ -18,6 +18,8 @@ import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 import { DiffUnifiedIcon, DiffSplitIcon } from './icons';
 import ChecksTab from './ChecksTab';
+import { TaskSuggestionStrip } from './TaskSuggestion';
+import { summarize } from './textPreview';
 import CheckOutputSheet from './CheckOutputSheet';
 
 export type DiffLayout = 'unified' | 'split';
@@ -2126,13 +2128,6 @@ function ReviewNoteBox({
   );
 }
 
-// Plain-text preview of a comment body for the collapsed-thread bar: strip
-// Markdown images (the common case is a screenshot) and collapse whitespace.
-function summarize(body: string): string {
-  const text = body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
-  return text.length > 100 ? `${text.slice(0, 100)}…` : text;
-}
-
 export function ThreadCard({
   thread,
   taskId,
@@ -2177,10 +2172,14 @@ export function ThreadCard({
   };
   // An unsent pending comment (never seen by the agent) can be discarded
   // outright; anything already submitted carries history and can't be deleted.
+  // A suggested follow-up counts as the agent having acted on it too, even
+  // without a reply/dispute/resolve alongside it (mirrors the server-side
+  // guard in Orchestrator#deleteThread).
   const deletable =
     thread.submitted === 0 &&
     !thread.agent_action &&
-    !thread.comments.some((c) => c.author === 'agent');
+    !thread.comments.some((c) => c.author === 'agent') &&
+    thread.suggestions.length === 0;
   const deleteThread = async () => {
     if (!window.confirm('Delete this pending comment? This cannot be undone.')) return;
     await window.api.deleteThread(taskId, thread.id);
@@ -2204,6 +2203,9 @@ export function ThreadCard({
           )}
           <span className="show-resolved">Show resolved</span>
         </button>
+        {/* Rendered even collapsed — a suggested follow-up stays actionable
+            regardless of the thread's own resolved/collapsed state. */}
+        <TaskSuggestionStrip suggestions={thread.suggestions} />
       </div>
     );
   }
@@ -2240,6 +2242,8 @@ export function ThreadCard({
           )}
         </div>
       ))}
+
+      <TaskSuggestionStrip suggestions={thread.suggestions} />
 
       {!readOnly && (
         <div className="thread-reply">

@@ -1059,8 +1059,12 @@ export class Orchestrator extends EventEmitter {
       ];
     }
     // Live-preview variants ride alongside the conversation so the renderer can
-    // attach each to the submission (turn_id) it was advertised under.
-    return { messages, previews: this.listPreviews(taskId) };
+    // attach each to the submission (turn_id) it was advertised under. Same
+    // for general (non-comment-anchored) task suggestions — the renderer
+    // attaches those by turn_id too; comment-anchored ones render inline in
+    // their thread instead (see getReview) but are still included here so
+    // nothing needs a second fetch to resolve one either way.
+    return { messages, previews: this.listPreviews(taskId), suggestions: this.listTaskSuggestions(taskId) };
   }
 
   // ---- review view (review-view.md) ----------------------------------------
@@ -1279,6 +1283,7 @@ export class Orchestrator extends EventEmitter {
     } catch (e) {
       error = String(e.message || e);
     }
+    const suggestions = this.listTaskSuggestions(taskId);
     const threads = this.db
       .prepare(`SELECT * FROM thread WHERE task_id=? ORDER BY created_at`)
       .all(taskId)
@@ -1287,6 +1292,12 @@ export class Orchestrator extends EventEmitter {
         comments: this.db
           .prepare(`SELECT * FROM comment WHERE thread_id=? ORDER BY created_at`)
           .all(t.id),
+        // An array, not just the newest one: the agent can suggest_task the
+        // same comment_id more than once across review rounds (e.g. to refine
+        // an earlier suggestion), and every one of them deserves its own
+        // button/link — same "call it more than once, they all render" model
+        // as serve_preview's variants.
+        suggestions: suggestions.filter((s) => s.comment_id === t.id),
       }));
     let commits = [];
     try {
@@ -1637,7 +1648,15 @@ export class Orchestrator extends EventEmitter {
     const agentComment = this.db
       .prepare(`SELECT 1 FROM comment WHERE thread_id=? AND author='agent' LIMIT 1`)
       .get(threadId);
-    if (th.submitted !== 0 || th.agent_action || agentComment) {
+    // suggest_task can attach a suggestion to a thread without also replying/
+    // disputing/resolving it, so agent_action/agentComment alone don't prove
+    // the agent left it untouched — check task_suggestion directly too, or a
+    // later human reply (which resets submitted back to 0, mcp-contract.md
+    // §4.4) would make an already-suggested-from thread look freshly unsent.
+    const hasSuggestion = this.db
+      .prepare(`SELECT 1 FROM task_suggestion WHERE comment_id=? LIMIT 1`)
+      .get(threadId);
+    if (th.submitted !== 0 || th.agent_action || agentComment || hasSuggestion) {
       throw new Error('only an unsent pending comment can be deleted');
     }
     this.db.prepare(`DELETE FROM comment WHERE thread_id=?`).run(threadId);
@@ -2771,6 +2790,12 @@ export class Orchestrator extends EventEmitter {
         // so nothing is served yet — launchPreview re-runs `command` on demand.
         this.insertPreview(taskId, payload);
         break;
+      case 'suggest_task':
+        // Non-terminal: record a proposed follow-up request. Creates nothing —
+        // the human turns it into a real task via createTaskFromSuggestion,
+        // triggered from the button this renders as (mcp-contract.md §4.3b).
+        this.insertTaskSuggestion(taskId, payload);
+        break;
     }
     this.emit('task:updated', this.getTask(taskId));
   }
@@ -3090,6 +3115,22 @@ export class Orchestrator extends EventEmitter {
     this.db.prepare(`DELETE FROM preview WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM turn WHERE task_id=?`).run(taskId);
+    // Suggestions this task made die with it. Suggestions this task was ITSELF
+    // spun off from (another task's suggestion whose created_task_id points
+    // here) get un-linked instead of deleted, so that originating comment/
+    // message offers its "Create request" button again rather than a link to
+    // a task that no longer exists.
+    this.db.prepare(`DELETE FROM task_suggestion WHERE task_id=?`).run(taskId);
+    const spunFrom = this.db
+      .prepare(`SELECT id, task_id, comment_id FROM task_suggestion WHERE created_task_id=?`)
+      .all(taskId);
+    if (spunFrom.length) {
+      this.db.prepare(`UPDATE task_suggestion SET created_task_id=NULL WHERE created_task_id=?`).run(taskId);
+      for (const s of spunFrom) {
+        this.emit('task_suggestion:updated', { taskId: s.task_id, suggestion: this.getTaskSuggestion(s.id) });
+        if (s.comment_id) this.emit('thread:updated', { taskId: s.task_id, threadId: s.comment_id });
+      }
+    }
     this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);
     this.emit('task:deleted', { taskId });
     return true;
@@ -3192,5 +3233,73 @@ export class Orchestrator extends EventEmitter {
 
   listPreviews(taskId) {
     return this.db.prepare(`SELECT * FROM preview WHERE task_id=? ORDER BY created_at`).all(taskId);
+  }
+
+  // ---- suggested follow-up requests (mcp-contract.md §4.3b) ----------------
+
+  // Persist one suggest_task advert. `comment_id` is a thread id (same meaning
+  // as everywhere else in the protocol) — only attached if it actually
+  // resolves to one of this task's own threads, so a stale/foreign id just
+  // falls back to a general (turn-linked) suggestion rather than erroring the
+  // turn out.
+  insertTaskSuggestion(taskId, p) {
+    if (!p || !String(p.title || '').trim() || !String(p.request_text || '').trim()) return;
+    const task = this.getTask(taskId);
+    let commentId = null;
+    if (typeof p.comment_id === 'string' && p.comment_id) {
+      const th = this.db.prepare(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(p.comment_id, taskId);
+      if (th) commentId = th.id;
+    }
+    const id = randomUUID().slice(0, 8);
+    this.db
+      .prepare(
+        `INSERT INTO task_suggestion (id,task_id,turn_id,comment_id,title,request_text,base_branch,created_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        id, taskId, this.runningTurnId(taskId), commentId,
+        String(p.title).trim(), String(p.request_text), p.base_branch || task.base_branch, now(),
+      );
+    const suggestion = this.getTaskSuggestion(id);
+    this.emit('task_suggestion:added', { taskId, suggestion });
+    // A comment-anchored suggestion renders inline in its thread (ThreadCard),
+    // so it rides the same thread:updated invalidation ReviewView/RequestDetail
+    // already reload on, rather than a bespoke listener.
+    if (commentId) this.emit('thread:updated', { taskId, threadId: commentId });
+    return id;
+  }
+
+  getTaskSuggestion(id) {
+    return this.db.prepare(`SELECT * FROM task_suggestion WHERE id=?`).get(id);
+  }
+
+  listTaskSuggestions(taskId) {
+    return this.db.prepare(`SELECT * FROM task_suggestion WHERE task_id=? ORDER BY created_at`).all(taskId);
+  }
+
+  // Human-triggered only (never the agent): turn a suggestion into a real
+  // DRAFT task in the same project, pre-filled from the agent's suggested
+  // fields — exactly what "New request" itself creates, so the human gets the
+  // same edit/save-draft/submit compose form rather than anything created
+  // directly. Idempotent re-click (the button becomes a link once
+  // created_task_id is set, but a stale double-invoke shouldn't file a
+  // second draft) as long as that draft hasn't since been deleted.
+  createTaskFromSuggestion(suggestionId) {
+    const sug = this.getTaskSuggestion(suggestionId);
+    if (!sug) throw new Error('no such suggestion');
+    if (sug.created_task_id && this.getTask(sug.created_task_id)) return sug.created_task_id;
+    const source = this.getTask(sug.task_id);
+    if (!source) throw new Error('the request this was suggested from no longer exists');
+    const draftId = this.createDraft({ projectId: source.project_id });
+    this.updateDraft(draftId, {
+      title: sug.title,
+      requestText: sug.request_text,
+      baseBranch: sug.base_branch || source.base_branch,
+    });
+    this.db.prepare(`UPDATE task_suggestion SET created_task_id=? WHERE id=?`).run(draftId, suggestionId);
+    const suggestion = this.getTaskSuggestion(suggestionId);
+    this.emit('task_suggestion:updated', { taskId: sug.task_id, suggestion });
+    if (sug.comment_id) this.emit('thread:updated', { taskId: sug.task_id, threadId: sug.comment_id });
+    return draftId;
   }
 }

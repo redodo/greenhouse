@@ -274,6 +274,39 @@ const TOOLS = [
     },
   },
   {
+    name: 'suggest_task',
+    description:
+      'Propose filing a separate follow-up request for work you intentionally left out of scope ' +
+      '(too big to fold into this one, or a tangent worth its own review). This creates NOTHING — ' +
+      'the human sees a button with your title/description pre-filled and decides whether to ' +
+      'create it, edit it first, or ignore it. Non-terminal: keep working, or call your terminal ' +
+      'tool, right after.',
+    inputSchema: {
+      type: 'object',
+      required: ['title', 'request_text'],
+      properties: {
+        title: { type: 'string', description: 'Short title for the follow-up request.' },
+        request_text: {
+          type: 'string',
+          description:
+            'The description that pre-fills the follow-up\'s form — write it as if filing the ' +
+            'request yourself. No image attachments here (unlike other free-text fields) — this ' +
+            'text is only ever a starting draft, not a message shown as-is.',
+        },
+        base_branch: {
+          type: 'string',
+          description: 'Base branch for the follow-up. Defaults to this task\'s own base branch.',
+        },
+        comment_id: {
+          type: 'string',
+          description:
+            'If this follows up on a specific review comment, its comment_id — the suggestion ' +
+            'then renders inline in that comment thread instead of the general conversation.',
+        },
+      },
+    },
+  },
+  {
     name: 'reply_to_comment',
     description: 'Thread a reply to a review comment. Non-terminal.',
     inputSchema: {

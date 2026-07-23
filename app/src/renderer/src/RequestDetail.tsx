@@ -1,11 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Account, ActivityItem, Message, Preview, Project, Task, Thread } from './env';
+import type { Account, ActivityItem, Message, Preview, Project, Task, TaskSuggestion, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
+import { TaskSuggestionStrip } from './TaskSuggestion';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
@@ -17,20 +18,24 @@ import RichTextArea from './richtext';
 function useConversation(taskId: string): {
   messages: Message[];
   previews: Preview[];
+  suggestions: TaskSuggestion[];
   loading: boolean;
 } {
   const [messages, setMessages] = useState<Message[]>([]);
   const [previews, setPreviews] = useState<Preview[]>([]);
+  const [suggestions, setSuggestions] = useState<TaskSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let alive = true;
     setMessages([]);
     setPreviews([]);
+    setSuggestions([]);
     setLoading(true);
     window.api.getConversation(taskId).then((r) => {
       if (!alive) return;
       setMessages(r.messages);
       setPreviews(r.previews ?? []);
+      setSuggestions(r.suggestions ?? []);
       setLoading(false);
     });
     const off = window.api.onEvent(({ name, data }) => {
@@ -41,6 +46,11 @@ function useConversation(taskId: string): {
         setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
       } else if (name === 'preview:added' && data.taskId === taskId) {
         setPreviews((prev) => [...prev, data.preview as Preview]);
+      } else if (name === 'task_suggestion:added' && data.taskId === taskId) {
+        setSuggestions((prev) => [...prev, data.suggestion as TaskSuggestion]);
+      } else if (name === 'task_suggestion:updated' && data.taskId === taskId) {
+        const updated = data.suggestion as TaskSuggestion;
+        setSuggestions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
       }
     });
     return () => {
@@ -48,7 +58,7 @@ function useConversation(taskId: string): {
       off();
     };
   }, [taskId]);
-  return { messages, previews, loading };
+  return { messages, previews, suggestions, loading };
 }
 
 // Which of `keys` just arrived live and are worth animating in. Suppresses the
@@ -157,6 +167,7 @@ function MessageCard({
   msg,
   threads,
   previews,
+  suggestions,
   taskId,
   readOnly,
   onOpenFiles,
@@ -165,6 +176,7 @@ function MessageCard({
   msg: Message;
   threads: Thread[];
   previews: Preview[];
+  suggestions: TaskSuggestion[];
   taskId: string;
   readOnly: boolean;
   onOpenFiles: () => void;
@@ -209,6 +221,7 @@ function MessageCard({
         </div>
       )}
       <PreviewStrip previews={previews} taskId={taskId} />
+      <TaskSuggestionStrip suggestions={suggestions} />
       {msgThreads.length > 0 && (
         <div className="msg-card-threads">
           {msgThreads.map((t) => (
@@ -673,7 +686,12 @@ export default function RequestDetail({
     setTab('files');
   };
   const { items: activity, ready: activityReady } = useActivity(task.id);
-  const { messages, previews, loading: conversationLoading } = useConversation(task.id);
+  const {
+    messages,
+    previews,
+    suggestions,
+    loading: conversationLoading,
+  } = useConversation(task.id);
   // Fetched once for the "account: X" badge below — same config the compose
   // forms (DraftDetail/NewRequestWindow) use to resolve account_id to a label.
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -1176,6 +1194,17 @@ export default function RequestDetail({
       }),
   ].sort((a, b) => a.ts - b.ts);
 
+  // General (non-comment) suggestions attach to their turn's own message
+  // (above), but a turn can end without ever producing one — e.g. it crashes
+  // mid-turn after already calling suggest_task, landing the task in FAILED
+  // with no questions/submission message at all. Anything whose turn_id isn't
+  // claimed by some message still needs to render somewhere, so it gets a
+  // trailing spot at the end of the timeline instead of silently vanishing.
+  const claimedTurnIds = new Set(messages.filter((m) => m.turn_id).map((m) => m.turn_id));
+  const orphanedSuggestions = suggestions.filter(
+    (s) => !s.comment_id && !claimedTurnIds.has(s.turn_id),
+  );
+
   // Which timeline entries just arrived live (agent posted, human replied, a
   // commit push landed) so only those ease in — not the whole track on initial
   // load or when switching back to this tab/task. Keys mirror the map below.
@@ -1480,6 +1509,11 @@ export default function RequestDetail({
                             ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
                             : []
                         }
+                        suggestions={
+                          entry.msg.turn_id
+                            ? suggestions.filter((s) => s.turn_id === entry.msg.turn_id && !s.comment_id)
+                            : []
+                        }
                         taskId={task.id}
                         readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
                         onOpenFiles={() => setTab('files')}
@@ -1528,6 +1562,8 @@ export default function RequestDetail({
                 )}
               </div>
             )}
+
+            {orphanedSuggestions.length > 0 && <TaskSuggestionStrip suggestions={orphanedSuggestions} />}
 
             {task.error && (
               <section className="status-line">

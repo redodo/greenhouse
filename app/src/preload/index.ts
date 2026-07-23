@@ -168,6 +168,8 @@ const api = {
     }>,
   closePreview: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'closePreview', { taskId }),
+  createTaskFromSuggestion: (suggestionId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'createTaskFromSuggestion', { suggestionId }) as Promise<string>,
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url) as Promise<boolean>,
   refreshUpstream: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'refreshUpstream', { taskId }),

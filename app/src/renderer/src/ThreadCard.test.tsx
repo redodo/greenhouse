@@ -29,6 +29,7 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     agent_action: null,
     submitted: 0,
     comments: [humanComment()],
+    suggestions: [],
     ...overrides,
   };
 }
@@ -38,6 +39,8 @@ function installApi() {
     deleteThread: vi.fn().mockResolvedValue(undefined),
     setThreadStatus: vi.fn().mockResolvedValue(undefined),
     replyToThread: vi.fn().mockResolvedValue(undefined),
+    createTaskFromSuggestion: vi.fn().mockResolvedValue('new-task-id'),
+    openTaskWindow: vi.fn(),
   };
   (window as unknown as { api: typeof api }).api = api;
   return api;
@@ -161,5 +164,111 @@ describe('ThreadCard resolved collapse', () => {
     await userEvent.click(screen.getByTitle('Collapse'));
     expect(screen.getByText('Show resolved')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: /Reply…/ })).toBeNull();
+  });
+});
+
+function makeSuggestion(overrides: Partial<import('./env').TaskSuggestion> = {}): import('./env').TaskSuggestion {
+  return {
+    id: 's1',
+    task_id: 't1',
+    turn_id: 'turn1',
+    comment_id: 'th1',
+    title: 'Split this into its own request',
+    request_text: 'This is too big to fold in here.',
+    base_branch: 'main',
+    created_task_id: null,
+    created_at: 0,
+    ...overrides,
+  };
+}
+
+describe('ThreadCard suggested follow-up', () => {
+  beforeEach(() => {
+    installApi();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders nothing extra when the thread has no suggestion', () => {
+    render(<ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />);
+    expect(screen.queryByText('Suggested follow-up')).toBeNull();
+  });
+
+  it('shows a Create request button for an unfiled suggestion', () => {
+    render(
+      <ThreadCard
+        thread={makeThread({ agent_action: 'dispute', suggestions: [makeSuggestion()] })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.getByText('Split this into its own request')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create request' })).toBeTruthy();
+  });
+
+  it('shows a link instead once the suggestion has a created_task_id', () => {
+    render(
+      <ThreadCard
+        thread={makeThread({
+          agent_action: 'dispute',
+          suggestions: [makeSuggestion({ created_task_id: 'filed-id' })],
+        })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Create request' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Split this into its own request/ })).toBeTruthy();
+  });
+
+  it('shows every suggestion anchored to the thread, not just the first', () => {
+    render(
+      <ThreadCard
+        thread={makeThread({
+          agent_action: 'dispute',
+          suggestions: [
+            makeSuggestion({ id: 's1', title: 'First suggested follow-up' }),
+            makeSuggestion({ id: 's2', title: 'Second suggested follow-up' }),
+          ],
+        })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.getByText('First suggested follow-up')).toBeTruthy();
+    expect(screen.getByText('Second suggested follow-up')).toBeTruthy();
+  });
+
+  it('keeps a suggestion visible when the thread is resolved and collapsed', () => {
+    render(
+      <ThreadCard
+        thread={makeThread({
+          status: 'resolved',
+          agent_action: 'dispute',
+          suggestions: [makeSuggestion()],
+        })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.getByText('Show resolved')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create request' })).toBeTruthy();
+  });
+
+  it('disables Delete on an unsent thread once a suggestion is attached', () => {
+    render(
+      <ThreadCard
+        thread={makeThread({ suggestions: [makeSuggestion()] })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 });

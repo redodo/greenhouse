@@ -70,6 +70,13 @@ export function buildPrompt(reason, task, extra = {}) {
     `and ideally a \`poster\` screenshot. Call it once per variant if you built alternatives — ` +
     `the human can launch and compare each. Don't rely on a server you started yourself ` +
     `staying up (the container is frozen during review); the \`command\` is re-run on launch. ` +
+    `If part of the request (or of a review comment) is really its own separate piece of work ` +
+    `— too big to fold into this one, or a tangent worth its own review — don't silently drop ` +
+    `it or cram it in: call \`suggest_task\` (non-terminal) with a title and description for it. ` +
+    `This creates nothing by itself; the human sees your suggestion as a button (pre-filled, ` +
+    `editable) and decides whether to file it. Pass the review comment's \`comment_id\` when ` +
+    `you are responding to one, so the suggestion renders inline with that reply instead of ` +
+    `loose in the conversation. ` +
     `This turn is one continuous session — nothing resumes you automatically. A background ` +
     `subagent you dispatch does not report back into some later turn, and there is no "I'll ` +
     `continue once it's done" — you only make progress while you keep working right now, so ` +

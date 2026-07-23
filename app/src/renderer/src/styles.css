@@ -5172,6 +5172,9 @@ tr.hunk.gap-only td {
 .linked code {
   margin-left: 4px;
 }
+.thread .task-suggestion {
+  margin-top: 6px;
+}
 .thread-reply {
   margin-top: 6px;
   display: flex;
@@ -5878,6 +5881,65 @@ code {
 .preview-card-label {
   font-weight: 600;
   color: var(--text);
+}
+
+/* A suggested follow-up request (suggest_task) — a button pre-filling the
+   New request form, or, once filed (created_task_id set), a link to it.
+   Shown under a message's own content (TaskSuggestionStrip) or inline in a
+   review comment thread it answers (ThreadCard). */
+.task-suggestion-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+.task-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+}
+.task-suggestion.linked {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  border-style: solid;
+}
+.ts-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.ts-title {
+  font-weight: 600;
+  color: var(--text);
+  font-size: 13px;
+}
+.ts-body {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ts-create {
+  align-self: flex-start;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.ts-link {
+  background: transparent;
+  border: none;
+  color: var(--status-info);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0;
+}
+.ts-link:hover {
+  text-decoration: underline;
 }
 /* Poster / launch button: the still image with a "▶ Launch" overlay, or a
    dashed placeholder when the agent didn't attach a screenshot. */

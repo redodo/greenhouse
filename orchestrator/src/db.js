@@ -171,12 +171,35 @@ CREATE TABLE IF NOT EXISTS check_run (
   created_at  INTEGER NOT NULL
 );
 
+-- A follow-up request the agent proposed but did NOT create (suggest_task,
+-- mcp-contract.md §4.3b) — filing it is always the human's call. comment_id
+-- (a thread id, same meaning as everywhere else in the protocol) is set when
+-- the suggestion answers a specific review comment, in which case it renders
+-- inline in that thread instead of the general conversation; turn_id is used
+-- instead to attach it to that turn's message when comment_id is absent.
+-- created_task_id is filled in once a human turns it into a real (draft or
+-- started) task — Orchestrator#deleteTask clears it back to NULL if that task
+-- is later deleted, so the suggestion offers its button again.
+CREATE TABLE IF NOT EXISTS task_suggestion (
+  id              TEXT PRIMARY KEY,
+  task_id         TEXT NOT NULL,     -- the task that suggested it
+  turn_id         TEXT,              -- turn that suggested it
+  comment_id      TEXT,              -- thread id this follows up on, or NULL
+  title           TEXT NOT NULL,
+  request_text    TEXT NOT NULL,
+  base_branch     TEXT NOT NULL,
+  created_task_id TEXT,              -- set once a human files it
+  created_at      INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_message_task ON message(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
 CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_task_suggestion_task ON task_suggestion(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_task_suggestion_created_task ON task_suggestion(created_task_id);
 CREATE INDEX IF NOT EXISTS idx_check_run_task ON check_run(task_id, created_at);
 `;
 

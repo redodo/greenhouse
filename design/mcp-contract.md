@@ -72,6 +72,7 @@ Tools split into two kinds:
 | `ask_human`          | terminal     |
 | `submit_for_review`  | terminal     |
 | `serve_preview`      | non-terminal |
+| `suggest_task`       | non-terminal |
 | `reply_to_comment`   | non-terminal |
 | `dispute_comment`    | non-terminal |
 | `resolve_comment`    | non-terminal |
@@ -192,6 +193,48 @@ storage (§7). Launch happens later, host-side and human-triggered
 (`launchPreview`): thaw the container (`podman start` — *not* a Claude resume),
 re-run `command`, health-check the port, hand the iframe a
 `http://127.0.0.1:<hostPort><path>` URL.
+
+---
+
+### 4.3b `suggest_task` — non-terminal
+
+Propose filing a **separate follow-up request** for work intentionally left out
+of scope — the "this seems too big to fix right now" case, whether that's the
+agent's own call mid-implementation or something a review comment asked for
+that doesn't belong in this task. This tool creates **nothing**: it only
+records a suggestion the human can turn into a real task, exactly mirroring
+the "human decides" boundary Adopt/Merge already enforce for code.
+
+```jsonc
+// input
+{
+  "title": "string",          // short title for the follow-up request
+  "request_text": "string",   // pre-fills the follow-up's description — write it
+                              //   as if filing the request yourself
+  "base_branch": "string?",   // defaults to this task's own base branch
+  "comment_id": "string?"     // if this follows up on a specific review comment,
+                              //   its comment_id (§4.4) — renders inline in that
+                              //   thread instead of the general conversation
+}
+// result
+{ "ok": true }
+```
+
+No image attachments (unlike every other free-text field, §7) — `request_text`
+is only ever a starting draft for a compose form, never shown as a message
+as-is, so there is nothing for a screenshot reference to attach to.
+
+**Orchestrator:** persist a `task_suggestion` row (`comment_id` validated against
+this task's own threads; an unresolved/foreign id just falls back to a
+general, turn-linked suggestion instead of erroring the call out). The human
+sees it as a button — pre-filled title/description/base-branch — either inline
+in the review comment thread it answers, or attached to the turn's own message
+in the conversation. Clicking it (`createTaskFromSuggestion`, human-triggered
+only) creates a normal **DRAFT** task in the same project (§2a) — the same
+compose form "New request" itself produces, so the human can edit, "Save
+draft", or "Submit request" exactly as they would their own — and the
+suggestion's card flips from a button to a link to it. Deleting that task
+un-links it (the card reverts to the button) rather than leaving a dead link.
 
 ---
 

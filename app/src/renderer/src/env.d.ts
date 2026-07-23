@@ -76,6 +76,11 @@ export type Thread = {
   agent_action: string | null;
   submitted: number;
   comments: Comment[];
+  // Follow-up requests the agent suggested in response to this comment
+  // (suggest_task, mcp-contract.md §4.3b) — usually 0 or 1, but the agent can
+  // suggest_task the same comment_id more than once across review rounds.
+  // Joined in server-side.
+  suggestions: TaskSuggestion[];
 };
 export type Commit = {
   sha: string;
@@ -154,6 +159,22 @@ export type Preview = {
   port: number;
   path: string;
   poster: string | null;
+  created_at: number;
+};
+
+// A follow-up request the agent proposed (suggest_task) but did not create —
+// filing it is always the human's call (mcp-contract.md §4.3b). Renders as a
+// button pre-filling the New request compose form; once created_task_id is
+// set, the same card becomes a link to it instead.
+export type TaskSuggestion = {
+  id: string;
+  task_id: string;
+  turn_id: string | null;
+  comment_id: string | null; // a thread id, or null for a general (turn-linked) suggestion
+  title: string;
+  request_text: string;
+  base_branch: string;
+  created_task_id: string | null;
   created_at: number;
 };
 
@@ -389,7 +410,9 @@ declare global {
       ): Promise<{ lines: string[] }>;
       setFileViewed(taskId: string, file: string, hash: string | null): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
-      getConversation(taskId: string): Promise<{ messages: Message[]; previews?: Preview[] }>;
+      getConversation(
+        taskId: string,
+      ): Promise<{ messages: Message[]; previews?: Preview[]; suggestions?: TaskSuggestion[] }>;
       addComment(a: {
         taskId: string;
         file: string;
@@ -411,6 +434,7 @@ declare global {
         previewId: string,
       ): Promise<{ url: string; hostPort: number; port: number }>;
       closePreview(taskId: string): Promise<void>;
+      createTaskFromSuggestion(suggestionId: string): Promise<string>;
       openExternal(url: string): Promise<boolean>;
       refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
       rebaseWithAgent(taskId: string): Promise<void>;
