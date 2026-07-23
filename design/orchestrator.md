@@ -27,7 +27,9 @@ Electron main process
   through IPC to the orchestrator. That keeps the sandbox boundary enforceable in
   one place.
 - **Bind-mount, not named volume.** `/workspace` is a bind mount from a host dir
-  (`~/.adoption/tasks/<id>/`), superseding the named-volume example in
+  (`~/.greenhouse/tasks/<id>/`, or `~/.adoption/tasks/<id>/` for a home dir
+  that hasn't migrated — `orchestrator/src/config.js`'s `resolveHomeDir`),
+  superseding the named-volume example in
   `container-sandbox.md` §4. Reasons: the orchestrator must (a) tail
   `signals.jsonl` directly and (b) run host-side git against the clone for
   mergeability and Adopt — both need the clone visible on the host. With rootless
@@ -122,7 +124,7 @@ in the project inherits (`createDraft` seeds the draft with them; the compose
 form can still drop any per-request). The repository path is shown there but
 not editable — moving a project's repo isn't supported yet. Otherwise kept
 minimal: per-project toolchain layering lives in the repo itself
-(`.adoption/Containerfile`, see `container-sandbox.md`'s "Per-project
+(`.greenhouse/Containerfile`, see `container-sandbox.md`'s "Per-project
 Containerfile extension"), not on the project row.
 
 The rail's order is `project.sort_order` (an integer, defaulting to
@@ -383,8 +385,10 @@ A GitHub-PR-style "checks" surface, run per request and shown in the review's
 Checks tab alongside the built-in Mergeability + Agent status.
 
 **Opt-in via a repo-committed manifest.** A repo enables checks by committing
-`.adoption/checks.yaml` (sibling of the `.adoption/Containerfile` in
-`container-sandbox.md`). It is deliberately **not** Google Cloud Build's
+`.greenhouse/checks.yaml` (sibling of the Containerfile extension in
+`container-sandbox.md`; `.adoption/checks.yaml` still works for a repo that
+hasn't migrated off the old dir name — `orchestrator/src/checks.js`'s
+`resolveConfigDir`). It is deliberately **not** Google Cloud Build's
 `cloudbuild.yaml`: real Cloud Build runs each step in its own
 `gcr.io/cloud-builders/*` image pulled over the network and often needs GCP
 credentials — infeasible under the sandbox's Anthropic-only egress allowlist
@@ -402,8 +406,8 @@ checks:
 ```
 
 Each check's `run` is executed with `bash -lc` in the clone's `/workspace/repo`
-(so it reuses whatever toolchain `.adoption/Containerfile` installed); `name`
-labels it; the **exit code** decides pass/fail. Unlike `.adoption/Containerfile`
+(so it reuses whatever toolchain the Containerfile extension installed); `name`
+labels it; the **exit code** decides pass/fail. Unlike the Containerfile extension
 (read only from the base branch, since it can alter the sandbox), the manifest
 is read from the task's **working tree at head**, so a request that adds/edits a
 check runs the new version — GitHub-Actions-style. The parser
@@ -466,6 +470,6 @@ diff recompute), too expensive to fire several times a second.
   starve quick clarifications.
 - **Setting surface.** `MAX_CONCURRENT`, backoff curve, and retry N all belong
   in a settings store the orchestrator reads. (Per-project image customization
-  went a different route — a repo-committed `.adoption/Containerfile` read
+  went a different route — a repo-committed `.greenhouse/Containerfile` read
   from the base branch, not an orchestrator setting; see
   `container-sandbox.md`'s "Per-project Containerfile extension".)

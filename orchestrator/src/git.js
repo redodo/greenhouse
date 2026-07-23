@@ -517,12 +517,25 @@ export function forceApplyToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }
 }
 
 // --- project Containerfile extension (container-sandbox.md §3) -------------
-// Read `.adoption/Containerfile` from the BASE branch tip only — never the
-// task branch/clone — so the agent can extend its own sandbox only by getting
-// a change merged into base first, not unilaterally mid-task. Returns null if
-// the branch or file doesn't exist.
+// The project config dir was renamed .adoption -> .greenhouse: read EVERYTHING
+// from .greenhouse if it exists at the base tip, else EVERYTHING from
+// .adoption, else (neither committed yet) .greenhouse. Never a mix of the two.
+const PROJECT_CONFIG_DIRS = ['.greenhouse', '.adoption'];
+
+export function resolveProjectConfigDir(repoDir, baseBranch) {
+  for (const dir of PROJECT_CONFIG_DIRS) {
+    if (git(repoDir, ['cat-file', '-e', `${baseBranch}:${dir}`]).code === 0) return dir;
+  }
+  return PROJECT_CONFIG_DIRS[0];
+}
+
+// Read `<project-config-dir>/Containerfile` from the BASE branch tip only —
+// never the task branch/clone — so the agent can extend its own sandbox only
+// by getting a change merged into base first, not unilaterally mid-task.
+// Returns null if the branch or file doesn't exist.
 export function readProjectContainerfile(repoDir, baseBranch) {
-  const r = git(repoDir, ['show', `${baseBranch}:.adoption/Containerfile`]);
+  const dir = resolveProjectConfigDir(repoDir, baseBranch);
+  const r = git(repoDir, ['show', `${baseBranch}:${dir}/Containerfile`]);
   return r.code === 0 ? r.out : null;
 }
 

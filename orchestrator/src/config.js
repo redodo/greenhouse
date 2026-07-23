@@ -1,8 +1,22 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const home = os.homedir();
+
+// Runtime state used to live under ~/.adoption; the app has since been
+// rebranded Greenhouse. Read EVERYTHING from ~/.greenhouse if it exists;
+// else EVERYTHING from ~/.adoption if that's what's there; a fresh install
+// with neither gets ~/.greenhouse. Never a mix of the two.
+function resolveHomeDir() {
+  const greenhouseDir = path.join(home, '.greenhouse');
+  if (fs.existsSync(greenhouseDir)) return greenhouseDir;
+  const adoptionDir = path.join(home, '.adoption');
+  if (fs.existsSync(adoptionDir)) return adoptionDir;
+  return greenhouseDir;
+}
+const homeDir = resolveHomeDir();
 
 // This monorepo's own sandbox image lives in ../sandbox relative to this
 // file; ADOPTION_IMAGE_DIR overrides it for deployments that vendor the
@@ -13,24 +27,24 @@ const defaultImageDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 
 export const config = {
   image: process.env.ADOPTION_IMAGE || 'adoption-agent:real',
   imageDir: process.env.ADOPTION_IMAGE_DIR || defaultImageDir,
-  tokenFile: process.env.ADOPTION_TOKEN_FILE || path.join(home, '.adoption/oauth-token'),
-  accountsFile: process.env.ADOPTION_ACCOUNTS_FILE || path.join(home, '.adoption/accounts.json'),
-  settingsFile: process.env.ADOPTION_SETTINGS_FILE || path.join(home, '.adoption/settings.json'),
-  tasksRoot: process.env.ADOPTION_TASKS_ROOT || path.join(home, '.adoption/tasks'),
+  tokenFile: process.env.ADOPTION_TOKEN_FILE || path.join(homeDir, 'oauth-token'),
+  accountsFile: process.env.ADOPTION_ACCOUNTS_FILE || path.join(homeDir, 'accounts.json'),
+  settingsFile: process.env.ADOPTION_SETTINGS_FILE || path.join(homeDir, 'settings.json'),
+  tasksRoot: process.env.ADOPTION_TASKS_ROOT || path.join(homeDir, 'tasks'),
   // Where a finished (adopted/merged) task's reviewed revision is materialized
   // for the review-view LSP once its workspace clone is gone — a read-only
   // checkout of adopted_sha, reconstructed from the host repo on demand and
   // mounted into the LSP container (design/lsp-review-spike.md). Kept out of
   // tasksRoot so it survives destroyTask's workspace wipe; removed when the task
   // is deleted.
-  lspTreesRoot: process.env.ADOPTION_LSP_TREES_ROOT || path.join(home, '.adoption/lsp-trees'),
+  lspTreesRoot: process.env.ADOPTION_LSP_TREES_ROOT || path.join(homeDir, 'lsp-trees'),
   // Attachments the agent references in its messages are copied out of the
   // container into here as `{uuid}.{ext}` at signal time (attachments.js's
   // extractAttachments) and served to the renderer via the `attachment://`
   // protocol. Global (not per-task) so they outlive a task's workspace, which
   // Adopt/Merge destroy — the conversation that references them persists.
-  attachmentsDir: process.env.ADOPTION_ATTACHMENTS_DIR || path.join(home, '.adoption/attachments'),
-  dbPath: process.env.ADOPTION_DB || path.join(home, '.adoption/orchestrator.db'),
+  attachmentsDir: process.env.ADOPTION_ATTACHMENTS_DIR || path.join(homeDir, 'attachments'),
+  dbPath: process.env.ADOPTION_DB || path.join(homeDir, 'orchestrator.db'),
   maxConcurrent: Number(process.env.ADOPTION_MAX_CONCURRENT || 2),
   signalPollMs: Number(process.env.ADOPTION_SIGNAL_POLL_MS || 200),
   // Live previews (design/live-preview.md): the inclusive container port range

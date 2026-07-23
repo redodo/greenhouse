@@ -33,7 +33,7 @@ function unescapeHtml(s: string): string {
 
 // Screenshots travel as Markdown images. An agent's attachment is an
 // `attachment://` URL (the orchestrator copied the file out of the container
-// into ~/.adoption/attachments and rewrote the Markdown — see mcp-contract.md
+// into ~/.greenhouse/attachments and rewrote the Markdown — see mcp-contract.md
 // "Screenshots"); a human-pasted screenshot from the review UI is a data: URI.
 // Both match the renderer's img-src CSP (`'self' data: attachment:`) — no remote
 // image loading. Matched before the link syntax below (which would otherwise
@@ -58,7 +58,7 @@ function image(s: string): string {
       (_m, alt, u) => `<img src="${u}" alt="${alt}" />`,
     )
     // Agent attachments: the orchestrator copied the referenced file out of the
-    // container into ~/.adoption/attachments and rewrote the Markdown to this
+    // container into ~/.greenhouse/attachments and rewrote the Markdown to this
     // `attachment://img/<uuid>.<ext>` URL, served by the main process's
     // `attachment:` protocol (see app/src/main/index.ts, matched by the img-src
     // CSP). No `loading="lazy"` for the same scroll-restore reason as above.

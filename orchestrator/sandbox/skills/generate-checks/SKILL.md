@@ -1,18 +1,31 @@
 ---
 name: generate-checks
-description: Generate a `.adoption/checks.yaml` (Greenhouse per-request CI checks manifest) from a repo's existing Google Cloud Build `cloudbuild.yaml` file(s). Use when asked to "add checks.yaml", "generate CI checks", or "turn cloudbuild into checks" so the project's submissions get CI checks that run on each review.
+description: Generate a `.greenhouse/checks.yaml` (Greenhouse per-request CI checks manifest) from a repo's existing Google Cloud Build `cloudbuild.yaml` file(s). Use when asked to "add checks.yaml", "generate CI checks", or "turn cloudbuild into checks" so the project's submissions get CI checks that run on each review.
 ---
 
-# Generating `.adoption/checks.yaml` from `cloudbuild.yaml`
+# Generating `.greenhouse/checks.yaml` from `cloudbuild.yaml`
 
 Greenhouse runs per-request CI checks defined in a repo-committed
-`.adoption/checks.yaml`. This skill produces that file for the repo you're
-working in by translating its existing Google Cloud Build config into the
-equivalent Greenhouse manifest.
+`.greenhouse/checks.yaml` (the config dir was renamed from `.adoption`; a repo
+that already has an `.adoption/` dir and hasn't migrated is read from there
+instead — see "Which config dir to use" below). This skill produces that file
+for the repo you're working in by translating its existing Google Cloud Build
+config into the equivalent Greenhouse manifest.
+
+## Which config dir to use
+
+Check the repo root: if it already has an `.adoption/` directory (e.g. an
+existing `.adoption/Containerfile`) and no `.greenhouse/` directory yet, write
+the manifest to `.adoption/checks.yaml` instead — Greenhouse reads EITHER
+`.greenhouse/` OR `.adoption/` for a given repo, never a mix of the two, so
+writing `checks.yaml` into a fresh `.greenhouse/` while the repo's
+Containerfile extension is still under `.adoption/` would silently stop that
+Containerfile from being read. Only use `.greenhouse/` when the repo has no
+`.adoption/` dir at all, or already has a `.greenhouse/` dir.
 
 ## The target format
 
-`.adoption/checks.yaml` is a small YAML file — a top-level `checks:` list where
+`checks.yaml` is a small YAML file — a top-level `checks:` list where
 each item is a `{ name, run }` pair. Each `run` is executed with `bash -lc` at
 the repo root, and its exit code decides pass/fail:
 
@@ -35,7 +48,7 @@ checks:
 
 There is **no** per-step container image: every check runs as a shell command
 inside the task's own sandbox container, reusing whatever toolchain the project
-provides (its `.adoption/Containerfile`, if any, plus the language runtimes the
+provides (its Containerfile extension, if any, plus the language runtimes the
 base image already ships). Cloud Build's per-step `gcr.io/cloud-builders/*`
 images do **not** carry over — only the commands they run do.
 
@@ -77,8 +90,9 @@ images do **not** carry over — only the commands they run do.
    that does nothing observable on its own. Prefer a few meaningful checks
    (build, test, lint) over a 1:1 transcription of every step.
 
-5. **Write `.adoption/checks.yaml`** at the repo root (create the `.adoption/`
-   dir if needed). Preserve step order.
+5. **Write `checks.yaml`** at the repo root, under whichever config dir
+   "Which config dir to use" above resolved to (create the dir if needed).
+   Preserve step order.
 
 6. **Sanity-check** the result: each `run` should be a command the sandbox can
    actually execute (its toolchain exists, no `gcloud`/`docker push`/network
@@ -87,7 +101,7 @@ images do **not** carry over — only the commands they run do.
 
 ## Report
 
-In your `submit_for_review` reply, show the generated `.adoption/checks.yaml`,
+In your `submit_for_review` reply, show the generated `checks.yaml`,
 list which `cloudbuild.yaml` step each check came from, and call out any steps
 you deliberately dropped (deploy/publish/credentialed) so the human knows the
 manifest is intentionally a subset.

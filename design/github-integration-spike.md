@@ -288,7 +288,7 @@ by a GitHub App the tokens can be short-lived and refreshable. Its one cost is
 that Greenhouse must register and ship an OAuth/GitHub **App client id**. A stored
 fine-grained token (`@octokit/auth-token`) stays as a **fallback** for
 headless/enterprise use or user preference. Either way the secret lives host-side
-in `~/.adoption/github.json` (mode `600`, loaded like the Anthropic token in
+in `~/.greenhouse/github.json` (mode `600`, loaded like the Anthropic token in
 `token.js` / the multi-account file in `accounts.js`) and never enters the
 sandbox.
 
@@ -490,7 +490,7 @@ images.
 The fix reuses the *exact* mechanism the agent path already uses, swapping the
 transport: at sync time, host-side, **download each referenced asset (and each
 avatar) over the network** (authenticated via octokit's token — private-repo
-assets 302 to signed URLs) into the same `~/.adoption/attachments/{uuid}.{ext}`
+assets 302 to signed URLs) into the same `~/.greenhouse/attachments/{uuid}.{ext}`
 store and rewrite the `src` to `attachment://img/…` (or `attachment://file/…` for
 non-image types). This is `storeContainerFile` (`attachments.js:62`) with a fetch
 in place of `podman cp` — same store, same `attachment:` protocol handler and CSP
@@ -562,7 +562,7 @@ chain).
 
 ## 10. Checks (later phase) — consequences to plan for now
 
-Greenhouse already has a checks surface: `.adoption/checks.yaml` → `check_run`
+Greenhouse already has a checks surface: `.greenhouse/checks.yaml` → `check_run`
 rows → the review's Checks tab, run **in-container against the clone head**,
 **advisory only** (never gates Adopt/Merge; `orchestrator.md` §12). GitHub checks
 are a *second source*, and planning for them now avoids a painful retrofit:
@@ -614,7 +614,7 @@ convention), so new rows must be cleaned up explicitly in `deleteTask`/teardown.
 - **`check_run`**: `source` (`local|github`), `github_url`, `github_sha`.
 - **New `github_sync`** (or columns on `task`): per-resource ETag/cursor +
   `last_polled`.
-- **Auth**: `~/.adoption/github.json` (mode 600), consumed by octokit's auth
+- **Auth**: `~/.greenhouse/github.json` (mode 600), consumed by octokit's auth
   strategy (§4).
 
 New IPC commands (alongside `adoptTask`/`refreshUpstream` in `bin/server.js`):

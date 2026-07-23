@@ -239,12 +239,12 @@ layers:
    it's a generic registry, extensible to any server that speaks LSP, consistent
    with this being a general-purpose dev tool that should cover many stacks.
 2. **A user-level override/extension** stored in the shared app settings (the
-   `~/.adoption` settings the app and orchestrator already share, per `CLAUDE.md`
+   `~/.greenhouse` settings the app and orchestrator already share, per `CLAUDE.md`
    — a single `lsp_servers` blob), so adding or overriding a server is done
    **once for the whole app**, not per project. Illustrative shape:
 
 ```jsonc
-// ~/.adoption settings :: lsp_servers  (global, one place, all projects)
+// ~/.greenhouse settings :: lsp_servers  (global, one place, all projects)
 {
   "typescript": { "command": ["typescript-language-server", "--stdio"] },
   "zig":        { "command": ["zls"] }        // extend beyond the bundled defaults
@@ -430,7 +430,7 @@ into the image).
    lifecycle.
 3. **Make navigation out-of-the-box** by shipping common language servers in the
    LSP image with a built-in generic language→server registry; a **global,
-   shared** user config (in `~/.adoption`) extends/overrides it once for all
+   shared** user config (in `~/.greenhouse`) extends/overrides it once for all
    projects — never per project, and never hard-coded to a particular language.
 4. **Always show results in a peek pane**, sourced from the task's clone, so the
    reviewer inspects symbols inline during a linear pass without losing scroll

@@ -77,7 +77,11 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 ### Per-project Containerfile extension
 
 A repo can pre-install its own packages on top of the shared base image by
-committing `.adoption/Containerfile` at its root. It is **not** a standalone
+committing `.greenhouse/Containerfile` at its root (the config dir was renamed
+from `.adoption`; a repo that already has `.adoption/Containerfile` and hasn't
+migrated keeps working — see `orchestrator/src/git.js`'s
+`resolveProjectConfigDir`: whichever dir exists at the base tip wins outright,
+`.greenhouse` first, never a mix of the two). It is **not** a standalone
 Containerfile: it has no `FROM` of its own, and is only ever appended after a
 synthesized `FROM <base image>`, so a project never has to know or declare
 anything about agent internals (git/uv/Playwright/Claude Code/the MCP
@@ -99,12 +103,12 @@ hash of the base image + file content, so unrelated repos/tasks share a
 cached build whenever their extension is byte-identical, and an edited file
 triggers exactly one rebuild.
 
-A sibling manifest, **`.adoption/checks.yaml`**, defines the repo's CI checks —
+A sibling manifest, **`.greenhouse/checks.yaml`**, defines the repo's CI checks —
 shell commands run inside this container after each submission and surfaced in
 the review's Checks tab (`orchestrator.md` §12). Unlike the Containerfile it is
 read from the task's working tree at head (checks are not a sandbox boundary —
 the agent already runs arbitrary code here), so a check can rely on whatever the
-`.adoption/Containerfile` installed.
+Containerfile extension installed.
 
 A **warm/long-lived container with agent-installed packages** was considered
 as an alternative and rejected for now: it conflicts with "one container per
@@ -114,7 +118,7 @@ package the agent happened to install for task A silently leaking into task
 B for the same repo, with no record of why it's there).
 
 **Security considerations.** `RUN` being arbitrary shell does **not** make a
-malicious `.adoption/Containerfile` a meaningfully bigger "arbitrary code
+malicious project Containerfile extension a meaningfully bigger "arbitrary code
 execution" hole than what already exists: the agent's own already-running
 task container (§4) is equal-or-more capable than the ephemeral, unprivileged
 container a Containerfile `RUN` executes in during `podman build` — the task
@@ -123,7 +127,7 @@ the RO host `.git` mount, an OAuth token in its env, and (like the build,
 see below) no network egress restriction actually implemented yet; the build
 gets none of that, just an empty build context. So a bad `RUN` line can't do
 anything the agent couldn't already do in a normal turn — it doesn't need
-`.adoption/Containerfile` to run arbitrary shell against this host.
+`.greenhouse/Containerfile` to run arbitrary shell against this host.
 
 What base-branch gating and the instruction whitelist actually protect
 against is narrower and specific to *this* mechanism, not "arbitrary code"
@@ -162,13 +166,13 @@ podman run -d \
   --tmpfs /tmp \                                  # …scratch space
   --network adoption-egress \                     # egress-restricted net (§8)
   --cpus 2 --memory 4g \                          # per-task resource cap
-  -v ~/.adoption/tasks/<id>:/workspace:rw,Z \     # G1: clone + session state (HOST BIND MOUNT)
+  -v ~/.greenhouse/tasks/<id>:/workspace:rw,Z \     # G1: clone + session state (HOST BIND MOUNT)
   -v /abs/path/to/hostrepo/.git:/origin.git:ro,Z \  # G2: host .git, READ-ONLY
   --env-file /run/secrets/task-<id>.env \         # G7: OAuth token, identity, task id
   adoption-agent:base
 ```
 
-`/workspace` is a **host bind mount** (`~/.adoption/tasks/<id>/`), not a named
+`/workspace` is a **host bind mount** (`~/.greenhouse/tasks/<id>/`), not a named
 volume, so the orchestrator can tail `signals.jsonl` and run host-side git
 (mergeability, Adopt) against the clone without entering the container. With
 rootless Podman `--userns keep-id`, files are owned by the host user, so this
@@ -259,7 +263,7 @@ which re-syncs that same namespace without touching `host/*`.
 
 ```
 /origin.git            # host repo .git, READ-ONLY (the clone's "host" remote)
-/workspace             # per-task RW host bind mount (~/.adoption/tasks/<id>/)
+/workspace             # per-task RW host bind mount (~/.greenhouse/tasks/<id>/)
   /workspace/repo      # the task clone; branch = task/<id>
     .git/              # clone's own object store (writes land here)
     .agent/signals.jsonl   # MCP signal channel (mcp-contract.md §3)
@@ -388,7 +392,7 @@ THAW             → podman unpause task-<id>     # for a review-reply or rebase
                    (or podman start, if it was stopped) — no re-exec if the
                     process is still alive; just write the next message
 ADOPT            → (host does rebase+ff pull from the clone, then)
-                   podman rm -f task-<id> && rm -rf ~/.adoption/tasks/<id>   # destroy
+                   podman rm -f task-<id> && rm -rf ~/.greenhouse/tasks/<id>   # destroy
 ABANDON          → container stopped; bind mount kept until manual prune
 APP SHUTDOWN     → podman pause task-<id>         # on every still-running container
                    (cgroup freeze in place — not a kill; a human-paused

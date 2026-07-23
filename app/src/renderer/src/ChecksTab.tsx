@@ -3,7 +3,7 @@ import type { Review, CheckRun, CheckStatus } from './env';
 
 // The review's "Checks" tab (GitHub-checks style): the host-computed
 // Mergeability + Agent status, followed by the repo's CI checks
-// (design/orchestrator.md §12 — commands from `.adoption/checks.yaml` run in
+// (design/orchestrator.md §12 — commands from `.greenhouse/checks.yaml` run in
 // the task container after each submission). Presentational: all state + the
 // refresh/rebase/run/open-check actions are passed in, so it renders
 // identically from the live app and from tests/screenshots with fixture data.
@@ -71,7 +71,7 @@ function CiChecks({
       <div className="ci-checks-head">
         <span className="ci-checks-title">CI checks</span>
         {!readOnly && configured && (
-          <button onClick={onRunChecks} disabled={working || anyRunning} title="Run .adoption/checks.yaml against the current head">
+          <button onClick={onRunChecks} disabled={working || anyRunning} title="Run .greenhouse/checks.yaml against the current head">
             {anyRunning ? 'Running…' : checks.length ? 'Re-run' : 'Run checks'}
           </button>
         )}
@@ -82,7 +82,7 @@ function CiChecks({
           <div className="check-main">
             <span className="check-name">No checks configured</span>
             <span className="check-desc">
-              Add a <code>.adoption/checks.yaml</code> to run CI checks on each submission.
+              Add a <code>.greenhouse/checks.yaml</code> to run CI checks on each submission.
             </span>
           </div>
           {!readOnly && (
@@ -90,7 +90,7 @@ function CiChecks({
               <button
                 onClick={onGenerateChecks}
                 disabled={generating}
-                title="File a request that generates .adoption/checks.yaml from this repo's cloudbuild.yaml"
+                title="File a request that generates .greenhouse/checks.yaml from this repo's cloudbuild.yaml"
               >
                 {generating ? 'Filing…' : 'Generate from cloudbuild.yaml'}
               </button>

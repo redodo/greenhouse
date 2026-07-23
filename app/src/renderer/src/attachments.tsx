@@ -39,7 +39,7 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 // `name` present → a regular file (rendered as a filename chip, no preview);
 // absent → an image (thumbnail). The `url` is what rides in the message on send:
 // for a regular file it's an `attachment://file/<uuid>.<ext>` reference into the
-// shared ~/.adoption/attachments store (its bytes are NOT base64'd into the
+// shared ~/.greenhouse/attachments store (its bytes are NOT base64'd into the
 // message — see useAttachments.addFiles); for a screenshot it's the human's
 // inline data: URI, as it has always been.
 export type Attachment = { id: number; url: string; name?: string };
@@ -91,7 +91,7 @@ export function splitAttachments(text: string): {
 // in the text, and are appended to the outgoing text on send (mcp-contract.md
 // §7). A screenshot is re-encoded and appended as a Markdown data: image (small,
 // unchanged from before); a regular file is instead saved to the shared
-// ~/.adoption/attachments store via the main process and appended as a Markdown
+// ~/.greenhouse/attachments store via the main process and appended as a Markdown
 // link to its `attachment://file/<uuid>.<ext>` URL — so a potentially large file
 // is never base64'd into the message text, DB, or IPC payload, exactly like an
 // agent-produced attachment.

@@ -351,7 +351,9 @@ scripts in it don't run and the CSP blocks external fetches).
 stored, `orchestrator/src/attachments.js`'s `extractAttachments` (and
 `extractPoster` for the bare poster) rewrites every such Markdown image: it
 copies the referenced file **out of the container** with `podman cp` into the
-attachments store (`config.attachmentsDir`, `~/.adoption/attachments/`) as
+attachments store (`config.attachmentsDir`, `~/.greenhouse/attachments/` — or
+`~/.adoption/attachments/` for a home dir that hasn't migrated, see
+`orchestrator/src/config.js`'s `resolveHomeDir`) as
 `{uuid}.{ext}`, and swaps the src for an `attachment://img/{uuid}.{ext}` URL. The
 store is global (not per-task) so attachments outlive the task workspace that
 Adopt/Merge destroy — the conversation that references them persists. The
@@ -391,7 +393,7 @@ images for that reason. The human can also attach a **regular (non-image) file**
 program the agent is building for verification. Unlike a screenshot (small,
 re-encoded), a regular file is potentially large and stored verbatim, so it is
 **not** base64'd into the message: the main process writes it into the same
-`~/.adoption/attachments` store the agent copy-out uses (via the
+same attachments store (`config.attachmentsDir`) the agent copy-out uses (via the
 `save-attachment` IPC) and only its `attachment://file/<uuid>.<ext>` URL rides in
 the message text. A regular file has no preview — it rides as a Markdown *link*
 (`[name.ext](attachment://file/…)`, distinct from the `![alt](…)` image form) and

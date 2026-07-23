@@ -182,12 +182,14 @@ export async function ensureImage(image, imageDir, { installClaude = true } = {}
   if (code !== 0) throw new Error(`podman build failed (image ${image}): ${err}`);
 }
 
-// A project's `.adoption/Containerfile` (git.js's readProjectContainerfile)
-// only ever gets appended after a synthesized `FROM <base image>` — it can't
-// declare its own base, agent internals (git/uv/Claude Code/the MCP server/
-// the enforced hooks) are never its concern. Restricted to instructions that
-// just layer software/config on top; anything that could override the base
-// image's identity, entrypoint, or user — which the sandbox guarantees in
+// A project's Containerfile extension (`.greenhouse/Containerfile`, or
+// `.adoption/Containerfile` for repos that haven't migrated — git.js's
+// readProjectContainerfile/resolveProjectConfigDir) only ever gets appended
+// after a synthesized `FROM <base image>` — it can't declare its own base,
+// agent internals (git/uv/Claude Code/the MCP server/the enforced hooks) are
+// never its concern. Restricted to instructions that just layer
+// software/config on top; anything that could override the base image's
+// identity, entrypoint, or user — which the sandbox guarantees in
 // container-sandbox.md §2 (G4/G5) depend on — is rejected outright.
 const ALLOWED_PROJECT_INSTRUCTIONS = new Set(['RUN', 'ENV', 'ARG', 'LABEL']);
 
@@ -204,7 +206,7 @@ export function validateProjectContainerfile(content) {
     const instruction = line.split(/\s+/)[0].toUpperCase();
     if (!ALLOWED_PROJECT_INSTRUCTIONS.has(instruction)) {
       throw new Error(
-        `.adoption/Containerfile line ${i + 1}: "${instruction}" is not allowed here (only ` +
+        `project Containerfile extension line ${i + 1}: "${instruction}" is not allowed here (only ` +
         `${[...ALLOWED_PROJECT_INSTRUCTIONS].join(', ')} — it extends the base sandbox image and ` +
         `can't redefine its FROM/ENTRYPOINT/USER/CMD/COPY)`,
       );
@@ -214,7 +216,7 @@ export function validateProjectContainerfile(content) {
 }
 
 // Build (or reuse a cached) derived image = `baseImage` + a project's
-// `.adoption/Containerfile` body layered on top. Tagged deterministically from
+// Containerfile extension body layered on top. Tagged deterministically from
 // a hash of both, so unchanged (baseImage, containerfileBody) pairs skip the
 // build — same caching shape as ensureImage above, but keyed per project
 // instead of baked into the shared base image. Returns the resolved image tag
@@ -226,10 +228,10 @@ export function validateProjectContainerfile(content) {
 // when the project's OWN Containerfile text changes — a base-image rebuild
 // (ensureImage picking up sandbox/mcp-server changes on `main`) left the
 // already-built derived image in place forever, since its `FROM <baseImage>`
-// line names the tag, not its content. Any project with a `.adoption/Containerfile`
-// (this repo included — see `.adoption/Containerfile`) would keep running
-// whatever the base image looked like the first time its derived image was
-// built, however many times ensureImage rebuilt the base since.
+// line names the tag, not its content. Any project with a Containerfile
+// extension (this repo included — see `.greenhouse/Containerfile`) would keep
+// running whatever the base image looked like the first time its derived
+// image was built, however many times ensureImage rebuilt the base since.
 export async function ensureProjectImage(baseImage, containerfileBody) {
   const { out: baseSrcHash } = await run([
     'inspect', '-f', '{{index .Config.Labels "adoption.srchash"}}', baseImage,

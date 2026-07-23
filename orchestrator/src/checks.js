@@ -4,7 +4,9 @@ import path from 'node:path';
 // CI checks for a request (design/orchestrator.md §12).
 //
 // A repo opts in by committing a Greenhouse-specific checks manifest at
-// `.adoption/checks.yaml` (sibling of the existing `.adoption/Containerfile`).
+// `.greenhouse/checks.yaml` (sibling of the project Containerfile extension —
+// see git.js's resolveProjectConfigDir; `.adoption/checks.yaml` is still read
+// for repos that haven't migrated off the old dir name).
 // It is deliberately NOT Google Cloud Build's `cloudbuild.yaml`: real Cloud
 // Build runs each step in its own `gcr.io/cloud-builders/*` image pulled over
 // the network and often needs GCP credentials — infeasible under the sandbox's
@@ -12,7 +14,7 @@ import path from 'node:path';
 // define our own minimal, same-shape manifest whose steps run as plain shell
 // commands inside the task's own container. Format:
 //
-//   # .adoption/checks.yaml
+//   # .greenhouse/checks.yaml
 //   checks:
 //     - name: build
 //       run: cd app && bun install && bun run build
@@ -22,12 +24,24 @@ import path from 'node:path';
 //         bun run test
 //
 // Each check's `run` is executed with `bash -lc` in the clone's /workspace/repo,
-// so a check reuses whatever toolchain the project's `.adoption/Containerfile`
+// so a check reuses whatever toolchain the project's Containerfile extension
 // installed. `name` labels it in the review's Checks tab; the exit code decides
 // pass/fail. The top-level `checks:` key is optional (a bare top-level list is
 // also accepted).
 
-export const CHECKS_FILES = ['.adoption/checks.yaml', '.adoption/checks.yml'];
+const CONFIG_DIRS = ['.greenhouse', '.adoption'];
+const CHECKS_FILENAMES = ['checks.yaml', 'checks.yml'];
+
+// Which config dir this repo's manifest lives under, on disk: read EVERYTHING
+// from .greenhouse if it exists, else EVERYTHING from .adoption, else (a repo
+// with neither) .greenhouse. Mirrors git.js's resolveProjectConfigDir, but
+// against the task clone's working tree at head rather than a base-branch ref.
+function resolveConfigDir(repoDir) {
+  for (const dir of CONFIG_DIRS) {
+    if (fs.existsSync(path.join(repoDir, dir))) return dir;
+  }
+  return CONFIG_DIRS[0];
+}
 
 // Strip a single layer of matching surrounding quotes from a scalar.
 function unquote(s) {
@@ -150,11 +164,12 @@ export function parseChecks(text) {
 // no checks run) from "manifest with zero valid checks" (a config error worth
 // surfacing).
 export function readChecksConfig(repoDir) {
-  for (const rel of CHECKS_FILES) {
-    const abs = path.join(repoDir, rel);
+  const dir = resolveConfigDir(repoDir);
+  for (const name of CHECKS_FILENAMES) {
+    const rel = `${dir}/${name}`;
     let text;
     try {
-      text = fs.readFileSync(abs, 'utf8');
+      text = fs.readFileSync(path.join(repoDir, rel), 'utf8');
     } catch {
       continue;
     }
@@ -165,9 +180,10 @@ export function readChecksConfig(repoDir) {
 
 // Cheap existence probe for getReview (avoids parsing on every review read).
 export function hasChecksConfig(repoDir) {
-  return CHECKS_FILES.some((rel) => {
+  const dir = resolveConfigDir(repoDir);
+  return CHECKS_FILENAMES.some((name) => {
     try {
-      return fs.statSync(path.join(repoDir, rel)).isFile();
+      return fs.statSync(path.join(repoDir, dir, name)).isFile();
     } catch {
       return false;
     }

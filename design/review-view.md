@@ -159,8 +159,9 @@ agent round (reply/dispute/resolve + new commits) → submit_for_review
 ```
 
 The review's **Checks tab** shows, GitHub-style: the host-computed Mergeability
-and Agent status, plus the repo's CI checks (`.adoption/checks.yaml` commands
-run per submission — `orchestrator.md` §12). CI checks are advisory: they never
+and Agent status, plus the repo's CI checks (`.greenhouse/checks.yaml`
+commands, or `.adoption/checks.yaml` for a repo that hasn't migrated — run per
+submission — `orchestrator.md` §12). CI checks are advisory: they never
 gate Adopt/Merge.
 
 Re-anchoring (recomputing every thread's display position) runs whenever the

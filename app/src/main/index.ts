@@ -59,7 +59,7 @@ installLinuxDesktopEntry(icon);
 
 // A second launch (e.g. double-clicking the icon while the first instance is
 // still starting up) would otherwise spawn its own orchestrator server against
-// the same ~/.adoption SQLite DB — two schedulers racing on the same queued
+// the same ~/.greenhouse (or ~/.adoption) SQLite DB — two schedulers racing on the same queued
 // turn can both pick it and start two claude sessions on one task. Refuse the
 // second instance outright and focus the first one's window instead.
 if (!app.requestSingleInstanceLock()) {
@@ -67,13 +67,24 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 // The orchestrator copies each image an agent attaches out of its container
-// into ~/.adoption/attachments as `{uuid}.{ext}` and rewrites the message
+// into <homeDir>/attachments as `{uuid}.{ext}` and rewrites the message
 // Markdown to `attachment://img/<name>` (see orchestrator attachments.js). Serve
 // that store over a privileged `attachment:` scheme so the renderer's <img> can
 // load an attachment straight from disk under the img-src CSP — no base64
 // inlined in the DB or the IPC payload. Must be registered before app-ready.
-const attachmentsDir =
-  process.env.ADOPTION_ATTACHMENTS_DIR || path.join(os.homedir(), '.adoption', 'attachments');
+//
+// Mirrors orchestrator/src/config.js's resolveHomeDir: read EVERYTHING from
+// ~/.greenhouse if it exists, else EVERYTHING from ~/.adoption, else (fresh
+// install) ~/.greenhouse — must resolve identically here since the orchestrator
+// is the one writing into this same directory.
+function resolveHomeDir(): string {
+  const greenhouseDir = path.join(os.homedir(), '.greenhouse');
+  if (fs.existsSync(greenhouseDir)) return greenhouseDir;
+  const adoptionDir = path.join(os.homedir(), '.adoption');
+  if (fs.existsSync(adoptionDir)) return adoptionDir;
+  return greenhouseDir;
+}
+const attachmentsDir = process.env.ADOPTION_ATTACHMENTS_DIR || path.join(resolveHomeDir(), 'attachments');
 const ATTACHMENT_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -450,8 +461,8 @@ app.whenReady().then(() => {
     wc.setZoomLevel(clamped);
   });
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
-  // Persist a human-attached regular file into the same ~/.adoption/attachments
-  // store the agent's copy-out writes to, returning an
+  // Persist a human-attached regular file into the same attachmentsDir store
+  // the agent's copy-out writes to, returning an
   // `attachment://file/<uuid>.<ext>` URL. Only this small URL then rides in the
   // message text/DB — the (possibly large, verbatim) bytes stay out of it, just
   // like an agent attachment. The `<uuid>.<ext>` shape matches what the

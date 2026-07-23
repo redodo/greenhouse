@@ -25,7 +25,7 @@ describe('mdToHtml blockquotes', () => {
 
 // Attachments reach the renderer as `attachment://img/<uuid>.<ext>` URLs (the
 // orchestrator copies the agent's file out of its container into
-// ~/.adoption/attachments and rewrites the Markdown before storage). The
+// ~/.greenhouse/attachments and rewrites the Markdown before storage). The
 // renderer must turn those into <img> tags the `attachment:` protocol serves.
 describe('mdToHtml image handling', () => {
   it('renders an attachment:// image as an <img>', () => {

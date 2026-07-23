@@ -66,7 +66,9 @@ why app tooling runs under Bun while the orchestrator server runs under system
 Node).
 
 Creating a task via the UI needs a **host repo `.git` path** (absolute). Runtime
-data (tasks, DB, settings, token) lives in `~/.adoption/`, shared between the app
+data (tasks, DB, settings, token) lives in `~/.greenhouse/` — or `~/.adoption/`
+if that's where it already lived and `~/.greenhouse/` doesn't exist yet (see
+`orchestrator/src/config.js`'s `resolveHomeDir`) — shared between the app
 and the orchestrator CLI demo.
 
 ### Orchestrator (`orchestrator/`) — plain Node, no build step
@@ -223,7 +225,8 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 - Free-text fields anywhere in the protocol (summaries, replies, comments) carry
   screenshots as Markdown images. An **agent** references a file it saved in its
   container by plain path; the orchestrator copies it out into
-  `~/.adoption/attachments/{uuid}.{ext}` at signal time and rewrites the src to
+  `~/.greenhouse/attachments/{uuid}.{ext}` (or `~/.adoption/attachments/`) at
+  signal time and rewrites the src to
   an `attachment://` URL served by the main process (`design/mcp-contract.md`
   §7). A **human's** pasted screenshot stays an inline `data:image/...;base64,...`
   URI. Plain `http(s)` image URLs are intentionally not fetched/rendered (no
@@ -259,7 +262,8 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `main` with `Merge branch '<topic>' into main`.
 - **Don't commit** `package-lock.json` (the app uses `bun.lock`; a stray
   `package-lock.json` has been accidentally committed and reverted before) or
-  any `.agent/signals.jsonl` / other `~/.adoption`-style runtime state.
+  any `.agent/signals.jsonl` / other `~/.greenhouse`- or `~/.adoption`-style
+  runtime state.
 - Design docs describe the target model and sometimes lead the implementation
   (e.g. `better-sqlite3` in `design/orchestrator.md`'s schema vs. the actual
   `node:sqlite` in `orchestrator/src/db.js`) — when the two disagree, the code

@@ -16,7 +16,13 @@ CTR=task-real-$$
 TASK_ID=real
 BASE=main
 SESSION=11111111-1111-4111-8111-111111111111
-TOKEN_FILE="${ADOPTION_TOKEN_FILE:-$HOME/.adoption/oauth-token}"
+# Mirrors orchestrator/src/config.js's resolveHomeDir: prefer ~/.greenhouse,
+# fall back to ~/.adoption if that's where an existing setup keeps its token.
+GREENHOUSE_HOME="$HOME/.greenhouse"
+if [ ! -d "$GREENHOUSE_HOME" ] && [ -d "$HOME/.adoption" ]; then
+  GREENHOUSE_HOME="$HOME/.adoption"
+fi
+TOKEN_FILE="${ADOPTION_TOKEN_FILE:-$GREENHOUSE_HOME/oauth-token}"
 WORK=$(mktemp -d /tmp/adoption-work.XXXXXX)
 HOSTREPO=$(mktemp -d /tmp/adoption-hostrepo.XXXXXX)
 ENVFILE=$(mktemp /tmp/adoption-env.XXXXXX)

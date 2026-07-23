@@ -43,7 +43,8 @@ deployed app  ──POST /v1/ingest (project ingestion token)──►  orchestr
   whether that's the right home vs. a standalone collector binary).
 - **Ingestion token** is generated per-project (alongside `project.id`) at
   project-creation time, analogous to the Anthropic OAuth token already
-  managed under `~/.adoption/` — copy-paste it into the deployed app's env,
+  managed under `~/.greenhouse/` (or `~/.adoption/` — see
+  `orchestrator/src/config.js`'s `resolveHomeDir`) — copy-paste it into the deployed app's env,
   same motion as any "add an API key" integration, but it authenticates
   *inbound* writes to *your own* orchestrator, not a third party.
 - Batched client-side and POSTed on an interval or buffer-full — the wire

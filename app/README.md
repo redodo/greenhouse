@@ -29,7 +29,8 @@ ships). Main ↔ orchestrator speak newline-JSON over stdio
   with `--experimental-sqlite`, so Node 22.5+ or newer works).
 - `adoption-agent:real` image built (see `../orchestrator/sandbox`).
 - A Claude subscription token — set it **in-app** via the header
-  **🔑 Token** button (see below), or drop it at `~/.adoption/oauth-token`.
+  **🔑 Token** button (see below), or drop it at `~/.greenhouse/oauth-token`
+  (`~/.adoption/oauth-token` still works if that's where your data already lives).
 - Rootless Podman configured (see project memory / `../orchestrator/sandbox/README.md`).
 
 ## Run (dev)
@@ -60,8 +61,10 @@ bun run dev        # launches the Electron window
   set `ELECTRON_MIRROR` if blocked.
 
 Creating a task needs a **host repo `.git` path** (absolute), e.g.
-`/home/you/project/.git`. Data persists in `~/.adoption/` (shared with the
-orchestrator CLI demo).
+`/home/you/project/.git`. Data persists in `~/.greenhouse/` — or `~/.adoption/`
+if that directory already exists and `~/.greenhouse/` doesn't (see
+`orchestrator/src/config.js`'s `resolveHomeDir`) — shared with the
+orchestrator CLI demo.
 
 ## Build (no display needed — bundles main/preload/renderer)
 
@@ -125,7 +128,8 @@ Header **🔑 Token** opens the token panel (a banner also nags if none is set):
   output, expand "Paste a token manually", run `claude setup-token` yourself,
   and paste the `sk-ant-oat01-…` value.
 
-The token lives at `~/.adoption/oauth-token` (mode 600). New tasks pick up a
+The token lives at `~/.greenhouse/oauth-token` (or `~/.adoption/oauth-token`,
+mode 600). New tasks pick up a
 newly-saved token immediately. Note: a task whose container was already created
 keeps the token baked into that container — rotate before starting work, or
 destroy + recreate a task that's stuck on a dead token.

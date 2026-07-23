@@ -153,14 +153,14 @@ CREATE TABLE IF NOT EXISTS preview (
 );
 
 -- CI checks (design/orchestrator.md §12): one row per check defined in the
--- repo's .adoption/checks.yaml, holding the LATEST run of that check for the
+-- repo's .greenhouse/checks.yaml, holding the LATEST run of that check for the
 -- task. A run replaces the task's prior rows wholesale (runTaskChecks deletes
 -- then re-inserts), so this is a snapshot of the current checks against
 -- head_commit, not a history — analogous to GitHub's per-PR check runs.
 CREATE TABLE IF NOT EXISTS check_run (
   id          TEXT PRIMARY KEY,
   task_id     TEXT NOT NULL,
-  name        TEXT NOT NULL,        -- check label (from .adoption/checks.yaml)
+  name        TEXT NOT NULL,        -- check label (from .greenhouse/checks.yaml)
   command     TEXT NOT NULL,        -- the shell command run in the container's /workspace/repo
   status      TEXT NOT NULL,        -- pending | running | passed | failed | error
   exit_code   INTEGER,              -- process exit code (null until it exits)

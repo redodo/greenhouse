@@ -338,7 +338,7 @@ export class Orchestrator extends EventEmitter {
   // Projects group requests under one git repository (design/orchestrator.md
   // §2a) — deliberately just a name + repo path. Per-project sandbox
   // toolchain layering lives in the repo itself, not here — see
-  // ensureContainer's `.adoption/Containerfile` handling. Requests are
+  // ensureContainer's `.greenhouse/Containerfile` handling. Requests are
   // created within a project and inherit its repo, so the new-request form
   // never asks for one.
   createProject({ name, hostGitDir }) {
@@ -425,7 +425,7 @@ export class Orchestrator extends EventEmitter {
   // drops the project row itself. Never touches the host repo directory or
   // any file inside it — only Greenhouse's own state. Project-derived sandbox
   // images (ensureProjectImage) are content-addressed and may be shared by
-  // another project with an identical base image + `.adoption/Containerfile`,
+  // another project with an identical base image + `.greenhouse/Containerfile`,
   // so they're left alone here for podman's normal image GC rather than
   // risk deleting something still in use.
   async deleteProject(id) {
@@ -1319,7 +1319,7 @@ export class Orchestrator extends EventEmitter {
       .all(taskId);
   }
 
-  // Does this task's repo define a `.adoption/checks.yaml`? True also when a
+  // Does this task's repo define a `.greenhouse/checks.yaml`? True also when a
   // prior run left rows behind (e.g. an adopted task whose live clone is gone),
   // so the Checks tab keeps showing the last result rather than "not configured".
   hasChecks(task) {
@@ -1328,7 +1328,7 @@ export class Orchestrator extends EventEmitter {
     return this.db.prepare(`SELECT 1 FROM check_run WHERE task_id=? LIMIT 1`).get(task.id) != null;
   }
 
-  // Run the repo's `.adoption/checks.yaml` checks against the task's head, in
+  // Run the repo's `.greenhouse/checks.yaml` checks against the task's head, in
   // its own container (design/orchestrator.md §12). Mirrors recomputeMergeability
   // as a host-triggered, per-submit refresh — but the commands run *inside* the
   // container (execRepo territory), so we thaw a frozen review container first
@@ -2523,7 +2523,7 @@ export class Orchestrator extends EventEmitter {
       }
 
       // Projects can pre-install their own packages on top of the shared base
-      // image via a `.adoption/Containerfile` — read from the BASE branch tip
+      // image via a `.greenhouse/Containerfile` — read from the BASE branch tip
       // only (git.js's readProjectContainerfile), never the task branch, so the
       // agent can't alter its own sandbox without a human merging the change
       // into base first. Falls back to the plain base image when absent.

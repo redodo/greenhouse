@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { TOKEN_PREFIX } from './token.js';
 
 // Multiple Claude subscriptions ("accounts"), each a labelled long-lived
-// setup-token. Stored as a JSON array at ~/.adoption/accounts.json (mode 600 —
+// setup-token. Stored as a JSON array at config.accountsFile (mode 600 —
 // it holds raw tokens, like the single-token file it supersedes). The
 // pre-multi-account single token file (config.tokenFile) is migrated in on
 // first load; see Orchestrator#loadAccounts.

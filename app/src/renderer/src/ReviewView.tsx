@@ -896,16 +896,16 @@ export default function ReviewView({
     }
   };
   // "Generate from cloudbuild.yaml": file a fresh request in this task's project
-  // that runs the `generate-checks` skill to add a .adoption/checks.yaml. It
+  // that runs the `generate-checks` skill to add a .greenhouse/checks.yaml. It
   // opens in its own window so the human can watch it run without losing this
   // review.
   const generateChecks = async () => {
     setBusy('generating-checks');
     try {
       const id = await window.api.createTask({
-        title: 'Add .adoption/checks.yaml',
+        title: 'Add .greenhouse/checks.yaml',
         requestText:
-          'Generate a `.adoption/checks.yaml` for this repo from its existing ' +
+          'Generate a `.greenhouse/checks.yaml` for this repo from its existing ' +
           '`cloudbuild.yaml` file(s) so submissions get CI checks. Use the ' +
           '`generate-checks` skill.',
         baseBranch: base,
