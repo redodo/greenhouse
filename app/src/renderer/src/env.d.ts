@@ -178,7 +178,8 @@ export type Preview = {
 // A follow-up request the agent proposed (suggest_task) but did not create —
 // filing it is always the human's call (mcp-contract.md §4.3b). Renders as a
 // button pre-filling the New request compose form; once created_task_id is
-// set, the same card becomes a link to it instead.
+// set, the same card becomes a link to it instead. dismissed means the human
+// declined it instead — reversible, unlike created_task_id.
 export type TaskSuggestion = {
   id: string;
   task_id: string;
@@ -188,6 +189,7 @@ export type TaskSuggestion = {
   request_text: string;
   base_branch: string;
   created_task_id: string | null;
+  dismissed: number;
   created_at: number;
 };
 
@@ -448,6 +450,7 @@ declare global {
       ): Promise<{ url: string; hostPort: number; port: number }>;
       closePreview(taskId: string): Promise<void>;
       createTaskFromSuggestion(suggestionId: string): Promise<string>;
+      setTaskSuggestionDismissed(suggestionId: string, dismissed: boolean): Promise<void>;
       openExternal(url: string): Promise<boolean>;
       refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
       rebaseWithAgent(taskId: string): Promise<void>;

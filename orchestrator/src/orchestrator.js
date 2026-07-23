@@ -3341,4 +3341,18 @@ export class Orchestrator extends EventEmitter {
     if (sug.comment_id) this.emit('thread:updated', { taskId: sug.task_id, threadId: sug.comment_id });
     return draftId;
   }
+
+  // Human-triggered only: decline a suggestion without filing it. Reversible
+  // (setTaskSuggestionDismissed(id, false) un-dismisses it) — unlike
+  // createTaskFromSuggestion this never touches another task, so there's
+  // nothing else to undo.
+  setTaskSuggestionDismissed(suggestionId, dismissed) {
+    const sug = this.getTaskSuggestion(suggestionId);
+    if (!sug) throw new Error('no such suggestion');
+    this.db.prepare(`UPDATE task_suggestion SET dismissed=? WHERE id=?`).run(dismissed ? 1 : 0, suggestionId);
+    const suggestion = this.getTaskSuggestion(suggestionId);
+    this.emit('task_suggestion:updated', { taskId: sug.task_id, suggestion });
+    if (sug.comment_id) this.emit('thread:updated', { taskId: sug.task_id, threadId: sug.comment_id });
+    return suggestion;
+  }
 }

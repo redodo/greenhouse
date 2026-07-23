@@ -5,11 +5,17 @@ import { summarize } from './textPreview';
 // A follow-up request the agent proposed (suggest_task, mcp-contract.md
 // §4.3b) but did NOT create — filing it is always the human's call. Shows a
 // button that pre-fills the New request compose form; once created, the same
-// card becomes a link to it instead. created_task_id is set server-side and
-// echoed back over task_suggestion:updated/thread:updated, so every open view
-// of this suggestion flips to the link at once, not just the one that clicked.
+// card becomes a link to it instead. Alternatively the human can Dismiss it,
+// collapsing it to a one-line "Dismissed follow-up → title" row (same layout/
+// arrow as the filed-link row, just its own label); clicking that row
+// un-dismisses back to the original card (dismissing never files anything, so
+// there's nothing to undo but the flag). Both created_task_id and dismissed
+// are set server-side and echoed back over task_suggestion:updated/
+// thread:updated, so every open view of this suggestion flips at once, not
+// just the one that clicked.
 export function TaskSuggestionCard({ suggestion }: { suggestion: TaskSuggestion }): React.ReactElement {
   const [creating, setCreating] = useState(false);
+  const [toggling, setToggling] = useState(false);
 
   const create = async (): Promise<void> => {
     if (creating) return;
@@ -19,6 +25,16 @@ export function TaskSuggestionCard({ suggestion }: { suggestion: TaskSuggestion 
       window.api.openTaskWindow(id);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const setDismissed = async (dismissed: boolean): Promise<void> => {
+    if (toggling) return;
+    setToggling(true);
+    try {
+      await window.api.setTaskSuggestionDismissed(suggestion.id, dismissed);
+    } finally {
+      setToggling(false);
     }
   };
 
@@ -34,14 +50,30 @@ export function TaskSuggestionCard({ suggestion }: { suggestion: TaskSuggestion 
     );
   }
 
+  if (suggestion.dismissed) {
+    return (
+      <div className="task-suggestion linked dismissed">
+        <span className="ts-label">Dismissed follow-up</span>
+        <button className="ts-link ts-dismissed-link" onClick={() => setDismissed(false)} disabled={toggling}>
+          → {suggestion.title}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="task-suggestion">
       <span className="ts-label">Suggested follow-up</span>
       <div className="ts-title">{suggestion.title}</div>
       {suggestion.request_text.trim() && <p className="ts-body">{summarize(suggestion.request_text, 140)}</p>}
-      <button className="ts-create" onClick={create} disabled={creating}>
-        {creating ? 'Creating…' : 'Create request'}
-      </button>
+      <div className="ts-actions">
+        <button className="ts-create" onClick={create} disabled={creating}>
+          {creating ? 'Creating…' : 'Create request'}
+        </button>
+        <button className="ts-dismiss" onClick={() => setDismissed(true)} disabled={toggling}>
+          Dismiss
+        </button>
+      </div>
     </div>
   );
 }

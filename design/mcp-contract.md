@@ -235,6 +235,12 @@ compose form "New request" itself produces, so the human can edit, "Save
 draft", or "Submit request" exactly as they would their own — and the
 suggestion's card flips from a button to a link to it. Deleting that task
 un-links it (the card reverts to the button) rather than leaving a dead link.
+Alternatively the human can decline it (`setTaskSuggestionDismissed`,
+human-triggered only, sets `task_suggestion.dismissed`): the card collapses to
+a one-line "Dismissed follow-up → <title>" row — same layout/arrow as the
+filed link above, just its own label — and clicking that row un-dismisses it
+back to the original button/body, since declining never created anything that
+needs undoing.
 
 ---
 

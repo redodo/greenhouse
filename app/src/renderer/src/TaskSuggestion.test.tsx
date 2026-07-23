@@ -15,6 +15,7 @@ function makeSuggestion(overrides: Partial<TaskSuggestion> = {}): TaskSuggestion
     request_text: 'The login endpoint should be rate-limited per IP.',
     base_branch: 'main',
     created_task_id: null,
+    dismissed: 0,
     created_at: 0,
     ...overrides,
   };
@@ -23,6 +24,7 @@ function makeSuggestion(overrides: Partial<TaskSuggestion> = {}): TaskSuggestion
 function installApi() {
   const api = {
     createTaskFromSuggestion: vi.fn().mockResolvedValue('new-task-id'),
+    setTaskSuggestionDismissed: vi.fn().mockResolvedValue(undefined),
     openTaskWindow: vi.fn(),
   };
   (window as unknown as { api: typeof api }).api = api;
@@ -60,6 +62,23 @@ describe('TaskSuggestionCard', () => {
     return userEvent.click(link).then(() => {
       expect(api.openTaskWindow).toHaveBeenCalledWith('existing-id');
     });
+  });
+
+  it('dismisses a suggestion, collapsing it to a one-line row', async () => {
+    const api = installApi();
+    render(<TaskSuggestionCard suggestion={makeSuggestion()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(api.setTaskSuggestionDismissed).toHaveBeenCalledWith('s1', true));
+  });
+
+  it('shows a dismissed suggestion as a one-line row that un-dismisses on click', async () => {
+    const api = installApi();
+    render(<TaskSuggestionCard suggestion={makeSuggestion({ dismissed: 1 })} />);
+    expect(screen.queryByRole('button', { name: 'Create request' })).toBeNull();
+    expect(screen.getByText('Dismissed follow-up')).toBeTruthy();
+    const row = screen.getByRole('button', { name: /Add rate limiting/ });
+    await userEvent.click(row);
+    await waitFor(() => expect(api.setTaskSuggestionDismissed).toHaveBeenCalledWith('s1', false));
   });
 });
 

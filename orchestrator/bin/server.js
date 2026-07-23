@@ -105,6 +105,8 @@ const handlers = {
   launchPreview: (args) => orch.launchPreview(args),
   closePreview: (args) => orch.closePreview(args),
   createTaskFromSuggestion: ({ suggestionId }) => orch.createTaskFromSuggestion(suggestionId),
+  setTaskSuggestionDismissed: ({ suggestionId, dismissed }) =>
+    orch.setTaskSuggestionDismissed(suggestionId, dismissed),
   refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),
   rebaseWithAgent: ({ taskId }) => orch.rebaseWithAgent(taskId),
   runChecks: ({ taskId }) => orch.runChecks({ taskId }),

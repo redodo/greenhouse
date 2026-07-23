@@ -179,7 +179,9 @@ CREATE TABLE IF NOT EXISTS check_run (
 -- instead to attach it to that turn's message when comment_id is absent.
 -- created_task_id is filled in once a human turns it into a real (draft or
 -- started) task — Orchestrator#deleteTask clears it back to NULL if that task
--- is later deleted, so the suggestion offers its button again.
+-- is later deleted, so the suggestion offers its button again. dismissed is
+-- set when a human declines it instead — reversible (unlike created_task_id,
+-- there's no created task to un-create, so un-dismissing is just a flag flip).
 CREATE TABLE IF NOT EXISTS task_suggestion (
   id              TEXT PRIMARY KEY,
   task_id         TEXT NOT NULL,     -- the task that suggested it
@@ -189,6 +191,7 @@ CREATE TABLE IF NOT EXISTS task_suggestion (
   request_text    TEXT NOT NULL,
   base_branch     TEXT NOT NULL,
   created_task_id TEXT,              -- set once a human files it
+  dismissed       INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL
 );
 
@@ -269,6 +272,10 @@ const MIGRATIONS = [
   // which stays the merge target (diff base, mergeability, rebase target) either
   // way — see entrypoint.sh's fork-point resolution.
   ['task', 'tip', 'TEXT'],
+  // Human dismissed this follow-up suggestion without filing it — still
+  // reversible (un-dismissing just clears this back to 0), unlike created_task_id
+  // which stands for a real task having been filed.
+  ['task_suggestion', 'dismissed', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 function migrate(db) {

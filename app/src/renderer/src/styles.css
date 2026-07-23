@@ -6038,12 +6038,19 @@ code {
   align-items: center;
   gap: 8px;
   border-style: solid;
+  min-width: 0;
+}
+.task-suggestion.linked.dismissed {
+  border-color: var(--border);
+  opacity: 0.7;
 }
 .ts-label {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.02em;
   color: var(--muted);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .ts-title {
   font-weight: 600;
@@ -6055,10 +6062,24 @@ code {
   color: var(--muted);
   font-size: 12px;
 }
-.ts-create {
+.ts-actions {
+  display: flex;
+  gap: 8px;
+}
+.ts-create,
+.ts-dismiss {
   align-self: flex-start;
   font-size: 12px;
   padding: 4px 10px;
+}
+.ts-dismiss {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.ts-dismiss:hover:not(:disabled) {
+  border-color: var(--border);
+  color: var(--text);
 }
 .ts-link {
   background: transparent;
@@ -6068,9 +6089,18 @@ code {
   font-size: 13px;
   font-weight: 600;
   padding: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 .ts-link:hover {
   text-decoration: underline;
+}
+.ts-dismissed-link {
+  color: var(--muted);
 }
 /* Poster / launch button: the still image with a "▶ Launch" overlay, or a
    dashed placeholder when the agent didn't attach a screenshot. */

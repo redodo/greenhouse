@@ -40,6 +40,7 @@ function installApi() {
     setThreadStatus: vi.fn().mockResolvedValue(undefined),
     replyToThread: vi.fn().mockResolvedValue(undefined),
     createTaskFromSuggestion: vi.fn().mockResolvedValue('new-task-id'),
+    setTaskSuggestionDismissed: vi.fn().mockResolvedValue(undefined),
     openTaskWindow: vi.fn(),
   };
   (window as unknown as { api: typeof api }).api = api;
@@ -177,6 +178,7 @@ function makeSuggestion(overrides: Partial<import('./env').TaskSuggestion> = {})
     request_text: 'This is too big to fold in here.',
     base_branch: 'main',
     created_task_id: null,
+    dismissed: 0,
     created_at: 0,
     ...overrides,
   };
