@@ -9,6 +9,54 @@ import { OrchestratorClient } from './orchestrator-client';
 
 app.setName('Greenhouse');
 
+// GNOME (and desktop environments generally) don't take a window's icon from
+// the pixels the app hands them — under Wayland there's no protocol for a
+// client to set its own icon at all, so the per-window `icon` BrowserWindow
+// option below is silently ignored there (it only takes effect on X11 and the
+// Windows taskbar; macOS uses the dock icon set in whenReady). Instead the
+// shell resolves a window's icon by matching its Wayland `app_id` (or X11
+// WM_CLASS) to an installed `.desktop` file, reading `Icon=` from that entry.
+// A packaged install ships such a file; our unpackaged dev runs don't, and the
+// window's app_id defaults to a generic value, so GNOME falls back to its blank
+// application icon. Write a best-effort user-level desktop entry pointing at our
+// icon and pin the app_id to match it, so the greenhouse shows up in the dock /
+// overview for dev runs too. See design note in the commit for the mechanics.
+const LINUX_DESKTOP_ID = 'greenhouse';
+function installLinuxDesktopEntry(iconPath: string): void {
+  if (process.platform !== 'linux' || app.isPackaged) return;
+  // Electron derives the Wayland app_id from $CHROME_DESKTOP (minus the
+  // `.desktop` suffix) when set, falling back to the productName otherwise;
+  // pin it here so the running window's app_id matches the entry we write below
+  // (and the X11 WM_CLASS, which Electron lowercases from the app name to the
+  // same `greenhouse`). Must be set before any window is created.
+  process.env.CHROME_DESKTOP = `${LINUX_DESKTOP_ID}.desktop`;
+  const dir = path.join(os.homedir(), '.local', 'share', 'applications');
+  const file = path.join(dir, `${LINUX_DESKTOP_ID}.desktop`);
+  const exec = [process.execPath, ...process.argv.slice(1)]
+    .map((a) => (/\s/.test(a) ? `"${a}"` : a))
+    .join(' ');
+  const entry = `[Desktop Entry]
+Type=Application
+Name=Greenhouse
+Comment=Adoption Agent desktop UI (dev)
+Exec=${exec}
+Icon=${iconPath}
+Terminal=false
+Categories=Development;
+StartupWMClass=${LINUX_DESKTOP_ID}
+`;
+  try {
+    // Rewrite only when the contents actually change (the Exec/icon path can
+    // move between checkouts) so we're not touching the file every launch.
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === entry) return;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, entry);
+  } catch {
+    // best-effort: a missing dock icon isn't worth failing startup over
+  }
+}
+installLinuxDesktopEntry(icon);
+
 // A second launch (e.g. double-clicking the icon while the first instance is
 // still starting up) would otherwise spawn its own orchestrator server against
 // the same ~/.adoption SQLite DB — two schedulers racing on the same queued
