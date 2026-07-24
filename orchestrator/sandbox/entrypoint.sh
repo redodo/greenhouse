@@ -99,6 +99,68 @@ if [ ! -d "$REPO/.git" ]; then
   fi
   git checkout -b "task/$TASK_ID" "$FORK_REF"
 
+  # Submodules: a plain `git clone` never checks them out, and the agent has
+  # no network route to their configured (often-remote) urls (G6 egress
+  # allowlist). But whatever the host already has checked out locally for a
+  # submodule lives under its OWN .git dir's "modules" chain
+  # (<gitdir>/modules/<name>/modules/<nested-name>/...), which is bind-mounted
+  # read-only right alongside the rest of the host repo at /origin.git —
+  # regardless of whether /origin.git is the host repo's working directory
+  # (its own .git a subdir of that) or its .git dir mounted directly (both
+  # shapes are used across this codebase; resolveHostRepoDir treats them as
+  # equivalent). Resolve that one base gitdir path up front, then recursively
+  # point each submodule's url at its local counterpart under it instead of
+  # whatever's recorded, and update — fully offline. A submodule the host
+  # hasn't checked out locally has no local source to init from and is left
+  # registered-but-unfetched (skipped): this container has no route to its
+  # real remote either, and the agent must never commit inside a submodule
+  # anyway (submodules are the host's own repos, out of scope for this task's
+  # branch).
+  if [ -d /origin.git/.git ]; then
+    ORIGIN_GITDIR=/origin.git/.git
+  elif [ -f /origin.git/.git ]; then
+    ORIGIN_GITDIR="$(git -C /origin.git rev-parse --git-common-dir 2>/dev/null || echo /origin.git)"
+    case "$ORIGIN_GITDIR" in
+      /*) ;;
+      *) ORIGIN_GITDIR="/origin.git/$ORIGIN_GITDIR" ;;
+    esac
+  else
+    ORIGIN_GITDIR=/origin.git
+  fi
+
+  init_submodules_offline() {
+    local dir="$1" moddir="$2" # checked-out repo dir (in our clone), matching .git/modules-chain path in the host mount
+    [ -f "$dir/.gitmodules" ] || return 0
+    git -C "$dir" submodule init >/dev/null
+    local key name sub_path src
+    local -a paths=() names=()
+    while read -r key sub_path; do
+      name="${key#submodule.}"; name="${name%.path}"
+      src="$moddir/modules/$name"
+      if [ -d "$src" ]; then
+        git -C "$dir" config "submodule.$name.url" "$src"
+        paths+=("$sub_path"); names+=("$name")
+      else
+        echo "[entrypoint] submodule '$sub_path' not checked out on host; skipping (no local copy to init from, and no network route to its real remote)"
+      fi
+    done < <(git config -f "$dir/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null || true)
+    if [ "${#paths[@]}" -gt 0 ]; then
+      git -C "$dir" -c protocol.file.allow=always submodule update --init -- "${paths[@]}" 2>&1 | sed 's/^/[entrypoint] /' \
+        || echo "[entrypoint] warning: submodule update failed under '$dir' (see above); continuing without it"
+      local i
+      for ((i = 0; i < ${#paths[@]}; i++)); do
+        # Each submodule is its own repo with its own .git config — it does NOT
+        # inherit the top-level repo's core.hooksPath, so without this the
+        # pre-commit guard above would never even run in there. G5-equivalent
+        # for submodules (see hooks/pre-commit's --show-superproject-working-tree
+        # check): never commit inside one.
+        git -C "$dir/${paths[i]}" config core.hooksPath /opt/git-hooks 2>/dev/null || true
+        init_submodules_offline "$dir/${paths[i]}" "$moddir/modules/${names[i]}"
+      done
+    fi
+  }
+  init_submodules_offline "$REPO" "$ORIGIN_GITDIR"
+
   mkdir -p "$REPO/.agent"                   # MCP signal channel lives here
   : > "$REPO/.agent/signals.jsonl"
 else

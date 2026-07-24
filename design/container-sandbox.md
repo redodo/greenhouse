@@ -259,6 +259,26 @@ has no credentials and no egress to actually fetch/push there itself; kept
 current later via `Orchestrator#refreshUpstream` (`orchestrator/src/orchestrator.js`),
 which re-syncs that same namespace without touching `host/*`.
 
+**Submodules**, if the host repo has any, are handled the same way as the main
+clone: `git clone` alone never checks them out, and the agent has no egress to
+their configured (often-remote) urls (G6) — but whatever the host already has
+checked out locally for a submodule lives under its own `.git` dir's "modules"
+chain, `<gitdir>/modules/<name>/modules/<nested-name>/...`, which is
+bind-mounted read-only right alongside the rest of the host repo at
+`/origin.git` regardless of which of the two shapes `/origin.git` itself is
+(the host repo's working directory, its own `.git` a subdir of that — the
+common case — or its `.git` dir mounted directly, as the standalone sandbox
+scripts do; `resolveHostRepoDir` already treats the two as equivalent
+elsewhere). The entrypoint resolves that one base gitdir once, then
+recursively points each submodule's url at its local counterpart under it
+instead of whatever's recorded, and runs `submodule update --init` — fully
+offline, same trust boundary as the main clone. A submodule the host hasn't
+checked out locally has no local source to init from and is left
+registered-but-unfetched: this container has no route to its real remote
+either. Every submodule that does get checked out also has `core.hooksPath`
+pointed at the same `/opt/git-hooks` as the main clone (see §6) — submodules
+are the host's own repos, never something a task branch should commit into.
+
 ---
 
 ## 5. Filesystem layout (inside container)
@@ -337,6 +357,14 @@ done
 
 The blast radius is nil regardless — all commits land in a throwaway clone that
 only reaches the host repo via the explicit, host-side **Adopt** pull.
+
+`pre-commit` also unconditionally refuses to commit inside a submodule
+(detected via `git rev-parse --show-superproject-working-tree`, git's own way
+to ask "am I a submodule checkout?"), regardless of branch — a submodule
+checkout is normally in detached HEAD, so the branch-name check above wouldn't
+catch it otherwise. This only bites because submodules are wired to the same
+`core.hooksPath` (§4) — each submodule is its own repo with its own git
+config, and doesn't inherit that setting from its superproject by default.
 
 ---
 

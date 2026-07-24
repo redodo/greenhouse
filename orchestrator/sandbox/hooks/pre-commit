@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # G5: never commit to a protected branch.
+# Submodules: never commit inside one at all. They're the HOST's own repos
+# (entrypoint.sh's init_submodules_offline checks them out read-only-by-
+# convention, from the read-only /origin.git mount, purely so the agent can
+# see/use their content), not something this task's branch owns — and a
+# submodule checkout is normally in detached HEAD anyway, so the protected-
+# branch name check below wouldn't catch it. core.hooksPath is set to this
+# same dir for submodules too (see entrypoint.sh), so this hook runs there;
+# `--show-superproject-working-tree` is git's own way to ask "am I a
+# submodule of another working tree?".
 # G4: commits must carry the injected commit identity (checks the EFFECTIVE
 #     author AND committer identity via `git var`, so it holds whether identity
 #     comes from git config or the GIT_*_EMAIL env). Since github-integration-spike.md
@@ -9,6 +18,11 @@
 #     — a rogue agent can't commit as an arbitrary third party — it just no
 #     longer forces the agent identity specifically.
 set -euo pipefail
+
+if [ -n "$(git rev-parse --show-superproject-working-tree 2>/dev/null)" ]; then
+  echo "pre-commit: refusing to commit inside a submodule" >&2
+  exit 1
+fi
 
 expected="${GIT_AUTHOR_EMAIL:-${AGENT_EMAIL:-agent@adoption.local}}"
 
