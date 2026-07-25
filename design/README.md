@@ -32,6 +32,7 @@ Agents never touch `master` and never commit as the human.
 | [`review-view.md`](./review-view.md) | The PR-style review surface: comment/thread schema, immutable anchors, and the live line-migration algorithm that keeps comments pinned as commits land. |
 | [`container-sandbox.md`](./container-sandbox.md) | Isolation: Podman rootless, the read-only `.git` mount, the RW bind-mounted clone, forced commit identity + hooks, credential injection, egress allowlist. |
 | [`orchestrator.md`](./orchestrator.md) | The Electron main-process spine: task schema, turn scheduling under a semaphore, signal→transition mapping, rate-limit handling, host-side git (mergeability, rebase, Adopt). |
+| [`configuration.md`](./configuration.md) | **Analysis/proposal**: Claude Code's full configuration surface (MCP, skills, subagents, hooks, output styles, permissions, …), what Greenhouse exposes today, and how to pass the rest through the global/project/request scopes without weakening the sandbox. |
 | [`observability.md`](./observability.md) | Proposed **Insights** project page: vendor-neutral usage-metric ingestion/storage and turning an anomaly into a pre-filled Request. |
 | [`animations.md`](./animations.md) | The `app/` renderer's motion design system: the M3 "Emphasized" easing tokens, when to reach for a CSS keyframe vs. transition vs. JS FLIP, the "don't replay on mount/switch" contract, and the pitfalls each was earned from. |
 

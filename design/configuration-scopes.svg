@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="620" viewBox="0 0 1000 620" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <style>
+      .title  { font-size: 22px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .h      { font-size: 14px; font-weight: 700; fill: #1b2733; }
+      .k      { font-size: 12px; fill: #24303d; }
+      .kmono  { font-size: 11.5px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .cap    { font-size: 11px; fill: #6b7480; }
+      .badge  { font-size: 11px; font-weight: 700; }
+    </style>
+  </defs>
+
+  <text x="34" y="40" class="title">Configuration flow: three scopes into one task's Claude Code</text>
+  <text x="34" y="60" class="sub">Precedence low → high: global ‹ project (team ‹ developer) ‹ request. The orchestrator classifies every knob before it reaches the container.</text>
+
+  <!-- ============ SCOPE SOURCES (left column) ============ -->
+  <!-- GLOBAL -->
+  <rect x="34" y="96" width="270" height="118" rx="10" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="50" y="120" class="h">GLOBAL</text>
+  <text x="50" y="138" class="cap">this install · all projects</text>
+  <text x="50" y="160" class="kmono">~/.greenhouse/settings.json</text>
+  <text x="50" y="178" class="kmono">~/.greenhouse/accounts.json</text>
+  <text x="50" y="200" class="k">model · effort · account · defaults</text>
+
+  <!-- PROJECT (two layers: team = gated, developer = pass-through) -->
+  <rect x="34" y="230" width="270" height="162" rx="10" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="50" y="253" class="h">PROJECT</text>
+  <text x="50" y="270" class="cap">one repo · two layers</text>
+  <!-- team sublayer: gated -->
+  <rect x="44" y="280" width="250" height="48" rx="6" fill="#eef7f0" stroke="#2f8f5b" stroke-width="1.2" stroke-dasharray="6 3"/>
+  <text x="54" y="298" class="badge" fill="#2f8f5b">▨ team · committed @ base tip</text>
+  <text x="54" y="317" class="k">repo .claude/ · Containerfile · skills</text>
+  <!-- developer sublayer: pass-through -->
+  <rect x="44" y="336" width="250" height="48" rx="6" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.2"/>
+  <text x="54" y="354" class="badge" fill="#2f6db0">■ developer · in Greenhouse</text>
+  <text x="54" y="373" class="k">personal overrides · uncommitted</text>
+
+  <!-- REQUEST -->
+  <rect x="34" y="402" width="270" height="118" rx="10" fill="#fbf3ec" stroke="#b06a2f" stroke-width="1.6"/>
+  <text x="50" y="426" class="h">REQUEST</text>
+  <text x="50" y="444" class="cap">one task · human-set at file time</text>
+  <text x="50" y="466" class="kmono">task row · new-request form</text>
+  <text x="50" y="486" class="k">model · effort · account · tip</text>
+  <text x="50" y="504" class="k">context dirs · (future: overrides)</text>
+
+  <!-- ============ ORCHESTRATOR (middle) ============ -->
+  <rect x="372" y="150" width="230" height="316" rx="12" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.8"/>
+  <text x="487" y="180" class="h" text-anchor="middle">ORCHESTRATOR</text>
+  <text x="487" y="198" class="cap" text-anchor="middle">merge + classify</text>
+
+  <line x1="392" y1="212" x2="582" y2="212" stroke="#d5dae0" stroke-width="1"/>
+  <text x="392" y="234" class="badge" fill="#2f6db0">■ pass-through</text>
+  <text x="392" y="252" class="cap">layered by precedence,</text>
+  <text x="392" y="266" class="cap">delivered as files / flags</text>
+
+  <text x="392" y="298" class="badge" fill="#2f8f5b">▨ gated</text>
+  <text x="392" y="316" class="cap">project config read from</text>
+  <text x="392" y="330" class="cap">base tip only — agent can't</text>
+  <text x="392" y="344" class="cap">widen its own sandbox</text>
+
+  <text x="392" y="376" class="badge" fill="#8a2f2f">◆ fixed</text>
+  <text x="392" y="394" class="cap">sandbox invariants — never</text>
+  <text x="392" y="408" class="cap">user-overridable (see right)</text>
+
+  <text x="392" y="440" class="cap">effective config recorded</text>
+  <text x="392" y="454" class="cap">on the task &amp; shown in review</text>
+
+  <!-- arrows scopes -> orchestrator -->
+  <path d="M304,155 L368,200" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M304,308 L368,308" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M304,461 L368,416" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- ============ CONTAINER (right) ============ -->
+  <rect x="662" y="96" width="304" height="424" rx="12" fill="#ffffff" stroke="#1b2733" stroke-width="2"/>
+  <text x="678" y="122" class="h">TASK CONTAINER</text>
+  <text x="678" y="140" class="cap">claude -p --input-format stream-json</text>
+
+  <!-- pass-through zone -->
+  <rect x="678" y="152" width="272" height="150" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.3"/>
+  <text x="692" y="172" class="badge" fill="#2f6db0">■ merged config the agent sees</text>
+  <text x="692" y="192" class="kmono">~/.claude/settings.json</text>
+  <text x="692" y="210" class="kmono">~/.claude/skills/  ~/.claude/agents/</text>
+  <text x="692" y="228" class="kmono">~/.claude/commands/  hooks</text>
+  <text x="692" y="246" class="kmono">.mcp.json (extra servers)</text>
+  <text x="692" y="266" class="k">flags: --model --effort --add-dir</text>
+  <text x="692" y="284" class="k">--append-system-prompt · --settings</text>
+
+  <!-- gated zone -->
+  <rect x="678" y="312" width="272" height="70" rx="8" fill="#eef7f0" stroke="#2f8f5b" stroke-width="1.3" stroke-dasharray="7 4"/>
+  <text x="692" y="332" class="badge" fill="#2f8f5b">▨ from base tip only</text>
+  <text x="692" y="352" class="k">image extension (Containerfile)</text>
+  <text x="692" y="370" class="k">project settings / skills / MCP</text>
+
+  <!-- fixed zone -->
+  <rect x="678" y="392" width="272" height="112" rx="8" fill="#fbeeee" stroke="#8a2f2f" stroke-width="1.3"/>
+  <text x="692" y="412" class="badge" fill="#8a2f2f">◆ fixed sandbox invariants</text>
+  <text x="692" y="432" class="k">read-only host .git mount</text>
+  <text x="692" y="450" class="k">identity + protected-branch hooks</text>
+  <text x="692" y="468" class="k">adoption-agent MCP server (always on)</text>
+  <text x="692" y="486" class="k">--dangerously-skip-permissions</text>
+
+  <!-- arrow orchestrator -> container -->
+  <path d="M602,300 L658,300" stroke="#5b6472" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+</svg>
