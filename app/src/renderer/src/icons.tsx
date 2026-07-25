@@ -99,6 +99,29 @@ export function TokenMissingIcon(): React.ReactElement {
   );
 }
 
+// Claude Code version nav-rail icon: an up arrow in a circle, for the
+// sidebar's update-available indicator (ClaudeCodeUpdate.tsx).
+export function UpdateIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16V8" />
+      <path d="M8.5 11.5 12 8l3.5 3.5" />
+    </svg>
+  );
+}
+
 // Add-project nav-rail icon: a plain plus, Discord-style "add a server".
 export function PlusIcon(): React.ReactElement {
   return (

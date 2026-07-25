@@ -58,8 +58,18 @@ RUN npm install -g typescript@5 typescript-language-server pyright
 
 # Real runs install Claude Code (needs network at build):
 #   podman build --build-arg INSTALL_CLAUDE=true -t adoption-agent:real ...
+# No version pin: this always resolves npm's `latest` tag AT BUILD TIME.
 ARG INSTALL_CLAUDE=false
+# Bumped by the app's "Update Claude Code" action (orchestrator's
+# ensureImage/podman.js) whenever a newer npm release is available. The value
+# itself is never used for anything — it's referenced below purely so
+# changing it busts Buildah/Docker's layer cache for JUST this RUN step (and
+# anything after it), forcing the unpinned `npm install -g` to actually
+# re-resolve against the registry instead of silently reusing whatever
+# version got cached at this image's last build.
+ARG CLAUDE_CODE_NONCE=0
 RUN if [ "$INSTALL_CLAUDE" = "true" ]; then \
+      echo "claude-code cache-bust nonce: $CLAUDE_CODE_NONCE" && \
       npm install -g @anthropic-ai/claude-code ; \
     fi
 

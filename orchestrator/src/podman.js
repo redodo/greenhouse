@@ -131,6 +131,19 @@ export async function rmWorkspace(dir) {
   if (code !== 0) throw new Error(`podman unshare rm failed: ${err}`);
 }
 
+// The Claude Code version actually baked into `image` right now, read back by
+// asking the CLI itself rather than trusting a label — the Containerfile's
+// `npm install -g @anthropic-ai/claude-code` has no version pin, so the only
+// ground truth is the binary. Null if the image doesn't exist yet, or Claude
+// Code isn't installed in it (INSTALL_CLAUDE=false, e.g. an offline/dev
+// build) — either way there's nothing to compare against npm's latest.
+export async function getInstalledClaudeVersion(image) {
+  const { code, out } = await run(['run', '--rm', image, 'claude', '--version']);
+  if (code !== 0) return null;
+  const m = out.match(/^(\S+)/);
+  return m ? m[1] : null;
+}
+
 // Hash every file that feeds the image build (Containerfile + everything it
 // COPYs in), so a stale cached image can be told apart from a fresh one. The
 // MCP server (mcp-server/) is deliberately NOT here: it's no longer baked into
@@ -159,22 +172,41 @@ function hashImageSources(imageDir) {
   return hash.digest('hex').slice(0, 16);
 }
 
+// Format string for reading back both cache-key labels an image carries in
+// one `podman inspect` call — see ensureImage below. Shared with
+// ensureProjectImage so a base image's full cache key (source content AND the
+// Claude Code update nonce) cascades into its derived per-project images.
+const CACHE_LABELS_FMT =
+  '{{index .Config.Labels "adoption.srchash"}}|{{index .Config.Labels "adoption.claudenonce"}}';
+
 // Build (or rebuild) `image` from `imageDir`'s Containerfile whenever its
 // sources have changed since the last build, so ensureContainer never starts
 // a task against a stale sandbox image. The source hash is baked into the
 // image itself as a label (not a side file), so it survives across hosts and
 // `podman image prune`.
-export async function ensureImage(image, imageDir, { installClaude = true } = {}) {
+//
+// claudeNonce is a separate, independent cache key: bumped by the app's
+// "Update Claude Code" action (Orchestrator#updateClaudeCode) whenever a
+// newer npm release is available. It's threaded into the Containerfile as
+// `--build-arg CLAUDE_CODE_NONCE`, which the `npm install -g
+// @anthropic-ai/claude-code` step references purely to change its own RUN
+// instruction text — Buildah/Docker's layer cache is keyed on that text, so
+// an unchanged nonce reuses the cached layer (and whatever version got
+// installed last time), while a bumped one busts *just* that layer and
+// re-resolves against the registry, without forcing a full rebuild of the
+// unrelated apt/uv/playwright layers before it.
+export async function ensureImage(image, imageDir, { installClaude = true, claudeNonce = 0 } = {}) {
   const wantHash = hashImageSources(imageDir);
-  const { code: inspectCode, out } = await run([
-    'inspect', '-f', '{{index .Config.Labels "adoption.srchash"}}', image,
-  ]);
-  if (inspectCode === 0 && out.trim() === wantHash) return; // already up to date
+  const wantKey = `${wantHash}|${claudeNonce}`;
+  const { code: inspectCode, out } = await run(['inspect', '-f', CACHE_LABELS_FMT, image]);
+  if (inspectCode === 0 && out.trim() === wantKey) return; // already up to date
 
   const { code, err } = await run([
     'build',
     '--build-arg', `INSTALL_CLAUDE=${installClaude}`,
+    '--build-arg', `CLAUDE_CODE_NONCE=${claudeNonce}`,
     '--label', `adoption.srchash=${wantHash}`,
+    '--label', `adoption.claudenonce=${claudeNonce}`,
     '-t', image,
     '-f', path.join(imageDir, 'Containerfile'),
     imageDir,
@@ -223,21 +255,20 @@ export function validateProjectContainerfile(content) {
 // to run. Caller must have already validated `containerfileBody`
 // (validateProjectContainerfile).
 //
-// The hash also folds in `baseImage`'s own `adoption.srchash` label (the same
-// one ensureImage stamps on). Without it, this cache key only ever changes
-// when the project's OWN Containerfile text changes — a base-image rebuild
-// (ensureImage picking up sandbox/mcp-server changes on `main`) left the
+// The hash also folds in `baseImage`'s own cache-key labels (adoption.srchash
+// + adoption.claudenonce, the same ones ensureImage stamps on). Without it,
+// this cache key only ever changes when the project's OWN Containerfile text
+// changes — a base-image rebuild (ensureImage picking up sandbox/mcp-server
+// changes on `main`, or an "Update Claude Code" nonce bump) left the
 // already-built derived image in place forever, since its `FROM <baseImage>`
 // line names the tag, not its content. Any project with a Containerfile
 // extension (this repo included — see `.greenhouse/Containerfile`) would keep
 // running whatever the base image looked like the first time its derived
 // image was built, however many times ensureImage rebuilt the base since.
 export async function ensureProjectImage(baseImage, containerfileBody) {
-  const { out: baseSrcHash } = await run([
-    'inspect', '-f', '{{index .Config.Labels "adoption.srchash"}}', baseImage,
-  ]);
+  const { out: baseCacheKey } = await run(['inspect', '-f', CACHE_LABELS_FMT, baseImage]);
   const hash = crypto.createHash('sha256')
-    .update(baseImage).update(baseSrcHash.trim()).update(containerfileBody)
+    .update(baseImage).update(baseCacheKey.trim()).update(containerfileBody)
     .digest('hex').slice(0, 16);
   const [repo, tag = 'latest'] = baseImage.split(':');
   const projectImage = `${repo}:${tag}-project-${hash}`;

@@ -23,6 +23,12 @@ const DEFAULTS = {
   devMode: false,
   lastProjectId: '',
   lastProjectPage: 'requests',
+  // Bumped by Orchestrator#updateClaudeCode (the sidebar's "Update Claude
+  // Code" action) — not itself a Configuration-modal field, same as
+  // lastProjectId/lastProjectPage above. Threaded into ensureImage() as a
+  // podman.js build-arg so it can bust the Containerfile's npm-install layer
+  // cache on demand; see podman.js's CACHE_LABELS_FMT comment.
+  claudeCodeNonce: 0,
 };
 
 export function readSettings(settingsFile) {

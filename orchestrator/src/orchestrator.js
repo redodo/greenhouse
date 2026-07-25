@@ -11,7 +11,7 @@ import { openDb } from './db.js';
 import {
   run, isRunning, start, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused,
   publishedPort, execDetached, spawnPodman,
-  ensureImage, ensureProjectImage, validateProjectContainerfile,
+  ensureImage, ensureProjectImage, validateProjectContainerfile, getInstalledClaudeVersion,
 } from './podman.js';
 import { SignalWatcher } from './signals.js';
 import { ClaudeSession } from './claude-session.js';
@@ -24,6 +24,7 @@ import {
 } from './token.js';
 import { readAccounts, writeAccounts, newAccountId, publicAccount } from './accounts.js';
 import { fetchUsage } from './usage.js';
+import { fetchLatestClaudeVersion } from './claude-version.js';
 import { refreshLogin } from './oauth.js';
 import { readSettings, writeSettings } from './settings.js';
 import { readChecksConfig, hasChecksConfig } from './checks.js';
@@ -196,6 +197,10 @@ export class Orchestrator extends EventEmitter {
     // values immediately from getUsage() instead of waiting on a network round
     // trip.
     this.usage = { fetchedAt: null, session: null, week: null, fable: null, error: null };
+    // Cached Claude Code CLI version-freshness check (installed-in-image vs.
+    // npm's `latest`) — same cache-then-poll shape as `usage` above, see
+    // refreshClaudeUpdate()/claude-version.js.
+    this.claudeUpdate = { installed: null, latest: null, updateAvailable: false, error: null, fetchedAt: null };
   }
 
   // The MCP server sources bind-mounted read-only into every task container.
@@ -252,6 +257,8 @@ export class Orchestrator extends EventEmitter {
     this.tick();
     this.refreshUsage();
     this.usageTimer = setInterval(() => this.refreshUsage(), 5 * 60_000);
+    this.refreshClaudeUpdate();
+    this.claudeUpdateTimer = setInterval(() => this.refreshClaudeUpdate(), 5 * 60_000);
   }
 
   // Undo stop()'s shutdown-time pause for every container it froze itself —
@@ -302,6 +309,7 @@ export class Orchestrator extends EventEmitter {
     this.watcher.stop();
     if (this.wakeTimer) clearInterval(this.wakeTimer);
     if (this.usageTimer) clearInterval(this.usageTimer);
+    if (this.claudeUpdateTimer) clearInterval(this.claudeUpdateTimer);
     for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
     this.previewIdleTimers.clear();
     // Codebase-tab LSP containers are detached `sleep infinity` — they'd outlive
@@ -2017,6 +2025,57 @@ export class Orchestrator extends EventEmitter {
     return this.usage;
   }
 
+  // ---- Claude Code version freshness (claude-version.js) --------------------
+  //
+  // Compares what's actually baked into the sandbox image against npm's
+  // published `latest`, so the sidebar can flag "an update is available" (a
+  // new Claude Code release sometimes unlocks new models). Polled on the same
+  // cadence as usage limits and refreshed on demand; never throws — a failure
+  // (registry unreachable, image not built yet) is stored as
+  // `this.claudeUpdate.error` and the last-known values are kept.
+  async refreshClaudeUpdate() {
+    try {
+      const [installed, latest] = await Promise.all([
+        getInstalledClaudeVersion(this.config.image),
+        fetchLatestClaudeVersion(),
+      ]);
+      this.claudeUpdate = {
+        installed,
+        latest,
+        updateAvailable: !!(installed && latest && installed !== latest),
+        error: null,
+        fetchedAt: Date.now(),
+      };
+    } catch (e) {
+      this.claudeUpdate = { ...this.claudeUpdate, error: (e && e.message) || String(e) };
+    }
+    this.emit('claude:updated', this.claudeUpdate);
+    return this.claudeUpdate;
+  }
+
+  getClaudeUpdate() {
+    return this.claudeUpdate;
+  }
+
+  // The sidebar's "Update" action: bump the persisted cache-bust nonce (so
+  // this rebuild — and every later ensureContainer's ensureImage() call —
+  // passes a changed CLAUDE_CODE_NONCE build-arg, see podman.js's
+  // CACHE_LABELS_FMT) and rebuild the base image right away rather than
+  // waiting for the next task to trigger it lazily, so the human sees a real
+  // result immediately instead of a button that silently defers the work. A
+  // no-op rebuild (still refreshes the check) when this deployment doesn't
+  // ship sandbox sources to build from (imageDir with no Containerfile — e.g.
+  // a packaged build that pre-built the image elsewhere).
+  async updateClaudeCode() {
+    const settings = readSettings(this.config.settingsFile);
+    const nonce = (Number(settings.claudeCodeNonce) || 0) + 1;
+    writeSettings(this.config.settingsFile, { claudeCodeNonce: nonce });
+    if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+      await ensureImage(this.config.image, this.config.imageDir, { claudeNonce: nonce });
+    }
+    return this.refreshClaudeUpdate();
+  }
+
   listAccounts() {
     return this.accounts.map(publicAccount);
   }
@@ -2716,10 +2775,16 @@ export class Orchestrator extends EventEmitter {
       // never runs against a stale image. Skipped when imageDir doesn't point
       // at a real Containerfile (e.g. a packaged deployment that pre-builds
       // the image and doesn't ship sandbox/ alongside the orchestrator).
+      // claudeNonce must always be read fresh from settings here (not just at
+      // updateClaudeCode() time): ensureImage()'s cache-hit check compares
+      // against this exact value, so passing a stale/default one would look
+      // like a fresh "invalidation" and rebuild AGAIN with the old nonce,
+      // undoing whatever version an earlier Update click had already fetched.
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
         this.updateTask(task.id, { phase: 'building_image' });
         this.emit('task:updated', this.getTask(task.id));
-        await ensureImage(this.config.image, this.config.imageDir);
+        const claudeNonce = Number(readSettings(this.config.settingsFile).claudeCodeNonce) || 0;
+        await ensureImage(this.config.image, this.config.imageDir, { claudeNonce });
       }
 
       // Projects can pre-install their own packages on top of the shared base

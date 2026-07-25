@@ -1306,6 +1306,53 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .usage-refresh-btn:disabled {
   cursor: default;
 }
+/* Claude Code version widget (sidebar, sits directly above Usage): same
+   rail-item + hover-popover shape as Usage above, so the two read as one
+   family — see ClaudeCodeUpdate.tsx. */
+.rail-claude-update.has-update .rail-icon {
+  color: var(--status-info);
+}
+/* Small notification dot, only while an update is actually available —
+   .rail-item is already `position: relative`, so this just needs its own
+   offset. */
+.rail-claude-update.has-update::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-info);
+}
+.claude-update-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.claude-update-row span:last-child {
+  color: var(--muted);
+}
+.claude-update-btn {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.claude-update-btn:hover:not(:disabled) {
+  border-color: var(--status-info);
+}
+.claude-update-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
 /* The rail-colored frame around the combined sidebar+detail. Owning it on one
    shared parent (rather than splitting borders across the sidebar and detail)
    keeps it a single continuous rounded rectangle — the two panes sit inside as

@@ -2,6 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMe
 import type { Config, Project, Task, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import UsageBars from './UsageBars';
+import ClaudeCodeUpdate from './ClaudeCodeUpdate';
 import ConfigSettings from './ConfigSettings';
 import NewProjectModal from './NewProjectModal';
 import ProjectSettingsModal from './ProjectSettingsModal';
@@ -1144,6 +1145,7 @@ export default function App(): React.ReactElement {
           </button>
         </div>
         <div className="rail-spacer" />
+        <ClaudeCodeUpdate />
         <UsageBars onOpenToken={() => setShowToken(true)} />
         <button
           className="rail-item"

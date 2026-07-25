@@ -40,6 +40,7 @@ for (const ev of [
   'token:updated',
   'accounts:updated',
   'usage:updated',
+  'claude:updated',
   'config:updated',
   'project:created',
   'project:updated',
@@ -125,6 +126,8 @@ const handlers = {
   removeAccount: (args) => orch.removeAccount(args),
   usageStatus: () => orch.getUsage(),
   refreshUsage: () => orch.refreshUsage(),
+  claudeUpdateStatus: () => orch.getClaudeUpdate(),
+  updateClaudeCode: () => orch.updateClaudeCode(),
 };
 
 const rl = readline.createInterface({ input: process.stdin });

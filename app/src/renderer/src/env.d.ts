@@ -21,6 +21,18 @@ export type UsageStatus = {
   error: string | null;
 };
 
+// Claude Code CLI version freshness (installed-in-sandbox-image vs. npm's
+// `latest`) — see orchestrator/src/claude-version.js. installed/latest are
+// null when that data isn't available yet (image not built, registry
+// unreachable — see `error`).
+export type ClaudeUpdateStatus = {
+  installed: string | null;
+  latest: string | null;
+  updateAvailable: boolean;
+  error: string | null;
+  fetchedAt: number | null;
+};
+
 // One authenticated Claude subscription. Never carries a raw token/accessToken/
 // refreshToken. `type` is 'setup-token' (a `claude setup-token`, inference-only —
 // the only kind that can run a task, see orchestrator's tokenForTask) or 'login'
@@ -476,6 +488,8 @@ declare global {
       removeAccount(id: string): Promise<Account[]>;
       usageStatus(): Promise<UsageStatus>;
       refreshUsage(): Promise<UsageStatus>;
+      claudeUpdateStatus(): Promise<ClaudeUpdateStatus>;
+      updateClaudeCode(): Promise<ClaudeUpdateStatus>;
       onEvent(cb: (evt: { name: string; data: any }) => void): () => void;
     };
   }

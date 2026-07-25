@@ -199,6 +199,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'removeAccount', { id }),
   usageStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'usageStatus', {}),
   refreshUsage: () => ipcRenderer.invoke('orchestrator:cmd', 'refreshUsage', {}),
+  claudeUpdateStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'claudeUpdateStatus', {}),
+  updateClaudeCode: () => ipcRenderer.invoke('orchestrator:cmd', 'updateClaudeCode', {}),
   onEvent: (cb: (evt: { name: string; data: any }) => void) => {
     const listener = (_e: IpcRendererEvent, evt: { name: string; data: any }) => cb(evt);
     ipcRenderer.on('orchestrator:event', listener);
