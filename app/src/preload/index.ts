@@ -97,11 +97,29 @@ const api = {
   getProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getProject', { id }),
   createProject: (args: { name: string; hostGitDir: string }) =>
     ipcRenderer.invoke('orchestrator:cmd', 'createProject', args),
-  updateProject: (id: string, patch: { name?: string; contextDirs?: string[] }) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'updateProject', { id, ...patch }),
+  updateProject: (
+    id: string,
+    patch: { name?: string; contextDirs?: string[]; memoriesEnabled?: boolean },
+  ) => ipcRenderer.invoke('orchestrator:cmd', 'updateProject', { id, ...patch }),
   moveProject: (id: string, direction: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'moveProject', { id, direction }),
   deleteProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'deleteProject', { id }),
+  listProjectMemories: (projectId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'listProjectMemories', { projectId }) as Promise<
+      { file: string; name: string; description: string | null; size: number; modified: number }[]
+    >,
+  readProjectMemory: (projectId: string, file: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'readProjectMemory', { projectId, file }) as Promise<{
+      file: string;
+      content: string;
+    }>,
+  writeProjectMemory: (projectId: string, file: string, content: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'writeProjectMemory', { projectId, file, content }) as Promise<{
+      file: string;
+      content: string;
+    }>,
+  deleteProjectMemory: (projectId: string, file: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'deleteProjectMemory', { projectId, file }) as Promise<boolean>,
   createTask: (args: {
     title: string;
     requestText: string;

@@ -1,11 +1,15 @@
 # Configuration — exposing Claude Code through Greenhouse
 
-> **Status: analysis / proposal.** This document is an overview of Claude Code's
-> configuration surface and an analysis of what Greenhouse could expose, at what
-> scope, and with what guardrails. It ships **no behavior change** — it exists to
-> decide *what to build and in what order*. Where it proposes a delivery
-> mechanism, that's a recommendation, not a description of current code (see §3
-> for what actually exists today).
+> **Status: analysis / proposal, Phase 1 shipped.** This document is an overview
+> of Claude Code's configuration surface and an analysis of what Greenhouse
+> could expose, at what scope, and with what guardrails — it exists to decide
+> *what to build and in what order*. Where it proposes a delivery mechanism for
+> a phase not yet built, that's a recommendation, not a description of current
+> code (see §3 for what actually exists today). **Phase 1 (§7) — the per-project
+> memories toggle + management UI — is implemented**: `project.memories_enabled`
+> (`orchestrator/src/db.js`), the mount/kill-switch in `ensureContainer`
+> (`orchestrator/src/orchestrator.js`), and the Memories section of
+> `ProjectSettingsModal.tsx` / `ProjectMemoriesModal.tsx`.
 
 ## 0. The thesis: a fully-enabled wrapper
 
@@ -377,13 +381,20 @@ primitive.
 
 ## 7. Recommended phasing
 
-**Phase 1 — developer-local memory + control UI.** Persist memories into the
-*developer-per-project* store (§1) — uncommitted, private to one install, carried
-across that developer's requests — with a **Greenhouse UI to view / edit / delete**
-them so the user controls what the agent remembers (§5 Memory). It's the
-highest-novelty capability and self-contained: no sandbox-trust surface, no
-in-repo files, and it doesn't depend on any of the routing/proxying work below.
-Team-visible memory (via review→Adopt) and global/cross-repo (never) stay out.
+**Phase 1 (shipped) — developer-local memory + control UI.** Persist memories
+into the *developer-per-project* store (§1) — uncommitted, private to one
+install, carried across that developer's requests — with a **Greenhouse UI to
+view / edit / delete** them so the user controls what the agent remembers (§5
+Memory). It's the highest-novelty capability and self-contained: no
+sandbox-trust surface, no in-repo files, and it doesn't depend on any of the
+routing/proxying work below. Team-visible memory (via review→Adopt) and
+global/cross-repo (never) stay out. Implementation: an opt-in
+`project.memories_enabled` toggle gates both a bind-mount of a per-project host
+dir (`Orchestrator#projectMemoryDir`) over Claude Code's own default
+auto-memory path when on, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` when off — so a
+disabled project's tasks never persist (or even write) memories; the toggle and
+memory list/edit/delete live in `ProjectSettingsModal.tsx` /
+`ProjectMemoriesModal.tsx`.
 
 **Phase 2 — route the repo's own Claude Code config (no new namespace).** Read
 the repo's `.claude/` (skills, subagents, settings, output styles) — from the

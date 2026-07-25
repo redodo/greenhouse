@@ -44,6 +44,13 @@ export const config = {
   // protocol. Global (not per-task) so they outlive a task's workspace, which
   // Adopt/Merge destroy — the conversation that references them persists.
   attachmentsDir: process.env.ADOPTION_ATTACHMENTS_DIR || path.join(homeDir, 'attachments'),
+  // Per-project developer-local state that outlives any single task's
+  // workspace (design/configuration.md §5 "Memory" / §7 Phase 1) — chiefly
+  // each project's persistent Claude Code auto-memory store
+  // (projectMemoryDir in orchestrator.js), mounted into a task's container
+  // only when that project has memories enabled. Uncommitted, private to
+  // this install — never touches the repo itself.
+  projectsDir: process.env.ADOPTION_PROJECTS_DIR || path.join(homeDir, 'projects'),
   dbPath: process.env.ADOPTION_DB || path.join(homeDir, 'orchestrator.db'),
   maxConcurrent: Number(process.env.ADOPTION_MAX_CONCURRENT || 2),
   signalPollMs: Number(process.env.ADOPTION_SIGNAL_POLL_MS || 200),

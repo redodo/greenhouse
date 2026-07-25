@@ -409,12 +409,14 @@ export class Orchestrator extends EventEmitter {
     this.emit('project:updated', this.getProject(b.id));
   }
 
-  // Update a project's editable settings — its display name and the default
-  // extra context dirs new requests inherit (design/orchestrator.md §2a). Only
-  // the keys present in the patch are touched. The repository path is
-  // intentionally not editable: moving a project's repo isn't supported yet.
-  // Emits project:updated so the sidebar title and open settings refresh live.
-  updateProject(id, { name, contextDirs } = {}) {
+  // Update a project's editable settings — its display name, the default
+  // extra context dirs new requests inherit (design/orchestrator.md §2a), and
+  // whether Claude Code's persistent auto-memory is enabled for this project
+  // (design/configuration.md §5/§7 Phase 1). Only the keys present in the
+  // patch are touched. The repository path is intentionally not editable:
+  // moving a project's repo isn't supported yet. Emits project:updated so the
+  // sidebar title and open settings refresh live.
+  updateProject(id, { name, contextDirs, memoriesEnabled } = {}) {
     const project = this.getProject(id);
     if (!project) throw new Error('no such project');
     const fields = {};
@@ -428,6 +430,9 @@ export class Orchestrator extends EventEmitter {
         ? contextDirs.map((d) => path.resolve(d)).filter(Boolean)
         : [];
       fields.context_dirs = JSON.stringify(ctx);
+    }
+    if (memoriesEnabled !== undefined) {
+      fields.memories_enabled = memoriesEnabled ? 1 : 0;
     }
     if (Object.keys(fields).length) {
       const sets = Object.keys(fields).map((k) => `${k}=?`).join(', ');
@@ -457,8 +462,104 @@ export class Orchestrator extends EventEmitter {
     // its materialized revision checkout.
     await this.lsp.closeProjectCodebase(id).catch(() => {});
     fs.rmSync(path.join(this.config.lspTreesRoot, `cb-${id}`), { recursive: true, force: true });
+    // Drop this project's own persistent state (currently just its Claude Code
+    // auto-memory store, projectMemoryDir) — Greenhouse's, not the host repo's.
+    fs.rmSync(path.join(this.config.projectsDir, id), { recursive: true, force: true });
     this.db.prepare(`DELETE FROM project WHERE id=?`).run(id);
     this.emit('project:deleted', { projectId: id });
+    return true;
+  }
+
+  // Host-side directory where this project's Claude Code auto-memory persists
+  // across tasks (design/configuration.md §5/§7 Phase 1) — mounted into a
+  // task's container (see ensureContainer) only while memories are enabled,
+  // at the exact path Claude Code itself would default to for this repo
+  // (HOME and the repo's cwd inside the container are fixed, so that default
+  // path is deterministic — see MEMORY_MOUNT_DEST below).
+  projectMemoryDir(projectId) {
+    return path.join(this.config.projectsDir, projectId, 'memory');
+  }
+
+  // Minimal frontmatter reader for a memory note's leading `---`-delimited
+  // block — just enough to surface a title/description in the management UI.
+  // Not a general YAML parser: only flat `key: value` lines are read (the
+  // shape our own memory-writing convention uses), nested blocks are ignored.
+  parseMemoryFrontmatter(content) {
+    const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+    if (!m) return { name: null, description: null, body: content };
+    const data = {};
+    for (const line of m[1].split('\n')) {
+      const kv = line.match(/^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/);
+      if (kv) data[kv[1]] = kv[2].trim().replace(/^(["'])(.*)\1$/, '$2');
+    }
+    return { name: data.name || null, description: data.description || null, body: m[2] };
+  }
+
+  // Resolve a memory filename to an absolute path confined to this project's
+  // memory dir — filenames are reachable from the renderer as plain strings,
+  // so guard against escaping via `..` or an absolute path the same way
+  // readTaskFile guards the task clone.
+  resolveMemoryPath(projectId, file) {
+    const dir = this.projectMemoryDir(projectId);
+    const abs = path.resolve(dir, String(file || ''));
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes memory dir');
+    return abs;
+  }
+
+  // List the memories Claude has written for this project — every `.md` note
+  // under projectMemoryDir except MEMORY.md itself, which is Claude's own
+  // index rather than a memory (design/configuration.md §5). Newest first.
+  listProjectMemories(projectId) {
+    const dir = this.projectMemoryDir(projectId);
+    let names;
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      return [];
+    }
+    const files = names.filter((n) => n.toLowerCase().endsWith('.md') && n !== 'MEMORY.md');
+    return files
+      .map((file) => {
+        const abs = path.join(dir, file);
+        const stat = fs.statSync(abs);
+        const content = fs.readFileSync(abs, 'utf8');
+        const { name, description } = this.parseMemoryFrontmatter(content);
+        return {
+          file,
+          name: name || file.replace(/\.md$/i, ''),
+          description,
+          size: stat.size,
+          modified: stat.mtimeMs,
+        };
+      })
+      .sort((a, b) => b.modified - a.modified);
+  }
+
+  // Full content of one memory note, for the edit view.
+  readProjectMemory(projectId, file) {
+    const abs = this.resolveMemoryPath(projectId, file);
+    return { file, content: fs.readFileSync(abs, 'utf8') };
+  }
+
+  // Overwrite a memory note's content (the human editing what Claude wrote).
+  writeProjectMemory(projectId, file, content) {
+    const abs = this.resolveMemoryPath(projectId, file);
+    fs.writeFileSync(abs, String(content ?? ''));
+    return this.readProjectMemory(projectId, file);
+  }
+
+  // Delete one memory note, and drop its line from MEMORY.md (Claude's own
+  // index) if present, so a later task's agent doesn't find a dangling
+  // reference to a note the human just removed.
+  deleteProjectMemory(projectId, file) {
+    const abs = this.resolveMemoryPath(projectId, file);
+    fs.rmSync(abs, { force: true });
+    const indexPath = path.join(this.projectMemoryDir(projectId), 'MEMORY.md');
+    try {
+      const lines = fs.readFileSync(indexPath, 'utf8').split('\n');
+      const kept = lines.filter((line) => !line.includes(`](${file})`));
+      if (kept.length !== lines.length) fs.writeFileSync(indexPath, kept.join('\n'));
+    } catch { /* no index file — nothing to clean up */ }
     return true;
   }
 
@@ -2808,6 +2909,28 @@ export class Orchestrator extends EventEmitter {
       fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${token}\n`, { mode: 0o600 });
       // Extra read-only context directories mounted under /context/<name>.
       const ctxMounts = this.contextMounts(task).flatMap((m) => ['-v', `${m.host}:${m.dest}:ro`]);
+      // Developer-local Claude Code auto-memory (design/configuration.md §5/§7
+      // Phase 1), gated per-project. HOME (/workspace/.home) and the clone's
+      // path (/workspace/repo) are both fixed for every task, so Claude Code's
+      // own default auto-memory directory for this repo is always the same
+      // path — bind-mounting our persistent per-project dir directly over it
+      // means tasks read/write it with no settings/env overlay of our own.
+      // Disabled projects instead get Claude Code's own kill switch, so a
+      // disabled project never even writes to the (ephemeral, per-task) default
+      // location. Baked in at `run` time like ctxMounts — toggling the project
+      // setting takes effect on this task's NEXT container (re)creation, same
+      // as a context-dir change.
+      const MEMORY_MOUNT_DEST = '/workspace/.home/.claude/projects/-workspace-repo/memory';
+      const project = this.getProject(task.project_id);
+      const memoryMounts = [];
+      const memoryEnv = [];
+      if (project?.memories_enabled) {
+        const memDir = this.projectMemoryDir(task.project_id);
+        fs.mkdirSync(memDir, { recursive: true });
+        memoryMounts.push('-v', `${memDir}:${MEMORY_MOUNT_DEST}:rw`);
+      } else {
+        memoryEnv.push('-e', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY=1');
+      }
       // Every task runs Docker-in-Docker: container-root (no keep-id, so
       // host-user ↔ container-root), --privileged (confined to our rootless
       // userns, NOT host root), with dockerd started by the entrypoint.
@@ -2857,11 +2980,13 @@ export class Orchestrator extends EventEmitter {
         '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,
         '-e', `GIT_AUTHOR_NAME=${gitName}`, '-e', `GIT_AUTHOR_EMAIL=${gitEmail}`,
         '-e', `GIT_COMMITTER_NAME=${gitName}`, '-e', `GIT_COMMITTER_EMAIL=${gitEmail}`,
+        ...memoryEnv,
         ...previewPorts,
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
         '-v', `${mcpSrc}:/opt/adoption-agent:ro`,
         ...ctxMounts,
+        ...memoryMounts,
         image,
       ]);
       if (code !== 0) throw new Error(`podman run failed: ${err}`);

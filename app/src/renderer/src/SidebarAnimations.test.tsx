@@ -58,6 +58,7 @@ function makeProject(id: string, name: string, sortOrder: number): Project {
     codebase_scroll_top: null,
     codebase_revision: null,
     sort_order: sortOrder,
+    memories_enabled: 0,
     created_at: 0,
     updated_at: 0,
   };

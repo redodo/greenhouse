@@ -225,8 +225,17 @@ export type Project = {
   codebase_scroll_top: number | null; // codebase file viewer scrollTop, restored across restarts
   codebase_revision: string | null; // Codebase tab's selected revision (branch/commit); null/@worktree = working tree
   sort_order: number; // nav-rail position, manually reorderable (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown)
+  memories_enabled: number; // 0/1 — Claude Code auto-memory persisted across this project's tasks
   created_at: number;
   updated_at: number;
+};
+
+export type ProjectMemory = {
+  file: string;
+  name: string;
+  description: string | null;
+  size: number;
+  modified: number;
 };
 
 export type Task = {
@@ -412,9 +421,20 @@ declare global {
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
-      updateProject(id: string, patch: { name?: string; contextDirs?: string[] }): Promise<Project>;
+      updateProject(
+        id: string,
+        patch: { name?: string; contextDirs?: string[]; memoriesEnabled?: boolean },
+      ): Promise<Project>;
       moveProject(id: string, direction: number): Promise<void>;
       deleteProject(id: string): Promise<boolean>;
+      listProjectMemories(projectId: string): Promise<ProjectMemory[]>;
+      readProjectMemory(projectId: string, file: string): Promise<{ file: string; content: string }>;
+      writeProjectMemory(
+        projectId: string,
+        file: string,
+        content: string,
+      ): Promise<{ file: string; content: string }>;
+      deleteProjectMemory(projectId: string, file: string): Promise<boolean>;
       createTask(a: {
         title: string;
         requestText: string;

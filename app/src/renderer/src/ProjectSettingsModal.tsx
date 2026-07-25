@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
+import ProjectMemoriesModal from './ProjectMemoriesModal';
 import { exitDelay, useClosing } from './exit-anim';
 
 function parseContextDirs(raw: string | null): string[] {
@@ -32,6 +33,8 @@ export default function ProjectSettingsModal({
     parseContextDirs(project.context_dirs),
   );
   const [ctxDraft, setCtxDraft] = useState('');
+  const [memoriesEnabled, setMemoriesEnabled] = useState(!!project.memories_enabled);
+  const [showMemories, setShowMemories] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -79,7 +82,7 @@ export default function ProjectSettingsModal({
     setSaving(true);
     setError(null);
     try {
-      await window.api.updateProject(project.id, { name: name.trim(), contextDirs });
+      await window.api.updateProject(project.id, { name: name.trim(), contextDirs, memoriesEnabled });
       requestClose(); // the project:updated event refreshes the sidebar title
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -140,6 +143,28 @@ export default function ProjectSettingsModal({
           </button>
         </div>
 
+        <label className="field-label">Memories</label>
+        <label className="checkbox-field">
+          <input
+            type="checkbox"
+            checked={memoriesEnabled}
+            onChange={(e) => setMemoriesEnabled(e.target.checked)}
+          />
+          <span>
+            Let Claude remember things about this project
+            <span className="hint">
+              When enabled, notes Claude writes about this project persist across requests instead
+              of being discarded with each one&apos;s workspace. Private to your install, never
+              committed to the repo.
+            </span>
+          </span>
+        </label>
+        {memoriesEnabled && (
+          <div className="compose-actions">
+            <button onClick={() => setShowMemories(true)}>Manage memories…</button>
+          </div>
+        )}
+
         <label className="field-label">Danger zone</label>
         <p className="hint">
           Remove this project from Greenhouse — its requests, containers, and review history. The
@@ -190,6 +215,8 @@ export default function ProjectSettingsModal({
           </div>
         </div>
       )}
+
+      {showMemories && <ProjectMemoriesModal project={project} onClose={() => setShowMemories(false)} />}
     </div>
   );
 }

@@ -276,6 +276,12 @@ const MIGRATIONS = [
   // reversible (un-dismissing just clears this back to 0), unlike created_task_id
   // which stands for a real task having been filed.
   ['task_suggestion', 'dismissed', 'INTEGER NOT NULL DEFAULT 0'],
+  // Developer-local Claude Code auto-memory (design/configuration.md §5/§7
+  // Phase 1). Off by default — a new persistence capability nothing wrote to
+  // before, so it's opt-in rather than silently starting to accrete memories.
+  // When on, ensureContainer mounts this project's memory dir (persistent,
+  // outside any single task's workspace) into every new task's container.
+  ['project', 'memories_enabled', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 function migrate(db) {

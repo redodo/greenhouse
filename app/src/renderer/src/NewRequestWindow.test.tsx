@@ -39,6 +39,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     codebase_scroll_top: null,
     codebase_revision: null,
     sort_order: 0,
+    memories_enabled: 0,
     created_at: 0,
     updated_at: 0,
     ...overrides,
