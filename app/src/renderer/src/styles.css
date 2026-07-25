@@ -5617,9 +5617,35 @@ tr.hunk.gap-only td {
   margin-right: 4px;
 }
 /* The doc side sheet itself (DocSheet.tsx): docked right, sharing the check
-   output sheet's scrim and slide-in. */
+   output sheet's scrim and slide-in. A stack of these can be open at once — a
+   doc that links another doc pushes a deeper one on top — so each lives in a
+   fixed .doc-slot exactly like the LSP peek's .lsp-slot below: pinned to the
+   right edge, offset per stack depth so the trail fans out, with the .doc-sheet
+   itself only playing the slide-in/out. */
+.doc-slot {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 100vh;
+  display: flex;
+  transform: translateX(calc(var(--stack-depth, 0) * -14px));
+  transition: transform 220ms var(--m3-emphasized-decelerate);
+}
+.doc-slot.inactive::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.34);
+  cursor: pointer;
+  transition: background 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-slot {
+    transition: none;
+  }
+}
 .doc-sheet {
-  position: static; /* laid out by the .sheet-backdrop flex row */
+  position: static; /* laid out by the .doc-slot */
   width: 720px;
   max-width: 92vw;
   height: 100vh;
@@ -5637,24 +5663,36 @@ tr.hunk.gap-only td {
 .doc-sheet-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
 }
 .doc-sheet-title {
+  flex: 1 1 auto;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
-/* An agent's doc is always a file in the repo, so its header is that path —
-   monospaced like every other path in the app (diff headers, the file tree). */
+/* A repo file's header is its path — monospaced like every other path in the
+   app (diff headers, the file tree). Only a human-attached file (no repo
+   path) falls back to its plain link label. */
 .doc-sheet-title.path {
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
   font-size: 12px;
+}
+.doc-sheet-rev {
+  flex: 0 0 auto;
+  width: 170px;
+}
+/* back to the previous sheet in the stack (only shown past the first level) */
+.doc-sheet-back {
+  flex: none;
+  font-size: 20px;
+  line-height: 1;
 }
 .doc-sheet-body {
   flex: 1 1 auto;

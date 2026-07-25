@@ -2,13 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { git } from './git.js';
 
 // mcp-contract.md §7: an agent attaches a screenshot by saving it to a file and
 // referencing it with a plain Markdown image — `![state](.agent/foo.png)` or an
-// absolute path like `![state](/tmp/foo.png)`; a Markdown *document* rides along
-// the same way, as a plain Markdown link to a `.md` file (see extractDocRefs).
-// extractAttachments copies each
-// referenced file *out of the container* (podman cp) into the host-side
+// absolute path like `![state](/tmp/foo.png)`. extractAttachments copies each
+// referenced image *out of the container* (podman cp) into the host-side
 // attachments store as `{uuid}.{ext}` and rewrites the Markdown to an
 // `attachment://` URL the renderer can load. This MUST run before the text is
 // stored: the container/workspace are destroyed on Adopt/Merge, so the file has
@@ -16,6 +15,12 @@ import { randomUUID } from 'node:crypto';
 // (which it is — a signal is processed before the container freezes). Reading
 // via podman keeps it inside the container's mount namespace, so nothing on the
 // host is reachable no matter what path (or symlink) the agent references.
+//
+// A Markdown *document* rides along differently (see extractDocRefs below): a
+// plain Markdown link to a `.md` file in the repo is never copied out — it's
+// rewritten to a `repo-file://` URL keyed by (project, commit, path) that the
+// renderer resolves live, so the human's side sheet can offer a revision
+// selector instead of being stuck with a frozen snapshot.
 const EXT_MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -32,20 +37,22 @@ const EXT_MIME = {
 const MAX_BYTES = 15 * 1024 * 1024; // generous ceiling; just a safety net, not a crop
 const CONTAINER_REPO_ROOT = '/workspace/repo';
 export const ATTACHMENT_SCHEME = 'attachment';
+export const REPO_FILE_SCHEME = 'repo-file';
 
-// A Markdown *document* reference (mcp-contract.md §7): the same copy-out
-// mechanism as an image, but for a Markdown file the agent points at with a
-// plain Markdown *link* — `[Design notes](design/notes.md)`. Unlike an image
-// (which may live anywhere, `/tmp` included), a doc must be **a file in the
-// repo** — normally one the agent just committed on the branch — so the
-// reference always names something the human can also find in the diff. Its
-// repo-relative path rides along as the rewritten link's Markdown *title*, which
-// is what the side sheet shows as its header. The renderer turns the whole thing
-// into an inline link that opens the rendered doc in that sheet, so a long
-// write-up doesn't have to be squeezed into the reply itself. Snapshotted at
-// signal time like an image, so it survives Adopt/Merge destroying the workspace.
-const DOC_EXTS = new Set(['.md', '.markdown']);
-const MAX_DOC_BYTES = 1024 * 1024; // a doc is rendered in a sheet, not downloaded
+// A Markdown *document* reference (mcp-contract.md §7): a plain Markdown
+// *link* pointing at a `.md`/`.markdown` file **in the repo** —
+// `[Design notes](design/notes.md)`, normally one the agent just committed on
+// the branch. Unlike a screenshot (which may live anywhere, `/tmp` included
+// and is never expected to already be committed) a doc must resolve inside the
+// checkout, so the reference always names something the human can also find
+// in the diff. Rather than copy the file out (the screenshot mechanism), it's
+// rewritten to a `repo-file://` URL keyed by (project, commit, repo-relative
+// path) — the renderer reads it *live*, through the same readCodebaseFile path
+// the Codebase tab uses, which is what lets DocSheet.tsx offer a revision
+// selector and a doc-to-doc link resolve at that same revision. `commit` is
+// the clone's tip as of this signal (`ctx.commit`); `preserveTaskRevision`
+// (git.js, invoked via `ctx.preserveRevision`) pulls it into the host repo the
+// first time it's actually referenced, so the reference outlives the clone.
 const DOC_SRC_RE = /\.(md|markdown)$/i;
 
 // A Markdown image `![alt](src ...)` split into (prefix, src, suffix) so the src
@@ -75,19 +82,13 @@ function podmanCopyOut(container, containerPath, destPath) {
   });
 }
 
-// Copy one referenced container file into the store, returning either
-// { url } (an `attachment://` URL) or { error } (a short reason). Relative refs
-// resolve against the checkout root the agent works in; an absolute container
-// path (e.g. /tmp/shot.png) is used as-is. `kind` selects which flavour of
-// reference this is — `img` (a screenshot/diagram, the default) or `doc` (a
-// Markdown write-up) — and becomes the URL's host, so the renderer can tell an
-// image apart from a doc without sniffing the extension.
-function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCopyOut }, kind = 'img') {
-  const doc = kind === 'doc';
+// Copy one referenced container image into the store, returning either
+// { url } (an `attachment://img/…` URL) or { error } (a short reason).
+// Relative refs resolve against the checkout root the agent works in; an
+// absolute container path (e.g. /tmp/shot.png) is used as-is.
+function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCopyOut }) {
   const ext = path.extname(src).toLowerCase();
-  if (doc ? !DOC_EXTS.has(ext) : !EXT_MIME[ext]) {
-    return { error: doc ? `unsupported doc type "${src}"` : `unsupported image type "${src}"` };
-  }
+  if (!EXT_MIME[ext]) return { error: `unsupported image type "${src}"` };
   const containerPath = path.posix.isAbsolute(src)
     ? src
     : path.posix.join(CONTAINER_REPO_ROOT, src);
@@ -100,14 +101,14 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
     return { error: `could not read "${src}" from the container` };
   }
   try {
-    if (fs.statSync(dest).size > (doc ? MAX_DOC_BYTES : MAX_BYTES)) {
+    if (fs.statSync(dest).size > MAX_BYTES) {
       fs.rmSync(dest, { force: true });
       return { error: `file too large "${src}"` };
     }
   } catch {
     /* stat failure is non-fatal — the file was written, keep the reference */
   }
-  return { url: `${ATTACHMENT_SCHEME}://${kind}/${name}` };
+  return { url: `${ATTACHMENT_SCHEME}://img/${name}` };
 }
 
 // Rewrite every Markdown image in `text` that points at a container file: copy
@@ -127,22 +128,22 @@ export function extractAttachments(text, ctx) {
   return extractDocRefs(text, ctx);
 }
 
-// The doc half of the same mechanism: a plain Markdown link pointing at a
-// Markdown file in the repo — written either repo-relative
-// (`[Design notes](design/notes.md)`) or as the absolute container path under
-// /workspace/repo — becomes
-// `[Design notes](attachment://doc/{uuid}.md "design/notes.md")`. The title is
-// the file's repo-relative path (any title the agent wrote itself is replaced by
-// it): that's the identity of the doc, and what the side sheet's header shows.
+// The doc half of the same mechanism (see the REPO_FILE_SCHEME comment above):
+// a plain Markdown link pointing at a Markdown file in the repo — written
+// either repo-relative (`[Design notes](design/notes.md)`) or as the absolute
+// container path under /workspace/repo — becomes
+// `[Design notes](repo-file://<project>/<commit>/<url-encoded/repo/path.md>)`.
 // Only links whose target *looks like* a Markdown path are touched — an
-// `http(s)`/`data:` link, or a link to anything that isn't `.md`/`.markdown`, is
-// left exactly as written. A path outside the repo is an error, not a silent
-// copy: the whole point is that the human can find the same file in the diff.
-// Runs after the image pass so an image's own `![alt](…)` is already rewritten
-// (and can't match here anyway — MD_LINK_RE excludes a `[` preceded by `!`).
+// `http(s)`/`data:` link, or a link to anything that isn't `.md`/`.markdown`,
+// is left exactly as written. A path outside the repo, or one that isn't
+// actually committed at `ctx.commit`, is an error, not a silent rewrite: the
+// whole point is that the human can find the same file in the diff, and a
+// revision-selector needs a real commit to read the file from. Runs after the
+// image pass so an image's own `![alt](…)` is already rewritten (and can't
+// match here anyway — MD_LINK_RE excludes a `[` preceded by `!`).
 function extractDocRefs(text, ctx) {
-  if (!text.includes('](')) return text;
-  return text.replace(MD_LINK_RE, (match, prefix, rawSrc, suffix) => {
+  if (!text.includes('](') || !ctx.commit) return text;
+  return text.replace(MD_LINK_RE, (match, prefix, rawSrc) => {
     const src = rawSrc.replace(/^<|>$/g, '').trim();
     if (!src || isPassthroughSrc(src) || !DOC_SRC_RE.test(src)) return match;
     const abs = path.posix.isAbsolute(src)
@@ -152,11 +153,14 @@ function extractDocRefs(text, ctx) {
     if (!rel || rel.startsWith('../')) {
       return `(doc reference error: "${src}" is not a file in the repo)`;
     }
-    const r = storeContainerFile(abs, ctx, 'doc');
-    // `"` can't survive in a Markdown title; a path containing one is pathological.
-    return r.url
-      ? `${prefix}${r.url} "${rel.replace(/"/g, '')}")`
-      : `(doc reference error: ${r.error})`;
+    if (ctx.cloneDir && git(ctx.cloneDir, ['cat-file', '-e', `${ctx.commit}:${rel}`]).code !== 0) {
+      return `(doc reference error: "${src}" isn't committed on the branch yet — commit it, then link it)`;
+    }
+    ctx.preserveRevision();
+    const url =
+      `${REPO_FILE_SCHEME}://${encodeURIComponent(ctx.projectId)}/` +
+      `${encodeURIComponent(ctx.commit)}/${encodeURIComponent(rel)}`;
+    return `${prefix}${url})`;
   });
 }
 

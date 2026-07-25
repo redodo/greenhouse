@@ -42,14 +42,20 @@ const ATTACHMENT_EXT_MIME = {
 const ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 const REPO_ROOT = path.resolve(path.dirname(SIGNAL_FILE), '..');
 
-// A Markdown *document* reference travels the same way, but as a plain Markdown
-// link to a `.md` file **in the repo** — `[Design notes](design/notes.md)`,
-// normally a doc just committed on the branch. Unlike an image it may NOT live
-// outside the checkout (no `/tmp`): the human has to be able to find the same
-// file in the diff, and its repo-relative path is what the review UI shows as the
-// doc's header. Pre-validated here for the same reason images are: the host
-// copy-out happens after the signal is written.
-const DOC_MAX_BYTES = 1024 * 1024;
+// A Markdown *document* reference travels differently from an image: the host
+// never copies it out — it reads the file live from the commit the agent's
+// clone is at when the signal lands (attachments.js's extractDocRefs), which
+// is what lets the human's side sheet offer a revision selector. So the link
+// must be a plain Markdown link to a `.md` file **in the repo** —
+// `[Design notes](design/notes.md)`, normally a doc just committed on the
+// branch — and may NOT live outside the checkout (no `/tmp`): besides letting
+// the human find the same file in the diff, only a repo path can be read back
+// by commit later. Pre-validated here for the same early-feedback reason
+// images are, though the file still needs to actually be *committed* by the
+// time the signal is processed — a reference to an uncommitted file passes
+// this check (which only looks at the working tree) but comes back as a doc
+// reference error from extractDocRefs.
+const DOC_MAX_BYTES = 2 * 1024 * 1024;
 const DOC_SRC_RE = /\.(md|markdown)$/i;
 
 // A Markdown image `![alt](src ...)` — captures the src (the first token, or a

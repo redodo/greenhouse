@@ -493,14 +493,14 @@ handed a dead `attachment://` URL it can't open). It never changes what's
 from workspace files each turn, so it's safe on retries, and a write failure
 leaves the original reference in place.
 
-**Markdown doc references.** The same copy-out mechanism carries a whole
-*document*, for the case where the reply itself is the wrong place for the detail
-(a design write-up, a migration plan, a table of benchmark numbers). Unlike an
-image (which may sit anywhere in the container, `/tmp` included), a doc must be
-**a file in the repo** — normally one the agent just **committed on the branch** —
-so the human can open the very same file in the diff. It is referenced with a
-plain Markdown **link** rather than an image, by its repo-relative path (the
-equivalent absolute path under `/workspace/repo` is accepted too):
+**Markdown doc references.** For the case where the reply itself is the wrong
+place for the detail (a design write-up, a migration plan, a table of benchmark
+numbers), an agent links a whole *document* instead. Unlike an image (which may
+sit anywhere in the container, `/tmp` included), a doc must be **a file in the
+repo** — normally one the agent just **committed on the branch** — so the human
+can open the very same file in the diff. It is referenced with a plain Markdown
+**link** rather than an image, by its repo-relative path (the equivalent
+absolute path under `/workspace/repo` is accepted too):
 
 ```
 See [Design notes](design/notes.md) for the migration plan.
@@ -508,37 +508,54 @@ See [Design notes](design/notes.md) for the migration plan.
 
 Only a link whose target *looks like* a Markdown path (`.md`/`.markdown`) is
 treated this way; an `http(s)` link, or a link to any other kind of file, is left
-exactly as written. `extractDocRefs` (`attachments.js`, run from
-`extractAttachments` after the image pass) copies the file out with the same
-`podman cp` into the same store as `{uuid}.md` and rewrites the link to
+exactly as written. Unlike a screenshot, the file is never copied out —
+`extractDocRefs` (`attachments.js`, run from `extractAttachments` after the image
+pass) resolves the clone's current tip commit and rewrites the link to
 
 ```
-[Design notes](attachment://doc/{uuid}.md "design/notes.md")
+[Design notes](repo-file://{projectId}/{commit}/design%2Fnotes.md)
 ```
 
-— the Markdown **title** carrying the file's repo-relative path (replacing any
-title the agent wrote), since that path is the doc's identity in the review. So
-the doc is **snapshotted at signal time** and stays readable after Adopt/Merge
-destroys the workspace it came from, exactly like a screenshot, while still being
-named by where it lives in the tree. A path that resolves outside the checkout is
-an error, not a silent copy. Pre-validated in-container (inside the repo, real
-file, ≤ 1 MB — a doc is rendered, not downloaded) so a bad reference comes back as
-a tool error the agent can still fix inside the turn.
+keyed by (project, commit, repo-relative path) rather than a `{uuid}` snapshot —
+so the human's side sheet can read the file **live**, and offer a revision
+selector, instead of being stuck with whatever it looked like at signal time. A
+path that resolves outside the checkout, or one that isn't actually committed at
+that commit, is an error, not a silent rewrite. Pre-validated in-container
+(inside the repo, real file, ≤ 2 MB — a doc is rendered, not downloaded) so a bad
+reference comes back as a tool error the agent can still fix inside the turn —
+though only the working-tree half of that check runs in-container; a reference to
+a file that exists but isn't yet committed still comes back as a doc reference
+error once `extractDocRefs` looks for it at the resolved commit. The commit
+itself is pulled into the host repo under a namespaced ref
+(`refs/greenhouse/tasks/{taskId}`, `preserveTaskRevision` in `git.js`) the first
+time it's actually referenced — invisible to `git branch`, but enough to keep the
+commit (and everything it can reach) from being garbage-collected, so the
+reference — and the revision selector — keeps working long after the task's own
+clone is gone (abandoned, or adopted/merged and torn down).
 
 The renderer (`markdown.tsx`'s `docRef`) renders such a link as an ordinary inline
 link with a doc icon in front of it (a `<button>` under the hood — it opens a
 sheet rather than navigating), and clicking it opens the doc **rendered** in a
-docked-right side sheet (`DocSheet.tsx`), headed by that repo path in mono — the
-reply stays short and the detail is one click away, in the same window. The sheet
-reads the snapshot's text back through a `read-attachment-text` IPC (the
-`attachment:` scheme is only in the renderer's `img-src` CSP, so an image loads
-directly but text has to come over IPC) and renders it with the same Markdown
-renderer, so a doc's own tables, images and code blocks work inside it. A `.md`
-file the *human* attached (`attachment://file/<uuid>.md`) opens the same way
-instead of sitting there as an inert filename chip — it has no repo path, so that
-sheet is headed by the link's label.
+docked-right side sheet (`DocSheet.tsx`), headed by that repo path in mono, with
+a revision selector next to it (reusing the Codebase tab's own
+`CodebaseRevisionPicker`) — the reply stays short and the detail is one click
+away, in the same window. The sheet reads the file through the same
+`readCodebaseFile` IPC the Codebase tab uses, keyed by (project, path, revision),
+so switching revisions is just a re-fetch; a non-Markdown file (the popout isn't
+Markdown-only) falls back to the shared `CodeView` instead of the Markdown
+renderer. A doc's own body may link a *sibling* doc — a plain relative link,
+never rewritten (only the top-level reply/comment text passes through
+`extractDocRefs`) — which resolves against that doc's own (project, revision,
+directory) and **pushes a deeper sheet onto the same stack**, at the same
+revision, exactly like the LSP peek's own stack of sheets
+(`lsp-peek.tsx`'s `LspSheet`); a link to a non-Markdown sibling works the same
+way. A `.md` file the *human* attached (`attachment://file/<uuid>.md`, still a
+`{uuid}` snapshot — a human attachment has no repo path or commit to key a live
+read by) opens the same way instead of sitting there as an inert filename chip;
+`attachment://doc/<uuid>.md` (this mechanism's pre-revision form) is still read
+the same way too, for messages stored before this changed.
 
-![One doc reference's path: agent commits the .md in the repo, the in-container MCP server validates it is a repo file, the orchestrator copies it out into the attachments store at signal time with its repo path, and the app reads that snapshot back when the human clicks the link](./doc-reference-flow.svg)
+![One doc reference's path: agent commits the .md in the repo, the in-container MCP server validates it, the orchestrator resolves and pins the commit in the host repo, and the app reads the file back live — at that commit or any other — when the human clicks the link](./doc-reference-flow.svg)
 
 ---
 

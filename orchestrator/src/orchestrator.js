@@ -36,6 +36,7 @@ import {
   adopt,
   mergeToBase,
   forceApplyToBase,
+  preserveTaskRevision,
   MergeConflictError,
   migrateLine,
   commitList,
@@ -3045,7 +3046,32 @@ export class Orchestrator extends EventEmitter {
     if (attachmentField && typeof payload[attachmentField] === 'string') {
       const task = this.getTask(taskId);
       if (task && task.container) {
-        const ctx = { container: task.container, attachmentsDir: this.config.attachmentsDir };
+        const cloneDir = this.cloneRepoDir(task);
+        const commit = git(cloneDir, ['rev-parse', '--verify', '--quiet', `task/${taskId}`]).out || task.head_commit || null;
+        const ctx = {
+          container: task.container,
+          attachmentsDir: this.config.attachmentsDir,
+          projectId: task.project_id,
+          commit,
+          cloneDir,
+          // A doc reference reads its target live via readCodebaseFile, keyed
+          // by (projectId, commit) — this pulls that commit's objects into the
+          // host repo the first time one is actually referenced (see
+          // preserveTaskRevision in git.js), so the reference stays resolvable
+          // long after the clone that produced it is gone. Lazy + memoized:
+          // only paid for a message that actually contains a doc reference,
+          // and only once no matter how many it contains.
+          preserveRevision: (() => {
+            let done = false;
+            return () => {
+              if (done || !commit) return;
+              done = true;
+              try {
+                preserveTaskRevision({ hostRepoDir: this.hostRepoDir(task), cloneRepoDir: cloneDir, taskBranch: `task/${taskId}`, taskId });
+              } catch { /* best-effort — a later signal can still preserve it */ }
+            };
+          })(),
+        };
         payload[attachmentField] = signal.type === 'serve_preview'
           ? extractPoster(payload[attachmentField], ctx)
           : extractAttachments(payload[attachmentField], ctx);

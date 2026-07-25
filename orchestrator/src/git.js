@@ -415,6 +415,24 @@ export function materializeBranch({ hostRepoDir, cloneRepoDir, taskBranch, newBr
   return { branch: newBranch, sha };
 }
 
+// Bring a task branch's objects into the host repo under a namespaced ref
+// (`refs/greenhouse/tasks/<taskId>`) instead of a real branch — invisible to
+// `git branch`/the Codebase tab's picker, but enough to keep the commit (and
+// everything it can reach) from ever being garbage-collected. This is what
+// lets a doc reference (or the file-sheet's revision selector, DocSheet.tsx)
+// keep reading a task's own commits by sha through `readFileAtRevision`
+// forever — including a task that's later abandoned and has its clone deleted,
+// which otherwise would have taken those commits with it (mcp-contract.md §3
+// documents that exact tradeoff for the *review diff*'s commit list; this
+// gives file content at those commits the same durability). Called from
+// applySignal whenever a free-text field is resolved for doc references, so
+// the ref tracks the clone's tip as of every point one might have been taken.
+// Best-effort by design — the caller swallows a failure, since a doc
+// reference still resolves once a later signal succeeds in preserving it.
+export function preserveTaskRevision({ hostRepoDir, cloneRepoDir, taskBranch, taskId }) {
+  gitOrThrow(hostRepoDir, ['fetch', '--no-tags', cloneRepoDir, `+refs/heads/${taskBranch}:refs/greenhouse/tasks/${taskId}`]);
+}
+
 // --- Adopt -------------------------------------------------------------------
 // Import the task's work into the host repo as a NEW branch. The base branch was
 // just the starting point the agent built on; the human decides how to integrate

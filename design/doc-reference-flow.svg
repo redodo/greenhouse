@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="660" viewBox="0 0 1080 660" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="760" viewBox="0 0 1080 760" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
       <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
@@ -16,11 +16,12 @@
       .fail   { font-size: 12px; fill: #a5563f; }
       .failm  { font-size: 11px; fill: #a5563f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
       .step   { font-size: 11px; font-weight: 700; fill: #6b7480; }
+      .note   { font-size: 11.5px; fill: #5b6472; }
     </style>
   </defs>
 
-  <text x="30" y="38" class="title">One doc reference, agent → rendered side sheet</text>
-  <text x="30" y="58" class="sub">A Markdown link to a .md file in the repo is snapshotted into the attachments store at signal time, then read back on click.</text>
+  <text x="30" y="38" class="title">One doc reference, agent → revision-aware side sheet</text>
+  <text x="30" y="58" class="sub">A Markdown link to a .md file in the repo is rewritten to (project, commit, path) at signal time; the sheet reads it — and any revision — live, on click.</text>
 
   <!-- ============ participants ============ -->
   <!-- container-side pair sits inside a dashed enclosure to mark the sandbox boundary -->
@@ -41,19 +42,19 @@
 
   <!-- the datastore participant: squared-off, no rounded corners, to read as storage -->
   <rect x="656" y="104" width="176" height="42" fill="#eef7f0" stroke="#2f8f5b" stroke-width="1.6"/>
-  <text x="672" y="123" class="who">Attachments store</text>
-  <text x="672" y="138" class="where">~/.greenhouse/attachments</text>
+  <text x="672" y="123" class="who">Host repo</text>
+  <text x="672" y="138" class="where">git objects, refs/greenhouse/…</text>
 
   <rect x="872" y="104" width="186" height="42" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
   <text x="888" y="123" class="who">Greenhouse app</text>
   <text x="888" y="138" class="where">renderer + main (IPC)</text>
 
   <!-- ============ lifelines ============ -->
-  <line x1="112" y1="156" x2="112" y2="628" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
-  <line x1="316" y1="156" x2="316" y2="628" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
-  <line x1="528" y1="156" x2="528" y2="628" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
-  <line x1="744" y1="156" x2="744" y2="628" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
-  <line x1="965" y1="156" x2="965" y2="628" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="112" y1="156" x2="112" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="316" y1="156" x2="316" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="528" y1="156" x2="528" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="744" y1="156" x2="744" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="965" y1="156" x2="965" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
 
   <!-- ============ 1. write the doc (self-call) ============ -->
   <text x="30" y="192" class="step">1</text>
@@ -62,44 +63,52 @@
   <text x="186" y="216" class="mono">/workspace/repo/design/notes.md</text>
 
   <!-- ============ 2. submit_for_review ============ -->
-  <text x="30" y="262" class="step">2</text>
-  <line x1="112" y1="266" x2="310" y2="266" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <text x="120" y="258" class="msg">submit_for_review(reply)</text>
-  <text x="120" y="286" class="mono">"… see [Design notes](design/notes.md)"</text>
+  <text x="30" y="252" class="step">2</text>
+  <line x1="112" y1="256" x2="310" y2="256" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="120" y="248" class="msg">submit_for_review(reply)</text>
+  <text x="120" y="276" class="mono">"… see [Design notes](design/notes.md)"</text>
 
   <!-- ============ 3. in-container pre-validation (self-call) ============ -->
-  <text x="30" y="320" class="step">3</text>
-  <path d="M316,324 H380 V344 H322" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <text x="390" y="328" class="msg">validate before writing the signal:</text>
-  <text x="390" y="344" class="mono">inside the repo · .md/.markdown · file exists · ≤ 1 MB</text>
+  <text x="30" y="312" class="step">3</text>
+  <path d="M316,316 H380 V336 H322" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="390" y="320" class="msg">validate before writing the signal:</text>
+  <text x="390" y="336" class="mono">inside the repo · .md/.markdown · file exists · ≤ 2 MB</text>
 
   <!-- 3a. failure branch back to the agent, same turn -->
-  <text x="30" y="378" class="step">3a</text>
-  <path d="M310,382 H112" fill="none" stroke="#a5563f" stroke-width="1.4" stroke-dasharray="7 4" marker-end="url(#arrow-back)"/>
-  <text x="120" y="374" class="fail">✕ on failure: MCP tool error — no signal, so the turn never ended</text>
-  <text x="120" y="398" class="failm">the agent fixes the path and retries inside the same turn</text>
+  <text x="30" y="368" class="step">3a</text>
+  <path d="M310,372 H112" fill="none" stroke="#a5563f" stroke-width="1.4" stroke-dasharray="7 4" marker-end="url(#arrow-back)"/>
+  <text x="120" y="364" class="fail">✕ on failure: MCP tool error — no signal, so the turn never ended</text>
+  <text x="120" y="388" class="failm">the agent fixes the path and retries inside the same turn</text>
 
   <!-- ============ 4. signal ============ -->
-  <text x="30" y="434" class="step">4</text>
-  <line x1="316" y1="438" x2="522" y2="438" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <text x="324" y="430" class="msg">one signal line</text>
-  <text x="324" y="458" class="mono">.agent/signals.jsonl</text>
+  <text x="30" y="424" class="step">4</text>
+  <line x1="316" y1="428" x2="522" y2="428" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="324" y="420" class="msg">one signal line</text>
+  <text x="324" y="448" class="mono">.agent/signals.jsonl</text>
 
-  <!-- ============ 5. copy-out / snapshot ============ -->
-  <text x="30" y="494" class="step">5</text>
-  <line x1="528" y1="498" x2="738" y2="498" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <text x="536" y="490" class="msg">podman cp the file out → snapshot as</text>
-  <text x="536" y="518" class="mono">{uuid}.md</text>
+  <!-- ============ 5. resolve the reference (self-call, no copy) ============ -->
+  <text x="30" y="484" class="step">5</text>
+  <path d="M528,488 H610 V508 H534" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="620" y="492" class="msg">resolve the clone's tip commit; rewrite the link — no file is copied</text>
+  <text x="620" y="508" class="mono">repo-file://{project}/{commit}/design%2Fnotes.md</text>
 
-  <!-- ============ 6. store the rewritten reply ============ -->
-  <text x="30" y="552" class="step">6</text>
-  <line x1="528" y1="556" x2="959" y2="556" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <text x="536" y="548" class="msg">store the reply with the link rewritten (title = the repo path)</text>
-  <text x="536" y="576" class="mono">[Design notes](attachment://doc/{uuid}.md "design/notes.md")</text>
+  <!-- ============ 6. preserve the commit ============ -->
+  <text x="30" y="544" class="step">6</text>
+  <line x1="528" y1="548" x2="738" y2="548" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="536" y="540" class="msg">fetch that commit in — pins it so it outlives the clone</text>
+  <text x="536" y="568" class="mono">refs/greenhouse/tasks/{taskId}</text>
 
-  <!-- ============ 7. click → read back ============ -->
-  <text x="30" y="612" class="step">7</text>
-  <line x1="959" y1="616" x2="750" y2="616" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <text x="546" y="608" class="msg">human clicks the doc link → read the snapshot back → render it in the sheet, headed by the path</text>
-  <text x="750" y="636" class="mono">read-attachment-text</text>
+  <!-- ============ 7. store the rewritten reply (self-call) ============ -->
+  <text x="30" y="604" class="step">7</text>
+  <path d="M528,608 H592 V628 H534" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="602" y="612" class="msg">store the reply with the rewritten link, in the task's message history</text>
+  <text x="602" y="628" class="mono">[Design notes](repo-file://{project}/{commit}/design%2Fnotes.md)</text>
+
+  <!-- ============ 8. click → read live, at any revision ============ -->
+  <text x="30" y="660" class="step">8</text>
+  <line x1="959" y1="664" x2="750" y2="664" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="546" y="656" class="msg">human clicks the doc link → read the file live at that commit → render it, headed by the path</text>
+  <text x="750" y="684" class="mono">readCodebaseFile(project, path, revision)</text>
+
+  <text x="30" y="722" class="note">The sheet's revision selector re-runs step 8 at any other commit/branch. A doc that links a sibling doc pushes a deeper sheet, at the same revision, onto the same stack.</text>
 </svg>

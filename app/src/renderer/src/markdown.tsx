@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import ImageModal from './ImageModal';
-import DocSheet from './DocSheet';
+import DocSheet, {
+  parseRepoFileUrl,
+  resolveRepoPath,
+  type DocTarget,
+  type FileLinkContext,
+} from './DocSheet';
 import { highlightFencedCode } from './highlight';
 
 // Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
@@ -105,42 +110,80 @@ function fileAttachment(s: string): string {
   );
 }
 
-// A Markdown *document* reference (mcp-contract.md §7): the agent linked a `.md`
-// file **in the repo**, the orchestrator snapshotted it into the attachments
-// store and rewrote the link to
-// `[label](attachment://doc/<uuid>.md "the/repo/path.md")` — the Markdown title
-// carrying the file's repo-relative path, which is what identifies the doc (the
-// human can open the same file in the diff) and what the sheet uses as its
-// header. Render it as an ordinary inline link with a doc icon in front of it —
-// the Markdown component below opens the doc rendered in a side sheet
-// (DocSheet.tsx), keeping a long write-up out of the reply itself. It's a
-// <button> rather than an <a> because it opens a sheet instead of navigating
-// (styled as a link, see .md-doc-ref). A human-attached `.md` file
-// (`attachment://file/<uuid>.md`) is read the same way — it has no repo path, so
-// the sheet falls back to the link's label. Matched before fileAttachment, which
-// would otherwise claim these links.
+// A Markdown *document* reference (mcp-contract.md §7): the agent linked a
+// `.md` file **in the repo**, and the orchestrator rewrote the link to
+// `[label](repo-file://<project>/<commit>/<url-encoded/repo/path.md>)` — read
+// *live*, keyed by that (project, commit, path), rather than a frozen
+// snapshot (attachments.js's extractDocRefs). Render it as an ordinary inline
+// link with a doc icon in front of it — the Markdown component below opens it
+// rendered in a side sheet (DocSheet.tsx), with a revision selector, keeping a
+// long write-up out of the reply itself. It's a <button> rather than an <a>
+// because it opens a sheet instead of navigating (styled as a link, see
+// .md-doc-ref). A human-attached `.md` file (`attachment://file/<uuid>.md`) is
+// read the same way — it has no repo path or revision, so the sheet falls back
+// to the link's label. A plain relative link (no scheme at all) shows up
+// *inside* a repo doc's own rendered body — its raw committed content was
+// never rewritten — and resolves against that doc's own (project, revision,
+// directory), passed down as `fileContext`; only openable there; see
+// Markdown's resolveDocTarget. `attachment://doc/<uuid>.md "path"` is the
+// pre-revision form (kept readable for messages stored before this changed).
+// Matched before fileAttachment, which would otherwise claim these links.
 const DOC_CHIP_ICON =
   '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
   'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />' +
   '<path d="M14 2.5V7h4" /><path d="M8.5 12h7" /><path d="M8.5 15.5h7" /><path d="M8.5 19h4" /></svg>';
-const DOC_REF_RE =
-  /\[([^\]]*)\]\((attachment:\/\/(?:doc|file)\/[^)\s]*\.(?:md|markdown))(?:\s+&quot;(.*?)&quot;)?\)/gi;
-function docRef(s: string): string {
-  return s.replace(
-    DOC_REF_RE,
-    // The whole source was HTML-escaped up front (so the title's quotes arrive as
-    // `&quot;`) — label, URL and path are all safe to interpolate here.
-    (_m, label, url, docPath) =>
-      `<button type="button" class="md-doc-ref" data-doc="${url}" data-doc-label="${label}"` +
-      (docPath ? ` data-doc-path="${docPath}"` : '') +
-      ` title="${docPath || label}">` +
-      `${DOC_CHIP_ICON}<span class="md-doc-name">${label || docPath || 'Document'}</span></button>`,
+
+function docButton(url: string, label: string, docPath?: string): string {
+  return (
+    `<button type="button" class="md-doc-ref" data-doc="${url}" data-doc-label="${label}"` +
+    (docPath ? ` data-doc-path="${docPath}"` : '') +
+    ` title="${docPath || label || 'Document'}">` +
+    `${DOC_CHIP_ICON}<span class="md-doc-name">${label || docPath || 'Document'}</span></button>`
   );
 }
+const LEGACY_DOC_REF_RE =
+  /\[([^\]]*)\]\((attachment:\/\/doc\/[^)\s]*)(?:\s+&quot;(.*?)&quot;)?\)/gi;
+function legacyDocRef(s: string): string {
+  // The whole source was HTML-escaped up front (so the title's quotes arrive
+  // as `&quot;`) — label, URL and path are all safe to interpolate here.
+  return s.replace(LEGACY_DOC_REF_RE, (_m, label, url, docPath) => docButton(url, label, docPath));
+}
+// A repo-file:// URL carries its repo-relative path in itself — decode it
+// purely for display (the button's title/fallback label), without waiting for
+// the sheet to fetch anything.
+function repoFilePath(url: string): string | undefined {
+  const m = /^repo-file:\/\/[^/]+\/[^/]+\/(.+)$/.exec(url);
+  if (!m) return undefined;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return undefined;
+  }
+}
+const DOC_REF_RE = /\[([^\]]*)\]\((?!https?:|data:)([^)\s]*\.(?:md|markdown))\)/gi;
+function docRef(s: string): string {
+  return s.replace(DOC_REF_RE, (_m, label, url) => docButton(url, label, repoFilePath(url)));
+}
 
-function inline(s: string): string {
-  return fileAttachment(docRef(image(s)))
+// A repo doc's own body may link a sibling file that *isn't* Markdown (a
+// design doc pointing at the source it describes) — the file-sheet popout
+// itself has no restriction to Markdown (DocSheetPanel falls back to the
+// shared CodeView), so a bare relative link like `[impl](../src/foo.ts)`
+// should be openable too. Only meaningful *inside* an already-open doc
+// (`opts.anyExt`, set from `fileContext` below) — a bare relative link has no
+// scheme to resolve against otherwise, so leaving this off by default avoids
+// turning an incidental `[label](some/path)` in ordinary reply/comment text
+// into a dead-looking, unclickable chip.
+const BARE_LINK_RE = /\[([^\]]*)\]\((?!https?:|data:|attachment:|repo-file:)([^)\s]+)\)/g;
+function bareFileRef(s: string): string {
+  return s.replace(BARE_LINK_RE, (_m, label, url) => docButton(url, label));
+}
+
+function inline(s: string, opts?: { anyExt?: boolean }): string {
+  let out = fileAttachment(docRef(legacyDocRef(image(s))));
+  if (opts?.anyExt) out = bareFileRef(out);
+  return out
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       (_m, t, u) => `<a href="${u}" target="_blank" rel="noreferrer">${t}</a>`,
@@ -207,7 +250,7 @@ function collapseImageRows(blocks: string[]): string[] {
   return out;
 }
 
-export function mdToHtml(src: string): string {
+export function mdToHtml(src: string, opts?: { anyExt?: boolean }): string {
   const lines = escapeHtml(src || '').split('\n');
   const out: string[] = [];
   let list: 'ul' | 'ol' | null = null;
@@ -235,12 +278,12 @@ export function mdToHtml(src: string): string {
       const header = splitRow(line);
       const aligns = splitRow(lines[i + 1]);
       i += 2;
-      const th = header.map((c, k) => `<th${alignAttr(aligns[k] ?? '')}>${inline(c)}</th>`).join('');
+      const th = header.map((c, k) => `<th${alignAttr(aligns[k] ?? '')}>${inline(c, opts)}</th>`).join('');
       const rows: string[] = [];
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
         const cells = splitRow(lines[i]);
         const tds = header
-          .map((_, k) => `<td${alignAttr(aligns[k] ?? '')}>${inline(cells[k] ?? '')}</td>`)
+          .map((_, k) => `<td${alignAttr(aligns[k] ?? '')}>${inline(cells[k] ?? '', opts)}</td>`)
           .join('');
         rows.push(`<tr>${tds}</tr>`);
         i++;
@@ -253,7 +296,7 @@ export function mdToHtml(src: string): string {
     const h = line.match(/^(#{1,4})\s+(.*)$/);
     if (h) {
       closeList();
-      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+      out.push(`<h${h[1].length}>${inline(h[2], opts)}</h${h[1].length}>`);
       i++;
       continue;
     }
@@ -268,7 +311,7 @@ export function mdToHtml(src: string): string {
         buf.push(next[1]);
         i++;
       }
-      out.push(`<blockquote>${inline(buf.join(' '))}</blockquote>`);
+      out.push(`<blockquote>${inline(buf.join(' '), opts)}</blockquote>`);
       continue;
     }
     const ul = line.match(/^[-*]\s+(.*)$/);
@@ -278,7 +321,7 @@ export function mdToHtml(src: string): string {
         out.push('<ul>');
         list = 'ul';
       }
-      out.push(`<li>${inline(ul[1])}</li>`);
+      out.push(`<li>${inline(ul[1], opts)}</li>`);
       i++;
       continue;
     }
@@ -289,7 +332,7 @@ export function mdToHtml(src: string): string {
         out.push('<ol>');
         list = 'ol';
       }
-      out.push(`<li>${inline(ol[1])}</li>`);
+      out.push(`<li>${inline(ol[1], opts)}</li>`);
       i++;
       continue;
     }
@@ -309,33 +352,71 @@ export function mdToHtml(src: string): string {
     ) {
       para.push(lines[i++]);
     }
-    out.push(`<p>${inline(para.join(' '))}</p>`);
+    out.push(`<p>${inline(para.join(' '), opts)}</p>`);
   }
   closeList();
   return collapseImageRows(out).join('\n');
 }
 
-export function Markdown({ source }: { source: string }): React.ReactElement {
+// Resolves one clicked `.md-doc-ref` button into what to open. `fileContext`
+// (only set for a doc rendered *inside* a DocSheet panel, via its own
+// `renderBody`) is what lets a plain relative link — a repo doc's own raw,
+// never-rewritten content linking a sibling `.md` — resolve at all: it has no
+// scheme, so it's only openable relative to the doc it's already in.
+function resolveDocTarget(ref: HTMLElement, fileContext?: FileLinkContext): DocTarget | null {
+  const url = ref.dataset.doc;
+  if (!url) return null;
+  const label = ref.dataset.docLabel || '';
+  if (url.startsWith('attachment://doc/')) {
+    const docPath = ref.dataset.docPath;
+    return { kind: 'attachment', url, title: docPath || label || 'Document', isPath: !!docPath };
+  }
+  if (url.startsWith('attachment://file/')) {
+    return { kind: 'attachment', url, title: label || 'Document', isPath: false };
+  }
+  const parsed = parseRepoFileUrl(url);
+  if (parsed) return { kind: 'repo', projectId: parsed.projectId, path: parsed.path, revision: parsed.commit };
+  if (fileContext) {
+    return {
+      kind: 'repo',
+      projectId: fileContext.projectId,
+      path: resolveRepoPath(fileContext.dir, url),
+      revision: fileContext.revision,
+    };
+  }
+  return null; // a bare relative link with nowhere to resolve against
+}
+
+export function Markdown({
+  source,
+  fileContext,
+  onOpenDoc,
+}: {
+  source: string;
+  // Set only when this Markdown renders a DocSheet panel's body (see
+  // DocSheet.tsx) — the (project, revision, directory) a plain relative link
+  // in that doc's own content resolves against.
+  fileContext?: FileLinkContext;
+  // Set only when this Markdown renders *inside* an already-open DocSheet
+  // stack — pushes a newly-opened doc onto that same stack instead of opening
+  // an independent sheet of its own (DocSheet.tsx's `push`).
+  onOpenDoc?: (target: DocTarget) => void;
+}): React.ReactElement {
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
-  const [doc, setDoc] = useState<{ url: string; title: string; isPath: boolean } | null>(null);
+  const [doc, setDoc] = useState<DocTarget | null>(null);
   return (
     <>
       <div
         className="md"
         onClick={(e) => {
           const target = e.target as HTMLElement;
-          // A doc reference (docRef above) — open the referenced Markdown
-          // rendered in the side sheet. closest(), since the click usually lands
-          // on its icon or label span.
+          // A doc reference (docRef/legacyDocRef above) — open the referenced
+          // Markdown rendered in the side sheet. closest(), since the click
+          // usually lands on its icon or label span.
           const ref = target.closest?.('.md-doc-ref') as HTMLElement | null;
           if (ref?.dataset.doc) {
-            // Header = the doc's repo path; only a human-attached .md (no repo
-            // path) falls back to the link's own label.
-            setDoc({
-              url: ref.dataset.doc,
-              title: ref.dataset.docPath || ref.dataset.docLabel || 'Document',
-              isPath: !!ref.dataset.docPath,
-            });
+            const resolved = resolveDocTarget(ref, fileContext);
+            if (resolved) (onOpenDoc ?? setDoc)(resolved);
             return;
           }
           if (target.tagName === 'IMG') {
@@ -343,7 +424,7 @@ export function Markdown({ source }: { source: string }): React.ReactElement {
             setEnlarged({ src: img.src, rect: img.getBoundingClientRect() });
           }
         }}
-        dangerouslySetInnerHTML={{ __html: mdToHtml(source) }}
+        dangerouslySetInnerHTML={{ __html: mdToHtml(source, { anyExt: !!fileContext }) }}
       />
       {enlarged && (
         <ImageModal
@@ -352,17 +433,20 @@ export function Markdown({ source }: { source: string }): React.ReactElement {
           onClose={() => setEnlarged(null)}
         />
       )}
-      {doc && (
+      {/* Only the outermost Markdown (no onOpenDoc — it isn't itself inside a
+          sheet) owns a sheet; a doc rendered inside one pushes onto that
+          stack instead (see onOpenDoc above), so nesting never portals a
+          second independent scrim. */}
+      {!onOpenDoc && doc && (
         <DocSheet
-          url={doc.url}
-          title={doc.title}
-          isPath={doc.isPath}
+          target={doc}
           onClose={() => setDoc(null)}
           // The doc is itself agent-authored Markdown, so it renders through
-          // this very component (images inside it stay clickable/enlargeable).
+          // this very component (images inside it stay clickable/enlargeable,
+          // and its own doc references stack onto this same sheet via push).
           // Passed as a prop rather than imported by DocSheet, which would make
           // the two modules import each other.
-          renderBody={(text) => <Markdown source={text} />}
+          renderBody={(text, ctx, push) => <Markdown source={text} fileContext={ctx} onOpenDoc={push} />}
         />
       )}
     </>
