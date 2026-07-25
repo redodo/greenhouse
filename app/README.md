@@ -102,6 +102,23 @@ waiting for it). A prior attempt at "screenshot the app as-is" drove this via
 `playwright-core`'s Electron driver and took ~8 minutes, mostly stuck waiting
 on a hung shutdown; this path takes ~2 seconds.
 
+## Recording a UI animation (headless)
+
+```sh
+SLOWMO=4 bash scripts/screenshot-config-exit.sh out.gif global   # or: project
+```
+
+Same Xvfb + Electron + CDP mechanism, but records a `Page.startScreencast`
+instead of a single frame and drives the config popups open/closed, so an
+animation can be shown in a review rather than described. Two knobs matter:
+the app is launched with `HOME` pointed at a throwaway dir (it creates a
+scratch project, which must not land in your real `~/.greenhouse`), and
+`SLOWMO` stretches *both* clocks — `Animation.setPlaybackRate` for the CSS
+animation and a wrapped `window.setTimeout` for the JS delay that keeps a
+closing overlay mounted. Slowing only one desyncs them and the overlay
+unmounts mid-fade. Worth it because the screencast only manages ~15fps here,
+which is 2 frames of a 140ms exit.
+
 ## Benchmarking scroll jank (headless)
 
 ```sh

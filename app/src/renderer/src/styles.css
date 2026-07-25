@@ -2450,9 +2450,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   max-width: 90vw;
   animation: preview-modal-in 200ms var(--m3-emphasized-decelerate);
 }
+.confirm-backdrop.closing {
+  animation: scrim-out 140ms linear forwards;
+}
+.confirm.closing {
+  animation: preview-modal-out 140ms var(--m3-emphasized-accelerate) forwards;
+}
 @media (prefers-reduced-motion: reduce) {
   .confirm-backdrop,
-  .confirm {
+  .confirm,
+  .confirm-backdrop.closing,
+  .confirm.closing {
     animation: none;
   }
 }
@@ -3880,9 +3888,21 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   overflow-y: auto;
   animation: preview-modal-in 200ms var(--m3-emphasized-decelerate);
 }
+/* …and the mirror image on close, so the card shrinks back out instead of
+   being yanked off screen mid-scrim-fade. Faster + accelerating (M3: exits
+   are quicker than entrances); the modal stays mounted for the duration —
+   see useClosing in exit-anim.ts. */
+.modal-backdrop.closing {
+  animation: scrim-out 140ms linear forwards;
+}
+.modal.closing {
+  animation: preview-modal-out 140ms var(--m3-emphasized-accelerate) forwards;
+}
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop,
-  .modal {
+  .modal,
+  .modal-backdrop.closing,
+  .modal.closing {
     animation: none;
   }
 }

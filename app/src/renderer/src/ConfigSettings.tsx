@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Config } from './env';
 import PathAutocomplete from './PathAutocomplete';
+import { useClosing } from './exit-anim';
 import { MONO_FONTS, resolveMonoFont } from './monoFonts';
 import { MAIN_FONTS, resolveMainFont } from './mainFonts';
 import { THEME_OPTIONS, themeSwatch } from './themes';
@@ -442,23 +443,30 @@ function ConfigForm({
   );
 }
 
-// In-app modal, opened from the nav rail's Configuration button.
+// In-app modal, opened from the nav rail's Configuration button. Closing goes
+// through requestClose so the exit animation plays before App.tsx unmounts us
+// (the popout below has no backdrop to animate — the OS window is the frame).
 export default function ConfigSettings({ onClose }: { onClose: () => void }): React.ReactElement {
+  const [closing, requestClose] = useClosing(onClose);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        requestClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [requestClose]);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal config-modal" onClick={(e) => e.stopPropagation()}>
-        <ConfigForm onClose={onClose} />
+    <div className={`modal-backdrop${closing ? ' closing' : ''}`} onClick={requestClose}>
+      <div
+        className={`modal config-modal${closing ? ' closing' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ConfigForm onClose={requestClose} />
       </div>
     </div>
   );

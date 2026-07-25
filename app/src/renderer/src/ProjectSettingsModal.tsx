@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
+import { exitDelay, useClosing } from './exit-anim';
 
 function parseContextDirs(raw: string | null): string[] {
   if (!raw) return [];
@@ -34,19 +35,36 @@ export default function ProjectSettingsModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmClosing, setConfirmClosing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [closing, requestClose] = useClosing(onClose);
+
+  // The confirm dialog can be reopened without this component unmounting, so
+  // it drives its own closing flag rather than useClosing's one-shot one.
+  const openConfirm = () => {
+    setConfirmClosing(false);
+    setConfirmingDelete(true);
+  };
+  const closeConfirm = () => {
+    if (confirmClosing) return;
+    setConfirmClosing(true);
+    setTimeout(() => {
+      setConfirmingDelete(false);
+      setConfirmClosing(false);
+    }, exitDelay());
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (confirmingDelete) setConfirmingDelete(false);
-        else onClose();
+        if (confirmingDelete) closeConfirm();
+        else requestClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, confirmingDelete]);
+  }, [requestClose, confirmingDelete, confirmClosing]);
 
   const addCtx = () => {
     const d = ctxDraft.trim();
@@ -62,7 +80,7 @@ export default function ProjectSettingsModal({
     setError(null);
     try {
       await window.api.updateProject(project.id, { name: name.trim(), contextDirs });
-      onClose(); // the project:updated event refreshes the sidebar title
+      requestClose(); // the project:updated event refreshes the sidebar title
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -75,20 +93,20 @@ export default function ProjectSettingsModal({
     setError(null);
     try {
       await window.api.deleteProject(project.id);
-      onClose(); // the project:deleted event drops it from the sidebar
+      requestClose(); // the project:deleted event drops it from the sidebar
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setDeleting(false);
-      setConfirmingDelete(false);
+      closeConfirm();
     }
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <div className={`modal-backdrop${closing ? ' closing' : ''}`} onClick={requestClose}>
+      <div className={`modal${closing ? ' closing' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Project settings</h2>
-          <button onClick={onClose}>✕</button>
+          <button onClick={requestClose}>✕</button>
         </div>
 
         <label className="field-label">Name</label>
@@ -128,14 +146,14 @@ export default function ProjectSettingsModal({
           repository directory itself and everything in it is left untouched.
         </p>
         <div className="compose-actions">
-          <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
+          <button className="delete-btn" onClick={openConfirm}>
             Delete project
           </button>
         </div>
 
         {error && <div className="repo-check bad">✕ {error}</div>}
         <div className="compose-actions">
-          <button onClick={onClose}>Cancel</button>
+          <button onClick={requestClose}>Cancel</button>
           <button className="primary" onClick={save} disabled={saving || !canSave}>
             {saving ? 'Saving…' : 'Save'}
           </button>
@@ -143,8 +161,14 @@ export default function ProjectSettingsModal({
       </div>
 
       {confirmingDelete && (
-        <div className="confirm-backdrop" onClick={(e) => { e.stopPropagation(); if (!deleting) setConfirmingDelete(false); }}>
-          <div className="confirm" onClick={(e) => e.stopPropagation()}>
+        <div
+          className={`confirm-backdrop${confirmClosing ? ' closing' : ''}`}
+          onClick={(e) => { e.stopPropagation(); if (!deleting) closeConfirm(); }}
+        >
+          <div
+            className={`confirm${confirmClosing ? ' closing' : ''}`}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3>Delete “{project.name}”?</h3>
             <p>
               This permanently removes this project from Greenhouse
@@ -156,7 +180,7 @@ export default function ProjectSettingsModal({
               touched. This cannot be undone.
             </p>
             <div className="confirm-actions">
-              <button onClick={() => setConfirmingDelete(false)} disabled={deleting}>
+              <button onClick={closeConfirm} disabled={deleting}>
                 Cancel
               </button>
               <button className="danger" onClick={doDelete} disabled={deleting}>
