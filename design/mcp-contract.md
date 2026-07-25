@@ -20,7 +20,7 @@ work-in-progress narration and ignored for control flow.
   review-reply → rebase are all phases of the same session. See §2.
 - **Full clone per task, in a container.** The host's repo `.git` is mounted
   **read-only** as the clone's remote named `host` (not `origin` — see
-  `container-sandbox.md` §4 for why). The agent clones/fetches/rebases from it
+  [`container-sandbox.md`](./container-sandbox.md) §4 for why). The agent clones/fetches/rebases from it
   and writes only to its own clone volume. Writes to the host repo are
   kernel-rejected (`:ro`), so the isolation guarantee is enforced by the OS,
   not by policy.
@@ -165,7 +165,7 @@ respawn and `--resume`.
 
 Advertise a runnable **live preview** of the work that the human can launch and
 interact with from the review (rendered as a click-to-open iframe next to the
-submission). Full rationale + lifecycle in `design/live-preview.md`; the short
+submission). Full rationale + lifecycle in [`live-preview.md`](./live-preview.md); the short
 version: the container is frozen during review, so this records *how to
 (re)start* a demo rather than keeping one running.
 

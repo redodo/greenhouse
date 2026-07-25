@@ -8,8 +8,8 @@ Codebase and Review Diff both have LSP. Also put the current code-related
 features against VS Code (sans editing) and see whether we follow best practices
 and whether there are features we can introduce given the current setup."*
 
-Read `review-view.md` (the diff/comment data model), `lsp-review-spike.md` (the
-LSP engine and where it runs) and `container-sandbox.md` (isolation) first; this
+Read [`review-view.md`](./review-view.md) (the diff/comment data model), [`lsp-review-spike.md`](./lsp-review-spike.md) (the
+LSP engine and where it runs) and [`container-sandbox.md`](./container-sandbox.md) (isolation) first; this
 doc builds on all three and refers back to them constantly.
 
 ## The short version
@@ -129,7 +129,7 @@ codebase search is ripgrep in `--fixed-strings --smart-case` mode
 
 ### LSP: powerful, but wired into exactly one surface
 
-The engine (`lsp-review-spike.md`, `orchestrator/src/lsp.js`) is real and careful:
+The engine ([`lsp-review-spike.md`](./lsp-review-spike.md), `orchestrator/src/lsp.js`) is real and careful:
 `LspManager` runs a language server **per task** in a **dedicated read-only
 container** mounting the clone at `head_commit` (`lsp.js:296-337`), because it is
 indexing **agent-authored, untrusted** code (running a language server *is*
@@ -264,7 +264,7 @@ there is a single way to resolve a token, through a container mapped to a
 particular revision.
 
 - The **review diff**'s container is exactly this, pinned to `head_commit`
-  (`lsp-review-spike.md` §"where does the language server run"). Because that code
+  ([`lsp-review-spike.md`](./lsp-review-spike.md) §"where does the language server run"). Because that code
   is agent-authored it *must* be contained anyway — so making the trusted path
   match it costs nothing and buys one code path.
 - The **Codebase browser** gets the same kind of container. Because it shows the

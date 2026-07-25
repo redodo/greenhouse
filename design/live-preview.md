@@ -6,8 +6,8 @@ human launches it on demand, interacts with the real app, and can open it in a
 normal browser. Multiple **variants** per submission are supported (the same way
 agents already attach several screenshots to compare options).
 
-> Companion to `mcp-contract.md` (the `serve_preview` tool + signal) and
-> `container-sandbox.md` (the published port range). This documents behavior
+> Companion to [`mcp-contract.md`](./mcp-contract.md) (the `serve_preview` tool + signal) and
+> [`container-sandbox.md`](./container-sandbox.md) (the published port range). This documents behavior
 > that exists in `orchestrator/src/` and `app/src/`, not a proposal.
 
 ---
@@ -35,7 +35,7 @@ agent turn (WORKING)                      human (AWAITING_REVIEW)
 ```
 
 Two facts about the sandbox lifecycle drive the whole design (see
-`container-sandbox.md` §9 and `mcp-contract.md` §2):
+[`container-sandbox.md`](./container-sandbox.md) §9 and [`mcp-contract.md`](./mcp-contract.md) §2):
 
 1. **The container is frozen (`podman stop`) the moment a task enters review**,
    and the agent isn't running then — so *nothing is listening* during review
@@ -53,7 +53,7 @@ something after the container is gone.
 
 ## 2. What the agent declares — `serve_preview`
 
-A non-terminal MCP tool (`mcp-contract.md` §4.6), called once per variant before
+A non-terminal MCP tool ([`mcp-contract.md`](./mcp-contract.md) §4.6), called once per variant before
 `submit_for_review`:
 
 | field     | meaning |
@@ -62,7 +62,7 @@ A non-terminal MCP tool (`mcp-contract.md` §4.6), called once per variant befor
 | `command` | shell command run in `/workspace/repo` that starts the server **in the foreground, bound to `0.0.0.0:<port>`**. Re-run on every launch, so it must be repeatable. `HOST=0.0.0.0`/`PORT=<port>` are set in its env for frameworks that read them. |
 | `port`    | container port it listens on — must be in `config.previewPortMin..Max` (default **30000–30010**), the only range published to the host |
 | `path`    | initial path the iframe opens (default `/`) |
-| `poster`  | optional `sandbox-file:`/`data:` screenshot, resolved to a durable `data:` URI (`mcp-contract.md` §7) — shown until launched, and forever after Adopt |
+| `poster`  | optional `sandbox-file:`/`data:` screenshot, resolved to a durable `data:` URI ([`mcp-contract.md`](./mcp-contract.md) §7) — shown until launched, and forever after Adopt |
 
 **`0.0.0.0`, not localhost.** Published traffic arrives on the container's
 network interface, not its loopback — a server bound to `127.0.0.1` inside the
@@ -78,7 +78,7 @@ localhost bind (the port never answers) and says so.
   the `turn_id` of the submission it preceded. The poster is copied out of the
   container into the attachments store and rewritten to an `attachment://` URL
   in `applySignal` **before storage** (`extractPoster`, same seam as screenshot
-  attachments — `mcp-contract.md` §7), so it survives the workspace being
+  attachments — [`mcp-contract.md`](./mcp-contract.md) §7), so it survives the workspace being
   destroyed on Adopt/Merge.
 - `getConversation` returns previews alongside messages; `TaskDetail`'s
   `MessageCard` renders the variants (`PreviewStrip`/`PreviewCard`) under the
@@ -135,7 +135,7 @@ localhost bind (the port never answers) and says so.
 ## 5. Security posture
 
 - **Ports bind host loopback only** (`127.0.0.1:<host>:<port>`, a fixed
-  per-task-unique host block — see `container-sandbox.md`), never `0.0.0.0` on
+  per-task-unique host block — see [`container-sandbox.md`](./container-sandbox.md)), never `0.0.0.0` on
   the host — the demo is reachable from the app's iframe and a local browser,
   never off-box.
 - **The iframe is sandboxed** (`allow-scripts allow-same-origin allow-forms
@@ -146,7 +146,7 @@ localhost bind (the port never answers) and says so.
 - **CSP** gains `frame-src http://127.0.0.1:* http://localhost:*`
   (`renderer/index.html`); `img-src` stays `'self' data:`. The deliberate
   "no network fetch from the review UI" stance for `http(s)` *images*
-  (`mcp-contract.md` §7) is unchanged — this only frames a locally-published,
+  ([`mcp-contract.md`](./mcp-contract.md) §7) is unchanged — this only frames a locally-published,
   explicitly-launched demo.
 - **`open-external`** (main process) only opens loopback `http(s)` URLs, so a
   stray URL in agent text can't become an arbitrary opener.

@@ -19,12 +19,12 @@ agent/orchestrator flow and adopted back in.
 
 ## Layout
 
-- **`design/`** — the spec, read this first. `design/README.md` is the overview
-  and lifecycle diagram; `mcp-contract.md` (agent↔orchestrator protocol),
-  `container-sandbox.md` (isolation mechanics), `orchestrator.md` (task schema +
-  scheduler), `review-view.md` (review data model + line-migration algorithm) are
-  the detailed companion docs. Read `README.md` → the others.
-- **`orchestrator/`** — the real, running implementation of `design/orchestrator.md`:
+- **`design/`** — the spec, read this first. [`README.md`](./design/README.md) is the overview
+  and lifecycle diagram; [`mcp-contract.md`](./design/mcp-contract.md) (agent↔orchestrator protocol),
+  [`container-sandbox.md`](./design/container-sandbox.md) (isolation mechanics), [`orchestrator.md`](./design/orchestrator.md) (task schema +
+  scheduler), [`review-view.md`](./design/review-view.md) (review data model + line-migration algorithm) are
+  the detailed companion docs. Read [`README.md`](./design/README.md) → the others.
+- **`orchestrator/`** — the real, running implementation of [`orchestrator.md`](./design/orchestrator.md):
   task lifecycle, turn scheduler, SQLite persistence, Podman driving, git ops
   (mergeability/adopt/rebase). Plain ESM Node, **zero npm dependencies** (uses
   `node:sqlite`, not `better-sqlite3` as the design doc's schema comment
@@ -61,7 +61,7 @@ bun run test         # renderer component tests (Vitest + jsdom), one pass
 
 If `bun run dev` fails with "Electron uninstall" (a Node ≥26 extraction bug),
 run `bash scripts/fix-electron-install.sh` once after install (see the script's
-header for why, and `app/README.md`'s "Toolchain notes" for the fuller story of
+header for why, and [`app/README.md`](./app/README.md)'s "Toolchain notes" for the fuller story of
 why app tooling runs under Bun while the orchestrator server runs under system
 Node).
 
@@ -145,7 +145,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   center of gravity: task CRUD, the turn scheduler/semaphore (`tick()`), signal
   application (`applySignal`), review/comment plumbing, and the git-host
   operations (mergeability, rebase-with-agent, adopt) all live here. Read
-  `design/orchestrator.md` first for the conceptual model, then this file for
+  [`orchestrator.md`](./design/orchestrator.md) first for the conceptual model, then this file for
   the concrete implementation (columns and states mostly match 1:1, with some
   implementation-only extras like `pending_payload`, `tokens_used`, `paused`).
 
@@ -162,7 +162,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 - The agent commits under a **forced identity** (`agent@adoption.local`), backed
   up by `pre-commit`/`pre-push` hooks that reject commits to protected branches
   (`master`/`main`/`trunk`) or non-agent identities. See `orchestrator/sandbox/hooks/` for
-  the actual hook scripts and `design/container-sandbox.md` §6 for the guarantee
+  the actual hook scripts and [`container-sandbox.md`](./design/container-sandbox.md) §6 for the guarantee
   table (G1–G7).
 - **One task = one long-lived Claude Code session AND (where possible) one
   long-lived `claude` process** (`ClaudeSession` in `orchestrator.js`), spawned
@@ -182,7 +182,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   then frees the concurrency slot. Non-terminal tools (`serve_preview`,
   `reply_to_comment`, `dispute_comment`, `resolve_comment`) return immediately
   within the same turn. A task waiting on a human still holds no concurrency slot
-  (its container is frozen) — see `design/mcp-contract.md` §2 and
+  (its container is frozen) — see [`mcp-contract.md`](./design/mcp-contract.md) §2 and
   `orchestrator/src/prompts.js` for how each turn's prompt is built per `reason`.
 - Every MCP tool call appends one JSON line to
   `<workspace>/repo/.agent/signals.jsonl`; the orchestrator's `SignalWatcher`
@@ -206,7 +206,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   working tree, which must be clean; otherwise a plain ref update). This path
   *is* gated by mergeability (blocked on `CONFLICTS`); a rebase conflict here
   triggers the same "ask the agent to rebase" flow as a stale mergeability
-  check. This is a case where the code has outgrown `design/orchestrator.md`
+  check. This is a case where the code has outgrown [`orchestrator.md`](./design/orchestrator.md)
   §2/§8, which only documents the rebase+fast-forward Adopt flow and doesn't
   mention Merge-to-base or the `MERGED` lifecycle state at all — the design
   doc's Adopt description (rebase onto current base tip, then fast-forward)
@@ -219,7 +219,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 - A submitted task's diff (`base_tip...head_commit`) gets threaded comments
   anchored immutably to `(commit, file, side, line-range)`; the **display**
   position is *derived* and re-migrated forward whenever `head_commit` advances
-  (agent commits, rebase) — see `design/review-view.md` §5 for the line-mapping
+  (agent commits, rebase) — see [`review-view.md`](./design/review-view.md) §5 for the line-mapping
   algorithm and `orchestrator/src/git.js`'s `migrateLine` for the implementation.
   A bad migration is a display bug only; the anchor is never lost.
 - Free-text fields anywhere in the protocol (summaries, replies, comments) carry
@@ -227,7 +227,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   container by plain path; the orchestrator copies it out into
   `~/.greenhouse/attachments/{uuid}.{ext}` (or `~/.adoption/attachments/`) at
   signal time and rewrites the src to
-  an `attachment://` URL served by the main process (`design/mcp-contract.md`
+  an `attachment://` URL served by the main process ([`mcp-contract.md`](./design/mcp-contract.md)
   §7). A **human's** pasted screenshot stays an inline `data:image/...;base64,...`
   URI. Plain `http(s)` image URLs are intentionally not fetched/rendered (no
   network calls from the review UI).
@@ -237,7 +237,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 - **Visual changes to `app/`** (renderer components, styling, layout) must be
   verified and shown, not just described: build and capture a screenshot —
   `cd app && bun run build && bash scripts/screenshot.sh` (~2s, headless via
-  Xvfb + CDP, no Playwright — see `app/README.md`'s "Screenshotting the app"
+  Xvfb + CDP, no Playwright — see [`app/README.md`](./app/README.md)'s "Screenshotting the app"
   section and the `run` skill for the mechanics). Capturing it locally isn't
   enough — the screenshot must actually be attached to the review (in your
   `submit_for_review` reply, or an inline review-comment reply via
@@ -246,12 +246,12 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   it by saving the PNG to a file and referencing it with a **plain Markdown
   image** at that file's absolute container path — e.g.
   `![state](/workspace/repo/.agent/attachments/screenshot.png)`, or any absolute
-  path such as `/tmp/screenshot.png` (`design/mcp-contract.md` §7). The
+  path such as `/tmp/screenshot.png` ([`mcp-contract.md`](./design/mcp-contract.md) §7). The
   orchestrator copies the file out of the container into its attachments store
   and rewrites the reference host-side. It must be a saved file, not a URL.
 - **Performance changes to `app/`** touching scroll/render jank should be
   measured the same headless way: `cd app && bash scripts/bench-scroll.sh`
-  (~2s, same Xvfb + CDP mechanism as `screenshot.sh`, see `app/README.md`'s
+  (~2s, same Xvfb + CDP mechanism as `screenshot.sh`, see [`app/README.md`](./app/README.md)'s
   "Benchmarking scroll jank" section) drives the `TaskDetail.tsx` sticky-header
   shrink effect over a synthetic large diff and reports Chromium's own
   recalc/layout counters before vs. after — include those numbers in the
@@ -265,7 +265,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   any `.agent/signals.jsonl` / other `~/.greenhouse`- or `~/.adoption`-style
   runtime state.
 - Design docs describe the target model and sometimes lead the implementation
-  (e.g. `better-sqlite3` in `design/orchestrator.md`'s schema vs. the actual
+  (e.g. `better-sqlite3` in [`orchestrator.md`](./design/orchestrator.md)'s schema vs. the actual
   `node:sqlite` in `orchestrator/src/db.js`) — when the two disagree, the code
   under `orchestrator/src/` and `app/src/` is the source of truth; treat
   `design/*.md` as the rationale/intent layer, and update it if you deliberately

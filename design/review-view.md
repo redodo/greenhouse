@@ -5,7 +5,7 @@ task branch against its base, plus threaded comments the human posts and the
 agent responds to. This document defines the persistent data model and the
 **live line-migration** algorithm that keeps comments anchored as commits land.
 
-> Companion to `mcp-contract.md`. The review-reply tools there
+> Companion to [`mcp-contract.md`](./mcp-contract.md). The review-reply tools there
 > (`reply_to_comment` / `dispute_comment` / `resolve_comment`) mutate the
 > entities defined here — but none of them change `thread.status`; only the
 > human can resolve a thread (§3).
@@ -31,7 +31,7 @@ agent responds to. This document defines the persistent data model and the
 - **Comment** — one message in a thread. Author is `human` or `agent`. `body`
   is Markdown and may embed screenshots as `data:` URI images, or link a
   Markdown doc the reader opens rendered in a side sheet — see
-  `mcp-contract.md` §7. No separate attachment table: an image or a doc
+  [`mcp-contract.md`](./mcp-contract.md) §7. No separate attachment table: an image or a doc
   reference is just part of the same text.
 - **Review** — a batch of comments the human composes together and submits in one
   action (GitHub "review" semantics). Submitting a review is what thaws the
@@ -134,7 +134,7 @@ CREATE INDEX idx_thread_task   ON thread(task_id, status);
 CREATE INDEX idx_comment_thread ON comment(thread_id, created_at);
 ```
 
-Mapping to MCP tools (`mcp-contract.md` §4.4):
+Mapping to MCP tools ([`mcp-contract.md`](./mcp-contract.md) §4.4):
 
 | Tool                | Effect                                                                   |
 |---------------------|--------------------------------------------------------------------------|
@@ -142,7 +142,7 @@ Mapping to MCP tools (`mcp-contract.md` §4.4):
 | `dispute_comment`   | insert `comment(author='agent')`; `thread.agent_action='dispute'`        |
 | `resolve_comment`   | insert `comment(author='agent', linked_commits=[…])`; `agent_action='resolve'` — status untouched, only a human resolving (setThreadStatus) sets `thread.status='resolved'` |
 | _(untouched)_       | no change; `agent_action=NULL`, `status='open'` (see §7 defer)           |
-| `suggest_task`      | insert `task_suggestion(comment_id=thread.id, …)` (`mcp-contract.md` §4.3b) — doesn't touch the thread row itself; the UI joins matching rows in as `thread.suggestions` (usually 0 or 1, but calling it more than once against the same comment_id is allowed — e.g. to refine an earlier suggestion — and every one renders its own "create this follow-up" button, or, once filed, a link) alongside the thread's comments |
+| `suggest_task`      | insert `task_suggestion(comment_id=thread.id, …)` ([`mcp-contract.md`](./mcp-contract.md) §4.3b) — doesn't touch the thread row itself; the UI joins matching rows in as `thread.suggestions` (usually 0 or 1, but calling it more than once against the same comment_id is allowed — e.g. to refine an earlier suggestion — and every one renders its own "create this follow-up" button, or, once filed, a link) alongside the thread's comments |
 
 ---
 
@@ -163,7 +163,7 @@ agent round (reply/dispute/resolve + new commits) → submit_for_review
 The review's **Checks tab** shows, GitHub-style: the host-computed Mergeability
 and Agent status, plus the repo's CI checks (`.greenhouse/checks.yaml`
 commands, or `.adoption/checks.yaml` for a repo that hasn't migrated — run per
-submission — `orchestrator.md` §12). CI checks are advisory: they never
+submission — [`orchestrator.md`](./orchestrator.md) §12). CI checks are advisory: they never
 gate Adopt/Merge.
 
 Re-anchoring (recomputing every thread's display position) runs whenever the

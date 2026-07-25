@@ -8,8 +8,8 @@ attached — the "layer on top of Requests that generates Requests" that
 `Codebase` (code-driven refactor requests) also aims at, but sourced from
 production behavior instead of static analysis.
 
-> Companion to `orchestrator.md` (task/project schema this hangs off of) and
-> `mcp-contract.md` (how a Request's `request_text` is seeded).
+> Companion to [`orchestrator.md`](./orchestrator.md) (task/project schema this hangs off of) and
+> [`mcp-contract.md`](./mcp-contract.md) (how a Request's `request_text` is seeded).
 
 ---
 
@@ -54,7 +54,7 @@ deployed app  ──POST /v1/ingest (project ingestion token)──►  orchestr
   `session_id` if present is expected to already be an app-side opaque
   identifier, not a nice-to-have the collector invents.
 
-## 3. Storage (SQLite, alongside `task`/`project` in `orchestrator.md` §2/§2a)
+## 3. Storage (SQLite, alongside `task`/`project` in [`orchestrator.md`](./orchestrator.md) §2/§2a)
 
 ```sql
 CREATE TABLE metric_event (
@@ -71,12 +71,12 @@ CREATE INDEX idx_metric_event_project_name_ts ON metric_event(project_id, name, 
 
 - Raw events are downsampled into hourly `(project_id, name, bucket_start,
   count, error_count)` rollups on ingest, matching how the review view keeps
-  a derived/immutable-anchor split (`review-view.md` §5) — the rollup is the
+  a derived/immutable-anchor split ([`review-view.md`](./review-view.md) §5) — the rollup is the
   cheap thing the UI queries; raw rows are the source of truth for drill-down
   and are pruned on a retention window (see open items).
 - This reuses `node:sqlite` rather than introducing a second datastore —
   consistent with this repo's zero-new-runtime-dependency stance
-  (`CLAUDE.md`'s orchestrator section).
+  ([`CLAUDE.md`](../CLAUDE.md)'s orchestrator section).
 
 ## 4. The Insights page
 
@@ -96,20 +96,20 @@ CREATE INDEX idx_metric_event_project_name_ts ON metric_event(project_id, name, 
 - No auto-filed Requests in v1 — keeping a human in the loop between "anomaly
   detected" and "agent starts working" matches this repo's core principle
   that the only way work starts is a human-authored `request_text`
-  (`README.md`'s core principles). Revisit once false-positive rate on the
+  ([`README.md`](./README.md)'s core principles). Revisit once false-positive rate on the
   threshold rule is known.
 
 ## 5. Open items
 
 - **Where the ingestion endpoint lives.** Folded into the existing
   orchestrator process (simplest, but gives it a second listening surface
-  next to the stdio bridge — see `CLAUDE.md`'s process-topology diagram) vs.
+  next to the stdio bridge — see [`CLAUDE.md`](../CLAUDE.md)'s process-topology diagram) vs.
   a separate small collector binary the human runs next to their deployed
   app and points at the orchestrator's DB. Leaning toward the former for v1
   and splitting out later only if the ingestion volume actually warrants it.
 - **Retention window** for raw `metric_event` rows (rollups are cheap to keep
   indefinitely; raw rows are not) — needs a number, probably a settings-store
-  entry alongside `MAX_CONCURRENT` (`orchestrator.md` §11).
+  entry alongside `MAX_CONCURRENT` ([`orchestrator.md`](./orchestrator.md) §11).
 - **Exporter adapters** (optional forward-to-Datadog/Honeycomb/Grafana) are
   explicitly out of scope for v1; only worth building once the open ingestion
   path itself is validated.

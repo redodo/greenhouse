@@ -2,7 +2,7 @@
 
 **Status:** exploration / decision-support. Not a committed design. Written in
 response to the "we're burning tokens because every session starts from scratch"
-request. Read `orchestrator.md` and `mcp-contract.md` §2 for how sessions work
+request. Read [`orchestrator.md`](./orchestrator.md) and [`mcp-contract.md`](./mcp-contract.md) §2 for how sessions work
 today; this doc builds on them.
 
 ## The idea (as posed)
@@ -213,15 +213,15 @@ neither depends on cache timing:
      should get a quick before/after sanity check rather than an assumption — and
      the moved snapshot is captured into that first message, so treat it as
      point-in-time (the agent can always re-run `git status` itself).
-2. **A committed repo map / `CLAUDE.md`.** Claude Code auto-discovers `CLAUDE.md`
+2. **A committed repo map / [`CLAUDE.md`](../CLAUDE.md).** Claude Code auto-discovers [`CLAUDE.md`](../CLAUDE.md)
    and injects it into the session's initial context *before* the first user
    message (it's part of the default "CLAUDE.md auto-discovery" that `--bare`
    turns off — confirmed in `claude --help`), so it lands in the cacheable prefix
-   with no tool call. The repo already has a strong `CLAUDE.md`; keeping it
+   with no tool call. The repo already has a strong [`CLAUDE.md`](../CLAUDE.md); keeping it
    accurate and complete is a "pre-warm" that *survives idle gaps* because it's
    just content read once per turn — not a live cache entry that expires. It
    shrinks exploration ingestion for **every** task, every model, with no TTL
-   dependency and no bloated-prefix downside. The better `CLAUDE.md` is, the less
+   dependency and no bloated-prefix downside. The better [`CLAUDE.md`](../CLAUDE.md) is, the less
    the agent has to explore (and re-read) at all.
 
 These are the "pre-warm" that matches our traffic shape: content, not a
@@ -308,7 +308,7 @@ and you caught it. More precisely:
   `cache_creation`. It converts creation → read (cheap under either metering
   branch) and, crucially, makes the static prefix **byte-identical across
   sessions** so they can share one cache entry (see next section).
-- **A tighter `CLAUDE.md`** is the one that reduces *volume*: less exploratory
+- **A tighter [`CLAUDE.md`](../CLAUDE.md)** is the one that reduces *volume*: less exploratory
   file-reading means a smaller working context, so fewer tokens are both
   ingested *and* re-read on every subsequent step.
 
@@ -320,8 +320,8 @@ session** — it's keyed on the rendered prefix bytes + model, org-wide. So if t
 the entry the first wrote, no fork involved. This is exactly what
 `--exclude-dynamic-system-prompt-sections` is *for* — its documented purpose is to
 "improve cross-user prompt-cache reuse" (`claude --help`). With the container
-already pinning cwd/env/`HOME` and `CLAUDE.md` identical across tasks, the
-**tools + system + `CLAUDE.md` tier is shared across sessions for free**, within
+already pinning cwd/env/`HOME` and [`CLAUDE.md`](../CLAUDE.md) identical across tasks, the
+**tools + system + [`CLAUDE.md`](../CLAUDE.md) tier is shared across sessions for free**, within
 TTL and same (model, effort).
 
 That narrows what forking uniquely buys to **one thing: sharing the exploration
@@ -356,7 +356,7 @@ pre-warmed pool.
 
 1. **Take the free wins first:** add `--exclude-dynamic-system-prompt-sections`
    (`orchestrator.js:1349`) to raise the cache-hit rate on the static prefix and
-   unlock cross-session sharing, and keep `CLAUDE.md` sharp to cut fresh
+   unlock cross-session sharing, and keep [`CLAUDE.md`](../CLAUDE.md) sharp to cut fresh
    ingestion. Both help under either metering branch, with near-zero risk. Measure
    usage before/after over a batch of tasks.
 2. **Prefer batching related feedback into one session/draft** over building a

@@ -6,7 +6,7 @@ and maps the `signals.jsonl` stream onto state transitions. Every entity in the
 other docs (`adoption_request`, `thread`, `comment`) hangs off the `task` table
 defined here.
 
-> Companion to `mcp-contract.md`, `review-view.md`, `container-sandbox.md`.
+> Companion to [`mcp-contract.md`](./mcp-contract.md), [`review-view.md`](./review-view.md), [`container-sandbox.md`](./container-sandbox.md).
 
 ---
 
@@ -30,7 +30,7 @@ Electron main process
   (`~/.greenhouse/tasks/<id>/`, or `~/.adoption/tasks/<id>/` for a home dir
   that hasn't migrated — `orchestrator/src/config.js`'s `resolveHomeDir`),
   superseding the named-volume example in
-  `container-sandbox.md` §4. Reasons: the orchestrator must (a) tail
+  [`container-sandbox.md`](./container-sandbox.md) §4. Reasons: the orchestrator must (a) tail
   `signals.jsonl` directly and (b) run host-side git against the clone for
   mergeability and Adopt — both need the clone visible on the host. With rootless
   Podman `--userns keep-id`, files are owned by the host user, so this just works.
@@ -78,7 +78,7 @@ CREATE TABLE turn (
 CREATE INDEX idx_turn_queue ON turn(status, enqueued_at);
 ```
 
-`lifecycle` values (mirrors `mcp-contract.md` §5):
+`lifecycle` values (mirrors [`mcp-contract.md`](./mcp-contract.md) §5):
 `QUEUED → CLARIFYING → WORKING → AWAITING_REVIEW → REBASING → ADOPTED | ABANDONED | FAILED`.
 
 Two orthogonal axes on purpose:
@@ -125,7 +125,7 @@ in the project inherits (`createDraft` seeds the draft with them; the compose
 form can still drop any per-request). The repository path is shown there but
 not editable — moving a project's repo isn't supported yet. Otherwise kept
 minimal: per-project toolchain layering lives in the repo itself
-(`.greenhouse/Containerfile`, see `container-sandbox.md`'s "Per-project
+(`.greenhouse/Containerfile`, see [`container-sandbox.md`](./container-sandbox.md)'s "Per-project
 Containerfile extension"), not on the project row.
 
 The rail's order is `project.sort_order` (an integer, defaulting to
@@ -243,12 +243,12 @@ finishing (Adopt/Merge/delete), a crash, or a rate limit tears the process down.
 
 ## 6. Signal → transition mapping
 
-Applied as each line lands in `signals.jsonl` (envelope from `mcp-contract.md` §3):
+Applied as each line lands in `signals.jsonl` (envelope from [`mcp-contract.md`](./mcp-contract.md) §3):
 
 | signal `type`        | effect on state                                                                 |
 |----------------------|---------------------------------------------------------------------------------|
 | `ask_human`          | `lifecycle=CLARIFYING`, `waiting_for='human'`; store questions; notify inbox. Turn ends on exit. |
-| `submit_for_review`  | resolve `head_commit` from the clone; `lifecycle=AWAITING_REVIEW`; append the derived commit changelog to the timeline (committed / force-pushed vs. the prior head); **recompute mergeability** (§8); re-anchor open threads (`review-view.md` §5); notify. |
+| `submit_for_review`  | resolve `head_commit` from the clone; `lifecycle=AWAITING_REVIEW`; append the derived commit changelog to the timeline (committed / force-pushed vs. the prior head); **recompute mergeability** (§8); re-anchor open threads ([`review-view.md`](./review-view.md) §5); notify. |
 | `reply_to_comment`   | insert agent `comment`; `thread.agent_action='reply'`.                          |
 | `dispute_comment`    | insert agent `comment`; `thread.agent_action='dispute'`.                        |
 | `resolve_comment`    | insert agent `comment`; `agent_action='resolve'` (status untouched — only a human can resolve a thread; the commits surface as the timeline changelog on the next `submit_for_review`). |
@@ -311,7 +311,7 @@ no container exec needed.
      precondition);
   2. fast-forward the host `base_branch` to the rebased tip;
   3. `lifecycle=ADOPTED`, committed and reported to the human immediately; the
-     container + workspace dir (`container-sandbox.md` §9) are then destroyed
+     container + workspace dir ([`container-sandbox.md`](./container-sandbox.md) §9) are then destroyed
      as a deferred background job, since that teardown is the slow part and
      the human doesn't need to wait on it.
 
@@ -387,13 +387,13 @@ Checks tab alongside the built-in Mergeability + Agent status.
 
 **Opt-in via a repo-committed manifest.** A repo enables checks by committing
 `.greenhouse/checks.yaml` (sibling of the Containerfile extension in
-`container-sandbox.md`; `.adoption/checks.yaml` still works for a repo that
+[`container-sandbox.md`](./container-sandbox.md); `.adoption/checks.yaml` still works for a repo that
 hasn't migrated off the old dir name — `orchestrator/src/checks.js`'s
 `resolveConfigDir`). It is deliberately **not** Google Cloud Build's
 `cloudbuild.yaml`: real Cloud Build runs each step in its own
 `gcr.io/cloud-builders/*` image pulled over the network and often needs GCP
 credentials — infeasible under the sandbox's Anthropic-only egress allowlist
-(`container-sandbox.md` §8). Instead this is a minimal, same-shape manifest
+([`container-sandbox.md`](./container-sandbox.md) §8). Instead this is a minimal, same-shape manifest
 whose steps run as plain shell commands **inside the task's own container**:
 
 ```yaml
@@ -473,4 +473,4 @@ diff recompute), too expensive to fire several times a second.
   in a settings store the orchestrator reads. (Per-project image customization
   went a different route — a repo-committed `.greenhouse/Containerfile` read
   from the base branch, not an orchestrator setting; see
-  `container-sandbox.md`'s "Per-project Containerfile extension".)
+  [`container-sandbox.md`](./container-sandbox.md)'s "Per-project Containerfile extension".)

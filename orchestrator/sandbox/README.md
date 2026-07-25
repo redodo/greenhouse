@@ -76,11 +76,11 @@ unproven sandbox assumption (credential injection + real agent + MCP tool call).
 
 - **Credential injection method** — the demo mounts the existing OAuth credential
   RO for convenience; production uses `CLAUDE_CODE_OAUTH_TOKEN` from
-  `claude setup-token` so nothing is mounted/persisted (`container-sandbox.md` §7).
+  `claude setup-token` so nothing is mounted/persisted ([`container-sandbox.md`](../../design/container-sandbox.md) §7).
 - **No egress firewall** — `demo.sh` uses `--network none`; `run-real-turn.sh`
   uses full network. Real runs need the Anthropic-only allowlist
-  (`container-sandbox.md` §8).
+  ([`container-sandbox.md`](../../design/container-sandbox.md) §8).
 - **No `--read-only` root fs / resource caps** — add `--read-only --tmpfs /tmp
   --cpus --memory` once the real toolchain's writable paths are known.
 - **No orchestrator** — turns are driven here by shell; the real driver is
-  `orchestrator.md`.
+  [`orchestrator.md`](../../design/orchestrator.md).

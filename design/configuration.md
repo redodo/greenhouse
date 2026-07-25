@@ -16,12 +16,12 @@
 Greenhouse is **Claude Code plus three things it doesn't have on its own**:
 
 - **Sandboxing** — one throwaway container per task, read-only host `.git`,
-  forced commit identity, enforced hooks (`design/container-sandbox.md`).
+  forced commit identity, enforced hooks ([`container-sandbox.md`](./container-sandbox.md)).
 - **Change management** — work enters the human's repo only through an explicit
   Adopt/Merge, never by the agent writing the working tree
-  (`design/orchestrator.md` §8).
+  ([`orchestrator.md`](./orchestrator.md) §8).
 - **Extensive review** — a PR-style threaded diff with immutable anchors, live
-  line migration, LSP peeks, CI checks, live previews (`design/review-view.md`).
+  line migration, LSP peeks, CI checks, live previews ([`review-view.md`](./review-view.md)).
 
 Everything *else* an agent can do, it does because it *is* Claude Code. So the
 natural product goal is: **anything Claude Code can be configured with, a
@@ -97,7 +97,7 @@ reconciled in §2a below.)
 | **Hooks** | shell run on tool/session events | settings.json (any scope) | `hooks` key |
 | **Output styles** | swap the base system prompt's persona | user / project | files + `outputStyle` setting |
 | **Plugins / marketplaces** | bundle commands+agents+skills+hooks+MCP | user / project (enabled in settings) | marketplace + settings |
-| **Memory** (`CLAUDE.md`) | always-on project/user context | enterprise / project / user / imports | files + `--add-dir` |
+| **Memory** ([`CLAUDE.md`](../CLAUDE.md)) | always-on project/user context | enterprise / project / user / imports | files + `--add-dir` |
 | **Permissions** | allow/deny/ask tool rules + mode | settings.json / CLI | `permissions` key, `--permission-mode`, `--allowedTools`/`--disallowedTools`, `--dangerously-skip-permissions` |
 | **Model / effort** | which model, how hard it thinks | settings.json / CLI / env | `--model`, `--effort`, `model` key |
 | **System prompt** | prepend/replace the base prompt (headless) | CLI only | `--append-system-prompt`, `--system-prompt` |
@@ -153,7 +153,7 @@ podman exec -i -e HOME=/workspace/.home -w /workspace/repo <container> \
 | **Image extension** | — | `.greenhouse/Containerfile` (base tip, `RUN/ENV/ARG/LABEL` only) | — | ✅ exposed (project, base-gated) |
 | **CI checks** | — | `.greenhouse/checks.yaml` | — | ✅ exposed (project) |
 | **Context dirs** | — | `project.context_dirs` (default) | `task.context_dirs` → `/context/<name>:ro` | ✅ exposed |
-| **System prompt** | — | — | — | ⚙️ fixed: the guardrail text is a **hardcoded per-turn user message** (`prompts.js`), not `--append-system-prompt`; the repo's own `CLAUDE.md` is read naturally by the agent |
+| **System prompt** | — | — | — | ⚙️ fixed: the guardrail text is a **hardcoded per-turn user message** (`prompts.js`), not `--append-system-prompt`; the repo's own [`CLAUDE.md`](../CLAUDE.md) is read naturally by the agent |
 | **Permissions** | — | — | — | ⚙️ fixed: `--dangerously-skip-permissions` always (sandbox invariant) |
 | **Subagents / commands / hooks / output styles / plugins / statusline / env** | — | — | — | ✖️ not passed at all |
 
@@ -190,7 +190,7 @@ from `base_branch` only — exactly like `.greenhouse/Containerfile` today
 widen its own capabilities mid-task: adding an MCP server or disabling a hook is
 a *change*, and changes only take effect once a human merges them into base. This
 is the same G4/G5 trust boundary the sandbox already documents
-(`container-sandbox.md` §3).
+([`container-sandbox.md`](./container-sandbox.md) §3).
 
 **(c) Classify every knob.** Not everything is safe to expose. Three buckets
 (mirrors the diagram):
@@ -306,9 +306,9 @@ description already *is* the user's prompt to the agent (same reason slash
 commands aren't re-exposed). Never expose `--system-prompt` (full replacement) —
 that would let a user delete the guardrails.
 
-### Memory (`CLAUDE.md`) & cross-request learning — *Phase 1: developer-local, with a control UI*
-The **read** side mostly works: the repo's own `CLAUDE.md` is already read (§3); a
-developer `CLAUDE.md` just drops into `~/.claude`. The interesting side is
+### Memory ([`CLAUDE.md`](../CLAUDE.md)) & cross-request learning — *Phase 1: developer-local, with a control UI*
+The **read** side mostly works: the repo's own [`CLAUDE.md`](../CLAUDE.md) is already read (§3); a
+developer [`CLAUDE.md`](../CLAUDE.md) just drops into `~/.claude`. The interesting side is
 **persistence** — a memory that outlives its container and reaches *later*
 requests. Today nothing survives (`~/.claude` is per-task, destroyed on
 Adopt/Merge), so every task starts amnesiac. Start narrow and controllable:
@@ -321,7 +321,7 @@ Adopt/Merge), so every task starts amnesiac. Start narrow and controllable:
   Code's `#` auto-memory (`~/.claude/projects/<p>/memory`).
 - **Team-visible (later).** If a memory should reach the *whole team* it goes
   through review→Adopt: the agent proposes it as part of its diff (edit
-  `CLAUDE.md`), the human adopts it, and it's in base like any other code — the
+  [`CLAUDE.md`](../CLAUDE.md)), the human adopts it, and it's in base like any other code — the
   same boundary that stops a task silently steering all future agents (§4b).
 - **Global / cross-repo.** No — never (a memory from one repo bleeding into
   unrelated repos). The developer-local and team paths cover the real needs.
@@ -494,7 +494,7 @@ as Greenhouse's enforced *git* hooks (separate `core.hooksPath`).
 (default `false`)** — by default an output style *replaces* the base coding
 instructions, which is why exposing it needs care (see §5).
 
-**Memory** (`/memory`) — `CLAUDE.md` load order (broadest → most specific, all
+**Memory** (`/memory`) — [`CLAUDE.md`](../CLAUDE.md) load order (broadest → most specific, all
 concatenated): managed → user `~/.claude/CLAUDE.md` → project `./CLAUDE.md` or
 `./.claude/CLAUDE.md` → local `./CLAUDE.local.md`; walks up the tree; `@path`
 imports (max depth 4). Path-scoped `.claude/rules/*.md` with `paths:` frontmatter.

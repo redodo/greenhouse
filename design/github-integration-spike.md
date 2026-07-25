@@ -10,11 +10,11 @@ request alive after it's published (today's Adopt *destroys* it), and separating
 draft — largely dissolves once the agent commits **as the user** (a review
 decision, §1).
 
-> Decision-support, not a committed design. Companion to `orchestrator.md`
-> (lifecycle + host-side git), `review-view.md` (comment/anchor model),
-> `container-sandbox.md` (the `origin` remote + egress boundary + identity
-> guarantees), and `mcp-contract.md` (the agent's turn/prompt model). Where I
-> cite code it's the source of truth (`CLAUDE.md`); GitHub REST/GraphQL field
+> Decision-support, not a committed design. Companion to [`orchestrator.md`](./orchestrator.md)
+> (lifecycle + host-side git), [`review-view.md`](./review-view.md) (comment/anchor model),
+> [`container-sandbox.md`](./container-sandbox.md) (the `origin` remote + egress boundary + identity
+> guarantees), and [`mcp-contract.md`](./mcp-contract.md) (the agent's turn/prompt model). Where I
+> cite code it's the source of truth ([`CLAUDE.md`](../CLAUDE.md)); GitHub REST/GraphQL field
 > names are from memory and flagged **verify-at-build** where they matter. The
 > **Decisions (from review)** section at the end records what the human settled;
 > the body already reflects those.
@@ -81,10 +81,10 @@ Concretely, this is already wired as deliberate hook points:
   in order of how load-bearing they are today:
   1. **No push credentials.** The in-container `origin` remote has no token/SSH; a
      `git push origin` has nothing to authenticate with.
-  2. **No verb.** The MCP contract (`mcp-contract.md` §4) exposes six tools; none
+  2. **No verb.** The MCP contract ([`mcp-contract.md`](./mcp-contract.md) §4) exposes six tools; none
      of them is "post to GitHub." The agent's only channel to the outside is the
      signal file, which the orchestrator reads.
-  3. **Egress allowlist (design intent).** `container-sandbox.md` §8 (G6) calls
+  3. **Egress allowlist (design intent).** [`container-sandbox.md`](./container-sandbox.md) §8 (G6) calls
      for a default-deny egress firewall so the container can reach only the
      Anthropic API. **Caveat:** §3's security note is honest that this is *not
      implemented yet* (no `--network` flag in `orchestrator/src/`). So today the
@@ -105,7 +105,7 @@ host repo is a human-triggered Adopt/Merge* — and extends it one hop:
 
 ### One deliberate guarantee change (decided in review): the agent commits *as the user*
 
-Today G4 (`container-sandbox.md` §2) force-stamps every commit as
+Today G4 ([`container-sandbox.md`](./container-sandbox.md) §2) force-stamps every commit as
 `agent@adoption.local` and a `pre-commit` hook *rejects* any other identity, so
 Adopt/Merge have to **re-author** the whole range to the host user on the way in
 (`reauthorForHost`, `git.js:356`, which rewrites every SHA). The human decided to
@@ -422,7 +422,7 @@ longer exists in the clone. Two backstops:
    `commit_id`) brings the GitHub objects local, so the anchor commit resolves to
    a real object and `migrateLine` maps it to the current head on shared blob
    content.
-2. **Content hash.** `review-view.md` §2 already specifies a `line_content_hash`
+2. **Content hash.** [`review-view.md`](./review-view.md) §2 already specifies a `line_content_hash`
    the *code* doesn't store yet (`thread.anchor_hash` is design-only). Add it now
    — hash the anchored line(s) from `diff_hunk` — and anchor by content when the
    SHA path is ambiguous or the object can't be fetched. (If we keep a
@@ -484,7 +484,7 @@ and author **avatars** are `https://` too. The review UI **intentionally never
 fetches `http(s)` images** — the `img-src 'self' data: attachment:` CSP
 (`markdown.tsx`) blocks them outright, and `attachments.js`'s `isPassthroughSrc`
 (`attachments.js:44`) deliberately leaves such URLs untouched (local-only
-guarantee, `mcp-contract.md` §7). So a raw mirror would show broken/blocked
+guarantee, [`mcp-contract.md`](./mcp-contract.md) §7). So a raw mirror would show broken/blocked
 images.
 
 The fix reuses the *exact* mechanism the agent path already uses, swapping the
@@ -544,7 +544,7 @@ stamp `seen_by_agent_at`. This reuses the entire `review_batch` path
 actions (visible in Greenhouse), not GitHub posts.
 
 Keeping it strictly manual matches the repo's standing "human in the loop between
-signal and agent-start" principle (cf. `observability.md`'s "no auto-filed
+signal and agent-start" principle (cf. [`observability.md`](./observability.md)'s "no auto-filed
 Requests"). A per-project **auto-trigger** toggle is decided as a *later phase*,
 not the v1 default.
 
@@ -564,7 +564,7 @@ chain).
 
 Greenhouse already has a checks surface: `.greenhouse/checks.yaml` → `check_run`
 rows → the review's Checks tab, run **in-container against the clone head**,
-**advisory only** (never gates Adopt/Merge; `orchestrator.md` §12). GitHub checks
+**advisory only** (never gates Adopt/Merge; [`orchestrator.md`](./orchestrator.md) §12). GitHub checks
 are a *second source*, and planning for them now avoids a painful retrofit:
 
 - **Two sources, one (usually) shared head.** GitHub checks run on GitHub's infra
@@ -681,7 +681,7 @@ New IPC commands (alongside `adoptTask`/`refreshUpstream` in `bin/server.js`):
 - **Relaxing G4.** Letting the agent commit as the user (§1) removes an identity
   guardrail. It's safe because nothing lands without a human-gated
   Adopt/Merge/Publish and the work lives in a throwaway clone until then — but the
-  identity hook and `container-sandbox.md` §6 must be updated in lockstep so the
+  identity hook and [`container-sandbox.md`](./container-sandbox.md) §6 must be updated in lockstep so the
   guarantee table stays accurate, not silently contradicted.
 
 ---

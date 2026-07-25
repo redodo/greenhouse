@@ -36,7 +36,7 @@ Agents never touch `master` and never commit as the human.
 | [`observability.md`](./observability.md) | Proposed **Insights** project page: vendor-neutral usage-metric ingestion/storage and turning an anomaly into a pre-filled Request. |
 | [`animations.md`](./animations.md) | The `app/` renderer's motion design system: the M3 "Emphasized" easing tokens, when to reach for a CSS keyframe vs. transition vs. JS FLIP, the "don't replay on mount/switch" contract, and the pitfalls each was earned from. |
 
-Read them in that order for the first pass; `orchestrator.md` ties the others
+Read them in that order for the first pass; [`orchestrator.md`](./orchestrator.md) ties the others
 together.
 
 **Spikes / explorations** (decision-support, not committed designs):
@@ -82,7 +82,7 @@ Adopt  = rebase+fast-forward onto base branch in host repo, then destroy
 Abandon = stop container, keep workspace until manual prune.
 ```
 
-Two orthogonal axes track a task (see `orchestrator.md` §2):
+Two orthogonal axes track a task (see [`orchestrator.md`](./orchestrator.md) §2):
 - **lifecycle** — where it is in the flow (above).
 - **run_state** — `idle` / `running` / `blocked`; a concurrency slot is held
   **iff** `running`.
@@ -109,13 +109,13 @@ to push code anywhere else.
 ## Glossary
 
 - **Project** — groups requests under one git repository (a name + repo path,
-  `orchestrator.md` §2a); the nav rail shows projects the way Discord shows
+  [`orchestrator.md`](./orchestrator.md) §2a); the nav rail shows projects the way Discord shows
   servers, and a request inherits its project's repo instead of asking for one.
 - **Adoption Request (AR)** — the review artifact for a task; analogous to a PR,
   but it advances a branch in your repo rather than merging to trunk.
 - **Insights** — proposed third project page (alongside `Requests`/`Codebase`)
   surfacing usage metrics from the deployed app to seed new Requests; see
-  `observability.md`.
+  [`observability.md`](./observability.md).
 - **Adopt** — import a task's branch into the host repo (rebase + fast-forward),
   consuming the task.
 - **Base branch** — the host branch a task builds on (default `master`, or any
@@ -137,12 +137,12 @@ Tracked per-doc in each `## Open items` section; the ones most worth resolving
 early:
 
 - **Comment `defer` state** — distinguish "agent intentionally left a comment
-  open" from "not processed yet" (`review-view.md` §7).
+  open" from "not processed yet" ([`review-view.md`](./review-view.md) §7).
 - **Adopt when the base branch is checked out** in the host working tree — refuse
-  and prompt, or working-tree-aware fast-forward (`orchestrator.md` §11).
+  and prompt, or working-tree-aware fast-forward ([`orchestrator.md`](./orchestrator.md) §11).
 - **Per-project container image layering** — how each repo's toolchain reaches the
-  base image (`container-sandbox.md` §10).
+  base image ([`container-sandbox.md`](./container-sandbox.md) §10).
 - **Exact Anthropic egress host set** — to keep default-deny tight
-  (`container-sandbox.md` §8, §10).
+  ([`container-sandbox.md`](./container-sandbox.md) §8, §10).
 - **Base-moved mergeability recompute** — how eagerly to re-evaluate open ARs when
-  a sibling Adopt moves a shared base (`orchestrator.md` §11).
+  a sibling Adopt moves a shared base ([`orchestrator.md`](./orchestrator.md) §11).

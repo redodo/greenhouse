@@ -19,8 +19,8 @@ scrolling the diff" rationale still hold; read "peek pane" below as "side sheet"
 response to the request: *"During review it'd be useful to click an identifier
 and see how it's used — a type introduced at the top of a file, its usages way
 down. Given the variety of language servers, this should maybe not be
-out-of-the-box and should require setup by the user."* Read `review-view.md`
-(the diff/comment data model) and `container-sandbox.md` (isolation) first; this
+out-of-the-box and should require setup by the user."* Read [`review-view.md`](./review-view.md)
+(the diff/comment data model) and [`container-sandbox.md`](./container-sandbox.md) (isolation) first; this
 doc builds on both.
 
 ## The idea (as posed)
@@ -78,7 +78,7 @@ different pictures of the code*, and this feature has to bridge them:
    character offset we'd have to recover (see "Resolving the column" below).
 2. **The task's workspace clone** — the actual checked-out tree at
    `head_commit`, living at the task's `workspace_dir`, a **host bind mount**
-   (`container-sandbox.md`; the orchestrator reads it directly without entering
+   ([`container-sandbox.md`](./container-sandbox.md); the orchestrator reads it directly without entering
    the container). This is the code an LSP would index, and critically it is
    checked out **at `head_commit`**, so a RIGHT-side `newNo` is *exactly* the
    file's current line — no migration needed. The **base side has no checkout**
@@ -111,7 +111,7 @@ is, in the general case, arbitrary code execution.**
 
 That collides head-on with this product's central guarantee: *the agent's code
 never runs on the host; the only host-side write-back is Adopt/Merge*
-(`CLAUDE.md`; `container-sandbox.md` §6). The diff under review is **agent-
+([`CLAUDE.md`](../CLAUDE.md); [`container-sandbox.md`](./container-sandbox.md) §6). The diff under review is **agent-
 authored**, unreviewed content. Standing up a language server against it
 **host-side** would execute agent-authored build/config code on the host,
 outside the very sandbox the rest of the system so carefully maintains — a
@@ -144,13 +144,13 @@ deliberate and gated. It reframes the options:
       it, same principle as the read-only host `.git` mount). The server's own
       scratch/index cache goes to a separate writable volume, not the code tree.
       Egress can be locked down the same way the agent container's is
-      (`container-sandbox.md`).
+      ([`container-sandbox.md`](./container-sandbox.md)).
     - **The index volume is persistent, not throwaway** (raised in review). The
       *container* is disposable per review, but the server's index/cache lives in
       a named volume keyed to the task and is **retained across review sessions**,
       so re-opening a review reuses the warm index instead of re-indexing from
       cold. It is torn down only when the task itself is — at **Adopt/Merge**,
-      which already destroys the container + workspace (`CLAUDE.md`) — so the LSP
+      which already destroys the container + workspace ([`CLAUDE.md`](../CLAUDE.md)) — so the LSP
       index rides that same cleanup and never outlives the request.
     - **It's still a real, isolated boundary** — the code executes in a
       container, never on the host, so the sandbox thesis holds.
@@ -239,7 +239,7 @@ layers:
    it's a generic registry, extensible to any server that speaks LSP, consistent
    with this being a general-purpose dev tool that should cover many stacks.
 2. **A user-level override/extension** stored in the shared app settings (the
-   `~/.greenhouse` settings the app and orchestrator already share, per `CLAUDE.md`
+   `~/.greenhouse` settings the app and orchestrator already share, per [`CLAUDE.md`](../CLAUDE.md)
    — a single `lsp_servers` blob), so adding or overriding a server is done
    **once for the whole app**, not per project. Illustrative shape:
 

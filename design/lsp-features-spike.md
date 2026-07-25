@@ -2,9 +2,9 @@
 
 **Status:** investigation / decision-support. Not a committed design. Written in
 response to the request: *"Which LSP features could we introduce in our
-application? Please write a spike document."* Read `lsp-review-spike.md` (the
+application? Please write a spike document."* Read [`lsp-review-spike.md`](./lsp-review-spike.md) (the
 engine, and why it must run in a dedicated read-only container) and
-`code-rendering-spike.md` (the `<CodeView>` overlay model, and its "against
+[`code-rendering-spike.md`](./code-rendering-spike.md) (the `<CodeView>` overlay model, and its "against
 VS Code" table, §Part III) first — this doc is the direct follow-up both
 promised: that table listed the LSP-derived gaps (diagnostics, semantic tokens,
 `documentSymbol`, `documentHighlight`, inlay hints, CodeLens) and deferred
@@ -17,7 +17,7 @@ current engine and overlay code, and how it should be sequenced.
 The engine (`orchestrator/src/lsp.js`, `LspManager`) runs one real language
 server per `(repo, revision)` source — a task's reviewed clone or the Codebase
 tab's selected revision — in a dedicated read-only container, exactly as
-`lsp-review-spike.md` designed and `code-rendering-spike.md`'s grand refactor
+[`lsp-review-spike.md`](./lsp-review-spike.md) designed and [`code-rendering-spike.md`](./code-rendering-spike.md)'s grand refactor
 generalized. But it answers exactly **three** requests today: `query()`
 (`lsp.js:624-665`) switches on `kind: 'definition' | 'references' | 'hover'`,
 and the `initialize` call only ever declares client capabilities for those
@@ -136,7 +136,7 @@ setup, cheapest first.
 capability, not a cosmetic one: today `updateTokenHighlight`
 (`lsp-peek.tsx:130-162`) only ever boxes the *single hovered span* — there is
 no "light up every use of this symbol in the file" anywhere in the app, lexical
-or semantic, despite `code-rendering-spike.md`'s VS Code table listing it as a
+or semantic, despite [`code-rendering-spike.md`](./code-rendering-spike.md)'s VS Code table listing it as a
 gap. It reuses the same server session a click already opens (no new process,
 no new container), returns same-file ranges only (no cross-file resolution to
 get wrong), and renders through the `marks` primitive that already exists.
@@ -144,7 +144,7 @@ get wrong), and renders through the `marks` primitive that already exists.
 The one real wrinkle is **the diff only renders hunks it's showing** (context
 lines around a change, or a fully expanded file — `ReviewView.tsx:1305`'s
 expand-context). A `documentHighlight` result can legally include a line
-outside every rendered hunk — the same "off-diff" problem `lsp-review-spike.md`
+outside every rendered hunk — the same "off-diff" problem [`lsp-review-spike.md`](./lsp-review-spike.md)
 already documents for `references`. The fix is the same one already chosen
 there: occurrences inside rendered lines get inline `marks`; occurrences
 outside get folded into the existing peek-sheet list rather than invented a
@@ -171,7 +171,7 @@ request keyed by `msg.id` (`lsp.js:215`); anything without a matching pending
 `id` — which is exactly what a server-pushed `textDocument/publishDiagnostics`
 notification is — falls through and is silently dropped today (the comment at
 `lsp.js:220-221` even names it: *"Server-initiated requests… are ignored"*).
-So `code-rendering-spike.md`'s claim that "the servers we run already
+So [`code-rendering-spike.md`](./code-rendering-spike.md)'s claim that "the servers we run already
 `publishDiagnostics`; we just drop them" is accurate, but "just" is doing work:
 surfacing them needs (a) a notification dispatcher in `LspClient` keyed by
 `method` instead of `id`, (b) a per-file cache of the last-received
@@ -306,12 +306,12 @@ alongside the Tier 2 items above, not gated behind any Tier 3 UI investment.
 every one of these is an **editing**-surface feature: they either need a live
 cursor mid-keystroke (completion, signature help) or they *write code*
 (rename, code actions, formatting). This app has neither. There is no typing
-context to hang a completion popup off of, and `CLAUDE.md`'s central guarantee
+context to hang a completion popup off of, and [`CLAUDE.md`](../CLAUDE.md)'s central guarantee
 — agents never touch the human's working tree directly, the only write-back is
 human-triggered Adopt/Merge — means a LSP-driven rename or quick-fix would have
 nowhere legitimate to write its edit. This isn't a v1-scoping choice the way
 Tier 3 is; it's a structural mismatch with what the product is, the same way
-`code-rendering-spike.md`'s Part III called out "editing, IntelliSense
+[`code-rendering-spike.md`](./code-rendering-spike.md)'s Part III called out "editing, IntelliSense
 completion, refactors/quick-fixes" as out of scope for the same reason.
 
 ## The shared prerequisite
@@ -322,7 +322,7 @@ Almost everything above Tier 1 needs one small, one-time change: keep the
 what lets `query()` check `capabilities.documentSymbolProvider`,
 `capabilities.semanticTokensProvider.legend`, `capabilities.diagnosticProvider`
 before firing a request the server never advertised — matching
-`lsp-review-spike.md`'s own precedent of **no textual/approximate fallback**:
+[`lsp-review-spike.md`](./lsp-review-spike.md)'s own precedent of **no textual/approximate fallback**:
 if a server doesn't support a request, the feature should report
 `{ supported: false, reason }` (the shape `LspResult` already has,
 `env.d.ts:49-55`) exactly like an unconfigured language does today, not degrade
@@ -334,7 +334,7 @@ to a guess.
    plumbing beyond a new `query()` branch — same session, same capabilities
    shape as `references`, and the `marks` overlay it renders through already
    exists and is already proven (Codebase file browser, LSP snippets). It's
-   also the most direct fulfillment of `code-rendering-spike.md`'s "we already
+   also the most direct fulfillment of [`code-rendering-spike.md`](./code-rendering-spike.md)'s "we already
    run a real LSP and surface ~30% of it" observation.
 2. **`documentSymbol` next** (green-lit in review) — comparably simple (one
    request, no push semantics), and it has two homes already built to receive

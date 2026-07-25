@@ -5,7 +5,7 @@ isolated container with **full read-write access to its own clone**, the host
 repo's `.git` mounted **read-only**, its **own commit identity**, and a locked-down
 network. This document pins each guarantee to a mechanism.
 
-> Companion to `mcp-contract.md` and `review-view.md`.
+> Companion to [`mcp-contract.md`](./mcp-contract.md) and [`review-view.md`](./review-view.md).
 
 ---
 
@@ -26,7 +26,7 @@ network. This document pins each guarantee to a mechanism.
 | G1 | Agent has full access to its worktree/clone | RW volume at `/workspace` |
 | G2 | Host repo is only ever *read* | `<repo>/.git` bind-mounted `:ro`; kernel rejects writes |
 | G3 | Agent cannot push code into the host repo | Only git remote is the RO local mount; no network path to it |
-| G4 | Agent commits under one injected identity (normally the host user), never a forged third-party one | Injected `GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity env + `pre-commit` hook (§6). Relaxed from the original "cannot commit as the human": since `github-integration-spike.md` §1 the agent commits *as* the user on purpose, so nothing needs re-authoring on adopt/merge/publish — safe because nothing lands without a human-gated write-back. |
+| G4 | Agent commits under one injected identity (normally the host user), never a forged third-party one | Injected `GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity env + `pre-commit` hook (§6). Relaxed from the original "cannot commit as the human": since [`github-integration-spike.md`](./github-integration-spike.md) §1 the agent commits *as* the user on purpose, so nothing needs re-authoring on adopt/merge/publish — safe because nothing lands without a human-gated write-back. |
 | G5 | Agent never commits to `master`/`main` | `pre-commit`/`pre-push` hook (§6) |
 | G6 | No data exfiltration / rogue pushes to remotes | Egress allowlist → Anthropic API only (§8) |
 | G7 | Subscription credential never persists in the image | Injected at `run` via env/secret (§7) |
@@ -105,7 +105,7 @@ triggers exactly one rebuild.
 
 A sibling manifest, **`.greenhouse/checks.yaml`**, defines the repo's CI checks —
 shell commands run inside this container after each submission and surfaced in
-the review's Checks tab (`orchestrator.md` §12). Unlike the Containerfile it is
+the review's Checks tab ([`orchestrator.md`](./orchestrator.md) §12). Unlike the Containerfile it is
 read from the task's working tree at head (checks are not a sandbox boundary —
 the agent already runs arbitrary code here), so a check can rely on whatever the
 Containerfile extension installed.
@@ -176,12 +176,12 @@ podman run -d \
 volume, so the orchestrator can tail `signals.jsonl` and run host-side git
 (mergeability, Adopt) against the clone without entering the container. With
 rootless Podman `--userns keep-id`, files are owned by the host user, so this
-works transparently. See `orchestrator.md` §1.
+works transparently. See [`orchestrator.md`](./orchestrator.md) §1.
 
 Resource caps matter because the fixed-concurrency queue (orchestrator) bounds
 *running* agents; caps bound each one's footprint.
 
-**Live-preview ports (`design/live-preview.md`).** The real `podman run`
+**Live-preview ports ([`live-preview.md`](./live-preview.md)).** The real `podman run`
 (`orchestrator/src/orchestrator.js`'s `ensureContainer`) additionally publishes
 a small port range — `config.previewPortMin..Max`, default `30000-30010` — to
 host **loopback**, each container port to a **fixed, per-task-unique host
@@ -236,9 +236,9 @@ exec sleep infinity
 
 The clone's remote for the bind mount, `host`, is `file:///origin.git` — this
 is what lets the agent `git fetch host $BASE_BRANCH` and `git rebase
-FETCH_HEAD` itself during `WORKING` (see `mcp-contract.md` §5) — not `git
+FETCH_HEAD` itself during `WORKING` (see [`mcp-contract.md`](./mcp-contract.md) §5) — not `git
 rebase host/$BASE_BRANCH`, since that mirrored ref can itself be stale (see
-`orchestrator.md` §8) even though the mount underneath it is live. It is a
+[`orchestrator.md`](./orchestrator.md) §8) even though the mount underneath it is live. It is a
 **local file mount**, not a network remote, and it is read-only → G3.
 
 It's named `host`, not `origin` (`git clone` names it `origin` by default; the
@@ -306,7 +306,7 @@ the container is stopped and restarted (freeze/thaw, §9).
 ## 6. Git identity enforcement (G4, G5)
 
 **Injected identity** via the task env-file (§7). Since
-`github-integration-spike.md` §1 the commit identity is normally the **host
+[`github-integration-spike.md`](./github-integration-spike.md) §1 the commit identity is normally the **host
 repo's own git user**, injected by the orchestrator via git's own
 `GIT_AUTHOR_*`/`GIT_COMMITTER_*` env vars so the agent **authors and commits as
 the user from the start** (this is a deliberate relaxation of G4 — see below —
@@ -407,7 +407,7 @@ never open egress wholesale.
 
 ## 9. Lifecycle → container operations
 
-The persistent-session turn model (`mcp-contract.md` §2) maps cleanly onto
+The persistent-session turn model ([`mcp-contract.md`](./mcp-contract.md) §2) maps cleanly onto
 container ops. The orchestrator spawns one long-lived `claude` process per task
 (`podman exec -i`) and drives each turn by writing a stream-json user message to
 its stdin; terminal tool calls end the turn (not the process):
@@ -450,7 +450,7 @@ APP STARTUP      → podman unpause task-<id>       # only containers the app it
   cgroup-freezes the container in place, keeping the long-lived `claude` process
   (and its warm prompt cache) resident but consuming no CPU — the whole point of
   the persistent-session model, since re-`--resume`ing a stopped session rebuilds
-  the cache from scratch (`mcp-contract.md` §2). When no live session remains
+  the cache from scratch ([`mcp-contract.md`](./mcp-contract.md) §2). When no live session remains
   (crash / rate limit / FAILED turn), `podman stop` fully releases memory/CPU;
   the next turn respawns and `--resume`s from the on-disk session + clone. Either
   way the concurrency slot is freed (it tracks `run_state='running'`, not
@@ -460,7 +460,7 @@ APP STARTUP      → podman unpause task-<id>       # only containers the app it
   exactly where it is so a graceful quit never SIGKILLs a turn mid-flight (which
   could surface as a `claude exit 1` FAILED task). The in-memory processes still
   die with the orchestrator, so the first turn after the restart respawns and
-  `--resume`s — see `design/orchestrator.md` §9.
+  `--resume`s — see [`orchestrator.md`](./orchestrator.md) §9.
 - **Adopt destroys** the container *and* the workspace dir — the only consuming
   path.
 - **Abandon** keeps the workspace dir (and its `signals.jsonl` audit log) until

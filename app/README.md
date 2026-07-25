@@ -31,7 +31,7 @@ ships). Main ↔ orchestrator speak newline-JSON over stdio
 - A Claude subscription token — set it **in-app** via the header
   **🔑 Token** button (see below), or drop it at `~/.greenhouse/oauth-token`
   (`~/.adoption/oauth-token` still works if that's where your data already lives).
-- Rootless Podman configured (see project memory / `../orchestrator/sandbox/README.md`).
+- Rootless Podman configured (see project memory / [`../orchestrator/sandbox/README.md`](../orchestrator/sandbox/README.md)).
 
 ## Run (dev)
 
