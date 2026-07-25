@@ -70,6 +70,12 @@ export function buildPrompt(reason, task, extra = {}) {
     `and ideally a \`poster\` screenshot. Call it once per variant if you built alternatives — ` +
     `the human can launch and compare each. Don't rely on a server you started yourself ` +
     `staying up (the container is frozen during review); the \`command\` is re-run on launch. ` +
+    `Keep the reply itself short: when there's genuinely more to say (a design write-up, a ` +
+    `migration plan, benchmark tables), write it to a Markdown file in the repo, commit it on ` +
+    `the branch, and link that file by its repo-relative path — ` +
+    `\`[Design notes](design/notes.md)\` — so the human reads it rendered in a side sheet ` +
+    `instead of scrolling a wall of text in the conversation. It must be a file in the repo (a ` +
+    `path outside the checkout is rejected), so they can find the same doc in the diff. ` +
     `If the change reshapes the architecture, a data flow, or an interaction between components ` +
     `rather than just a localized code change, also attach a diagram — but pick it deliberately. ` +
     `First decide the one question it needs to answer (the high-level components? one flow's ` +

@@ -124,3 +124,56 @@ describe('mdToHtml file attachments', () => {
     expect(html).not.toContain('md-file-chip');
   });
 });
+
+// A Markdown doc reference (mcp-contract.md §7): the agent linked a `.md` file in
+// the repo, the orchestrator snapshotted it into the attachments store and rewrote
+// the link to `[label](attachment://doc/<uuid>.md "repo/path.md")`. It must render
+// as a clickable inline link (opening DocSheet) carrying that path, not as a plain
+// link or an inert file chip.
+describe('mdToHtml doc references', () => {
+  it('renders an attachment://doc link as a clickable doc reference', () => {
+    const html = mdToHtml(
+      'details in [Design notes](attachment://doc/abc-123.md "design/notes.md")',
+    );
+    expect(html).toContain('class="md-doc-ref" data-doc="attachment://doc/abc-123.md"');
+    expect(html).toContain('data-doc-label="Design notes"');
+    expect(html).toContain('<span class="md-doc-name">Design notes</span>');
+    expect(html).not.toContain('md-file-chip');
+  });
+
+  it("carries the doc's repo path from the link title, for the sheet header", () => {
+    const html = mdToHtml('[Design notes](attachment://doc/abc-123.md "design/notes.md")');
+    expect(html).toContain('data-doc-path="design/notes.md"');
+    expect(html).toContain('title="design/notes.md"');
+    // The title is consumed as the path, never left as visible text.
+    expect(html).not.toContain('&quot;design/notes.md&quot;');
+  });
+
+  it('renders a human-attached .md file as a doc reference too (no repo path)', () => {
+    const html = mdToHtml('[notes.md](attachment://file/abc-123.md)');
+    expect(html).toContain('class="md-doc-ref" data-doc="attachment://file/abc-123.md"');
+    expect(html).not.toContain('data-doc-path');
+    expect(html).not.toContain('md-file-chip');
+  });
+
+  it('falls back to the path, then a generic name, for an unlabelled reference', () => {
+    expect(mdToHtml('[](attachment://doc/abc-123.md "design/notes.md")')).toContain(
+      '<span class="md-doc-name">design/notes.md</span>',
+    );
+    expect(mdToHtml('[](attachment://doc/abc-123.md)')).toContain(
+      '<span class="md-doc-name">Document</span>',
+    );
+  });
+
+  it('leaves a non-Markdown attachment link as a plain file chip', () => {
+    const html = mdToHtml('[data.json](attachment://file/abc-123.json)');
+    expect(html).not.toContain('md-doc-ref');
+    expect(html).toContain('md-file-chip');
+  });
+
+  it('does not turn an image into a doc chip', () => {
+    const html = mdToHtml('![shot](attachment://img/abc-123.png)');
+    expect(html).not.toContain('md-doc-ref');
+    expect(html).toContain('<img src="attachment://img/abc-123.png"');
+  });
+});

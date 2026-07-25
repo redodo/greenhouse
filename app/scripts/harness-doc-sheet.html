@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Interactive harness for the Markdown doc-reference side sheet (DocSheet.tsx,
+  opened by the chip markdown.tsx renders for an `attachment://doc/…` link).
+  Like harness-image-flip.html it mounts the REAL React components — the chip,
+  the click, the sheet's slide-in and the Markdown rendering inside it are the
+  actual production code, not a port — and loads the real production
+  stylesheet. The referenced ./harness-doc-sheet.bundle.js is built on the fly
+  by scripts/screenshot-doc-sheet.sh (esbuild, gitignored output); it is not
+  checked in.
+-->
+<html data-theme="blue" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        max-width: 720px;
+        padding: 40px 28px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-doc-sheet.bundle.js"></script>
+  </body>
+</html>

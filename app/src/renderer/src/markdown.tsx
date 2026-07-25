@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import ImageModal from './ImageModal';
+import DocSheet from './DocSheet';
 import { highlightFencedCode } from './highlight';
 
 // Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
@@ -104,8 +105,42 @@ function fileAttachment(s: string): string {
   );
 }
 
+// A Markdown *document* reference (mcp-contract.md §7): the agent linked a `.md`
+// file **in the repo**, the orchestrator snapshotted it into the attachments
+// store and rewrote the link to
+// `[label](attachment://doc/<uuid>.md "the/repo/path.md")` — the Markdown title
+// carrying the file's repo-relative path, which is what identifies the doc (the
+// human can open the same file in the diff) and what the sheet uses as its
+// header. Render it as an ordinary inline link with a doc icon in front of it —
+// the Markdown component below opens the doc rendered in a side sheet
+// (DocSheet.tsx), keeping a long write-up out of the reply itself. It's a
+// <button> rather than an <a> because it opens a sheet instead of navigating
+// (styled as a link, see .md-doc-ref). A human-attached `.md` file
+// (`attachment://file/<uuid>.md`) is read the same way — it has no repo path, so
+// the sheet falls back to the link's label. Matched before fileAttachment, which
+// would otherwise claim these links.
+const DOC_CHIP_ICON =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />' +
+  '<path d="M14 2.5V7h4" /><path d="M8.5 12h7" /><path d="M8.5 15.5h7" /><path d="M8.5 19h4" /></svg>';
+const DOC_REF_RE =
+  /\[([^\]]*)\]\((attachment:\/\/(?:doc|file)\/[^)\s]*\.(?:md|markdown))(?:\s+&quot;(.*?)&quot;)?\)/gi;
+function docRef(s: string): string {
+  return s.replace(
+    DOC_REF_RE,
+    // The whole source was HTML-escaped up front (so the title's quotes arrive as
+    // `&quot;`) — label, URL and path are all safe to interpolate here.
+    (_m, label, url, docPath) =>
+      `<button type="button" class="md-doc-ref" data-doc="${url}" data-doc-label="${label}"` +
+      (docPath ? ` data-doc-path="${docPath}"` : '') +
+      ` title="${docPath || label}">` +
+      `${DOC_CHIP_ICON}<span class="md-doc-name">${label || docPath || 'Document'}</span></button>`,
+  );
+}
+
 function inline(s: string): string {
-  return fileAttachment(image(s))
+  return fileAttachment(docRef(image(s)))
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       (_m, t, u) => `<a href="${u}" target="_blank" rel="noreferrer">${t}</a>`,
@@ -282,12 +317,27 @@ export function mdToHtml(src: string): string {
 
 export function Markdown({ source }: { source: string }): React.ReactElement {
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
+  const [doc, setDoc] = useState<{ url: string; title: string; isPath: boolean } | null>(null);
   return (
     <>
       <div
         className="md"
         onClick={(e) => {
           const target = e.target as HTMLElement;
+          // A doc reference (docRef above) — open the referenced Markdown
+          // rendered in the side sheet. closest(), since the click usually lands
+          // on its icon or label span.
+          const ref = target.closest?.('.md-doc-ref') as HTMLElement | null;
+          if (ref?.dataset.doc) {
+            // Header = the doc's repo path; only a human-attached .md (no repo
+            // path) falls back to the link's own label.
+            setDoc({
+              url: ref.dataset.doc,
+              title: ref.dataset.docPath || ref.dataset.docLabel || 'Document',
+              isPath: !!ref.dataset.docPath,
+            });
+            return;
+          }
           if (target.tagName === 'IMG') {
             const img = target as HTMLImageElement;
             setEnlarged({ src: img.src, rect: img.getBoundingClientRect() });
@@ -300,6 +350,19 @@ export function Markdown({ source }: { source: string }): React.ReactElement {
           src={enlarged.src}
           sourceRect={enlarged.rect}
           onClose={() => setEnlarged(null)}
+        />
+      )}
+      {doc && (
+        <DocSheet
+          url={doc.url}
+          title={doc.title}
+          isPath={doc.isPath}
+          onClose={() => setDoc(null)}
+          // The doc is itself agent-authored Markdown, so it renders through
+          // this very component (images inside it stay clickable/enlargeable).
+          // Passed as a prop rather than imported by DocSheet, which would make
+          // the two modules import each other.
+          renderBody={(text) => <Markdown source={text} />}
         />
       )}
     </>

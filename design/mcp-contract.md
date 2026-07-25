@@ -255,7 +255,10 @@ comments, and after a rebase.
   "reply": "string?",               // short conversational reply to the human
                                     // (1-3 sentences, posted as the agent's
                                     // comment in the request conversation,
-                                    // with the turn's activity attached)
+                                    // with the turn's activity attached). May
+                                    // carry a screenshot/gif, and may link a
+                                    // Markdown doc the human opens rendered in a
+                                    // side sheet — both §7
   "base_branch": "string",          // base this was built on
   "reason": "initial" | "addressed_comments" | "rebased"
 }
@@ -387,6 +390,14 @@ than Markdown):
 ![state](/tmp/state.png)                      # anywhere works — /tmp included
 ```
 
+The same fields also take a **Markdown doc reference** — a plain Markdown *link*
+to a `.md` file in the container, which the human opens rendered in a side sheet
+("Markdown doc references" below):
+
+```
+See [Design notes](/workspace/repo/design/notes.md) for the plan.
+```
+
 The same mechanism also covers **diagrams**: `orchestrator/src/prompts.js`'s guardrails nudge
 the agent to attach one when a change reshapes the architecture, a data flow, or an interaction
 between components — but to first pick the diagram vocabulary that fits the one question it
@@ -481,6 +492,53 @@ handed a dead `attachment://` URL it can't open). It never changes what's
 *stored* (the DB keeps the human's original reference); the rewrite is recomputed
 from workspace files each turn, so it's safe on retries, and a write failure
 leaves the original reference in place.
+
+**Markdown doc references.** The same copy-out mechanism carries a whole
+*document*, for the case where the reply itself is the wrong place for the detail
+(a design write-up, a migration plan, a table of benchmark numbers). Unlike an
+image (which may sit anywhere in the container, `/tmp` included), a doc must be
+**a file in the repo** — normally one the agent just **committed on the branch** —
+so the human can open the very same file in the diff. It is referenced with a
+plain Markdown **link** rather than an image, by its repo-relative path (the
+equivalent absolute path under `/workspace/repo` is accepted too):
+
+```
+See [Design notes](design/notes.md) for the migration plan.
+```
+
+Only a link whose target *looks like* a Markdown path (`.md`/`.markdown`) is
+treated this way; an `http(s)` link, or a link to any other kind of file, is left
+exactly as written. `extractDocRefs` (`attachments.js`, run from
+`extractAttachments` after the image pass) copies the file out with the same
+`podman cp` into the same store as `{uuid}.md` and rewrites the link to
+
+```
+[Design notes](attachment://doc/{uuid}.md "design/notes.md")
+```
+
+— the Markdown **title** carrying the file's repo-relative path (replacing any
+title the agent wrote), since that path is the doc's identity in the review. So
+the doc is **snapshotted at signal time** and stays readable after Adopt/Merge
+destroys the workspace it came from, exactly like a screenshot, while still being
+named by where it lives in the tree. A path that resolves outside the checkout is
+an error, not a silent copy. Pre-validated in-container (inside the repo, real
+file, ≤ 1 MB — a doc is rendered, not downloaded) so a bad reference comes back as
+a tool error the agent can still fix inside the turn.
+
+The renderer (`markdown.tsx`'s `docRef`) renders such a link as an ordinary inline
+link with a doc icon in front of it (a `<button>` under the hood — it opens a
+sheet rather than navigating), and clicking it opens the doc **rendered** in a
+docked-right side sheet (`DocSheet.tsx`), headed by that repo path in mono — the
+reply stays short and the detail is one click away, in the same window. The sheet
+reads the snapshot's text back through a `read-attachment-text` IPC (the
+`attachment:` scheme is only in the renderer's `img-src` CSP, so an image loads
+directly but text has to come over IPC) and renders it with the same Markdown
+renderer, so a doc's own tables, images and code blocks work inside it. A `.md`
+file the *human* attached (`attachment://file/<uuid>.md`) opens the same way
+instead of sitting there as an inert filename chip — it has no repo path, so that
+sheet is headed by the link's label.
+
+![One doc reference's path: agent commits the .md in the repo, the in-container MCP server validates it is a repo file, the orchestrator copies it out into the attachments store at signal time with its repo path, and the app reads that snapshot back when the human clicks the link](./doc-reference-flow.svg)
 
 ---
 

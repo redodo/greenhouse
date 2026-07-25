@@ -461,6 +461,30 @@ app.whenReady().then(() => {
     wc.setZoomLevel(clamped);
   });
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
+  // Read a Markdown attachment (`attachment://doc/<uuid>.md`, written by the
+  // orchestrator's doc-reference copy-out — see attachments.js) back as text, so
+  // the renderer can render it in the doc side sheet (DocSheet.tsx). Not served
+  // over the `attachment:` protocol like an image: that scheme is only in the
+  // renderer's img-src CSP, and a fetch of it would need connect-src too. Same
+  // `<uuid>.<ext>` name check as the protocol handler, narrowed to Markdown so
+  // this can't be used to slurp any other attachment's bytes as text.
+  ipcMain.handle('read-attachment-text', async (_e, url: string) => {
+    let name: string;
+    try {
+      name = path.basename(new URL(url).pathname);
+    } catch {
+      throw new Error('not an attachment URL');
+    }
+    if (!/^[a-f0-9-]+\.(md|markdown)$/i.test(name)) throw new Error('not a Markdown attachment');
+    const file = path.join(attachmentsDir, name);
+    if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) {
+      throw new Error('outside the attachments store');
+    }
+    const text = await fs.promises.readFile(file, 'utf8');
+    // The copy-out already caps a doc at 1 MB; belt-and-braces so a hand-placed
+    // file can't wedge the renderer with tens of MB of Markdown.
+    return text.length > 1024 * 1024 ? text.slice(0, 1024 * 1024) : text;
+  });
   // Persist a human-attached regular file into the same attachmentsDir store
   // the agent's copy-out writes to, returning an
   // `attachment://file/<uuid>.<ext>` URL. Only this small URL then rides in the

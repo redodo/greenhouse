@@ -119,6 +119,16 @@ closing overlay mounted. Slowing only one desyncs them and the overlay
 unmounts mid-fade. Worth it because the screencast only manages ~15fps here,
 which is 2 frames of a 140ms exit.
 
+The same screencast mechanism drives the interaction harnesses, which mount the
+real components standalone (esbuild bundle + the production stylesheet) instead
+of booting the app, so no orchestrator/task is needed:
+
+```sh
+bash scripts/screenshot-image-flip.sh out.gif                        # click-to-enlarge FLIP
+bash scripts/screenshot-doc-sheet.sh out.gif                         # doc reference → side sheet
+HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
+```
+
 ## Benchmarking scroll jank (headless)
 
 ```sh

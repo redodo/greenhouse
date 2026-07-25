@@ -42,9 +42,22 @@ const ATTACHMENT_EXT_MIME = {
 const ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 const REPO_ROOT = path.resolve(path.dirname(SIGNAL_FILE), '..');
 
+// A Markdown *document* reference travels the same way, but as a plain Markdown
+// link to a `.md` file **in the repo** — `[Design notes](design/notes.md)`,
+// normally a doc just committed on the branch. Unlike an image it may NOT live
+// outside the checkout (no `/tmp`): the human has to be able to find the same
+// file in the diff, and its repo-relative path is what the review UI shows as the
+// doc's header. Pre-validated here for the same reason images are: the host
+// copy-out happens after the signal is written.
+const DOC_MAX_BYTES = 1024 * 1024;
+const DOC_SRC_RE = /\.(md|markdown)$/i;
+
 // A Markdown image `![alt](src ...)` — captures the src (the first token, or a
 // `<...>`-wrapped one), tolerating an optional title after it.
 const MD_IMAGE_RE = /!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)[^)]*\)/g;
+// The same, for a plain link (a `[` NOT preceded by `!`, so an image never
+// matches here).
+const MD_LINK_RE = /(?<!!)\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)[^)]*\)/g;
 // The one src the host leaves untouched: an external http(s) link (never
 // fetched by the review UI — rendered as a literal link). Everything else must
 // be an absolute path to a file in the agent's own container. `attachment:` is
@@ -123,18 +136,78 @@ function checkContainerImageFile(src) {
   }
 }
 
+// Validate one referenced Markdown doc inside the container — like an image
+// (real file, size ceiling), but it MUST resolve inside the repo checkout, so
+// both a repo-relative path and the equivalent absolute one are accepted and
+// anything outside is rejected. Smaller ceiling than an image: a doc is rendered
+// in a side sheet, not downloaded.
+function checkContainerDocFile(src) {
+  if (/^(data|sandbox-file|attachment):/i.test(src)) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${src}" is not a Markdown doc reference — point at a .md file in the ` +
+        'repo, e.g. [Design notes](design/notes.md)',
+    };
+  }
+  const abs = path.isAbsolute(src) ? path.normalize(src) : path.resolve(REPO_ROOT, src);
+  const rel = path.relative(REPO_ROOT, abs);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: a Markdown doc must be a file in the repo (${REPO_ROOT}) — "${src}" is ` +
+        'outside it. Write the doc inside the checkout and commit it on the branch, then link it ' +
+        'by its repo-relative path, e.g. [Design notes](design/notes.md)',
+    };
+  }
+  let stat;
+  try {
+    stat = fs.statSync(abs);
+  } catch {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: Markdown doc not found "${src}" (looked at ${abs}) — write the doc in ` +
+        'the repo first (committing it on the branch is the point), then link it',
+    };
+  }
+  if (!stat.isFile()) {
+    throw { code: -32602, message: `attachment error: "${src}" is not a file` };
+  }
+  if (stat.size > DOC_MAX_BYTES) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: Markdown doc too large "${src}" (limit ` +
+        `${DOC_MAX_BYTES / 1024 / 1024} MB) — link a shorter write-up`,
+    };
+  }
+}
+
 // Every Markdown image in every free-text field must point at a real container
-// file (see checkContainerImageFile). serve_preview's bare `poster` src is
-// validated separately in validateServePreview.
+// file (see checkContainerImageFile), and so must every Markdown *link* to a
+// `.md` doc (checkContainerDocFile). Any other link (http(s), or a target that
+// isn't Markdown) is left alone. serve_preview's bare `poster` src is validated
+// separately in validateServePreview.
 function validateImages(args) {
   if (!args) return;
   for (const value of Object.values(args)) {
-    if (typeof value !== 'string' || !value.includes('![')) continue;
-    for (const [, rawSrc] of value.matchAll(MD_IMAGE_RE)) {
-      const src = rawSrc.replace(/^<|>$/g, '').trim();
-      if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
-      rejectReservedImageSrc(src);
-      checkContainerImageFile(src);
+    if (typeof value !== 'string') continue;
+    if (value.includes('![')) {
+      for (const [, rawSrc] of value.matchAll(MD_IMAGE_RE)) {
+        const src = rawSrc.replace(/^<|>$/g, '').trim();
+        if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
+        rejectReservedImageSrc(src);
+        checkContainerImageFile(src);
+      }
+    }
+    if (value.includes('](')) {
+      for (const [, rawSrc] of value.matchAll(MD_LINK_RE)) {
+        const src = rawSrc.replace(/^<|>$/g, '').trim();
+        if (!src || PASSTHROUGH_SRC_RE.test(src) || !DOC_SRC_RE.test(src)) continue;
+        checkContainerDocFile(src);
+      }
     }
   }
 }
@@ -204,8 +277,10 @@ const TOOLS = [
       'absolute container path — a gif is the better pick for an animation or a short multi-step ' +
       'flow), or — for a change ' +
       'whose interactivity is the whole point — a live demo advertised beforehand with ' +
-      'serve_preview. Terminal: this ends your turn — stop immediately after it returns, and do ' +
-      'not call it (or any other tool) again.',
+      'serve_preview. A long write-up that would bloat the reply belongs in a Markdown file in ' +
+      'the repo instead: commit it on the branch, link it (`[Design notes](design/notes.md)`), and ' +
+      'the human opens it rendered in a side sheet. Terminal: this ends your turn — stop ' +
+      'immediately after it returns, and do not call it (or any other tool) again.',
     inputSchema: {
       type: 'object',
       required: ['base_branch', 'reason'],
@@ -219,7 +294,13 @@ const TOOLS = [
             'themselves. May include a screenshot or animated gif as a plain Markdown image ' +
             'pointing at an absolute path to an image in your container — ' +
             '`![before](/workspace/repo/.agent/before.png)` or `![before](/tmp/before.png)`; the ' +
-            'orchestrator copies it out as an attachment.',
+            'orchestrator copies it out as an attachment. May also reference a Markdown doc the ' +
+            'same way, as a plain Markdown *link* to a .md file **in the repo** — normally one you ' +
+            'just committed on the branch — by its repo-relative path, ' +
+            '`[Design notes](design/notes.md)`: it renders as a link the human clicks to read the ' +
+            'doc in a side sheet (headed by that path), so keep the detail there and the reply ' +
+            'itself short. A doc outside the checkout (e.g. /tmp) is rejected — the human has to ' +
+            'be able to find the same file in the diff.',
         },
         base_branch: { type: 'string' },
         reason: { enum: ['initial', 'addressed_comments', 'rebased'] },

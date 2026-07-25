@@ -5590,6 +5590,86 @@ tr.hunk.gap-only td {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A Markdown doc reference in a message (markdown.tsx's docRef): reads as an
+   ordinary inline link (same `.md a` accent + underline) with a doc icon in
+   front of it, not as a chip or a button — clicking it opens the doc rendered in
+   the side sheet below. Still a <button> underneath, so it's keyboard-focusable
+   and doesn't pretend to navigate anywhere; `display: inline` is what keeps it
+   sitting on the text baseline like the link it looks like. */
+.md-doc-ref {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+/* The underline lives on the label, not the button: text-decoration is painted
+   by the element that declares it and can't be opted out of by a child, so
+   underlining the whole button would strike a line under the icon too. */
+.md-doc-name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md-doc-ref svg {
+  vertical-align: -2px; /* onto the text baseline */
+  margin-right: 4px;
+}
+/* The doc side sheet itself (DocSheet.tsx): docked right, sharing the check
+   output sheet's scrim and slide-in. */
+.doc-sheet {
+  position: static; /* laid out by the .sheet-backdrop flex row */
+  width: 720px;
+  max-width: 92vw;
+  height: 100vh;
+  max-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
+  animation: sheet-in-right 220ms var(--m3-emphasized-decelerate);
+}
+.doc-sheet.closing {
+  animation: sheet-out-right 160ms var(--m3-emphasized-accelerate) forwards;
+}
+.doc-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+.doc-sheet-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* An agent's doc is always a file in the repo, so its header is that path —
+   monospaced like every other path in the app (diff headers, the file tree). */
+.doc-sheet-title.path {
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 12px;
+}
+.doc-sheet-body {
+  flex: 1 1 auto;
+  padding: 4px 20px 24px;
+  overflow: auto;
+  background: var(--panel2);
+}
+.doc-sheet-empty {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-sheet {
+    animation: none;
+  }
+}
 .clarify-actions {
   display: flex;
   gap: 6px;

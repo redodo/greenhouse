@@ -378,6 +378,7 @@ declare global {
       pickDirectory(): Promise<string | null>;
       listDirs(partial: string): Promise<string[]>;
       saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
+      readAttachmentText(url: string): Promise<string>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
       listCodebaseFiles(projectId: string, revision?: string | null): Promise<string[]>;
