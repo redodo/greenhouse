@@ -7,6 +7,9 @@
 //                 {"type":"reply","id":<n>,"ok":true,"data":...}
 //                 {"type":"reply","id":<n>,"ok":false,"error":"..."}
 //                 {"type":"event","name":"task:updated","data":...}
+// Event payloads are snapshots of what changed, except `task:updated`, which is a
+// *partial* task row the app merges into the one it holds (orchestrator.js's
+// emitTask) — a whole row is megabytes once the human pasted a screenshot.
 // stderr is free-form logging.
 import readline from 'node:readline';
 import { Orchestrator } from '../src/index.js';

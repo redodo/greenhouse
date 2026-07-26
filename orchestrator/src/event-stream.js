@@ -22,6 +22,11 @@
 //     replaces the queued one *in place* — collapsing a congested burst to one
 //     event per key. In place, not appended at the tail, so a task row can never
 //     overtake an append or a delete that was queued after it.
+//   - A snapshot event marked `merge` carries a **partial** payload
+//     (`task:updated`: the task row minus the fat columns that didn't change —
+//     see the orchestrator's emitTask), so "newer wins" is per *field*: the
+//     queued payload is merged into, not substituted, or the one event that
+//     carried the megabyte `request_text` would be the one thrown away.
 //   - An **append** event (`message:added`, `agent:activity`) has no key: kept,
 //     in order, never merged.
 //   - A **delete** clears everything still queued for that entity and tombstones
@@ -43,13 +48,15 @@ export const STREAM_DROPPED = 'stream:dropped';
 
 // How each event behaves under congestion; anything absent from this table is a
 // plain append. `key` marks a snapshot event (latest payload per key wins),
-// `scope` names the task/project it belongs to (so that entity's delete can
-// clear it), `tombstone` marks the delete itself, `droppable` marks an event the
-// byte ceiling may shed — only ones the app can recover by refetching: an
-// activity item is also a line in the task's activity.jsonl, a check's output
-// snapshot is also a column `getReview` returns.
+// `merge` marks one whose payload is a partial of what it describes (so
+// coalescing merges field-by-field instead of substituting), `scope` names the
+// task/project it belongs to (so that entity's delete can clear it), `tombstone`
+// marks the delete itself, `droppable` marks an event the byte ceiling may shed —
+// only ones the app can recover by refetching: an activity item is also a line in
+// the task's activity.jsonl, a check's output snapshot is also a column
+// `getReview` returns.
 export const EVENT_BEHAVIOR = {
-  'task:updated': { key: (d) => d?.id, scope: (d) => d?.id },
+  'task:updated': { key: (d) => d?.id, scope: (d) => d?.id, merge: true },
   'task:usage': { key: (d) => d?.taskId, scope: (d) => d?.taskId },
   'task:deleted': { scope: (d) => d?.taskId, tombstone: true },
   'thread:updated': { key: (d) => `${d?.taskId}/${d?.threadId ?? ''}`, scope: (d) => d?.taskId },
@@ -206,11 +213,25 @@ export function createEventWriter(stream, { maxQueueBytes = MAX_QUEUE_BYTES, onO
     const prev = mapKey ? keyed.get(mapKey) : null;
     if (prev) {
       // Same key, still unsent: this payload supersedes it, at its queue slot.
-      bytes += line.length - prev.line.length;
-      prev.line = line;
+      // Unless it's a partial one (`merge`), which only supersedes the fields it
+      // actually carries — the rest of the queued payload still stands, and
+      // substituting it wholesale would throw away the one event that carried
+      // the fat column.
+      let next = line;
+      if (behavior.merge) {
+        prev.data = { ...prev.data, ...obj.data };
+        next = JSON.stringify({ ...obj, data: prev.data }) + '\n';
+      }
+      bytes += next.length - prev.line.length;
+      prev.line = next;
       return;
     }
-    enqueue({ line, mapKey, scope, droppable: !!behavior.droppable });
+    // `data` is kept for a mergeable entry only: the next payload for that key
+    // has to be merged into the fields this one carries. Everything else holds
+    // nothing but its serialized line. (The retained object doesn't count toward
+    // `bytes` — a partial row is a few hundred bytes, and there's at most one
+    // queued per task.)
+    enqueue({ line, mapKey, scope, droppable: !!behavior.droppable, data: behavior.merge ? obj.data : null });
     if (bytes > maxQueueBytes) shed();
   };
 

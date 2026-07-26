@@ -83,6 +83,15 @@ const CHECK_STREAM_INTERVAL_MS = 200;
 // a turn. See emitUsage.
 const USAGE_EVENT_INTERVAL_MS = 250;
 
+// The task-row columns that make a `task:updated` fat, and that a genuine update
+// (a commit, a lifecycle move, a mergeability recompute) almost never touches:
+// the human's request — which carries their pasted screenshots as inline `data:`
+// URIs, so megabytes — the last ask_human/submit_for_review payload, and the
+// activity snapshot taken on Adopt/Merge. `emitTask` withholds each one until it
+// actually changes; everything else about the row still goes out every time. See
+// taskUpdatePayload.
+const BULK_TASK_FIELDS = ['request_text', 'pending_payload', 'activity_log'];
+
 // How much of `claude setup-token` / `claude auth login`'s TUI output we keep
 // while scraping the login URL and the token out of it (beginTokenSetup/
 // beginLogin) — a redrawing TUI streams for as long as the human takes.
@@ -273,6 +282,11 @@ export class Orchestrator extends EventEmitter {
     // emitUsage: the counters move a few hundred times a turn and nobody can
     // read that, so they go out at USAGE_EVENT_INTERVAL_MS.
     this.usageEmits = new Map();
+    // taskId -> {rev, sent} per BULK_TASK_FIELDS column: `rev` counts writes to
+    // it (bumped by updateTask), `sent` is the rev the last `task:updated` we
+    // emitted carried. A column whose two numbers agree is one every consumer
+    // already has the current value of, so it's withheld — see emitTask.
+    this.bulkRevs = new Map();
     // Review-time language-server engine (design/lsp-review-spike.md): lazily
     // spins up a per-task server for "click an identifier → definition/usages".
     this.lsp = new LspManager(this, this.config);
@@ -710,7 +724,7 @@ export class Orchestrator extends EventEmitter {
     // the request is nothing special: it's the first message of the conversation
     this.addMessage(id, { author: 'human', kind: 'request', body: requestText, ts: t });
     this.enqueueTurn(id, 'initial', buildPrompt('initial', task));
-    this.emit('task:updated', task);
+    this.emitTask(task);
     this.emit('project:updated', this.getProject(projectId));
     this.tick();
     return id;
@@ -753,7 +767,7 @@ export class Orchestrator extends EventEmitter {
       )
       .run(id, '', '', baseBranch, project.host_gitdir, projectId, uuid, ws, JSON.stringify(inheritedCtx), t, t);
     const task = this.getTask(id);
-    this.emit('task:updated', task);
+    this.emitTask(task);
     return id;
   }
 
@@ -787,7 +801,7 @@ export class Orchestrator extends EventEmitter {
     }
     if ('saved' in patch) fields.draft_saved = patch.saved ? 1 : 0;
     this.updateTask(taskId, fields);
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     return this.getTask(taskId);
   }
 
@@ -822,7 +836,7 @@ export class Orchestrator extends EventEmitter {
     const started = this.getTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'request', body: requestText, ts: t });
     this.enqueueTurn(taskId, 'initial', buildPrompt('initial', started));
-    this.emit('task:updated', started);
+    this.emitTask(started);
     this.emit('project:updated', this.getProject(task.project_id));
     this.tick();
     return taskId;
@@ -969,7 +983,7 @@ export class Orchestrator extends EventEmitter {
     const t = String(title || '').trim();
     if (!t) throw new Error('title required');
     this.updateTask(taskId, { title: t });
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
   }
 
   // Retarget an in-progress request onto a different base branch. Drafts change
@@ -1019,7 +1033,7 @@ export class Orchestrator extends EventEmitter {
       this.updateTask(taskId, { unread: 0 }); // turn-take: human -> ai
       this.tick();
     }
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.emit('project:updated', this.getProject(task.project_id));
     return this.getTask(taskId);
   }
@@ -1028,7 +1042,7 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     if (!task || !task.unread) return;
     this.updateTask(taskId, { unread: 0 });
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
   }
 
   // Defaults/options for the request-creation form: Claude Code's own
@@ -1132,7 +1146,7 @@ export class Orchestrator extends EventEmitter {
     // blocked -> idle and waits for a slot — the stale flag resurfaces as a
     // spurious "needs you" even though nothing is required from the human.
     this.updateTask(taskId, { waiting_for: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.tick();
   }
 
@@ -1146,7 +1160,7 @@ export class Orchestrator extends EventEmitter {
     if (task.container && (await isRunning(task.container))) {
       await pause(task.container).catch(() => {});
     }
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
   }
 
   async resumeTask(taskId) {
@@ -1156,7 +1170,7 @@ export class Orchestrator extends EventEmitter {
     if (task.container && (await isPaused(task.container))) {
       await unpause(task.container).catch(() => {});
     }
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.tick(); // pick up any turn queued while paused
   }
 
@@ -1192,7 +1206,7 @@ export class Orchestrator extends EventEmitter {
     // (e.g. it was blocked by the stale system_paused just cleared above), reuse
     // it — `last` is that queued turn — instead of enqueueing another copy.
     if (last.status !== 'queued') this.enqueueTurn(taskId, last.reason, last.prompt);
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.tick();
   }
 
@@ -1998,7 +2012,7 @@ export class Orchestrator extends EventEmitter {
     this.enqueueTurn(taskId, 'review_batch', buildPrompt('review_batch', task, { comments }));
     this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.emit('thread:updated', { taskId });
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.tick();
   }
 
@@ -2147,7 +2161,7 @@ export class Orchestrator extends EventEmitter {
       ]);
     }
     this.recomputeMergeability(taskId);
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     return { mergeability: this.getTask(taskId).mergeability, baseRemote: remote };
   }
 
@@ -2166,7 +2180,7 @@ export class Orchestrator extends EventEmitter {
     });
     this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', task));
     this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.tick();
   }
 
@@ -2201,7 +2215,7 @@ export class Orchestrator extends EventEmitter {
       adopted_base_sha: baseSha,
     });
     this.persistActivity(taskId); // snapshot before the workspace is wiped
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
     return result;
   }
@@ -2264,7 +2278,7 @@ export class Orchestrator extends EventEmitter {
       adopted_base_sha: baseSha,
     });
     this.persistActivity(taskId); // snapshot before the workspace is wiped
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
     return result;
   }
@@ -2300,7 +2314,7 @@ export class Orchestrator extends EventEmitter {
       adopted_base_sha: baseSha,
     });
     this.persistActivity(taskId); // snapshot before the workspace is wiped
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
     this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
     return result;
   }
@@ -2750,7 +2764,7 @@ export class Orchestrator extends EventEmitter {
       .all(now());
     for (const { id } of rows) {
       this.updateTask(id, { run_state: 'idle', blocked_until: null, error: null });
-      this.emit('task:updated', this.getTask(id));
+      this.emitTask(id);
     }
   }
 
@@ -2777,7 +2791,7 @@ export class Orchestrator extends EventEmitter {
       ...(START_LIFECYCLE[turn.reason] ? { lifecycle: START_LIFECYCLE[turn.reason] } : {}),
       error: null,
     });
-    this.emit('task:updated', this.getTask(task.id));
+    this.emitTask(task.id);
 
     try {
       await this.ensureContainer(this.getTask(task.id));
@@ -2886,7 +2900,7 @@ export class Orchestrator extends EventEmitter {
           const cur = this.getTask(task.id);
           if (cur?.phase) {
             this.updateTask(task.id, { phase: null });
-            this.emit('task:updated', this.getTask(task.id));
+            this.emitTask(task.id);
           }
         }
         if (ev.type === 'assistant' && ev.message?.id && !countedMsgs.has(ev.message.id)) {
@@ -3091,7 +3105,7 @@ export class Orchestrator extends EventEmitter {
           if (live?.alive) await pause(t2.container).catch(() => {});
           else await stop(t2.container).catch(() => {});
         }
-        this.emit('task:updated', this.getTask(task.id));
+        this.emitTask(task.id);
       }
       this.tick();
     }
@@ -3238,7 +3252,7 @@ export class Orchestrator extends EventEmitter {
     }
     if (task.container && !recreate) {
       this.updateTask(task.id, { phase: 'launching' });
-      this.emit('task:updated', this.getTask(task.id));
+      this.emitTask(task.id);
       // Thaw. Between turns a task with a live session is `podman pause`d (frozen
       // in place, keeping its claude process warm) rather than `podman stop`ped,
       // so unpause takes precedence — a paused container reports Running=true, so
@@ -3279,7 +3293,7 @@ export class Orchestrator extends EventEmitter {
       // records which CLI its first image was built with.
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
         this.updateTask(task.id, { phase: 'building_image' });
-        this.emit('task:updated', this.getTask(task.id));
+        this.emitTask(task.id);
         await ensureImage(this.config.image, this.config.imageDir, {
           claudeVersion: await this.claudeCodeVersion(),
         });
@@ -3300,7 +3314,7 @@ export class Orchestrator extends EventEmitter {
       if (projectContainerfile) {
         validateProjectContainerfile(projectContainerfile);
         this.updateTask(task.id, { phase: 'building_image' });
-        this.emit('task:updated', this.getTask(task.id));
+        this.emitTask(task.id);
         image = await ensureProjectImage(
           this.config.image,
           projectContainerfile,
@@ -3310,7 +3324,7 @@ export class Orchestrator extends EventEmitter {
       }
 
       this.updateTask(task.id, { phase: 'launching' });
-      this.emit('task:updated', this.getTask(task.id));
+      this.emitTask(task.id);
       fs.mkdirSync(task.workspace_dir, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
       fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${token}\n`, { mode: 0o600 });
@@ -3611,7 +3625,7 @@ export class Orchestrator extends EventEmitter {
         this.insertTaskSuggestion(taskId, payload);
         break;
     }
-    this.emit('task:updated', this.getTask(taskId));
+    this.emitTask(taskId);
   }
 
   // Host-side `git merge-tree` of the task branch onto the base (orchestrator.md §8).
@@ -3942,6 +3956,7 @@ export class Orchestrator extends EventEmitter {
       }
     }
     this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);
+    this.bulkRevs.delete(taskId); // nothing left to withhold a column from
     this.emit('task:deleted', { taskId });
     return true;
   }
@@ -3975,6 +3990,53 @@ export class Orchestrator extends EventEmitter {
 
   listTasks() {
     return this.db.prepare(`SELECT * FROM task ORDER BY created_at DESC`).all();
+  }
+
+  // Every `task:updated` goes out through here, and it is a **partial row**: the
+  // whole row minus the BULK_TASK_FIELDS columns that haven't changed since the
+  // last one we sent for this task. Consumers merge it into the row they already
+  // hold instead of replacing it (app: `task-merge.ts`, and event-stream.js
+  // merges rather than substitutes when coalescing a congested burst).
+  //
+  // A row for a request composed with a couple of pasted screenshots is
+  // megabytes; a genuine update is "head_commit moved" / "lifecycle moved" /
+  // "mergeability recomputed", none of which touch those columns. So they go out
+  // once, when they change, and after that the event is a few hundred bytes.
+  //
+  // Two things make that safe for a consumer that is not caught up:
+  //   - the first `task:updated` for a task has nothing to withhold (no `sent`
+  //     revs yet), so a brand-new task always arrives complete — which is how a
+  //     consumer with no row for it ever gets one from the stream alone;
+  //   - `bulk_rev` stamps every event with the write count of each withheld
+  //     column, so a consumer whose copy came from an older rev can tell (its
+  //     own stamp won't match) and refetch the row instead of merging into it.
+  emitTask(taskOrId) {
+    const task = typeof taskOrId === 'string' ? this.getTask(taskOrId) : taskOrId;
+    if (!task) return;
+    this.emit('task:updated', this.taskUpdatePayload(task));
+  }
+
+  taskUpdatePayload(task) {
+    let st = this.bulkRevs.get(task.id);
+    if (!st) {
+      st = { rev: {}, sent: {} };
+      for (const f of BULK_TASK_FIELDS) {
+        st.rev[f] = 0;
+        st.sent[f] = -1; // nothing sent yet: the first payload carries all of them
+      }
+      this.bulkRevs.set(task.id, st);
+    }
+    const out = {};
+    for (const k of Object.keys(task)) {
+      if (!BULK_TASK_FIELDS.includes(k)) out[k] = task[k];
+    }
+    for (const f of BULK_TASK_FIELDS) {
+      if (st.sent[f] === st.rev[f]) continue; // unchanged since our last event
+      out[f] = task[f] ?? null;
+      st.sent[f] = st.rev[f];
+    }
+    out.bulk_rev = { ...st.rev };
+    return out;
   }
 
   // The live token/cost counters of a task, as their own small event, throttled
@@ -4035,6 +4097,12 @@ export class Orchestrator extends EventEmitter {
     this.db
       .prepare(`UPDATE task SET ${set} WHERE id=?`)
       .run(...keys.map((k) => fields[k]), id);
+    // The single funnel for writes to a task row, so it's also where a fat
+    // column earns its way back into the next `task:updated` (emitTask). A task
+    // we've never emitted has no entry yet — its first payload is complete
+    // regardless.
+    const st = this.bulkRevs.get(id);
+    if (st) for (const k of keys) if (k in st.rev) st.rev[k]++;
   }
 
   enqueueTurn(taskId, reason, prompt) {

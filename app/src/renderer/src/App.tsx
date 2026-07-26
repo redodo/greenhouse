@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Config, Project, Task, TaskUsage, TokenStatus } from './env';
+import type { Config, Project, Task, TaskUpdate, TaskUsage, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import UsageBars from './UsageBars';
 import ClaudeCodeUpdate from './ClaudeCodeUpdate';
@@ -13,6 +13,7 @@ import CodebaseFileView from './CodebaseFileView';
 import CodebaseSearch from './CodebaseSearch';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
+import { mergeTaskUpdate } from './task-merge';
 import {
   ChevronIcon,
   CodeIcon,
@@ -615,7 +616,36 @@ export default function App(): React.ReactElement {
     window.addEventListener('mouseup', onUp);
   };
 
-  const upsert = (t: Task) => setTasks((prev) => ({ ...prev, [t.id]: t }));
+  // A 'task:updated' is a partial row (see TaskUpdate): merge it into the one we
+  // hold. mergeTaskUpdate returning null means it can't be merged into what we
+  // have (nothing held for that task, or we missed the event that carried a
+  // withheld field) — refetch the row rather than show a half-empty one. One
+  // fetch in flight per task, and events for it are dropped while it is: the
+  // orchestrator writes the reply after everything it emitted before it, so the
+  // answer already includes them.
+  const resyncing = useRef(new Set<string>());
+  const resyncTask = (id: string) => {
+    if (resyncing.current.has(id)) return;
+    resyncing.current.add(id);
+    window.api
+      .getTask(id)
+      .then((t) => {
+        if (t) setTasks((prev) => ({ ...prev, [id]: t }));
+      })
+      .finally(() => resyncing.current.delete(id));
+  };
+  const applyTaskUpdate = (patch: TaskUpdate) => {
+    if (resyncing.current.has(patch.id)) return;
+    setTasks((prev) => {
+      const merged = mergeTaskUpdate(prev[patch.id], patch);
+      // Guarded by the set above, so a re-invoked updater doesn't refetch twice.
+      if (!merged) {
+        resyncTask(patch.id);
+        return prev;
+      }
+      return { ...prev, [patch.id]: merged };
+    });
+  };
   // A running turn's counters, patched onto the row we already have (withUsage).
   const mergeUsage = (usage: TaskUsage) =>
     setTasks((prev) =>
@@ -636,6 +666,9 @@ export default function App(): React.ReactElement {
   };
 
   useEffect(() => {
+    // Whether the rows below are in `tasks` yet — a partial 'task:updated' has
+    // nothing to merge into until they are (see the handler).
+    let tasksLoaded = false;
     // Loaded together: restoring the opened project/task needs the task/project
     // maps (to validate the persisted ids still exist, and to read each
     // project's own last_selected_task_id/list_scroll) alongside the config's
@@ -646,6 +679,7 @@ export default function App(): React.ReactElement {
         const tmap: Record<string, Task> = {};
         for (const t of taskList) tmap[t.id] = t;
         setTasks(tmap);
+        tasksLoaded = true;
         const pmap: Record<string, Project> = {};
         for (const p of projectList) pmap[p.id] = p;
         setProjects(pmap);
@@ -689,8 +723,12 @@ export default function App(): React.ReactElement {
       applyProjectIconAnim(c);
     });
     const off = window.api.onEvent(({ name, data }) => {
-      if (name === 'task:updated') upsert(data as Task);
-      else if (name === 'task:usage') mergeUsage(data as TaskUsage);
+      if (name === 'task:updated') {
+        // Before the initial listTasks lands there is nothing to merge into, and
+        // nothing to lose: its snapshot is newer than any event that can still
+        // arrive ahead of it.
+        if (tasksLoaded) applyTaskUpdate(data as TaskUpdate);
+      } else if (name === 'task:usage') mergeUsage(data as TaskUsage);
       else if (name === 'token:updated') setToken(data as TokenStatus);
       else if (name === 'config:updated') {
         applyLoadingIndicator(data as Config);

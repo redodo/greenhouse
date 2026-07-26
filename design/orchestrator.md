@@ -373,7 +373,8 @@ no container exec needed.
 
 Orchestrator → renderer (push), so the inbox and review view stay live:
 
-- `task:updated` (lifecycle / run_state / mergeability / progress)
+- `task:updated` (lifecycle / run_state / mergeability / progress) — a *partial*
+  row: the fat unchanged fields are withheld and the app merges (see below)
 - `task:needs_clarification` (questions payload)
 - `task:ready_for_review` (commit range)
 - `thread:updated` (agent reply/dispute/resolve; re-anchor results)
@@ -401,7 +402,11 @@ does to each kind:
 
 - A **reply** is never coalesced and never dropped — a renderer promise is
   awaiting exactly that id.
-- A **snapshot** event (`task:updated`, `checks:updated`, `thread:updated`,
+- A **partial** snapshot event (`task:updated`, see below) coalesces per key too,
+  but by *merging* the newer payload into the queued one rather than substituting
+  it: each payload only claims the fields it carries, so the one that happened to
+  carry a fat field must not be the one thrown away.
+- A **snapshot** event (`checks:updated`, `thread:updated`,
   `checks:output`, … — "this changed, here it is / reload it") coalesces per key:
   the newest payload replaces the queued one *in its slot*, so a congested burst
   collapses to one event per key and no row can overtake an append or a delete
@@ -426,6 +431,37 @@ fat version shipped megabytes hundreds of times a turn to say a number went up.
 The renderer merges the counters into the row it already holds.
 `orchestrator/scripts/bench-event-stream.js` measures both against a pipe nobody
 reads (one turn of 200 messages: 428 MiB of peak heap before, 4.6 MiB after).
+
+### `task:updated` is a partial row (`emitTask`)
+
+Taking the counters off it left the *genuine* updates — an agent commit, a
+lifecycle move, a thread change, a mergeability recompute — still shipping the
+whole row: no longer hundreds of times a turn, but still megabytes per event, for
+a task whose `request_text` holds a couple of pasted screenshots. So a
+`task:updated` now carries everything about the row **except** the fat columns
+that haven't changed since the last one (`BULK_TASK_FIELDS`: `request_text`,
+`pending_payload`, `activity_log`), and the app merges it into the row it holds
+(`task-merge.ts`) instead of replacing it.
+
+Which of them changed isn't guessed: `updateTask` is the single funnel for writes
+to a task row, so it bumps a per-column write count, and `emitTask` sends a column
+whenever the count has moved past what its last event carried. Two things make
+that safe for a consumer that isn't caught up:
+
+- a task's **first** event has nothing to withhold, so a brand-new task always
+  arrives complete — that's how a consumer with no row for it ever gets one from
+  the stream alone;
+- every event is stamped with `bulk_rev`, the write count per withheld column, so
+  a consumer whose copy predates it can tell (its own stamp won't match) and
+  refetch the row with `getTask` rather than merge into a stale one.
+
+![What one task:updated carries, what the renderer merges it into, and what happens when it can't](./task-updated-partial-row.svg)
+
+Measured the same way (one turn, 200 assistant messages, 40 genuine updates, a
+1 MiB request): the updates go from 40.0 MiB to 1.0 MiB serialized — and that 1.0
+MiB is the *one* event that carried the request, the rest being ~0.5 KiB each — the
+app-side parse + re-serialize for them from 81 ms to 3 ms, and the orchestrator's
+peak heap for the turn from 102.4 MiB to 10.1 MiB.
 
 ---
 

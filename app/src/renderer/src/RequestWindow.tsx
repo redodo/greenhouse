@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import type { Task, TaskUsage } from './env';
+import type { Task, TaskUpdate, TaskUsage } from './env';
 import RequestDetail from './RequestDetail';
 import { withUsage } from './task-usage';
+import { mergeTaskUpdate } from './task-merge';
 import DraftDetail from './DraftDetail';
 
 // Standalone popout window showing a single request (no sidebar) — opened via
@@ -13,9 +14,33 @@ export default function RequestWindow({ taskId }: { taskId: string }): React.Rea
   const [task, setTask] = useState<Task | null>(null);
 
   useEffect(() => {
-    window.api.getTask(taskId).then((t) => setTask(t ?? null));
+    // A 'task:updated' is a partial row (the fat unchanged fields are withheld —
+    // see TaskUpdate), so it's merged into the row we hold. While a fetch is in
+    // flight there's nothing to merge into and nothing to lose: the reply is
+    // written after everything emitted before it, so it already includes them.
+    let fetching = false;
+    const fetchRow = () => {
+      fetching = true;
+      window.api.getTask(taskId).then((t) => {
+        fetching = false;
+        setTask(t ?? null);
+      });
+    };
+    fetchRow();
     return window.api.onEvent(({ name, data }) => {
-      if (name === 'task:updated' && data.id === taskId) setTask(data as Task);
+      if (name === 'task:updated' && data.id === taskId) {
+        if (fetching) return;
+        setTask((prev) => {
+          const merged = mergeTaskUpdate(prev, data as TaskUpdate);
+          // Can't be merged into what we hold (we missed the event that carried
+          // a withheld field) — re-read the row instead of showing a partial one.
+          if (!merged) {
+            if (!fetching) fetchRow();
+            return prev;
+          }
+          return merged;
+        });
+      }
       // Live counters only (the orchestrator's emitUsage), patched onto the row.
       else if (name === 'task:usage' && data.taskId === taskId)
         setTask((prev) => (prev ? withUsage(prev, data as TaskUsage) : prev));

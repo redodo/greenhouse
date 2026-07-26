@@ -101,6 +101,11 @@ function fileStat(f: DiffFile): { add: number; del: number } {
 // keeps the reload for updates that can actually change the review and drops
 // the rest; anything else about the task (tokens, cost, unread, scroll_top, …)
 // reaches the UI through the task object App/RequestDetail already track.
+//
+// This reads the event payload directly rather than a merged row, which works
+// because a partial `task:updated` (see TaskUpdate) never withholds one of these:
+// the fields it withholds are the fat ones, and the review derives nothing from
+// them.
 const REVIEW_TASK_FIELDS = [
   'head_commit',
   'base_branch',

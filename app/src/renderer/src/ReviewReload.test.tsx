@@ -101,6 +101,18 @@ function installApi(task: Task) {
         emit?.({ name: 'task:updated', data: current });
       });
     },
+    // The same event as the orchestrator actually sends it: a partial row, with
+    // the fat unchanged fields withheld (emitTask/taskUpdatePayload).
+    emitPartial: async (patch: Partial<Task>) => {
+      current = { ...current, ...patch };
+      const { request_text: _r, pending_payload: _p, ...rest } = current;
+      await act(async () => {
+        emit?.({
+          name: 'task:updated',
+          data: { ...rest, bulk_rev: { request_text: 0, pending_payload: 0, activity_log: 0 } },
+        });
+      });
+    },
   };
 }
 
@@ -149,6 +161,23 @@ describe('review reloads while the agent works', () => {
     await screen.findByText('src/foo.ts');
 
     await emitTask({ head_commit: 'cafebabe' });
+    expect(getReview).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a partial row directly — a withheld fat field is not a change', async () => {
+    // `task:updated` withholds request_text/pending_payload/activity_log while
+    // they haven't changed, and the review derives nothing from any of them: the
+    // signature it compares must be unaffected by their absence (no reload), and
+    // still catch a commit in the same partial shape.
+    const { getReview, emitPartial } = installApi(makeTask());
+    render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+    await screen.findByText('src/foo.ts');
+    expect(getReview).toHaveBeenCalledTimes(1);
+
+    await emitPartial({ tokens_used: 5000, updated_at: 3 } as Partial<Task>);
+    expect(getReview).toHaveBeenCalledTimes(1);
+
+    await emitPartial({ head_commit: 'cafebabe' });
     expect(getReview).toHaveBeenCalledTimes(2);
   });
 

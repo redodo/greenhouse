@@ -321,7 +321,19 @@ export type Task = {
   scroll_top: number | null; // review-pane scrollTop, restored across restarts
   created_at: number;
   updated_at: number;
+  // Write count per withheld field, stamped on every 'task:updated' (see
+  // TaskUpdate/task-merge.ts). Absent on a row that came straight from
+  // getTask/listTasks.
+  bulk_rev?: Record<string, number>;
 };
+
+// Payload of a 'task:updated' event: a **partial** row. Everything about the
+// task except the fields it withheld because they haven't changed since the last
+// one — the request with its inline screenshots, the pending ask_human/
+// submit_for_review payload, the activity snapshot: megabytes, re-sent to say
+// that `head_commit` moved. Merged into the row we hold rather than replacing it
+// (mergeTaskUpdate), and `bulk_rev` is what makes a withheld field checkable.
+export type TaskUpdate = Partial<Task> & { id: string; bulk_rev?: Record<string, number> };
 
 // Payload of the throttled 'task:usage' event: the live token/cost counters on
 // their own, merged into the task row we already hold. The orchestrator stops

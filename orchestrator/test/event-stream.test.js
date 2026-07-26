@@ -75,6 +75,27 @@ test('congested: a snapshot event coalesces per key, the newest payload wins', (
   assert.deepEqual(stats(), { blocked: false, queued: 0, bytes: 0, dropped: 0 });
 });
 
+test('congested: coalescing a partial row merges it — the fat field is not lost', () => {
+  const s = fakeStream();
+  const { send, stats } = createEventWriter(s);
+  s.congest();
+  send({ type: 'ready' }); // the one write congestion always still takes
+  // The one event that carried the request (the human pasted a screenshot into
+  // it), then the ones that withheld it because it hadn't changed since — see
+  // orchestrator.js's emitTask. The newest wins per *field*, so substituting the
+  // queued payload wholesale would drop the request on the floor.
+  send(ev('task:updated', { id: 't1', lifecycle: 'WORKING', request_text: 'x'.repeat(4096), bulk_rev: { request_text: 1 } }));
+  send(ev('task:updated', { id: 't1', lifecycle: 'WORKING', head_commit: 'cafebabe', bulk_rev: { request_text: 1 } }));
+  send(ev('task:updated', { id: 't1', lifecycle: 'AWAITING_REVIEW', head_commit: 'cafebabe', bulk_rev: { request_text: 1 } }));
+  assert.equal(stats().queued, 1);
+  s.drain();
+  const out = s.parsed().slice(1);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].data.request_text.length, 4096); // from the first payload
+  assert.equal(out[0].data.head_commit, 'cafebabe'); // from the second
+  assert.equal(out[0].data.lifecycle, 'AWAITING_REVIEW'); // from the third
+});
+
 test('congested: appends keep their order, and coalescing does not reorder around them', () => {
   const s = fakeStream();
   const { send } = createEventWriter(s);

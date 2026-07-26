@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="580" viewBox="0 0 1120 580" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <marker id="arrow-warn" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#a5563f"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; }
+      .msg    { font-size: 12px; fill: #24303d; }
+      .mono   { font-size: 11px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .warn   { font-size: 12px; fill: #a5563f; }
+      .warnm  { font-size: 11px; fill: #a5563f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .step   { font-size: 11px; font-weight: 700; fill: #6b7480; }
+      .note   { font-size: 11.5px; fill: #5b6472; }
+      .size   { font-size: 11px; font-weight: 700; fill: #2f6db0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <text x="26" y="38" class="title">What one <tspan class="mono" font-size="19" font-weight="700">task:updated</tspan> carries, and what the renderer does with it</text>
+  <text x="26" y="58" class="sub">The fat fields of a task row cross once, when they change. Everything after that is a partial row the renderer merges into the one it already holds.</text>
+
+  <!-- ============ participants ============ -->
+  <rect x="26" y="90" width="250" height="46" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="42" y="110" class="who">Orchestrator</text>
+  <text x="42" y="125" class="where">emitTask · bulkRevs (src/orchestrator.js)</text>
+
+  <rect x="306" y="90" width="250" height="46" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="322" y="110" class="who">Greenhouse app</text>
+  <text x="322" y="125" class="where">App.tsx · RequestWindow.tsx — the row it holds</text>
+
+  <!-- ============ lifelines ============ -->
+  <line x1="141" y1="136" x2="141" y2="500" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="431" y1="136" x2="431" y2="500" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- ============ 1. the baseline row ============ -->
+  <text x="30" y="176" class="step">1</text>
+  <path d="M141,180 H425" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="580" y="170" class="msg">reply to <tspan class="mono">listTasks</tspan> / <tspan class="mono">getTask</tspan> — the whole row <tspan class="size">1.2 MB</tspan></text>
+  <text x="580" y="187" class="note">most of it the request's pasted screenshots, as inline <tspan class="mono">data:</tspan> URIs</text>
+  <text x="580" y="203" class="note">→ the renderer's baseline copy of the task</text>
+
+  <!-- ============ 2. the partial row ============ -->
+  <text x="30" y="246" class="step">2</text>
+  <path d="M141,250 H425" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="580" y="240" class="msg">the agent commits: <tspan class="mono">task:updated</tspan> <tspan class="size">0.5 KB</tspan></text>
+  <text x="580" y="257" class="mono">{id, head_commit, lifecycle, …, bulk_rev:{request_text:0, …}}</text>
+  <text x="580" y="274" class="note">the fat fields are withheld — nothing wrote them since our last event</text>
+  <text x="580" y="290" class="note">→ <tspan font-weight="700">merged</tspan> into the held row: the commit moves, the request stays</text>
+
+  <!-- ============ 3. a fat field that did change ============ -->
+  <text x="30" y="332" class="step">3</text>
+  <path d="M141,336 H425" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="580" y="326" class="msg">a fat field does change (the draft's request is autosaved): <tspan class="mono">task:updated</tspan> <tspan class="size">1.2 MB, once</tspan></text>
+  <text x="580" y="343" class="mono">{…, request_text: "…", bulk_rev:{request_text:1, …}}</text>
+  <text x="580" y="360" class="note">→ <tspan font-weight="700">merged</tspan>: the new value lands, and the next event withholds it again</text>
+
+  <!-- ============ 4-6. the consumer that is behind ============ -->
+  <text x="30" y="402" class="step">4</text>
+  <path d="M141,406 H425" fill="none" stroke="#a5563f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-warn)"/>
+  <text x="580" y="396" class="warn">a consumer that is behind — no row for this task at all, or an event it missed</text>
+  <text x="580" y="413" class="warnm">{…, bulk_rev:{request_text:3, …}}  ← our copy is rev 1</text>
+  <text x="580" y="430" class="note">→ <tspan class="mono">mergeTaskUpdate</tspan> returns null: nothing to merge this into</text>
+
+  <text x="30" y="452" class="step">5</text>
+  <path d="M425,456 H153" fill="none" stroke="#a5563f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-warn)"/>
+  <text x="580" y="452" class="warnm">getTask — read the row back instead of showing half of one</text>
+
+  <text x="30" y="486" class="step">6</text>
+  <path d="M141,490 H425" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="580" y="486" class="msg">the whole row again — back to step 2</text>
+
+  <!-- ============ legend ============ -->
+  <line x1="30" y1="540" x2="70" y2="540" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="80" y="544" class="note">merged into the row the renderer holds</text>
+  <line x1="330" y1="540" x2="370" y2="540" stroke="#a5563f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-warn)"/>
+  <text x="380" y="544" class="note">can't be merged — refetch the row (rare: a task's first event withholds nothing)</text>
+</svg>
