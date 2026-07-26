@@ -681,8 +681,8 @@ export function readProjectDepManifests(repoDir, ref) {
       if (dirs.some((d) => d === '..' || VENDORED_DIRS.has(d))) continue;
       files.push({ path: filePath, blob });
     }
-    // Sorted so the staged `MANIFESTS` listing — which is itself part of what
-    // podman keys the COPY layer on — doesn't move with git's traversal order.
+    // Sorted for determinism: callers report what was staged, and a list that
+    // moved with git's traversal order would make that read as a change.
     files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
   return {

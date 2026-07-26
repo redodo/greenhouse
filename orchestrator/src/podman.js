@@ -232,11 +232,19 @@ export async function ensureImage(image, imageDir, { installClaude = true, claud
 // readProjectContainerfile/resolveProjectConfigDir) only ever gets appended
 // after a synthesized `FROM <base image>` — it can't declare its own base,
 // agent internals (git/uv/Claude Code/the MCP server/the enforced hooks) are
-// never its concern. Restricted to instructions that just layer
-// software/config on top; anything that could override the base image's
-// identity, entrypoint, or user — which the sandbox guarantees in
-// container-sandbox.md §2 (G4/G5) depend on — is rejected outright.
-const ALLOWED_PROJECT_INSTRUCTIONS = new Set(['RUN', 'ENV', 'ARG', 'LABEL']);
+// never its concern.
+//
+// What's rejected is what would redefine the image *declaratively*, which is what
+// the orchestrator relies on staying put: `FROM` (its base), `ENTRYPOINT`/`CMD`
+// (entrypoint.sh bootstraps the clone and the enforced hooks — G4/G5,
+// container-sandbox.md §2), `USER` (rootless podman maps the host user to
+// container-root). `COPY` *is* allowed, from the build context, which holds only
+// the repo's own dependency manifests (ensureProjectImage) — the builder itself
+// refuses paths outside a context, so that's the containment, and letting the
+// project place its own COPY is what lets it decide which of its layers a changed
+// lockfile invalidates. `ADD` stays out: nothing needs its URL-fetch and
+// tar-autoextract behaviour, and `COPY` is the instruction to reach for.
+const ALLOWED_PROJECT_INSTRUCTIONS = new Set(['RUN', 'COPY', 'ENV', 'ARG', 'LABEL']);
 
 export function validateProjectContainerfile(content) {
   const lines = content.split('\n');
@@ -253,48 +261,20 @@ export function validateProjectContainerfile(content) {
       throw new Error(
         `project Containerfile extension line ${i + 1}: "${instruction}" is not allowed here (only ` +
         `${[...ALLOWED_PROJECT_INSTRUCTIONS].join(', ')} — it extends the base sandbox image and ` +
-        `can't redefine its FROM/ENTRYPOINT/USER/CMD/COPY)`,
+        `can't redefine its FROM/ENTRYPOINT/USER/CMD)`,
       );
     }
     continued = line.endsWith('\\');
   }
 }
 
-// Where the repo's dependency manifests are staged in the derived image, and the
-// env var a project's Containerfile extension reads to find them. A fixed system
-// path (not under $HOME or /workspace) for the same reason as the base image's
-// uv/Playwright dirs: the entrypoint rewrites HOME to the workspace bind mount at
-// runtime, and /workspace is a bind mount that shadows anything baked at that
-// path anyway.
-const DEPS_CONTEXT_SUBDIR = 'deps';
-export const DEPS_IMAGE_DIR = '/opt/greenhouse/deps';
-
-// The Containerfile actually built for a derived project image: the synthesized
-// `FROM` + dependency-manifest context, then the project's own body verbatim.
-//
-// The project body can't `COPY` (validateProjectContainerfile), so the manifests
-// git.js's readProjectDepManifests staged into the build context are copied in
-// here, ahead of the body, together with the `$GREENHOUSE_DEPS` that names where
-// they landed — which is the whole interface a project uses:
-//
-//   RUN cd "$GREENHOUSE_DEPS/app" && bun install --frozen-lockfile
-//
-// Both lines are unconditional, so a project that installs nothing still gets a
-// stable, byte-identical Containerfile (and so shares cached layers with every
-// other project whose body matches). The `COPY` is also what makes an edited
-// lockfile rebuild the install: podman keys that layer on the staged files'
-// content. Note the ordering cost of it sitting above the body — a changed
-// manifest invalidates the *whole* body's layers, not just the install step,
-// which is the trade for not needing a second image (and a second config file)
-// to hold the install step on its own.
+// The Containerfile actually built for a derived project image: a synthesized
+// `FROM`, then the project's own body verbatim. Nothing else — what the project
+// takes from the build context is the project's own `COPY` to write, at the point
+// in its own layer stack where it wants the cost (see ensureProjectImage for what
+// the context holds).
 export function renderProjectContainerfile(baseImage, containerfileBody) {
-  return [
-    `FROM ${baseImage}`,
-    `COPY ${DEPS_CONTEXT_SUBDIR} ${DEPS_IMAGE_DIR}`,
-    `ENV GREENHOUSE_DEPS=${DEPS_IMAGE_DIR}`,
-    containerfileBody,
-    '',
-  ].join('\n');
+  return `FROM ${baseImage}\n${containerfileBody}\n`;
 }
 
 // Build the derived image = `baseImage` + a project's Containerfile extension
@@ -303,11 +283,19 @@ export function renderProjectContainerfile(baseImage, containerfileBody) {
 // says and a tag can't. Caller must have already validated `containerfileBody`
 // (validateProjectContainerfile).
 //
+// The **build context** is the project's own: `deps` (git.js's
+// readProjectDepManifests) writes the repo's dependency manifests into it at their
+// repo-relative paths, and the project's Containerfile copies whatever it wants
+// out of it — `COPY app/package.json app/bun.lock ./` reads exactly as it would in
+// the repo. We synthesize no COPY of our own, so *where* that line goes, and what
+// a changed lockfile therefore invalidates, is the project's call: put it last and
+// an edited lockfile rebuilds only the install. Our Containerfile is written
+// outside the context (hence `-f`), so the context holds nothing but those files.
+//
 // Always builds, same as ensureImage, because every input caches correctly on its
 // own: `FROM <baseImage>` resolves to the base's current ID (so a rebuilt base
-// invalidates everything here), the body is instruction text, and `deps` — the
-// repo's dependency manifests (git.js's readProjectDepManifests) — is staged into
-// the build context, where podman keys the `COPY` on their content.
+// invalidates everything here), the body is instruction text, and podman keys a
+// project's `COPY` layer on the staged files' content.
 //
 // `tagKey` only *names* the image (`…:real-project-<12 hex>`) and has no effect on
 // caching whatsoever: the layer cache is keyed on the build's own inputs, so the
@@ -325,13 +313,9 @@ export async function ensureProjectImage(baseImage, containerfileBody, deps = nu
 
   const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-project-image-'));
   try {
-    // The context is otherwise empty: the repo's dependency manifests, and a
-    // listing of them so the dir exists (COPY needs a source) even for a repo
-    // that has none, and so the image itself records what it was built against.
-    const depsDir = path.join(buildDir, DEPS_CONTEXT_SUBDIR);
-    fs.mkdirSync(depsDir, { recursive: true });
-    const staged = deps ? deps.stage(depsDir) : [];
-    fs.writeFileSync(path.join(depsDir, 'MANIFESTS'), `${staged.join('\n')}\n`);
+    const contextDir = path.join(buildDir, 'context');
+    fs.mkdirSync(contextDir);
+    if (deps) deps.stage(contextDir);
     fs.writeFileSync(
       path.join(buildDir, 'Containerfile'),
       renderProjectContainerfile(baseImage, containerfileBody),
@@ -342,7 +326,7 @@ export async function ensureProjectImage(baseImage, containerfileBody, deps = nu
       'build', '-q',
       '-t', projectImage,
       '-f', path.join(buildDir, 'Containerfile'),
-      buildDir,
+      contextDir,
     ]);
     if (code !== 0) throw new Error(`podman build failed (project image ${projectImage}): ${err}`);
     const id = out.trim().split('\n').pop() || '';

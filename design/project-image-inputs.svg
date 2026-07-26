@@ -17,7 +17,7 @@
   </defs>
 
   <text x="30" y="38" class="title">What a derived project image is built from — and what rebuilds it</text>
-  <text x="30" y="58" class="sub">Three inputs, all read at the base branch tip. Every launch builds; podman's layer cache decides what that costs. We keep no cache key of our own.</text>
+  <text x="30" y="58" class="sub">Three inputs, all read at the base branch tip. Every launch builds; podman's layer cache decides what that costs. We add no instruction of our own but the FROM.</text>
 
   <!-- ============ inputs ============ -->
   <text x="30" y="100" class="lane">INPUTS — read from the host repo at the BASE tip, never the task branch</text>
@@ -40,7 +40,7 @@
   <rect x="400" y="170" width="240" height="136" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
   <text x="414" y="192" class="who">Orchestrator</text>
   <text x="414" y="211" class="where">ensureProjectImage</text>
-  <text x="414" y="238" class="where">stages the manifests, then</text>
+  <text x="414" y="238" class="where">stages them as the context,</text>
   <text x="414" y="255" class="mono">podman build -q -t …</text>
   <text x="414" y="272" class="where">every launch, no skip check</text>
   <text x="414" y="294" class="where">returns the built image ID</text>
@@ -61,15 +61,15 @@
   <text x="742" y="166" class="mono">FROM adoption-agent:real</text>
   <text x="742" y="184" class="where">the shared base image, untouched</text>
 
-  <rect x="728" y="204" width="406" height="66" rx="8" fill="#ffffff" stroke="#5b6472" stroke-width="1.6" stroke-dasharray="6 4"/>
-  <text x="742" y="224" class="mono">COPY deps /opt/greenhouse/deps</text>
-  <text x="742" y="242" class="where">synthesized (dashed = ours, not the project's) — the body</text>
-  <text x="742" y="256" class="where">may not COPY, so it reads $GREENHOUSE_DEPS instead</text>
+  <rect x="728" y="204" width="406" height="66" rx="8" fill="#ffffff" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="742" y="224" class="mono">RUN … the project's body</text>
+  <text x="742" y="242" class="where">verbatim: whatever it installs, in its own order —</text>
+  <text x="742" y="256" class="where">e.g. a language server, ffmpeg, a package manager</text>
 
   <rect x="728" y="280" width="406" height="66" rx="8" fill="#ffffff" stroke="#5b6472" stroke-width="1.6"/>
-  <text x="742" y="300" class="mono">RUN … the project's body</text>
-  <text x="742" y="318" class="where">e.g. bun install --frozen-lockfile against the staged</text>
-  <text x="742" y="332" class="where">lockfile, warming /opt/bun-cache for every task</text>
+  <text x="742" y="300" class="mono">COPY app/bun.lock … + RUN install</text>
+  <text x="742" y="318" class="where">the project's own COPY, from the context — kept last,</text>
+  <text x="742" y="332" class="where">so a bumped dependency re-runs only this</text>
 
   <text x="712" y="384" class="note">Every task container for this repo — and every review peek's</text>
   <text x="712" y="400" class="note">LSP container — runs this one image.</text>

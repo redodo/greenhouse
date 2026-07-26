@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { readProjectDepManifests } from '../src/git.js';
-import { renderProjectContainerfile } from '../src/podman.js';
+import { renderProjectContainerfile, validateProjectContainerfile } from '../src/podman.js';
 
 // A repo on `main` with `files` (path → string|Buffer contents) committed.
 function repoWith(files) {
@@ -67,8 +67,8 @@ test('dependency manifests are staged with their repo-relative paths, nothing el
 
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'project-deps-ctx-'));
   assert.deepEqual(deps.stage(dest), deps.files.map((f) => f.path));
-  // Layout preserved, so `cd $GREENHOUSE_DEPS/app && bun install` finds the
-  // lockfile next to the manifest exactly as it sits in the repo.
+  // Layout preserved, so a project's own `COPY app/package.json app/bun.lock ./`
+  // means in the build context exactly what it means in the repo.
   assert.equal(fs.readFileSync(path.join(dest, 'app', 'bun.lock'), 'utf8'), '{"lockfileVersion":1}');
   assert.equal(fs.readFileSync(path.join(dest, 'py', 'uv.lock'), 'utf8'), 'version = 1\n');
   assert.equal(fs.existsSync(path.join(dest, 'app', 'src')), false);
@@ -114,13 +114,25 @@ test('an unresolvable ref degrades to no manifests rather than throwing', () => 
   assert.deepEqual(readProjectDepManifests(dir, 'no-such-branch').files, []);
 });
 
-test('the synthesized Containerfile copies the context in ahead of the project body', () => {
-  const rendered = renderProjectContainerfile('adoption-agent:real', 'RUN echo hi\n');
+test('the synthesized Containerfile is a FROM and the project body, nothing else', () => {
+  // We add no COPY of our own: bringing files in from the context is the
+  // project's line to write, wherever in its own layer stack it wants the cost.
   assert.equal(
-    rendered,
-    'FROM adoption-agent:real\n' +
-      'COPY deps /opt/greenhouse/deps\n' +
-      'ENV GREENHOUSE_DEPS=/opt/greenhouse/deps\n' +
-      'RUN echo hi\n\n',
+    renderProjectContainerfile('adoption-agent:real', 'COPY app/bun.lock ./\nRUN bun install\n'),
+    'FROM adoption-agent:real\nCOPY app/bun.lock ./\nRUN bun install\n\n',
   );
+});
+
+test('a project may COPY from its context, but not redefine the image', () => {
+  // COPY is how a project reads the staged manifests, and the builder refuses
+  // sources outside the context, so that is the containment.
+  validateProjectContainerfile('COPY app/bun.lock /tmp/\nRUN bun install --frozen-lockfile\n');
+  // These four would take over what the orchestrator relies on staying put:
+  // the base image, the entrypoint that bootstraps the clone and installs the
+  // enforced hooks (G4/G5), and the user rootless podman maps the host user to.
+  for (const line of ['FROM alpine', 'USER nobody', 'ENTRYPOINT ["/bin/sh"]', 'CMD ["/bin/sh"]']) {
+    assert.throws(() => validateProjectContainerfile(`RUN ok\n${line}\n`), /not allowed here/);
+  }
+  // ADD stays out too — COPY is the instruction to reach for.
+  assert.throws(() => validateProjectContainerfile('ADD http://x/y /y\n'), /"ADD" is not allowed/);
 });

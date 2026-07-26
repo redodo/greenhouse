@@ -86,11 +86,14 @@ Containerfile: it has no `FROM` of its own, and is only ever appended after a
 synthesized `FROM <base image>`, so a project never has to know or declare
 anything about agent internals (git/uv/Playwright/Claude Code/the MCP
 server/the enforced hooks) just to add a package — it only adds to what's
-already there. Consequently only instructions that layer software/config on
-top are allowed — `RUN`, `ENV`, `ARG`, `LABEL` — and anything that could
-override the base image's identity, entrypoint, or user (`FROM`,
-`ENTRYPOINT`, `USER`, `CMD`, `COPY`, `ADD`, ...) is rejected outright, since
-G4/G5 (§2) depend on those staying put.
+already there. Allowed: `RUN`, `COPY`, `ENV`, `ARG`, `LABEL`. Rejected: what
+would redefine the image *declaratively* — `FROM` (its base), `ENTRYPOINT`/`CMD`
+(entrypoint.sh bootstraps the clone and the enforced hooks, so G4/G5 (§2) depend
+on it), `USER` (rootless podman maps the host user to container-root) — plus
+`ADD`, whose URL-fetch and tar-autoextract behaviour nothing needs. `COPY` is
+allowed because a project's build context is its own (see below): the builder
+itself refuses sources outside a context, so there is nothing in reach but the
+repo's own dependency manifests.
 
 The orchestrator reads this file from the **base branch tip only** (never the
 task branch or the clone) before creating a task's container — see
@@ -175,13 +178,14 @@ each build the orchestrator stages every dependency manifest and lockfile
 committed at the base tip (`orchestrator/src/git.js`'s
 `readProjectDepManifests` — `package.json`, `bun.lock`, `uv.lock`, `Cargo.lock`,
 `go.sum`, … anywhere in the tree, minus vendored trees like `node_modules/`)
-into the context, and copies them into the image at **`$GREENHOUSE_DEPS`**
-(`/opt/greenhouse/deps`), each file keeping its repo-relative path. The
-project's body can then install against them — this repo's own extension does:
+into it, each at its repo-relative path — and copies nothing itself. Bringing
+them into the image is the project's own `COPY`, which reads exactly as it would
+in the repo. This repo's own extension ends with:
 
 ```
 ENV BUN_INSTALL_CACHE_DIR=/opt/bun-cache
-RUN cd "$GREENHOUSE_DEPS/app" && bun install --frozen-lockfile && rm -rf node_modules
+COPY app/package.json app/bun.lock /opt/app-deps/
+RUN cd /opt/app-deps && bun install --frozen-lockfile && rm -rf node_modules
 ```
 
 ![What a derived project image is built from, and what invalidates it](./project-image-inputs.svg)
@@ -200,12 +204,15 @@ start, so nothing baked at the clone's path is visible to a task. The install in
 the clone still runs — it just resolves from disk instead of the network (for
 `app/`: 1.06s and zero bytes fetched, against 1.49s and ~126MB per task before).
 
-One deliberate cost: the synthesized `COPY` sits *above* the project's body
-(which can't `COPY` for itself), so a changed lockfile invalidates that project's
-whole layer stack rather than just its install step. The alternative — a second
-derived image holding only the install, so the expensive `apt`/`npm -g` layers
-survive — buys a faster rebuild of a rare event with a second image and a second
-config file, and isn't worth it yet.
+**Where the `COPY` goes is the project's call**, and it matters: podman rebuilds
+that layer and everything after it, so a project puts it as late as its install
+allows and a bumped dependency then re-runs nothing else. This repo's extension
+keeps it last, after the Bun install, the electron-cache warm, the language
+server and ffmpeg — verified on a stand-in with two expensive layers above it:
+bumping the lockfile re-ran the `COPY` and the install (1.6s) with both of those
+reported `CACHED`, against 6.5s for the full build. An earlier version had *us*
+synthesize the `COPY` at the top of every derived Containerfile, which invalidated
+each project's whole layer stack instead.
 
 A sibling manifest, **`.greenhouse/checks.yaml`**, defines the repo's CI checks —
 shell commands run inside this container after each submission and surfaced in

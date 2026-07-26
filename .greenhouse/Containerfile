@@ -1,16 +1,17 @@
 # This file is NOT a standalone Containerfile — the orchestrator appends it
 # after a synthesized `FROM <base sandbox image>` (design/container-sandbox.md
 # §3.1), so it can't declare its own base or otherwise redefine the image's
-# identity: `FROM`, `USER`, `ENTRYPOINT`, `CMD`, `COPY`, `ADD` are all rejected
-# by validateProjectContainerfile (orchestrator/src/podman.js) before build.
-# Only instructions that layer software/config on top of the base image are
-# allowed: `RUN`, `ENV`, `ARG`, `LABEL`. Since it can't `COPY`, the one thing it
-# does get from the repo is staged for it: every dependency manifest/lockfile
-# committed at the base tip, under `$GREENHOUSE_DEPS` with its repo-relative
-# path (`$GREENHOUSE_DEPS/app/bun.lock`), so a `RUN` here can pre-install the
-# project's own dependencies. Podman keys the COPY that brings them in on their
-# content, so a step reading them is rebuilt when one changes (a dependency
-# added, removed or bumped) and not on every commit.
+# identity: `FROM`, `USER`, `ENTRYPOINT`, `CMD` and `ADD` are rejected by
+# validateProjectContainerfile (orchestrator/src/podman.js) before build. What's
+# allowed is `RUN`, `COPY`, `ENV`, `ARG`, `LABEL`.
+#
+# The build context is this repo's own: every dependency manifest/lockfile
+# committed at the base tip, at its repo-relative path — so `COPY app/bun.lock`
+# below means what it looks like, and nothing else is in there (not the source
+# tree; the clone only exists at run time on the /workspace bind mount). Podman
+# keys a COPY layer on file content, so a step that copies them is rebuilt when
+# one changes and not on every commit — and because the COPY is ours to place,
+# where that cost lands is our call too (see the last block in this file).
 #
 # This repo is self-hosting (CLAUDE.md), so it's also a "project" under its
 # own tool: app/ needs Bun, which isn't a general-purpose sandbox capability,
@@ -38,34 +39,6 @@ RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null 
     && npm install electron@33.4.11 --no-save --loglevel=error \
     && cd / && rm -rf /tmp/electron-warm
 
-# app/'s own dependencies, installed here so that every task doesn't re-download
-# the same ~126MB of packages into its own clone. `bun install` in the clone
-# still has to run — /workspace is a bind mount created at container start, so
-# no node_modules baked into this image would be visible there — but with the
-# package cache prewarmed it resolves entirely from disk: measured 1.06s and
-# zero bytes fetched (verified with the network namespace cut off) against 1.49s
-# + 126MB downloaded per task before, on a host where the registry happens to be
-# very close. It's the 126MB that's the real cost on a normal connection.
-#
-# The lockfile this installs from is staged into the build context by the
-# orchestrator (git.js's readProjectDepManifests → $GREENHOUSE_DEPS, keeping
-# repo-relative paths) from the BASE branch tip. The context holds *only* those
-# manifests — for this repo app/bun.lock, app/package.json,
-# orchestrator/package.json, ~73KB in total — and never the repo itself, which
-# exists at run time as a clone on the /workspace bind mount and is not part of
-# any build. So the COPY layer podman keys on file content only changes when a
-# dependency does: this step re-runs when app/bun.lock or app/package.json is
-# edited and is reused otherwise, never per task and never per commit.
-# --frozen-lockfile so the cache is warmed for exactly the pins the lockfile
-# names, and fails loudly if it can't be.
-#
-# Must come after the electron-cache warm above: this install runs electron's
-# postinstall, which is what consumes that cache. node_modules itself is
-# dropped in the same layer — it's ~390MB, unusable from the clone's bind
-# mount, and its whole purpose here was to populate the cache below.
-ENV BUN_INSTALL_CACHE_DIR=/opt/bun-cache
-RUN cd "$GREENHOUSE_DEPS/app" && bun install --frozen-lockfile && rm -rf node_modules
-
 # The language server the review peek uses on this repo. It lives here, not in
 # the shared base image, for the same reason as everything else in this file: the
 # LSP container is built from THIS image (design/lsp-review-spike.md "Amended as
@@ -92,3 +65,28 @@ RUN npm install -g typescript@5 typescript-language-server
 # project's layer instead makes it free and instant for every task.
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
+
+# app/'s own dependencies, installed here so that every task doesn't re-download
+# the same ~126MB of packages into its own clone. `bun install` in the clone
+# still has to run — /workspace is a bind mount created at container start, so
+# no node_modules baked into this image would be visible there — but with the
+# package cache prewarmed it resolves entirely from disk: measured 1.06s and
+# zero bytes fetched (verified with the network namespace cut off) against 1.49s
+# + 126MB downloaded per task before, on a host where the registry happens to be
+# very close. It's the 126MB that's the real cost on a normal connection.
+#
+# **Last on purpose.** This is the only step that reads a file whose content
+# changes on a normal working day, and podman rebuilds a COPY layer and
+# everything after it — so keeping it at the bottom means bumping a dependency
+# re-runs this and nothing else: the Bun install, the electron-cache warm, the
+# language server and ffmpeg above all stay cached. Everything it needs is
+# already in place by here, including the electron cache, which this install's
+# electron postinstall is what consumes.
+#
+# --frozen-lockfile so the cache is warmed for exactly the pins the lockfile
+# names, and fails loudly if it can't be. node_modules is dropped in the same
+# layer: ~390MB, unusable from the clone's bind mount, and its only job here was
+# to populate the package cache.
+ENV BUN_INSTALL_CACHE_DIR=/opt/bun-cache
+COPY app/package.json app/bun.lock /opt/app-deps/
+RUN cd /opt/app-deps && bun install --frozen-lockfile && rm -rf node_modules
