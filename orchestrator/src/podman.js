@@ -131,17 +131,37 @@ export async function rmWorkspace(dir) {
   if (code !== 0) throw new Error(`podman unshare rm failed: ${err}`);
 }
 
+export async function imageExists(image) {
+  return (await run(['image', 'exists', image])).code === 0;
+}
+
 // The Claude Code version actually baked into `image` right now, read back by
 // asking the CLI itself rather than trusting a label — the Containerfile's
 // `npm install -g @anthropic-ai/claude-code` has no version pin, so the only
-// ground truth is the binary. Null if the image doesn't exist yet, or Claude
-// Code isn't installed in it (INSTALL_CLAUDE=false, e.g. an offline/dev
-// build) — either way there's nothing to compare against npm's latest.
+// ground truth is the binary. Null when there's nothing to compare against
+// npm's latest: the image doesn't exist yet, or Claude Code isn't installed in
+// it (INSTALL_CLAUDE=false, e.g. an offline/dev build). Anything else that
+// stops the probe throws, so the sidebar shows a real "check failed" instead
+// of silently reading as "image not built yet".
+//
+// `--entrypoint claude` is load-bearing, not tidiness: the image's ENTRYPOINT
+// is entrypoint.sh, which bootstraps a *task* container — under `set -euo
+// pipefail` it hard-requires TASK_ID/BASE_BRANCH and ends in `exec sleep
+// infinity`, so it never execs the command args at all. A plain `podman run
+// --rm <image> claude --version` therefore just dies with "TASK_ID required"
+// (exit 2) and this reported "not installed" forever, however many images had
+// been built. Same trap as the LSP container's `--entrypoint sleep` (lsp.js).
 export async function getInstalledClaudeVersion(image) {
-  const { code, out } = await run(['run', '--rm', image, 'claude', '--version']);
-  if (code !== 0) return null;
-  const m = out.match(/^(\S+)/);
-  return m ? m[1] : null;
+  if (!(await imageExists(image))) return null;
+  const { code, out, err } = await run(['run', '--rm', '--entrypoint', 'claude', image, '--version']);
+  if (code !== 0) {
+    // Claude Code genuinely absent from the image: the runtime can't exec it.
+    if (code === 127 || /executable file|not found in \$PATH|no such file/i.test(err)) return null;
+    throw new Error(`\`claude --version\` in ${image} failed (exit ${code}): ${err || out || 'no output'}`);
+  }
+  // e.g. "2.1.220 (Claude Code)".
+  const m = out.match(/\d+\.\d+\.\d+\S*/);
+  return m ? m[0] : null;
 }
 
 // Hash every file that feeds the image build (Containerfile + everything it
