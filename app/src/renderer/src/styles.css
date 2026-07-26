@@ -3964,6 +3964,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   max-width: 90vw;
   max-height: 90vh;
   border-radius: 8px;
+  background: #fff;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
 }
 /* Only shown when the enlarged image has siblings to step through with ←/→. */
@@ -4536,6 +4537,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin: 6px 0;
   border-radius: 8px;
   border: 1px solid var(--border);
+  background: #fff;
   cursor: zoom-in;
 }
 /* A run of consecutive image-only paragraphs (markdown.tsx's collapseImageRows)
@@ -5504,6 +5506,7 @@ tr.hunk.gap-only td {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background: #fff;
   cursor: zoom-in;
 }
 .attach-remove {
@@ -6234,6 +6237,7 @@ code {
   display: block;
   width: 100%;
   height: auto;
+  background: #fff;
 }
 .preview-poster-overlay {
   position: absolute;
