@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { SHEET_OUT_MS, SheetPanel, SheetScrim } from './sheets';
 import type { CheckRun } from './env';
 
 // A CI check's live output, opened by clicking it in the Checks tab
-// (ChecksTab.tsx). Docked-right side sheet, same slide as the LSP peek sheet
-// (lsp-peek.tsx) but simpler — one panel, no stack.
+// (ChecksTab.tsx). Docked-right side sheet on the shared chrome (sheets.tsx) —
+// simpler than the stacked ones: nothing here names a file or a symbol, so
+// there's nowhere further to go and the stack stays one deep.
 //
 // `check` is looked up by the caller from the live `review.checks` array (by
 // id) on every re-render, so it tracks status/exitCode/duration as normal
@@ -71,7 +72,7 @@ export default function CheckOutputSheet({
   const requestClose = (): void => {
     if (closing) return;
     setClosing(true);
-    setTimeout(onClose, 160);
+    setTimeout(onClose, SHEET_OUT_MS);
   };
 
   useEffect(() => {
@@ -85,13 +86,12 @@ export default function CheckOutputSheet({
 
   const waiting = !output && (check.status === 'pending' || check.status === 'running');
 
-  return createPortal(
-    <div className={`sheet-backdrop check-scrim ${closing ? 'closing' : ''}`} onMouseDown={requestClose}>
-      <aside
-        className={`check-out-sheet ${closing ? 'closing' : ''}`}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <header className="check-out-head">
+  return (
+    <SheetScrim closing={closing} onDismiss={requestClose}>
+      <SheetPanel
+        kind="check"
+        ariaLabel={`Output of ${check.name}`}
+        title={
           <div className="check-out-title">
             <span className="check-out-name">{check.name}</span>
             <span className={`check-out-status ${check.status === 'running' ? 'busy' : ''}`}>
@@ -101,10 +101,15 @@ export default function CheckOutputSheet({
               {check.command}
             </code>
           </div>
-          <button className="rail-icon-btn" onClick={requestClose} title="Close (Esc)">
-            ✕
-          </button>
-        </header>
+        }
+        depth={0}
+        active={!closing}
+        leaving={closing}
+        canBack={false}
+        onBack={requestClose}
+        onCloseAll={requestClose}
+        onActivate={() => {}}
+      >
         <pre
           className={`check-out-body${waiting ? ' empty' : ''}`}
           ref={bodyRef}
@@ -115,8 +120,7 @@ export default function CheckOutputSheet({
         >
           {waiting ? (check.status === 'running' ? 'Waiting for output…' : 'Not started yet.') : output || 'No output.'}
         </pre>
-      </aside>
-    </div>,
-    document.body,
+      </SheetPanel>
+    </SheetScrim>
   );
 }

@@ -267,12 +267,14 @@ closed even as code keeps moving.
 ## 7. Side questions
 
 A thread is how a reviewer asks for a **change**. A **side question** is how
-they ask for an **explanation**: select a span of code in an LSP-peek snippet
-(`lsp-peek.tsx`), click *"Deep dive: Ask agent about this"*, and a chat sheet
-stacks on top of the peek (`DeepDiveSheet.tsx`) with that code at the top and a
-composer under it. The agent answers in a turn of its own and goes back to
-waiting. It is deliberately a *side* channel — it never appears in the request's
-conversation, never touches the branch, and never moves the task's lifecycle.
+they ask for an **explanation**: select a span of code *anywhere code is shown* —
+the diff itself, an LSP-peek snippet, a file sheet — click *"Deep dive: Ask agent
+about this"*, and a chat sheet goes on the side-sheet stack
+(`DeepDiveSheet.tsx`, [`side-sheets.md`](./side-sheets.md)) with that code at the
+top and a composer under it. The agent answers in a turn of its own and goes back
+to waiting. It is deliberately a *side* channel — it never appears in the
+request's conversation, never touches the branch, and never moves the task's
+lifecycle.
 
 **Why it isn't a thread.** A review comment is a work item: it's batched into a
 review, it's submitted, the agent replies/disputes/resolves, and the human
@@ -325,7 +327,10 @@ ends it with the terminal `answer_side_question` tool
 
 Once a request is integrated (`ADOPTED`/`MERGED`) the peek still works off the
 materialized revision, but the container and its session are gone — so the ask
-affordance is withheld (`askable`) and the orchestrator refuses the call.
+affordance is withheld (`askable`) and the orchestrator refuses the call. The
+same withholding happens per *tree* rather than per call site: only a task's own
+reviewed clone can be asked about, because that's the tree the agent has — see
+[`side-sheets.md`](./side-sheets.md) §2.
 
 ![One side question over time: the app sends the selection to the orchestrator, which anchors a chat and queues a side_question turn without touching the lifecycle; the agent reads, answers through the MCP server, and the signal comes back as an event the open sheet renders](./side-question-flow.svg)
 

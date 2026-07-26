@@ -8,9 +8,10 @@ import {
   ensureResolvable,
   warmResolvable,
   HOVER_RESOLVE_DEBOUNCE_MS,
-  LspSheet,
   type LspTarget,
 } from './lsp-peek';
+import SheetStack from './sheet-stack';
+import { renderSheetMarkdown } from './markdown';
 import type { LspResult } from './env';
 
 describe('identifierAt', () => {
@@ -200,7 +201,7 @@ describe('warmResolvable', () => {
   });
 });
 
-describe('LspSheet', () => {
+describe('peek sheet', () => {
   it('renders definition and references, filtering the definition out of the references', async () => {
     const api = installApi();
     // `includeDeclaration` means the server returns the declaration in BOTH
@@ -222,7 +223,11 @@ describe('LspSheet', () => {
       ),
     );
 
-    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
 
     expect(await screen.findByText('Definition')).toBeTruthy();
     // 3 references came back, one of them the declaration → 2 shown.
@@ -239,7 +244,7 @@ describe('LspSheet', () => {
     expect(document.querySelector('.lsp-hover')).toBeNull();
     expect(document.querySelector('.lsp-origin')).toBeNull();
     // …the clicked spot is instead named in the header.
-    expect(document.querySelector('.lsp-sheet-loc')?.textContent).toBe('src/foo.ts:12');
+    expect(document.querySelector('.sheet-loc')?.textContent).toBe('src/foo.ts:12');
   });
 
   it('marks the clicked row in the definition list when the click was on the declaration itself', async () => {
@@ -248,7 +253,11 @@ describe('LspSheet', () => {
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
       Promise.resolve({ supported: true, kind: p.kind as 'definition', locations: [def] }),
     );
-    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
     // The definition is the clicked line, so it's marked there and the
     // references section is left with nothing to repeat.
     await waitFor(() => expect(document.querySelectorAll('.lsp-loc.current').length).toBe(1));
@@ -267,10 +276,14 @@ describe('LspSheet', () => {
     // Never resolves: the sheet stays in its loading state so each phase the
     // engine reports is observable.
     api.lspQuery.mockImplementation(() => new Promise<LspResult>(() => {}));
-    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
 
     // It opens immediately, before the server has said anything.
-    expect(document.querySelector('.lsp-sheet')).toBeTruthy();
+    expect(document.querySelector('.sheet-panel.sheet-peek')).toBeTruthy();
     const queryId = api.lspQuery.mock.calls[0][1].queryId as string;
     expect(queryId).toBeTruthy();
 
@@ -288,7 +301,11 @@ describe('LspSheet', () => {
   it('shows the reason when no language server is configured', async () => {
     const api = installApi();
     api.lspQuery.mockResolvedValue({ supported: false, reason: 'no language server for ruby' } as LspResult);
-    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={{ ...target, file: 'x.rb' }} onClose={() => {}} />);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: { ...target, file: 'x.rb' }, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
     expect(await screen.findByText('no language server for ruby')).toBeTruthy();
   });
 
@@ -307,9 +324,15 @@ describe('LspSheet', () => {
         return Promise.resolve({ supported: true, kind: 'references', locations: [{ path: 'src/bar.ts', line: 40, character: 2, preview: 'function use(w: Widget) {' }] });
       return Promise.resolve({ supported: true, kind: p.kind as 'hover', hover: null, locations: [] });
     });
-    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
-    const row = await screen.findByText('src/bar.ts');
-    await userEvent.click(row);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
+    // The caret toggles the inline snippet; the path next to it opens the whole
+    // file instead (covered below), so this clicks the caret.
+    const row = (await screen.findByText('src/bar.ts')).closest('.lsp-loc-head') as HTMLElement;
+    await userEvent.click(row.querySelector('.lsp-loc-toggle') as HTMLElement);
     await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/bar.ts', 38, 5));
     // The hit line is rendered in the snippet via the shared CodeView (its code
     // cell is `.linetext`; syntax-highlighted, so text is split across hljs spans
@@ -345,7 +368,11 @@ describe('LspSheet', () => {
             : [],
       }),
     );
-    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
     // It reads its initial 5-line window (2 either side of line 12).
     await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts', 10, 5));
     const up = await waitFor(() => {
@@ -381,7 +408,11 @@ describe('LspSheet', () => {
       }),
     );
     const t: LspTarget = { file: 'src/foo.txt', word: 'Widget', line: 12, character: 9 };
-    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={t} onClose={() => {}} />);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: t, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
     const outer = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.linetext')).find(
         (e) => e.textContent === 'const w: Widget = load()',
@@ -389,7 +420,7 @@ describe('LspSheet', () => {
       expect(el).toBeTruthy();
       return el as HTMLElement;
     });
-    expect(document.querySelectorAll('.lsp-sheet').length).toBe(1);
+    expect(document.querySelectorAll('.sheet-panel.sheet-peek').length).toBe(1);
 
     // jsdom has no caretRangeFromPoint; stub it to place the caret just before
     // 'load' (column 18). CodeView marks the token via wrapRanges, so the line's
@@ -407,9 +438,57 @@ describe('LspSheet', () => {
 
     // A second sheet is pushed for the clicked identifier, and a back control
     // appears now that the stack is deeper than one.
-    await waitFor(() => expect(document.querySelectorAll('.lsp-sheet').length).toBe(2));
-    const syms = Array.from(document.querySelectorAll('.lsp-sheet-sym')).map((e) => e.textContent);
+    await waitFor(() => expect(document.querySelectorAll('.sheet-panel.sheet-peek').length).toBe(2));
+    const syms = Array.from(document.querySelectorAll('.sheet-sym')).map((e) => e.textContent);
     expect(syms).toContain('load');
-    expect(document.querySelector('.lsp-sheet-back')).toBeTruthy();
+    expect(document.querySelector('.sheet-back')).toBeTruthy();
+  });
+});
+
+// The stack holds sheets of different kinds, so following a reference doesn't
+// have to stop at ±2 lines of it: the location's path opens that whole file on
+// the same stack, and the file's code is peekable in turn (design/side-sheets.md).
+describe('peek → file sheet', () => {
+  it("opens the location's whole file on the same stack, at the referenced line", async () => {
+    const api = installApi({
+      readTaskFile: vi.fn().mockImplementation((_t: string, path: string, from?: number) =>
+        from == null
+          ? Promise.resolve({ path, content: 'a\nb\nfunction use(w: Widget) {\nd\n', totalLines: 4 })
+          : Promise.resolve({ path, fromLine: from, lines: ['x'], totalLines: 100 }),
+      ),
+    });
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve(
+        p.kind === 'references'
+          ? {
+              supported: true,
+              kind: 'references',
+              locations: [{ path: 'src/bar.ts', line: 3, character: 9, preview: 'function use(w: Widget) {' }],
+            }
+          : { supported: true, kind: 'definition', locations: [] },
+      ),
+    );
+    render(
+      <SheetStack
+        initial={{ kind: 'peek', target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />,
+    );
+
+    const path = await screen.findByText('src/bar.ts');
+    await userEvent.click(path);
+
+    // A file sheet is stacked on the peek — read from the task's own clone (the
+    // tree the peek resolved in), not the project working tree.
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
+    expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/bar.ts');
+    expect(document.querySelector('.sheet-panel.sheet-peek')).toBeTruthy(); // the peek is still under it
+    expect(document.querySelector('.sheet-title')?.textContent).toBe('src/bar.ts');
+    // The referenced line is the one marked, and the file's code carries the
+    // line numbers a selection needs to be asked about.
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file tr.target')).toBeTruthy());
+    expect(document.querySelector('.sheet-panel.sheet-file tr.target')?.getAttribute('data-ln')).toBe('3');
+    expect(document.querySelector('.sheet-panel.sheet-file .linetext[data-code-line="3"]')).toBeTruthy();
   });
 });

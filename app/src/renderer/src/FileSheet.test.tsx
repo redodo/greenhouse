@@ -27,17 +27,17 @@ describe('doc reference → side sheet', () => {
 
     // Nothing is fetched or shown until the human asks for it.
     expect(api.readAttachmentText).not.toHaveBeenCalled();
-    expect(document.querySelector('.doc-sheet')).toBeNull();
+    expect(document.querySelector('.sheet-panel.sheet-file')).toBeNull();
 
     await userEvent.click(screen.getByText('Design notes'));
 
     expect(api.readAttachmentText).toHaveBeenCalledWith('attachment://doc/abc-123.md');
-    await waitFor(() => expect(document.querySelector('.doc-sheet-body h1')).toBeTruthy());
-    const body = document.querySelector('.doc-sheet-body') as HTMLElement;
+    await waitFor(() => expect(document.querySelector('.sheet-body-file h1')).toBeTruthy());
+    const body = document.querySelector('.sheet-body-file') as HTMLElement;
     expect(body.querySelector('h1')?.textContent).toBe('Heading');
     expect(body.querySelector('strong')?.textContent).toBe('bold');
     // The doc's repo path heads the sheet — not the link's label.
-    const head = document.querySelector('.doc-sheet-title') as HTMLElement;
+    const head = document.querySelector('.sheet-title') as HTMLElement;
     expect(head.textContent).toBe('design/notes.md');
     expect(head.className).toContain('path');
   });
@@ -46,8 +46,8 @@ describe('doc reference → side sheet', () => {
     installApi(async () => 'doc body');
     render(<Markdown source={'[notes.md](attachment://file/abc-123.md)'} />);
     await userEvent.click(screen.getByText('notes.md'));
-    await waitFor(() => expect(document.querySelector('.doc-sheet')).toBeTruthy());
-    const head = document.querySelector('.doc-sheet-title') as HTMLElement;
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
+    const head = document.querySelector('.sheet-title') as HTMLElement;
     expect(head.textContent).toBe('notes.md');
     expect(head.className).not.toContain('path');
   });
@@ -56,11 +56,11 @@ describe('doc reference → side sheet', () => {
     installApi(async () => 'doc body');
     render(<Markdown source={REPLY} />);
     await userEvent.click(screen.getByText('Design notes'));
-    await waitFor(() => expect(document.querySelector('.doc-sheet')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
 
     fireEvent.keyDown(window, { key: 'Escape' });
     // 160ms exit animation, then unmount.
-    await waitFor(() => expect(document.querySelector('.doc-sheet')).toBeNull());
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeNull());
   });
 
   it('reports a read failure instead of rendering an empty sheet', async () => {
@@ -70,7 +70,7 @@ describe('doc reference → side sheet', () => {
     render(<Markdown source={REPLY} />);
     await userEvent.click(screen.getByText('Design notes'));
     await waitFor(() =>
-      expect(document.querySelector('.doc-sheet-body')?.textContent).toContain(
+      expect(document.querySelector('.sheet-body-file')?.textContent).toContain(
         'not a Markdown attachment',
       ),
     );
@@ -106,9 +106,9 @@ describe('repo-file doc reference (revision-aware)', () => {
 
     await userEvent.click(screen.getByText('Design notes'));
     expect(api.readCodebaseFile).toHaveBeenCalledWith('proj1', 'design/notes.md', 'deadbeef');
-    await waitFor(() => expect(document.querySelector('.doc-sheet-body h1')?.textContent).toBe('Plan'));
+    await waitFor(() => expect(document.querySelector('.sheet-body-file h1')?.textContent).toBe('Plan'));
 
-    const head = document.querySelector('.doc-sheet-title') as HTMLElement;
+    const head = document.querySelector('.sheet-title') as HTMLElement;
     expect(head.textContent).toBe('design/notes.md');
     expect(head.className).toContain('path');
     expect(document.querySelector('.doc-sheet-rev')).toBeTruthy();
@@ -151,8 +151,8 @@ describe('repo-file doc reference (revision-aware)', () => {
     await userEvent.click(screen.getByText('migration plan'));
     // Resolved relative to the linking doc's own directory, at its same commit.
     expect(api.readCodebaseFile).toHaveBeenLastCalledWith('proj1', 'design/migration.md', 'deadbeef');
-    await waitFor(() => expect(document.querySelectorAll('.doc-sheet').length).toBe(2));
-    const titles = Array.from(document.querySelectorAll('.doc-sheet-title')).map((e) => e.textContent);
+    await waitFor(() => expect(document.querySelectorAll('.sheet-panel.sheet-file').length).toBe(2));
+    const titles = Array.from(document.querySelectorAll('.sheet-title')).map((e) => e.textContent);
     expect(titles).toEqual(['design/notes.md', 'design/migration.md']);
   });
 
@@ -166,13 +166,62 @@ describe('repo-file doc reference (revision-aware)', () => {
     await userEvent.click(screen.getByText('Design notes'));
     await waitFor(() => expect(screen.getByText('migration plan')).toBeTruthy());
     await userEvent.click(screen.getByText('migration plan'));
-    await waitFor(() => expect(document.querySelectorAll('.doc-sheet').length).toBe(2));
+    await waitFor(() => expect(document.querySelectorAll('.sheet-panel.sheet-file').length).toBe(2));
 
     fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(document.querySelectorAll('.doc-sheet').length).toBe(1));
-    expect(document.querySelector('.doc-sheet-title')?.textContent).toBe('design/notes.md');
+    await waitFor(() => expect(document.querySelectorAll('.sheet-panel.sheet-file').length).toBe(1));
+    expect(document.querySelector('.sheet-title')?.textContent).toBe('design/notes.md');
 
     fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(document.querySelector('.doc-sheet')).toBeNull());
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeNull());
+  });
+});
+
+// The other direction of the multiplication: a file sheet's code is a code
+// surface, so it peeks like the diff does — a doc → source → symbol trail all on
+// one stack (design/side-sheets.md).
+describe('file sheet → peek', () => {
+  it('clicks an identifier in a file sheet to push a peek onto the same stack', async () => {
+    const api = installRepoApi({
+      'design/notes.md': 'See [the impl](../src/foo.txt) for details.',
+      // No known language, so the code cell's text stays one un-fragmented node
+      // and the stubbed caret lands predictably.
+      'src/foo.txt': 'const w = load();\n',
+    });
+    (api as unknown as { lspQueryCodebase: unknown }).lspQueryCodebase = vi
+      .fn()
+      .mockImplementation(async (_p: string, _r: unknown, p: { kind: string }) => ({
+        supported: true,
+        kind: p.kind,
+        locations: [],
+      }));
+    const url = repoFileUrl('proj1', 'deadbeef', 'design/notes.md');
+    render(<Markdown source={`See [Design notes](${url}).`} />);
+    await userEvent.click(screen.getByText('Design notes'));
+    await userEvent.click(await screen.findByText('the impl'));
+
+    const span = await waitFor(() => {
+      const el = document.querySelector('.sheet-panel.sheet-file .linetext') as HTMLElement;
+      expect(el?.textContent).toBe('const w = load();');
+      return el;
+    });
+    // jsdom has no caretRangeFromPoint; place the caret inside 'load' (col 10).
+    const range = document.createRange();
+    range.setStart(span.firstChild!, 11);
+    range.collapse(true);
+    (document as unknown as { caretRangeFromPoint: () => Range }).caretRangeFromPoint = () => range;
+    fireEvent.click(span);
+
+    // A peek is stacked on the two file sheets, looked up in the same project +
+    // commit the file itself was read at — not some other tree.
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-peek')).toBeTruthy());
+    expect(document.querySelector('.sheet-sym')?.textContent).toBe('load');
+    expect(document.querySelectorAll('.sheet-panel').length).toBe(3);
+    expect(
+      (api as unknown as { lspQueryCodebase: { mock: { calls: unknown[][] } } }).lspQueryCodebase.mock.calls[0].slice(
+        0,
+        2,
+      ),
+    ).toEqual(['proj1', 'deadbeef']);
   });
 });

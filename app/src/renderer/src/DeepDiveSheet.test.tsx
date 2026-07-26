@@ -2,7 +2,10 @@ import React from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { LspSheet, selectionInSnippet, type LspTarget } from './lsp-peek';
+import { selectionInCode } from './lsp-peek';
+import SheetStack from './sheet-stack';
+import { renderSheetMarkdown } from './markdown';
+import type { LspTarget } from './sheets';
 import type { SideQuestion } from './env';
 
 // "Deep dive: ask the agent about this" (design/review-view.md §7): select code
@@ -106,7 +109,13 @@ async function snippetWindow(): Promise<HTMLElement> {
 }
 
 async function openPeek(): Promise<HTMLElement> {
-  render(<LspSheet source={{ kind: 'task', taskId: 'task-1' }} target={target} onClose={() => {}} />);
+  render(
+    <SheetStack
+      initial={{ kind: 'peek', target, source: { kind: 'task', taskId: 'task-1' } }}
+      onClose={() => {}}
+      renderMarkdown={renderSheetMarkdown}
+    />,
+  );
   return snippetWindow();
 }
 
@@ -119,14 +128,14 @@ async function endSelectionGesture(root: HTMLElement): Promise<void> {
   });
 }
 
-describe('selectionInSnippet', () => {
+describe('selectionInCode', () => {
   it('reads only the code text, not the line-number gutter', async () => {
     installApi();
     const root = await openPeek();
     // whole of line 2 and the first 8 chars of line 3
     selectLines(root, 2, 0, 3, 8);
 
-    const picked = selectionInSnippet(root, document.getSelection());
+    const picked = selectionInCode(root, document.getSelection());
     expect(picked).toEqual({
       startLine: 2,
       endLine: 3,
@@ -143,21 +152,21 @@ describe('selectionInSnippet', () => {
   it('ignores a collapsed selection and one that is pure whitespace', async () => {
     installApi();
     const root = await openPeek();
-    expect(selectionInSnippet(root, document.getSelection())).toBeNull(); // nothing selected
+    expect(selectionInCode(root, document.getSelection())).toBeNull(); // nothing selected
     selectLines(root, 3, 0, 3, 2); // the line's leading indent only
-    expect(selectionInSnippet(root, document.getSelection())).toBeNull();
+    expect(selectionInCode(root, document.getSelection())).toBeNull();
   });
 
   it('ignores a selection that started outside the snippet', async () => {
     installApi();
     const root = await openPeek();
-    const outside = document.querySelector('.lsp-sheet-head') as HTMLElement;
+    const outside = document.querySelector('.sheet-head') as HTMLElement;
     const range = document.createRange();
     range.selectNodeContents(outside);
     const sel = document.getSelection()!;
     sel.removeAllRanges();
     sel.addRange(range);
-    expect(selectionInSnippet(root, sel)).toBeNull();
+    expect(selectionInCode(root, sel)).toBeNull();
   });
 });
 
@@ -174,10 +183,10 @@ describe('deep-dive ask button', () => {
     await userEvent.click(btn);
 
     // Stacked on top of the peek, not replacing it.
-    await waitFor(() => expect(document.querySelectorAll('.lsp-sheet').length).toBe(2));
+    await waitFor(() => expect(document.querySelectorAll('.sheet-panel.sheet-peek').length).toBe(2));
     expect(screen.getByText('Agent deep dive')).toBeTruthy();
     // the sheet is headed by what's being asked about
-    expect(document.querySelectorAll('.lsp-sheet-loc')[1]?.textContent).toBe('src/greet.js:2');
+    expect(document.querySelectorAll('.sheet-loc')[1]?.textContent).toBe('src/greet.js:2');
     // The chat for this anchor is looked up, not created — nothing is asked
     // until the human actually sends something.
     expect(api.listSideQuestions).toHaveBeenCalledWith('task-1');
@@ -199,10 +208,10 @@ describe('deep-dive ask button', () => {
       })),
     });
     render(
-      <LspSheet
-        source={{ kind: 'codebase', projectId: 'p1', revision: null }}
-        target={target}
+      <SheetStack
+        initial={{ kind: 'peek', target, source: { kind: 'codebase', projectId: 'p1', revision: null } }}
         onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
       />,
     );
     const root = await snippetWindow();
@@ -316,6 +325,61 @@ describe('deep-dive chat', () => {
       expect(document.querySelector('.dd-error')?.textContent).toBe(
         "this request's agent is no longer running (MERGED)",
       ),
+    );
+  });
+});
+
+// An answer is agent-authored Markdown like any other, so it can reference a doc
+// the way a review reply does (the orchestrator rewrites the link to
+// `repo-file://` on the way in) — and being rendered inside the stack, that
+// reference opens *on* the stack rather than portaling a second scrim over it
+// (design/side-sheets.md).
+describe('a doc reference in the agent answer', () => {
+  it('stacks the doc on the same trail instead of opening its own scrim', async () => {
+    const url = `repo-file://proj1/${'abc1234'}/${encodeURIComponent('design/notes.md')}`;
+    const api = installApi({
+      readCodebaseFile: vi.fn().mockResolvedValue({
+        path: 'design/notes.md',
+        size: 8,
+        truncated: false,
+        binary: false,
+        content: '# Plan\n',
+      }),
+      listCodebaseRevisions: vi.fn().mockResolvedValue({ branches: [], currentBranch: null }),
+      listSideQuestions: vi.fn().mockResolvedValue([
+        {
+          id: 'q1',
+          task_id: 'task-1',
+          file: 'src/greet.js',
+          start_line: 2,
+          end_line: 2,
+          snippet: '  // say hello to the caller',
+          head_commit: 'abc1234',
+          created_at: 1,
+          updated_at: 2,
+          messages: [
+            { id: 'm1', author: 'human', body: 'why?', turn_id: 't1', created_at: 3 },
+            { id: 'm2', author: 'agent', body: `Because of [the plan](${url}).`, turn_id: 't1', created_at: 4 },
+          ],
+        },
+      ]),
+    });
+    const root = await openPeek();
+    selectLines(root, 2, 0, 2, 28);
+    await endSelectionGesture(root);
+    await userEvent.click(await screen.findByRole('button', { name: 'Deep dive: Ask agent about this' }));
+    await waitFor(() => expect(screen.getByText('the plan')).toBeTruthy());
+
+    await userEvent.click(screen.getByText('the plan'));
+
+    // Three sheets on ONE scrim: the peek, the chat, and the doc.
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
+    expect(document.querySelectorAll('.sheet-panel').length).toBe(3);
+    expect(document.querySelectorAll('.sheet-scrim').length).toBe(1);
+    expect((api as unknown as { readCodebaseFile: ReturnType<typeof vi.fn> }).readCodebaseFile).toHaveBeenCalledWith(
+      'proj1',
+      'design/notes.md',
+      'abc1234',
     );
   });
 });

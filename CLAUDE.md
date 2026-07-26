@@ -226,9 +226,19 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   (agent commits, rebase) — see [`review-view.md`](./design/review-view.md) §5 for the line-mapping
   algorithm and `orchestrator/src/git.js`'s `migrateLine` for the implementation.
   A bad migration is a display bug only; the anchor is never lost.
+- The review's side sheets are **one stack** (`sheet-stack.tsx`) holding entries
+  of three kinds — an LSP **peek**, an agent **deep dive**, a whole **file** — over
+  one scrim, with the frame/header/Escape/fan-out shared in `sheets.tsx`. Any
+  sheet can push any kind on top of any other, and every surface that renders
+  code offers the same two gestures (click an identifier → peek, select a span →
+  ask), built once in `lsp-peek.tsx` and wired into the diff, the Codebase file
+  view, peek snippets and file sheets alike. Read
+  [`side-sheets.md`](./design/side-sheets.md) for the kinds, the trigger matrix
+  and why `ask` is withheld off the *source* (only a task's own clone is the tree
+  the agent has).
 - A **side question** is the other way to reach the agent from the review, for
-  an explanation rather than a change: select code in an LSP-peek snippet →
-  *"Deep dive: Ask agent about this"* → a chat sheet stacked on the peek
+  an explanation rather than a change: select code anywhere code is shown →
+  *"Deep dive: Ask agent about this"* → a chat sheet on that stack
   (`DeepDiveSheet.tsx`, tables `side_question`/`side_message`). It takes a real
   turn (`reason='side_question'`) but is explicitly *not* work: the task keeps
   its lifecycle for the duration, the chat stays out of the conversation

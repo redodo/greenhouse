@@ -1,0 +1,242 @@
+import React, { useEffect, useRef, useState } from 'react';
+import CodebaseRevisionPicker from './CodebaseRevisionPicker';
+import CodeView from './CodeView';
+import { langFor } from './highlight';
+import { codeGestures, useAskSelection } from './lsp-peek';
+import {
+  SheetPanel,
+  fileTargetSource,
+  useCodeSheets,
+  useSheets,
+  type FileLinkContext,
+  type FileTarget,
+  type SheetApi,
+  type SheetFrameProps,
+} from './sheets';
+import type { CodebaseFile } from './env';
+
+// The file sheet: one whole file, read live and shown on the stack. Opened from
+// anywhere a file is *named* —
+//  - a doc reference in agent-authored text (mcp-contract.md §7), clicked in any
+//    rendered Markdown (markdown.tsx's docRef/resolveDocTarget);
+//  - a location row in an LSP peek, which is a place in a file and now opens it;
+//  - a diff file's header, for reading the parts the diff doesn't show.
+// See design/side-sheets.md for the whole trigger matrix; the frame, the stack
+// and the scrim are shared with every other sheet (sheets.tsx).
+//
+// The three FileTarget flavours differ only in where the bytes come from (see
+// sheets.tsx). What they have in common is what makes this worth sharing: a
+// Markdown file renders through the app's own Markdown (so its images enlarge
+// and its own links stack another sheet), and anything else renders through the
+// shared <CodeView> — which means the same identifier-click and select-to-ask
+// gestures as the diff, against whichever tree the file was read from.
+
+function dirOf(p: string): string {
+  const i = p.lastIndexOf('/');
+  return i === -1 ? '' : p.slice(0, i);
+}
+
+// Resolve a Markdown link's raw target against `dir` (the linking doc's own
+// containing directory), both repo-relative, posix-style — handling `./`/
+// `../` segments and a leading `/` (repo-root-relative).
+export function resolveRepoPath(dir: string, href: string): string {
+  const rooted = href.startsWith('/');
+  const parts = (rooted ? [] : dir ? dir.split('/') : []).concat((rooted ? href.slice(1) : href).split('/'));
+  const out: string[] = [];
+  for (const part of parts) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return out.join('/');
+}
+
+// `repo-file://<project>/<commit>/<url-encoded/repo/path>` (attachments.js) —
+// every segment individually percent-encoded, so a path with slashes stays a
+// single opaque path.
+export function parseRepoFileUrl(url: string): { projectId: string; commit: string; path: string } | null {
+  const m = /^repo-file:\/\/([^/]+)\/([^/]+)\/(.+)$/.exec(url);
+  if (!m) return null;
+  try {
+    return { projectId: decodeURIComponent(m[1]), commit: decodeURIComponent(m[2]), path: decodeURIComponent(m[3]) };
+  } catch {
+    return null;
+  }
+}
+
+// An IPC rejection arrives wrapped ("Error invoking remote method 'x': Error:
+// the real reason") — show just the reason.
+function reason(e: unknown): string {
+  return (e instanceof Error ? e.message : String(e)).replace(/^.*?Error:\s*/, '');
+}
+
+// Matches the orchestrator's own cap for a Codebase read (MAX_CODEBASE_FILE_SIZE),
+// so a task file and a repo file refuse to render at the same size.
+const MAX_FILE_CHARS = 2 * 1024 * 1024;
+
+function isMarkdownPath(p: string): boolean {
+  return /\.(md|markdown)$/i.test(p);
+}
+
+// How a file sheet renders a Markdown body. Injected by the caller rather than
+// importing markdown.tsx here, which would make the two modules import each
+// other — `sheets` is what lets a link inside the doc stack another sheet on
+// this same stack instead of opening an independent one.
+export type RenderMarkdown = (
+  text: string,
+  ctx: FileLinkContext | undefined,
+  sheets: SheetApi | null,
+) => React.ReactNode;
+
+// One file sheet. Each level owns its own fetch/revision state so a deeper sheet
+// loads independently while the ones it sits on stay put.
+export function FilePanel({
+  target,
+  renderMarkdown,
+  ...frame
+}: {
+  target: FileTarget;
+  renderMarkdown: RenderMarkdown;
+} & SheetFrameProps): React.ReactElement {
+  const sheets = useSheets();
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Only a 'repo' target has a revision to pick; starts at the one it was
+  // opened with (the commit the reference resolved to, or the parent doc's
+  // own revision for a nested link) and can be changed independently per
+  // sheet from there.
+  const [revision, setRevision] = useState<string | null>(target.kind === 'repo' ? target.revision : null);
+  useEffect(() => {
+    setRevision(target.kind === 'repo' ? target.revision : null);
+  }, [target]);
+
+  const [state, setState] = useState<{ text?: string; data?: CodebaseFile; error?: string }>({});
+  useEffect(() => {
+    let live = true;
+    setState({});
+    const done = (data: CodebaseFile): void => {
+      if (live) setState({ data });
+    };
+    const fail = (e: unknown): void => {
+      if (live) setState({ error: reason(e) });
+    };
+    if (target.kind === 'attachment') {
+      window.api
+        .readAttachmentText(target.url)
+        .then((text) => live && setState({ text }))
+        .catch(fail);
+    } else if (target.kind === 'task') {
+      // The task's reviewed tree — same read the peek snippets use, so a file
+      // followed out of a diff is the file the agent worked on. readTaskFile
+      // serves the peek's line windows and so hands back raw text with no
+      // binary/size verdict of its own; a whole-file read needs both, or a diff
+      // header pointing at a PNG would render it as mojibake.
+      window.api
+        .readTaskFile(target.taskId, target.path)
+        .then((r) => {
+          const content = r.content ?? '';
+          done({
+            path: target.path,
+            size: content.length,
+            truncated: content.length > MAX_FILE_CHARS,
+            binary: content.slice(0, 8000).includes('\u0000'),
+            content,
+          });
+        })
+        .catch(fail);
+    } else {
+      window.api.readCodebaseFile(target.projectId, target.path, revision).then(done).catch(fail);
+    }
+    return () => {
+      live = false;
+    };
+  }, [target, revision]);
+
+  const path = target.kind === 'attachment' ? null : target.path;
+  const title = target.kind === 'attachment' ? target.title : target.path;
+  const isPath = target.kind === 'attachment' ? target.isPath : true;
+  // A repo file's own links resolve against it; a task file's do too, but only
+  // the codebase read is revision-addressable, so leave those as plain text
+  // rather than pointing them at a revision that isn't the clone's.
+  const fileContext: FileLinkContext | undefined =
+    target.kind === 'repo' ? { projectId: target.projectId, revision, dir: dirOf(target.path) } : undefined;
+
+  // The code in a file sheet is as live as the code in the diff: identifiers
+  // peek, and a selection can be deep-dived when the sheet is showing the very
+  // tree the agent is working in (a `task` file). A `repo` file read at some
+  // other revision is peekable but not askable — the agent would be answering
+  // about lines it can't see.
+  const source = fileTargetSource(target.kind === 'repo' ? { ...target, revision } : target);
+  const code = useCodeSheets(source);
+  const { button: askButton, onMouseUp } = useAskSelection(rootRef, code?.ask ?? null, path ?? '');
+
+  // Scroll a line-anchored open (a peek's location row) into view once the
+  // content is actually there to scroll to.
+  const line = target.kind === 'attachment' ? undefined : target.line;
+  useEffect(() => {
+    if (!line || !state.data) return;
+    rootRef.current?.querySelector(`tr[data-ln="${line}"]`)?.scrollIntoView({ block: 'center' });
+  }, [line, state.data]);
+
+  let body: React.ReactNode;
+  if (state.error != null) {
+    body = <p className="doc-sheet-empty">Could not read this document ({state.error}).</p>;
+  } else if (target.kind === 'attachment') {
+    body =
+      state.text == null ? (
+        <p className="doc-sheet-empty">Loading…</p>
+      ) : state.text.trim() ? (
+        renderMarkdown(state.text, undefined, sheets)
+      ) : (
+        <p className="doc-sheet-empty">This document is empty.</p>
+      );
+  } else if (!state.data) {
+    body = <p className="doc-sheet-empty">Loading…</p>;
+  } else if (state.data.binary) {
+    body = <p className="doc-sheet-empty">Binary file — not shown.</p>;
+  } else if (state.data.truncated) {
+    body = <p className="doc-sheet-empty">File too large to display.</p>;
+  } else if (!state.data.content.trim()) {
+    body = <p className="doc-sheet-empty">This file is empty.</p>;
+  } else if (isMarkdownPath(target.path)) {
+    body = renderMarkdown(state.data.content, fileContext, sheets);
+  } else {
+    const content = state.data.content;
+    const lines = (content.endsWith('\n') ? content.slice(0, -1) : content).split('\n');
+    body = (
+      <CodeView
+        lines={lines}
+        lang={langFor(target.path)}
+        targetLine={line ?? null}
+        tableClassName="codebase-lines"
+        lsp={source && code ? codeGestures(source, target.path, code.peek) : undefined}
+      />
+    );
+  }
+
+  return (
+    <SheetPanel
+      kind="file"
+      ariaLabel={title}
+      title={
+        <span className={`sheet-title${isPath ? ' path' : ''}`} title={title}>
+          {title}
+        </span>
+      }
+      extra={
+        target.kind === 'repo' ? (
+          <div className="doc-sheet-rev">
+            <CodebaseRevisionPicker projectId={target.projectId} revision={revision} onChange={setRevision} />
+          </div>
+        ) : undefined
+      }
+      {...frame}
+    >
+      <div className="doc-sheet-content" ref={rootRef} onMouseUp={onMouseUp}>
+        {body}
+      </div>
+      {askButton}
+    </SheetPanel>
+  );
+}
+
+export default FilePanel;

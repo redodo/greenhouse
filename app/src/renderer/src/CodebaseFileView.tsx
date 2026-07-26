@@ -3,14 +3,10 @@ import type { CodebaseFile } from './env';
 import { langFor } from './highlight';
 import CodeView from './CodeView';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
-import {
-  LspSheet,
-  identifierAtPoint,
-  updateResolvableHighlight,
-  warmResolvable,
-  hideTokenHighlight,
-  type LspTarget,
-} from './lsp-peek';
+import { codeGestures, warmResolvable, hideTokenHighlight } from './lsp-peek';
+import SheetStack from './sheet-stack';
+import { renderSheetMarkdown } from './markdown';
+import type { LspSource, SheetEntry } from './sheets';
 
 const FIND_HL = 'code-find';
 
@@ -117,52 +113,31 @@ export default function CodebaseFileView({
   const noTrailingNewline = !!data && !data.binary && !data.truncated && !!data.content && !data.content.endsWith('\n');
 
   // ---- LSP peek: click an identifier → definition / references / type ------
-  // Same gesture and side sheet as the review view (lsp-peek.tsx), but sourced
-  // from the Codebase tab's project + selected revision rather than a task's
-  // clone, so lookups resolve in whichever tree is on screen.
-  const [peek, setPeek] = useState<LspTarget | null>(null);
-  // Stable identity across re-renders — the peek's data-fetch effect depends
-  // on `source` by reference, so a fresh literal here on every render would
+  // The same gestures and the same shared stack as the review diff
+  // (design/side-sheets.md), but sourced from the Codebase tab's project +
+  // selected revision rather than a task's clone, so lookups resolve in
+  // whichever tree is on screen. No agent behind a project, so no deep dive —
+  // `codeSheets` withholds it off the source kind alone.
+  const [sheet, setSheet] = useState<SheetEntry | null>(null);
+  // Stable identity across re-renders — a sheet's data-fetch effect depends on
+  // `source` by reference, so a fresh literal here on every render would
   // re-trigger it (and reset the sheet to "Looking up…") on any unrelated
   // re-render while it's open.
-  const peekSource = useMemo(
+  const source: LspSource | null = useMemo(
     () => (projectId ? { kind: 'codebase' as const, projectId, revision } : null),
     [projectId, revision],
   );
   const lsp = useMemo(
     () =>
-      filePath && projectId
-        ? {
-            onMouseMove: (e: React.MouseEvent) => {
-              const span = e.currentTarget as HTMLElement;
-              const tr = span.closest('tr[data-ln]');
-              const n = tr ? Number(tr.getAttribute('data-ln')) : 0;
-              if (!n) return hideTokenHighlight();
-              updateResolvableHighlight({ kind: 'codebase', projectId, revision }, filePath, n, span, e.clientX, e.clientY);
-            },
-            onMouseLeave: () => hideTokenHighlight(),
-            onClick: (e: React.MouseEvent) => {
-              if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-              const sel = window.getSelection();
-              if (sel && !sel.isCollapsed) return; // don't hijack a text selection
-              const span = e.currentTarget as HTMLElement;
-              const id = identifierAtPoint(span, e.clientX, e.clientY);
-              if (!id) return;
-              e.preventDefault();
-              hideTokenHighlight();
-              const tr = span.closest('tr[data-ln]');
-              const n = tr ? Number(tr.getAttribute('data-ln')) : 0;
-              if (!n) return;
-              setPeek({ file: filePath, word: id.word, line: n, character: id.start });
-            },
-          }
+      filePath && source
+        ? codeGestures(source, filePath, (target) => setSheet({ kind: 'peek', target, source }))
         : undefined,
-    [filePath, projectId, revision],
+    [filePath, source],
   );
   // Drop the imperative hover box if this pane unmounts mid-hover, and close a
-  // stale peek when the file or revision changes underneath it.
+  // stale sheet when the file or revision changes underneath it.
   useEffect(() => hideTokenHighlight, []);
-  useEffect(() => setPeek(null), [filePath, revision]);
+  useEffect(() => setSheet(null), [filePath, revision]);
   // Prefetch resolvability for the whole file on load so hovering an identifier
   // highlights it instantly rather than after the debounce + lookup; the
   // canceller drops queued work when the file/revision changes underneath it.
@@ -312,7 +287,9 @@ export default function CodebaseFileView({
           noTrailingNewline={noTrailingNewline}
         />
       </div>
-      {peek && peekSource && <LspSheet source={peekSource} target={peek} onClose={() => setPeek(null)} />}
+      {sheet && (
+        <SheetStack initial={sheet} renderMarkdown={renderSheetMarkdown} onClose={() => setSheet(null)} />
+      )}
     </div>
   );
 }

@@ -20,6 +20,7 @@ export type CodeCellLsp = {
 // diff varies its classes per add/del/select; a file view doesn't).
 export function CodeCell({
   html,
+  line,
   sign,
   onAddComment,
   addTitle,
@@ -27,6 +28,12 @@ export function CodeCell({
   noNewline,
 }: {
   html: string;
+  // This line's number in the tree the code came from, when it has one. Written
+  // to the code span as `data-code-line`, which is how a text selection is read
+  // back as code (lsp-peek.tsx's selectionInCode) for the "ask the agent about
+  // this" gesture. Omitted for a line with no such number — a diff's LEFT side
+  // or a deleted line — which is exactly what makes those unaskable.
+  line?: number;
   sign?: string;
   onAddComment?: (e: React.MouseEvent) => void;
   addTitle?: string;
@@ -45,6 +52,7 @@ export function CodeCell({
       {sign !== undefined && <span className="sign">{sign}</span>}
       <span
         className="linetext"
+        data-code-line={line}
         onClick={lsp?.onClick}
         onMouseMove={lsp?.onMouseMove}
         onMouseLeave={lsp?.onMouseLeave}
@@ -123,7 +131,12 @@ export default forwardRef<HTMLDivElement, CodeViewProps>(function CodeView(
               <tr className={`row ${targetLine === ln ? 'target' : ''}`} key={ln} data-ln={ln}>
                 <td className="ln">{ln}</td>
                 <td className="code">
-                  <CodeCell html={cellHtml} lsp={lsp} noNewline={noTrailingNewline && i === lines.length - 1} />
+                  <CodeCell
+                    html={cellHtml}
+                    line={ln}
+                    lsp={lsp}
+                    noNewline={noTrailingNewline && i === lines.length - 1}
+                  />
                 </td>
               </tr>
             );

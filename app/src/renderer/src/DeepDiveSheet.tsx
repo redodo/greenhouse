@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AttachmentStrip, useAttachments } from './attachments';
-import { Markdown } from './markdown';
 import RichTextArea from './richtext';
+import { SheetPanel, useSheets, type AskTarget, type SheetFrameProps } from './sheets';
+import type { RenderMarkdown } from './FileSheet';
 import type { SideQuestion } from './env';
 
 // "Deep dive: ask the agent about this" — the chat half of a side question
-// (design/review-view.md §7). The reviewer selects a span of code in a peek
-// snippet, and this opens as another sheet on the very same stack as the LSP
-// peek it was launched from (lsp-peek.tsx's LspSheet owns the stack; this is
-// just one panel in it, so ‹ steps back to the peek underneath).
+// (design/review-view.md §7). The reviewer selects a span of code anywhere code
+// is shown, and this opens as another sheet on the very same stack (see
+// design/side-sheets.md), so ‹ steps back to whatever it was launched from.
 //
 // It is a *side* channel: the question and the agent's answer live in their own
 // table, not in the request's conversation, and answering never moves the task
@@ -17,17 +17,10 @@ import type { SideQuestion } from './env';
 // sheet loses nothing, and re-selecting the same lines reopens it (the
 // orchestrator keys a question by file + line range).
 //
-// The snippet at the top is rendered by the caller (`renderSnippet`) rather
-// than imported here, the same dependency-injection DocSheet uses for its
-// Markdown body: it's lsp-peek.tsx's own ExpandableSnippet, and importing it
-// would make the two modules import each other.
-
-export type AskTarget = {
-  file: string;
-  startLine: number;
-  endLine: number;
-  text: string; // the selected code itself — what the agent is asked about
-};
+// The snippet at the top and the Markdown renderer for the messages are both
+// injected by the caller rather than imported here — the first is lsp-peek.tsx's
+// own CodeSnippet, the second markdown.tsx's Markdown, and importing either
+// would put this module in a cycle with the stack that renders it.
 
 // An IPC rejection arrives wrapped ("Error invoking remote method 'x': Error:
 // the real reason") — show just the reason.
@@ -38,26 +31,16 @@ function reason(e: unknown): string {
 export function DeepDivePanel({
   taskId,
   target,
-  depth,
-  active,
-  leaving,
-  canBack,
-  onBack,
-  onCloseAll,
-  onActivate,
   renderSnippet,
+  renderMarkdown,
+  ...frame
 }: {
   taskId: string;
   target: AskTarget;
-  depth: number;
-  active: boolean;
-  leaving: boolean;
-  canBack: boolean;
-  onBack: () => void;
-  onCloseAll: () => void;
-  onActivate: () => void;
   renderSnippet: () => React.ReactNode;
-}): React.ReactElement {
+  renderMarkdown: RenderMarkdown;
+} & SheetFrameProps): React.ReactElement {
+  const sheets = useSheets();
   const [question, setQuestion] = useState<SideQuestion | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -142,85 +125,65 @@ export function DeepDivePanel({
       : `${target.file}:${target.startLine}-${target.endLine}`;
 
   return (
-    <div
-      className={`lsp-slot${active ? '' : ' inactive'}${leaving ? ' leaving' : ''}`}
-      style={{ '--stack-depth': depth } as React.CSSProperties}
-      onMouseDown={(e) => {
-        e.stopPropagation(); // interacting with any sheet must not dismiss the stack
-        if (!active && !leaving) onActivate();
-      }}
+    <SheetPanel
+      kind="peek"
+      ariaLabel="Agent deep dive"
+      title={<span className="sheet-sym dd-title">Agent deep dive</span>}
+      // What's being asked about, in the header — same place the peek puts
+      // where you clicked.
+      loc={loc}
+      bodyClassName="dd-body"
+      {...frame}
     >
-      <aside className={`lsp-sheet${leaving ? ' closing' : ''}`} role="dialog" aria-label="Agent deep dive">
-        <header className="lsp-sheet-head">
-          {canBack && (
-            <button className="rail-icon-btn lsp-sheet-back" onClick={onBack} title="Back (Esc)">
-              ‹
-            </button>
-          )}
-          <span className="lsp-sheet-sym dd-title">Agent deep dive</span>
-          {/* What's being asked about, in the header — same place the peek puts
-              where you clicked. */}
-          <span className="lsp-sheet-loc" title={target.file}>
-            {loc}
-          </span>
-          <button className="rail-icon-btn lsp-sheet-close" onClick={onCloseAll} title="Close (Esc)">
-            ✕
-          </button>
-        </header>
-        <div className="lsp-sheet-body dd-body">
-          <div className="dd-code">{renderSnippet()}</div>
+      <div className="dd-code">{renderSnippet()}</div>
 
-          <div className="dd-chat">
-            {messages.map((m) => (
-              <div key={m.id} className={`dd-msg ${m.author}`}>
-                <span className="who">{m.author === 'human' ? 'You' : 'Agent'}</span>
-                <div className="body msg-md">
-                  <Markdown source={m.body} />
-                </div>
-              </div>
-            ))}
-            {waiting && (
-              <div className="dd-msg agent pending">
-                <span className="who">Agent</span>
-                <div className="body">
-                  <span className="spinner" /> Thinking…
-                </div>
-              </div>
-            )}
-            {!messages.length && (
-              <p className="dd-empty">
-                Ask about the selected code — the agent answers here without touching the branch.
-              </p>
-            )}
-            <div ref={endRef} />
+      <div className="dd-chat">
+        {messages.map((m) => (
+          <div key={m.id} className={`dd-msg ${m.author}`}>
+            <span className="who">{m.author === 'human' ? 'You' : 'Agent'}</span>
+            {/* An answer may link a doc or a file it wants read — those open on
+                this same stack, not in a second scrim of their own. */}
+            <div className="body msg-md">{renderMarkdown(m.body, undefined, sheets)}</div>
           </div>
-
-          {error && <p className="dd-error">{error}</p>}
-
-          <div className="dd-compose">
-            <RichTextArea
-              autoFocus
-              minRows={2}
-              value={draft}
-              placeholder={
-                messages.length
-                  ? 'Reply… (drop a file or paste a screenshot to attach)'
-                  : 'Ask the agent about this…'
-              }
-              onChange={setDraft}
-              onFiles={attach.addFiles}
-              onSubmit={send}
-            />
-            <AttachmentStrip attach={attach} />
-            <div className="dd-actions">
-              <button onClick={send} disabled={sending || (!draft.trim() && attach.isEmpty)}>
-                {sending ? 'Sending…' : 'Send'}
-              </button>
+        ))}
+        {waiting && (
+          <div className="dd-msg agent pending">
+            <span className="who">Agent</span>
+            <div className="body">
+              <span className="spinner" /> Thinking…
             </div>
           </div>
+        )}
+        {!messages.length && (
+          <p className="dd-empty">
+            Ask about the selected code — the agent answers here without touching the branch.
+          </p>
+        )}
+        <div ref={endRef} />
+      </div>
+
+      {error && <p className="dd-error">{error}</p>}
+
+      <div className="dd-compose">
+        <RichTextArea
+          autoFocus
+          minRows={2}
+          value={draft}
+          placeholder={
+            messages.length ? 'Reply… (drop a file or paste a screenshot to attach)' : 'Ask the agent about this…'
+          }
+          onChange={setDraft}
+          onFiles={attach.addFiles}
+          onSubmit={send}
+        />
+        <AttachmentStrip attach={attach} />
+        <div className="dd-actions">
+          <button onClick={send} disabled={sending || (!draft.trim() && attach.isEmpty)}>
+            {sending ? 'Sending…' : 'Send'}
+          </button>
         </div>
-      </aside>
-    </div>
+      </div>
+    </SheetPanel>
   );
 }
 

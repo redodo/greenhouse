@@ -2,15 +2,24 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LspLocation, LspResult, LspStatus } from './env';
 import { langFor, highlightLine } from './highlight';
-import CodeView, { type CodeMark } from './CodeView';
-import DeepDivePanel, { type AskTarget } from './DeepDiveSheet';
+import CodeView, { type CodeCellLsp, type CodeMark } from './CodeView';
+import {
+  SheetPanel,
+  useCodeSheets,
+  type AskSelection,
+  type CodeSelection,
+  type LspSource,
+  type LspTarget,
+  type SheetFrameProps,
+} from './sheets';
 
 // Review-time "click an identifier → definition / references"
 // (design/lsp-review-spike.md). This file owns the client half: resolving the
 // clicked column, extracting the identifier under it, the hover affordance that
-// highlights the token you're about to inspect, and the side sheet that renders
+// highlights the token you're about to inspect, and the peek panel that renders
 // the language server's answer so the reviewer can inspect a symbol without
-// leaving their place in the diff.
+// leaving their place in the diff. The stack the panel lives in is not this
+// file's business — see sheet-stack.tsx.
 //
 // The sheet shows exactly two sections, definition and references, with the
 // definition filtered out of the references (`includeDeclaration` puts it in
@@ -194,20 +203,10 @@ export function identifierAtPoint(
   return identifierAt(span.textContent ?? '', col);
 }
 
-export type LspTarget = {
-  file: string;
-  word: string;
-  line: number; // 1-based line in the head clone (RIGHT-side newNo)
-  character: number; // 0-based column (identifier start)
-};
-
-// The tree a peek runs against. The review view peeks a task's reviewed clone;
-// the Codebase tab peeks a project's working tree (or the selected revision).
-// Both drive the exact same sheet/snippet UI — only which IPC backs the lookup
-// and the file reads differs, so it's captured here rather than forked.
-export type LspSource =
-  | { kind: 'task'; taskId: string }
-  | { kind: 'codebase'; projectId: string; revision: string | null };
+// The peek vocabulary now lives with the rest of the sheet vocabulary
+// (sheets.tsx) — re-exported here so the many call sites that think of these as
+// "the peek's types" don't all have to move.
+export type { LspSource, LspTarget } from './sheets';
 
 function querySource(
   source: LspSource,
@@ -441,14 +440,6 @@ export function warmResolvable(
   };
 }
 
-// Anything deeper in the stack is opened by pushing onto it: `peek` for the
-// identifier gesture, `ask` for the "deep dive" one. Snippets deep in the sheet
-// tree reach the stack through this context rather than threading callbacks
-// through every intermediate component. `ask` is null when there's nobody to
-// ask — the Codebase tab has no agent, and neither does a finished request.
-type StackApi = { peek: (t: LspTarget) => void; ask: ((a: AskSelection) => void) | null };
-const PeekContext = React.createContext<StackApi | null>(null);
-
 // A few lines above/below the hit line in the initial window, then more per
 // expand click. Keeping CONTEXT at 2 preserves the original 5-line origin
 // window (and the existing snapshot in the tests).
@@ -457,39 +448,32 @@ const SNIPPET_EXPAND = 10; // lines revealed per ⇈/⇊ click, GitHub-diff-styl
 // A deep-dive snippet shows ±3 lines around the selection, a touch more room
 // than a peek's ±2 — it's read on its own, without the definition/references
 // below it to give context.
-const ASK_SNIPPET_CONTEXT = 3;
+export const ASK_SNIPPET_CONTEXT = 3;
 
 // ---- "Deep dive: ask the agent about this" --------------------------------
-// A text selection inside a snippet, resolved to code: which lines it covers,
-// the exact character span on each, and the selected text itself.
-export type SnippetSelection = {
-  startLine: number;
-  endLine: number;
-  text: string;
-  ranges: { line: number; start: number; end: number }[];
-};
 
-// What a deep-dive sheet is opened with: the chat's own anchor (AskTarget —
-// file + line range + the selected text, which is all the orchestrator stores)
-// plus the per-line spans needed to re-draw the selection in its snippet.
-export type AskSelection = AskTarget & { ranges: SnippetSelection['ranges'] };
-
-// Read a DOM selection made inside a snippet as *content*. Taking the
+// Read a DOM selection made in any rendered code as *content*. Taking the
 // selection's own toString() would drag the view's chrome in with it — the
 // lines are a <table>, so a multi-line sweep picks up the line-number gutter —
-// so this intersects the range with each line's `.linetext` span individually
-// and keeps only what's inside them. Returns null when the selection is
-// collapsed, escapes the snippet, or covers nothing but whitespace.
-export function selectionInSnippet(root: HTMLElement, sel: Selection | null): SnippetSelection | null {
+// so this intersects the range with each askable line's own `.linetext` span
+// individually and keeps only what's inside them. Returns null when the
+// selection is collapsed, escapes `root`, or covers nothing but whitespace.
+//
+// The lines it walks are the ones carrying `data-code-line` (set by CodeCell
+// from its `line` prop), *not* every line in `root`: in the diff only RIGHT-side
+// lines have a head-clone line number to anchor a question to, so a sweep that
+// crosses a deleted line simply skips it — same reader for a peek snippet, a
+// file sheet and both diff layouts.
+export function selectionInCode(root: HTMLElement, sel: Selection | null): CodeSelection | null {
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
   const doc = root.ownerDocument;
   const hits: { line: number; start: number; end: number; text: string }[] = [];
-  for (const tr of Array.from(root.querySelectorAll('tr[data-ln]'))) {
-    const span = tr.querySelector('.linetext') as HTMLElement | null;
-    const line = Number(tr.getAttribute('data-ln'));
-    if (!span || !Number.isFinite(line)) continue;
+  for (const el of Array.from(root.querySelectorAll('.linetext[data-code-line]'))) {
+    const span = el as HTMLElement;
+    const line = Number(span.getAttribute('data-code-line'));
+    if (!Number.isFinite(line)) continue;
     const whole = doc.createRange();
     whole.selectNodeContents(span);
     // Skip lines the selection doesn't reach into: it ends at/before this
@@ -551,12 +535,129 @@ function AskSelectionButton({
   );
 }
 
+// ---- The two code gestures, once ------------------------------------------
+// Every surface that renders code offers the same two: hover/click an
+// identifier to peek it, and select a span to ask the agent about it. They used
+// to be re-implemented per surface (the diff's rows, the Codebase tab's file
+// view, a peek's own snippets) — which is why the deep dive only ever worked
+// inside a peek. Both are built here instead, so a new code surface gets both
+// by wiring, and an improvement to either lands everywhere at once.
+
+// Pointer handlers to hand a whole code surface (CodeView's `lsp`, or the diff's
+// per-line CodeCell). `lineOf` maps the hovered/clicked `.linetext` back to a
+// line number in `source`'s tree, returning null for a line that has none —
+// a diff's LEFT side, a deleted line — which makes that line inert.
+export function codeGestures(
+  source: LspSource,
+  file: string,
+  onPeek: (t: LspTarget) => void,
+  lineOf: (span: HTMLElement) => number | null = lineFromRow,
+): CodeCellLsp {
+  return {
+    onMouseMove: (e: React.MouseEvent) => {
+      const span = e.currentTarget as HTMLElement;
+      const line = lineOf(span);
+      if (line == null) return hideTokenHighlight();
+      updateResolvableHighlight(source, file, line, span, e.clientX, e.clientY);
+    },
+    onMouseLeave: () => hideTokenHighlight(),
+    onClick: (e: React.MouseEvent) => {
+      if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return; // plain left click only
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return; // don't hijack a text-selection drag
+      const span = e.currentTarget as HTMLElement;
+      const line = lineOf(span);
+      if (line == null) return;
+      const id = identifierAtPoint(span, e.clientX, e.clientY);
+      if (!id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      hideTokenHighlight();
+      onPeek({ file, word: id.word, line, character: id.start });
+    },
+  };
+}
+
+// Default `lineOf`: a CodeView-rendered surface, whose rows carry `data-ln`.
+export function lineFromRow(span: HTMLElement): number | null {
+  const tr = span.closest('tr[data-ln]');
+  const n = tr ? Number(tr.getAttribute('data-ln')) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// The select-then-ask half. Watches for a selection settling inside `rootRef`
+// and returns the floating affordance to render (null when there's nothing
+// selected, or nobody to ask). The button is dropped as soon as the selection
+// it belongs to is gone, or the ground under it moves — it's positioned against
+// the viewport, so a stale one would float over unrelated code.
+export function useAskSelection(
+  rootRef: React.RefObject<HTMLElement | null>,
+  ask: ((a: AskSelection) => void) | null,
+  file: string,
+): { button: React.ReactNode; onMouseUp: () => void } {
+  const [picked, setPicked] = useState<{ sel: CodeSelection; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!picked) return;
+    const clear = (): void => setPicked(null);
+    const onSelChange = (): void => {
+      const sel = document.getSelection();
+      if (!sel || sel.isCollapsed) clear();
+    };
+    document.addEventListener('selectionchange', onSelChange);
+    window.addEventListener('scroll', clear, true);
+    window.addEventListener('resize', clear);
+    return () => {
+      document.removeEventListener('selectionchange', onSelChange);
+      window.removeEventListener('scroll', clear, true);
+      window.removeEventListener('resize', clear);
+    };
+  }, [picked]);
+
+  // Offer the deep dive after a selection gesture ends. Deferred a tick: on
+  // mouseup the browser hasn't necessarily settled the new selection yet (a
+  // click that collapses one still reports the old range synchronously).
+  const onMouseUp = (): void => {
+    if (!ask) return;
+    setTimeout(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      const sel = document.getSelection();
+      const picks = selectionInCode(root, sel);
+      if (!picks) return setPicked(null);
+      const rect = sel!.getRangeAt(0).getBoundingClientRect();
+      setPicked({
+        sel: picks,
+        x: Math.min(Math.max(rect.left + rect.width / 2, 130), window.innerWidth - 130),
+        y: rect.bottom + 8,
+      });
+    }, 0);
+  };
+
+  const button =
+    picked && ask ? (
+      <AskSelectionButton
+        x={picked.x}
+        y={picked.y}
+        onAsk={() => {
+          const { startLine, endLine, text, ranges } = picked.sel;
+          setPicked(null);
+          document.getSelection()?.removeAllRanges();
+          ask({ file, startLine, endLine, text, ranges });
+        }}
+      />
+    ) : null;
+
+  return { button, onMouseUp };
+}
+
 // A code snippet peeked from the clone at `centerLine` in `file`, syntax-
 // highlighted with the hit line tinted. Like the diff view it can be expanded
 // for more surrounding context — ⇈ reveals lines above, ⇊ below, bounded by
 // line 1 and the file's length (readTaskFile hands back totalLines). Every line
-// is click-through: clicking an identifier pushes a deeper peek onto the stack.
-function ExpandableSnippet({
+// is click-through: clicking an identifier pushes a deeper peek onto the stack,
+// and selecting a span offers the deep dive.
+export function CodeSnippet({
   source,
   file,
   centerLine,
@@ -581,15 +682,12 @@ function ExpandableSnippet({
   marks?: CodeMark[];
   fallback?: string; // shown as a single line until the real window resolves
 }) {
-  const stack = React.useContext(PeekContext);
-  const push = stack?.peek;
+  const sheets = useCodeSheets(source);
   const [win, setWin] = useState<{ fromLine: number; lines: string[] } | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [busy, setBusy] = useState<'up' | 'down' | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
-  // A live text selection inside this snippet, with where to float the ask
-  // button (viewport coords, hence position: fixed).
-  const [picked, setPicked] = useState<{ sel: SnippetSelection; x: number; y: number } | null>(null);
+  const { button: askButton, onMouseUp } = useAskSelection(rootRef, sheets?.ask ?? null, file);
   // The last line the window must cover — the hit line, or the end of a
   // multi-line selection.
   const subjectEnd = Math.max(centerLine, endLine ?? centerLine);
@@ -616,46 +714,6 @@ function ExpandableSnippet({
       live = false;
     };
   }, [source, file, centerLine, subjectEnd, context]);
-
-  // Drop the ask button as soon as the selection it belongs to is gone, or the
-  // ground under it moves (any scroll — the button is positioned against the
-  // viewport, so a stale one would float over unrelated code).
-  useEffect(() => {
-    if (!picked) return;
-    const clear = (): void => setPicked(null);
-    const onSelChange = (): void => {
-      const sel = document.getSelection();
-      if (!sel || sel.isCollapsed) clear();
-    };
-    document.addEventListener('selectionchange', onSelChange);
-    window.addEventListener('scroll', clear, true);
-    window.addEventListener('resize', clear);
-    return () => {
-      document.removeEventListener('selectionchange', onSelChange);
-      window.removeEventListener('scroll', clear, true);
-      window.removeEventListener('resize', clear);
-    };
-  }, [picked]);
-
-  // Offer the deep dive after a selection gesture ends. Deferred a tick: on
-  // mouseup the browser hasn't necessarily settled the new selection yet (a
-  // click that collapses one still reports the old range synchronously).
-  const onMouseUp = (): void => {
-    if (!stack?.ask) return;
-    setTimeout(() => {
-      const root = rootRef.current;
-      if (!root) return;
-      const sel = document.getSelection();
-      const picks = selectionInSnippet(root, sel);
-      if (!picks) return setPicked(null);
-      const rect = sel!.getRangeAt(0).getBoundingClientRect();
-      setPicked({
-        sel: picks,
-        x: Math.min(Math.max(rect.left + rect.width / 2, 130), window.innerWidth - 130),
-        y: rect.bottom + 8,
-      });
-    }, 0);
-  };
 
   const grow = (dir: 'up' | 'down') => {
     if (busy || !win) return;
@@ -706,33 +764,9 @@ function ExpandableSnippet({
       : undefined);
 
   // Every line is click-through: hover highlights the identifier under the
-  // pointer, click pushes a deeper peek onto the stack. One handler set for the
-  // whole CodeView — the clicked `.linetext`'s row `data-ln` recovers the line.
-  const lsp = push
-    ? {
-        onMouseMove: (e: React.MouseEvent) => {
-          const span = e.currentTarget as HTMLElement;
-          const tr = span.closest('tr[data-ln]');
-          const n = tr ? Number(tr.getAttribute('data-ln')) : centerLine;
-          updateResolvableHighlight(source, file, n, span, e.clientX, e.clientY);
-        },
-        onMouseLeave: () => hideTokenHighlight(),
-        onClick: (e: React.MouseEvent) => {
-          if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-          const sel = window.getSelection();
-          if (sel && !sel.isCollapsed) return; // don't hijack a text-selection drag
-          const span = e.currentTarget as HTMLElement;
-          const id = identifierAtPoint(span, e.clientX, e.clientY);
-          if (!id) return;
-          e.preventDefault();
-          e.stopPropagation();
-          hideTokenHighlight();
-          const tr = span.closest('tr[data-ln]');
-          const n = tr ? Number(tr.getAttribute('data-ln')) : centerLine;
-          push({ file, word: id.word, line: n, character: id.start });
-        },
-      }
-    : undefined;
+  // pointer, click pushes a deeper peek onto the stack — the same gestures the
+  // diff and the file sheet use.
+  const lsp = sheets ? codeGestures(source, file, sheets.peek) : undefined;
 
   return (
     <div className="lsp-snippet" ref={rootRef} onMouseUp={onMouseUp}>
@@ -760,18 +794,7 @@ function ExpandableSnippet({
           ⇊
         </button>
       )}
-      {picked && stack?.ask && (
-        <AskSelectionButton
-          x={picked.x}
-          y={picked.y}
-          onAsk={() => {
-            const { startLine, endLine, text, ranges } = picked.sel;
-            setPicked(null);
-            document.getSelection()?.removeAllRanges();
-            stack.ask!({ file, startLine, endLine, text, ranges });
-          }}
-        />
-      )}
+      {askButton}
     </div>
   );
 }
@@ -788,6 +811,7 @@ function LocationRow({
   current?: boolean;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const sheets = useCodeSheets(source);
   const lang = useMemo(() => langFor(loc.path), [loc.path]);
   // The preview line carries the referenced token's column — recover the token
   // itself so the expanded snippet marks it in place.
@@ -795,21 +819,41 @@ function LocationRow({
     const id = identifierAt(loc.preview, loc.character);
     return id ? { character: id.start, word: id.word } : null;
   }, [loc.preview, loc.character]);
+  // A location is a *place in a file*, so its path opens that whole file on the
+  // stack, at the line it points to — the way out of "I can only see ±2 lines
+  // of this reference". The caret/preview still toggles the inline snippet, so
+  // the cheap look and the full read are separate gestures on the same row.
   return (
     <li className={`lsp-loc${current ? ' current' : ''}`}>
-      <button className="lsp-loc-head" onClick={() => setExpanded((v) => !v)} title="Show surrounding code">
-        <span className="lsp-loc-caret">{expanded ? '▾' : '▸'}</span>
-        <span className="lsp-loc-path">{loc.path}</span>
-        <span className="lsp-loc-line">:{loc.line}</span>
+      <div className="lsp-loc-head">
+        <button
+          className="lsp-loc-toggle"
+          onClick={() => setExpanded((v) => !v)}
+          title={expanded ? 'Hide surrounding code' : 'Show surrounding code'}
+        >
+          <span className="lsp-loc-caret">{expanded ? '▾' : '▸'}</span>
+        </button>
+        <button
+          className="lsp-loc-open"
+          onClick={() => sheets?.file(loc.path, loc.line)}
+          title={`Open ${loc.path} in a sheet`}
+        >
+          <span className="lsp-loc-path">{loc.path}</span>
+          <span className="lsp-loc-line">:{loc.line}</span>
+        </button>
         {/* The row the reviewer actually clicked, called out by label as well as
             tint so it doesn't rely on colour alone. */}
         {current && <span className="lsp-loc-here">clicked</span>}
         {!expanded && (
-          <code className="lsp-loc-preview" dangerouslySetInnerHTML={{ __html: highlightLine(loc.preview, lang) }} />
+          <code
+            className="lsp-loc-preview"
+            onClick={() => setExpanded(true)}
+            dangerouslySetInnerHTML={{ __html: highlightLine(loc.preview, lang) }}
+          />
         )}
-      </button>
+      </div>
       {expanded && (
-        <ExpandableSnippet
+        <CodeSnippet
           source={source}
           file={loc.path}
           centerLine={loc.line}
@@ -868,35 +912,18 @@ function locKey(l: LspLocation): string {
 }
 
 // One sheet in the stack: the language server's answer for a single target.
-// Each level owns its own hover/definition/references query so a deeper peek
-// loads independently while the sheets it sits on stay put with their state
-// intact. `depth` is how far back in the stack it is (0 = frontmost); it's
-// nudged `depth * 14px` to the left so the stack fans out (Datadog-style). An
-// inactive (covered) sheet dims and, on a click of its exposed edge, pops the
-// stack back to it.
-function LspSheetPanel({
+// Each level owns its own definition/references query so a deeper peek loads
+// independently while the sheets it sits on stay put with their state intact.
+// The frame (slot, slide, header, stack geometry) is the shared SheetPanel — see
+// sheets.tsx.
+export function PeekPanel({
   source,
   target,
-  depth,
-  active,
-  leaving,
-  canBack,
-  onBack,
-  onCloseAll,
-  onActivate,
-  stack,
+  ...frame
 }: {
   source: LspSource;
   target: LspTarget;
-  depth: number;
-  active: boolean;
-  leaving: boolean;
-  canBack: boolean;
-  onBack: () => void;
-  onCloseAll: () => void;
-  onActivate: () => void;
-  stack: StackApi;
-}) {
+} & SheetFrameProps) {
   const [defs, setDefs] = useState<LspLocation[] | null>(null);
   const [refs, setRefs] = useState<LspLocation[] | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'unsupported'>('loading');
@@ -960,191 +987,41 @@ function LspSheetPanel({
   const isCurrentRef = useMemo(() => currentMatcher(shownRefs ?? [], target), [shownRefs, target]);
 
   return (
-    <div
-      className={`lsp-slot${active ? '' : ' inactive'}${leaving ? ' leaving' : ''}`}
-      style={{ '--stack-depth': depth } as React.CSSProperties}
-      onMouseDown={(e) => {
-        e.stopPropagation(); // interacting with any sheet must not dismiss the stack
-        if (!active && !leaving) onActivate();
-      }}
+    <SheetPanel
+      kind="peek"
+      ariaLabel={`Peek ${target.word}`}
+      // Where the click came from — the orientation the origin snippet used to
+      // provide, without repeating the definition below it.
+      title={<code className="sheet-sym">{target.word}</code>}
+      loc={`${target.file}:${target.line}`}
+      {...frame}
     >
-      <aside className={`lsp-sheet${leaving ? ' closing' : ''}`}>
-        <header className="lsp-sheet-head">
-          {canBack && (
-            <button className="rail-icon-btn lsp-sheet-back" onClick={onBack} title="Back (Esc)">
-              ‹
-            </button>
-          )}
-          <code className="lsp-sheet-sym">{target.word}</code>
-          {/* Where the click came from — the orientation the origin snippet used
-              to provide, without repeating the definition below it. */}
-          <span className="lsp-sheet-loc" title={`${target.file}:${target.line}`}>
-            {target.file}:{target.line}
-          </span>
-          <button className="rail-icon-btn lsp-sheet-close" onClick={onCloseAll} title="Close (Esc)">
-            ✕
-          </button>
-        </header>
-        <div className="lsp-sheet-body">
-          <PeekContext.Provider value={stack}>
-            {status === 'loading' && (
-              <div className="lsp-msg">
-                <span className="spinner" /> {statusLabel(phase.phase, phase.error)}
-              </div>
-            )}
-            {status === 'unsupported' && <div className="lsp-msg">{reason}</div>}
-            {status === 'ready' && (
-              <>
-                <Section
-                  title="Definition"
-                  locs={defs}
-                  source={source}
-                  empty="No definition found"
-                  defaultExpandAll
-                  isCurrent={isCurrentDef}
-                />
-                <Section
-                  title={`References${shownRefs && shownRefs.length ? ` (${shownRefs.length})` : ''}`}
-                  locs={shownRefs}
-                  source={source}
-                  empty="No other references found"
-                  isCurrent={isCurrentRef}
-                />
-              </>
-            )}
-          </PeekContext.Provider>
+      {status === 'loading' && (
+        <div className="lsp-msg">
+          <span className="spinner" /> {statusLabel(phase.phase, phase.error)}
         </div>
-      </aside>
-    </div>
-  );
-}
-
-// One level of the stack: a language-server peek, or a deep-dive chat about a
-// span of code selected inside one.
-type StackEntry = { kind: 'peek'; target: LspTarget } | { kind: 'ask'; target: AskSelection };
-
-// The peek surface: a stack of sheets (Datadog-style deep-dive). The first is
-// the token clicked in the diff; clicking an identifier inside any snippet
-// pushes a new sheet on top and slides the ones beneath it left, so the trail
-// of what-led-here stays visible and one click of an exposed edge steps back.
-// Selecting text in a snippet and asking about it pushes a chat sheet onto the
-// same stack (DeepDiveSheet.tsx) — the trail is what-led-here regardless of
-// which kind of sheet each step was.
-export function LspSheet({
-  source,
-  target,
-  askable = true,
-  onClose,
-}: {
-  source: LspSource;
-  target: LspTarget;
-  // Whether this task still has an agent to ask (false once the request is
-  // integrated: the peek keeps working off the materialized revision, but the
-  // container and its session are gone).
-  askable?: boolean;
-  onClose: () => void;
-}) {
-  const [stack, setStack] = useState<StackEntry[]>(() => [{ kind: 'peek', target }]);
-  const [closing, setClosing] = useState(false);
-  // While a collapse animates, `collapseTo` is the index that will remain on
-  // top once the sheets above it finish sliding out.
-  const [collapseTo, setCollapseTo] = useState<number | null>(null);
-
-  const closeAll = () => {
-    if (closing) return;
-    hideTokenHighlight();
-    setClosing(true);
-    setTimeout(onClose, 180);
-  };
-  // Slide every sheet past `toIndex` out, then drop them. toIndex < 0 closes
-  // the whole stack.
-  const collapse = (toIndex: number) => {
-    if (closing || collapseTo != null) return;
-    if (toIndex < 0) return closeAll();
-    hideTokenHighlight();
-    setCollapseTo(toIndex);
-    setTimeout(() => {
-      setStack((s) => s.slice(0, toIndex + 1));
-      setCollapseTo(null);
-    }, 180);
-  };
-  const push = (entry: StackEntry) => {
-    if (closing || collapseTo != null) return;
-    hideTokenHighlight();
-    setStack((s) => [...s, entry]);
-  };
-  const back = () => collapse(stack.length - 2);
-  // Handed down to every snippet in every sheet. Only a task source can be
-  // asked anything — the Codebase tab has no agent behind it.
-  const api: StackApi = {
-    peek: (t) => push({ kind: 'peek', target: t }),
-    ask: askable && source.kind === 'task' ? (a) => push({ kind: 'ask', target: a }) : null,
-  };
-
-  // Escape steps back one sheet (closing the stack from the root) — except
-  // while typing in a deep dive's composer, where the first Escape just leaves
-  // the box, so a half-written question isn't thrown away by the keystroke
-  // that was meant to dismiss the editor.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        const el = e.target as HTMLElement | null;
-        if (el?.isContentEditable) return el.blur();
-        back();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stack.length, closing, collapseTo]);
-
-  const top = collapseTo != null ? collapseTo : stack.length - 1;
-
-  return createPortal(
-    <div className={`sheet-backdrop lsp-scrim ${closing ? 'closing' : ''}`} onMouseDown={closeAll}>
-      {stack.map((entry, i) => {
-        const common = {
-          depth: top - i,
-          active: i === top && !closing && collapseTo == null,
-          leaving: closing || (collapseTo != null && i > collapseTo),
-          canBack: i > 0,
-          onBack: back,
-          onCloseAll: closeAll,
-          onActivate: () => collapse(i),
-        };
-        return entry.kind === 'peek' ? (
-          <LspSheetPanel key={i} source={source} target={entry.target} stack={api} {...common} />
-        ) : (
-          <DeepDivePanel
-            key={i}
-            taskId={source.kind === 'task' ? source.taskId : ''}
-            target={entry.target}
-            {...common}
-            renderSnippet={() => (
-              // Still a peek snippet: every identifier in the code being asked
-              // about stays click-through into a deeper sheet.
-              <PeekContext.Provider value={api}>
-                <ExpandableSnippet
-                  source={source}
-                  file={entry.target.file}
-                  centerLine={entry.target.startLine}
-                  endLine={entry.target.endLine}
-                  context={ASK_SNIPPET_CONTEXT}
-                  lang={langFor(entry.target.file)}
-                  marks={entry.target.ranges.map((r) => ({
-                    line: r.line,
-                    ranges: [[r.start, r.end]] as [number, number][],
-                    className: 'lsp-tok',
-                  }))}
-                />
-              </PeekContext.Provider>
-            )}
+      )}
+      {status === 'unsupported' && <div className="lsp-msg">{reason}</div>}
+      {status === 'ready' && (
+        <>
+          <Section
+            title="Definition"
+            locs={defs}
+            source={source}
+            empty="No definition found"
+            defaultExpandAll
+            isCurrent={isCurrentDef}
           />
-        );
-      })}
-    </div>,
-    document.body,
+          <Section
+            title={`References${shownRefs && shownRefs.length ? ` (${shownRefs.length})` : ''}`}
+            locs={shownRefs}
+            source={source}
+            empty="No other references found"
+            isCurrent={isCurrentRef}
+          />
+        </>
+      )}
+    </SheetPanel>
   );
 }
 

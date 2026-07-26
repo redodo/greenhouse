@@ -2780,38 +2780,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--accent);
 }
 
-/* Check output side sheet (CheckOutputSheet.tsx): docked-right, slides in like
-   the LSP peek sheet (.lsp-sheet) and shares its backdrop/animation classes;
-   simpler since there's no peek stack here, just one panel. */
-.check-scrim {
-  background: rgba(0, 0, 0, 0.32);
-}
-.check-out-sheet {
-  position: static; /* laid out by the .sheet-backdrop flex row */
-  width: 640px;
-  max-width: 92vw;
-  height: 100vh;
-  max-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border-left: 1px solid var(--border);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
-  animation: sheet-in-right 220ms var(--m3-emphasized-decelerate);
-}
-.check-out-sheet.closing {
-  animation: sheet-out-right 160ms var(--m3-emphasized-accelerate) forwards;
-}
-.check-out-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-  flex: 0 0 auto;
-}
+/* Check output side sheet (CheckOutputSheet.tsx): the frame, header and slide
+   are the shared ones (.sheet-panel.sheet-check); only the output pane is its own. */
 .check-out-title {
+  flex: 1 1 auto;
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -2849,11 +2821,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .check-out-body.empty {
   color: var(--muted);
-}
-@media (prefers-reduced-motion: reduce) {
-  .check-out-sheet {
-    animation: none;
-  }
 }
 
 /* Conversation tab: the linear time-stamped conversation */
@@ -4889,6 +4856,32 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   top: calc(var(--head-h, 0px) + var(--bar-h, 48px) + var(--search-h, 0px));
   z-index: 10; /* above code lines / + buttons, below the review bar (30) */
 }
+/* The file path in a diff header opens the whole file in a sheet — a link-shaped
+   button so it reads as one, while the header's own `code` styling still
+   applies to the path text inside it. */
+.file-path-open {
+  border: none;
+  background: none;
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.file-path-open:hover:not(:disabled) code {
+  text-decoration: underline;
+}
+.file-path-open:disabled {
+  cursor: default;
+}
+.file-path-open code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
 /* per-file and summary diffstats */
 .fstat {
   display: flex;
@@ -5612,97 +5605,20 @@ tr.hunk.gap-only td {
   vertical-align: -2px; /* onto the text baseline */
   margin-right: 4px;
 }
-/* The doc side sheet itself (DocSheet.tsx): docked right, sharing the check
-   output sheet's scrim and slide-in. A stack of these can be open at once — a
-   doc that links another doc pushes a deeper one on top — so each lives in a
-   fixed .doc-slot exactly like the LSP peek's .lsp-slot below: pinned to the
-   right edge, offset per stack depth so the trail fans out, with the .doc-sheet
-   itself only playing the slide-in/out. */
-.doc-slot {
-  position: fixed;
-  top: 0;
-  right: 0;
-  height: 100vh;
-  display: flex;
-  transform: translateX(calc(var(--stack-depth, 0) * -14px));
-  transition: transform 220ms var(--m3-emphasized-decelerate);
-}
-.doc-slot.inactive::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.34);
-  cursor: pointer;
-  transition: background 180ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .doc-slot {
-    transition: none;
-  }
-}
-.doc-sheet {
-  position: static; /* laid out by the .doc-slot */
-  width: 720px;
-  max-width: 92vw;
-  height: 100vh;
-  max-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border-left: 1px solid var(--border);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
-  animation: sheet-in-right 220ms var(--m3-emphasized-decelerate);
-}
-.doc-sheet.closing {
-  animation: sheet-out-right 160ms var(--m3-emphasized-accelerate) forwards;
-}
-.doc-sheet-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-  flex: 0 0 auto;
-}
-.doc-sheet-title {
-  flex: 1 1 auto;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-/* A repo file's header is its path — monospaced like every other path in the
-   app (diff headers, the file tree). Only a human-attached file (no repo
-   path) falls back to its plain link label. */
-.doc-sheet-title.path {
-  font-family: var(--font-mono);
-  font-variant-ligatures: var(--mono-ligatures);
-  font-size: 12px;
-}
+/* The file sheet's own bits (FileSheet.tsx); the frame, header and slide it
+   shares with every other sheet live in the .sheet-slot/.sheet-panel block
+   below. */
 .doc-sheet-rev {
   flex: 0 0 auto;
   width: 170px;
 }
-/* back to the previous sheet in the stack (only shown past the first level) */
-.doc-sheet-back {
-  flex: none;
-  font-size: 20px;
-  line-height: 1;
-}
-.doc-sheet-body {
-  flex: 1 1 auto;
-  padding: 4px 20px 24px;
-  overflow: auto;
-  background: var(--panel2);
+/* The body scrolls as one, but the code/Markdown inside it is a selection
+   surface (select → ask the agent), so it gets its own wrapper to bound that. */
+.doc-sheet-content {
+  min-height: 100%;
 }
 .doc-sheet-empty {
   color: var(--muted);
-}
-@media (prefers-reduced-motion: reduce) {
-  .doc-sheet {
-    animation: none;
-  }
 }
 .clarify-actions {
   display: flex;
@@ -6539,16 +6455,19 @@ code {
   }
 }
 
-/* Modal peek surface: a stack of docked-right side sheets over one scrim
-   (Datadog-style deep-dive). Each sheet lives in a fixed .lsp-slot pinned to the
-   right edge; the slot carries the stack offset (every level below the top is
-   nudged 14px further left, revealing a stepped trail) while the .lsp-sheet
-   inside plays the right-edge slide. Two transforms on two elements so they
-   compose: the slot glides between depths, the sheet slides in/out. */
-.lsp-scrim {
+/* ---- The shared sheet stack (sheets.tsx) ---------------------------------
+   Every docked-right sheet — an LSP peek, an agent deep dive, a whole file, a
+   check's output — is one .sheet-panel in a fixed .sheet-slot over one
+   .sheet-scrim, so they stack in a single Datadog-style trail regardless of
+   which kinds are in it. The slot carries the stack offset (every level below
+   the top is nudged 14px further left, revealing a stepped trail) while the
+   panel inside plays the right-edge slide. Two transforms on two elements so
+   they compose: the slot glides between depths, the panel slides in/out.
+   `kind` only sets the width — a peek is always as wide as another peek. */
+.sheet-scrim {
   background: rgba(0, 0, 0, 0.32);
 }
-.lsp-slot {
+.sheet-slot {
   position: fixed;
   top: 0;
   right: 0;
@@ -6561,7 +6480,7 @@ code {
 /* A covered sheet dims and invites a click of its exposed left edge to step the
    stack back to it. The overlay sits above its own sheet's content but below the
    sheets stacked in front (later slots paint later), so only that edge is live. */
-.lsp-slot.inactive::after {
+.sheet-slot.inactive::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -6569,7 +6488,7 @@ code {
   cursor: pointer;
   transition: background 180ms ease;
 }
-.lsp-sheet {
+.sheet-panel {
   position: static; /* laid out by the flex slot */
   width: 800px;
   max-width: 94vw;
@@ -6582,11 +6501,19 @@ code {
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
   animation: sheet-in-right 220ms var(--m3-emphasized-decelerate);
 }
-.lsp-sheet.closing {
+.sheet-panel.sheet-file {
+  width: 720px;
+  max-width: 92vw;
+}
+.sheet-panel.sheet-check {
+  width: 640px;
+  max-width: 92vw;
+}
+.sheet-panel.closing {
   animation: sheet-out-right 160ms var(--m3-emphasized-accelerate) forwards;
 }
 @media (prefers-reduced-motion: reduce) {
-  .lsp-slot {
+  .sheet-slot {
     transition: none;
   }
 }
@@ -6601,11 +6528,14 @@ code {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lsp-sheet {
+  .sheet-panel {
     animation: none;
   }
 }
-.lsp-sheet-head {
+/* One header line for every kind: back, what this sheet is, where it came from,
+   close. The middle is the kind's own (a peeked symbol, a file path, a check
+   name); the rest is identical everywhere, which is the point. */
+.sheet-head {
   flex: none;
   display: flex;
   align-items: center;
@@ -6614,7 +6544,12 @@ code {
   border-bottom: 1px solid var(--border);
   background: var(--panel2);
 }
-.lsp-sheet-sym {
+.sheet-panel.sheet-file > .sheet-head,
+.sheet-panel.sheet-check > .sheet-head {
+  gap: 8px;
+  padding: 10px 12px;
+}
+.sheet-sym {
   flex: none;
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
@@ -6626,11 +6561,27 @@ code {
   white-space: nowrap;
   max-width: 45%;
 }
+.sheet-title {
+  flex: 1 1 auto;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+/* A repo file's header is its path — monospaced like every other path in the
+   app (diff headers, the file tree). Only a human-attached file (no repo
+   path) falls back to its plain link label. */
+.sheet-title.path {
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 12px;
+}
 /* where the reviewer clicked, in the header — the orientation the origin
    snippet used to give, without repeating the definition below it. Ellipsised
    from the LEFT so the tail (…/dir/file.ts:120), the part that identifies it,
    survives. */
-.lsp-sheet-loc {
+.sheet-loc {
   flex: 1;
   min-width: 0;
   font-family: var(--font-mono);
@@ -6641,21 +6592,33 @@ code {
   direction: rtl;
   text-align: left;
 }
-.lsp-sheet-close {
+.sheet-close {
   flex: none;
   font-size: 14px;
 }
 /* back to the previous sheet in the stack (only shown past the first level) */
-.lsp-sheet-back {
+.sheet-back {
   flex: none;
   font-size: 20px;
   line-height: 1;
 }
-.lsp-sheet-body {
-  flex: 1;
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+}
+.sheet-body-peek {
   padding: 12px 0 16px;
   font-size: 12px;
+}
+.sheet-body-file {
+  padding: 4px 20px 24px;
+  background: var(--panel2);
+}
+.sheet-body-check {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 .lsp-msg {
   display: flex;
@@ -6695,21 +6658,46 @@ code {
   margin: 0;
   padding: 0;
 }
+/* A location row carries two gestures, so it's a row of controls rather than one
+   button: the caret (and the collapsed preview) toggles the inline snippet, the
+   path opens that whole file on the stack. */
 .lsp-loc-head {
   display: flex;
   align-items: baseline;
   gap: 6px;
   width: 100%;
   text-align: left;
-  border: none;
-  background: none;
   color: var(--diff-text);
-  cursor: pointer;
   padding: 3px 16px;
   font-size: 12px;
 }
 .lsp-loc-head:hover {
   background: var(--rail-hover);
+}
+.lsp-loc-head button,
+.lsp-loc-preview {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.lsp-loc-toggle {
+  flex: none;
+}
+/* the path + line, together, so the click target is the whole reference */
+.lsp-loc-open {
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+  flex: none;
+  min-width: 0;
+  max-width: 60%;
+  border-radius: 3px;
+}
+.lsp-loc-open:hover .lsp-loc-path {
+  text-decoration: underline;
 }
 .lsp-loc-caret {
   color: var(--muted);
@@ -6722,8 +6710,8 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: none;
-  max-width: 55%;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .lsp-loc-line {
   color: var(--muted);
@@ -6857,9 +6845,9 @@ code {
     animation: none;
   }
 }
-/* The chat sheet itself reuses the peek sheet's chrome (.lsp-slot/.lsp-sheet),
-   so only its body differs: a snippet on top, the conversation under it, and a
-   composer pinned to the bottom of the sheet. */
+/* The chat sheet is a peek-width .sheet-panel like any other, so only its body
+   differs: a snippet on top, the conversation under it, and a composer pinned to
+   the bottom of the sheet. */
 .dd-title {
   font-family: var(--font-sans);
   color: var(--text);

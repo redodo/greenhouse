@@ -1,19 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { flushSync } from 'react-dom';
 import type { Review, Task, Thread, DiffFile, DiffLine, Commit, CheckRun } from './env';
-import { Markdown } from './markdown';
+import { Markdown, renderSheetMarkdown } from './markdown';
 import { langFor, highlightHunk } from './highlight';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
 import { applyWordDiff } from './word-diff';
 import { CodeCell } from './CodeView';
-import {
-  LspSheet,
-  identifierAtPoint,
-  updateResolvableHighlight,
-  warmResolvable,
-  hideTokenHighlight,
-  type LspTarget,
-} from './lsp-peek';
+import { codeGestures, useAskSelection, warmResolvable, hideTokenHighlight } from './lsp-peek';
+import SheetStack from './sheet-stack';
+import { fileTargetFor, type LspSource, type SheetEntry } from './sheets';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 import { DiffUnifiedIcon, DiffSplitIcon } from './icons';
@@ -1387,39 +1382,37 @@ const FileDiff = React.memo(function FileDiff({
   const dragRef = useRef(drag);
   dragRef.current = drag;
 
-  // LSP peek (design/lsp-review-spike.md): hover an identifier on a RIGHT-side
-  // line (which maps onto the head clone the server indexed) to highlight it,
-  // then plain-click to look up its definition / references / type in a side
-  // sheet — no modifier key, so it never fights text selection.
-  const [peek, setPeek] = useState<LspTarget | null>(null);
-  // Stable identity across re-renders — the peek's data-fetch effect depends
-  // on `source` by reference, so a fresh literal here on every render would
+  // The diff is a code surface like any other (design/side-sheets.md), so it
+  // offers the same two gestures the peek snippets and file sheets do: hover an
+  // identifier on a RIGHT-side line (which maps onto the head clone the server
+  // indexed) and plain-click it to peek — no modifier key, so it never fights
+  // text selection — or select a span and ask the agent about it. Whichever
+  // opens, it opens the one shared stack, and everything reachable from there
+  // (deeper peeks, whole files, further questions) comes with it.
+  const [sheet, setSheet] = useState<SheetEntry | null>(null);
+  // Stable identity across re-renders — a sheet's data-fetch effect depends on
+  // `source` by reference, so a fresh literal here on every render would
   // re-trigger it (and reset the sheet to "Looking up…") on any unrelated
   // re-render (e.g. dragging the split divider) while it's open.
-  const peekSource = useMemo(() => ({ kind: 'task' as const, taskId }), [taskId]);
-  const onCodeHover = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
-    if (drag || side === 'LEFT' || l.newNo == null) return hideTokenHighlight();
-    updateResolvableHighlight(
-      { kind: 'task', taskId },
-      file.path,
-      l.newNo,
-      e.currentTarget as HTMLElement,
-      e.clientX,
-      e.clientY,
-    );
-  };
-  const onCodeClick = (e: React.MouseEvent, l: DiffLine, side: 'LEFT' | 'RIGHT') => {
-    if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return; // plain left click only
-    if (side === 'LEFT' || l.newNo == null) return; // v1: RIGHT side only
-    // Don't hijack a text-selection drag that happens to end as a click.
-    const sel = window.getSelection();
-    if (sel && !sel.isCollapsed) return;
-    const id = identifierAtPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
-    if (!id) return;
-    e.preventDefault();
-    hideTokenHighlight();
-    setPeek({ file: file.path, word: id.word, line: l.newNo, character: id.start });
-  };
+  const source: LspSource = useMemo(() => ({ kind: 'task' as const, taskId }), [taskId]);
+  // A line is peekable/askable only where it exists in the head clone: RIGHT
+  // side, non-null newNo. `lineOf` returning null is what makes the rest inert.
+  const gestures = useMemo(
+    () =>
+      (l: DiffLine, side: 'LEFT' | 'RIGHT') =>
+        codeGestures(
+          source,
+          file.path,
+          (target) => setSheet({ kind: 'peek', target, source }),
+          () => (drag || side === 'LEFT' ? null : l.newNo),
+        ),
+    [source, file.path, drag],
+  );
+  const { button: askButton, onMouseUp } = useAskSelection(
+    fileElRef,
+    !readOnly ? (target) => setSheet({ kind: 'ask', target, source }) : null,
+    file.path,
+  );
   // Drop the imperative hover box if this file unmounts mid-hover.
   useEffect(() => hideTokenHighlight, []);
   // Prefetch resolvability for this file's identifiers the moment it's shown,
@@ -1528,6 +1521,7 @@ const FileDiff = React.memo(function FileDiff({
           <td className="code">
             <CodeCell
               html={lineHtml}
+              line={l.newNo ?? undefined}
               sign={l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
               noNewline={l.noNewline}
               addTitle="Comment on this line — drag to select a range"
@@ -1539,11 +1533,7 @@ const FileDiff = React.memo(function FileDiff({
                       setDrag({ side, a: line, b: line });
                     }
               }
-              lsp={{
-                onClick: (e) => onCodeClick(e, l, side),
-                onMouseMove: (e) => onCodeHover(e, l, side),
-                onMouseLeave: hideTokenHighlight,
-              }}
+              lsp={gestures(l, side)}
             />
           </td>
         </tr>
@@ -1723,6 +1713,7 @@ const FileDiff = React.memo(function FileDiff({
         >
           <CodeCell
             html={cell.html}
+            line={col === 'right' ? (l.newNo ?? undefined) : undefined}
             sign={l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
             noNewline={l.noNewline}
             addTitle="Comment on this line — drag to select a range"
@@ -1734,11 +1725,7 @@ const FileDiff = React.memo(function FileDiff({
                   }
                 : undefined
             }
-            lsp={{
-              onClick: (e) => onCodeClick(e, l, col === 'right' ? 'RIGHT' : 'LEFT'),
-              onMouseMove: (e) => onCodeHover(e, l, col === 'right' ? 'RIGHT' : 'LEFT'),
-              onMouseLeave: hideTokenHighlight,
-            }}
+            lsp={gestures(l, col === 'right' ? 'RIGHT' : 'LEFT')}
           />
         </td>
       </>
@@ -1852,13 +1839,28 @@ const FileDiff = React.memo(function FileDiff({
   const bottomGap = gaps.find((g) => g.before == null);
 
   return (
-    <div id={fileDomId(file.path)} className={`file ${viewed ? 'viewed' : ''}`} ref={fileElRef}>
+    <div
+      id={fileDomId(file.path)}
+      className={`file ${viewed ? 'viewed' : ''}`}
+      ref={fileElRef}
+      onMouseUp={onMouseUp}
+    >
       <div className="file-head">
         <button className="collapse-toggle" onClick={() => onToggleCollapse(file.path)} title={collapsed ? 'Expand' : 'Collapse'}>
           {collapsed ? '▸' : '▾'}
         </button>
         <span className={`fstatus ${file.status}`}>{file.status[0].toUpperCase()}</span>
-        <code>{renamed ? `${file.oldPath} → ${file.path}` : file.path}</code>
+        {/* The path opens the whole file from the clone, for the parts the diff
+            doesn't show — and once there, its code peeks and asks like any
+            other. Deleted files have nothing to open. */}
+        <button
+          className="file-path-open"
+          disabled={file.status === 'deleted'}
+          onClick={() => setSheet({ kind: 'file', target: fileTargetFor(source, file.path) })}
+          title={file.status === 'deleted' ? file.path : `Open ${file.path} in a sheet`}
+        >
+          <code>{renamed ? `${file.oldPath} → ${file.path}` : file.path}</code>
+        </button>
         <span className="fstat" title={`${stat.add} addition(s), ${stat.del} deletion(s)`}>
           {stat.add > 0 && <span className="adds">+{stat.add}</span>}
           {stat.del > 0 && <span className="dels">−{stat.del}</span>}
@@ -1936,10 +1938,16 @@ const FileDiff = React.memo(function FileDiff({
         </tbody>
       </table>
       )}
-      {peek && (
+      {askButton}
+      {sheet && (
         // `askable` is the deep-dive gate: an integrated request's peek still
         // works (off the materialized revision) but its agent is long gone.
-        <LspSheet source={peekSource} target={peek} askable={!readOnly} onClose={() => setPeek(null)} />
+        <SheetStack
+          initial={sheet}
+          askable={!readOnly}
+          renderMarkdown={renderSheetMarkdown}
+          onClose={() => setSheet(null)}
+        />
       )}
     </div>
   );

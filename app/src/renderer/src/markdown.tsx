@@ -1,11 +1,8 @@
 import React, { useState } from 'react';
 import ImageModal from './ImageModal';
-import DocSheet, {
-  parseRepoFileUrl,
-  resolveRepoPath,
-  type DocTarget,
-  type FileLinkContext,
-} from './DocSheet';
+import { parseRepoFileUrl, resolveRepoPath, type RenderMarkdown } from './FileSheet';
+import SheetStack from './sheet-stack';
+import type { FileLinkContext, FileTarget, SheetApi } from './sheets';
 import { highlightFencedCode } from './highlight';
 
 // Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
@@ -363,7 +360,7 @@ export function mdToHtml(src: string, opts?: { anyExt?: boolean }): string {
 // `renderBody`) is what lets a plain relative link — a repo doc's own raw,
 // never-rewritten content linking a sibling `.md` — resolve at all: it has no
 // scheme, so it's only openable relative to the doc it's already in.
-function resolveDocTarget(ref: HTMLElement, fileContext?: FileLinkContext): DocTarget | null {
+function resolveDocTarget(ref: HTMLElement, fileContext?: FileLinkContext): FileTarget | null {
   const url = ref.dataset.doc;
   if (!url) return null;
   const label = ref.dataset.docLabel || '';
@@ -390,20 +387,20 @@ function resolveDocTarget(ref: HTMLElement, fileContext?: FileLinkContext): DocT
 export function Markdown({
   source,
   fileContext,
-  onOpenDoc,
+  sheets,
 }: {
   source: string;
-  // Set only when this Markdown renders a DocSheet panel's body (see
-  // DocSheet.tsx) — the (project, revision, directory) a plain relative link
-  // in that doc's own content resolves against.
+  // Set only when this Markdown renders a file sheet's body (see FileSheet.tsx)
+  // — the (project, revision, directory) a plain relative link in that file's
+  // own content resolves against.
   fileContext?: FileLinkContext;
-  // Set only when this Markdown renders *inside* an already-open DocSheet
-  // stack — pushes a newly-opened doc onto that same stack instead of opening
-  // an independent sheet of its own (DocSheet.tsx's `push`).
-  onOpenDoc?: (target: DocTarget) => void;
+  // Set only when this Markdown renders *inside* an already-open sheet stack —
+  // a file reference then pushes onto that same stack instead of portaling a
+  // second, independent scrim over it.
+  sheets?: SheetApi | null;
 }): React.ReactElement {
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
-  const [doc, setDoc] = useState<DocTarget | null>(null);
+  const [doc, setDoc] = useState<FileTarget | null>(null);
   return (
     <>
       <div
@@ -416,7 +413,7 @@ export function Markdown({
           const ref = target.closest?.('.md-doc-ref') as HTMLElement | null;
           if (ref?.dataset.doc) {
             const resolved = resolveDocTarget(ref, fileContext);
-            if (resolved) (onOpenDoc ?? setDoc)(resolved);
+            if (resolved) (sheets ? sheets.file : setDoc)(resolved);
             return;
           }
           if (target.tagName === 'IMG') {
@@ -433,22 +430,26 @@ export function Markdown({
           onClose={() => setEnlarged(null)}
         />
       )}
-      {/* Only the outermost Markdown (no onOpenDoc — it isn't itself inside a
-          sheet) owns a sheet; a doc rendered inside one pushes onto that
-          stack instead (see onOpenDoc above), so nesting never portals a
-          second independent scrim. */}
-      {!onOpenDoc && doc && (
-        <DocSheet
-          target={doc}
+      {/* Only the outermost Markdown (no `sheets` — it isn't itself inside a
+          stack) opens one; text rendered inside a sheet pushes onto the stack
+          it's already in, so nesting never portals a second scrim. */}
+      {!sheets && doc && (
+        <SheetStack
+          initial={{ kind: 'file', target: doc }}
           onClose={() => setDoc(null)}
-          // The doc is itself agent-authored Markdown, so it renders through
-          // this very component (images inside it stay clickable/enlargeable,
-          // and its own doc references stack onto this same sheet via push).
-          // Passed as a prop rather than imported by DocSheet, which would make
-          // the two modules import each other.
-          renderBody={(text, ctx, push) => <Markdown source={text} fileContext={ctx} onOpenDoc={push} />}
+          renderMarkdown={renderSheetMarkdown}
         />
       )}
     </>
   );
 }
+
+// How every sheet renders Markdown: through this very component, so a file
+// sheet's own body and an agent's deep-dive answer get the same images-enlarge,
+// same code highlighting, and the same file references — which, being handed the
+// stack, open on it rather than in a scrim of their own. Exported (rather than
+// imported by the sheets) because markdown.tsx is downstream of them: they take
+// it as a prop, which is what keeps the two directions from meeting.
+export const renderSheetMarkdown: RenderMarkdown = (text, ctx, sheets) => (
+  <Markdown source={text} fileContext={ctx} sheets={sheets} />
+);
