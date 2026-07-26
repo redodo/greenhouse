@@ -93,6 +93,7 @@ const handlers = {
   checkHostRepo: ({ hostGitDir }) => orch.checkHostRepo(hostGitDir),
   listBranches: ({ hostGitDir }) => orch.listBranches(hostGitDir),
   listCodebaseFiles: ({ projectId, revision }) => orch.listCodebaseFiles(projectId, revision),
+  codebaseLoc: ({ projectId, revision }) => orch.codebaseLoc(projectId, revision),
   readCodebaseFile: ({ projectId, filePath, revision }) => orch.readCodebaseFile(projectId, filePath, revision),
   readCodebaseFileLines: ({ projectId, revision, filePath, fromLine, count }) =>
     orch.readCodebaseFileLines(projectId, revision, filePath, fromLine, count),

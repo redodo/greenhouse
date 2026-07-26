@@ -4,6 +4,8 @@ node_modules/
 # build output
 app/out/
 app/scripts/*.bundle.js
+# capture-time fixtures a screenshot harness generates (screenshot-codebase-loc.sh)
+app/scripts/*.data.js
 dist/
 *.tsbuildinfo
 

@@ -62,6 +62,7 @@ import {
   searchAtRevision,
   baseRemote,
 } from './git.js';
+import { countTree } from './cloc.js';
 import { distillEvent, distillLog } from './activity.js';
 import { extractAttachments, extractPoster, mountEmbeddedAttachments } from './attachments.js';
 
@@ -889,6 +890,24 @@ export class Orchestrator extends EventEmitter {
     const dir = resolveHostRepoDir(project.host_gitdir);
     const rev = this.resolveCodebaseRev(project, revision);
     return rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
+  }
+
+  // cloc-style line counts for every file in the tree, keyed by repo-relative
+  // path: `{ 'src/a.ts': { language, code, comment, blank } }`. The tree shows
+  // each file's `code` on its row and sums directories client-side, so one call
+  // per (project, revision) covers the whole tab — it's fetched alongside the
+  // file list and deliberately separate from it, so the tree paints immediately
+  // and the counts fill in when they arrive. Binary/oversized files are absent
+  // from the map rather than zero, so they read as "no count" instead of "empty".
+  // Async because counting a big tree is seconds of work and yields between
+  // chunks rather than blocking the scheduler (see cloc.js's CHUNK).
+  async codebaseLoc(projectId, revision) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const rev = this.resolveCodebaseRev(project, revision);
+    const files = rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
+    return { files: await countTree(dir, rev, files) };
   }
 
   // Raw file content for the Codebase tab's viewer. On the working tree it reads

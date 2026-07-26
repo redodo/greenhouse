@@ -1,0 +1,31 @@
+<!doctype html>
+<!--
+  Interactive harness for the Codebase tree's LOC counts (CodebaseTree.tsx): the
+  real tree in the real .sidebar chrome, driven by the real per-file counts the
+  orchestrator's counter produces for this repo, so the numbers and the hover
+  breakdown can be captured without a live orchestrator or a project.
+  ./harness-codebase-loc.data.js (the counts) and ./harness-codebase-loc.bundle.js
+  are both generated on the fly by scripts/screenshot-codebase-loc.sh
+  (gitignored); neither is checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        display: flex;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-codebase-loc.data.js"></script>
+    <script src="./harness-codebase-loc.bundle.js"></script>
+  </body>
+</html>

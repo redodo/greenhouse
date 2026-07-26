@@ -6066,6 +6066,55 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Line count on a tree row: pushed to the right edge by the auto margin, and
+   given the row's remaining space as its own floor (flex-shrink: 0) so a long
+   filename ellipsizes instead of squeezing the number. */
+.tree-loc {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-tint);
+  cursor: default;
+}
+.tree-row:hover .tree-loc,
+.tree-row.active .tree-loc {
+  color: var(--muted);
+}
+/* Same portaled hover card as .token-tooltip, in the neutral panel palette
+   (this sits over the sidebar, not the activity box's orange chrome). */
+.loc-tooltip {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.loc-tooltip dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 12px;
+  row-gap: 3px;
+}
+.loc-tooltip dt {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.loc-tooltip dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
 
 /* Codebase tab: main-pane file viewer -------------------------------------- */
 .codebase-file {

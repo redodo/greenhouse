@@ -56,6 +56,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'listBranches', { hostGitDir }) as Promise<string[]>,
   listCodebaseFiles: (projectId: string, revision?: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseFiles', { projectId, revision }) as Promise<string[]>,
+  codebaseLoc: (projectId: string, revision?: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'codebaseLoc', { projectId, revision }),
   readCodebaseFile: (projectId: string, filePath: string, revision?: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFile', { projectId, filePath, revision }),
   readCodebaseFileLines: (

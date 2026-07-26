@@ -131,6 +131,7 @@ bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → 
 bash scripts/screenshot-sheet-close.sh out.gif                       # that stack closing, beside how it closed before the scrim tracked it
 bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
 bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules
+bash scripts/screenshot-codebase-loc.sh out.png                      # the Codebase tree's LOC counts + the cloc breakdown on hover
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 
@@ -163,6 +164,14 @@ revision selector on a task file (clone → the project's `main`) and the back
 control on the first sheet of a stack — writing `-open.png` / `-menu.png` /
 `-main.png`; its harness page (`scripts/harness-file-rev.html`) is also fine to
 serve as a live demo once its bundle is built.
+`screenshot-codebase-loc.sh` is stills-only too — the Codebase tree with its
+per-row line counts, plus `-file-tip.png` / `-dir-tip.png` for the cloc
+breakdown a hovered count reveals (a file's, and a directory's sum). Its numbers
+aren't fixtures: the script runs the orchestrator's own counter
+(`orchestrator/src/cloc.js`) over this repo and feeds the result in as the two
+IPC calls the tree makes. Its capture stays at `deviceScaleFactor: 1` — at 2 the
+emulated viewport and the real surface disagree, so hovers land on the wrong row
+and the portaled tooltip misses the capture entirely.
 
 ## Benchmarking scroll jank (headless)
 

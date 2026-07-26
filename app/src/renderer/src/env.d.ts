@@ -368,6 +368,20 @@ export type CodebaseFile = {
   content: string;
 };
 
+// cloc-style counts for one file (orchestrator/src/cloc.js). Files with no
+// count at all (binary, oversized, unreadable) are absent from the map rather
+// than present with zeroes.
+export type LocCounts = {
+  language: string;
+  code: number;
+  comment: number;
+  blank: number;
+};
+
+export type CodebaseLoc = {
+  files: Record<string, LocCounts>;
+};
+
 export type CodebaseSearchResult = {
   path: string;
   line: number;
@@ -465,6 +479,7 @@ declare global {
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
       listCodebaseFiles(projectId: string, revision?: string | null): Promise<string[]>;
+      codebaseLoc(projectId: string, revision?: string | null): Promise<CodebaseLoc>;
       readCodebaseFile(projectId: string, filePath: string, revision?: string | null): Promise<CodebaseFile>;
       readCodebaseFileLines(
         projectId: string,
