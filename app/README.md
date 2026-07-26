@@ -130,6 +130,7 @@ bash scripts/screenshot-deep-dive.sh out.gif                         # select co
 bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider
 bash scripts/screenshot-sheet-close.sh out.gif                       # that stack closing, beside how it closed before the scrim tracked it
 bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
+bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 
@@ -149,6 +150,14 @@ panels' slide rather than on the click that triggered it (click→first-frame
 latency varies by tens of ms, which is a sixth of the whole animation), and
 captures in light mode by default: the scrim is 32% black, which against the
 dark themes' near-black `--bg` is a difference of two values.
+`screenshot-dep-peek.sh` is the still-only one of the family: two captures of the
+peek on the same imported symbol — `<out>` in a reviewed tree with no
+`node_modules` (the language server's own "Cannot find module 'react'…" passed on
+in place of a location) and `<out>-installed.png` with
+dependencies present (straight into `app/node_modules/@types/react/index.d.ts`).
+Both answers are the real `LspManager`'s, recorded from a host-mode run against
+this repo and replayed by `harness-dep-peek.tsx`, so the sheet is production code
+showing engine output rather than a mock-up.
 `screenshot-file-rev.sh` drives one file sheet's own header — the
 revision selector on a task file (clone → the project's `main`) and the back
 control on the first sheet of a stack — writing `-open.png` / `-menu.png` /

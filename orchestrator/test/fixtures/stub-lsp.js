@@ -22,6 +22,20 @@
 //                       (a server that reports no progress at all)
 //   needsConfiguration  send workspace/configuration on initialize and return
 //                       nothing from references until it has been answered
+//   defEchoes           answer every textDocument/definition with the position it
+//                       was asked about, i.e. never resolve past a binding — what
+//                       tsserver does for an unresolvable import. Calls counted
+//                       in state as `defCalls`.
+//   defBinding          [line, character] to answer every definition with instead
+//                       of the queried position: the import binding a usage
+//                       resolves to, which then resolves no further (it answers
+//                       itself, so it's an echo from there on).
+//   diagnostics         [[relPath, line, message], …] published as errors for
+//                       those files, `diagnosticsAfterMs` after each is opened —
+//                       how a real server reports an import it cannot resolve, and
+//                       the only place the engine's explanation comes from.
+//   diagnosticsAfterMs  delay before publishing them (default 0), so a test can
+//                       make the lookup arrive before the server's verdict.
 //   dieOnFirstLaunchAfterRequests  the first process to start exits (code 1)
 //                       after this many requests, later ones behave normally
 //   exitCode            exit with this code the instant we start, before saying
@@ -107,6 +121,24 @@ function onMessage(msg) {
     s.opened.push(rel);
     s.languageIds[rel] = msg.params.textDocument.languageId;
     saveState();
+    const mine = (cfg.diagnostics || []).filter(([p]) => p === rel);
+    if (mine.length) {
+      const uri = msg.params.textDocument.uri;
+      setTimeout(() => {
+        send({
+          jsonrpc: '2.0',
+          method: 'textDocument/publishDiagnostics',
+          params: {
+            uri,
+            diagnostics: mine.map(([, line, message]) => ({
+              severity: 1,
+              message,
+              range: { start: { line, character: 0 }, end: { line, character: 1 } },
+            })),
+          },
+        });
+      }, cfg.diagnosticsAfterMs || 0);
+    }
     return;
   }
   // A reply to one of our own server→client requests.
@@ -124,6 +156,20 @@ function onMessage(msg) {
   if (msg.method === 'textDocument/references') {
     send({ jsonrpc: '2.0', id: msg.id, result: refLocations() });
   } else if (msg.method === 'textDocument/definition') {
+    if (cfg.defEchoes) {
+      // Answer every definition with the position it was asked about — what
+      // tsserver does for a symbol whose module it cannot resolve (and, while
+      // loading a project, for one it can). Counted so a test can assert how
+      // many times the engine asked before giving up.
+      s.defCalls = (s.defCalls || 0) + 1;
+      saveState();
+      const { uri } = msg.params.textDocument;
+      const at = cfg.defBinding
+        ? { line: cfg.defBinding[0], character: cfg.defBinding[1] }
+        : msg.params.position;
+      send({ jsonrpc: '2.0', id: msg.id, result: [{ uri, range: { start: at, end: at } }] });
+      return;
+    }
     const all = refLocations();
     send({ jsonrpc: '2.0', id: msg.id, result: all.length ? [all[0]] : [] });
   } else if (msg.method === 'textDocument/hover') {

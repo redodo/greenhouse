@@ -270,7 +270,10 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
     querySource(source, { ...pos, kind: 'definition' }),
     querySource(source, { ...pos, kind: 'references' }),
   ])
-    .then(([d, r]) => (d.locations?.length ?? 0) > 0 || (r.locations?.length ?? 0) > 0)
+    // A `note` counts as resolvable too: "defined in a dependency this tree
+    // doesn't have" is an answer worth opening the peek for, and withholding the
+    // affordance would look like the identifier simply isn't known.
+    .then(([d, r]) => (d.locations?.length ?? 0) > 0 || !!d.note || (r.locations?.length ?? 0) > 0)
     .catch(() => false);
   resolvablePending.set(key, p);
   p.then((ok) => {
@@ -935,6 +938,7 @@ export function PeekPanel({
   const [status, setStatus] = useState<'loading' | 'ready' | 'unsupported'>('loading');
   const [phase, setPhase] = useState<{ phase: LspStatus['phase']; error?: string }>({ phase: 'starting' });
   const [reason, setReason] = useState<string>('');
+  const [defNote, setDefNote] = useState<string>('');
 
   useEffect(() => {
     let live = true;
@@ -942,6 +946,7 @@ export function PeekPanel({
     const queryId = `lsp-${++querySeq}`;
     setStatus('loading');
     setPhase({ phase: 'starting' });
+    setDefNote('');
     // Both queries carry the same queryId, so the engine's phase events cover
     // whichever of them is doing the waiting.
     const off = window.api.onEvent?.((evt) => {
@@ -966,6 +971,7 @@ export function PeekPanel({
       .then(([d, r]) => {
         if (unsupported(d) || unsupported(r)) return;
         setDefs(d.locations ?? []);
+        setDefNote(d.note ?? '');
         setRefs(r.locations ?? []);
         setStatus('ready');
       })
@@ -1014,7 +1020,7 @@ export function PeekPanel({
             title="Definition"
             locs={defs}
             source={source}
-            empty="No definition found"
+            empty={defNote || 'No definition found'}
             defaultExpandAll
             isCurrent={isCurrentDef}
           />

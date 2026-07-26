@@ -308,3 +308,84 @@ test('a server binary missing from the image is reported as such, and not retrie
   assert.equal(readState().launches, 1, 'a missing binary is not a transient failure');
   await manager.close(source);
 });
+
+// An import that doesn't resolve — the shape a reviewed tree is usually in for a
+// dependency, since a task's clone only has `node_modules` if its agent happened
+// to run an install and the checkout materialized for an adopted task never does.
+// tsserver answers "go to definition" on such a symbol with the import specifier
+// itself, which the peek used to present as the definition: the very line the
+// reviewer clicked, labelled "clicked". The *reason* comes from the server's own
+// diagnostics — resolving a module specifier is its job, so none of this knows
+// what a `node_modules` is.
+const DEP_TREE = {
+  'src/app.js': "import { useThing } from 'widgets';\nexport const x = useThing();\n",
+};
+const DEP_QUERY = { file: 'src/app.js', line: 0, character: 9, kind: 'definition', queryId: 'q1' };
+const CANNOT_FIND = "Cannot find module 'widgets' or its corresponding type declarations.";
+const DEP_DIAGS = [['src/app.js', 0, CANNOT_FIND]];
+
+test("an import the server can't resolve is explained in its own words, not answered with the import line", async () => {
+  const hostDir = makeTree(DEP_TREE);
+  const { manager, source } = makeManager({ defEchoes: true, diagnostics: DEP_DIAGS }, { hostDir });
+  const res = await manager.query(source, DEP_QUERY);
+  assert.equal(res.supported, true);
+  assert.deepEqual(res.locations, [], 'the import line is not its own definition');
+  assert.match(res.note, /Cannot find module 'widgets'/);
+  await manager.close(source);
+});
+
+test('the same dead end is reported from a usage site, not just the import line', async () => {
+  // The reviewer more often clicks the usage; definition hops to the import
+  // binding and stalls there, which is where the dead end has to be recognized.
+  const hostDir = makeTree(DEP_TREE);
+  const { manager, source } = makeManager(
+    { defEchoes: true, defBinding: [0, 9], diagnostics: DEP_DIAGS },
+    { hostDir },
+  );
+  const res = await manager.query(source, { ...DEP_QUERY, line: 1, character: 19 });
+  assert.deepEqual(res.locations, []);
+  assert.match(res.note, /Cannot find module 'widgets'/);
+  await manager.close(source);
+});
+
+test("diagnostics that arrive after the lookup are still waited for", async () => {
+  // They're pushed asynchronously, typically as the project finishes loading, so
+  // a lookup that gets there first has to give the server a moment.
+  const hostDir = makeTree(DEP_TREE);
+  const { manager, source } = makeManager(
+    { defEchoes: true, diagnostics: DEP_DIAGS, diagnosticsAfterMs: 700 },
+    { hostDir },
+  );
+  const res = await manager.query(source, DEP_QUERY);
+  assert.match(res.note, /Cannot find module 'widgets'/);
+  await manager.close(source);
+});
+
+test('a binding the server has no complaint about is kept as the answer', async () => {
+  // Nothing to pass on → nothing invented: the binding stands, exactly as before.
+  // This is also why a `tsconfig` paths alias or any other specifier we'd have had
+  // to reason about ourselves can't be explained away — only the server's own
+  // error is ever repeated.
+  const hostDir = makeTree(DEP_TREE);
+  const { manager, source } = makeManager({ defEchoes: true }, { hostDir });
+  const res = await manager.query(source, DEP_QUERY);
+  assert.deepEqual(res.locations.map((l) => `${l.path}:${l.line}`), ['src/app.js:1']);
+  assert.equal(res.note, undefined);
+  await manager.close(source);
+});
+
+test('a definition that will not move forward stops once the server reports itself quiet', async () => {
+  // The retry loops exist for the cold-server race, and the server tells us when
+  // that race is over. Before this, an unresolvable import spent the whole budget
+  // (8 x 250ms, twice: initial query and hop) re-asking a server that had already
+  // finished loading.
+  const hostDir = makeTree(DEP_TREE);
+  const { manager, source, readState } = makeManager(
+    { defEchoes: true, progressMs: 50, diagnostics: DEP_DIAGS },
+    { hostDir },
+  );
+  const res = await manager.query(source, DEP_QUERY);
+  assert.match(res.note, /Cannot find module 'widgets'/);
+  assert.ok(readState().defCalls <= 4, `asked ${readState().defCalls} times, not the full budget`);
+  await manager.close(source);
+});

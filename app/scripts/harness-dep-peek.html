@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Harness for the peek's answer when a definition lives in a dependency the
+  reviewed tree doesn't contain (harness-dep-peek.tsx): the REAL PeekPanel in the
+  REAL SheetStack, fed the real LspManager's recorded output for that case, so the
+  sheet can be captured without a live orchestrator, an LSP index or podman.
+  Everything visual is production code, including the real stylesheet.
+  ./harness-dep-peek.bundle.js is built on the fly by scripts/screenshot-dep-peek.sh
+  (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        padding: 28px;
+        max-width: 560px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-dep-peek.bundle.js"></script>
+  </body>
+</html>

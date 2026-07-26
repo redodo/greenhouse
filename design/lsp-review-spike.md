@@ -330,6 +330,43 @@ Two consequences worth knowing, both handled in `orchestrator/src/lsp.js`:
   not retried, instead of three container launches ending in "language server
   unavailable".
 
+### The tree's edge is the dependency, not the app
+
+Nothing stops a lookup at the app's boundary: the servers see the whole mounted
+tree, `node_modules` included, and a definition traced out of
+`app/src/renderer/src/App.tsx` lands in
+`app/node_modules/@types/react/index.d.ts` like any other declaration (measured:
+1.4s, cold container aside). What ends a trace is a dependency the reviewed tree
+doesn't **contain** — and that is the common case, because installing is nobody's
+job on this path: a task's clone only has `node_modules` if its agent happened to
+run an install, and the read-only checkout materialized for an adopted task never
+does.
+
+With the module absent, tsserver answers "go to definition" on the imported
+symbol with the **import specifier itself**. That used to be reported as the
+definition, i.e. the peek showed the very line the reviewer had clicked, labelled
+*clicked* — the answer that prompted this. Now a trace that dead-ends on an import
+drops that binding and reports **the server's own error on the line** instead:
+*"The language server can't resolve this import: Cannot find module 'react' or its
+corresponding type declarations."*
+
+The reason comes from `textDocument/publishDiagnostics`, not from us. Resolving a
+module specifier is the language server's job, and it already publishes the
+verdict — so nothing here parses an import, knows what a `node_modules` is, or
+second-guesses a `tsconfig` `paths` alias; a server with no complaint about the
+line yields no note and the binding stands. It generalizes for free, too: pyright
+reports its own unresolved-import error, and `LspClient#errorOnLine` repeats
+whatever the server said. The one cost is that diagnostics are pushed
+asynchronously (measured on this repo: ~700ms after `didOpen`, about when the
+project finishes loading), so a dead-ended lookup waits up to
+`DIAG_WAIT_MS` for one.
+
+Making the declaration itself reachable is a separate piece of work: it means
+getting the project's dependencies in front of the server (an install into a
+writable overlay in the LSP container, driven by something the project declares),
+which is a design question of its own and not one the reviewer should pay for
+mid-peek.
+
 ---
 
 ## Why not a static / text-based approach (and the tree-sitter question)

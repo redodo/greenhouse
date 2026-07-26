@@ -72,6 +72,20 @@ describe('ensureResolvable', () => {
     await expect(ensureResolvable(source, 'src/a.ts', 1, 0)).resolves.toBe(true);
   });
 
+  it('resolves true when the definition is only explained, not located', async () => {
+    // "the server can't resolve this import" is worth opening the peek for —
+    // withholding the affordance would read as "unknown identifier".
+    const api = installApi();
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve(
+        p.kind === 'definition'
+          ? { supported: true, kind: 'definition', locations: [], note: "The language server can't resolve this import: Cannot find module 'react'." }
+          : empty,
+      ),
+    );
+    await expect(ensureResolvable(source, 'src/dep.ts', 1, 0)).resolves.toBe(true);
+  });
+
   it('resolves false for a keyword-shaped token with no definition or references', async () => {
     const api = installApi();
     api.lspQuery.mockResolvedValue(empty);
@@ -263,6 +277,45 @@ describe('peek sheet', () => {
     await waitFor(() => expect(document.querySelectorAll('.lsp-loc.current').length).toBe(1));
     expect(document.querySelector('.lsp-loc.current')?.textContent).toContain('src/foo.ts');
     expect(screen.getByText('No other references found')).toBeTruthy();
+  });
+
+  it("passes on the server's own reason when a definition dead-ends on an import", async () => {
+    // A tree with no dependencies installed (a clone whose agent never ran an
+    // install) can't point at React's declaration. The engine used to answer with
+    // the import line itself, which the sheet showed as the definition; now it
+    // sends the server's diagnostic as a note, and that replaces the bare "No
+    // definition found".
+    const api = installApi();
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve(
+        p.kind === 'definition'
+          ? {
+              supported: true,
+              kind: 'definition',
+              locations: [],
+              note: "The language server can't resolve this import: Cannot find module 'react' or its corresponding type declarations.",
+            }
+          : { supported: true, kind: 'references', locations: [] },
+      ),
+    );
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
+    expect(await screen.findByText(/Cannot find module 'react'/)).toBeTruthy();
+    expect(screen.queryByText('No definition found')).toBeNull();
+  });
+
+  it('still says "No definition found" when there is nothing to add', async () => {
+    const api = installApi();
+    api.lspQuery.mockResolvedValue({ supported: true, kind: 'definition', locations: [] } as LspResult);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
+    expect(await screen.findByText('No definition found')).toBeTruthy();
   });
 
   it('narrates what it is waiting for while the engine starts up', async () => {

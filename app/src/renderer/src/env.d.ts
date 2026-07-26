@@ -107,6 +107,10 @@ export type LspResult = {
   kind?: 'definition' | 'references' | 'hover';
   hover?: string | null;
   locations?: LspLocation[];
+  // Why a supported lookup has no locations, in the language server's own words:
+  // its error on an import a definition dead-ended at (LspManager#_queryOnce).
+  // Shown in place of "No definition found".
+  note?: string;
 };
 export type Comment = {
   id: string;

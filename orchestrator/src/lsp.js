@@ -125,11 +125,17 @@ const MAX_DEF_HOPS = 10;
 // retry: tsserver answers "go to definition" on an imported symbol with the
 // *import specifier* as a fallback while it loads the containing project
 // asynchronously, then resolves the very same query straight to the declaration
-// once loading finishes (~1-2s on a cold server) — with no project-loaded
-// notification we can key off. Bounded so a genuinely unresolvable import
-// (missing module, external dep) gives up quickly.
+// once loading finishes (~1-2s on a cold server). Bounded so a genuinely
+// unresolvable import (missing module, uninstalled dep) gives up quickly — and
+// bounded again by the progress signal, see _keepRetryingDef.
 const DEF_RESOLVE_RETRIES = 8;
 const DEF_RESOLVE_RETRY_MS = 250;
+
+// How long a dead-ended import waits for the server's own diagnostics to explain
+// it (LspClient#errorOnLine). Only paid on a definition that already failed to
+// resolve, and only until the first error on that line arrives.
+const DIAG_WAIT_MS = 2_000;
+const DIAG_POLL_MS = 100;
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -191,7 +197,11 @@ const IMAGE_WAIT_MS = 10_000;
 // answer is treated as suspect while the session is young.
 const REF_ATTEMPTS = 6;
 const REF_RETRY_MS = 300;
-const REF_WARMUP_MS = 20_000;
+// How long after a server starts an answer is still treated as possibly
+// pre-index — the window in which both retry loops fall back to blind patience
+// for a server that reports no `$/progress` at all (see _keepRetryingDef,
+// _resolveReferences).
+const INDEX_WARMUP_MS = 20_000;
 
 // How many locations a definition/references result carries — the signal both
 // retry loops key off ("did the answer get better?").
@@ -282,6 +292,13 @@ class LspClient {
     this.progressTokens = new Set();
     this.progressOpen = 0;
     this.progressCycles = 0;
+    // uri -> the diagnostics the server last published for it. The server's own
+    // account of what's wrong with a file, which is how a peek answers "why did
+    // this import not resolve?" without reimplementing any part of module
+    // resolution: tsserver says `Cannot find module 'react' or its corresponding
+    // type declarations.` on the import line, pyright says its equivalent, and
+    // neither needs us to know what a `node_modules` is.
+    this.diagnostics = new Map();
     this.startedAt = Date.now();
     // Keep the tail of the server's stderr for diagnostics: a server that dies
     // during startup (missing binary, bad flag, crash) explains itself here, and
@@ -350,9 +367,11 @@ class LspClient {
         this._onServerRequest(msg);
       } else if (msg.method === '$/progress') {
         this._onProgress(msg.params);
+      } else if (msg.method === 'textDocument/publishDiagnostics') {
+        if (msg.params?.uri) this.diagnostics.set(msg.params.uri, msg.params.diagnostics || []);
       }
-      // Any other server notification (logMessage, publishDiagnostics, …) is
-      // still dropped — nothing in the peek consumes them yet.
+      // Any other server notification (logMessage, …) is still dropped — nothing
+      // in the peek consumes them yet.
     }
   }
 
@@ -395,6 +414,23 @@ class LspClient {
   async awaitQuiet(deadline) {
     while (!this.dead && this.progressOpen > 0 && Date.now() < deadline) {
       await delay(50);
+    }
+  }
+
+  // The message of the first error the server reports *on this line*, waiting up
+  // to `deadline` for one to arrive — diagnostics are pushed asynchronously after
+  // a file is opened (measured on this repo: ~700ms after didOpen, roughly when
+  // the project finishes loading), so a lookup that gets there first has to give
+  // them a moment. Null when the server says nothing is wrong with the line,
+  // which is the honest answer for a server that publishes no diagnostics at all.
+  async errorOnLine(uri, line, deadline) {
+    for (;;) {
+      const hit = (this.diagnostics.get(uri) || []).find(
+        (d) => d.severity === 1 && d.range?.start?.line === line,
+      );
+      if (hit) return typeof hit.message === 'string' ? hit.message.trim() : null;
+      if (this.dead || Date.now() >= deadline) return null;
+      await delay(DIAG_POLL_MS);
     }
   }
 
@@ -808,6 +844,10 @@ export class LspManager {
                 window: { workDoneProgress: true },
                 workspace: { configuration: true, workspaceFolders: true },
                 textDocument: {
+                  // Diagnostics are how the server explains an import it can't
+                  // resolve (LspClient#errorOnLine) — the peek's answer when a
+                  // definition dead-ends on one.
+                  publishDiagnostics: {},
                   definition: { linkSupport: true },
                   references: {},
                   hover: { contentFormat: ['plaintext', 'markdown'] },
@@ -967,38 +1007,57 @@ export class LspManager {
   // chain: while a hop lands on an import/re-export, re-run definition *at* that
   // binding to move one link closer to the source, stopping when it reaches a
   // real declaration (a non-import line). Only hops within the clone (files we
-  // can open and read); an external dep (node_modules, stdlib) is left as-is.
-  async _followToSource(source, session, langId, loc) {
+  // can open and read); an external dep already resolved *into* the tree
+  // (node_modules/@types/react/index.d.ts) is a declaration like any other and
+  // is returned as-is.
+  //
+  // Returns `{ loc, why }`: `why` is the server's own complaint about the import
+  // the chain dead-ended on (an error diagnostic on that line — see
+  // LspClient#errorOnLine), set only when there is one. That's the one case where
+  // the binding is worse than no answer at all: the peek would otherwise present
+  // the import line the reviewer clicked as its own definition.
+  async _followToSource(source, session, langId, loc, deadline) {
     let current = loc;
     const seen = new Set();
     for (let hop = 0; hop < MAX_DEF_HOPS; hop++) {
       const ur = locUriRange(current);
-      if (!ur) return current;
+      if (!ur) return { loc: current };
       const key = `${ur.uri}#${ur.range.start.line}:${ur.range.start.character}`;
-      if (seen.has(key)) return current; // cycle guard
+      if (seen.has(key)) return { loc: current }; // cycle guard
       seen.add(key);
 
       const abs = uriToPath(ur.uri);
-      if (!abs || !abs.startsWith(session.rootDir + '/')) return current; // outside clone
+      if (!abs || !abs.startsWith(session.rootDir + '/')) return { loc: current }; // outside clone
       const rel = abs.slice(session.rootDir.length + 1);
 
       // A real declaration is the answer — only an import/re-export binding is
       // worth chasing past. This also lets a self-referential definition result
       // (declaration whose definition is itself) terminate the loop.
       const lineText = this._lineAt(source, rel, ur.range.start.line);
-      if (!isImportLine(langId, lineText)) return current;
+      if (!isImportLine(langId, lineText)) return { loc: current };
 
       try {
         this._ensureOpen(source, session, rel);
       } catch {
-        return current; // unreadable → can't hop, keep what we have
+        return { loc: current }; // unreadable → can't hop, keep what we have
       }
       const forward = await this._resolveForward(session, ur);
-      if (!forward) return current; // import we couldn't resolve past — keep the binding
+      if (!forward) {
+        // An import we couldn't resolve past. Keep the binding, unless the server
+        // has already said why it didn't resolve — asking it is the whole of our
+        // "why": resolving a module specifier is its job, not ours.
+        const why = await session.client.errorOnLine(
+          ur.uri,
+          ur.range.start.line,
+          Math.min(deadline ?? Infinity, Date.now() + DIAG_WAIT_MS),
+        );
+        return { loc: current, why };
+      }
       current = forward;
     }
-    return current;
+    return { loc: current };
   }
+
 
   // The initial go-to-definition query hits the same cold-server race as an
   // import hop (see DEF_RESOLVE_RETRIES): while tsserver loads the containing
@@ -1013,6 +1072,7 @@ export class LspManager {
     const from = { uri, range: { start: position } };
     let locs;
     for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
+      const before = this._progressMark(session.client);
       try {
         locs = await session.client.request('textDocument/definition', {
           textDocument: { uri }, position,
@@ -1021,9 +1081,34 @@ export class LspManager {
         return locs;
       }
       if (!hasLocations(locs) || this._pickForward(locs, from)) return locs;
+      if (!this._keepRetryingDef(session.client, before)) return locs;
       if (attempt < DEF_RESOLVE_RETRIES - 1) await delay(DEF_RESOLVE_RETRY_MS);
     }
     return locs;
+  }
+
+  // The progress state to compare an answer against afterwards (see
+  // _keepRetryingDef).
+  _progressMark(client) {
+    return { cycles: client.progressCycles, busy: client.progressOpen > 0 };
+  }
+
+  // Is a definition answer that didn't move forward worth asking for again? Same
+  // trust rule _resolveReferences uses, and for the same reason: an answer whose
+  // request overlapped a work-done progress cycle predates a loaded project, so
+  // the retry has something to gain. Once the server reports itself quiet, the
+  // answer is as good as it will get and the remaining attempts only add latency
+  // — measured on this repo with no `node_modules` installed (so `react` is
+  // genuinely unresolvable): tsserver reports its whole project load as one
+  // begin/end pair inside the *first* request, so the loop now stops after one
+  // extra attempt (~130ms) instead of spending all 8 (~2s per unresolvable
+  // binding, twice over: initial query and hop) to learn the same thing.
+  //
+  // A server that reports no `$/progress` at all keeps the old blind patience
+  // during its warm-up window — for those we have nothing better to go on.
+  _keepRetryingDef(client, before) {
+    if (before.busy || client.progressOpen > 0 || client.progressCycles !== before.cycles) return true;
+    return client.progressCycles === 0 && Date.now() - client.startedAt < INDEX_WARMUP_MS;
   }
 
   // Re-query definition at an import/re-export binding until it yields a location
@@ -1033,6 +1118,7 @@ export class LspManager {
   // project finishes loading. Returns null if it never gets past the binding.
   async _resolveForward(session, ur) {
     for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
+      const before = this._progressMark(session.client);
       let res;
       try {
         res = await session.client.request('textDocument/definition', {
@@ -1044,6 +1130,7 @@ export class LspManager {
       }
       const fwd = this._pickForward(res, ur);
       if (fwd) return fwd;
+      if (!this._keepRetryingDef(session.client, before)) return null;
       if (attempt < DEF_RESOLVE_RETRIES - 1) await delay(DEF_RESOLVE_RETRY_MS);
     }
     return null;
@@ -1082,7 +1169,7 @@ export class LspManager {
       if (countLocations(res) > countLocations(best)) best = res;
       const overlapped = busyBefore || client.progressOpen > 0 || client.progressCycles !== cyclesBefore;
       const coldAndThin =
-        thorough && countLocations(best) <= 1 && Date.now() - client.startedAt < REF_WARMUP_MS;
+        thorough && countLocations(best) <= 1 && Date.now() - client.startedAt < INDEX_WARMUP_MS;
       if (!overlapped && !coldAndThin) return best;
       if (attempt === REF_ATTEMPTS - 1 || Date.now() > deadline) return best;
       await client.awaitQuiet(deadline); // wait out the load, however long it says it needs
@@ -1122,21 +1209,29 @@ export class LspManager {
   }
 
   // Trace every initial definition location to its source, then drop duplicates
-  // that collapsed onto the same declaration.
-  async _traceDefinitions(source, session, langId, locs) {
-    if (!locs) return locs;
+  // that collapsed onto the same declaration. Returns `{ locs, why }` — a location
+  // whose chain dead-ended on an import the server itself reports an error for is
+  // dropped (it's the clicked import line, not a definition) and that error
+  // returned as `why` instead.
+  async _traceDefinitions(source, session, langId, locs, deadline) {
+    if (!locs) return { locs, why: null };
     const arr = Array.isArray(locs) ? locs : [locs];
     const traced = [];
     const seen = new Set();
+    let why = null;
     for (const loc of arr) {
-      const final = await this._followToSource(source, session, langId, loc);
+      const { loc: final, why: complaint } = await this._followToSource(source, session, langId, loc, deadline);
+      if (complaint) {
+        why = why || complaint;
+        continue;
+      }
       const ur = locUriRange(final);
       const key = ur ? `${ur.uri}#${ur.range.start.line}:${ur.range.start.character}` : String(traced.length);
       if (seen.has(key)) continue;
       seen.add(key);
       traced.push(final);
     }
-    return traced;
+    return { locs: traced, why };
   }
 
   // Normalize an LSP Location | Location[] | LocationLink[] into our shape,
@@ -1283,18 +1378,22 @@ export class LspManager {
       });
       return { supported: true, kind, hover: hoverText(hover) };
     }
-    let locs;
     if (kind === 'definition') {
       // Resolve the initial query, absorbing the cold-server race where
       // tsserver echoes the clicked position while loading the project…
-      locs = await this._resolveInitialDefinition(session, uri, position);
+      const initial = await this._resolveInitialDefinition(session, uri, position);
       // …then, since a definition on an imported symbol lands on the
       // import/re-export rather than the declaration, trace the chain the rest
       // of the way to the source.
-      locs = await this._traceDefinitions(source, session, langId, locs);
-    } else {
-      locs = await this._resolveReferences(session, uri, position, deadline, !!queryId);
+      const { locs, why } = await this._traceDefinitions(source, session, langId, initial, deadline);
+      const locations = this._normalizeLocations(source, session, locs);
+      // With nothing to show, pass on the server's own complaint rather than
+      // leaving the reviewer with a bare "No definition found" for a symbol that
+      // plainly has a definition somewhere.
+      const note = locations.length || !why ? undefined : `The language server can't resolve this import: ${why}`;
+      return { supported: true, kind, locations, ...(note ? { note } : {}) };
     }
+    const locs = await this._resolveReferences(session, uri, position, deadline, !!queryId);
     return { supported: true, kind, locations: this._normalizeLocations(source, session, locs) };
   }
 
