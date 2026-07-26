@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<!--
+  Before/after benchmark for the "review reloads on every task:updated" fix
+  (ReviewView.tsx). The orchestrator broadcasts task:updated on every assistant
+  message of a running turn (it carries the live token/cost counters), and
+  ReviewView reloaded the whole review on each one — a fresh (deep-equal)
+  review object into state inside a transition, which re-derives the
+  threadsByLine Map keyed on it, which busts every memoized FileDiff's props,
+  which re-renders and re-highlights every line of every file. That's the
+  "rendering…" spinner appearing in the review bar while the agent works even
+  on turns that touch no files.
+
+  Like bench-review-typing.html / bench-scroll.html this is a from-scratch
+  reproduction of just that mechanism using real React (UMD build, no
+  bundler/JSX needed), not a pixel-perfect clone of ReviewView/FileDiff —
+  same shape though: a synthetic diff of N files x M rows, memoized file
+  components, a review object in state and a Map derived from it, and two
+  variants of "a usage-only task:updated arrives":
+    "old" — every event calls load(): setReview(fresh object) in a transition.
+    "new" — the event is compared against a signature of the task fields the
+      review actually derives from (head_commit, run_state, lifecycle, …) and
+      dropped when none moved, so no fetch and no re-render happen at all.
+
+  Driven by scripts/bench-review-reload.sh over CDP, comparing Chromium's own
+  Performance.getMetrics deltas across a burst of 20 such events.
+-->
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<div id="old-root"></div>
+<div id="new-root"></div>
+<script src="../node_modules/react/umd/react.development.js"></script>
+<script src="../node_modules/react-dom/umd/react-dom.development.js"></script>
+<script>
+const h = React.createElement;
+
+// Same ~7k-row scale the other review benches use as their "large diff"
+// reference.
+const FILES = Array.from({ length: 24 }, (_, fi) => ({
+  path: `src/module-${fi}.ts`,
+  lines: Array.from({ length: 300 }, (_, li) => `  const line_${fi}_${li} = doSomething(${li}); // context`),
+}));
+
+const renderCounts = { old: 0, new: 0 };
+
+// FileDiff-equivalent: memoized, one <table> of rows per file, each row
+// wrapping its text in nested <span>s (stand-in for the real syntax-highlight
+// markup, which is what makes a re-render expensive).
+function makeFileDiff(counterKey) {
+  return React.memo(({ file, threadsByLine }) => {
+    renderCounts[counterKey]++;
+    return h('table', null, h('tbody', null,
+      file.lines.map((l, i) => h('tr', { key: i }, h('td', null,
+        h('span', null, h('span', null, l)),
+        threadsByLine.get(`${file.path}:${i}`) ? h('span', null, '*') : null,
+      )))
+    ));
+  });
+}
+const FileDiffOld = makeFileDiff('old');
+const FileDiffNew = makeFileDiff('new');
+
+// A task row as the orchestrator broadcasts it. Only the usage counters move
+// in this benchmark — nothing the review is derived from.
+const baseTask = {
+  id: 't1', head_commit: 'deadbeef', base_branch: 'main', lifecycle: 'WORKING',
+  run_state: 'running', phase: null, paused: 0, mergeability: 'CLEAN',
+  adopted_branch: null, viewed_files: '{}', title: 'demo', project_id: 'p1',
+  error: null, tokens_used: 0, cost_usd: 0, updated_at: 0,
+};
+const REVIEW_TASK_FIELDS = ['head_commit', 'base_branch', 'lifecycle', 'run_state', 'phase', 'paused',
+  'mergeability', 'adopted_branch', 'viewed_files', 'title', 'project_id', 'error'];
+const sig = (t) => REVIEW_TASK_FIELDS.map(f => String(t[f] ?? '')).join('|');
+
+// getReview()'s stand-in: a fresh review object, structurally identical
+// (the git diff recompute it costs on the orchestrator side isn't modeled
+// here — this measures only the renderer's share).
+const fetchReview = (task) => Promise.resolve({ task, files: FILES, threads: [] });
+
+function Review({ variant, register }) {
+  const FileDiff = variant === 'old' ? FileDiffOld : FileDiffNew;
+  const [review, setReview] = React.useState(null);
+  const lastSig = React.useRef(null);
+  const [, startRender] = React.useTransition();
+
+  const load = React.useCallback((task) => fetchReview(task).then(r => {
+    lastSig.current = sig(r.task);
+    startRender(() => setReview(r));
+  }), []);
+
+  React.useEffect(() => { load(baseTask); }, [load]);
+
+  // What the app's event subscription does with one task:updated.
+  React.useEffect(() => {
+    register((task) => {
+      if (variant === 'new') {
+        const s = sig(task);
+        if (s === lastSig.current) return Promise.resolve();
+        lastSig.current = s;
+      }
+      return load(task);
+    });
+  }, [register, load, variant]);
+
+  // Derived per review object, exactly like ReviewView's threadsByLine — so a
+  // new review object identity invalidates every memoized FileDiff below.
+  const threadsByLine = React.useMemo(() => new Map(), [review]);
+  if (!review) return null;
+  return h('div', null, review.files.map(f => h(FileDiff, { key: f.path, file: f, threadsByLine })));
+}
+
+const handlers = {};
+const oldRoot = ReactDOM.createRoot(document.getElementById('old-root'));
+const newRoot = ReactDOM.createRoot(document.getElementById('new-root'));
+oldRoot.render(h(Review, { variant: 'old', register: (fn) => { handlers.old = fn; } }));
+newRoot.render(h(Review, { variant: 'new', register: (fn) => { handlers.new = fn; } }));
+
+const EVENTS = 20;
+
+window.__runPhase = async (which) => {
+  renderCounts[which] = 0;
+  const t0 = performance.now();
+  for (let i = 1; i <= EVENTS; i++) {
+    await handlers[which]({ ...baseTask, tokens_used: i * 1000, cost_usd: i * 0.01, updated_at: i });
+    // Let each event's transition fully commit + paint before the next one:
+    // real events arrive seconds apart, so back-to-back firing would let
+    // React coalesce several into one render and undercount the old variant.
+    await new Promise(requestAnimationFrame);
+    await new Promise(r => setTimeout(r, 25));
+  }
+  return { wallMs: performance.now() - t0, events: EVENTS, fileRenders: renderCounts[which] };
+};
+
+window.__ready = true;
+</script>
+</body>
+</html>

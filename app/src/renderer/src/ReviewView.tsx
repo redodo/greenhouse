@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { flushSync } from 'react-dom';
-import type { Review, Thread, DiffFile, DiffLine, Commit, CheckRun } from './env';
+import type { Review, Task, Thread, DiffFile, DiffLine, Commit, CheckRun } from './env';
 import { Markdown } from './markdown';
 import { langFor, highlightHunk } from './highlight';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
@@ -93,6 +93,36 @@ function fileStat(f: DiffFile): { add: number; del: number } {
     }
   }
   return { add, del };
+}
+
+// The task columns the review actually depends on — its diff/commit range
+// (`head_commit`, `base_branch`), the state the review bar renders, and the
+// per-file viewed marks. The orchestrator broadcasts `task:updated` on *every*
+// assistant message of a running turn (it carries the live token/cost
+// counters), so a review left open while the agent works would otherwise
+// recompute the whole git diff and re-render every highlighted line several
+// times a minute — visible as the "rendering…" spinner flickering in the
+// review bar even for a turn that touches no files. Comparing this signature
+// keeps the reload for updates that can actually change the review and drops
+// the rest; anything else about the task (tokens, cost, unread, scroll_top, …)
+// reaches the UI through the task object App/RequestDetail already track.
+const REVIEW_TASK_FIELDS = [
+  'head_commit',
+  'base_branch',
+  'lifecycle',
+  'run_state',
+  'phase',
+  'paused',
+  'mergeability',
+  'adopted_branch',
+  'viewed_files',
+  'title',
+  'project_id',
+  'error',
+] as const;
+function reviewTaskSig(t: Task | null | undefined): string {
+  if (!t) return '';
+  return REVIEW_TASK_FIELDS.map((f) => String((t as unknown as Record<string, unknown>)[f] ?? '')).join('|');
 }
 
 // ---- Expand-context (GitHub-style "look around a diff") -------------------
@@ -566,10 +596,16 @@ export default function ReviewView({
   // doesn't lock up input — a new task selection can preempt it.
   const [rendering, startRender] = useTransition();
 
+  // Signature of the last task snapshot we reloaded the review for — see
+  // reviewTaskSig above for why a `task:updated` that doesn't move it is
+  // deliberately ignored.
+  const lastTaskSig = useRef<string | null>(null);
+
   // Stable identity (deps: taskId/onMeta rarely change) so it can be handed to
   // memoized FileDiff children as onReload without busting their memoization.
   const load = useCallback(() => {
     window.api.getReview(taskId).then((r) => {
+      lastTaskSig.current = reviewTaskSig(r.task);
       let additions = 0;
       let deletions = 0;
       for (const f of r.diff.files) {
@@ -598,6 +634,14 @@ export default function ReviewView({
         (name === 'thread:updated' || name === 'task:updated' || name === 'checks:updated') &&
         (!data || data.taskId === taskId || data.id === taskId)
       ) {
+        // A `task:updated` whose payload changes nothing the review derives
+        // from can't change the review — drop it rather than pay a full
+        // getReview + diff re-render for it.
+        if (name === 'task:updated' && data) {
+          const sig = reviewTaskSig(data as Task);
+          if (sig === lastTaskSig.current) return;
+          lastTaskSig.current = sig;
+        }
         load();
       }
     });

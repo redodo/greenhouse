@@ -151,6 +151,12 @@ sticky-header shrink patterns over a large fake diff and diffs Chromium's own
 check if that scroll effect gets touched again (see its fixing commit for the
 original numbers).
 
+The other `scripts/bench-*.sh` scripts work the same way, each pinned to the
+render-cost fix it was written for — e.g. `bench-review-typing.sh` (composer
+text as `ReviewView` state) and `bench-review-reload.sh` (an open review
+reloading on every `task:updated` the orchestrator broadcasts while the agent
+works).
+
 ## Token (subscription auth)
 
 Header **🔑 Token** opens the token panel (a banner also nags if none is set):
