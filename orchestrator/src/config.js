@@ -53,6 +53,12 @@ export const config = {
   projectsDir: process.env.ADOPTION_PROJECTS_DIR || path.join(homeDir, 'projects'),
   dbPath: process.env.ADOPTION_DB || path.join(homeDir, 'orchestrator.db'),
   maxConcurrent: Number(process.env.ADOPTION_MAX_CONCURRENT || 2),
+  // How often bin/server.js writes an rss/heapUsed line to stderr (src/mem-log.js
+  // adds extra lines under heap pressure regardless). A heartbeat, not a metric:
+  // its only job is to leave a visible ramp around a "JavaScript heap out of
+  // memory" dump, so it's slow enough to stay readable in a scrolled-back
+  // terminal.
+  memLogIntervalMs: Number(process.env.ADOPTION_MEM_LOG_MS || 60_000),
   signalPollMs: Number(process.env.ADOPTION_SIGNAL_POLL_MS || 200),
   // Live previews (design/live-preview.md): the inclusive container port range
   // an agent may serve a demo on. Published to host loopback at container

@@ -150,6 +150,18 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `--experimental-sqlite`) rather than Electron's bundled Node, purely because it
   needs `node:sqlite`. This is why the app/orchestrator split exists as two
   separate processes instead of one in-process module.
+- When that server **dies**, the app says so instead of just going quiet: it is
+  spawned with `--report-on-fatalerror` and its diagnostics pointed at
+  `~/.greenhouse/diagnostics` (the fatal-error report needs
+  `--report-directory`; `--diagnostic-dir` alone only places heap snapshots),
+  its stderr is piped through so the last 60 lines survive the exit, and every
+  window renders the crash as an error banner (`ServerCrashBanner.tsx`) naming
+  the exit and the artifacts. `bin/server.js` logs rss/heapUsed on a slow
+  interval (`orchestrator/src/mem-log.js`) so a V8 "heap out of memory" dump has
+  the ramp that led to it in the same stream. The heap snapshot that names the
+  *retainer* is a Configuration → Development setting, **off by default** —
+  [`heap-diagnostics.md`](./design/heap-diagnostics.md) has the measurements
+  behind that call.
 - `orchestrator/src/orchestrator.js` (`Orchestrator` class, ~1300 lines) is the
   center of gravity: task CRUD, the turn scheduler/semaphore (`tick()`), signal
   application (`applySignal`), review/comment plumbing, and the git-host

@@ -3848,6 +3848,64 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
     animation: none;
   }
 }
+/* The orchestrator server died (ServerCrashBanner.tsx). Unlike the token banner
+   this one isn't itself a button — it carries its own controls — so the pointer
+   cursor is dropped. Red is paired with the border weight and the leading bold
+   sentence rather than carrying the "this is bad" signal on its own. */
+.banner.error {
+  cursor: default;
+  border-color: var(--status-error);
+  border-left: 3px solid var(--status-error);
+}
+.banner.error strong {
+  color: var(--status-error);
+}
+.banner-row {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+/* Always its own line, so every row reads the same way regardless of how long the
+   path in front of it is: what/where, then what it's for. */
+.banner-row .hint {
+  flex-basis: 100%;
+}
+.banner-row code {
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.banner-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+/* The captured stderr tail: V8's fatal dump plus the memory lines before it.
+   Scrolls rather than growing the banner to the height of a stack trace. */
+.banner-log {
+  flex-basis: 100%;
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 
 /* token modal */
 .modal-backdrop {

@@ -11,6 +11,7 @@ import DraftDetail from './DraftDetail';
 import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
 import CodebaseSearch from './CodebaseSearch';
+import ServerCrashBanner from './ServerCrashBanner';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
@@ -1338,6 +1339,8 @@ export default function App(): React.ReactElement {
         <div className="resizer" onMouseDown={startResize} title="Drag to resize" />
 
         <main className={`detail ${switching ? 'switching' : ''}`}>
+          <ServerCrashBanner />
+
           {!tokenOk && (
             <div className="banner" onClick={() => setShowToken(true)}>
               No valid Claude token — tasks can’t run. Click to set one.

@@ -5,7 +5,8 @@ import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import icon from '../../resources/icon.png?asset';
-import { OrchestratorClient } from './orchestrator-client';
+import { DIAGNOSTIC_DIR, OrchestratorClient, ServerExit } from './orchestrator-client';
+import { resolveHomeDir } from './home-dir';
 
 app.setName('Greenhouse');
 
@@ -72,18 +73,6 @@ if (!app.requestSingleInstanceLock()) {
 // that store over a privileged `attachment:` scheme so the renderer's <img> can
 // load an attachment straight from disk under the img-src CSP — no base64
 // inlined in the DB or the IPC payload. Must be registered before app-ready.
-//
-// Mirrors orchestrator/src/config.js's resolveHomeDir: read EVERYTHING from
-// ~/.greenhouse if it exists, else EVERYTHING from ~/.adoption, else (fresh
-// install) ~/.greenhouse — must resolve identically here since the orchestrator
-// is the one writing into this same directory.
-function resolveHomeDir(): string {
-  const greenhouseDir = path.join(os.homedir(), '.greenhouse');
-  if (fs.existsSync(greenhouseDir)) return greenhouseDir;
-  const adoptionDir = path.join(os.homedir(), '.adoption');
-  if (fs.existsSync(adoptionDir)) return adoptionDir;
-  return greenhouseDir;
-}
 const attachmentsDir = process.env.ADOPTION_ATTACHMENTS_DIR || path.join(resolveHomeDir(), 'attachments');
 const ATTACHMENT_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -98,6 +87,10 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let client: OrchestratorClient | null = null;
+
+// Set once if the orchestrator server dies on us; nothing clears it, since
+// nothing restarts the server (see the crash handler in whenReady below).
+let lastServerExit: ServerExit | null = null;
 
 // Configuration modal's Development > "Enable dev mode" setting, mirrored here
 // so every window (existing or future) can gate DevTools access live, with no
@@ -439,6 +432,24 @@ app.whenReady().then(() => {
       devModeEnabled = (evt.data as { settings?: { devMode?: boolean } })?.settings?.devMode === true;
     }
   });
+  // A dead server means nothing in the app works any more, and until now that
+  // was only visible as an unresponsive UI plus a V8 dump in whatever terminal
+  // launched us (nothing at all for a packaged launch). Push it down the same
+  // channel as orchestrator events — under a `server:` name, since it's about
+  // the process rather than from it — so every window can show it
+  // (ServerCrashBanner.tsx). An expected exit is our own SIGTERM on quit.
+  client.on('server-exit', (info: ServerExit) => {
+    if (info.expected) return;
+    lastServerExit = info;
+    for (const w of BrowserWindow.getAllWindows()) {
+      w.webContents.send('orchestrator:event', { name: 'server:exited', data: info });
+    }
+  });
+  // …and held, because the event alone would be missed by exactly the windows
+  // that need it: one opened after the crash, and one the human force-reloaded
+  // (Ctrl+R) *because* the app had gone unresponsive. Every window asks for this
+  // on mount (ServerCrashBanner).
+  ipcMain.handle('server-exit-info', () => lastServerExit);
   client.start();
   client
     .request('getConfig', {})
@@ -514,6 +525,16 @@ app.whenReady().then(() => {
       /* fall through */
     }
     return false;
+  });
+  // Reveal a crash artifact in the OS file manager, for the crash banner's
+  // "Show file" on a .heapsnapshot. Confined to the diagnostics dir so a path
+  // arriving from the renderer can't point the file manager at anything else.
+  ipcMain.handle('show-in-folder', (_e, file: string) => {
+    const resolved = path.resolve(file);
+    if (path.dirname(resolved) !== path.resolve(DIAGNOSTIC_DIR)) return false;
+    if (!fs.existsSync(resolved)) return false;
+    shell.showItemInFolder(resolved);
+    return true;
   });
   ipcMain.handle('pick-directory', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;

@@ -27,6 +27,15 @@ const DEFAULTS = {
   monoFont: '',
   monoLigatures: true,
   devMode: false,
+  // Spawn the orchestrator server with --heapsnapshot-near-heap-limit=1, so a
+  // "JavaScript heap out of memory" death leaves a .heapsnapshot naming what held
+  // the heap. Off by default because writing one costs minutes of stall and
+  // several times the heap in resident memory — the always-on fatal-error report
+  // covers "which process, which stack" (design/heap-diagnostics.md).
+  // Read by the app at spawn time — it decides how to start the very process that
+  // would otherwise serve this setting — not by the orchestrator itself, and so
+  // it only takes effect on the next launch.
+  heapSnapshotOnOom: false,
   lastProjectId: '',
   lastProjectPage: 'requests',
   // Which Claude Code CLI version the sandbox image installs — not a

@@ -424,6 +424,17 @@ export type DraftPatch = {
   saved?: boolean;
 };
 
+// How the orchestrator server died, pushed to every window as `server:exited`
+// (app/src/main/orchestrator-client.ts's ServerExit) — see ServerCrashBanner.
+export type ServerExit = {
+  code: number | null;
+  signal: string | null;
+  outOfMemory: boolean;
+  stderr: string[];
+  report: string | null;
+  heapSnapshot: string | null;
+};
+
 export type AppSettings = {
   baseDir: string;
   model: string;
@@ -440,6 +451,7 @@ export type AppSettings = {
   monoFont: string;
   monoLigatures: boolean;
   devMode: boolean;
+  heapSnapshotOnOom: boolean;
   lastProjectId: string;
   lastProjectPage: string;
 };
@@ -476,6 +488,8 @@ declare global {
       listDirs(partial: string): Promise<string[]>;
       saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
       readAttachmentText(url: string): Promise<string>;
+      showInFolder(file: string): Promise<boolean>;
+      serverExitInfo(): Promise<ServerExit | null>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
       listCodebaseFiles(projectId: string, revision?: string | null): Promise<string[]>;

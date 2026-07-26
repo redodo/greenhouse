@@ -35,6 +35,7 @@ Agents never touch `master` and never commit as the human.
 | [`orchestrator.md`](./orchestrator.md) | The Electron main-process spine: task schema, turn scheduling under a semaphore, signal→transition mapping, rate-limit handling, host-side git (mergeability, rebase, Adopt). |
 | [`configuration.md`](./configuration.md) | **Analysis/proposal**: Claude Code's full configuration surface (MCP, skills, subagents, hooks, output styles, permissions, …), what Greenhouse exposes today, and how to pass the rest through the global/project/request scopes without weakening the sandbox. |
 | [`observability.md`](./observability.md) | Proposed **Insights** project page: vendor-neutral usage-metric ingestion/storage and turning an anomaly into a pre-filled Request. |
+| [`heap-diagnostics.md`](./heap-diagnostics.md) | What the orchestrator server leaves behind when it dies of "JavaScript heap out of memory": the stderr memory ramp, the always-on fatal-error report, the in-app crash banner — and the measured reason the heap snapshot is a setting rather than a default. |
 | [`animations.md`](./animations.md) | The `app/` renderer's motion design system: the M3 "Emphasized" easing tokens, when to reach for a CSS keyframe vs. transition vs. JS FLIP, the "don't replay on mount/switch" contract, and the pitfalls each was earned from. |
 
 Read them in that order for the first pass; [`orchestrator.md`](./orchestrator.md) ties the others

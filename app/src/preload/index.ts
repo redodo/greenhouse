@@ -50,6 +50,13 @@ const api = {
   // the doc side sheet a `[label](…)` doc reference opens (DocSheet.tsx).
   readAttachmentText: (url: string) =>
     ipcRenderer.invoke('read-attachment-text', url) as Promise<string>,
+  // Reveal a crash artifact (the .heapsnapshot a dead server left behind) in the
+  // OS file manager, so it can be dragged into DevTools without retyping a path
+  // out of the crash banner. Restricted main-side to the diagnostics dir.
+  showInFolder: (file: string) => ipcRenderer.invoke('show-in-folder', file) as Promise<boolean>,
+  // How the orchestrator server died, if it did — for a window that opened (or
+  // was reloaded) after the `server:exited` event had already been sent.
+  serverExitInfo: () => ipcRenderer.invoke('server-exit-info'),
   checkHostRepo: (hostGitDir: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'checkHostRepo', { hostGitDir }),
   listBranches: (hostGitDir: string) =>
@@ -250,6 +257,8 @@ const api = {
   refreshUsage: () => ipcRenderer.invoke('orchestrator:cmd', 'refreshUsage', {}),
   claudeUpdateStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'claudeUpdateStatus', {}),
   updateClaudeCode: () => ipcRenderer.invoke('orchestrator:cmd', 'updateClaudeCode', {}),
+  // Orchestrator events, plus the app-level `server:exited` main pushes down the
+  // same channel when the orchestrator process dies (see ServerCrashBanner).
   onEvent: (cb: (evt: { name: string; data: any }) => void) => {
     const listener = (_e: IpcRendererEvent, evt: { name: string; data: any }) => cb(evt);
     ipcRenderer.on('orchestrator:event', listener);

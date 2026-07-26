@@ -12,8 +12,22 @@
 // emitTask) — a whole row is megabytes once the human pasted a screenshot.
 // stderr is free-form logging.
 import readline from 'node:readline';
-import { Orchestrator } from '../src/index.js';
+import { Orchestrator, config } from '../src/index.js';
 import { createEventWriter } from '../src/event-stream.js';
+import { startMemoryLog } from '../src/mem-log.js';
+
+// First line out names the process, its pid and the diagnostics it was armed with
+// (the app passes --report-on-fatalerror, the two directory flags and — only when
+// the setting is on — --heapsnapshot-near-heap-limit; see
+// app/src/main/orchestrator-client.ts), so a terminal holding a V8 fatal dump also
+// holds the answer to "which process was that, and what did it leave behind?".
+process.stderr.write(
+  `[orchestrator-server] up pid=${process.pid} node=${process.version} flags="${process.execArgv.join(' ')}"\n`,
+);
+// The heap ramp, on stderr, next to whatever kills us (src/mem-log.js).
+const mem = startMemoryLog((line) => process.stderr.write(line), {
+  intervalMs: config.memLogIntervalMs,
+});
 
 const orch = new Orchestrator();
 orch.start();
@@ -173,8 +187,15 @@ rl.on('line', async (line) => {
   }
 });
 
-process.on('SIGTERM', () => orch.stop().finally(() => process.exit(0)));
-process.on('SIGINT', () => orch.stop().finally(() => process.exit(0)));
+// One last memory line on the way out, so a shutdown that followed a ramp shows
+// where it had got to (and so an exit that was really an OOM is distinguishable
+// from an orderly one at a glance).
+const shutdown = () => {
+  mem.log('exit');
+  mem.stop();
+  orch.stop().finally(() => process.exit(0));
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 send({ type: 'ready' });
-process.stderr.write('[orchestrator-server] up\n');

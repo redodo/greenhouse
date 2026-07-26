@@ -54,6 +54,7 @@ function ConfigForm({
   const [monoLigatures, setMonoLigatures] = useState(true);
   const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
   const [devMode, setDevMode] = useState(false);
+  const [heapSnapshotOnOom, setHeapSnapshotOnOom] = useState(false);
   const [saved, setSaved] = useState(false);
   const [section, setSection] = useState('project');
 
@@ -75,6 +76,7 @@ function ConfigForm({
       setMonoLigatures(c.settings.monoLigatures !== false);
       setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
       setDevMode(c.settings.devMode === true);
+      setHeapSnapshotOnOom(c.settings.heapSnapshotOnOom === true);
     };
     window.api.getConfig().then(apply);
     // Keep in sync if saved from another open window (modal + popout at once).
@@ -165,6 +167,15 @@ function ConfigForm({
   const chooseDevMode = async (enabled: boolean) => {
     setDevMode(enabled);
     const c = await window.api.saveSettings({ devMode: enabled });
+    setConfig(c);
+  };
+
+  // Read by the app when it *spawns* the orchestrator server (see
+  // orchestrator-client.ts), so unlike everything else on this tab it can only
+  // take effect on the next launch — the hint says so.
+  const chooseHeapSnapshotOnOom = async (enabled: boolean) => {
+    setHeapSnapshotOnOom(enabled);
+    const c = await window.api.saveSettings({ heapSnapshotOnOom: enabled });
     setConfig(c);
   };
 
@@ -441,6 +452,25 @@ function ConfigForm({
                     Allow opening DevTools (F12 / Ctrl+Shift+I) and right-click &quot;Inspect
                     Element&quot; in every app window, for debugging the UI itself. Off by default.
                     Applies immediately.
+                  </span>
+                </span>
+              </label>
+
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={heapSnapshotOnOom}
+                  onChange={(e) => chooseHeapSnapshotOnOom(e.target.checked)}
+                />
+                <span>
+                  Write a heap snapshot when the heap runs out
+                  <span className="hint">
+                    If the orchestrator server dies of &quot;JavaScript heap out of memory&quot;, have
+                    V8 dump the whole heap to a .heapsnapshot first — the only artifact that names
+                    what was <em>holding</em> the memory. Costly: serializing a full heap takes
+                    minutes and several times the heap in memory, so it&apos;s off unless you&apos;re
+                    chasing a specific crash. The crash report naming the process, its stack and its
+                    heap is always written either way. Takes effect the next time the app starts.
                   </span>
                 </span>
               </label>

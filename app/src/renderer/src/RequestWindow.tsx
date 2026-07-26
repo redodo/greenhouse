@@ -4,6 +4,7 @@ import RequestDetail from './RequestDetail';
 import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
 import DraftDetail from './DraftDetail';
+import ServerCrashBanner from './ServerCrashBanner';
 
 // Standalone popout window showing a single request (no sidebar) — opened via
 // ctrl/cmd-click on a request. Subscribes to updates for just this task. A
@@ -66,6 +67,7 @@ export default function RequestWindow({ taskId }: { taskId: string }): React.Rea
 
   return (
     <main className="detail popout-window">
+      <ServerCrashBanner />
       {task ? (
         task.lifecycle === 'DRAFT' ? (
           <DraftDetail task={task} autoFocusTitle standalone />
