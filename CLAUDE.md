@@ -59,6 +59,12 @@ bun run preview      # preview a production build
 bun run test         # renderer component tests (Vitest + jsdom), one pass
 ```
 
+Inside a task container that `bun install` is offline and takes ~1s: this repo's
+[`.greenhouse/Containerfile`](./.greenhouse/Containerfile) pre-installs `app/`'s
+dependencies at image-build time from the lockfile the orchestrator stages into
+the build context, so the clone's install resolves entirely from the image's
+package cache (see [`container-sandbox.md`](./design/container-sandbox.md) §3.1).
+
 If `bun run dev` fails with "Electron uninstall" (a Node ≥26 extraction bug),
 run `bash scripts/fix-electron-install.sh` once after install (see the script's
 header for why, and [`app/README.md`](./app/README.md)'s "Toolchain notes" for the fuller story of

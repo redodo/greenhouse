@@ -4,7 +4,13 @@
 # identity: `FROM`, `USER`, `ENTRYPOINT`, `CMD`, `COPY`, `ADD` are all rejected
 # by validateProjectContainerfile (orchestrator/src/podman.js) before build.
 # Only instructions that layer software/config on top of the base image are
-# allowed: `RUN`, `ENV`, `ARG`, `LABEL`.
+# allowed: `RUN`, `ENV`, `ARG`, `LABEL`. Since it can't `COPY`, the one thing it
+# does get from the repo is staged for it: every dependency manifest/lockfile
+# committed at the base tip, under `$GREENHOUSE_DEPS` with its repo-relative
+# path (`$GREENHOUSE_DEPS/app/bun.lock`), so a `RUN` here can pre-install the
+# project's own dependencies. Those files' blob SHAs are part of this image's
+# cache tag — it is rebuilt when one of them changes (a dependency added,
+# removed or bumped), not on every commit.
 #
 # This repo is self-hosting (CLAUDE.md), so it's also a "project" under its
 # own tool: app/ needs Bun, which isn't a general-purpose sandbox capability,
@@ -31,6 +37,30 @@ ENV electron_config_cache=/opt/electron-cache
 RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null \
     && npm install electron@33.4.11 --no-save --loglevel=error \
     && cd / && rm -rf /tmp/electron-warm
+
+# app/'s own dependencies, installed here so that every task doesn't re-download
+# the same ~126MB of packages into its own clone. `bun install` in the clone
+# still has to run — /workspace is a bind mount created at container start, so
+# no node_modules baked into this image would be visible there — but with the
+# package cache prewarmed it resolves entirely from disk: measured 1.06s and
+# zero bytes fetched (verified with the network namespace cut off) against 1.49s
+# + 126MB downloaded per task before, on a host where the registry happens to be
+# very close. It's the 126MB that's the real cost on a normal connection.
+#
+# The lockfile this installs from is staged into the build context by the
+# orchestrator (git.js's readProjectDepManifests → $GREENHOUSE_DEPS, keeping
+# repo-relative paths) from the BASE branch tip, and its blob SHA is part of
+# this image's cache tag — so this layer is rebuilt when app/bun.lock or
+# app/package.json changes and at no other time, never per task or per commit.
+# --frozen-lockfile so the cache is warmed for exactly the pins the lockfile
+# names, and fails loudly if it can't be.
+#
+# Must come after the electron-cache warm above: this install runs electron's
+# postinstall, which is what consumes that cache. node_modules itself is
+# dropped in the same layer — it's ~390MB, unusable from the clone's bind
+# mount, and its whole purpose here was to populate the cache below.
+ENV BUN_INSTALL_CACHE_DIR=/opt/bun-cache
+RUN cd "$GREENHOUSE_DEPS/app" && bun install --frozen-lockfile && rm -rf node_modules
 
 # The language server the review peek uses on this repo. It lives here, not in
 # the shared base image, for the same reason as everything else in this file: the
