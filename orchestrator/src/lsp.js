@@ -14,11 +14,18 @@
 // ADOPTION_LSP_HOST=1 spawns the server directly over the clone instead — safe
 // only for trusted (base-side / dev) code, and what the tests use to exercise
 // the real JSON-RPC client without podman.
+//
+// Much of what follows is about being *patient and honest* rather than fast:
+// waiting for a container to actually be exec-able, for a server to finish
+// loading its project before its answer is trusted, retrying a couple of times
+// when either dies, and reporting each of those phases to the UI. See
+// design/lsp-reliability.md for the three defects that motivated it, with
+// measurements.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnPodman, run, ensureImage } from './podman.js';
+import { spawnPodman, run, ensureImage, isRunning } from './podman.js';
 
 // File extension → server-registry key. Deliberately small: the languages we
 // ship a default server for (config.lspServers). Unknown extension → no server →
@@ -108,6 +115,71 @@ const DEF_RESOLVE_RETRY_MS = 250;
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ---- Patience budget -------------------------------------------------------
+// Everything below is "wait, then retry a couple of times" rather than "fail on
+// the first hiccup": a peek has to survive a cold `podman run`, an image
+// rebuild, and a language server that takes seconds to load a project. Each
+// individual wait is bounded, and the *whole* of one query() is bounded again by
+// QUERY_DEADLINE_MS so a pathological server can't leave the sheet spinning
+// forever — every retry loop re-checks it.
+const QUERY_DEADLINE_MS = 90_000;
+// A query that fails outright (server died mid-request, container vanished) is
+// retried from scratch — fresh session, fresh container if needed. The UI shows
+// "Lookup failed. Retrying…" with the error in between.
+const QUERY_ATTEMPTS = 3;
+const QUERY_RETRY_MS = 300;
+// `podman run` can fail transiently (a stale name mid-removal, a storage lock);
+// the container can also take a moment to actually be exec-able after run -d
+// returns, so we poll it rather than assuming.
+const CONTAINER_START_ATTEMPTS = 3;
+const CONTAINER_READY_TIMEOUT_MS = 60_000;
+const CONTAINER_PROBE_MS = 200;
+// Spawning the server (a `podman exec`) and its initialize handshake. A cold
+// image page-in plus a big project makes the first initialize slow, so the
+// timeout is generous and we retry — dropping the container in between, since a
+// dead container is the most common reason the exec fails.
+const SERVER_START_ATTEMPTS = 3;
+const SERVER_START_RETRY_MS = 400;
+const INITIALIZE_TIMEOUT_MS = 60_000;
+// references(): how hard to push past a still-indexing server. See
+// _resolveReferences for what "still indexing" means and why a declaration-only
+// answer is treated as suspect while the session is young.
+const REF_ATTEMPTS = 6;
+const REF_RETRY_MS = 300;
+const REF_WARMUP_MS = 20_000;
+
+// How many locations a definition/references result carries — the signal both
+// retry loops key off ("did the answer get better?").
+function countLocations(result) {
+  if (!result) return 0;
+  const arr = Array.isArray(result) ? result : [result];
+  return arr.filter((loc) => locUriRange(loc)).length;
+}
+
+// Directories never worth handing to a language server as project seed
+// (_seedProject): dependency trees and build output dwarf the source and are
+// exactly what makes a naive "open everything" unusable.
+const SEED_IGNORE_DIRS = new Set([
+  'node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt',
+  '.venv', 'venv', '__pycache__', 'vendor', 'target', '.cache', '.turbo',
+]);
+// Seeding is bounded on both axes: a repo with 50k source files would spend
+// longer being read+parsed than any reviewer will wait. Past the cap the peek
+// still works, it just sees the subset we opened.
+const SEED_MAX_FILES = 600;
+const SEED_MAX_BYTES = 8 * 1024 * 1024;
+// Extensions to seed with, per server-registry key (langIdForPath's values).
+const SEED_EXTS = {
+  typescript: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
+  javascript: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
+};
+// Project files whose presence means the server already knows the whole project
+// without our help — see _seedProject.
+const SEED_PROJECT_FILES = {
+  typescript: ['tsconfig.json', 'jsconfig.json'],
+  javascript: ['tsconfig.json', 'jsconfig.json'],
+};
+
 // Does this source line begin an import/re-export binding (as opposed to a real
 // declaration)? Used to decide whether a definition hop is worth chasing
 // further. Best-effort and per-language; a false negative just stops the trace
@@ -153,6 +225,19 @@ class LspClient {
     this.pending = new Map();
     this.buf = Buffer.alloc(0);
     this.dead = false;
+    // Work-done progress bookkeeping. Servers announce long jobs — above all
+    // "Initializing JS/TS language features…", i.e. tsserver loading a project —
+    // as a `$/progress` begin…end pair against a token the server first asks us
+    // to create. That pair is the only honest signal we get for "the index isn't
+    // ready yet", and answering a `references` query in the middle of one is
+    // exactly how you get back just the declaration (measured: 1 location during
+    // the load, 19 after it). `open` is how many cycles are running now;
+    // `cycles` only ever increases, so a caller can tell "a cycle started while
+    // my request was in flight" apart from "none ever ran".
+    this.progressTokens = new Set();
+    this.progressOpen = 0;
+    this.progressCycles = 0;
+    this.startedAt = Date.now();
     // Keep the tail of the server's stderr for diagnostics: a server that dies
     // during startup (missing binary, bad flag, crash) explains itself here, and
     // draining the pipe also stops a chatty server from stalling once the OS
@@ -212,13 +297,59 @@ class LspClient {
       } catch {
         continue;
       }
-      if (msg.id != null && this.pending.has(msg.id)) {
+      if (msg.method == null && msg.id != null && this.pending.has(msg.id)) {
         const { resolve, reject } = this.pending.get(msg.id);
         this.pending.delete(msg.id);
         msg.error ? reject(new Error(msg.error.message || 'lsp error')) : resolve(msg.result);
+      } else if (msg.method && msg.id != null) {
+        this._onServerRequest(msg);
+      } else if (msg.method === '$/progress') {
+        this._onProgress(msg.params);
       }
-      // Server-initiated requests (e.g. workspace/configuration) are ignored;
-      // the servers we use tolerate no reply for the read-only slice we drive.
+      // Any other server notification (logMessage, publishDiagnostics, …) is
+      // still dropped — nothing in the peek consumes them yet.
+    }
+  }
+
+  // Answer a server→client request. These used to be ignored on the theory that
+  // "the servers we use tolerate no reply", which is only true of some of them:
+  // a server that blocks on `workspace/configuration` before analyzing, or that
+  // never emits `$/progress` because we never created its token, silently
+  // degrades into the flaky/partial behavior this whole file is trying to
+  // avoid. None of these need a real answer — they need *an* answer:
+  // `workspace/configuration` gets "defaults please" (one empty object per
+  // requested item), everything else (registerCapability,
+  // window/workDoneProgress/create, the various …/refresh) gets a plain ack.
+  _onServerRequest(msg) {
+    const result =
+      msg.method === 'workspace/configuration'
+        ? Array.from({ length: msg.params?.items?.length || 1 }, () => ({}))
+        : null;
+    try {
+      this._send({ jsonrpc: '2.0', id: msg.id, result });
+    } catch { /* server already gone — the exit handler reports it */ }
+  }
+
+  _onProgress(params) {
+    const kind = params?.value?.kind;
+    const token = JSON.stringify(params?.token ?? null);
+    if (kind === 'begin') {
+      if (this.progressTokens.has(token)) return;
+      this.progressTokens.add(token);
+      this.progressOpen++;
+      this.progressCycles++;
+    } else if (kind === 'end') {
+      if (this.progressTokens.delete(token)) this.progressOpen--;
+    }
+  }
+
+  // Block until no work-done progress cycle is running (or `deadline` passes /
+  // the server dies). This is the "give the LSP enough time to index" primitive:
+  // it waits exactly as long as the server says it needs, instead of guessing a
+  // sleep.
+  async awaitQuiet(deadline) {
+    while (!this.dead && this.progressOpen > 0 && Date.now() < deadline) {
+      await delay(50);
     }
   }
 
@@ -271,7 +402,9 @@ export class LspManager {
   constructor(orch, cfg) {
     this.orch = orch;
     this.config = cfg;
-    // source.key -> Map<langId, Promise<{ client, initialized: Promise, opened: Set<abs>, rootDir }>>
+    // source.key -> Map<langId, Promise<{ client, opened: Set<abs>, rootDir, seeded }>>
+    // The promise resolves only once the server's `initialize` handshake has
+    // completed, so awaiting it is enough — there is no separate ready signal.
     this.sessions = new Map();
     // source.key -> Promise<container name> (production launcher), lazily created.
     // A promise (not the bare name) so concurrent peek queries share one launch.
@@ -279,6 +412,39 @@ export class LspManager {
     // source.key -> source, so teardown (close/evict) can recover a session's
     // container/cache names without the caller re-resolving them.
     this.sources = new Map();
+    // source.key -> Set<queryId> of peeks currently waiting on this source.
+    // Progress ("Starting container…", "Looking up…", "Retrying…") is emitted to
+    // every one of them, not just whichever query happened to trigger the work:
+    // container/session startup is shared, so a peek that merely *joins* an
+    // in-flight launch must still be told what it's waiting for.
+    this.watchers = new Map();
+    // source.key -> the last phase reported for it, watched or not. A peek very
+    // often lands *while* the hover prefetch is already starting the container
+    // (the prefetch runs with no queryId, so nothing was emitted at the time);
+    // replaying the recorded phase to a late joiner is what lets that peek say
+    // "Starting container…" instead of an unexplained "Looking up…".
+    this.phases = new Map();
+  }
+
+  // Tell the UI what this source is doing right now. `phase` is a stable enum
+  // the renderer maps to copy (see app/src/renderer/src/lsp-peek.tsx); `detail`
+  // carries the error text for the retry phases. Fire-and-forget: status is a
+  // nicety and must never break a lookup.
+  _status(source, phase, detail) {
+    const status = { phase, ...(detail || {}) };
+    this.phases.set(source.key, status);
+    for (const queryId of this.watchers.get(source.key) || []) this._statusTo(queryId, status);
+  }
+
+  // …and the same, for a phase that belongs to one lookup rather than to the
+  // source as a whole. Startup is shared (every peek waiting on this source is
+  // waiting on the same container), but "looking up" is not: broadcasting it
+  // would let the hover prefetch's own queries narrate over an open sheet.
+  _statusTo(queryId, status) {
+    if (!queryId) return;
+    try {
+      this.orch.emit('lsp:status', { queryId, ...status });
+    } catch { /* no emitter (tests / headless) */ }
   }
 
   // Merged registry: baked-in defaults overlaid with the user's global
@@ -297,6 +463,46 @@ export class LspManager {
     return entry && Array.isArray(entry.command) && entry.command.length ? entry : null;
   }
 
+  // Reuse the memoized container only if it is *actually still there*. The
+  // memo used to be unconditional, which turned any container that died behind
+  // our back — podman restarted, the host slept, someone pruned — into a
+  // permanent failure: every later peek `podman exec`s a container that no
+  // longer exists, the exec exits 1, and the cached name means the next attempt
+  // does exactly the same thing forever ("lsp process exited (1)", on repeat).
+  // One `podman inspect` per *session* launch (not per query — sessions are
+  // memoized too) buys automatic recovery.
+  async _liveContainer(source) {
+    const existing = this.containers.get(source.key);
+    if (!existing) return null;
+    const name = await existing.catch(() => null);
+    if (name && (await isRunning(name).catch(() => false))) return name;
+    if (this.containers.get(source.key) === existing) this.containers.delete(source.key);
+    return null;
+  }
+
+  // Forget the memoized container so the next launch recreates it. Called when
+  // a server exec fails: a dead/missing container is by far the likeliest cause.
+  _dropContainer(source) {
+    this.containers.delete(source.key);
+  }
+
+  // `podman run -d` resolves as soon as the container is *created*, which is not
+  // the same as being able to exec into it. Poll until an actual `exec … true`
+  // succeeds so the first thing we run inside it isn't the language server
+  // gambling on the container being up.
+  async _awaitContainerReady(name, deadline) {
+    let lastErr = '';
+    while (Date.now() < deadline) {
+      if (await isRunning(name).catch(() => false)) {
+        const { code, err } = await run(['exec', name, 'true']);
+        if (code === 0) return;
+        lastErr = err;
+      }
+      await delay(CONTAINER_PROBE_MS);
+    }
+    throw new Error(`LSP container did not become ready${lastErr ? `: ${lastErr}` : ''}`);
+  }
+
   // Dedicated read-only LSP container for a source (production path). Reuses the
   // agent image (has the toolchains); mounts the source's tree read-only at
   // /workspace/repo (source.hostDir: a task's reviewed clone/materialized
@@ -306,11 +512,13 @@ export class LspManager {
   // called from destroy/adopt/merge or a revision switch).
   //
   // The map holds the in-flight creation *promise*, not just the finished name,
-  // so concurrent callers share one `podman run`. A single review peek fires
-  // three queries at once (hover/definition/references) and they'd otherwise all
-  // race past a name-only check and each `podman run --name <name>` — the first
-  // wins, the rest crash with "container name ... is already in use".
-  _ensureContainer(source) {
+  // so concurrent callers share one `podman run`. A single review peek fires its
+  // definition and references queries at once and they'd otherwise both race
+  // past a name-only check and each `podman run --name <name>` — the first wins,
+  // the other crashes with "container name ... is already in use".
+  async _ensureContainer(source, deadline = Date.now() + QUERY_DEADLINE_MS) {
+    const live = await this._liveContainer(source);
+    if (live) return live;
     const existing = this.containers.get(source.key);
     if (existing) return existing;
     const name = source.containerName;
@@ -330,7 +538,6 @@ export class LspManager {
       }
       const repoDir = source.hostDir;
       const cacheVol = source.cacheVol;
-      await run(['rm', '-f', name]).catch(() => {});
       // Override the image's ENTRYPOINT (sandbox/entrypoint.sh). That script is
       // for a *task* container: under `set -euo pipefail` it hard-requires
       // TASK_ID/BASE_BRANCH and clones the host repo into /workspace/repo — none
@@ -344,16 +551,36 @@ export class LspManager {
       // exec sessions on running containers: container state improper". Run
       // `sleep` directly so the container just idles, holding the mounts open for
       // the server execs.
-      const { code, err } = await run([
-        'run', '-d', '--name', name,
-        '--entrypoint', 'sleep',
-        '-v', `${repoDir}:/workspace/repo:ro`,
-        '-v', `${cacheVol}:/workspace/.lsp-cache`,
-        '-w', '/workspace/repo',
-        this.config.image, 'infinity',
-      ]);
-      if (code !== 0) throw new Error(`could not start LSP container: ${err}`);
-      return name;
+      //
+      // Starting a container is the one step here that routinely takes seconds
+      // and can fail for reasons that clear up on their own (a name still being
+      // reaped, a storage lock), so it gets its own patient retry loop rather
+      // than surfacing the first `podman run` hiccup as "no language server".
+      let lastErr = '';
+      for (let attempt = 1; attempt <= CONTAINER_START_ATTEMPTS; attempt++) {
+        this._status(source, attempt === 1 ? 'container' : 'container-retry', {
+          attempt,
+          error: lastErr || undefined,
+        });
+        await run(['rm', '-f', name]).catch(() => {});
+        const { code, err } = await run([
+          'run', '-d', '--name', name,
+          '--entrypoint', 'sleep',
+          '-v', `${repoDir}:/workspace/repo:ro`,
+          '-v', `${cacheVol}:/workspace/.lsp-cache`,
+          '-w', '/workspace/repo',
+          this.config.image, 'infinity',
+        ]);
+        try {
+          if (code !== 0) throw new Error(err || `podman run exited ${code}`);
+          await this._awaitContainerReady(name, Math.min(deadline, Date.now() + CONTAINER_READY_TIMEOUT_MS));
+          return name;
+        } catch (e) {
+          lastErr = e?.message || String(e);
+          if (attempt === CONTAINER_START_ATTEMPTS || Date.now() > deadline) break;
+        }
+      }
+      throw new Error(`could not start LSP container: ${lastErr}`);
     })();
     this.containers.set(source.key, promise);
     // A failed launch must not poison the slot: drop the rejected promise so the
@@ -366,14 +593,14 @@ export class LspManager {
 
   // Launch the language server process for a source+language. Container by
   // default; host-side spawn over the tree when config.lspHost (dev/base).
-  async _spawnServer(source, server) {
+  async _spawnServer(source, server, deadline = Date.now() + QUERY_DEADLINE_MS) {
     if (this.config.lspHost) {
       return spawn(server.command[0], server.command.slice(1), {
         cwd: source.hostDir,
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     }
-    const container = await this._ensureContainer(source);
+    const container = await this._ensureContainer(source, deadline);
     return spawnPodman(['exec', '-i', '-w', '/workspace/repo', container, ...server.command]);
   }
 
@@ -384,11 +611,13 @@ export class LspManager {
     return this.config.lspHost ? source.hostDir : '/workspace/repo';
   }
 
-  // Memoized like _ensureContainer, and for the same reason: the three queries a
+  // Memoized like _ensureContainer, and for the same reason: the queries a
   // single peek fires share one langId, so without memoization each would spawn
-  // its own server (two of them then orphaned, only the last kept in `byLang`).
-  // The map holds the in-flight promise so all three await one server launch.
-  _ensureSession(source, langId) {
+  // its own server (the extras then orphaned, only the last kept in `byLang`).
+  // The map holds the in-flight promise so they all await one server launch.
+  // The launch itself is retried — a failed exec usually means a container that
+  // vanished, which the next attempt recreates.
+  _ensureSession(source, langId, deadline = Date.now() + QUERY_DEADLINE_MS) {
     let byLang = this.sessions.get(source.key);
     if (!byLang) { byLang = new Map(); this.sessions.set(source.key, byLang); }
     const existing = byLang.get(langId);
@@ -398,37 +627,76 @@ export class LspManager {
     if (!server) return Promise.reject(new Error(`no language server configured for ${langId}`));
 
     const promise = (async () => {
-      const proc = await this._spawnServer(source, server);
-      const session = { client: null, initialized: null, opened: new Set(), rootDir: this._rootDir(source) };
-      // When the server dies, evict this session so the next query respawns a
-      // fresh one instead of reusing a poisoned (dead-stdin) session forever.
-      const client = new LspClient(proc, {
-        onExit: () => {
-          const m = this.sessions.get(source.key);
-          if (m && m.get(langId) === promise) m.delete(langId);
-        },
-      });
-      const rootUri = pathToUri(this._rootDir(source));
-      const initialized = client
-        .request('initialize', {
-          processId: process.pid,
-          rootUri,
-          capabilities: {
-            textDocument: {
-              definition: { linkSupport: true },
-              references: {},
-              hover: { contentFormat: ['plaintext', 'markdown'] },
+      let lastErr = null;
+      for (let attempt = 1; attempt <= SERVER_START_ATTEMPTS; attempt++) {
+        if (attempt > 1) this._status(source, 'server-retry', { attempt, error: lastErr?.message });
+        let client = null;
+        try {
+          // _spawnServer reports the container phase itself when it has to start
+          // one, so the UI narrates container-then-server in the order they
+          // actually happen.
+          const proc = await this._spawnServer(source, server, deadline);
+          this._status(source, 'server', { attempt });
+          // When the server dies, evict this session so the next query respawns a
+          // fresh one instead of reusing a poisoned (dead-stdin) session forever.
+          client = new LspClient(proc, {
+            onExit: () => {
+              const m = this.sessions.get(source.key);
+              if (m && m.get(langId) === promise) m.delete(langId);
             },
-          },
-          workspaceFolders: [{ uri: rootUri, name: 'clone' }],
-        })
-        .then(() => client.notify('initialized', {}));
-
-      session.client = client;
-      session.initialized = initialized;
-      return session;
+          });
+          const rootUri = pathToUri(this._rootDir(source));
+          await client.request(
+            'initialize',
+            {
+              // NOT process.pid. A server started with a processId watches that
+              // pid and exits when it disappears — and in container mode the pid
+              // it checks is looked up in the *container's* PID namespace, where
+              // the orchestrator's host pid does not exist. tsserver's watchdog
+              // then kills the server ~3s after every launch, with exit code 1:
+              // measured, and the direct cause of the "lsp process exited (1)"
+              // that made this feature feel like a coin flip. `null` is the
+              // spec's "not started by another process"; the exec's stdin closing
+              // when we go away is what actually reaps the server.
+              processId: this.config.lspHost ? process.pid : null,
+              rootUri,
+              capabilities: {
+                // Declaring workDoneProgress is what makes a server tell us when
+                // it starts and finishes loading a project — the signal
+                // _resolveReferences waits on instead of guessing (LspClient's
+                // progress bookkeeping).
+                window: { workDoneProgress: true },
+                workspace: { configuration: true, workspaceFolders: true },
+                textDocument: {
+                  definition: { linkSupport: true },
+                  references: {},
+                  hover: { contentFormat: ['plaintext', 'markdown'] },
+                },
+              },
+              workspaceFolders: [{ uri: rootUri, name: 'clone' }],
+            },
+            Math.max(1000, Math.min(INITIALIZE_TIMEOUT_MS, deadline - Date.now())),
+          );
+          client.notify('initialized', {});
+          return { client, opened: new Set(), rootDir: this._rootDir(source), seeded: false };
+        } catch (e) {
+          lastErr = e instanceof Error ? e : new Error(String(e));
+          client?.dispose();
+          // The overwhelmingly likely reason an exec+handshake failed is that the
+          // container isn't there any more, so don't reuse it on the next try.
+          this._dropContainer(source);
+          if (attempt === SERVER_START_ATTEMPTS || Date.now() > deadline) break;
+          await delay(SERVER_START_RETRY_MS);
+        }
+      }
+      throw lastErr || new Error('language server did not start');
     })();
     byLang.set(langId, promise);
+    // Marked on the promise rather than tracked in a side map, so it can't drift
+    // out of sync with eviction/exit/close: a query can then tell "the server is
+    // up, this is just a lookup" from "a launch is still in flight, and here's
+    // the phase it's in".
+    promise.then(() => { promise.settled = true; }, () => {});
     // A failed launch must not poison the slot: drop the rejected promise so the
     // next query retries instead of re-awaiting the same rejection forever.
     promise.catch(() => {
@@ -451,6 +719,88 @@ export class LspManager {
       textDocument: { uri: pathToUri(abs), languageId: lspLanguageIdForPath(relPath), version: 1, text },
     });
     session.opened.add(abs);
+  }
+
+  // Give the server the rest of the project, when it has no other way to find
+  // it. This is the fix for "references in other files basically never show up".
+  //
+  // `textDocument/references` can only report hits in files the server has in
+  // its program. Servers that discover a project themselves (pyright walks the
+  // workspace, gopls reads go.mod, rust-analyzer reads Cargo.toml) need nothing
+  // from us. tsserver is the exception: with a tsconfig/jsconfig it loads that
+  // project and sees every file in it, but a tree with *no* such file gets an
+  // "inferred project" containing only the files the editor has opened — for us,
+  // the single file the reviewer clicked in. Everything reachable by import gets
+  // pulled in, so definitions still work, but references stop at that file's
+  // boundary. Measured on a plain-ESM tree: 1 location before, 6 after.
+  // (`orchestrator/` is exactly this shape — plain ESM, no tsconfig anywhere.)
+  //
+  // So: only for the ts/js family, only when no tsconfig/jsconfig covers the
+  // clicked file, open the tree's other source files once per session. Bounded
+  // by SEED_MAX_FILES/SEED_MAX_BYTES so a huge repo degrades to "sees a subset"
+  // instead of stalling the peek.
+  _seedProject(source, session, langId, relPath) {
+    if (session.seeded) return;
+    session.seeded = true; // one attempt per session either way
+    const exts = SEED_EXTS[langId];
+    if (!exts) return;
+    if (this._hasProjectFile(source, langId, relPath)) return;
+
+    let files = 0;
+    let bytes = 0;
+    const walk = (dir) => {
+      if (files >= SEED_MAX_FILES || bytes >= SEED_MAX_BYTES) return;
+      let entries;
+      try {
+        entries = fs.readdirSync(path.join(source.hostDir, dir), { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (files >= SEED_MAX_FILES || bytes >= SEED_MAX_BYTES) return;
+        const rel = dir ? `${dir}/${e.name}` : e.name;
+        if (e.isDirectory()) {
+          // A subtree with its own tsconfig/jsconfig is a configured project the
+          // server loads by itself — seeding it would only make the inferred
+          // project bigger and slower for no extra reference coverage.
+          if (!SEED_IGNORE_DIRS.has(e.name) && !this._hasProjectFileIn(source, langId, rel)) walk(rel);
+          continue;
+        }
+        if (!e.isFile() || !exts.includes(path.extname(e.name).toLowerCase())) continue;
+        let size = 0;
+        try {
+          size = fs.statSync(path.join(source.hostDir, rel)).size;
+        } catch {
+          continue;
+        }
+        try {
+          this._ensureOpen(source, session, rel);
+        } catch {
+          continue; // unreadable file — skip, the rest of the seed still counts
+        }
+        files++;
+        bytes += size;
+      }
+    };
+    walk('');
+  }
+
+  // Does a project file (tsconfig.json/jsconfig.json) sit at or above `relPath`,
+  // inside the tree? If so the server already knows the whole project and
+  // seeding would be pure cost.
+  _hasProjectFile(source, langId, relPath) {
+    let dir = path.dirname(relPath);
+    for (;;) {
+      if (this._hasProjectFileIn(source, langId, dir)) return true;
+      if (dir === '.') return false;
+      dir = path.dirname(dir);
+    }
+  }
+
+  // …and the single-directory form the tree walk uses.
+  _hasProjectFileIn(source, langId, relDir) {
+    const base = relDir === '.' ? source.hostDir : path.join(source.hostDir, relDir);
+    return (SEED_PROJECT_FILES[langId] || []).some((n) => fs.existsSync(path.join(base, n)));
   }
 
   // "Go to definition" on an imported symbol resolves only to the nearest
@@ -541,6 +891,48 @@ export class LspManager {
     return null;
   }
 
+  // `references`, but patient about a server that is still indexing.
+  //
+  // The definition path has retried around the cold-server race since it
+  // shipped; references never did, and it is the request that suffers most from
+  // it. Answered mid-project-load, tsserver returns whatever program exists so
+  // far — in practice just the declaration — and the peek shows "References (1)"
+  // pointing at the line you clicked. Measured on this repo's own tree: 1
+  // location during the load, 19 the moment it finished.
+  //
+  // Two signals decide whether an answer is trustworthy:
+  //   1. Did a work-done progress cycle (the server's own "loading project…")
+  //      overlap the request? If so its answer predates a loaded index. This is
+  //      exact, and free, for every server that reports progress.
+  //   2. Is it declaration-only (≤1 location) from a session that only just
+  //      started? Servers that report no progress at all get this cruder net —
+  //      it costs a couple of extra round trips on a genuinely unreferenced
+  //      symbol, and only within the session's first REF_WARMUP_MS. Reserved for
+  //      lookups a human is waiting on (`thorough`): the hover-resolvability
+  //      prefetch asks this same question for *every* identifier in a file and
+  //      only needs a yes/no, so paying (2) hundreds of times over would slow
+  //      the warm-up to a crawl for nothing.
+  // Keep the best (largest) answer seen, so a retry can never lose ground.
+  async _resolveReferences(session, uri, position, deadline, thorough) {
+    const client = session.client;
+    const params = { textDocument: { uri }, position, context: { includeDeclaration: true } };
+    let best = null;
+    for (let attempt = 0; attempt < REF_ATTEMPTS; attempt++) {
+      const cyclesBefore = client.progressCycles;
+      const busyBefore = client.progressOpen > 0;
+      const res = await client.request('textDocument/references', params);
+      if (countLocations(res) > countLocations(best)) best = res;
+      const overlapped = busyBefore || client.progressOpen > 0 || client.progressCycles !== cyclesBefore;
+      const coldAndThin =
+        thorough && countLocations(best) <= 1 && Date.now() - client.startedAt < REF_WARMUP_MS;
+      if (!overlapped && !coldAndThin) return best;
+      if (attempt === REF_ATTEMPTS - 1 || Date.now() > deadline) return best;
+      await client.awaitQuiet(deadline); // wait out the load, however long it says it needs
+      await delay(REF_RETRY_MS);
+    }
+    return best;
+  }
+
   // From a definition result (Location | Location[] | LocationLink[]), pick a
   // location that moves *forward* from `from` (different file, or different
   // position in the same file). Returns null when every candidate is the
@@ -620,48 +1012,121 @@ export class LspManager {
   // The one method the IPC layer calls. `source` is the tree to run against
   // (built by the Orchestrator — a task's reviewed tree or a project's
   // working-tree/revision); `params`: { file (repo-relative), line,
-  // character (0-based), kind: 'definition'|'references'|'hover' }.
-  async query(source, { file, line, character, kind }) {
+  // character (0-based), kind: 'definition'|'references'|'hover', queryId }.
+  //
+  // `queryId` is the renderer's handle on this lookup: while it's registered,
+  // every phase change on this source ("Starting container…", "Looking up…",
+  // "Lookup failed. Retrying…") is emitted to it as an `lsp:status` event so the
+  // sheet can open immediately and narrate the wait instead of showing one
+  // undifferentiated spinner. Omit it (the hover-resolvability prefetch does)
+  // and the lookup is silent.
+  async query(source, params) {
+    const { file, kind, queryId } = params;
     const langId = langIdForPath(file);
     if (!langId) return { supported: false, reason: `no language mapping for ${file}` };
     if (!this.serverFor(langId)) return { supported: false, reason: `no language server for ${langId}` };
     this.sources.set(source.key, source); // remembered so teardown can recover its names
 
+    if (queryId) {
+      let ids = this.watchers.get(source.key);
+      if (!ids) { ids = new Set(); this.watchers.set(source.key, ids); }
+      ids.add(queryId);
+    }
+    // Everything below is bounded by this one deadline, so no combination of
+    // container/server/query retries can leave the sheet spinning indefinitely.
+    const deadline = Date.now() + QUERY_DEADLINE_MS;
+    // Say something before the first `await`. On a warm source the honest first
+    // (and only) phase is "looking up" and the sheet shouldn't flash a startup
+    // message it isn't waiting on; on a cold one — including when the hover
+    // prefetch is already mid-launch — pick up wherever that launch has got to.
+    const live = this.sessions.get(source.key)?.get(langId);
+    if (live?.settled) this._statusTo(queryId, { phase: 'query' });
+    else {
+      const pending = (live || this.containers.has(source.key)) && this.phases.get(source.key);
+      this._statusTo(queryId, pending || { phase: 'starting' });
+    }
     // A server that won't start or dies mid-request is a degraded-but-expected
     // condition for a best-effort peek — not an orchestrator error. Report it as
     // unsupported (the peek UI shows `reason`) rather than rejecting the IPC
     // call, which Electron logs as an unhandled "orchestrator:cmd" handler error.
+    // But try again first: a failure here is usually a container or a server
+    // process that went away, and both are re-creatable.
     try {
-      const session = await this._ensureSession(source, langId);
-      await session.initialized;
-      this._ensureOpen(source, session, file);
-      const uri = pathToUri(path.posix.join(session.rootDir, file));
-      const position = { line, character };
-
-      if (kind === 'hover') {
-        const hover = await session.client.request('textDocument/hover', {
-          textDocument: { uri }, position,
-        });
-        return { supported: true, kind, hover: hoverText(hover) };
+      let lastErr = null;
+      for (let attempt = 1; attempt <= QUERY_ATTEMPTS; attempt++) {
+        if (attempt > 1) {
+          this._status(source, 'retry', { attempt, error: lastErr?.message });
+          this._evictSession(source, langId);
+          await delay(QUERY_RETRY_MS);
+        }
+        try {
+          return await this._queryOnce(source, langId, params, deadline);
+        } catch (e) {
+          lastErr = e instanceof Error ? e : new Error(String(e));
+          if (lastErr.fatal || Date.now() > deadline) break;
+        }
       }
-      let locs;
-      if (kind === 'definition') {
-        // Resolve the initial query, absorbing the cold-server race where
-        // tsserver echoes the clicked position while loading the project…
-        locs = await this._resolveInitialDefinition(session, uri, position);
-        // …then, since a definition on an imported symbol lands on the
-        // import/re-export rather than the declaration, trace the chain the rest
-        // of the way to the source.
-        locs = await this._traceDefinitions(source, session, langId, locs);
-      } else {
-        locs = await session.client.request('textDocument/references', {
-          textDocument: { uri }, position, context: { includeDeclaration: true },
-        });
+      return { supported: false, reason: lastErr?.message || 'language server unavailable' };
+    } finally {
+      const ids = this.watchers.get(source.key);
+      if (queryId && ids) {
+        ids.delete(queryId);
+        if (!ids.size) this.watchers.delete(source.key);
       }
-      return { supported: true, kind, locations: this._normalizeLocations(source, session, locs) };
-    } catch (e) {
-      return { supported: false, reason: e?.message || String(e) };
     }
+  }
+
+  // One attempt at a lookup: session up, file (and, when needed, the project)
+  // open, then the request itself. Throws so query() can retry it.
+  async _queryOnce(source, langId, { file, line, character, kind, queryId }, deadline) {
+    const session = await this._ensureSession(source, langId, deadline);
+    try {
+      this._ensureOpen(source, session, file);
+    } catch (e) {
+      // Nothing about a fresh server would make an unreadable file readable, so
+      // don't spend the retry budget (and two container launches) finding out.
+      const err = new Error(`cannot read ${file}: ${e.message}`);
+      err.fatal = true;
+      throw err;
+    }
+    if (!session.seeded) {
+      this._status(source, 'indexing');
+      this._seedProject(source, session, langId, file);
+    }
+    const uri = pathToUri(path.posix.join(session.rootDir, file));
+    const position = { line, character };
+    this._statusTo(queryId, { phase: 'query' });
+
+    if (kind === 'hover') {
+      const hover = await session.client.request('textDocument/hover', {
+        textDocument: { uri }, position,
+      });
+      return { supported: true, kind, hover: hoverText(hover) };
+    }
+    let locs;
+    if (kind === 'definition') {
+      // Resolve the initial query, absorbing the cold-server race where
+      // tsserver echoes the clicked position while loading the project…
+      locs = await this._resolveInitialDefinition(session, uri, position);
+      // …then, since a definition on an imported symbol lands on the
+      // import/re-export rather than the declaration, trace the chain the rest
+      // of the way to the source.
+      locs = await this._traceDefinitions(source, session, langId, locs);
+    } else {
+      locs = await this._resolveReferences(session, uri, position, deadline, !!queryId);
+    }
+    return { supported: true, kind, locations: this._normalizeLocations(source, session, locs) };
+  }
+
+  // Drop (and kill) a source's server for one language so the next query starts
+  // a fresh one. The session may be a still-pending launch promise, so settle it
+  // before disposing rather than leaking a process that arrives late.
+  _evictSession(source, langId) {
+    const byLang = this.sessions.get(source.key);
+    const entry = byLang?.get(langId);
+    if (!entry) return;
+    byLang.delete(langId);
+    Promise.resolve(entry).then((s) => s?.client?.dispose(), () => {});
   }
 
   // Tear down all of one source's LSP state: server processes, the container,
@@ -686,6 +1151,7 @@ export class LspManager {
       await run(['volume', 'rm', source.cacheVol]).catch(() => {});
     }
     this.sources.delete(source.key);
+    this.phases.delete(source.key);
   }
 
   // Tear down every codebase session for a project except `keepKey` (the one

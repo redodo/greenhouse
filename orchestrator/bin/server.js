@@ -34,6 +34,7 @@ for (const ev of [
   'task_suggestion:added',
   'task_suggestion:updated',
   'checks:updated',
+  'lsp:status',
   'checks:output',
   'token:setup',
   'login:setup',

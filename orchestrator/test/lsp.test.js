@@ -1,0 +1,233 @@
+// LspManager behavior the review peek depends on, driven against the stub
+// language server in fixtures/stub-lsp.js: a real child process, real
+// Content-Length JSON-RPC, real LspClient — only the server's *answers* are
+// scripted, so each of the failure modes these guard against is deterministic.
+//
+// Everything here runs host-side (config.lspHost), the same escape hatch the
+// engine already documents for dev/base-side use; the container path is the
+// same code with `podman exec` in front of the spawn.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { LspManager } from '../src/lsp.js';
+
+const STUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'stub-lsp.js');
+
+let treeSeq = 0;
+function makeTree(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lsp-test-${treeSeq++}-`));
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  }
+  return dir;
+}
+
+// A manager wired to the stub, plus the status events it emitted.
+function makeManager(stubConfig, { hostDir, lspHost = true } = {}) {
+  const statePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-state-')), 'state.json');
+  const command = [process.execPath, STUB, '--serve', JSON.stringify({ statePath, ...stubConfig })];
+  const events = [];
+  const orch = {
+    getConfig: () => ({ settings: {} }),
+    emit: (name, data) => events.push({ name, ...data }),
+  };
+  const config = {
+    lspHost,
+    image: 'unused',
+    imageDir: null,
+    lspServers: {
+      javascript: { command },
+      typescript: { command },
+      python: { command },
+    },
+  };
+  const manager = new LspManager(orch, config);
+  const source = { key: 'test', hostDir, containerName: 'unused', cacheVol: 'unused' };
+  const readState = () => JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  return { manager, source, events, readState };
+}
+
+const JS_TREE = {
+  'src/util.js': 'export function frobnicate(x) {\n  return x + 1;\n}\n',
+  'src/main.js': "import { frobnicate } from './util.js';\nexport const a = frobnicate(1);\n",
+  'src/other.js': "import { frobnicate } from './util.js';\nexport const b = frobnicate(2);\n",
+};
+const QUERY = { file: 'src/util.js', line: 0, character: 16, kind: 'references', queryId: 'q1' };
+
+test('references wait for the server to finish loading its project', async () => {
+  // The bug this guards: the peek fired references at a cold server, got the
+  // declaration back and showed "References (1)". The server says when it is
+  // busy (workDoneProgress) — the answer has to wait for that to end.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source } = makeManager(
+    {
+      progressMs: 400,
+      refsWhileBusy: 1,
+      refs: [['src/util.js', 0], ['src/main.js', 1], ['src/other.js', 1]],
+    },
+    { hostDir },
+  );
+  const res = await manager.query(source, QUERY);
+  assert.equal(res.supported, true);
+  assert.deepEqual(
+    res.locations.map((l) => `${l.path}:${l.line}`),
+    ['src/util.js:1', 'src/main.js:2', 'src/other.js:2'],
+  );
+  await manager.close(source);
+});
+
+test('a declaration-only answer from a fresh server is retried even with no progress reported', async () => {
+  // Not every server reports progress. A lone location from a session that only
+  // just started is the other tell that the index isn't warm yet.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source } = makeManager(
+    { thinRefsForCalls: 2, refs: [['src/util.js', 0], ['src/main.js', 1]] },
+    { hostDir },
+  );
+  const res = await manager.query(source, QUERY);
+  assert.equal(res.locations.length, 2);
+  await manager.close(source);
+});
+
+test('the silent prefetch does not pay for the declaration-only retry', async () => {
+  // ensureResolvable asks this same question for every identifier in a file and
+  // only needs "is there anything at all", so the extra round trips are reserved
+  // for a lookup someone is watching.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source } = makeManager(
+    { thinRefsForCalls: 2, refs: [['src/util.js', 0], ['src/main.js', 1]] },
+    { hostDir },
+  );
+  const thin = await manager.query(source, { ...QUERY, queryId: undefined });
+  assert.equal(thin.locations.length, 1, 'takes the first answer as-is');
+  await manager.close(source);
+});
+
+test('a genuinely single-location answer is still returned', async () => {
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
+  const res = await manager.query(source, QUERY);
+  assert.deepEqual(res.locations.map((l) => l.path), ['src/util.js']);
+  await manager.close(source);
+});
+
+test('server-initiated requests are answered', async () => {
+  // workspace/configuration used to go unanswered on the theory that servers
+  // tolerate it. Pyright does not: it returned only the declaration until it
+  // got its settings.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, readState } = makeManager(
+    { needsConfiguration: true, refs: [['src/util.js', 0], ['src/main.js', 1]] },
+    { hostDir },
+  );
+  const res = await manager.query(source, QUERY);
+  assert.equal(res.locations.length, 2);
+  assert.equal(readState().configReplied, true);
+  await manager.close(source);
+});
+
+test('a server that dies mid-request is respawned and the lookup retried', async () => {
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, events } = makeManager(
+    { dieOnFirstLaunchAfterRequests: 1, refs: [['src/util.js', 0], ['src/main.js', 1]] },
+    { hostDir },
+  );
+  const res = await manager.query(source, QUERY);
+  assert.equal(res.supported, true, res.reason);
+  assert.equal(res.locations.length, 2);
+  const retry = events.find((e) => e.phase === 'retry');
+  assert.ok(retry, 'a retry status was reported to the UI');
+  assert.match(retry.error, /exited/);
+  await manager.close(source);
+});
+
+test('status phases are reported in the order they happen', async () => {
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, events } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
+  await manager.query(source, QUERY);
+  const phases = events.filter((e) => e.name === 'lsp:status').map((e) => e.phase);
+  assert.deepEqual(phases.slice(0, 4), ['starting', 'server', 'indexing', 'query']);
+  assert.ok(events.every((e) => e.queryId === 'q1'));
+
+  // A second lookup on the warm session goes straight to "looking up".
+  events.length = 0;
+  await manager.query(source, { ...QUERY, queryId: 'q2' });
+  assert.deepEqual(events.map((e) => e.phase), ['query', 'query']);
+  await manager.close(source);
+});
+
+test('a lookup with no queryId stays silent (the hover prefetch must not narrate)', async () => {
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, events } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
+  await manager.query(source, { ...QUERY, queryId: undefined });
+  assert.deepEqual(events, []);
+  await manager.close(source);
+});
+
+test('a tree with no tsconfig gets its other source files opened, so references can leave the file', async () => {
+  // tsserver puts a file that no tsconfig covers into an "inferred project"
+  // holding only what the editor opened — which is why references in a plain
+  // ESM tree (orchestrator/, say) never reached another file.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, readState } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
+  await manager.query(source, QUERY);
+  assert.deepEqual(readState().opened.sort(), ['src/main.js', 'src/other.js', 'src/util.js']);
+  await manager.close(source);
+});
+
+test('a tree with a tsconfig is left alone — the server already knows the project', async () => {
+  const hostDir = makeTree({ ...JS_TREE, 'tsconfig.json': '{}' });
+  const { manager, source, readState } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
+  await manager.query(source, QUERY);
+  assert.deepEqual(readState().opened, ['src/util.js']);
+  await manager.close(source);
+});
+
+test('seeding skips dependency and build directories', async () => {
+  const hostDir = makeTree({
+    ...JS_TREE,
+    'node_modules/dep/index.js': 'export const x = 1;\n',
+    'dist/bundle.js': 'export const y = 1;\n',
+  });
+  const { manager, source, readState } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
+  await manager.query(source, QUERY);
+  const opened = readState().opened;
+  assert.ok(!opened.some((f) => f.startsWith('node_modules/') || f.startsWith('dist/')), opened.join());
+  await manager.close(source);
+});
+
+test('a language with no seed rule is never seeded', async () => {
+  // pyright walks the workspace itself; opening files at it would be pure cost.
+  const hostDir = makeTree({ 'pkg/util.py': 'def frobnicate(x):\n    return x\n', 'pkg/main.py': 'x = 1\n' });
+  const { manager, source, readState } = makeManager({ refs: [['pkg/util.py', 0]] }, { hostDir });
+  await manager.query(source, { ...QUERY, file: 'pkg/util.py', line: 0, character: 4 });
+  assert.deepEqual(readState().opened, ['pkg/util.py']);
+  await manager.close(source);
+});
+
+test('a containerised server is told processId null, a host-side one our own pid', async () => {
+  // A server given a processId watches it and exits when it disappears. In a
+  // container that pid is resolved in the container's PID namespace, where the
+  // orchestrator's host pid does not exist — so the server killed itself a few
+  // seconds after every launch ("lsp process exited (1)").
+  const hostDir = makeTree(JS_TREE);
+  for (const lspHost of [true, false]) {
+    const { manager, source, readState } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir, lspHost });
+    if (!lspHost) {
+      // Stand in for `podman exec` — the rest of the launch path is unchanged.
+      manager._spawnServer = LspManager.prototype._spawnServer.bind({
+        ...manager,
+        config: { ...manager.config, lspHost: true },
+      });
+      manager._rootDir = () => hostDir;
+    }
+    await manager.query(source, QUERY);
+    assert.equal(readState().initialize.processId, lspHost ? process.pid : null);
+    await manager.close(source);
+  }
+});
