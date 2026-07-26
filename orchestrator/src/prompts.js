@@ -181,10 +181,26 @@ export function buildPrompt(reason, task, extra = {}) {
     `would and fetches its true current tip into FETCH_HEAD, so rebasing onto FETCH_HEAD is ` +
     `the only way to be sure you're not rebasing onto a stale snapshot. `;
 
+  // The human's own standing instructions (Configuration → Agent settings,
+  // `settings.additionalPrompt`) — house rules that apply to every request in
+  // this install rather than to one of them, e.g. "apply the Boy Scout Rule".
+  // They ride the same per-turn user message as the guardrails, deliberately
+  // *after* them and framed as the human's, so they add to the contract
+  // instead of replacing it (design/configuration.md §5 "System prompt").
+  const standing = String(extra.additionalPrompt || '').trim();
+  const preamble =
+    guardrails +
+    (standing
+      ? `\n\nStanding instructions from the human. These are their house rules for every ` +
+        `request in this app, not this request's content — follow them alongside everything ` +
+        `above (where they genuinely conflict with the guardrails above, the guardrails win):` +
+        `\n\n${standing}\n`
+      : '');
+
   switch (reason) {
     case 'initial':
       return (
-        guardrails +
+        preamble +
         `\n\nFeature request: ${task.title}\n\n${task.request_text}\n\n` +
         `Do this:\n` +
         `1. Look at the relevant code before deciding whether to ask anything. If the request ` +
@@ -205,14 +221,14 @@ export function buildPrompt(reason, task, extra = {}) {
       );
     case 'clarify_answers':
       return (
-        guardrails +
+        preamble +
         `\n\nThe human answered your questions:\n${extra.answers}\n\n` +
         `Continue: implement the request, commit, then call submit_for_review (reason "initial", ` +
         `with a short \`reply\` addressed to the human).`
       );
     case 'review_batch':
       return (
-        guardrails +
+        preamble +
         `\n\nThe human submitted review comments:\n${extra.comments}\n\n` +
         `For each comment, at your discretion: reply_to_comment (including to say you made the ` +
         `change it asked for), dispute_comment, or leave it. You never resolve a thread — only ` +
@@ -229,7 +245,7 @@ export function buildPrompt(reason, task, extra = {}) {
       );
     case 'rebase':
       return (
-        guardrails +
+        preamble +
         `\n\nThe base "${base}" has moved. Rebase onto it now (see the rebase process above), ` +
         `resolve any conflicts, verify the build/tests, then call submit_for_review (reason ` +
         `"rebased", with a short \`reply\` to the human).`

@@ -153,7 +153,7 @@ podman exec -i -e HOME=/workspace/.home -w /workspace/repo <container> \
 | **Image extension** | — | `.greenhouse/Containerfile` (base tip, `RUN/ENV/ARG/LABEL` only) | — | ✅ exposed (project, base-gated) |
 | **CI checks** | — | `.greenhouse/checks.yaml` | — | ✅ exposed (project) |
 | **Context dirs** | — | `project.context_dirs` (default) | `task.context_dirs` → `/context/<name>:ro` | ✅ exposed |
-| **System prompt** | — | — | — | ⚙️ fixed: the guardrail text is a **hardcoded per-turn user message** (`prompts.js`), not `--append-system-prompt`; the repo's own [`CLAUDE.md`](../CLAUDE.md) is read naturally by the agent |
+| **System prompt** | `settings.additionalPrompt` (append-only, §5) | — | — | ◑ partial: the guardrail text is a **hardcoded per-turn user message** (`prompts.js`), not `--append-system-prompt`; the repo's own [`CLAUDE.md`](../CLAUDE.md) is read naturally by the agent; the global setting appends house rules after the guardrails |
 | **Permissions** | — | — | — | ⚙️ fixed: `--dangerously-skip-permissions` always (sandbox invariant) |
 | **Subagents / commands / hooks / output styles / plugins / statusline / env** | — | — | — | ✖️ not passed at all |
 
@@ -297,14 +297,31 @@ competence. Only expose styles that keep coding instructions, and keep our
 guardrail prompt (`prompts.js`) going in independently (as the turn message, or
 migrated to `--append-system-prompt`) so it survives whatever style is set.
 
-### System prompt — *internal only; the request text is the user's prompt*
+### System prompt — *internal, plus one global append slot; the request text is the user's prompt*
 Two separate things live here. (1) **Internal optimization:** move Greenhouse's
 stable guardrails from the per-turn user message to `--append-system-prompt`, so
 they cost cache once instead of riding every turn's text — not user config. (2)
-**User-facing:** we do **not** expose a system-prompt slot, because the request
-description already *is* the user's prompt to the agent (same reason slash
-commands aren't re-exposed). Never expose `--system-prompt` (full replacement) —
-that would let a user delete the guardrails.
+**User-facing:** we do **not** expose a *replaceable* system prompt, because the
+request description already *is* the user's prompt to the agent (same reason
+slash commands aren't re-exposed). Never expose `--system-prompt` (full
+replacement) — that would let a user delete the guardrails.
+
+**Amended as built — global "Additional instructions".** What the request text
+can't express is a *standing* rule: something that should hold for every request
+in this install ("apply the Boy Scout Rule"), which nobody wants to retype into
+each description. That's now `settings.additionalPrompt` (Configuration → Agent
+settings, free text). It is **append-only and last, never a replacement**:
+`Orchestrator#turnPrompt` reads it per turn and `prompts.js` appends it to the
+guardrails block as *"standing instructions from the human"*, with the guardrails
+declared the winner where the two conflict — so the same "a user can't delete the
+guardrails" invariant holds. Scope choices: **global** (not per-project — a
+project's house rules belong in its committed `CLAUDE.md`, which is already
+read), and **live** (read at enqueue time rather than snapshotted onto the task
+row, so editing it steers the turns queued after the edit). It rides the per-turn
+user message with the rest of the guardrails, so it moves to
+`--append-system-prompt` with them if (1) ever happens. **Side-question turns
+don't get it** (`buildSideQuestionPrompt`): those aren't work, and a "when you
+change code…" rule there would only invite the agent to start working.
 
 ### Memory ([`CLAUDE.md`](../CLAUDE.md)) & cross-request learning — *Phase 1: developer-local, with a control UI*
 The **read** side mostly works: the repo's own [`CLAUDE.md`](../CLAUDE.md) is already read (§3); a

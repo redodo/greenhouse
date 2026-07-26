@@ -44,6 +44,7 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
+  const [additionalPrompt, setAdditionalPrompt] = useState('');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
   const [theme, setTheme] = useState('blue');
@@ -64,6 +65,7 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
+      setAdditionalPrompt(c.settings.additionalPrompt || '');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
       setTheme(c.settings.theme || 'blue');
@@ -88,6 +90,7 @@ function ConfigForm({
       effort,
       maxConcurrent,
       previewIdleTimeoutSec,
+      additionalPrompt,
     });
     setConfig(c);
     setSaved(true);
@@ -227,6 +230,19 @@ function ConfigForm({
                   </select>
                 </label>
               </div>
+
+              <label className="field-label">Additional instructions</label>
+              <p className="hint">
+                House rules added to every request&apos;s prompt, in every project — e.g.
+                &ldquo;apply the Boy Scout Rule when making changes&rdquo;. The agent&apos;s
+                guardrails still win where they conflict. Applies to turns started after you save.
+              </p>
+              <textarea
+                rows={4}
+                value={additionalPrompt}
+                onChange={(e) => setAdditionalPrompt(e.target.value)}
+                placeholder="Apply the Boy Scout Rule: leave the code a little better than you found it."
+              />
 
               <label className="field-label">Maximum concurrent agents</label>
               <p className="hint">How many task turns the orchestrator will run at the same time.</p>

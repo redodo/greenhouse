@@ -723,7 +723,7 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(id);
     // the request is nothing special: it's the first message of the conversation
     this.addMessage(id, { author: 'human', kind: 'request', body: requestText, ts: t });
-    this.enqueueTurn(id, 'initial', buildPrompt('initial', task));
+    this.enqueueTurn(id, 'initial', this.turnPrompt('initial', task));
     this.emitTask(task);
     this.emit('project:updated', this.getProject(projectId));
     this.tick();
@@ -835,7 +835,7 @@ export class Orchestrator extends EventEmitter {
       .run(task.base_branch, t, task.project_id);
     const started = this.getTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'request', body: requestText, ts: t });
-    this.enqueueTurn(taskId, 'initial', buildPrompt('initial', started));
+    this.enqueueTurn(taskId, 'initial', this.turnPrompt('initial', started));
     this.emitTask(started);
     this.emit('project:updated', this.getProject(task.project_id));
     this.tick();
@@ -1029,7 +1029,7 @@ export class Orchestrator extends EventEmitter {
         // full comment card; body stays as the fallback for pre-payload messages.
         payload: { event: 'base-change', from: prev, to: next },
       });
-      this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', this.getTask(taskId)));
+      this.enqueueTurn(taskId, 'rebase', this.turnPrompt('rebase', this.getTask(taskId)));
       this.updateTask(taskId, { unread: 0 }); // turn-take: human -> ai
       this.tick();
     }
@@ -1077,6 +1077,18 @@ export class Orchestrator extends EventEmitter {
   previewIdleTimeoutMs() {
     const n = Number(readSettings(this.config.settingsFile).previewIdleTimeoutSec);
     return (Number.isFinite(n) && n > 0 ? n : this.config.previewIdleTimeoutSec) * 1000;
+  }
+
+  // Every work turn's prompt, with the human's standing instructions
+  // (Configuration → Agent settings, `settings.additionalPrompt`) folded in.
+  // Read here rather than baked into the task row, so editing the setting
+  // reaches the turns enqueued after the edit — a live house rule, not a
+  // property of the request. Side-question turns deliberately don't get it
+  // (buildSideQuestionPrompt): they're not work, and a "when you change
+  // code, ..." rule has nothing to say about answering a question.
+  turnPrompt(reason, task, extra = {}) {
+    const { additionalPrompt } = readSettings(this.config.settingsFile);
+    return buildPrompt(reason, task, { ...extra, additionalPrompt });
   }
 
   // Persist Configuration-modal edits (base dir / model / effort defaults).
@@ -1136,7 +1148,7 @@ export class Orchestrator extends EventEmitter {
   answerClarification(taskId, answers) {
     const task = this.getTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });
-    this.enqueueTurn(taskId, 'clarify_answers', buildPrompt('clarify_answers', task, { answers }));
+    this.enqueueTurn(taskId, 'clarify_answers', this.turnPrompt('clarify_answers', task, { answers }));
     // Clear waiting_for: the human just answered, so the agent (not the human)
     // owes the next action. waiting_for='human' is set by ask_human and was
     // previously cleared *only* by submit_for_review, so it survived the whole
@@ -2009,7 +2021,7 @@ export class Orchestrator extends EventEmitter {
       author: 'human', kind: 'review', body: note || '',
       payload: { threadIds: pending.map((th) => th.id) },
     });
-    this.enqueueTurn(taskId, 'review_batch', buildPrompt('review_batch', task, { comments }));
+    this.enqueueTurn(taskId, 'review_batch', this.turnPrompt('review_batch', task, { comments }));
     this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.emit('thread:updated', { taskId });
     this.emitTask(taskId);
@@ -2173,12 +2185,12 @@ export class Orchestrator extends EventEmitter {
     this.addMessage(taskId, {
       author: 'human', kind: 'rebase',
       // A log of the action taken, not an instruction — the actual rebase
-      // instruction goes to the agent separately via buildPrompt('rebase', ...) below.
+      // instruction goes to the agent separately via this.turnPrompt('rebase', ...) below.
       body: `triggered rebase onto \`${task.base_branch}\`.`,
       // Rendered as a compact timeline action too (see the base-change one above).
       payload: { event: 'base-moved', to: task.base_branch },
     });
-    this.enqueueTurn(taskId, 'rebase', buildPrompt('rebase', task));
+    this.enqueueTurn(taskId, 'rebase', this.turnPrompt('rebase', task));
     this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.emitTask(taskId);
     this.tick();

@@ -13,6 +13,12 @@ const DEFAULTS = {
   effort: '',
   maxConcurrent: '',
   previewIdleTimeoutSec: '',
+  // Free-text house rules appended to every work turn's prompt, after the
+  // guardrails (Orchestrator#turnPrompt → prompts.js's `standing` block) —
+  // e.g. "apply the Boy Scout Rule". Global and live: it applies to every
+  // project's requests, and is read per turn rather than snapshotted onto a
+  // task, so editing it steers the turns enqueued after the edit.
+  additionalPrompt: '',
   diffLayout: 'unified',
   loadingIndicator: 'morph',
   theme: 'blue',

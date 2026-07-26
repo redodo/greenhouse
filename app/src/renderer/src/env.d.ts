@@ -416,6 +416,7 @@ export type AppSettings = {
   effort: string;
   maxConcurrent: string;
   previewIdleTimeoutSec: string;
+  additionalPrompt: string;
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
   theme: string; // 'purple' | 'blue' | 'green' | 'red' | 'orange'
