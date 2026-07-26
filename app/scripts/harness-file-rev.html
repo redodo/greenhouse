@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+  Interactive harness for the file sheet's revision selector and the first
+  sheet's back control (FileSheet.tsx / sheets.tsx / sheet-stack.tsx): a real
+  SheetStack holding a real FilePanel opened on a task's clone, so the picker
+  and the re-read out of the project's tree can be driven and captured without
+  a live orchestrator, a clone or podman. Everything visual is production code,
+  including the real stylesheet; only the IPC under it is stubbed
+  (harness-file-rev.tsx). ./harness-file-rev.bundle.js is built on the fly by
+  scripts/screenshot-file-rev.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        padding: 28px;
+        max-width: 520px;
+      }
+      .harness-btn {
+        font: inherit;
+        font-size: 13px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        cursor: pointer;
+      }
+      .harness-btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-file-rev.bundle.js"></script>
+  </body>
+</html>

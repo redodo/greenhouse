@@ -17,10 +17,18 @@ export default function CodebaseRevisionPicker({
   projectId,
   revision,
   onChange,
+  nullLabel = 'Working tree',
+  nullNote = 'uncommitted changes',
 }: {
   projectId: string | null;
   revision: string | null;
   onChange: (revision: string | null) => void;
+  // What `null` *is* for this caller. The Codebase tab's null is the project's
+  // working tree; a task file sheet's null is the agent's own clone, which is a
+  // different tree entirely — so the default entry is namable rather than
+  // hard-coded to "Working tree".
+  nullLabel?: string;
+  nullNote?: string;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
   const [branches, setBranches] = useState<string[]>([]);
@@ -72,13 +80,13 @@ export default function CodebaseRevisionPicker({
     [onChange],
   );
 
-  const label = revision == null ? 'Working tree' : shortLabel(revision);
+  const label = revision == null ? nullLabel : shortLabel(revision);
 
   return (
     <div className="codebase-rev" ref={rootRef}>
       <button
         className={`codebase-rev-btn ${open ? 'open' : ''}`}
-        title={revision == null ? 'Working tree (uncommitted changes)' : `Revision: ${revision}`}
+        title={revision == null ? `${nullLabel} (${nullNote})` : `Revision: ${revision}`}
         onClick={() => setOpen((v) => !v)}
       >
         <BranchIcon />
@@ -91,8 +99,8 @@ export default function CodebaseRevisionPicker({
             className={`codebase-rev-item ${revision == null ? 'active' : ''}`}
             onClick={() => pick(null)}
           >
-            <span className="codebase-rev-item-main">Working tree</span>
-            <span className="codebase-rev-item-note">uncommitted changes</span>
+            <span className="codebase-rev-item-main">{nullLabel}</span>
+            <span className="codebase-rev-item-note">{nullNote}</span>
           </button>
           {branches.length > 0 && (
             <>

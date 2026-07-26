@@ -128,6 +128,7 @@ bash scripts/screenshot-image-flip.sh out.gif                        # click-to-
 bash scripts/screenshot-doc-sheet.sh out.gif                         # doc reference → side sheet
 bash scripts/screenshot-deep-dive.sh out.gif                         # select code → ask the agent → answer
 bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider
+bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 
@@ -139,7 +140,11 @@ own. `screenshot-sheet-stack.sh` is the same idea for the side-sheet stack: it
 overrides the viewport (Electron's default-app window is 800×600, narrower than
 the sheet-width clamp allows for), builds the trail with real clicks and then
 press-move-releases the resize handle, writing `-stacked.png` / `-wide.png` /
-`-back.png`.
+`-back.png`. `screenshot-file-rev.sh` drives one file sheet's own header — the
+revision selector on a task file (clone → the project's `main`) and the back
+control on the first sheet of a stack — writing `-open.png` / `-menu.png` /
+`-main.png`; its harness page (`scripts/harness-file-rev.html`) is also fine to
+serve as a live demo once its bundle is built.
 
 ## Benchmarking scroll jank (headless)
 

@@ -1,15 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CodebaseRevisionPicker from './CodebaseRevisionPicker';
 import CodeView from './CodeView';
 import { langFor } from './highlight';
 import { codeGestures, useAskSelection } from './lsp-peek';
 import {
   SheetPanel,
-  fileTargetSource,
+  fileSheetSource,
   useCodeSheets,
   useSheets,
   type FileLinkContext,
   type FileTarget,
+  type LspSource,
   type SheetApi,
   type SheetFrameProps,
 } from './sheets';
@@ -100,14 +101,39 @@ export function FilePanel({
 } & SheetFrameProps): React.ReactElement {
   const sheets = useSheets();
   const rootRef = useRef<HTMLDivElement>(null);
-  // Only a 'repo' target has a revision to pick; starts at the one it was
-  // opened with (the commit the reference resolved to, or the parent doc's
-  // own revision for a nested link) and can be changed independently per
-  // sheet from there.
+  // Where this sheet's picker stands. A repo file starts at the revision it was
+  // opened with (the commit the reference resolved to, or the parent doc's own
+  // revision for a nested link); a task file starts at `null`, which for it
+  // means the agent's clone rather than the project's working tree. Either way
+  // it moves independently per sheet from there.
   const [revision, setRevision] = useState<string | null>(target.kind === 'repo' ? target.revision : null);
   useEffect(() => {
     setRevision(target.kind === 'repo' ? target.revision : null);
   }, [target]);
+
+  // Which project a task file's picker offers the revisions of. Not in the
+  // target (the diff header, a peek's location row and a doc link all build one
+  // from an LspSource, which carries only the task), so it's resolved here —
+  // best-effort: no project, no picker, and the sheet still shows the clone.
+  const [taskProject, setTaskProject] = useState<string | null>(null);
+  useEffect(() => {
+    if (target.kind !== 'task') return;
+    let live = true;
+    void (async () => {
+      try {
+        const task = await window.api.getTask(target.taskId);
+        if (live && task) setTaskProject(task.project_id);
+      } catch {
+        /* the picker just stays off */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [target]);
+
+  // The project this sheet reads through when it isn't reading a task's clone.
+  const projectId = target.kind === 'repo' ? target.projectId : target.kind === 'task' ? taskProject : null;
 
   const [state, setState] = useState<{ text?: string; data?: CodebaseFile; error?: string }>({});
   useEffect(() => {
@@ -124,7 +150,7 @@ export function FilePanel({
         .readAttachmentText(target.url)
         .then((text) => live && setState({ text }))
         .catch(fail);
-    } else if (target.kind === 'task') {
+    } else if (target.kind === 'task' && revision == null) {
       // The task's reviewed tree — same read the peek snippets use, so a file
       // followed out of a diff is the file the agent worked on. readTaskFile
       // serves the peek's line windows and so hands back raw text with no
@@ -143,29 +169,36 @@ export function FilePanel({
           });
         })
         .catch(fail);
-    } else {
-      window.api.readCodebaseFile(target.projectId, target.path, revision).then(done).catch(fail);
+    } else if (projectId) {
+      window.api.readCodebaseFile(projectId, target.path, revision).then(done).catch(fail);
     }
     return () => {
       live = false;
     };
-  }, [target, revision]);
+  }, [target, revision, projectId]);
 
   const path = target.kind === 'attachment' ? null : target.path;
   const title = target.kind === 'attachment' ? target.title : target.path;
   const isPath = target.kind === 'attachment' ? target.isPath : true;
-  // A repo file's own links resolve against it; a task file's do too, but only
-  // the codebase read is revision-addressable, so leave those as plain text
-  // rather than pointing them at a revision that isn't the clone's.
+  // A repo file's own links resolve against it; a task file's do too once it's
+  // showing a project revision, but not while it's on the clone — only the
+  // codebase read is revision-addressable, so those stay plain text rather than
+  // pointing at a revision that isn't the clone's.
   const fileContext: FileLinkContext | undefined =
-    target.kind === 'repo' ? { projectId: target.projectId, revision, dir: dirOf(target.path) } : undefined;
+    path != null && projectId != null && (target.kind === 'repo' || revision != null)
+      ? { projectId, revision, dir: dirOf(path) }
+      : undefined;
 
   // The code in a file sheet is as live as the code in the diff: identifiers
   // peek, and a selection can be deep-dived when the sheet is showing the very
-  // tree the agent is working in (a `task` file). A `repo` file read at some
-  // other revision is peekable but not askable — the agent would be answering
-  // about lines it can't see.
-  const source = fileTargetSource(target.kind === 'repo' ? { ...target, revision } : target);
+  // tree the agent is working in (a `task` file still on its clone). Anything
+  // read at a project revision — a `repo` file, or a task file whose picker has
+  // been moved off the clone — is peekable but not askable: the agent would be
+  // answering about lines it can't see.
+  const source: LspSource | null = useMemo(
+    () => fileSheetSource(target, revision, taskProject),
+    [target, revision, taskProject],
+  );
   const code = useCodeSheets(source);
   const { button: askButton, onMouseUp } = useAskSelection(rootRef, code?.ask ?? null, path ?? '');
 
@@ -223,9 +256,20 @@ export function FilePanel({
         </span>
       }
       extra={
-        target.kind === 'repo' ? (
+        // Every file read out of a repo carries the selector, a task's clone
+        // included — for it, `null` is that clone and the rest are the
+        // project's. An attachment is the one exception left: a frozen snapshot
+        // with no tree behind it to offer revisions of.
+        projectId ? (
           <div className="doc-sheet-rev">
-            <CodebaseRevisionPicker projectId={target.projectId} revision={revision} onChange={setRevision} />
+            <CodebaseRevisionPicker
+              projectId={projectId}
+              revision={revision}
+              onChange={setRevision}
+              {...(target.kind === 'task'
+                ? { nullLabel: 'Task tree', nullNote: 'the agent’s clone' }
+                : {})}
+            />
           </div>
         ) : undefined
       }

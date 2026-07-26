@@ -62,8 +62,12 @@ export type AskSelection = AskTarget & { ranges: CodeSelection['ranges'] };
 //  - `repo`: a file in a project's repo, read live via readCodebaseFile keyed by
 //    (project, path, revision) — so it carries a revision selector.
 //  - `task`: a file in a task's reviewed clone (the tree the diff and the LSP
-//    index are built from), read via readTaskFile. No revision selector: the
-//    revision *is* the task's head.
+//    index are built from), read via readTaskFile. It opens on that clone — the
+//    task's head, which is nothing the host repo can name — but carries the same
+//    revision selector, whose other entries are the *project's* revisions: the
+//    question a file sheet over a diff invites is "what did this look like on
+//    main?", and answering it shouldn't mean leaving the review for the
+//    Codebase tab. Picking one reads through readCodebaseFile from there on.
 //  - `attachment`: a frozen, non-revisioned Markdown snapshot — a human-attached
 //    `.md` file, or a doc referenced before doc links went revision-aware.
 // `line`, when set, is scrolled to and marked on open (a peek's location row
@@ -81,13 +85,23 @@ export type FileLinkContext = { projectId: string; revision: string | null; dir:
 
 // Which tree a file sheet's own code body looks things up in — so the code
 // inside a file sheet is as clickable as the code in the diff that opened it.
+// Not the tree it was *opened* against but the one it is currently *showing*:
+// `revision` is where the sheet's own picker stands, and a task file pointed at
+// a revision is being read out of the project's repo, so it resolves there.
+// `taskProjectId` is the project a task belongs to, resolved lazily by the sheet
+// (null until it is, and for a task file that's still on its own clone).
 // An attachment is a detached snapshot with no tree behind it.
-export function fileTargetSource(target: FileTarget): LspSource | null {
+export function fileSheetSource(
+  target: FileTarget,
+  revision: string | null,
+  taskProjectId: string | null,
+): LspSource | null {
   switch (target.kind) {
     case 'repo':
-      return { kind: 'codebase', projectId: target.projectId, revision: target.revision };
+      return { kind: 'codebase', projectId: target.projectId, revision };
     case 'task':
-      return { kind: 'task', taskId: target.taskId };
+      if (revision == null) return { kind: 'task', taskId: target.taskId };
+      return taskProjectId ? { kind: 'codebase', projectId: taskProjectId, revision } : null;
     default:
       return null;
   }
