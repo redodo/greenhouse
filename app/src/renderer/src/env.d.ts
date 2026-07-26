@@ -82,6 +82,24 @@ export type LspLocation = {
   character: number; // 0-based
   preview: string;
 };
+// What a lookup is doing right now, pushed as an `lsp:status` orchestrator event
+// tagged with the `queryId` the renderer passed in. Lets the peek sheet open
+// instantly and narrate a slow start (cold container, cold index, a retry after
+// a failure) instead of showing one undifferentiated spinner.
+export type LspStatus = {
+  queryId: string;
+  phase:
+    | 'starting'
+    | 'container'
+    | 'container-retry'
+    | 'server'
+    | 'server-retry'
+    | 'indexing'
+    | 'query'
+    | 'retry';
+  attempt?: number;
+  error?: string;
+};
 export type LspResult = {
   supported: boolean;
   reason?: string;
@@ -404,6 +422,7 @@ declare global {
           line: number;
           character: number;
           kind: 'definition' | 'references' | 'hover';
+          queryId?: string;
         },
       ): Promise<LspResult>;
       lspQueryCodebase(
@@ -414,6 +433,7 @@ declare global {
           line: number;
           character: number;
           kind: 'definition' | 'references' | 'hover';
+          queryId?: string;
         },
       ): Promise<LspResult>;
       readTaskFile(

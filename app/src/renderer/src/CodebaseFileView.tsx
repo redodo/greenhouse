@@ -153,7 +153,7 @@ export default function CodebaseFileView({
               const tr = span.closest('tr[data-ln]');
               const n = tr ? Number(tr.getAttribute('data-ln')) : 0;
               if (!n) return;
-              setPeek({ file: filePath, word: id.word, line: n, character: id.start, lineText: span.textContent ?? '' });
+              setPeek({ file: filePath, word: id.word, line: n, character: id.start });
             },
           }
         : undefined,

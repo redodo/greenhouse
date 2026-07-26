@@ -79,6 +79,7 @@ mock.module(podmanUrl, {
     ensureImage: async () => {},
     ensureProjectImage: async () => 'img',
     validateProjectContainerfile: () => {},
+    getInstalledClaudeVersion: async () => null,
   },
 });
 

@@ -1,15 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { LspLocation, LspResult } from './env';
-import { langFor, highlightLine, highlightFencedCode, parseMarkdownSegments } from './highlight';
+import type { LspLocation, LspResult, LspStatus } from './env';
+import { langFor, highlightLine } from './highlight';
 import CodeView, { type CodeMark } from './CodeView';
 
-// Review-time "click an identifier → definition / references / type"
+// Review-time "click an identifier → definition / references"
 // (design/lsp-review-spike.md). This file owns the client half: resolving the
 // clicked column, extracting the identifier under it, the hover affordance that
 // highlights the token you're about to inspect, and the side sheet that renders
 // the language server's answer so the reviewer can inspect a symbol without
 // leaving their place in the diff.
+//
+// The sheet shows exactly two sections, definition and references, with the
+// definition filtered out of the references (`includeDeclaration` puts it in
+// both) and the spot the reviewer clicked marked in whichever list it lands in.
+// It used to also lead with a snippet of the clicked line and the server's
+// hover type — for the common case of clicking a declaration, all four blocks
+// were the same line four times over.
 
 // Characters that make up an identifier across the languages we target.
 const IDENT = /[A-Za-z0-9_$]/;
@@ -191,7 +198,6 @@ export type LspTarget = {
   word: string;
   line: number; // 1-based line in the head clone (RIGHT-side newNo)
   character: number; // 0-based column (identifier start)
-  lineText: string; // the clicked line's text (origin snippet fallback + token mark)
 };
 
 // The tree a peek runs against. The review view peeks a task's reviewed clone;
@@ -204,7 +210,13 @@ export type LspSource =
 
 function querySource(
   source: LspSource,
-  params: { file: string; line: number; character: number; kind: 'definition' | 'references' | 'hover' },
+  params: {
+    file: string;
+    line: number;
+    character: number;
+    kind: 'definition' | 'references' | 'hover';
+    queryId?: string;
+  },
 ): Promise<LspResult> {
   return source.kind === 'task'
     ? window.api.lspQuery(source.taskId, params)
@@ -555,7 +567,7 @@ function ExpandableSnippet({
           hideTokenHighlight();
           const tr = span.closest('tr[data-ln]');
           const n = tr ? Number(tr.getAttribute('data-ln')) : centerLine;
-          push({ file, word: id.word, line: n, character: id.start, lineText: span.textContent ?? '' });
+          push({ file, word: id.word, line: n, character: id.start });
         },
       }
     : undefined;
@@ -590,78 +602,34 @@ function ExpandableSnippet({
   );
 }
 
-// The snippet at the top of the sheet: a window of the head clone around the
-// clicked token, with the token marked. Falls back to just the clicked line
-// until the read resolves, and is expandable + click-through like every snippet.
-function OriginSnippet({ source, target }: { source: LspSource; target: LspTarget }) {
-  const lang = useMemo(() => langFor(target.file), [target.file]);
-  return (
-    <div className="lsp-origin">
-      <div className="lsp-origin-file" title={target.file}>
-        {target.file}:{target.line}
-      </div>
-      <ExpandableSnippet
-        source={source}
-        file={target.file}
-        centerLine={target.line}
-        lang={lang}
-        mark={{ character: target.character, word: target.word }}
-        fallback={target.lineText}
-      />
-    </div>
-  );
-}
-
-// The hover panel at the top of the sheet: the language server's markdown
-// (MarkupContent — a fenced signature optionally followed by a doc comment),
-// rendered as syntax-highlighted code blocks + plain prose rather than raw
-// markdown source. Uses the shared `parseMarkdownSegments` (same fence parser as
-// the Markdown renderer) and `highlightFencedCode` so a multi-line signature
-// keeps its cross-line grammar state. Falls back to plain text when there's no
-// fenced code (some servers just return a bare signature string, no markdown).
-function HoverContent({ hover, fallbackLang }: { hover: string; fallbackLang: string | null }) {
-  const segments = useMemo(() => parseMarkdownSegments(hover), [hover]);
-  if (!segments.some((s) => s.kind === 'code')) {
-    return (
-      <div className="lsp-hover">
-        <pre className="lsp-hover-code">{hover}</pre>
-      </div>
-    );
-  }
-  return (
-    <div className="lsp-hover">
-      {segments.map((s, i) =>
-        s.kind === 'code' ? (
-          <pre
-            key={i}
-            className="lsp-hover-code"
-            dangerouslySetInnerHTML={{ __html: highlightFencedCode(s.text, s.lang ?? fallbackLang) || ' ' }}
-          />
-        ) : (
-          <p key={i} className="lsp-hover-text">
-            {s.text}
-          </p>
-        ),
-      )}
-    </div>
-  );
-}
-
-function LocationRow({ loc, source, defaultExpanded = false }: { loc: LspLocation; source: LspSource; defaultExpanded?: boolean }) {
+function LocationRow({
+  loc,
+  source,
+  defaultExpanded = false,
+  current = false,
+}: {
+  loc: LspLocation;
+  source: LspSource;
+  defaultExpanded?: boolean;
+  current?: boolean;
+}) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const lang = useMemo(() => langFor(loc.path), [loc.path]);
   // The preview line carries the referenced token's column — recover the token
-  // itself so the expanded snippet marks it, the same way the origin does.
+  // itself so the expanded snippet marks it in place.
   const mark = useMemo(() => {
     const id = identifierAt(loc.preview, loc.character);
     return id ? { character: id.start, word: id.word } : null;
   }, [loc.preview, loc.character]);
   return (
-    <li className="lsp-loc">
+    <li className={`lsp-loc${current ? ' current' : ''}`}>
       <button className="lsp-loc-head" onClick={() => setExpanded((v) => !v)} title="Show surrounding code">
         <span className="lsp-loc-caret">{expanded ? '▾' : '▸'}</span>
         <span className="lsp-loc-path">{loc.path}</span>
         <span className="lsp-loc-line">:{loc.line}</span>
+        {/* The row the reviewer actually clicked, called out by label as well as
+            tint so it doesn't rely on colour alone. */}
+        {current && <span className="lsp-loc-here">clicked</span>}
         {!expanded && (
           <code className="lsp-loc-preview" dangerouslySetInnerHTML={{ __html: highlightLine(loc.preview, lang) }} />
         )}
@@ -678,6 +646,51 @@ function LocationRow({ loc, source, defaultExpanded = false }: { loc: LspLocatio
       )}
     </li>
   );
+}
+
+// ---- Lookup status ---------------------------------------------------------
+// The sheet opens the instant you click, before anything has been asked of the
+// server — so it has to say what it's waiting on. The orchestrator pushes an
+// `lsp:status` event per phase (tagged with the queryId we hand it); this maps
+// each to copy. A cold peek walks container → server → indexing → query, and a
+// failure that's being retried says so, with the error, rather than silently
+// hanging or giving up.
+function statusLabel(phase: LspStatus['phase'], error?: string): string {
+  const because = error ? ` (${error})` : '';
+  switch (phase) {
+    case 'container':
+      return 'Starting container…';
+    case 'container-retry':
+      return `Starting container failed. Retrying…${because}`;
+    case 'server':
+      return 'Starting language server…';
+    case 'server-retry':
+      return `Language server failed to start. Retrying…${because}`;
+    case 'indexing':
+      return 'Indexing project…';
+    case 'retry':
+      return `Lookup failed. Retrying…${because}`;
+    case 'query':
+      return 'Looking up…';
+    default:
+      return 'Starting language server…';
+  }
+}
+
+let querySeq = 0;
+
+// Is `loc` the exact spot the reviewer clicked? Used to mark "you are here" in
+// whichever list it lands in. Prefer an exact column match, but if nothing in
+// the list matches the column (servers differ on where a range starts) fall
+// back to the line, so the marker doesn't just vanish.
+function currentMatcher(locs: LspLocation[], target: LspTarget): (loc: LspLocation) => boolean {
+  const onLine = (l: LspLocation) => l.path === target.file && l.line === target.line;
+  const exact = locs.some((l) => onLine(l) && l.character === target.character);
+  return (l) => onLine(l) && (!exact || l.character === target.character);
+}
+
+function locKey(l: LspLocation): string {
+  return `${l.path}:${l.line}:${l.character}`;
 }
 
 // One sheet in the stack: the language server's answer for a single target.
@@ -710,16 +723,26 @@ function LspSheetPanel({
   onActivate: () => void;
   push: PushPeek;
 }) {
-  const [hover, setHover] = useState<string | null>(null);
   const [defs, setDefs] = useState<LspLocation[] | null>(null);
   const [refs, setRefs] = useState<LspLocation[] | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'unsupported'>('loading');
+  const [phase, setPhase] = useState<{ phase: LspStatus['phase']; error?: string }>({ phase: 'starting' });
   const [reason, setReason] = useState<string>('');
-  const lang = useMemo(() => langFor(target.file), [target.file]);
 
   useEffect(() => {
     let live = true;
     const pos = { file: target.file, line: target.line - 1, character: target.character };
+    const queryId = `lsp-${++querySeq}`;
+    setStatus('loading');
+    setPhase({ phase: 'starting' });
+    // Both queries carry the same queryId, so the engine's phase events cover
+    // whichever of them is doing the waiting.
+    const off = window.api.onEvent?.((evt) => {
+      if (!live || evt.name !== 'lsp:status') return;
+      const data = evt.data as LspStatus;
+      if (data?.queryId !== queryId) return;
+      setPhase({ phase: data.phase, error: data.error });
+    });
     const unsupported = (r: LspResult) => {
       if (!live) return true;
       if (r.supported === false) {
@@ -730,13 +753,11 @@ function LspSheetPanel({
       return false;
     };
     Promise.all([
-      querySource(source, { ...pos, kind: 'hover' }),
-      querySource(source, { ...pos, kind: 'definition' }),
-      querySource(source, { ...pos, kind: 'references' }),
+      querySource(source, { ...pos, kind: 'definition', queryId }),
+      querySource(source, { ...pos, kind: 'references', queryId }),
     ])
-      .then(([h, d, r]) => {
-        if (unsupported(h)) return;
-        setHover(h.hover ?? null);
+      .then(([d, r]) => {
+        if (unsupported(d) || unsupported(r)) return;
         setDefs(d.locations ?? []);
         setRefs(r.locations ?? []);
         setStatus('ready');
@@ -745,11 +766,24 @@ function LspSheetPanel({
         if (!live) return;
         setStatus('unsupported');
         setReason(String(e?.message ?? e));
-      });
+      })
+      .finally(() => off?.());
     return () => {
       live = false;
+      off?.();
     };
   }, [source, target.file, target.line, target.character]);
+
+  // Two sections, no repetition: the definition is filtered out of the
+  // references (it was always in both — `includeDeclaration`), and whichever
+  // list holds the spot the reviewer clicked marks it.
+  const shownRefs = useMemo(() => {
+    if (!refs) return refs;
+    const defKeys = new Set((defs ?? []).map(locKey));
+    return refs.filter((r) => !defKeys.has(locKey(r)));
+  }, [defs, refs]);
+  const isCurrentDef = useMemo(() => currentMatcher(defs ?? [], target), [defs, target]);
+  const isCurrentRef = useMemo(() => currentMatcher(shownRefs ?? [], target), [shownRefs, target]);
 
   return (
     <div
@@ -768,28 +802,39 @@ function LspSheetPanel({
             </button>
           )}
           <code className="lsp-sheet-sym">{target.word}</code>
+          {/* Where the click came from — the orientation the origin snippet used
+              to provide, without repeating the definition below it. */}
+          <span className="lsp-sheet-loc" title={`${target.file}:${target.line}`}>
+            {target.file}:{target.line}
+          </span>
           <button className="rail-icon-btn lsp-sheet-close" onClick={onCloseAll} title="Close (Esc)">
             ✕
           </button>
         </header>
         <div className="lsp-sheet-body">
           <PeekContext.Provider value={push}>
-            <OriginSnippet source={source} target={target} />
             {status === 'loading' && (
               <div className="lsp-msg">
-                <span className="spinner" /> Looking up…
+                <span className="spinner" /> {statusLabel(phase.phase, phase.error)}
               </div>
             )}
             {status === 'unsupported' && <div className="lsp-msg">{reason}</div>}
             {status === 'ready' && (
               <>
-                {hover && <HoverContent hover={hover} fallbackLang={lang} />}
-                <Section title="Definition" locs={defs} source={source} empty="No definition found" defaultExpandAll />
                 <Section
-                  title={`References${refs && refs.length ? ` (${refs.length})` : ''}`}
-                  locs={refs}
+                  title="Definition"
+                  locs={defs}
                   source={source}
-                  empty="No references found"
+                  empty="No definition found"
+                  defaultExpandAll
+                  isCurrent={isCurrentDef}
+                />
+                <Section
+                  title={`References${shownRefs && shownRefs.length ? ` (${shownRefs.length})` : ''}`}
+                  locs={shownRefs}
+                  source={source}
+                  empty="No other references found"
+                  isCurrent={isCurrentRef}
                 />
               </>
             )}
@@ -887,12 +932,14 @@ function Section({
   source,
   empty,
   defaultExpandAll = false,
+  isCurrent,
 }: {
   title: string;
   locs: LspLocation[] | null;
   source: LspSource;
   empty: string;
   defaultExpandAll?: boolean;
+  isCurrent?: (loc: LspLocation) => boolean;
 }) {
   return (
     <div className="lsp-section">
@@ -900,7 +947,13 @@ function Section({
       {locs && locs.length ? (
         <ul className="lsp-locs">
           {locs.map((loc, i) => (
-            <LocationRow key={`${loc.path}:${loc.line}:${i}`} loc={loc} source={source} defaultExpanded={defaultExpandAll}/>
+            <LocationRow
+              key={`${loc.path}:${loc.line}:${i}`}
+              loc={loc}
+              source={source}
+              defaultExpanded={defaultExpandAll}
+              current={isCurrent ? isCurrent(loc) : false}
+            />
           ))}
         </ul>
       ) : (

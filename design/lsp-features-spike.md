@@ -173,6 +173,11 @@ notification is — falls through and is silently dropped today (the comment at
 `lsp.js:220-221` even names it: *"Server-initiated requests… are ignored"*).
 So [`code-rendering-spike.md`](./code-rendering-spike.md)'s claim that "the servers we run already
 `publishDiagnostics`; we just drop them" is accurate, but "just" is doing work:
+(Partly moved since: `LspClient` now *answers* server→client **requests** and
+consumes `$/progress`, because ignoring those was making references flaky —
+[`lsp-reliability.md`](./lsp-reliability.md) §3. Notification *fan-out* keyed by
+method, which is what `publishDiagnostics` needs, is still unbuilt, so the cost
+below stands.)
 surfacing them needs (a) a notification dispatcher in `LspClient` keyed by
 `method` instead of `id`, (b) a per-file cache of the last-received
 diagnostics (since publish is asynchronous relative to `didOpen` — there's no

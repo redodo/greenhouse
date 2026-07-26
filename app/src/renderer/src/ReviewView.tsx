@@ -1374,7 +1374,7 @@ const FileDiff = React.memo(function FileDiff({
     if (!id) return;
     e.preventDefault();
     hideTokenHighlight();
-    setPeek({ file: file.path, word: id.word, line: l.newNo, character: id.start, lineText: l.text });
+    setPeek({ file: file.path, word: id.word, line: l.newNo, character: id.start });
   };
   // Drop the imperative hover box if this file unmounts mid-hover.
   useEffect(() => hideTokenHighlight, []);

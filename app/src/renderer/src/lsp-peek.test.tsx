@@ -37,6 +37,7 @@ function installApi(overrides: Record<string, unknown> = {}) {
   const api = {
     lspQuery: vi.fn(),
     readTaskFile: vi.fn().mockResolvedValue({ path: 'x', totalLines: 0 }),
+    onEvent: vi.fn().mockReturnValue(() => {}),
     ...overrides,
   };
   (window as unknown as { api: typeof api }).api = api;
@@ -47,8 +48,7 @@ const target: LspTarget = {
   file: 'src/foo.ts',
   word: 'Widget',
   line: 12,
-  character: 9, // 'Widget' starts at column 9 in lineText below
-  lineText: 'const w: Widget = load()',
+  character: 9, // 'Widget' starts at column 9 of that line
 };
 
 // The gating decision behind the hover highlight (review asked that only
@@ -201,53 +201,88 @@ describe('warmResolvable', () => {
 });
 
 describe('LspSheet', () => {
-  it('renders hover type + definition + references from the language server', async () => {
+  it('renders definition and references, filtering the definition out of the references', async () => {
     const api = installApi();
-    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> => {
-      if (p.kind === 'hover') return Promise.resolve({ supported: true, kind: 'hover', hover: 'type Widget = { id: string }' });
-      if (p.kind === 'definition')
-        return Promise.resolve({ supported: true, kind: 'definition', locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: 'export type Widget = {' }] });
-      return Promise.resolve({
-        supported: true,
-        kind: 'references',
-        locations: [
-          { path: 'src/foo.ts', line: 12, character: 6, preview: 'const w: Widget = load()' },
-          { path: 'src/bar.ts', line: 40, character: 2, preview: 'function use(w: Widget) {' },
-        ],
-      });
-    });
+    // `includeDeclaration` means the server returns the declaration in BOTH
+    // lists; the sheet must show it once, under Definition.
+    const def = { path: 'src/foo.ts', line: 3, character: 5, preview: 'export type Widget = {' };
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve(
+        p.kind === 'definition'
+          ? { supported: true, kind: 'definition', locations: [def] }
+          : {
+              supported: true,
+              kind: 'references',
+              locations: [
+                def,
+                { path: 'src/foo.ts', line: 12, character: 9, preview: 'const w: Widget = load()' },
+                { path: 'src/bar.ts', line: 40, character: 2, preview: 'function use(w: Widget) {' },
+              ],
+            },
+      ),
+    );
 
     render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
 
-    expect(await screen.findByText('type Widget = { id: string }')).toBeTruthy();
-    expect(screen.getByText('Definition')).toBeTruthy();
-    // References count reflected in the section title
+    expect(await screen.findByText('Definition')).toBeTruthy();
+    // 3 references came back, one of them the declaration → 2 shown.
     expect(screen.getByText('References (2)')).toBeTruthy();
     expect(screen.getByText('src/bar.ts')).toBeTruthy();
     expect(screen.getByText(':40')).toBeTruthy();
+    // The clicked position (src/foo.ts:12) is marked, and only it.
+    const current = document.querySelectorAll('.lsp-loc.current');
+    expect(current.length).toBe(1);
+    expect(current[0].textContent).toContain(':12');
+    expect(current[0].textContent).toContain('clicked');
+    // No type/hover block, and no separate "where you clicked" snippet above it.
+    expect(api.lspQuery.mock.calls.every((c) => c[1].kind !== 'hover')).toBe(true);
+    expect(document.querySelector('.lsp-hover')).toBeNull();
+    expect(document.querySelector('.lsp-origin')).toBeNull();
+    // …the clicked spot is instead named in the header.
+    expect(document.querySelector('.lsp-sheet-loc')?.textContent).toBe('src/foo.ts:12');
   });
 
-  it('parses a fenced markdown code block instead of showing raw ``` fences', async () => {
+  it('marks the clicked row in the definition list when the click was on the declaration itself', async () => {
     const api = installApi();
-    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> => {
-      if (p.kind === 'hover') {
-        return Promise.resolve({
-          supported: true,
-          kind: 'hover',
-          hover: '```typescript\nfunction needsAttention(t: Task): boolean\n```',
-        });
-      }
-      return Promise.resolve({ supported: true, kind: p.kind as 'definition', locations: [] });
-    });
+    const def = { path: 'src/foo.ts', line: 12, character: 9, preview: 'export type Widget = {' };
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve({ supported: true, kind: p.kind as 'definition', locations: [def] }),
+    );
     render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
-    const code = await waitFor(() => {
-      const el = document.querySelector('.lsp-hover-code');
-      expect(el).toBeTruthy();
-      return el as HTMLElement;
+    // The definition is the clicked line, so it's marked there and the
+    // references section is left with nothing to repeat.
+    await waitFor(() => expect(document.querySelectorAll('.lsp-loc.current').length).toBe(1));
+    expect(document.querySelector('.lsp-loc.current')?.textContent).toContain('src/foo.ts');
+    expect(screen.getByText('No other references found')).toBeTruthy();
+  });
+
+  it('narrates what it is waiting for while the engine starts up', async () => {
+    let emit: ((evt: { name: string; data: unknown }) => void) | null = null;
+    const api = installApi({
+      onEvent: vi.fn().mockImplementation((cb: (evt: { name: string; data: unknown }) => void) => {
+        emit = cb;
+        return () => {};
+      }),
     });
-    expect(code.textContent).toBe('function needsAttention(t: Task): boolean');
-    // The raw fence markers must not leak into the rendered text.
-    expect(document.body.textContent).not.toContain('```');
+    // Never resolves: the sheet stays in its loading state so each phase the
+    // engine reports is observable.
+    api.lspQuery.mockImplementation(() => new Promise<LspResult>(() => {}));
+    render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
+
+    // It opens immediately, before the server has said anything.
+    expect(document.querySelector('.lsp-sheet')).toBeTruthy();
+    const queryId = api.lspQuery.mock.calls[0][1].queryId as string;
+    expect(queryId).toBeTruthy();
+
+    emit!({ name: 'lsp:status', data: { queryId, phase: 'container' } });
+    expect(await screen.findByText('Starting container…')).toBeTruthy();
+    emit!({ name: 'lsp:status', data: { queryId, phase: 'query' } });
+    expect(await screen.findByText('Looking up…')).toBeTruthy();
+    emit!({ name: 'lsp:status', data: { queryId, phase: 'retry', error: 'lsp process exited (1)' } });
+    expect(await screen.findByText('Lookup failed. Retrying… (lsp process exited (1))')).toBeTruthy();
+    // A status for someone else's lookup must not hijack this sheet.
+    emit!({ name: 'lsp:status', data: { queryId: 'other', phase: 'indexing' } });
+    expect(screen.queryByText('Indexing project…')).toBeNull();
   });
 
   it('shows the reason when no language server is configured', async () => {
@@ -298,9 +333,20 @@ describe('LspSheet', () => {
         }),
       ),
     });
-    api.lspQuery.mockResolvedValue({ supported: true, kind: 'hover', hover: null, locations: [] } as LspResult);
+    // The Definition section auto-expands its row, so its snippet is the one on
+    // screen (the sheet no longer opens with a snippet of the clicked line).
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve({
+        supported: true,
+        kind: p.kind as 'definition',
+        locations:
+          p.kind === 'definition'
+            ? [{ path: 'src/foo.ts', line: 12, character: 9, preview: 'const w: Widget = load()' }]
+            : [],
+      }),
+    );
     render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={target} onClose={() => {}} />);
-    // The origin snippet reads its initial 5-line window (2 either side of line 12).
+    // It reads its initial 5-line window (2 either side of line 12).
     await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts', 10, 5));
     const up = await waitFor(() => {
       const el = document.querySelector('.lsp-snippet-expand[title="Expand up"]');
@@ -314,13 +360,27 @@ describe('LspSheet', () => {
   });
 
   it('clicks an identifier inside a snippet to push a deeper peek onto the stack', async () => {
-    const api = installApi();
-    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
-      Promise.resolve({ supported: true, kind: p.kind as 'hover', hover: null, locations: [] }),
-    );
+    const api = installApi({
+      readTaskFile: vi.fn().mockResolvedValue({
+        path: 'src/foo.txt',
+        fromLine: 10,
+        lines: ['a', 'b', 'const w: Widget = load()', 'd', 'e'],
+        totalLines: 100,
+      }),
+    });
     // A file with no known language keeps the snippet's text nodes un-fragmented
     // (no hljs sub-spans), so the stubbed caret lands in a single predictable node.
-    const t: LspTarget = { file: 'src/foo.txt', word: 'Widget', line: 12, character: 9, lineText: 'const w: Widget = load()' };
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve({
+        supported: true,
+        kind: p.kind as 'definition',
+        locations:
+          p.kind === 'definition'
+            ? [{ path: 'src/foo.txt', line: 12, character: 9, preview: 'const w: Widget = load()' }]
+            : [],
+      }),
+    );
+    const t: LspTarget = { file: 'src/foo.txt', word: 'Widget', line: 12, character: 9 };
     render(<LspSheet source={{ kind: 'task', taskId: 't1' }} target={t} onClose={() => {}} />);
     const outer = await waitFor(() => {
       const el = Array.from(document.querySelectorAll('.linetext')).find(

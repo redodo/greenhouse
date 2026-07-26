@@ -21,7 +21,11 @@ and see how it's used — a type introduced at the top of a file, its usages way
 down. Given the variety of language servers, this should maybe not be
 out-of-the-box and should require setup by the user."* Read [`review-view.md`](./review-view.md)
 (the diff/comment data model) and [`container-sandbox.md`](./container-sandbox.md) (isolation) first; this
-doc builds on both.
+doc builds on both. Three defects in what shipped — a server that killed itself
+every few seconds, a container cached past its death, and references answered
+before the index existed — plus the sheet-layout rework that followed, are
+recorded separately in [`lsp-reliability.md`](./lsp-reliability.md); read that
+for current behavior, this one for why the engine is shaped the way it is.
 
 ## The idea (as posed)
 

@@ -74,7 +74,13 @@ const api = {
     }>,
   lspQuery: (
     taskId: string,
-    params: { file: string; line: number; character: number; kind: 'definition' | 'references' | 'hover' },
+    params: {
+      file: string;
+      line: number;
+      character: number;
+      kind: 'definition' | 'references' | 'hover';
+      queryId?: string;
+    },
   ) =>
     ipcRenderer.invoke('orchestrator:cmd', 'lspQuery', { taskId, params }) as Promise<{
       supported: boolean;
@@ -86,7 +92,13 @@ const api = {
   lspQueryCodebase: (
     projectId: string,
     revision: string | null,
-    params: { file: string; line: number; character: number; kind: 'definition' | 'references' | 'hover' },
+    params: {
+      file: string;
+      line: number;
+      character: number;
+      kind: 'definition' | 'references' | 'hover';
+      queryId?: string;
+    },
   ) =>
     ipcRenderer.invoke('orchestrator:cmd', 'lspQueryCodebase', { projectId, revision, params }) as Promise<{
       supported: boolean;

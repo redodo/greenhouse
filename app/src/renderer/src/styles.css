@@ -6615,7 +6615,7 @@ code {
   background: var(--panel2);
 }
 .lsp-sheet-sym {
-  flex: 1;
+  flex: none;
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
   font-size: 15px;
@@ -6624,6 +6624,22 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 45%;
+}
+/* where the reviewer clicked, in the header — the orientation the origin
+   snippet used to give, without repeating the definition below it. Ellipsised
+   from the LEFT so the tail (…/dir/file.ts:120), the part that identifies it,
+   survives. */
+.lsp-sheet-loc {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
 }
 .lsp-sheet-close {
   flex: none;
@@ -6653,53 +6669,11 @@ code {
 .lsp-msg .spinner {
   margin-left: 0;
 }
-.lsp-origin {
-  margin: 0 14px 14px;
-}
-.lsp-origin-file {
-  padding: 0 2px 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* the clicked token, highlighted inside its (syntax-highlighted) line */
 .lsp-tok {
   background: rgba(254, 128, 25, 0.28);
   color: inherit;
   border-radius: 3px;
-}
-.lsp-hover {
-  margin: 6px 14px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.lsp-hover-code {
-  margin: 0;
-  padding: 8px 10px;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-family: var(--font-mono);
-  font-variant-ligatures: var(--mono-ligatures);
-  font-size: var(--code-font-size);
-  line-height: var(--code-line-height);
-  tab-size: var(--code-tab-size);
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--diff-text);
-  max-height: 10em;
-  overflow-y: auto;
-}
-.lsp-hover-text {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--diff-text);
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 .lsp-section {
   margin-top: 8px;
@@ -6754,6 +6728,23 @@ code {
 .lsp-loc-line {
   color: var(--muted);
   flex: none;
+}
+/* The row for the exact spot the reviewer clicked. Marked two ways — a tinted
+   row and a "clicked" pill — so it never depends on colour alone. */
+.lsp-loc.current > .lsp-loc-head {
+  background: var(--rail-hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.lsp-loc-here {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 .lsp-loc-preview {
   color: var(--muted);
