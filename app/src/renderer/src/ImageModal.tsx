@@ -46,6 +46,13 @@ function transformOnto(el: HTMLElement, rect: DOMRect): string {
 // Web Animations API interpolates its transform from "covering the thumbnail"
 // to "natural position" (closing runs it in reverse before unmounting).
 //
+// `images` — the clicked image's siblings (the other images in the same message
+// or attachment strip), in document order, so ←/→ steps between them without
+// reopening. It does NOT wrap: at either end the arrow key does nothing. Callers
+// pass `rectFor` so the close FLIP lands back on whichever thumbnail is showing
+// now rather than the one originally clicked; the thumbnails stay in the DOM
+// under the backdrop, so their rects are still measurable.
+//
 // This uses el.animate() rather than toggling an inline CSS transition on/off
 // because WAAPI applies the first keyframe as the animation's own starting
 // value and interpolates from there regardless of whether that state was ever
@@ -61,11 +68,18 @@ export default function ImageModal({
   src,
   onClose,
   sourceRect = null,
+  images,
+  rectFor,
 }: {
   src: string;
   onClose: () => void;
   sourceRect?: DOMRect | null;
+  images?: string[];
+  rectFor?: (index: number) => DOMRect | null;
 }): React.ReactElement {
+  const gallery = images && images.length > 1 ? images : null;
+  const [index, setIndex] = useState(() => Math.max(0, gallery ? gallery.indexOf(src) : 0));
+  const shown = gallery ? (gallery[index] ?? src) : src;
   const imgRef = useRef<HTMLImageElement>(null);
   const animRef = useRef<Animation | null>(null);
   // Scroll-to-zoom transform, kept in a ref (not state) so the wheel handler
@@ -74,6 +88,10 @@ export default function ImageModal({
   // can't fight WAAPI for the same `transform`.
   const zoomRef = useRef({ scale: 1, tx: 0, ty: 0 });
   const readyRef = useRef(false);
+  // Set once ←/→ has moved off the originally clicked image: the open FLIP is
+  // then meaningless (it would fly the *new* image in from the *old* thumbnail),
+  // and it may still be pending if the first image hadn't loaded yet.
+  const movedRef = useRef(false);
   const [closing, setClosing] = useState(false);
 
   const applyZoom = (): void => {
@@ -97,6 +115,7 @@ export default function ImageModal({
       return undefined;
     }
     const play = () => {
+      if (movedRef.current) return;
       animRef.current?.cancel();
       const anim = el.animate(
         [{ transform: transformOnto(el, sourceRect) }, { transform: 'none' }],
@@ -149,7 +168,10 @@ export default function ImageModal({
     if (closing) return;
     setClosing(true);
     const el = imgRef.current;
-    if (el && sourceRect && !reducedMotion()) {
+    // Close back onto the thumbnail of whatever is showing now, not the one
+    // originally clicked (they differ once ←/→ has been used).
+    const backRect = (movedRef.current ? rectFor?.(index) : null) ?? sourceRect;
+    if (el && backRect && !reducedMotion()) {
       // Drop the open animation's transform and any scroll-zoom before measuring
       // so transformOnto reads the natural (untransformed) box, then FLIP back
       // onto the thumbnail.
@@ -160,7 +182,7 @@ export default function ImageModal({
       el.style.imageRendering = '';
       el.style.cursor = '';
       const anim = el.animate(
-        [{ transform: 'none' }, { transform: transformOnto(el, sourceRect) }],
+        [{ transform: 'none' }, { transform: transformOnto(el, backRect) }],
         { duration: FLIP_CLOSE_MS, easing: CLOSE_EASING, fill: 'forwards' },
       );
       animRef.current = anim;
@@ -170,26 +192,50 @@ export default function ImageModal({
     }
   };
 
+  // Stepping to a sibling image drops the open FLIP and any scroll-zoom, so the
+  // new image starts from its own natural, unzoomed box.
+  useEffect(() => {
+    if (!movedRef.current) return;
+    animRef.current?.cancel();
+    readyRef.current = true;
+    zoomRef.current = { scale: 1, tx: 0, ty: 0 };
+    applyZoom();
+  }, [shown]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         requestClose();
+        return;
       }
+      const delta = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      // Deliberately no wrap-around: at either end the key is a no-op.
+      if (!gallery || delta === 0 || closing) return;
+      e.preventDefault();
+      const next = index + delta;
+      if (next < 0 || next >= gallery.length) return;
+      movedRef.current = true;
+      setIndex(next);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [gallery, index, closing]);
 
   return createPortal(
     <div className={`img-modal-backdrop${closing ? ' closing' : ''}`} onClick={requestClose}>
       <img
         ref={imgRef}
         className="img-modal"
-        src={src}
+        src={shown}
         alt=""
         onClick={(e) => e.stopPropagation()}
       />
+      {gallery && (
+        <div className="img-modal-count">
+          {index + 1} / {gallery.length}
+        </div>
+      )}
     </div>,
     document.body,
   );

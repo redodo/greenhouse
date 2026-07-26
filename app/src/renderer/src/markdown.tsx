@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import ImageModal from './ImageModal';
 import { parseRepoFileUrl, resolveRepoPath, type RenderMarkdown } from './FileSheet';
 import SheetStack from './sheet-stack';
@@ -399,11 +399,20 @@ export function Markdown({
   // second, independent scrim over it.
   sheets?: SheetApi | null;
 }): React.ReactElement {
-  const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
+  const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect; srcs: string[] } | null>(
+    null,
+  );
   const [doc, setDoc] = useState<FileTarget | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // The images of this one rendered message, in document order — what ←/→ steps
+  // through in the lightbox. Re-read from the DOM rather than remembered, so the
+  // rects stay live (the message can scroll under the backdrop).
+  const imgs = (): HTMLImageElement[] =>
+    Array.from(bodyRef.current?.querySelectorAll('img') ?? []);
   return (
     <>
       <div
+        ref={bodyRef}
         className="md"
         onClick={(e) => {
           const target = e.target as HTMLElement;
@@ -418,7 +427,11 @@ export function Markdown({
           }
           if (target.tagName === 'IMG') {
             const img = target as HTMLImageElement;
-            setEnlarged({ src: img.src, rect: img.getBoundingClientRect() });
+            setEnlarged({
+              src: img.src,
+              rect: img.getBoundingClientRect(),
+              srcs: imgs().map((el) => el.src),
+            });
           }
         }}
         dangerouslySetInnerHTML={{ __html: mdToHtml(source, { anyExt: !!fileContext }) }}
@@ -427,6 +440,8 @@ export function Markdown({
         <ImageModal
           src={enlarged.src}
           sourceRect={enlarged.rect}
+          images={enlarged.srcs}
+          rectFor={(i) => imgs()[i]?.getBoundingClientRect() ?? null}
           onClose={() => setEnlarged(null)}
         />
       )}

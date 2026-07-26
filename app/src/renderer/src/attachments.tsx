@@ -143,9 +143,14 @@ export type Attachments = ReturnType<typeof useAttachments>;
 // each has a remove button.
 export function AttachmentStrip({ attach }: { attach: Attachments }): React.ReactElement | null {
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+  // The strip's image thumbnails (file chips have no preview), in strip order —
+  // what ←/→ steps through once one is enlarged.
+  const thumbs = (): HTMLImageElement[] =>
+    Array.from(stripRef.current?.querySelectorAll<HTMLImageElement>('.attach-thumb img') ?? []);
   if (attach.isEmpty) return null;
   return (
-    <div className="attach-strip">
+    <div className="attach-strip" ref={stripRef}>
       {attach.attachments.map((a) =>
         a.name != null ? (
           <div className="attach-file" key={a.id} title={a.name}>
@@ -186,6 +191,8 @@ export function AttachmentStrip({ attach }: { attach: Attachments }): React.Reac
         <ImageModal
           src={enlarged.src}
           sourceRect={enlarged.rect}
+          images={attach.attachments.filter((a) => a.name == null).map((a) => a.url)}
+          rectFor={(i) => thumbs()[i]?.getBoundingClientRect() ?? null}
           onClose={() => setEnlarged(null)}
         />
       )}

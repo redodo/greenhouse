@@ -124,7 +124,7 @@ real components standalone (esbuild bundle + the production stylesheet) instead
 of booting the app, so no orchestrator/task is needed:
 
 ```sh
-bash scripts/screenshot-image-flip.sh out.gif                        # click-to-enlarge FLIP
+bash scripts/screenshot-image-flip.sh out.gif                        # click-to-enlarge FLIP + ←/→ between images
 bash scripts/screenshot-doc-sheet.sh out.gif                         # doc reference → side sheet
 bash scripts/screenshot-deep-dive.sh out.gif                         # select code → ask the agent → answer
 bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider

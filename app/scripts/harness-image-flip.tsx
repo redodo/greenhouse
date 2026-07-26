@@ -26,8 +26,18 @@ function svgDataUrl(w: number, h: number, color: string, label: string): string 
   return `data:image/svg+xml;base64,${btoa(svg)}`;
 }
 
-const img = svgDataUrl(960, 540, '#3b6ea5', 'Screenshot (960x540)');
-const source = `Here's the updated empty state:\n\n![screenshot](${img})\n`;
+// Three images, so the harness covers both interactions ImageModal has: the
+// click-to-enlarge FLIP, and stepping between a message's images with ←/→
+// (which needs siblings to step to, and distinguishable ones to see it happen).
+const shots = [
+  svgDataUrl(960, 540, '#3b6ea5', '1 - empty state'),
+  svgDataUrl(960, 540, '#2f7d5f', '2 - one request'),
+  svgDataUrl(720, 540, '#8a5a2b', '3 - review view'),
+];
+const source =
+  `Here's the updated empty state, with a request and the review view after it:\n\n` +
+  shots.map((img) => `![screenshot](${img})`).join('\n') +
+  '\n';
 
 function Harness(): React.ReactElement {
   return (
