@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Markdown } from './markdown';
+import ImageModal from './ImageModal';
 
 // Enlarging one of a message's images turns the whole set into a gallery: ←/→
 // step through the images in document order, without wrapping at either end.
@@ -9,7 +10,51 @@ const THREE = ['a', 'b', 'c']
   .join('\n\n');
 
 const enlarged = () => document.querySelector('.img-modal') as HTMLImageElement | null;
+const backdrop = () => document.querySelector('.img-modal-backdrop') as HTMLElement;
 const arrow = (dir: 'Left' | 'Right') => fireEvent.keyDown(window, { key: `Arrow${dir}` });
+
+// The enlarged image's fitted box, as jsdom won't lay one out: the pan clamp
+// reads it off offsetWidth/Height and zoom-about-cursor off the on-screen rect.
+const W = 400;
+const H = 300;
+const CENTER = { clientX: W / 2, clientY: H / 2 };
+
+// Mounted without a sourceRect, so there's no open FLIP to wait out (jsdom has no
+// Web Animations API either) and wheel-zoom is live immediately.
+function openBare(): { img: HTMLImageElement; onClose: ReturnType<typeof vi.fn> } {
+  const onClose = vi.fn();
+  render(<ImageModal src="attachment://img/a.png" onClose={onClose} />);
+  const img = enlarged() as HTMLImageElement;
+  Object.defineProperty(img, 'offsetWidth', { value: W });
+  Object.defineProperty(img, 'offsetHeight', { value: H });
+  img.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H }) as DOMRect;
+  return { img, onClose };
+}
+
+// deltaY < 0 zooms in; at the image's center the transform picks up no offset, so
+// the pan starts from translate(0, 0).
+function zoomIn(img: HTMLImageElement, deltaY = -600): void {
+  fireEvent.wheel(img, { deltaY, ...CENTER });
+}
+
+function transform(img: HTMLImageElement): { tx: number; ty: number; scale: number } {
+  // The second offset is optional: a real engine re-serializes an inline
+  // translate() with a zero y as the one-argument form (jsdom keeps both).
+  const m = /translate\((-?[\d.]+)px(?:, (-?[\d.]+)px)?\) scale\(([\d.]+)\)/.exec(
+    img.style.transform,
+  );
+  if (!m) throw new Error(`not zoomed: ${img.style.transform || '(none)'}`);
+  return { tx: Number(m[1]), ty: Number(m[2] ?? 0), scale: Number(m[3]) };
+}
+
+// One press-move-release, by default released away from the image (over the
+// backdrop) — the case whose synthesized click must not read as "clicked
+// outside".
+function drag(img: HTMLImageElement, dx: number, dy: number): void {
+  fireEvent.mouseDown(img, { button: 0, ...CENTER });
+  fireEvent.mouseMove(window, { clientX: CENTER.clientX + dx, clientY: CENTER.clientY + dy });
+  fireEvent.mouseUp(window);
+}
 
 describe('enlarged image navigation', () => {
   it('steps forward and back through a message’s images', () => {
@@ -52,5 +97,89 @@ describe('enlarged image navigation', () => {
     fireEvent.click(single.container.querySelectorAll('.md img')[0]);
     expect(enlarged()).not.toBeNull();
     expect(document.querySelector('.img-modal-count')).toBeNull();
+  });
+});
+
+// Once wheel-zoomed past the fitted size, dragging the enlarged image pans it —
+// otherwise only the middle of a zoom would ever be reachable.
+describe('panning a zoomed image', () => {
+  it('follows the mouse, and only once zoomed in', () => {
+    const { img } = openBare();
+    drag(img, 60, -20);
+    expect(img.style.transform).toBe(''); // nothing to pan at the fitted size
+    expect(img.style.cursor).toBe('');
+
+    zoomIn(img);
+    const { scale } = transform(img);
+    expect(scale).toBeGreaterThan(1);
+    expect(img.style.cursor).toBe('grab');
+
+    drag(img, 60, -20);
+    expect(transform(img)).toEqual({ tx: 60, ty: -20, scale });
+    expect(img.style.cursor).toBe('grab'); // released — open hand again
+  });
+
+  it('stops at the image’s edge instead of flinging it off the backdrop', () => {
+    const { img } = openBare();
+    zoomIn(img);
+    const { scale } = transform(img);
+
+    drag(img, 5000, -5000);
+    const panned = transform(img);
+    // At the limit the image's own edge meets the fitted box's, which is half the
+    // overflow in each direction.
+    expect(panned.tx).toBeCloseTo(((scale - 1) * W) / 2, 6);
+    expect(panned.ty).toBeCloseTo((-(scale - 1) * H) / 2, 6);
+  });
+
+  it('does not let the drag’s release close the lightbox', () => {
+    const { img, onClose } = openBare();
+    zoomIn(img);
+    drag(img, 80, 0);
+
+    // The pan ended off the image, so the click the browser synthesizes lands on
+    // the backdrop — that release is the end of the drag, not a click outside.
+    fireEvent.click(backdrop());
+    expect(backdrop().className).not.toContain('closing');
+    expect(onClose).not.toHaveBeenCalled();
+
+    // A real click on the backdrop right after it still closes.
+    fireEvent.click(backdrop());
+    expect(backdrop().className).toContain('closing');
+  });
+
+  it('keeps closing on the next click when the pan ended over the image', () => {
+    const { img } = openBare();
+    zoomIn(img);
+    drag(img, 80, 0);
+    fireEvent.click(img); // the drag's own click, swallowed by the image
+
+    fireEvent.click(backdrop());
+    expect(backdrop().className).toContain('closing');
+  });
+
+  it('does not swallow a later click when the release happened off-window', () => {
+    const { img } = openBare();
+    zoomIn(img);
+    // A mouse-up outside the window: the pan ends, but no click is ever
+    // synthesized for it, so the next press has to clear the suppression.
+    fireEvent.mouseDown(img, { button: 0, ...CENTER });
+    fireEvent.mouseMove(window, { clientX: CENTER.clientX + 80, clientY: CENTER.clientY });
+    fireEvent.mouseUp(window);
+
+    fireEvent.mouseDown(backdrop());
+    fireEvent.click(backdrop());
+    expect(backdrop().className).toContain('closing');
+  });
+
+  it('ignores a press that never really moved, so a click still closes', () => {
+    const { img } = openBare();
+    zoomIn(img);
+    drag(img, 2, 0); // inside the slop
+
+    expect(transform(img).tx).toBe(0); // still zoomed, but not panned
+
+    fireEvent.click(backdrop());
+    expect(backdrop().className).toContain('closing');
   });
 });

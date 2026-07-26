@@ -13,6 +13,13 @@ const CLOSE_EASING = 'cubic-bezier(0.3, 0, 0.8, 0.15)';
 // max-width/height); the image never zooms out past that, only further in.
 const MAX_ZOOM = 12;
 const ZOOM_SENSITIVITY = 0.0015;
+// A press that travels less than this stays a click (closing the lightbox), so a
+// twitchy mouse-up doesn't count as a pan and swallow it.
+const DRAG_SLOP = 3;
+
+// The zoom/pan transform of the enlarged image: `scale` about its center, then
+// `tx`/`ty` in layout pixels.
+type Zoom = { scale: number; tx: number; ty: number };
 
 function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -20,6 +27,17 @@ function reducedMotion(): boolean {
 
 function clamp(n: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, n));
+}
+
+// Keep a zoomed image covering its own fitted frame: at the limit one of its
+// edges lines up with the untransformed box's, so every part of the image is
+// reachable but it can never be pushed off into the backdrop and lost. Bounds
+// both the drag and the zoom-about-cursor, which would otherwise let a wheel
+// near a corner drift the image out from under itself.
+function clampPan(el: HTMLElement, z: Zoom): Zoom {
+  const maxX = ((z.scale - 1) * el.offsetWidth) / 2;
+  const maxY = ((z.scale - 1) * el.offsetHeight) / 2;
+  return { scale: z.scale, tx: clamp(z.tx, -maxX, maxX), ty: clamp(z.ty, -maxY, maxY) };
 }
 
 // The CSS transform that maps `el`'s current (untransformed) box onto `rect`.
@@ -45,6 +63,11 @@ function transformOnto(el: HTMLElement, rect: DOMRect): string {
 // laid-out rect (centered, capped by .img-modal's max-width/max-height), the
 // Web Animations API interpolates its transform from "covering the thumbnail"
 // to "natural position" (closing runs it in reverse before unmounting).
+//
+// Wheeling zooms in past the fitted size; once zoomed, dragging with the left
+// button pans (the only way to reach anything but the middle of a 12x zoom).
+// Both share one `zoomRef` transform, clamped by clampPan so the image stays
+// over its frame.
 //
 // `images` — the clicked image's siblings (the other images in the same message
 // or attachment strip), in document order, so ←/→ steps between them without
@@ -82,12 +105,21 @@ export default function ImageModal({
   const shown = gallery ? (gallery[index] ?? src) : src;
   const imgRef = useRef<HTMLImageElement>(null);
   const animRef = useRef<Animation | null>(null);
-  // Scroll-to-zoom transform, kept in a ref (not state) so the wheel handler
-  // stays cheap — it writes straight to el.style rather than re-rendering. `ready`
-  // gates it off until the open FLIP has finished, so wheeling mid-animation
-  // can't fight WAAPI for the same `transform`.
-  const zoomRef = useRef({ scale: 1, tx: 0, ty: 0 });
+  // The zoom/pan transform, kept in a ref (not state) so the wheel and drag
+  // handlers stay cheap — they write straight to el.style rather than
+  // re-rendering. `ready` gates zooming off until the open FLIP has finished, so
+  // wheeling mid-animation can't fight WAAPI for the same `transform` (a drag
+  // needs no such gate: it can't start before a wheel has zoomed in).
+  const zoomRef = useRef<Zoom>({ scale: 1, tx: 0, ty: 0 });
   const readyRef = useRef(false);
+  // A pan in flight: `stop` detaches its window listeners (so closing or stepping
+  // to another image can abandon it), `moved` says whether it has passed the slop
+  // yet — i.e. whether the release should be read as a drag rather than a click.
+  const dragRef = useRef<{ stop: () => void; moved: boolean } | null>(null);
+  // Set by the release of a pan that moved, and consumed by the click the browser
+  // synthesizes right after it, which would otherwise land on the backdrop
+  // (whenever the pointer left the image mid-drag) and read as "clicked outside".
+  const draggedRef = useRef(false);
   // Set once ←/→ has moved off the originally clicked image: the open FLIP is
   // then meaningless (it would fly the *new* image in from the *old* thumbnail),
   // and it may still be pending if the first image hadn't loaded yet.
@@ -102,8 +134,54 @@ export default function ImageModal({
     // Only pixelate once enlarged past the natural fit — at scale 1 the image is
     // usually downscaled, where crisp-pixel sampling looks worse than the default.
     el.style.imageRendering = scale > 1 ? 'pixelated' : '';
-    el.style.cursor = scale > 1 ? 'zoom-out' : '';
+    // Zoomed, the image is draggable — say so, and hold the closed hand for as
+    // long as the drag lasts. Unzoomed there's nothing to pan to, so it keeps the
+    // backdrop's zoom-out cursor.
+    el.style.cursor = scale > 1 ? (dragRef.current ? 'grabbing' : 'grab') : '';
   };
+
+  // Drag-to-pan, only meaningful once wheel-zoomed past the fitted size. Follows
+  // the same shape as the side sheets' resize handle (sheets.tsx): mousedown on
+  // the element, then window-level move/up so the gesture survives the cursor
+  // leaving the image (and, at the zoom limits, outruns it).
+  const startPan = (e: React.MouseEvent<HTMLImageElement>): void => {
+    if (e.button !== 0 || closing || zoomRef.current.scale === 1) return;
+    // Panning owns this gesture: preventDefault also stops the browser's native
+    // image drag-and-drop, which would otherwise take it over with a ghost image.
+    e.preventDefault();
+    let last = { x: e.clientX, y: e.clientY };
+    const onMove = (ev: MouseEvent): void => {
+      const drag = dragRef.current;
+      const el = imgRef.current;
+      if (!drag || !el) return;
+      const dx = ev.clientX - last.x;
+      const dy = ev.clientY - last.y;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < DRAG_SLOP) return;
+      drag.moved = true;
+      last = { x: ev.clientX, y: ev.clientY };
+      const cur = zoomRef.current;
+      zoomRef.current = clampPan(el, { ...cur, tx: cur.tx + dx, ty: cur.ty + dy });
+      applyZoom();
+    };
+    const stop = (): void => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      dragRef.current = null;
+      applyZoom();
+    };
+    const onUp = (): void => {
+      draggedRef.current = dragRef.current?.moved ?? false;
+      stop();
+    };
+    dragRef.current = { stop, moved: false };
+    applyZoom(); // close the hand as soon as the button is down
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // No drag outlives the modal: if it unmounts mid-gesture, drop the window
+  // listeners with it.
+  useEffect(() => () => dragRef.current?.stop(), []);
 
   useLayoutEffect(() => {
     const el = imgRef.current;
@@ -156,7 +234,7 @@ export default function ImageModal({
         const dx = e.clientX - (rect.left + rect.width / 2);
         const dy = e.clientY - (rect.top + rect.height / 2);
         const f = 1 - next / cur.scale;
-        zoomRef.current = { scale: next, tx: cur.tx + dx * f, ty: cur.ty + dy * f };
+        zoomRef.current = clampPan(el, { scale: next, tx: cur.tx + dx * f, ty: cur.ty + dy * f });
       }
       applyZoom();
     };
@@ -167,6 +245,7 @@ export default function ImageModal({
   const requestClose = (): void => {
     if (closing) return;
     setClosing(true);
+    dragRef.current?.stop(); // no panning the image as it flies back to its thumbnail
     const el = imgRef.current;
     // Close back onto the thumbnail of whatever is showing now, not the one
     // originally clicked (they differ once ←/→ has been used).
@@ -196,6 +275,7 @@ export default function ImageModal({
   // new image starts from its own natural, unzoomed box.
   useEffect(() => {
     if (!movedRef.current) return;
+    dragRef.current?.stop();
     animRef.current?.cancel();
     readyRef.current = true;
     zoomRef.current = { scale: 1, tx: 0, ty: 0 };
@@ -223,13 +303,33 @@ export default function ImageModal({
   }, [gallery, index, closing]);
 
   return createPortal(
-    <div className={`img-modal-backdrop${closing ? ' closing' : ''}`} onClick={requestClose}>
+    <div
+      className={`img-modal-backdrop${closing ? ' closing' : ''}`}
+      // Any fresh press — including the one starting a pan, which bubbles up from
+      // the image — invalidates a leftover flag, so a release the window never saw
+      // a click for (the button came up outside it) can't swallow a later real one.
+      onMouseDown={() => {
+        draggedRef.current = false;
+      }}
+      onClick={() => {
+        // The click that ends a pan is the drag's release, not a click outside.
+        if (draggedRef.current) {
+          draggedRef.current = false;
+          return;
+        }
+        requestClose();
+      }}
+    >
       <img
         ref={imgRef}
         className="img-modal"
         src={shown}
         alt=""
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={startPan}
+        onClick={(e) => {
+          draggedRef.current = false;
+          e.stopPropagation();
+        }}
       />
       {gallery && (
         <div className="img-modal-count">

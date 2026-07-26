@@ -202,10 +202,16 @@ A clicked thumbnail grows into a centered lightbox and shrinks back on close.
   its backdrop below sibling sticky headers/rows.
 - **Stepping between a message's images (←/→) plays no morph.** There is no
   element to morph from — the neighbouring thumbnail isn't what you're looking
-  at — so the swap is a plain src change (any pending open animation and
-  scroll-zoom are dropped with it). What the arrows *do* change is where the
+  at — so the swap is a plain src change (any pending open animation, scroll-zoom
+  and drag-to-pan are dropped with it). What the arrows *do* change is where the
   close morph lands: it targets the thumbnail of whichever image is showing now
   (`rectFor(index)`), not the one originally clicked.
+- **The direct-manipulation gestures are deliberately un-animated.** Wheel-zoom
+  and, once zoomed, drag-to-pan write `transform` straight to the element on each
+  event: a transition there would lag the cursor, and it would also fight WAAPI
+  for the same property (which is why zooming stays gated until the open morph
+  has finished, and why closing or stepping abandons a drag in flight rather
+  than letting both write at once).
 
 **FLIP checklist for a new one:** capture First before the layout change; diff
 against the settled Last; invert with a transform; play to zero; and mind
