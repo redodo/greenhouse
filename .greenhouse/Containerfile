@@ -8,9 +8,9 @@
 # does get from the repo is staged for it: every dependency manifest/lockfile
 # committed at the base tip, under `$GREENHOUSE_DEPS` with its repo-relative
 # path (`$GREENHOUSE_DEPS/app/bun.lock`), so a `RUN` here can pre-install the
-# project's own dependencies. Those files' blob SHAs are part of this image's
-# cache tag — it is rebuilt when one of them changes (a dependency added,
-# removed or bumped), not on every commit.
+# project's own dependencies. Podman keys the COPY that brings them in on their
+# content, so a step reading them is rebuilt when one changes (a dependency
+# added, removed or bumped) and not on every commit.
 #
 # This repo is self-hosting (CLAUDE.md), so it's also a "project" under its
 # own tool: app/ needs Bun, which isn't a general-purpose sandbox capability,
@@ -49,9 +49,13 @@ RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null 
 #
 # The lockfile this installs from is staged into the build context by the
 # orchestrator (git.js's readProjectDepManifests → $GREENHOUSE_DEPS, keeping
-# repo-relative paths) from the BASE branch tip, and its blob SHA is part of
-# this image's cache tag — so this layer is rebuilt when app/bun.lock or
-# app/package.json changes and at no other time, never per task or per commit.
+# repo-relative paths) from the BASE branch tip. The context holds *only* those
+# manifests — for this repo app/bun.lock, app/package.json,
+# orchestrator/package.json, ~73KB in total — and never the repo itself, which
+# exists at run time as a clone on the /workspace bind mount and is not part of
+# any build. So the COPY layer podman keys on file content only changes when a
+# dependency does: this step re-runs when app/bun.lock or app/package.json is
+# edited and is reused otherwise, never per task and never per commit.
 # --frozen-lockfile so the cache is warmed for exactly the pins the lockfile
 # names, and fails loudly if it can't be.
 #

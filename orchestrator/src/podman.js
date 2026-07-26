@@ -203,79 +203,23 @@ export async function getInstalledClaudeVersion(image) {
   return m ? m[0] : null;
 }
 
-// Hash every file that feeds the image build (Containerfile + everything it
-// COPYs in), so a stale cached image can be told apart from a fresh one. The
-// MCP server (mcp-server/) is deliberately NOT here: it's no longer baked into
-// the image — the orchestrator bind-mounts it read-only into every container at
-// run time (ensureContainer) — so editing server.js/mcp.json must NOT force an
-// image rebuild; the next container just picks the change up via the mount.
-function hashImageSources(imageDir) {
-  const files = [];
-  const walk = (p) => {
-    const st = fs.statSync(p);
-    if (st.isDirectory()) {
-      for (const entry of fs.readdirSync(p).sort()) walk(path.join(p, entry));
-    } else {
-      files.push(p);
-    }
-  };
-  for (const rel of ['Containerfile', 'entrypoint.sh', 'hooks', 'skills']) {
-    const p = path.join(imageDir, rel);
-    if (fs.existsSync(p)) walk(p);
-  }
-  const hash = crypto.createHash('sha256');
-  for (const f of files.sort()) {
-    hash.update(path.relative(imageDir, f));
-    hash.update(fs.readFileSync(f));
-  }
-  return hash.digest('hex').slice(0, 16);
-}
-
-// Format string for reading back both cache-key labels an image carries in
-// one `podman inspect` call — see ensureImage below. Shared with
-// ensureProjectImage so a base image's full cache key (source content AND the
-// pinned Claude Code version) cascades into its derived per-project images.
-const CACHE_LABELS_FMT =
-  '{{index .Config.Labels "adoption.srchash"}}|{{index .Config.Labels "adoption.claudeversion"}}';
-
-// Build (or rebuild) `image` from `imageDir`'s Containerfile whenever its
-// sources have changed since the last build, so ensureContainer never starts
-// a task against a stale sandbox image. The source hash is baked into the
-// image itself as a label (not a side file), so it survives across hosts and
-// `podman image prune`.
+// (Re)build the sandbox image from `imageDir`'s Containerfile before a task or a
+// review peek runs against it, so neither ever starts against a stale image.
 //
-// This hash does NOT duplicate Buildah/Docker's layer cache — see
-// design/container-sandbox.md §3.1 "Why a content-hash label *and* podman's
-// layer cache" for the full argument. In short: theirs decides how much of a
-// build to redo, ours decides whether to run a build at all; and after a
-// build-cache prune an "unchanged" rebuild re-runs every layer, on the
-// task-launch path.
+// Every call builds and lets podman's layer cache decide what that costs; we keep
+// no cache key of our own (this used to hash the sources and compare a label to
+// skip the build, which could only agree with podman or be wrong — see
+// container-sandbox.md §3.1 for the argument and the ~0.7s-per-launch price).
 //
-// claudeVersion is a second, independent cache key: the CLI version the image
-// should install (settings' claudeCodeVersion, resolved by
-// Orchestrator#claudeCodeVersion), threaded into the Containerfile as
-// `--build-arg CLAUDE_CODE_VERSION` and stamped back as a label. Because the
-// version lands in the `npm install -g` step's own instruction text, the layer
-// cache invalidates it for free: a bumped pin busts *just* that step and the
-// ones after it, an unchanged pin reuses the layer, and the unrelated
-// apt/uv/playwright layers before it are never rebuilt. The label is what lets
-// us skip the build entirely when the pin hasn't changed. An empty version
-// installs an unpinned `latest` (no pin resolved yet — see
-// Orchestrator#claudeCodeVersion); every caller passes the SAME value it reads
-// from settings, or a build triggered from one path would relabel (and
-// re-install) the image the other path just pinned.
+// claudeVersion is the CLI version to install (settings' claudeCodeVersion,
+// resolved by Orchestrator#claudeCodeVersion); empty installs an unpinned
+// `latest`. Every caller must pass the SAME value it read from settings — one
+// passing a different one reinstalls the CLI underneath the pin on every launch.
 export async function ensureImage(image, imageDir, { installClaude = true, claudeVersion = '' } = {}) {
-  const wantHash = hashImageSources(imageDir);
-  const wantKey = `${wantHash}|${claudeVersion}`;
-  const { code: inspectCode, out } = await run(['inspect', '-f', CACHE_LABELS_FMT, image]);
-  if (inspectCode === 0 && out.trim() === wantKey) return; // already up to date
-
   const { code, err } = await run([
     'build',
     '--build-arg', `INSTALL_CLAUDE=${installClaude}`,
     '--build-arg', `CLAUDE_CODE_VERSION=${claudeVersion}`,
-    '--label', `adoption.srchash=${wantHash}`,
-    '--label', `adoption.claudeversion=${claudeVersion}`,
     '-t', image,
     '-f', path.join(imageDir, 'Containerfile'),
     imageDir,
@@ -336,12 +280,13 @@ export const DEPS_IMAGE_DIR = '/opt/greenhouse/deps';
 //   RUN cd "$GREENHOUSE_DEPS/app" && bun install --frozen-lockfile
 //
 // Both lines are unconditional, so a project that installs nothing still gets a
-// stable, byte-identical Containerfile (and keeps sharing a cached image with
-// every other project whose body matches). Note the ordering cost: because the
-// COPY sits above the body, a changed manifest invalidates the *whole* body's
-// layer cache, not just the install step — one full rebuild of that project's
-// layers per dependency-pin change, which is the trade for not needing a second
-// image (and second config file) to hold the install step on its own.
+// stable, byte-identical Containerfile (and so shares cached layers with every
+// other project whose body matches). The `COPY` is also what makes an edited
+// lockfile rebuild the install: podman keys that layer on the staged files'
+// content. Note the ordering cost of it sitting above the body — a changed
+// manifest invalidates the *whole* body's layers, not just the install step,
+// which is the trade for not needing a second image (and a second config file)
+// to hold the install step on its own.
 export function renderProjectContainerfile(baseImage, containerfileBody) {
   return [
     `FROM ${baseImage}`,
@@ -352,43 +297,31 @@ export function renderProjectContainerfile(baseImage, containerfileBody) {
   ].join('\n');
 }
 
-// Build (or reuse a cached) derived image = `baseImage` + a project's
-// Containerfile extension body layered on top. Tagged deterministically from
-// a hash of both, so unchanged (baseImage, containerfileBody) pairs skip the
-// build — same caching shape as ensureImage above, but keyed per project
-// instead of baked into the shared base image. Returns the resolved image tag
-// to run. Caller must have already validated `containerfileBody`
+// Build the derived image = `baseImage` + a project's Containerfile extension
+// body layered on top, and return the built image's **ID**: lsp.js keeps its LSP
+// container only while the image it started from is still current, which an ID
+// says and a tag can't. Caller must have already validated `containerfileBody`
 // (validateProjectContainerfile).
 //
-// `deps` (git.js's readProjectDepManifests, optional) is the repo's own
-// dependency manifests: its `key` joins the cache key, so an image that
-// pre-installs dependencies is rebuilt when a lockfile changes and at no other
-// time, and its `stage()` is called only on a real build — a cache hit never
-// reads a blob.
+// Always builds, same as ensureImage, because every input caches correctly on its
+// own: `FROM <baseImage>` resolves to the base's current ID (so a rebuilt base
+// invalidates everything here), the body is instruction text, and `deps` — the
+// repo's dependency manifests (git.js's readProjectDepManifests) — is staged into
+// the build context, where podman keys the `COPY` on their content.
 //
-// The hash also folds in `baseImage`'s own cache-key labels (adoption.srchash
-// + adoption.claudeversion, the same ones ensureImage stamps on). Without it,
-// this cache key only ever changes when the project's OWN Containerfile text
-// changes — a base-image rebuild (ensureImage picking up sandbox/mcp-server
-// changes on `main`, or an "Update Claude Code" version bump) left the
-// already-built derived image in place forever, since its `FROM <baseImage>`
-// line names the tag, not its content. Any project with a Containerfile
-// extension (this repo included — see `.greenhouse/Containerfile`) would keep
-// running whatever the base image looked like the first time its derived
-// image was built, however many times ensureImage rebuilt the base since.
-export async function ensureProjectImage(baseImage, containerfileBody, deps = null) {
-  const { out: baseCacheKey } = await run(['inspect', '-f', CACHE_LABELS_FMT, baseImage]);
-  const hash = crypto.createHash('sha256')
-    .update(baseImage).update(baseCacheKey.trim()).update(containerfileBody)
-    .update(deps?.key || '')
-    .digest('hex').slice(0, 16);
+// `tagKey` only *names* the image (`…:real-project-<12 hex>`) and has no effect on
+// caching whatsoever: the layer cache is keyed on the build's own inputs, so the
+// same inputs under two different names produce one image, built once (verified).
+// A stable per-project (repo, ref) name buys two smaller things — the image stays
+// *tagged*, where `podman image prune` collects untagged ones (two projects
+// sharing a name would each leave the other's image untagged and collectable,
+// which is the only way a name costs a rebuild at all — otherwise sharing one
+// just retags back and forth over cached layers), and `podman images` stays at one
+// entry per project instead of one per content version.
+export async function ensureProjectImage(baseImage, containerfileBody, deps = null, tagKey = '') {
   const [repo, tag = 'latest'] = baseImage.split(':');
-  const projectImage = `${repo}:${tag}-project-${hash}`;
-
-  const { code: inspectCode, out } = await run([
-    'inspect', '-f', '{{index .Config.Labels "adoption.projecthash"}}', projectImage,
-  ]);
-  if (inspectCode === 0 && out.trim() === hash) return projectImage; // already up to date
+  const name = crypto.createHash('sha256').update(tagKey).digest('hex').slice(0, 12);
+  const projectImage = `${repo}:${tag}-project-${name}`;
 
   const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-project-image-'));
   try {
@@ -403,16 +336,18 @@ export async function ensureProjectImage(baseImage, containerfileBody, deps = nu
       path.join(buildDir, 'Containerfile'),
       renderProjectContainerfile(baseImage, containerfileBody),
     );
-    const { code, err } = await run([
-      'build',
-      '--label', `adoption.projecthash=${hash}`,
+    // -q: the build's only output is the image ID (its log still goes to stderr,
+    // which is what a failure surfaces).
+    const { code, out, err } = await run([
+      'build', '-q',
       '-t', projectImage,
       '-f', path.join(buildDir, 'Containerfile'),
       buildDir,
     ]);
     if (code !== 0) throw new Error(`podman build failed (project image ${projectImage}): ${err}`);
+    const id = out.trim().split('\n').pop() || '';
+    return /^(sha256:)?[0-9a-f]{12,}$/.test(id) ? id : projectImage;
   } finally {
     fs.rmSync(buildDir, { recursive: true, force: true });
   }
-  return projectImage;
 }

@@ -658,13 +658,12 @@ export class LspManager {
     // Must come before _resolveImage: a project's derived image is built FROM
     // this one, and its cache key folds in this one's labels.
     // Pass the SAME Claude Code pin the task path passes (settings'
-    // claudeCodeVersion, Orchestrator#claudeCodeVersion). ensureImage()'s
-    // cache-hit check compares against it, so building from here without it
-    // would look like an invalidation and rebuild the shared base image back
-    // onto an unpinned `latest` — a review peek quietly undoing the version the
-    // task containers are pinned to. Read, never resolved: filling in a missing
-    // pin means a network fetch, which belongs on the task/update paths, not on
-    // a peek.
+    // claudeCodeVersion, Orchestrator#claudeCodeVersion): it goes into the build
+    // as CLAUDE_CODE_VERSION, so building from here without it would reinstall
+    // the CLI as an unpinned `latest` — a review peek quietly undoing the version
+    // the task containers are pinned to. Read, never resolved: filling in a
+    // missing pin means a network fetch, which belongs on the task/update paths,
+    // not on a peek.
     if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
       await ensureImage(this.config.image, this.config.imageDir, {
         claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',

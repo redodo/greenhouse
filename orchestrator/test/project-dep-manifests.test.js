@@ -2,11 +2,10 @@
 // build context so a `.greenhouse/Containerfile` can pre-install the project's
 // dependencies and not just system packages (design/container-sandbox.md §3.1).
 //
-// What's pinned here is the *cache key* above all: the whole point of staging
-// manifests rather than the tree is that the derived image is rebuilt when a
-// dependency pin moves and at no other time. A key that also moved with
-// unrelated commits would rebuild every project image on every commit; one that
-// didn't move with a lockfile would silently install stale dependencies forever.
+// What's pinned here is *what gets staged*: podman keys the `COPY` that brings
+// this context into the image on the staged files' content, so exactly these
+// files decide when the install step is rebuilt. Sweeping in the whole tree would
+// rebuild it on every commit; missing a lockfile would leave it stale.
 // Run against a real temp repo, so the `git ls-tree`/`cat-file` paths are real.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -76,24 +75,23 @@ test('dependency manifests are staged with their repo-relative paths, nothing el
   assert.equal(fs.existsSync(path.join(dest, 'app', 'node_modules')), false);
 });
 
-test('the cache key moves with a pin, and with nothing else', () => {
+test('what gets staged tracks the lockfile, and nothing else', () => {
   const dir = repoWith({ 'app/package.json': '{"name":"app"}', 'app/bun.lock': 'v1\n' });
-  const before = readProjectDepManifests(dir, 'main').key;
+  const staged = (d) => {
+    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'project-deps-ctx-'));
+    readProjectDepManifests(d, 'main').stage(dest);
+    return fs.readFileSync(path.join(dest, 'app', 'bun.lock'), 'utf8');
+  };
+  assert.equal(staged(dir), 'v1\n');
 
-  // An ordinary commit: source, docs, even a new non-manifest file. The image
-  // must NOT be rebuilt for these — that's one rebuild per commit otherwise.
+  // An ordinary commit — source, docs — leaves the staged context byte-identical,
+  // which is what keeps podman from rebuilding the install step on every commit.
   commit(dir, { 'app/src/index.ts': 'export const x = 2;\n', 'README.md': '# docs\n' }, 'unrelated');
-  assert.equal(readProjectDepManifests(dir, 'main').key, before);
+  assert.equal(staged(dir), 'v1\n');
 
-  // A lockfile bump: it must.
+  // A lockfile bump changes it, and that is what makes the COPY layer miss.
   commit(dir, { 'app/bun.lock': 'v2\n' }, 'bump');
-  const after = readProjectDepManifests(dir, 'main').key;
-  assert.notEqual(after, before);
-
-  // Content-addressed, not commit- or mtime-addressed: reverting the bump
-  // returns to the earlier key, so the already-built image is reused.
-  commit(dir, { 'app/bun.lock': 'v1\n' }, 'revert');
-  assert.equal(readProjectDepManifests(dir, 'main').key, before);
+  assert.equal(staged(dir), 'v2\n');
 });
 
 test('a binary lockfile survives staging byte for byte', () => {
@@ -104,20 +102,16 @@ test('a binary lockfile survives staging byte for byte', () => {
   assert.deepEqual(fs.readFileSync(path.join(dest, 'app', 'bun.lockb')), lockb);
 });
 
-test('a repo with no manifests at all stages nothing and keys empty', () => {
+test('a repo with no manifests at all stages nothing', () => {
   const dir = repoWith({ 'README.md': '# hi\n' });
-  const deps = readProjectDepManifests(dir, 'main');
-  assert.deepEqual(deps.files, []);
-  assert.equal(deps.key, '');
+  assert.deepEqual(readProjectDepManifests(dir, 'main').files, []);
 });
 
 test('an unresolvable ref degrades to no manifests rather than throwing', () => {
   // ensureContainer must never fail to launch a task because a base ref moved
   // out from under this read — the project image just gets no dep context.
   const dir = repoWith({ 'app/bun.lock': 'v1\n' });
-  const deps = readProjectDepManifests(dir, 'no-such-branch');
-  assert.deepEqual(deps.files, []);
-  assert.equal(deps.key, '');
+  assert.deepEqual(readProjectDepManifests(dir, 'no-such-branch').files, []);
 });
 
 test('the synthesized Containerfile copies the context in ahead of the project body', () => {

@@ -30,10 +30,10 @@ const DEFAULTS = {
   // sidebar's "Update Claude Code" action (Orchestrator#updateClaudeCode): the
   // CLI a task runs is a recorded choice, not whatever `latest` happened to be
   // the last time something rebuilt. Threaded into ensureImage() as the
-  // CLAUDE_CODE_VERSION build-arg and stamped on the image as a label, so the
-  // layer cache keys on the version itself (podman.js's CACHE_LABELS_FMT).
-  // Empty means "not resolved yet" — the build falls back to an unpinned
-  // `latest` and the next one retries the resolve.
+  // CLAUDE_CODE_VERSION build-arg, which lands in the `npm install -g` step's
+  // own instruction text — so podman's layer cache rebuilds that step when the
+  // pin changes and reuses it when it hasn't. Empty means "not resolved yet" —
+  // the build falls back to an unpinned `latest` and the next one retries.
   claudeCodeVersion: '',
 };
 

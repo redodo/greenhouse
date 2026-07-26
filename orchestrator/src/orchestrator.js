@@ -1409,7 +1409,12 @@ export class Orchestrator extends EventEmitter {
           const body = readProjectContainerfile(repoDir, ref);
           if (!body) return this.config.image;
           validateProjectContainerfile(body);
-          return ensureProjectImage(this.config.image, body, readProjectDepManifests(repoDir, ref));
+          return ensureProjectImage(
+            this.config.image,
+            body,
+            readProjectDepManifests(repoDir, ref),
+            `${repoDir} ${ref}`, // names the image; same pair → same tag
+          );
         })();
         const done = () => { inflight = null; };
         inflight.then(done, done);
@@ -2471,7 +2476,7 @@ export class Orchestrator extends EventEmitter {
 
   // The sidebar's "Update" action: re-resolve npm's `latest`, persist it as the
   // new pin (so this rebuild — and every later ensureContainer's ensureImage()
-  // call — passes it as CLAUDE_CODE_VERSION, see podman.js's CACHE_LABELS_FMT),
+  // call — passes it as the CLAUDE_CODE_VERSION build-arg),
   // and rebuild the base image right away rather than waiting for the next task
   // to trigger it lazily, so the human sees a real result immediately instead of
   // a button that silently defers the work. A no-op rebuild (still refreshes the
@@ -3267,10 +3272,9 @@ export class Orchestrator extends EventEmitter {
       // at a real Containerfile (e.g. a packaged deployment that pre-builds
       // the image and doesn't ship sandbox/ alongside the orchestrator).
       // The Claude Code pin must always come from settings here (not from a
-      // default): ensureImage()'s cache-hit check compares against this exact
-      // value, so passing a stale one would look like a fresh "invalidation"
-      // and rebuild the image back onto the older version, undoing whatever an
-      // earlier Update click had already pinned. This is also the path that
+      // default): it goes into the build as CLAUDE_CODE_VERSION, so passing a
+      // stale one would reinstall the CLI back onto the older version, undoing
+      // whatever an earlier Update click pinned. This is also the path that
       // resolves the very first pin (claudeCodeVersion), so a fresh install
       // records which CLI its first image was built with.
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
@@ -3288,8 +3292,8 @@ export class Orchestrator extends EventEmitter {
       // into base first. Falls back to the plain base image when absent.
       // Alongside it goes the repo's own dependency manifests (same ref, same
       // reason), so that Containerfile can pre-install the project's
-      // dependencies — and so the derived image is rebuilt when one of those
-      // pins moves, not on every commit.
+      // dependencies — and so podman rebuilds that install step when one of
+      // those manifests is edited, and not on every commit.
       let image = this.config.image;
       const hostRepoDir = this.hostRepoDir(task);
       const projectContainerfile = readProjectContainerfile(hostRepoDir, task.base_branch);
@@ -3301,6 +3305,7 @@ export class Orchestrator extends EventEmitter {
           this.config.image,
           projectContainerfile,
           readProjectDepManifests(hostRepoDir, task.base_branch),
+          `${hostRepoDir} ${task.base_branch}`, // names the image; same pair → same tag
         );
       }
 
@@ -3357,10 +3362,10 @@ export class Orchestrator extends EventEmitter {
       // container at /opt/adoption-agent, rather than baking it into the image —
       // an edited MCP contract reaches the next container with no image rebuild
       // and no image-cache to get wrong. (It used to be COPYd into the image, but
-      // freshening that copy rode a two-level content-hash cache — base image
-      // srchash → per-project derived ensureProjectImage hash — that silently
-      // failed to invalidate and shipped agents a stale contract, e.g. still
-      // advertising the removed `sandbox-file:` attachment scheme.) Read-only: an
+      // freshening that copy rode a two-level content-hash cache of our own —
+      // since deleted in favour of podman's — which silently failed to invalidate
+      // and shipped agents a stale contract, e.g. still advertising the removed
+      // `sandbox-file:` attachment scheme.) Read-only: an
       // agent must never be able to rewrite its own MCP server (the signal channel
       // it legitimately writes lives under /workspace, not here). Mounted from
       // mcpServerDir()'s process-lifetime snapshot rather than imageDir/mcp-server

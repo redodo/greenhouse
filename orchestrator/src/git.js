@@ -648,21 +648,16 @@ function gitBlob(repoDir, sha) {
 }
 
 // Every dependency manifest committed at `ref`, as the build context for that
-// project's derived image (podman.js's ensureProjectImage): a `key` to fold into
-// the image's cache tag, and a `stage()` that writes the files out — called only
-// when a build actually runs, so a cache hit costs one `git ls-tree` and reads no
-// blobs.
+// project's derived image (podman.js's ensureProjectImage): the `files` found and
+// a `stage()` that writes them into a build dir.
 //
-// Manifests only, never the whole tree, and that's the point of the mechanism:
-// the derived image's cache key folds in `key`, so it must change when a
-// dependency pin changes and *not* when anything else does. Staging the tree
-// would rebuild the image on every commit; staging nothing leaves a project
-// unable to install its own dependencies at all (the build context is otherwise
-// empty — design/container-sandbox.md §3.1).
+// Manifests only, never the whole tree, and that's the point of the mechanism.
+// podman keys the `COPY` that brings this context into the image on the staged
+// files' *content*, so the install step rebuilds exactly when one of them is
+// edited: staging the whole tree would rebuild it on every commit, and staging
+// nothing leaves a project unable to install its own dependencies at all (the
+// build context is otherwise empty — design/container-sandbox.md §3.1).
 //
-// `key` is content-addressed: it's the blob SHA (not the file's mtime, and not
-// the commit) paired with each path, so it's identical for two commits that
-// leave the manifests alone, and different the moment one byte of one changes.
 // Read from the same ref as the Containerfile — the BASE tip for a task — so a
 // pin the agent bumps mid-task doesn't silently re-cut its own sandbox.
 export function readProjectDepManifests(repoDir, ref) {
@@ -686,11 +681,12 @@ export function readProjectDepManifests(repoDir, ref) {
       if (dirs.some((d) => d === '..' || VENDORED_DIRS.has(d))) continue;
       files.push({ path: filePath, blob });
     }
+    // Sorted so the staged `MANIFESTS` listing — which is itself part of what
+    // podman keys the COPY layer on — doesn't move with git's traversal order.
     files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
   return {
     files,
-    key: files.map((f) => `${f.blob} ${f.path}`).join('\n'),
     // Write them into `destDir`, keeping their repo-relative paths, so a
     // Containerfile finds `app/bun.lock` next to `app/package.json` exactly as
     // its install command expects. Returns the paths staged.

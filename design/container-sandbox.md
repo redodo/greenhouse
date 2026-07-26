@@ -97,47 +97,52 @@ task branch or the clone) before creating a task's container — see
 `orchestrator/src/git.js`'s `readProjectContainerfile` and
 `orchestrator/src/orchestrator.js`'s `ensureContainer`. This means the agent
 cannot change its own sandbox mid-task; a change only takes effect once a
-human merges it into base, the same trust boundary as G4/G5. The derived
-image (`orchestrator/src/podman.js`'s `ensureProjectImage`) is tagged from a
-hash of the base image + file content, so unrelated repos/tasks share a
-cached build whenever their extension is byte-identical, and an edited file
-triggers exactly one rebuild.
+human merges it into base, the same trust boundary as G4/G5. The derived image
+is built by `orchestrator/src/podman.js`'s `ensureProjectImage`, which returns the
+built image's **ID** — what the callers then run, and what tells a review peek
+that the image under its LSP container has been rebuilt.
 
-#### Why a content-hash label *and* podman's layer cache
+#### Deciding what to rebuild is podman's job, not ours
 
-Podman/Buildah caches layers exactly like Docker does, and we lean on it — it is
-what makes a bumped Claude Code pin rebuild one step instead of the image, and
-it's why the `COPY` ordering below matters. The two caches answer different
-questions: **podman's decides how much of a build to redo, ours decides whether
-to run a build at all.** Always building instead (the `docker compose run
---build` model) breaks on two counts, both measured:
+Both builds (`ensureImage` for the shared base, `ensureProjectImage` for a
+project's derived image) simply run `podman build` on every launch and let
+Buildah's layer cache decide what that costs. Every input reaches it as something
+the cache already keys on correctly:
 
-- **The layer cache is host-local, ephemeral and prunable; the label rides the
-  image.** After a `builder prune` an "unchanged" build re-ran every layer
-  (verified) — for the real image that's apt + several `npm -g` installs + a
-  126MB download, on the task-launch path. With the label we don't build: the
-  already-tagged image just runs. It also survives `podman image prune` and
-  moving between hosts, which a build cache doesn't.
-- **The hash is an identity, not only a cache.** `…:real-project-<hash>` names
-  image *content*, so unrelated repos with byte-identical extensions share one
-  build, and two concurrent launches (a task and a review peek) can never race on
-  a mutable per-project tag — one of them rewriting what the other is starting.
+| input | how podman sees the change |
+| --- | --- |
+| `Containerfile` / a project's extension body | instruction text |
+| `entrypoint.sh`, `hooks/`, `skills/`, the staged dependency manifests | `COPY`ed file content |
+| the Claude Code pin (`CLAUDE_CODE_VERSION`) | build-arg substituted into that `RUN`'s text |
+| a rebuilt base image | `FROM <base>` resolves to its new image ID, so every layer after it |
 
-Cost of the check itself: one `podman inspect` of a label, ~0.01s, against ~0.6s
-for a no-op cached build of a *toy* image (bigger for ours, and that's the happy
-path — the pruned-cache path is minutes).
+There is deliberately no second cache key of our own on top of that. There was
+one — a content hash of the image sources compared against a label on the image,
+to skip the build entirely — and a hand-maintained cache can only agree with
+podman's or be wrong: that one wrongly skipped rebuilds after `mcp-server/`
+stopped being baked into the image, and wrongly forced them whenever two callers
+disagreed about a build-arg. What replaced it is nothing at all.
 
-For the dependency manifests below, note what our key does *not* buy: podman
-keys a `COPY` layer on file content, so an edited lockfile would invalidate the
-install step even without it (verified). What the key adds there is the same as
-everywhere else — skipping the build decision, and a deterministic tag.
+The tag (`…:real-project-<12 hex>`) is a *name* and nothing more — the layer cache
+never looks at it, so the same inputs under two different names build one image
+once. It's derived from the project's (repo dir, ref) so that every launch for
+that pair lands on the same tag and the image stays tagged rather than dangling
+(`podman image prune` collects untagged images, layers included). The image's
+content is whatever the latest build produced, which is why callers compare IDs.
+
+Cost, measured: a no-op rebuild of an image with this one's apt/npm/playwright
+layers is ~0.7s, against ~12ms for the `podman inspect` it replaces — paid per
+task launch and per review-peek container start. And after a `podman image prune`
+takes the intermediate layers with it, the next launch pays a real rebuild rather
+than reusing the tagged image already on disk. Both accepted: correct-by-default
+beats a cache we have to keep honest.
 
 #### Which Claude Code version a task runs
 
 The CLI is **pinned**: settings' `claudeCodeVersion` names the exact version the
 base image installs (`npm install -g
-@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION`, threaded in as a build-arg and
-stamped back as the `adoption.claudeversion` label). It is resolved from npm's
+@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION`, threaded in as a build-arg). It
+is resolved from npm's
 `latest` once — the first time anything needs a version,
 `Orchestrator#claudeCodeVersion` — persisted, and after that changed only by the
 sidebar's "Update Claude Code" button, which re-resolves `latest`, rewrites the
@@ -158,8 +163,8 @@ retries the resolve, so a task never fails to start because npm is down; and a
 failed Update leaves the existing pin in place rather than unpinning it. Every
 path that can trigger a base-image build passes the pin it read from settings,
 including the review peek's LSP path (`orchestrator/src/lsp.js`), which reads but
-never resolves it: passing a different value there would relabel the shared image
-and reinstall the CLI underneath the tasks pinned to it.
+never resolves it: since every launch builds, a path passing a different value
+would reinstall the CLI underneath the tasks pinned to it, on every peek.
 
 #### The repo's own dependency manifests are in the build context
 
@@ -182,12 +187,12 @@ RUN cd "$GREENHOUSE_DEPS/app" && bun install --frozen-lockfile && rm -rf node_mo
 ![What a derived project image is built from, and what invalidates it](./project-image-inputs.svg)
 
 **Manifests only, never the tree** — that restriction is the mechanism, not a
-safety rail. The derived image's cache tag folds in the staged files' *blob
-SHAs*, so it changes when a dependency pin changes and at no other time: staging
-the whole tree would rebuild the image on every commit, and staging nothing
-leaves a project unable to install its own dependencies at all. Being
-content-addressed (not commit- or mtime-addressed) also means reverting a pin
-lands back on the already-built image.
+safety rail. Podman keys that `COPY` layer on the staged files' content, so what
+we choose to stage *is* the rebuild condition: the install step re-runs when a
+lockfile is edited, staging the whole tree would re-run it on every commit, and
+staging nothing leaves a project unable to install its own dependencies at all.
+(Content, not commits or mtimes: reverting an edit lands straight back on the
+cached layer.)
 
 What this buys a project is a warm **cache**, not a shipped `node_modules`:
 `/workspace` is a bind mount and the clone is created inside it at container
@@ -196,8 +201,8 @@ the clone still runs — it just resolves from disk instead of the network (for
 `app/`: 1.06s and zero bytes fetched, against 1.49s and ~126MB per task before).
 
 One deliberate cost: the synthesized `COPY` sits *above* the project's body
-(which can't `COPY` for itself), so a changed lockfile invalidates that project's whole
-layer stack rather than just its install step. The alternative — a second
+(which can't `COPY` for itself), so a changed lockfile invalidates that project's
+whole layer stack rather than just its install step. The alternative — a second
 derived image holding only the install, so the expensive `apt`/`npm -g` layers
 survive — buys a faster rebuild of a rare event with a second image and a second
 config file, and isn't worth it yet.

@@ -16,8 +16,8 @@
     </style>
   </defs>
 
-  <text x="30" y="38" class="title">What a derived project image is built from — and what invalidates it</text>
-  <text x="30" y="58" class="sub">Three inputs, all read at the base branch tip, all folded into the image's cache tag. Nothing else is: not the rest of the tree, not the task.</text>
+  <text x="30" y="38" class="title">What a derived project image is built from — and what rebuilds it</text>
+  <text x="30" y="58" class="sub">Three inputs, all read at the base branch tip. Every launch builds; podman's layer cache decides what that costs. We keep no cache key of our own.</text>
 
   <!-- ============ inputs ============ -->
   <text x="30" y="100" class="lane">INPUTS — read from the host repo at the BASE tip, never the task branch</text>
@@ -30,20 +30,20 @@
   <text x="44" y="218" class="who">Dependency manifests</text>
   <text x="44" y="237" class="mono">app/package.json · app/bun.lock · uv.lock · …</text>
   <text x="44" y="256" class="where">every one committed in the tree, minus vendored dirs;</text>
-  <text x="44" y="270" class="where">staged as files, keyed by blob SHA</text>
+  <text x="44" y="270" class="where">staged as files into the build context</text>
 
   <rect x="30" y="304" width="300" height="60" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
   <text x="44" y="326" class="who">Shared base image</text>
-  <text x="44" y="345" class="where">adoption-agent:real + its srchash / claude-version labels</text>
+  <text x="44" y="345" class="where">adoption-agent:real, itself rebuilt the same way</text>
 
   <!-- ============ build ============ -->
   <rect x="400" y="170" width="240" height="136" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
   <text x="414" y="192" class="who">Orchestrator</text>
   <text x="414" y="211" class="where">ensureProjectImage</text>
-  <text x="414" y="238" class="mono">tag = sha256(</text>
-  <text x="414" y="255" class="mono">  base ⊕ labels ⊕ body</text>
-  <text x="414" y="272" class="mono">  ⊕ manifest blob SHAs )</text>
-  <text x="414" y="294" class="where">tag already built → no build at all</text>
+  <text x="414" y="238" class="where">stages the manifests, then</text>
+  <text x="414" y="255" class="mono">podman build -q -t …</text>
+  <text x="414" y="272" class="where">every launch, no skip check</text>
+  <text x="414" y="294" class="where">returns the built image ID</text>
 
   <line x1="330" y1="142" x2="394" y2="200" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
   <line x1="330" y1="238" x2="394" y2="238" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
@@ -55,7 +55,7 @@
   <!-- ============ the image ============ -->
   <rect x="712" y="112" width="438" height="252" rx="10" fill="#f4f6f9" stroke="#2f6db0" stroke-width="1.8"/>
   <text x="728" y="134" class="who">Derived project image</text>
-  <text x="880" y="134" class="mono">adoption-agent:real-project-&lt;hash&gt;</text>
+  <text x="880" y="134" class="mono">adoption-agent:real-project-&lt;name&gt;</text>
 
   <rect x="728" y="146" width="406" height="48" rx="8" fill="#ffffff" stroke="#5b6472" stroke-width="1.6"/>
   <text x="742" y="166" class="mono">FROM adoption-agent:real</text>
@@ -78,9 +78,9 @@
   <line x1="30" y1="428" x2="1150" y2="428" stroke="#d5dbe2" stroke-width="1"/>
 
   <text x="30" y="454" class="yes">✔ Rebuilt when</text>
-  <text x="150" y="454" class="note">the Containerfile changes · a lockfile/manifest changes (a dependency bumped) · the base image is rebuilt</text>
+  <text x="150" y="454" class="note">instruction text changed (Containerfile, project body, the CLI pin in its RUN) · COPYed content changed (a lockfile) · new base image ID</text>
 
-  <text x="30" y="482" class="yes">✘ Not rebuilt when</text>
+  <text x="30" y="482" class="yes">✘ Cached when</text>
   <text x="150" y="482" class="note">any other commit lands on base · a task is created, frozen, thawed or destroyed · a lockfile changes on a task branch</text>
-  <text x="150" y="500" class="where">(base tip only, so an agent can't re-cut its own sandbox mid-task) · a pin is reverted — that tag is already built</text>
+  <text x="150" y="500" class="where">(base tip only, so an agent can't re-cut its own sandbox mid-task) · an edit is reverted — that layer is still cached</text>
 </svg>
