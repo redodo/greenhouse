@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="768" viewBox="0 0 1120 768" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <marker id="arrow-warn" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#a5563f"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; }
+      .msg    { font-size: 12px; fill: #24303d; }
+      .mono   { font-size: 11px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .warn   { font-size: 12px; fill: #a5563f; }
+      .warnm  { font-size: 11px; fill: #a5563f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .step   { font-size: 11px; font-weight: 700; fill: #6b7480; }
+      .note   { font-size: 11.5px; fill: #5b6472; }
+      .band   { font-size: 11.5px; font-weight: 700; fill: #6b7480; }
+    </style>
+  </defs>
+
+  <text x="26" y="38" class="title">One event on its way to the app, while the app can't keep up</text>
+  <text x="26" y="58" class="sub">stdout to the app is a pipe: a write that returns false leaves everything after it in the orchestrator's heap. What the writer does with each kind instead.</text>
+
+  <!-- ============ participants ============ -->
+  <rect x="26" y="96" width="190" height="46" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="42" y="116" class="who">Orchestrator</text>
+  <text x="42" y="131" class="where">runTurn · applySignal · emitUsage</text>
+
+  <rect x="256" y="96" width="200" height="46" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="272" y="116" class="who">Event writer</text>
+  <text x="272" y="131" class="where">src/event-stream.js (bin/server.js)</text>
+
+  <rect x="496" y="96" width="200" height="46" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="512" y="116" class="who">Greenhouse app</text>
+  <text x="512" y="131" class="where">Electron main → renderer</text>
+
+  <!-- ============ lifelines ============ -->
+  <line x1="121" y1="142" x2="121" y2="690" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="356" y1="142" x2="356" y2="690" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="596" y1="142" x2="596" y2="690" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- ============ 1. the write that finds the pipe full ============ -->
+  <text x="30" y="182" class="step">1</text>
+  <path d="M121,186 H344" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="362" y="182" class="mono">send({type:'event', name, data})</text>
+  <path d="M368,214 H584" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="608" y="210" class="msg">taken by the pipe, but <tspan class="mono">write()</tspan> returns false — the app is still</text>
+  <text x="608" y="226" class="note">parsing and re-serializing the previous lines over IPC</text>
+
+  <!-- ============ congested period ============ -->
+  <rect x="14" y="244" width="1092" height="316" rx="10" fill="#f4f6f9" stroke="#5b6472" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="28" y="264" class="band">congested — nothing more is handed to the pipe; the writer holds it instead (dashed arrows below)</text>
+  <!-- the writer's queue, as an activation bar on its lifeline -->
+  <rect x="349" y="278" width="14" height="264" rx="4" fill="#eef1f5" stroke="#5b6472" stroke-width="0.8"/>
+
+  <!-- ============ 2. a snapshot event coalesces ============ -->
+  <text x="30" y="296" class="step">2</text>
+  <path d="M121,300 H341" fill="none" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="376" y="296" class="msg"><tspan class="mono">task:updated</tspan> — once per assistant message, a few hundred a turn</text>
+  <text x="376" y="312" class="note">the whole task row, and <tspan class="mono">request_text</tspan> holds the human's pasted screenshots as inline <tspan class="mono">data:</tspan> URIs</text>
+  <text x="376" y="330" class="note">→ <tspan font-weight="700">coalesced in place</tspan>: the newest payload takes the queued one's slot. One per key, not 200.</text>
+
+  <!-- ============ 3. an append keeps its order ============ -->
+  <text x="30" y="366" class="step">3</text>
+  <path d="M121,370 H341" fill="none" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="376" y="366" class="msg"><tspan class="mono">agent:activity</tspan> — one per stream-json line of the turn</text>
+  <text x="376" y="384" class="note">→ <tspan font-weight="700">appended</tspan>: order kept, never merged into anything (same for <tspan class="mono">message:added</tspan>)</text>
+
+  <!-- ============ 4. a reply is untouchable ============ -->
+  <text x="30" y="420" class="step">4</text>
+  <path d="M121,424 H341" fill="none" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="376" y="420" class="msg"><tspan class="mono">{type:'reply', id: 42}</tspan> — the answer to a renderer command</text>
+  <text x="376" y="438" class="note">→ never coalesced, never dropped: a promise in the renderer is awaiting exactly this id</text>
+
+  <!-- ============ 5. the byte ceiling ============ -->
+  <text x="30" y="474" class="step">5</text>
+  <path d="M363,478 H403 V498 H369" fill="none" stroke="#a5563f" stroke-width="1.4" stroke-dasharray="2 3" marker-end="url(#arrow-warn)"/>
+  <text x="420" y="474" class="warn">the queue reaches its 8 MiB ceiling</text>
+  <text x="420" y="492" class="warnm">→ shed the oldest droppable entries — an agent:activity is also a line in</text>
+  <text x="420" y="508" class="warnm">   the task's activity.jsonl, so the app can get it back; count how many</text>
+
+  <!-- ============ 6. a delete is final ============ -->
+  <text x="30" y="530" class="step">6</text>
+  <path d="M121,534 H341" fill="none" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="376" y="530" class="msg"><tspan class="mono">task:deleted</tspan></text>
+  <text x="376" y="548" class="note">→ drops everything still queued for that task and tombstones its id, so no coalesced update can land after it</text>
+
+  <!-- ============ 7-9. drain ============ -->
+  <text x="30" y="592" class="step">7</text>
+  <path d="M584,596 H368" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="608" y="592" class="msg"><tspan class="mono">'drain'</tspan> — the app caught up</text>
+
+  <text x="30" y="628" class="step">8</text>
+  <path d="M368,632 H584" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="608" y="628" class="msg">the backlog, in its original order</text>
+
+  <text x="30" y="664" class="step">9</text>
+  <path d="M368,668 H584" fill="none" stroke="#a5563f" stroke-width="1.6" stroke-dasharray="2 3" marker-end="url(#arrow-warn)"/>
+  <text x="608" y="656" class="warnm">stream:dropped {count} — last</text>
+  <text x="608" y="672" class="note">→ the activity pane refetches its feed from</text>
+  <text x="608" y="688" class="note">   activity.jsonl, which never lost a line</text>
+
+  <!-- ============ legend ============ -->
+  <line x1="30" y1="726" x2="70" y2="726" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="80" y="730" class="note">handed to the pipe</text>
+  <line x1="212" y1="726" x2="252" y2="726" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="262" y="730" class="note">held in the writer's bounded queue</text>
+  <line x1="480" y1="726" x2="520" y2="726" stroke="#a5563f" stroke-width="1.4" stroke-dasharray="2 3" marker-end="url(#arrow-warn)"/>
+  <text x="530" y="730" class="note">shed, and announced so it can be refetched</text>
+</svg>

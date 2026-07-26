@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Config, Project, Task, TokenStatus } from './env';
+import type { Config, Project, Task, TaskUsage, TokenStatus } from './env';
 import TokenSettings from './TokenSettings';
 import UsageBars from './UsageBars';
 import ClaudeCodeUpdate from './ClaudeCodeUpdate';
@@ -12,6 +12,7 @@ import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
 import CodebaseSearch from './CodebaseSearch';
 import { LIFECYCLE_COLORS } from './lifecycle';
+import { withUsage } from './task-usage';
 import {
   ChevronIcon,
   CodeIcon,
@@ -615,6 +616,11 @@ export default function App(): React.ReactElement {
   };
 
   const upsert = (t: Task) => setTasks((prev) => ({ ...prev, [t.id]: t }));
+  // A running turn's counters, patched onto the row we already have (withUsage).
+  const mergeUsage = (usage: TaskUsage) =>
+    setTasks((prev) =>
+      prev[usage.taskId] ? { ...prev, [usage.taskId]: withUsage(prev[usage.taskId], usage) } : prev,
+    );
 
   // Switching projects: the previously-selected task belongs to the old
   // project and would otherwise keep showing in the detail pane even though
@@ -684,6 +690,7 @@ export default function App(): React.ReactElement {
     });
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated') upsert(data as Task);
+      else if (name === 'task:usage') mergeUsage(data as TaskUsage);
       else if (name === 'token:updated') setToken(data as TokenStatus);
       else if (name === 'config:updated') {
         applyLoadingIndicator(data as Config);

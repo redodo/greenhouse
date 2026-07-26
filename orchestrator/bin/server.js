@@ -10,16 +10,25 @@
 // stderr is free-form logging.
 import readline from 'node:readline';
 import { Orchestrator } from '../src/index.js';
+import { createEventWriter } from '../src/event-stream.js';
 
 const orch = new Orchestrator();
 orch.start();
 
-function send(obj) {
-  process.stdout.write(JSON.stringify(obj) + '\n');
-}
+// Not a bare stdout.write: when the app reads slower than we produce, Node
+// queues the rest in our heap without a ceiling. event-stream.js keeps that
+// queue bounded (coalescing snapshot events, never dropping a reply) — read its
+// header for what happens to which event.
+const { send } = createEventWriter(process.stdout, {
+  onOverflow: (bytes) =>
+    process.stderr.write(
+      `[orchestrator-server] app not draining: ${bytes} bytes queued, nothing left to shed\n`,
+    ),
+});
 
 for (const ev of [
   'task:updated',
+  'task:usage',
   'task:needs_clarification',
   'task:ready_for_review',
   'task:blocked',

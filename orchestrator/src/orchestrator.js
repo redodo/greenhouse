@@ -76,6 +76,12 @@ const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 const CHECK_OUTPUT_MAX = 16 * 1024;
 const CHECK_STREAM_INTERVAL_MS = 200;
 
+// How often the live token/cost counters of a running turn are broadcast. Same
+// reasoning as a check's live output above: it's a monotonic number rendered as
+// text, and `addUsage` moves it once per assistant message — a few hundred times
+// a turn. See emitUsage.
+const USAGE_EVENT_INTERVAL_MS = 250;
+
 // How much of `claude setup-token` / `claude auth login`'s TUI output we keep
 // while scraping the login URL and the token out of it (beginTokenSetup/
 // beginLogin) — a redrawing TUI streams for as long as the human takes.
@@ -262,6 +268,10 @@ export class Orchestrator extends EventEmitter {
     // taskId -> pending auto-stop timer for a launched-but-unattended live
     // preview (design/live-preview.md). See schedulePreviewIdleStop.
     this.previewIdleTimers = new Map();
+    // taskId -> {last, timer} for the throttled live token/cost counter. See
+    // emitUsage: the counters move a few hundred times a turn and nobody can
+    // read that, so they go out at USAGE_EVENT_INTERVAL_MS.
+    this.usageEmits = new Map();
     // Review-time language-server engine (design/lsp-review-spike.md): lazily
     // spins up a per-task server for "click an identifier → definition/usages".
     this.lsp = new LspManager(this, this.config);
@@ -393,6 +403,8 @@ export class Orchestrator extends EventEmitter {
     if (this.claudeUpdateTimer) clearInterval(this.claudeUpdateTimer);
     for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
     this.previewIdleTimers.clear();
+    for (const st of this.usageEmits.values()) if (st.timer) clearTimeout(st.timer);
+    this.usageEmits.clear();
     // Codebase-tab LSP containers are detached `sleep infinity` — they'd outlive
     // the orchestrator, so drop them on shutdown (task containers are paused).
     await this.lsp.closeAllCodebase().catch(() => {});
@@ -2814,7 +2826,7 @@ export class Orchestrator extends EventEmitter {
           cache_creation_tokens: (curTurn?.cache_creation_tokens || 0) + cacheCreation,
           cost_usd: (curTurn?.cost_usd || 0) + cost,
         });
-        this.emit('task:updated', this.getTask(task.id));
+        this.emitUsage(task.id);
       };
 
       let engaged = false;
@@ -3909,6 +3921,53 @@ export class Orchestrator extends EventEmitter {
 
   listTasks() {
     return this.db.prepare(`SELECT * FROM task ORDER BY created_at DESC`).all();
+  }
+
+  // The live token/cost counters of a task, as their own small event, throttled
+  // to USAGE_EVENT_INTERVAL_MS with a trailing emit (so the value that lands
+  // last is always the current one, not whichever one the throttle swallowed).
+  //
+  // Deliberately not `task:updated`: this fires once per assistant message, and
+  // a task row carries `request_text` — which holds the human's pasted
+  // screenshots as inline `data:` URIs — plus `pending_payload` and
+  // `activity_log`, so the fat version ships megabytes per event, hundreds of
+  // times a turn, to say that a number went up. The renderer merges these
+  // counters into the row it already has (App.tsx / RequestWindow.tsx); a
+  // missed one is harmless, the next event carries the whole current total.
+  emitUsage(taskId) {
+    let st = this.usageEmits.get(taskId);
+    if (!st) {
+      st = { last: 0, timer: null };
+      this.usageEmits.set(taskId, st);
+    }
+    const emit = () => {
+      if (st.timer) clearTimeout(st.timer);
+      st.timer = null;
+      st.last = now();
+      const t = this.getTask(taskId);
+      if (!t) {
+        this.usageEmits.delete(taskId); // deleted task: stop tracking it
+        return;
+      }
+      this.emit('task:usage', {
+        taskId: t.id,
+        tokens_used: t.tokens_used || 0,
+        cache_read_tokens: t.cache_read_tokens || 0,
+        input_tokens: t.input_tokens || 0,
+        output_tokens: t.output_tokens || 0,
+        cache_creation_tokens: t.cache_creation_tokens || 0,
+        cost_usd: t.cost_usd || 0,
+        current_turn_tokens_used: t.current_turn_tokens_used,
+        current_turn_cache_read_tokens: t.current_turn_cache_read_tokens,
+        current_turn_input_tokens: t.current_turn_input_tokens,
+        current_turn_output_tokens: t.current_turn_output_tokens,
+        current_turn_cache_creation_tokens: t.current_turn_cache_creation_tokens,
+        current_turn_cost_usd: t.current_turn_cost_usd,
+      });
+    };
+    const since = now() - st.last;
+    if (since >= USAGE_EVENT_INTERVAL_MS) return emit();
+    if (!st.timer) st.timer = setTimeout(emit, USAGE_EVENT_INTERVAL_MS - since);
   }
 
   // Note: does NOT touch `updated_at` — that only advances on a turn-take

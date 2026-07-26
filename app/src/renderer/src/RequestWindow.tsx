@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import type { Task } from './env';
+import type { Task, TaskUsage } from './env';
 import RequestDetail from './RequestDetail';
+import { withUsage } from './task-usage';
 import DraftDetail from './DraftDetail';
 
 // Standalone popout window showing a single request (no sidebar) — opened via
@@ -15,6 +16,9 @@ export default function RequestWindow({ taskId }: { taskId: string }): React.Rea
     window.api.getTask(taskId).then((t) => setTask(t ?? null));
     return window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated' && data.id === taskId) setTask(data as Task);
+      // Live counters only (the orchestrator's emitUsage), patched onto the row.
+      else if (name === 'task:usage' && data.taskId === taskId)
+        setTask((prev) => (prev ? withUsage(prev, data as TaskUsage) : prev));
       else if (name === 'task:deleted' && data.taskId === taskId) window.close();
     });
   }, [taskId]);

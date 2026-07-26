@@ -323,6 +323,27 @@ export type Task = {
   updated_at: number;
 };
 
+// Payload of the throttled 'task:usage' event: the live token/cost counters on
+// their own, merged into the task row we already hold. The orchestrator stops
+// short of sending the whole row for these because it fires once per assistant
+// message and the row carries the request's inline screenshots — see the
+// orchestrator's emitUsage.
+export type TaskUsage = { taskId: string } & Pick<
+  Task,
+  | 'tokens_used'
+  | 'cache_read_tokens'
+  | 'input_tokens'
+  | 'output_tokens'
+  | 'cache_creation_tokens'
+  | 'cost_usd'
+  | 'current_turn_tokens_used'
+  | 'current_turn_cache_read_tokens'
+  | 'current_turn_input_tokens'
+  | 'current_turn_output_tokens'
+  | 'current_turn_cache_creation_tokens'
+  | 'current_turn_cost_usd'
+>;
+
 export type CodebaseFile = {
   path: string;
   size: number;

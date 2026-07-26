@@ -35,6 +35,15 @@ const fmtTime = (ts?: number): string =>
       })
     : '';
 
+// How many feed items to hold in the window. The feed is a tail on both ends
+// already — the backfill reads only the last few MiB of the task's
+// activity.jsonl, and the pane shows the newest items — but the live half grew
+// without a bound: one item per tool call, for as long as the task runs, kept
+// for the life of the window. This caps it at what a long session's backfill
+// would give you anyway, so nothing you could otherwise have scrolled back to
+// is lost.
+export const MAX_ACTIVITY_ITEMS = 4000;
+
 // Shared activity feed for a task: backfills from getActivity, then appends
 // 'agent:activity' events. Used by both the peek box and the side sheet.
 // `ready` flips true only once the initial backfill has painted, so the peek
@@ -48,7 +57,7 @@ export function useActivity(taskId: string): { items: ActivityItem[]; ready: boo
     setReady(false);
     window.api.getActivity(taskId).then((r) => {
       if (!alive) return;
-      setItems(r.items);
+      setItems(r.items.slice(-MAX_ACTIVITY_ITEMS));
       // Enable the peek box's max-height transition only after this initial
       // backfill has committed and painted (two frames), so opening a task
       // that already has steps shows the box at its natural height instead of
@@ -56,9 +65,19 @@ export function useActivity(taskId: string): { items: ActivityItem[]; ready: boo
       // 'agent:activity' events) then animate the box growing.
       requestAnimationFrame(() => requestAnimationFrame(() => alive && setReady(true)));
     });
+    const backfill = () =>
+      window.api.getActivity(taskId).then((r) => alive && setItems(r.items.slice(-MAX_ACTIVITY_ITEMS)));
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'agent:activity' && data.taskId === taskId) {
-        setItems((prev) => [...prev, data.item as ActivityItem]);
+        setItems((prev) => {
+          const next = [...prev, data.item as ActivityItem];
+          return next.length > MAX_ACTIVITY_ITEMS ? next.slice(next.length - MAX_ACTIVITY_ITEMS) : next;
+        });
+      } else if (name === 'stream:dropped') {
+        // The orchestrator shed events to keep its own outbound queue bounded
+        // (event-stream.js), so this feed may have a hole in it — re-read it from
+        // the activity.jsonl it was appended to, which never lost anything.
+        backfill();
       }
     });
     return () => {

@@ -385,6 +385,48 @@ Orchestrator → renderer (push), so the inbox and review view stay live:
 Renderer → orchestrator (commands): create task, answer clarification, submit
 review, rebase-with-agent, adopt, abandon, prune, run-checks (§12).
 
+### The stream is bounded (`orchestrator/src/event-stream.js`)
+
+Those events cross a **pipe** — the orchestrator server's stdout, which the
+Electron main process parses and re-serializes over IPC per window (§1). Writing
+to a pipe isn't synchronous: a `write()` that returns false still takes its line,
+but everything written *after* it queues in the orchestrator's own heap, with no
+ceiling — the same way an unbounded stream capture reaches the heap limit (§12),
+except here it's our own output. And the producer is a firehose: one
+`agent:activity` per stream-json line of a turn, plus the live token counters
+moving once per assistant message.
+
+So every reply and event goes out through one writer that decides what congestion
+does to each kind:
+
+- A **reply** is never coalesced and never dropped — a renderer promise is
+  awaiting exactly that id.
+- A **snapshot** event (`task:updated`, `checks:updated`, `thread:updated`,
+  `checks:output`, … — "this changed, here it is / reload it") coalesces per key:
+  the newest payload replaces the queued one *in its slot*, so a congested burst
+  collapses to one event per key and no row can overtake an append or a delete
+  queued after it.
+- An **append** (`message:added`, `agent:activity`) keeps its order and is never
+  merged.
+- A **delete** clears what's still queued for that task and tombstones its id for
+  the rest of the congested period, so no coalesced update can land afterwards
+  and resurrect a row the app has already forgotten.
+- At a hard byte ceiling the oldest **droppable** entries are shed — only ones the
+  app can get back (an `agent:activity` is also a line in the task's
+  `activity.jsonl`) — and the flush announces the gap as `stream:dropped`, which
+  the activity pane answers by refetching.
+
+![What happens to a reply, a snapshot event, an append, and a delete on their way to the app while its pipe is congested, and what the drain then sends](./event-stream-backpressure.svg)
+
+The live token/cost counters get a second treatment on top of that: they go out
+as their own small `task:usage` event, throttled to ~4/s (`emitUsage`), instead of
+re-sending the whole task row per assistant message — that row carries
+`request_text`, i.e. the human's pasted screenshots as inline `data:` URIs, so the
+fat version shipped megabytes hundreds of times a turn to say a number went up.
+The renderer merges the counters into the row it already holds.
+`orchestrator/scripts/bench-event-stream.js` measures both against a pipe nobody
+reads (one turn of 200 messages: 428 MiB of peak heap before, 4.6 MiB after).
+
 ---
 
 ## 12. CI checks
