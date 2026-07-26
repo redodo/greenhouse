@@ -36,6 +36,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnPodman, run, ensureImage, isRunning } from './podman.js';
+import { readSettings } from './settings.js';
 
 // File extension → server-registry key, for the languages we ship a default
 // server for (config.lspServers). Deliberately small, and deliberately not the
@@ -656,8 +657,18 @@ export class LspManager {
     // (packaged deployments that pre-build the image), matching the task path.
     // Must come before _resolveImage: a project's derived image is built FROM
     // this one, and its cache key folds in this one's labels.
+    // Pass the SAME Claude Code pin the task path passes (settings'
+    // claudeCodeVersion, Orchestrator#claudeCodeVersion). ensureImage()'s
+    // cache-hit check compares against it, so building from here without it
+    // would look like an invalidation and rebuild the shared base image back
+    // onto an unpinned `latest` — a review peek quietly undoing the version the
+    // task containers are pinned to. Read, never resolved: filling in a missing
+    // pin means a network fetch, which belongs on the task/update paths, not on
+    // a peek.
     if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-      await ensureImage(this.config.image, this.config.imageDir);
+      await ensureImage(this.config.image, this.config.imageDir, {
+        claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
+      });
     }
     const image = await this._resolveImage(source);
     // Reuse the container we already have only if it is *actually still there*,

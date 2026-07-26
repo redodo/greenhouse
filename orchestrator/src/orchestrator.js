@@ -2445,21 +2445,57 @@ export class Orchestrator extends EventEmitter {
     return this.claudeUpdate;
   }
 
-  // The sidebar's "Update" action: bump the persisted cache-bust nonce (so
-  // this rebuild — and every later ensureContainer's ensureImage() call —
-  // passes a changed CLAUDE_CODE_NONCE build-arg, see podman.js's
-  // CACHE_LABELS_FMT) and rebuild the base image right away rather than
-  // waiting for the next task to trigger it lazily, so the human sees a real
-  // result immediately instead of a button that silently defers the work. A
-  // no-op rebuild (still refreshes the check) when this deployment doesn't
-  // ship sandbox sources to build from (imageDir with no Containerfile — e.g.
-  // a packaged build that pre-built the image elsewhere).
+  // Which Claude Code version the sandbox image is built to install: settings'
+  // `claudeCodeVersion` (see settings.js), resolved from npm's `latest` the
+  // first time anything needs a version and then persisted — so every later
+  // build reinstalls that same CLI instead of drifting with the registry, and
+  // the version reaching the Containerfile is a real input the layer cache can
+  // key on (no nonce).
+  //
+  // Never throws: a task launch must not fail because npm is unreachable. With
+  // no pin and no registry, this returns '' — the build installs an unpinned
+  // `latest`, exactly as it did before pinning existed, and the next launch
+  // retries the resolve. Only writes settings when it actually resolved one,
+  // so the empty case never gets persisted as if it were a choice.
+  async claudeCodeVersion() {
+    const pinned = String(readSettings(this.config.settingsFile).claudeCodeVersion || '').trim();
+    if (pinned) return pinned;
+    try {
+      const latest = await fetchLatestClaudeVersion();
+      writeSettings(this.config.settingsFile, { claudeCodeVersion: latest });
+      return latest;
+    } catch {
+      return '';
+    }
+  }
+
+  // The sidebar's "Update" action: re-resolve npm's `latest`, persist it as the
+  // new pin (so this rebuild — and every later ensureContainer's ensureImage()
+  // call — passes it as CLAUDE_CODE_VERSION, see podman.js's CACHE_LABELS_FMT),
+  // and rebuild the base image right away rather than waiting for the next task
+  // to trigger it lazily, so the human sees a real result immediately instead of
+  // a button that silently defers the work. A no-op rebuild (still refreshes the
+  // check) when this deployment doesn't ship sandbox sources to build from
+  // (imageDir with no Containerfile — e.g. a packaged build that pre-built the
+  // image elsewhere).
+  //
+  // A failed version lookup leaves the existing pin alone and reports itself
+  // through the same `error` field as the periodic check: the alternative —
+  // rebuilding with no pin — would silently *unpin* a deliberate choice, and the
+  // renderer (ClaudeCodeUpdate.tsx) awaits this for its new status rather than
+  // handling a rejection.
   async updateClaudeCode() {
-    const settings = readSettings(this.config.settingsFile);
-    const nonce = (Number(settings.claudeCodeNonce) || 0) + 1;
-    writeSettings(this.config.settingsFile, { claudeCodeNonce: nonce });
+    let latest;
+    try {
+      latest = await fetchLatestClaudeVersion();
+    } catch (e) {
+      this.claudeUpdate = { ...this.claudeUpdate, error: (e && e.message) || String(e) };
+      this.emit('claude:updated', this.claudeUpdate);
+      return this.claudeUpdate;
+    }
+    writeSettings(this.config.settingsFile, { claudeCodeVersion: latest });
     if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-      await ensureImage(this.config.image, this.config.imageDir, { claudeNonce: nonce });
+      await ensureImage(this.config.image, this.config.imageDir, { claudeVersion: latest });
     }
     return this.refreshClaudeUpdate();
   }
@@ -3230,16 +3266,19 @@ export class Orchestrator extends EventEmitter {
       // never runs against a stale image. Skipped when imageDir doesn't point
       // at a real Containerfile (e.g. a packaged deployment that pre-builds
       // the image and doesn't ship sandbox/ alongside the orchestrator).
-      // claudeNonce must always be read fresh from settings here (not just at
-      // updateClaudeCode() time): ensureImage()'s cache-hit check compares
-      // against this exact value, so passing a stale/default one would look
-      // like a fresh "invalidation" and rebuild AGAIN with the old nonce,
-      // undoing whatever version an earlier Update click had already fetched.
+      // The Claude Code pin must always come from settings here (not from a
+      // default): ensureImage()'s cache-hit check compares against this exact
+      // value, so passing a stale one would look like a fresh "invalidation"
+      // and rebuild the image back onto the older version, undoing whatever an
+      // earlier Update click had already pinned. This is also the path that
+      // resolves the very first pin (claudeCodeVersion), so a fresh install
+      // records which CLI its first image was built with.
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
         this.updateTask(task.id, { phase: 'building_image' });
         this.emit('task:updated', this.getTask(task.id));
-        const claudeNonce = Number(readSettings(this.config.settingsFile).claudeCodeNonce) || 0;
-        await ensureImage(this.config.image, this.config.imageDir, { claudeNonce });
+        await ensureImage(this.config.image, this.config.imageDir, {
+          claudeVersion: await this.claudeCodeVersion(),
+        });
       }
 
       // Projects can pre-install their own packages on top of the shared base

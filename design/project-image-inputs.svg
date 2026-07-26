@@ -34,7 +34,7 @@
 
   <rect x="30" y="304" width="300" height="60" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
   <text x="44" y="326" class="who">Shared base image</text>
-  <text x="44" y="345" class="where">adoption-agent:real + its srchash / claude-nonce labels</text>
+  <text x="44" y="345" class="where">adoption-agent:real + its srchash / claude-version labels</text>
 
   <!-- ============ build ============ -->
   <rect x="400" y="170" width="240" height="136" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>

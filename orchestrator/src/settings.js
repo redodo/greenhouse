@@ -23,12 +23,18 @@ const DEFAULTS = {
   devMode: false,
   lastProjectId: '',
   lastProjectPage: 'requests',
-  // Bumped by Orchestrator#updateClaudeCode (the sidebar's "Update Claude
-  // Code" action) — not itself a Configuration-modal field, same as
-  // lastProjectId/lastProjectPage above. Threaded into ensureImage() as a
-  // podman.js build-arg so it can bust the Containerfile's npm-install layer
-  // cache on demand; see podman.js's CACHE_LABELS_FMT comment.
-  claudeCodeNonce: 0,
+  // Which Claude Code CLI version the sandbox image installs — not a
+  // Configuration-modal field, same as lastProjectId/lastProjectPage above.
+  // Resolved from npm's `latest` once, the first time an image is built
+  // (Orchestrator#claudeCodeVersion), and thereafter changed only by the
+  // sidebar's "Update Claude Code" action (Orchestrator#updateClaudeCode): the
+  // CLI a task runs is a recorded choice, not whatever `latest` happened to be
+  // the last time something rebuilt. Threaded into ensureImage() as the
+  // CLAUDE_CODE_VERSION build-arg and stamped on the image as a label, so the
+  // layer cache keys on the version itself (podman.js's CACHE_LABELS_FMT).
+  // Empty means "not resolved yet" — the build falls back to an unpinned
+  // `latest` and the next one retries the resolve.
+  claudeCodeVersion: '',
 };
 
 export function readSettings(settingsFile) {

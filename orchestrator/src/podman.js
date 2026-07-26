@@ -173,9 +173,11 @@ export async function imageExists(image) {
 }
 
 // The Claude Code version actually baked into `image` right now, read back by
-// asking the CLI itself rather than trusting a label — the Containerfile's
-// `npm install -g @anthropic-ai/claude-code` has no version pin, so the only
-// ground truth is the binary. Null when there's nothing to compare against
+// asking the CLI itself rather than trusting a label — the pin
+// (adoption.claudeversion) says what the image was *asked* to install, which is
+// empty for an image built before/without a resolvable pin and stale for one
+// built elsewhere, so the binary stays the ground truth for "what's actually in
+// there". Null when there's nothing to compare against
 // npm's latest: the image doesn't exist yet, or Claude Code isn't installed in
 // it (INSTALL_CLAUDE=false, e.g. an offline/dev build). Anything else that
 // stops the probe throws, so the sidebar shows a real "check failed" instead
@@ -232,9 +234,9 @@ function hashImageSources(imageDir) {
 // Format string for reading back both cache-key labels an image carries in
 // one `podman inspect` call — see ensureImage below. Shared with
 // ensureProjectImage so a base image's full cache key (source content AND the
-// Claude Code update nonce) cascades into its derived per-project images.
+// pinned Claude Code version) cascades into its derived per-project images.
 const CACHE_LABELS_FMT =
-  '{{index .Config.Labels "adoption.srchash"}}|{{index .Config.Labels "adoption.claudenonce"}}';
+  '{{index .Config.Labels "adoption.srchash"}}|{{index .Config.Labels "adoption.claudeversion"}}';
 
 // Build (or rebuild) `image` from `imageDir`'s Containerfile whenever its
 // sources have changed since the last build, so ensureContainer never starts
@@ -245,34 +247,35 @@ const CACHE_LABELS_FMT =
 // This hash does NOT duplicate Buildah/Docker's layer cache — see
 // design/container-sandbox.md §3.1 "Why a content-hash label *and* podman's
 // layer cache" for the full argument. In short: theirs decides how much of a
-// build to redo, ours decides whether to run a build at all. Always building
-// instead can't notice a layer whose inputs aren't in the build context (the
-// unpinned `npm install -g` below — hence claudeNonce, which a pinned
-// CLAUDE_CODE_VERSION would make unnecessary), and after a build-cache prune an
-// "unchanged" rebuild re-runs every layer, on the task-launch path.
+// build to redo, ours decides whether to run a build at all; and after a
+// build-cache prune an "unchanged" rebuild re-runs every layer, on the
+// task-launch path.
 //
-// claudeNonce is a separate, independent cache key: bumped by the app's
-// "Update Claude Code" action (Orchestrator#updateClaudeCode) whenever a
-// newer npm release is available. It's threaded into the Containerfile as
-// `--build-arg CLAUDE_CODE_NONCE`, which the `npm install -g
-// @anthropic-ai/claude-code` step references purely to change its own RUN
-// instruction text — Buildah/Docker's layer cache is keyed on that text, so
-// an unchanged nonce reuses the cached layer (and whatever version got
-// installed last time), while a bumped one busts *just* that layer and
-// re-resolves against the registry, without forcing a full rebuild of the
-// unrelated apt/uv/playwright layers before it.
-export async function ensureImage(image, imageDir, { installClaude = true, claudeNonce = 0 } = {}) {
+// claudeVersion is a second, independent cache key: the CLI version the image
+// should install (settings' claudeCodeVersion, resolved by
+// Orchestrator#claudeCodeVersion), threaded into the Containerfile as
+// `--build-arg CLAUDE_CODE_VERSION` and stamped back as a label. Because the
+// version lands in the `npm install -g` step's own instruction text, the layer
+// cache invalidates it for free: a bumped pin busts *just* that step and the
+// ones after it, an unchanged pin reuses the layer, and the unrelated
+// apt/uv/playwright layers before it are never rebuilt. The label is what lets
+// us skip the build entirely when the pin hasn't changed. An empty version
+// installs an unpinned `latest` (no pin resolved yet — see
+// Orchestrator#claudeCodeVersion); every caller passes the SAME value it reads
+// from settings, or a build triggered from one path would relabel (and
+// re-install) the image the other path just pinned.
+export async function ensureImage(image, imageDir, { installClaude = true, claudeVersion = '' } = {}) {
   const wantHash = hashImageSources(imageDir);
-  const wantKey = `${wantHash}|${claudeNonce}`;
+  const wantKey = `${wantHash}|${claudeVersion}`;
   const { code: inspectCode, out } = await run(['inspect', '-f', CACHE_LABELS_FMT, image]);
   if (inspectCode === 0 && out.trim() === wantKey) return; // already up to date
 
   const { code, err } = await run([
     'build',
     '--build-arg', `INSTALL_CLAUDE=${installClaude}`,
-    '--build-arg', `CLAUDE_CODE_NONCE=${claudeNonce}`,
+    '--build-arg', `CLAUDE_CODE_VERSION=${claudeVersion}`,
     '--label', `adoption.srchash=${wantHash}`,
-    '--label', `adoption.claudenonce=${claudeNonce}`,
+    '--label', `adoption.claudeversion=${claudeVersion}`,
     '-t', image,
     '-f', path.join(imageDir, 'Containerfile'),
     imageDir,
@@ -364,10 +367,10 @@ export function renderProjectContainerfile(baseImage, containerfileBody) {
 // reads a blob.
 //
 // The hash also folds in `baseImage`'s own cache-key labels (adoption.srchash
-// + adoption.claudenonce, the same ones ensureImage stamps on). Without it,
+// + adoption.claudeversion, the same ones ensureImage stamps on). Without it,
 // this cache key only ever changes when the project's OWN Containerfile text
 // changes — a base-image rebuild (ensureImage picking up sandbox/mcp-server
-// changes on `main`, or an "Update Claude Code" nonce bump) left the
+// changes on `main`, or an "Update Claude Code" version bump) left the
 // already-built derived image in place forever, since its `FROM <baseImage>`
 // line names the tag, not its content. Any project with a Containerfile
 // extension (this repo included — see `.greenhouse/Containerfile`) would keep

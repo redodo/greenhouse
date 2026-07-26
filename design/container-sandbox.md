@@ -105,25 +105,13 @@ triggers exactly one rebuild.
 
 #### Why a content-hash label *and* podman's layer cache
 
-Podman/Buildah caches layers exactly like Docker does, and we lean on it — that's
-what the `CLAUDE_CODE_NONCE` build-arg manipulates, and it's why the `COPY`
-ordering below matters. The two caches answer different questions: **podman's
-decides how much of a build to redo, ours decides whether to run a build at
-all.** Always building instead (the `docker compose run --build` model) breaks on
-three counts, the first two measured:
+Podman/Buildah caches layers exactly like Docker does, and we lean on it — it is
+what makes a bumped Claude Code pin rebuild one step instead of the image, and
+it's why the `COPY` ordering below matters. The two caches answer different
+questions: **podman's decides how much of a build to redo, ours decides whether
+to run a build at all.** Always building instead (the `docker compose run
+--build` model) breaks on two counts, both measured:
 
-- **The layer cache can't see inputs that aren't in the build context.** A
-  fully-cached rebuild reuses `RUN npm install -g @anthropic-ai/claude-code`
-  forever — same layer, registry never re-checked, however many releases land
-  (verified: a `RUN` writing a timestamp kept its original value across
-  rebuilds). `CLAUDE_CODE_NONCE` and the base image's `srchash` exist precisely
-  to bust a layer whose *text* is stable but whose *result* isn't. Note that this
-  particular case is self-inflicted and fixable: **pinning** the version
-  (`npm install -g @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION`, resolved once
-  from the registry and persisted in settings, bumped by the sidebar's Update
-  action) puts the real input *in* the instruction text, at which point the layer
-  cache invalidates correctly on its own and the nonce can go away. The two
-  bullets below are the ones that would remain.
 - **The layer cache is host-local, ephemeral and prunable; the label rides the
   image.** After a `builder prune` an "unchanged" build re-ran every layer
   (verified) — for the real image that's apt + several `npm -g` installs + a
@@ -143,6 +131,35 @@ For the dependency manifests below, note what our key does *not* buy: podman
 keys a `COPY` layer on file content, so an edited lockfile would invalidate the
 install step even without it (verified). What the key adds there is the same as
 everywhere else — skipping the build decision, and a deterministic tag.
+
+#### Which Claude Code version a task runs
+
+The CLI is **pinned**: settings' `claudeCodeVersion` names the exact version the
+base image installs (`npm install -g
+@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION`, threaded in as a build-arg and
+stamped back as the `adoption.claudeversion` label). It is resolved from npm's
+`latest` once — the first time anything needs a version,
+`Orchestrator#claudeCodeVersion` — persisted, and after that changed only by the
+sidebar's "Update Claude Code" button, which re-resolves `latest`, rewrites the
+pin and rebuilds straight away.
+
+Two things follow. The version is a *recorded choice*: two hosts with the same
+settings build the same image, and a rebuild for an unrelated reason (an edited
+hook, a new sandbox layer) reinstalls the same CLI instead of silently adopting
+whatever has shipped since. And the layer cache keys on the real input, because
+the version sits in that `RUN`'s own text — so a bumped pin re-runs exactly that
+step and the ones after it while the apt/uv/playwright layers before it stay
+cached (verified). Nothing has to lie to the cache with a nonce, which is what
+this mechanism used to be.
+
+Two deliberate failure modes. With no pin and no reachable registry the build
+falls back to an unpinned `latest` — what it always did — and the next launch
+retries the resolve, so a task never fails to start because npm is down; and a
+failed Update leaves the existing pin in place rather than unpinning it. Every
+path that can trigger a base-image build passes the pin it read from settings,
+including the review peek's LSP path (`orchestrator/src/lsp.js`), which reads but
+never resolves it: passing a different value there would relabel the shared image
+and reinstall the CLI underneath the tasks pinned to it.
 
 #### The repo's own dependency manifests are in the build context
 
