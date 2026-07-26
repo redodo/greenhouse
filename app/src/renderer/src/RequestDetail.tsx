@@ -1542,7 +1542,7 @@ export default function RequestDetail({
                 )}
 
                 {/* the agent's in-progress comment: its activity so far, live */}
-                {showLive && (
+                {!conversationLoading && showLive && (
                   <div className="msg-card agent live">
                     <ActivityPeek
                       items={looseActivity}
@@ -1606,7 +1606,7 @@ export default function RequestDetail({
             )}
 
             {/* replying hands the turn back to the agent */}
-            {composerMode && (
+            {!conversationLoading && composerMode && (
               <section className="convo-composer">
                 <RichTextArea
                   minRows={3}
