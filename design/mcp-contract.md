@@ -427,6 +427,7 @@ and `serve_preview.poster`, which is a bare src rather than Markdown):
 ```
 ![state](/workspace/repo/.agent/state.png)   # an absolute path to an image in the container
 ![state](/tmp/state.png)                      # anywhere works — /tmp included
+![flow](/workspace/repo/design/flow.svg)      # an SVG goes in as-is — never rasterize one
 ```
 
 The same fields also take a **Markdown doc reference** — a plain Markdown *link*
@@ -442,23 +443,18 @@ the agent to attach one when a change reshapes the architecture, a data flow, or
 between components — but to first pick the diagram vocabulary that fits the one question it
 needs to answer (a C4-style context/container/component diagram, a sequence diagram, a
 domain/ER diagram, a state/event diagram, …) rather than default to one all-purpose "here's the
-architecture" diagram. For the C4-structure case the nudge steers agents at **Structurizr**
-specifically, since it's the one diagram tool actually baked into
-`orchestrator/sandbox/Containerfile` (see its comment above the `COPY --from=structurizr` line):
-the WAR is lifted straight out of the official `structurizr/structurizr` Docker image (the
-standalone `structurizr-cli` jar it replaced is archived/deprecated), run under a Temurin 21
-JRE also added there. `orchestrator/sandbox/structurizr/render.sh <workspace.dsl> <view-key>
-<output.svg>` does the rest: `structurizr.war export -f static` (pure Java) renders the DSL
-workspace to a self-contained HTML/JS site using Structurizr's own diagram canvas, served on a
-throwaway local port and opened at `#<view-key>` in the Chromium this image already carries for
-screenshots (`shoot.cjs`), which pulls the rendered `<svg>` out as a real standalone vector file
-— no raster screenshot, no Mermaid/PlantUML anywhere in the path. Deliberately the *only*
-diagramming tool installed: don't steer agents at Mermaid/PlantUML/other notations this image
-doesn't have (installing one on demand is still fine for a task that genuinely needs it, same
-"most tasks never need this" call already made for gopls/rust-analyzer). For a diagram type
-Structurizr doesn't cover (sequence, domain/ER, state/event) or dense enough that automatic
-graph layout gets hard to read at a glance, the nudge still asks for a hand-laid-out raw SVG
-instead of reaching for a tool at all.
+architecture" diagram. The nudge asks for a **hand-laid-out plain SVG**, attached as the `.svg`
+file itself — `orchestrator/sandbox/Containerfile` installs *no* diagramming tool, so there is
+nothing to steer agents at (installing one on demand is still fine for a task that genuinely
+needs it, same "most tasks never need this" call already made for gopls/rust-analyzer); don't
+write nudges naming Mermaid/PlantUML/Structurizr, which aren't there.
+
+Because the raster path is the one that's habitual, both the guardrails
+(`orchestrator/src/prompts.js`) and every image-bearing field's own description in
+`mcp-server/server.js` (one shared `IMAGE_ATTACH_NOTE`) say explicitly that `svg` is a supported
+type and that an SVG must **not** be rasterized to PNG: it renders directly in the review and
+stays sharp when the human zooms in (`ImageModal`). Prior wording only ever showed `.png`
+examples, and agents duly rendered SVGs they already had through a browser to screenshot them.
 
 There is a **single** attachment mechanism: an **absolute** path to an image in
 the container. The agent no longer inlines `data:` base64, and there's no

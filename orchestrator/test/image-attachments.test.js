@@ -1,0 +1,98 @@
+// The in-container MCP server's image pre-validation (design/mcp-contract.md §7),
+// specifically the vector case: an SVG is a first-class attachment type and an
+// agent that already has one must not feel pushed to rasterize it. Both halves
+// are checked here — the validator accepts a real `.svg`, and every free-text
+// field that takes an image says `svg` is supported and that rasterizing is
+// wrong (the descriptions used to show `.png` only, and agents duly rendered
+// SVGs through a browser to screenshot them).
+//
+// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+//
+// Driven as a real subprocess over stdio JSON-RPC against a copy of the server
+// the container actually runs, for the same reasons as mcp-server.test.js.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const SRC = new URL('../sandbox/mcp-server/server.js', import.meta.url).pathname;
+let root;
+let serverJs;
+
+before(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-attach-test-'));
+  serverJs = path.join(root, 'server.js');
+  fs.copyFileSync(SRC, serverJs);
+  fs.mkdirSync(path.join(root, 'repo', '.agent'), { recursive: true });
+});
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+const signalFile = () => path.join(root, 'repo', '.agent', 'signals.jsonl');
+
+// One JSON-RPC request against a fresh server, resolving its raw result/error.
+function rpc(method, params) {
+  return new Promise((resolve, reject) => {
+    const p = spawn('node', [serverJs], {
+      env: { ...process.env, SIGNAL_FILE: signalFile(), TASK_ID: 'task1' },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    let buf = '';
+    p.stdout.on('data', (d) => {
+      buf += d;
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        const msg = JSON.parse(line);
+        if (msg.id !== 1) continue;
+        p.kill();
+        resolve(msg.error ? { error: msg.error } : { result: msg.result });
+      }
+    });
+    p.on('error', reject);
+    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
+  });
+}
+
+const callTool = (name, args) => rpc('tools/call', { name, arguments: args });
+
+test('an SVG attachment passes validation, an unsupported type does not', async () => {
+  fs.rmSync(signalFile(), { force: true });
+  const svg = path.join(root, 'repo', 'design', 'flow.svg');
+  fs.mkdirSync(path.dirname(svg), { recursive: true });
+  fs.writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>');
+
+  const ok = await callTool('reply_to_comment', {
+    comment_id: 'c1',
+    text: `Here's the flow:\n\n![flow](${svg})`,
+  });
+  assert.ok(!ok.error, ok.error && ok.error.message);
+
+  const bad = await callTool('reply_to_comment', {
+    comment_id: 'c1',
+    text: `![flow](${svg.replace(/\.svg$/, '.bmp')})`,
+  });
+  assert.match(bad.error.message, /unsupported image type/);
+  assert.match(bad.error.message, /svg/, 'the error lists svg among the usable types');
+});
+
+test('every image-bearing field says svg is supported and must not be rasterized', async () => {
+  const { result } = await rpc('tools/list', {});
+  // The fields that carry an image: each §4 free-text field, plus the bare
+  // poster src. suggest_task's request_text deliberately takes no attachments.
+  const fields = [
+    ['ask_human', 'context'],
+    ['submit_for_review', 'reply'],
+    ['answer_side_question', 'answer'],
+    ['reply_to_comment', 'text'],
+    ['dispute_comment', 'reasoning'],
+  ];
+  for (const [tool, field] of fields) {
+    const desc = result.tools.find((t) => t.name === tool).inputSchema.properties[field].description;
+    assert.match(desc, /`svg`/, `${tool}.${field} names svg as a supported type`);
+    assert.match(desc, /rasterize/i, `${tool}.${field} warns against rasterizing an SVG`);
+  }
+  const poster = result.tools.find((t) => t.name === 'serve_preview').inputSchema.properties.poster;
+  assert.match(poster.description, /svg/);
+});

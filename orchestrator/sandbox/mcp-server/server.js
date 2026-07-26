@@ -95,6 +95,21 @@ const ATTACHMENT_EXT_MIME = {
 const ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 const REPO_ROOT = path.resolve(path.dirname(SIGNAL_FILE), '..');
 
+// The one sentence every free-text field below repeats about attaching an
+// image. Shared rather than copy-pasted per field so the wording can't drift —
+// in particular the part that keeps costing agents work: **`.svg` is a
+// first-class attachment type**, so a diagram or any other vector artwork is
+// attached as the SVG file itself. Every field used to name only `.png`, which
+// read as "raster only" and had agents rendering an SVG they already had
+// through a browser just to attach a screenshot of it.
+const IMAGE_ATTACH_NOTE =
+  'May include an image as a plain Markdown image pointing at an absolute path to a file in ' +
+  'your container — `![state](/workspace/repo/.agent/state.png)` or `![state](/tmp/state.png)`; ' +
+  'the orchestrator copies it out as an attachment. `png`, `jpg`, `gif` (animated gifs play), ' +
+  '`webp` and `svg` are all supported: attach a diagram or other vector artwork as the `.svg` ' +
+  'file itself — do NOT rasterize it to PNG, the SVG renders directly in the review and stays ' +
+  'sharp when the human zooms in.';
+
 // A Markdown *document* reference travels differently from an image: the host
 // never copies it out — it reads the file live from the commit the agent's
 // clone is at when the signal lands (attachments.js's extractDocRefs), which
@@ -319,10 +334,7 @@ const TOOLS = [
         context: {
           type: 'string',
           description:
-            'Optional: why you are blocked. May include a screenshot as a plain Markdown image ' +
-            'pointing at an absolute path to an image in your container — ' +
-            '`![state](/workspace/repo/.agent/state.png)` or `![state](/tmp/state.png)`; the ' +
-            'orchestrator copies it out as an attachment.',
+            'Optional: why you are blocked. ' + IMAGE_ATTACH_NOTE,
         },
       },
     },
@@ -332,9 +344,10 @@ const TOOLS = [
     description:
       'Hand off the branch for review. Put your sign-off message to the human in the `reply` ' +
       'field here, along with any review artifact that lets them judge the change in place: a ' +
-      'screenshot or an animated gif (reference the saved file with a plain Markdown image at its ' +
-      'absolute container path — a gif is the better pick for an animation or a short multi-step ' +
-      'flow), or — for a change ' +
+      'screenshot, an animated gif or an SVG (reference the saved file with a plain Markdown ' +
+      'image at its absolute container path — a gif is the better pick for an animation or a ' +
+      'short multi-step flow; a diagram goes in as the `.svg` itself, never as a PNG render of ' +
+      'it), or — for a change ' +
       'whose interactivity is the whole point — a live demo advertised beforehand with ' +
       'serve_preview. A long write-up that would bloat the reply belongs in a Markdown file in ' +
       'the repo instead: commit it on the branch, link it (`[Design notes](design/notes.md)`), and ' +
@@ -350,10 +363,7 @@ const TOOLS = [
             'Short conversational reply (1–3 sentences) addressed directly to the human, ' +
             'posted as your comment in the request conversation. Speak to them ("I did X ' +
             'because Y — take a look at Z"). Keep it brief; the diff and commits speak for ' +
-            'themselves. May include a screenshot or animated gif as a plain Markdown image ' +
-            'pointing at an absolute path to an image in your container — ' +
-            '`![before](/workspace/repo/.agent/before.png)` or `![before](/tmp/before.png)`; the ' +
-            'orchestrator copies it out as an attachment. May also reference a Markdown doc the ' +
+            'themselves. ' + IMAGE_ATTACH_NOTE + ' May also reference a Markdown doc the ' +
             'same way, as a plain Markdown *link* to a .md file **in the repo** — normally one you ' +
             'just committed on the branch — by its repo-relative path, ' +
             '`[Design notes](design/notes.md)`: it renders as a link the human clicks to read the ' +
@@ -386,9 +396,7 @@ const TOOLS = [
           type: 'string',
           description:
             'Short conversational Markdown answer addressed to the human — a few sentences, a ' +
-            'short code block only if it genuinely helps. May include a screenshot as a plain ' +
-            'Markdown image pointing at an absolute path to an image in your container — ' +
-            '`![state](/workspace/repo/.agent/state.png)` or `/tmp/state.png`.',
+            'short code block only if it genuinely helps. ' + IMAGE_ATTACH_NOTE,
         },
       },
     },
@@ -434,7 +442,8 @@ const TOOLS = [
           type: 'string',
           description:
             'Optional screenshot shown until launched. An absolute path to an image file in your ' +
-            'container (e.g. `/workspace/repo/.agent/poster.png` or `/tmp/poster.png`); the ' +
+            'container — png/jpg/gif/webp/svg — (e.g. `/workspace/repo/.agent/poster.png` or ' +
+            '`/tmp/poster.png`); the ' +
             'orchestrator copies it out as an attachment. Just the path — not Markdown image syntax.',
         },
       },
@@ -488,8 +497,7 @@ const TOOLS = [
           type: 'string',
           description:
             'Short Markdown reply — a sentence or two, like a human author replying inline. ' +
-            'May include a screenshot as a plain Markdown image pointing at an absolute path to ' +
-            'an image in your container — `![state](/workspace/repo/.agent/state.png)` or `/tmp/state.png`.',
+            IMAGE_ATTACH_NOTE,
         },
       },
     },
@@ -505,9 +513,7 @@ const TOOLS = [
         reasoning: {
           type: 'string',
           description:
-            'Short Markdown reasoning — a sentence or two. May include a screenshot as a plain ' +
-            'Markdown image pointing at an absolute path to an image in your container — ' +
-            '`![state](/workspace/repo/.agent/state.png)` or `/tmp/state.png`.',
+            'Short Markdown reasoning — a sentence or two. ' + IMAGE_ATTACH_NOTE,
         },
       },
     },

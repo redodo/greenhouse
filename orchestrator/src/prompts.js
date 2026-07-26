@@ -101,7 +101,11 @@ export function buildPrompt(reason, task, extra = {}) {
     `flow is better shown as a gif; a change where interactivity and state transitions are the ` +
     `whole point warrants an interactive demo. Attach whatever you produce to the review itself ` +
     `(an inline review comment, or the \`submit_for_review\` reply) — capturing it only in ` +
-    `your own workspace doesn't reach the human. For the interactive case, ` +
+    `your own workspace doesn't reach the human. Attach it in the format you made it: png, jpg, ` +
+    `gif and \`svg\` are all supported, so anything you authored as vector — a diagram, an icon, ` +
+    `an illustration — is attached as the \`.svg\` file itself. Never rasterize an SVG you ` +
+    `already have (or render it in a browser to screenshot it): it renders directly in the ` +
+    `review and stays sharp when the human zooms in. For the interactive case, ` +
     `use \`serve_preview\` (non-terminal, before ` +
     `submit_for_review) to give the human a launchable live demo embedded in the review — ` +
     `pass a \`command\` that starts a server bound to 0.0.0.0 on a port in 30000-30010 (that ` +
@@ -125,7 +129,8 @@ export function buildPrompt(reason, task, extra = {}) {
     `never mix abstraction levels within one (no function names inside a diagram of services). ` +
     `Minimize crossing lines, prefer a single flow direction, group related elements, and never ` +
     `encode meaning with color alone — pair it with a second channel (shape, border style, an ` +
-    `icon, a label). Write regular SVGs for anything architecture related. Skip the diagram ` +
+    `icon, a label). Write regular SVGs for anything architecture related, and attach that ` +
+    `\`.svg\` file directly as the Markdown image. Skip the diagram ` +
     `entirely for changes too small to have a shape worth drawing. ` +
     `If part of the request (or of a review comment) is really its own separate piece of work ` +
     `— too big to fold into this one, or a tangent worth its own review — don't silently drop ` +
