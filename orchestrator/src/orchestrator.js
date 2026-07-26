@@ -58,6 +58,7 @@ import {
   readFileLinesAtRevision,
   filterFilenames,
   searchAtRevision,
+  baseRemote,
 } from './git.js';
 import { distillEvent, distillLog } from './activity.js';
 import { extractAttachments, extractPoster, mountEmbeddedAttachments } from './attachments.js';
@@ -1444,6 +1445,9 @@ export class Orchestrator extends EventEmitter {
       viewedFiles: JSON.parse(task.viewed_files || '{}'),
       checks: this.getChecks(taskId),
       checksConfigured: this.hasChecks(task),
+      // null when the base is a local branch — the Checks tab uses this to say
+      // whether Refresh will fetch a remote or just recheck on-disk refs.
+      baseRemote: baseRemote(this.hostRepoDir(task), task.base_branch),
     };
   }
 
@@ -1837,27 +1841,39 @@ export class Orchestrator extends EventEmitter {
     return slug || `task-${task.id}`;
   }
 
-  // Manual "refresh" (review-time): fetch the real upstream on the host (only
-  // touches remote-tracking refs, never branches), sync the clone's view of it,
-  // and recompute mergeability against the (now current) base. Container may be
-  // frozen — all host-side against the on-disk clone. Deliberately writes into
-  // the clone's `refs/remotes/origin/*` namespace — distinct from the clone's
-  // `host` remote (the read-only bind mount, see entrypoint.sh), which mirrors
-  // the host repo's own *local* branches instead. `origin/*` is already seeded
-  // once at container creation (entrypoint.sh, if the host repo has a real
-  // origin configured); this just brings that snapshot forward on demand.
-  // Keeping these under separate names lets both be resolved unambiguously.
+  // Manual "refresh" (review-time): bring the host's view of the base branch up
+  // to date and recompute mergeability against it. Container may be frozen —
+  // all host-side against the on-disk clone.
+  //
+  // The upstream fetch only happens when the base actually *is* an upstream ref
+  // (`baseRemote` — e.g. `origin/main`). For a base that's a local branch there
+  // is nothing to fetch: the host repo's own ref is the truth, and hitting the
+  // network for it just makes Refresh slow (or fail outright on a repo with no
+  // `origin`/no creds) for no change in the answer. Then all we need is
+  // `recomputeMergeability`, which reads the base straight off the host repo
+  // and pulls that exact commit into the clone by SHA.
+  //
+  // The remote-base fetch deliberately writes into the clone's
+  // `refs/remotes/<remote>/*` namespace — distinct from the clone's `host`
+  // remote (the read-only bind mount, see entrypoint.sh), which mirrors the
+  // host repo's own *local* branches instead. `origin/*` is already seeded once
+  // at container creation (entrypoint.sh, if the host repo has a real origin
+  // configured); this just brings that snapshot forward on demand. Keeping
+  // these under separate names lets both be resolved unambiguously.
   refreshUpstream(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     const hostRepo = this.hostRepoDir(task);
-    git(hostRepo, ['fetch', 'origin']); // best effort; real network + user's creds
-    git(this.cloneRepoDir(task), [
-      'fetch', task.host_gitdir, '+refs/remotes/origin/*:refs/remotes/origin/*',
-    ]);
+    const remote = baseRemote(hostRepo, task.base_branch);
+    if (remote) {
+      git(hostRepo, ['fetch', remote]); // best effort; real network + user's creds
+      git(this.cloneRepoDir(task), [
+        'fetch', task.host_gitdir, `+refs/remotes/${remote}/*:refs/remotes/${remote}/*`,
+      ]);
+    }
     this.recomputeMergeability(taskId);
     this.emit('task:updated', this.getTask(taskId));
-    return { mergeability: this.getTask(taskId).mergeability };
+    return { mergeability: this.getTask(taskId).mergeability, baseRemote: remote };
   }
 
   // Ask the agent to rebase its branch onto the (latest) base so the delivered

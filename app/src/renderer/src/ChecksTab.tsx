@@ -177,7 +177,15 @@ export default function ChecksTab({
           </div>
           {!readOnly && (
             <div className="check-actions">
-              <button onClick={onRefresh} disabled={!!busy || working} title={`git fetch origin + recheck against ${base}`}>
+              <button
+                onClick={onRefresh}
+                disabled={!!busy || working}
+                title={
+                  review.baseRemote
+                    ? `git fetch ${review.baseRemote} + recheck against ${base}`
+                    : `recheck against ${base}`
+                }
+              >
                 {busy === 'refreshing' ? 'Refreshing…' : 'Refresh'}
               </button>
               {merge === 'CONFLICTS' && !working && (

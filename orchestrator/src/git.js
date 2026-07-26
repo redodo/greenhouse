@@ -94,6 +94,26 @@ export function resolveBaseTip(hostRepoDir, cloneRepoDir, baseBranch) {
   return sha;
 }
 
+// Which remote, if any, a task's base branch actually lives on — resolved in
+// the HOST repo, the same way every other base lookup is. A base like
+// `origin/main` is a remote-tracking ref: it only moves when someone fetches
+// that remote, so a review-time refresh genuinely has to hit the network. A
+// plain local branch (`main`, or any `refs/heads/*`) has no upstream to pull
+// from — the ref on disk *is* the truth — and fetching a remote for it is at
+// best a pointless network round-trip and at worst a hang or an error (no
+// `origin` configured, no credentials, offline). Note that a local ref wins
+// here even when a same-named remote-tracking ref exists, matching git's own
+// resolution order (and `recomputeMergeability`'s bare `rev-parse <base>`), so
+// the remote we'd fetch is never one the base doesn't resolve through.
+// Returns the remote name, or null when the base is local (or unresolvable).
+export function baseRemote(hostRepoDir, baseBranch) {
+  const full = git(hostRepoDir, [
+    'rev-parse', '--symbolic-full-name', '--verify', '--quiet', baseBranch,
+  ]).out;
+  const m = /^refs\/remotes\/([^/]+)\//.exec(full);
+  return m ? m[1] : null;
+}
+
 // --- branches (new-request form autocomplete) -------------------------------
 // Local + remote-tracking branch names, deduped and sorted, excluding symbolic
 // refs like "origin/HEAD".

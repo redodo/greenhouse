@@ -19,6 +19,7 @@ function makeReview(overrides: Partial<Review> = {}): Review {
     viewedFiles: {},
     checks: [],
     checksConfigured: false,
+    baseRemote: null,
     ...overrides,
   } as unknown as Review;
 }
@@ -61,6 +62,44 @@ describe('ChecksTab CI checks', () => {
     expect(screen.getByText('Mergeability')).toBeTruthy();
     expect(screen.getByText('Agent')).toBeTruthy();
     expect(screen.getByText('merges cleanly into main')).toBeTruthy();
+  });
+
+  it('drops the fetch from the Refresh tooltip when the base is a local branch', () => {
+    render(
+      <ChecksTab
+        review={makeReview({ baseRemote: null })}
+        base="main"
+        working={false}
+        readOnly={false}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={noop}
+        onGenerateChecks={noop}
+        onOpenCheck={noop}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Refresh' }).title).toBe('recheck against main');
+  });
+
+  it('names the base branch’s own remote when it has one', () => {
+    render(
+      <ChecksTab
+        review={makeReview({ baseRemote: 'upstream' })}
+        base="upstream/main"
+        working={false}
+        readOnly={false}
+        busy=""
+        onRefresh={noop}
+        onRebase={noop}
+        onRunChecks={noop}
+        onGenerateChecks={noop}
+        onOpenCheck={noop}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Refresh' }).title).toBe(
+      'git fetch upstream + recheck against upstream/main',
+    );
   });
 
   it('prompts to add a manifest when no checks are configured', () => {

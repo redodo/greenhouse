@@ -147,6 +147,9 @@ export type Review = {
   viewedFiles: Record<string, string>;
   checks: CheckRun[];
   checksConfigured: boolean;
+  // Remote the base branch lives on (`origin` for a base like `origin/main`),
+  // or null when the base is a local branch — a Refresh then fetches nothing.
+  baseRemote: string | null;
 };
 export type DiffResult = { ref: string; files: DiffFile[]; error?: string };
 export type ActivityItem = {
@@ -492,7 +495,7 @@ declare global {
       createTaskFromSuggestion(suggestionId: string): Promise<string>;
       setTaskSuggestionDismissed(suggestionId: string, dismissed: boolean): Promise<void>;
       openExternal(url: string): Promise<boolean>;
-      refreshUpstream(taskId: string): Promise<{ mergeability: string }>;
+      refreshUpstream(taskId: string): Promise<{ mergeability: string; baseRemote: string | null }>;
       rebaseWithAgent(taskId: string): Promise<void>;
       runChecks(taskId: string): Promise<{ checks: CheckRun[] }>;
       destroyTask(taskId: string): Promise<boolean>;
