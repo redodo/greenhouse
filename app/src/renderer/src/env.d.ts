@@ -132,6 +132,29 @@ export type Thread = {
   // Joined in server-side.
   suggestions: TaskSuggestion[];
 };
+// One turn of a side-question chat (design/review-view.md §7).
+export type SideMessage = {
+  id: string;
+  author: 'human' | 'agent';
+  body: string;
+  turn_id: string | null;
+  created_at: number;
+};
+// A reviewer's side question about a selected span of code, plus its chat.
+// Anchored to (file, start_line, end_line) — re-selecting the same lines
+// reopens this same conversation rather than forking a new one.
+export type SideQuestion = {
+  id: string;
+  task_id: string;
+  file: string;
+  start_line: number;
+  end_line: number;
+  snippet: string;
+  head_commit: string | null;
+  created_at: number;
+  updated_at: number;
+  messages: SideMessage[];
+};
 export type Commit = {
   sha: string;
   shortSha: string;
@@ -504,6 +527,16 @@ declare global {
       setThreadStatus(taskId: string, threadId: string, status: 'open' | 'resolved'): Promise<void>;
       deleteThread(taskId: string, threadId: string): Promise<void>;
       submitReview(taskId: string, note?: string): Promise<void>;
+      listSideQuestions(taskId: string): Promise<SideQuestion[]>;
+      askSideQuestion(a: {
+        taskId: string;
+        questionId?: string;
+        file: string;
+        startLine: number;
+        endLine: number;
+        snippet: string;
+        body: string;
+      }): Promise<{ questionId: string; turnId: string }>;
       adoptTask(taskId: string, branch?: string): Promise<{ branch: string; sha: string }>;
       mergeTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
       forceApplyTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;

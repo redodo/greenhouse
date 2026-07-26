@@ -126,8 +126,15 @@ of booting the app, so no orchestrator/task is needed:
 ```sh
 bash scripts/screenshot-image-flip.sh out.gif                        # click-to-enlarge FLIP
 bash scripts/screenshot-doc-sheet.sh out.gif                         # doc reference → side sheet
+bash scripts/screenshot-deep-dive.sh out.gif                         # select code → ask the agent → answer
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
+
+`screenshot-deep-dive.sh` drives the selection as real CDP mouse
+press/move/release rather than a scripted `Selection` call, so the gesture it
+captures is the one a human makes — and it writes `-button.png` / `-asked.png` /
+`-answered.png` alongside the gif for the three states worth showing on their
+own.
 
 ## Benchmarking scroll jank (headless)
 

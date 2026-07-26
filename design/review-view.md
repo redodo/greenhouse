@@ -264,7 +264,74 @@ closed even as code keeps moving.
 
 ---
 
-## 7. Open items
+## 7. Side questions
+
+A thread is how a reviewer asks for a **change**. A **side question** is how
+they ask for an **explanation**: select a span of code in an LSP-peek snippet
+(`lsp-peek.tsx`), click *"Deep dive: Ask agent about this"*, and a chat sheet
+stacks on top of the peek (`DeepDiveSheet.tsx`) with that code at the top and a
+composer under it. The agent answers in a turn of its own and goes back to
+waiting. It is deliberately a *side* channel — it never appears in the request's
+conversation, never touches the branch, and never moves the task's lifecycle.
+
+**Why it isn't a thread.** A review comment is a work item: it's batched into a
+review, it's submitted, the agent replies/disputes/resolves, and the human
+resolves it. A side question has none of that ceremony — no batching, no
+resolution, no diff position (it can point at a line in a file the diff doesn't
+even touch, reached by following a definition three peeks deep). Overloading
+`thread` would have meant a second, statusless species of thread leaking into
+the review's pending-comments count and the agent's review-batch prompt.
+
+**Schema.** Two tables (`orchestrator/src/db.js`):
+
+```jsonc
+side_question {
+  id, task_id,
+  file, start_line, end_line,   // the selection, 1-based inclusive
+  snippet,                      // the selected text itself — what was asked about
+  head_commit,                  // head it was selected at (provenance only)
+  created_at, updated_at
+}
+side_message { id, question_id, author /* human|agent */, body, turn_id, created_at }
+```
+
+**Anchoring is intentionally static.** Unlike a thread's, this anchor is never
+migrated when head moves (§5): the question is a transient conversation about
+code as it read at the time, not a review artifact that has to survive a
+rebase. `snippet` keeps what was actually asked about even if the lines
+underneath shift; `head_commit` records where it came from. Re-selecting the
+same `(file, start_line, end_line)` reopens the same chat rather than forking a
+new one, so closing the sheet loses nothing.
+
+**Turn model.** Asking enqueues a `side_question` turn
+(`orchestrator.md` §3) carrying the snippet plus the chat so far, and the agent
+ends it with the terminal `answer_side_question` tool
+([`mcp-contract.md`](./mcp-contract.md) §4.6). Three consequences fall out of
+"this is not work":
+
+- The task **keeps its lifecycle** for the duration (no `START_LIFECYCLE` entry),
+  so a request sitting in `AWAITING_REVIEW` still reads as awaiting review while
+  it answers. `runTurn` therefore can't classify the turn off a lifecycle change
+  and looks for the answer row instead (`side_message.turn_id`). Keeping it
+  there is enforced rather than merely asked for: `submit_for_review` and
+  `ask_human` are refused on a side-question turn ([`mcp-contract.md`](./mcp-contract.md)
+  §3), so a question asked in passing can't move a request mid-review.
+- A side-question turn that fails **does not fail the request** — it reports the
+  failure into its own chat and leaves the task where it was (`failTurn`), and
+  `retryTask` skips over it to find the last real work turn.
+- It **holds a concurrency slot** like any other turn and its tokens count
+  toward the task's usage: it is a real agent turn, just a cheap one (it reuses
+  the same warm session, so it usually costs a `cache_read` and a short reply).
+
+Once a request is integrated (`ADOPTED`/`MERGED`) the peek still works off the
+materialized revision, but the container and its session are gone — so the ask
+affordance is withheld (`askable`) and the orchestrator refuses the call.
+
+![One side question over time: the app sends the selection to the orchestrator, which anchors a chat and queues a side_question turn without touching the lifecycle; the agent reads, answers through the MCP server, and the signal comes back as an event the open sheet renders](./side-question-flow.svg)
+
+---
+
+## 8. Open items
 
 - **Explicit `defer` state.** The agent may leave a comment untouched by design
   (`agent_action = NULL`). Today that's indistinguishable in the UI from "not yet

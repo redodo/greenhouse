@@ -6817,3 +6817,129 @@ code {
   opacity: 0.5;
   cursor: default;
 }
+
+/* ---- Deep dive: ask the agent about selected code (review-view.md §8) ----
+   Selecting text inside any peek snippet floats this button under the
+   selection. Body-level + fixed (positioned against the viewport, like
+   .lsp-tok-hl) so it can escape the sheet's own scroll container, and above
+   the sheets themselves so it stays clickable over one. */
+.dd-ask-btn {
+  position: fixed;
+  z-index: 52; /* above the sheet stack (backdrop 50), like .lsp-tok-hl; below modals */
+  transform: translate(-50%, 0);
+  margin: 0;
+  padding: 5px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  animation: dd-ask-in 140ms var(--m3-emphasized-decelerate);
+}
+.dd-ask-btn:hover {
+  filter: brightness(1.12);
+}
+/* Its own rise (rather than the shared m3-act-in) so the keyframe keeps the
+   centering translateX instead of dropping it for the animation's duration. */
+@keyframes dd-ask-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dd-ask-btn {
+    animation: none;
+  }
+}
+/* The chat sheet itself reuses the peek sheet's chrome (.lsp-slot/.lsp-sheet),
+   so only its body differs: a snippet on top, the conversation under it, and a
+   composer pinned to the bottom of the sheet. */
+.dd-title {
+  font-family: var(--font-sans);
+  color: var(--text);
+}
+.dd-code {
+  margin: 0 14px 4px;
+}
+.dd-body {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0; /* the sticky composer owns the bottom edge */
+}
+.dd-chat {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px;
+}
+.dd-msg {
+  display: flex;
+  gap: 8px;
+  padding: 5px 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.dd-msg .who {
+  flex: none;
+  min-width: 48px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dd-msg.agent .who {
+  color: var(--status-info);
+}
+.dd-msg .body {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+}
+.dd-msg.pending .body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.dd-msg.pending .spinner {
+  margin-left: 0;
+}
+.dd-empty {
+  margin: 4px 0;
+  color: var(--muted);
+  font-style: italic;
+}
+.dd-error {
+  margin: 0 16px;
+  color: var(--status-error);
+  font-size: 12px;
+}
+/* Sticky, so a chat long enough to scroll doesn't push the box you reply in
+   off the bottom of the sheet. */
+.dd-compose {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.dd-compose .rich-input {
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.dd-actions {
+  display: flex;
+  gap: 6px;
+}
+.dd-actions button {
+  font-size: 12px;
+  padding: 4px 12px;
+}

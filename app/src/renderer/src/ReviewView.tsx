@@ -1892,7 +1892,11 @@ const FileDiff = React.memo(function FileDiff({
         </tbody>
       </table>
       )}
-      {peek && <LspSheet source={peekSource} target={peek} onClose={() => setPeek(null)} />}
+      {peek && (
+        // `askable` is the deep-dive gate: an integrated request's peek still
+        // works (off the materialized revision) but its agent is long gone.
+        <LspSheet source={peekSource} target={peek} askable={!readOnly} onClose={() => setPeek(null)} />
+      )}
     </div>
   );
 });

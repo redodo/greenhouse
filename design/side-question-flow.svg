@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="790" viewBox="0 0 1080 790" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <marker id="arrow-warn" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#a5563f"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; }
+      .msg    { font-size: 12px; fill: #24303d; }
+      .mono   { font-size: 11px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .warn   { font-size: 12px; fill: #a5563f; }
+      .warnm  { font-size: 11px; fill: #a5563f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .step   { font-size: 11px; font-weight: 700; fill: #6b7480; }
+      .note   { font-size: 11.5px; fill: #5b6472; }
+    </style>
+  </defs>
+
+  <text x="30" y="38" class="title">One side question, selected code → answer</text>
+  <text x="30" y="58" class="sub">The reviewer asks about a span of code in a peek snippet. It takes a real agent turn, but no work happens and the request never leaves the state it was in.</text>
+
+  <!-- ============ participants ============ -->
+  <rect x="26" y="104" width="188" height="42" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="42" y="123" class="who">Greenhouse app</text>
+  <text x="42" y="138" class="where">DeepDiveSheet · lsp-peek</text>
+
+  <rect x="266" y="104" width="196" height="42" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="282" y="123" class="who">Orchestrator</text>
+  <text x="282" y="138" class="where">host · askSideQuestion / applySignal</text>
+
+  <!-- container-side pair sits inside a dashed enclosure to mark the sandbox boundary -->
+  <rect x="502" y="80" width="556" height="76" rx="10" fill="#f4f6f9" stroke="#5b6472" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="514" y="96" class="where">task container (sandbox) — frozen between turns, session still warm</text>
+
+  <rect x="516" y="104" width="180" height="42" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="532" y="123" class="who">Agent</text>
+  <text x="532" y="138" class="where">claude -p (long-lived)</text>
+
+  <rect x="730" y="104" width="186" height="42" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="746" y="123" class="who">MCP server</text>
+  <text x="746" y="138" class="where">mcp-server/server.js</text>
+
+  <!-- ============ lifelines ============ -->
+  <line x1="120" y1="156" x2="120" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="364" y1="156" x2="364" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="606" y1="156" x2="606" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="823" y1="156" x2="823" y2="700" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- ============ 1. select → deep dive (self-call) ============ -->
+  <text x="30" y="192" class="step">1</text>
+  <path d="M120,196 H184 V216 H126" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="194" y="200" class="msg">select code in a peek snippet → "Deep dive" → a chat sheet on the same stack</text>
+  <text x="194" y="216" class="mono">only .linetext content, never the line-number gutter</text>
+
+  <!-- ============ 2. ask ============ -->
+  <text x="30" y="252" class="step">2</text>
+  <line x1="120" y1="256" x2="358" y2="256" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="128" y="248" class="msg">askSideQuestion(file, lines, snippet, question)</text>
+
+  <!-- ============ 3. anchor + enqueue (self-call) ============ -->
+  <text x="30" y="312" class="step">3</text>
+  <path d="M364,316 H428 V336 H370" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="438" y="300" class="msg">find-or-create the chat for that anchor, append the message, queue a turn</text>
+  <text x="438" y="320" class="mono">side_question(file, start_line, end_line) · turn(reason='side_question')</text>
+  <text x="438" y="340" class="msg">lifecycle is left untouched — the request still reads AWAITING_REVIEW</text>
+
+  <!-- ============ 4. drive the turn ============ -->
+  <text x="30" y="380" class="step">4</text>
+  <line x1="364" y1="384" x2="600" y2="384" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="372" y="376" class="msg">thaw the container, write the prompt to the warm session</text>
+  <text x="372" y="404" class="mono">snippet + chat so far + question_id</text>
+
+  <!-- ============ 5. read, don't act (self-call) ============ -->
+  <text x="30" y="440" class="step">5</text>
+  <path d="M606,444 H670 V464 H612" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="680" y="448" class="msg">read whatever is needed to answer accurately</text>
+  <text x="680" y="464" class="warnm">no edits · no builds · no commits</text>
+  <text x="680" y="480" class="warn">✕ submit_for_review / ask_human are refused on this turn, not just discouraged</text>
+
+  <!-- ============ 6. answer ============ -->
+  <text x="30" y="500" class="step">6</text>
+  <line x1="606" y1="504" x2="817" y2="504" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="614" y="496" class="msg">answer_side_question(question_id, answer)</text>
+  <text x="614" y="524" class="mono">terminal → the turn ends, the container re-freezes</text>
+
+  <!-- ============ 7. signal home ============ -->
+  <text x="30" y="560" class="step">7</text>
+  <line x1="823" y1="564" x2="370" y2="564" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="430" y="556" class="msg">one signal line → store the answer on that chat, mark the request unread</text>
+  <text x="430" y="584" class="mono">.agent/signals.jsonl → side_message(author='agent', turn_id)</text>
+
+  <!-- ============ 8. back to the open sheet ============ -->
+  <text x="30" y="620" class="step">8</text>
+  <line x1="358" y1="624" x2="126" y2="624" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="138" y="616" class="msg">side_question:updated → the sheet re-reads the chat and drops "Thinking…"</text>
+
+  <!-- ============ failure branch: never fails the request ============ -->
+  <text x="30" y="668" class="step">7a</text>
+  <path d="M600,672 H370" fill="none" stroke="#a5563f" stroke-width="1.4" stroke-dasharray="7 4" marker-end="url(#arrow-warn)"/>
+  <text x="430" y="664" class="warn">✕ turn failed without an answer: report it into this chat only</text>
+  <text x="430" y="692" class="warnm">the request keeps its lifecycle; Retry still replays the last real work turn</text>
+
+  <text x="30" y="740" class="note">The chat is keyed by (file, line range), so closing the sheet loses nothing — re-selecting the same lines resumes it. The anchor is deliberately never migrated when head moves:</text>
+  <text x="30" y="758" class="note">unlike a review comment this is a transient question about code as it read at the time, and the snippet it was asked about is stored with it.</text>
+</svg>

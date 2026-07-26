@@ -16,7 +16,7 @@ import {
 import { SignalWatcher } from './signals.js';
 import { ClaudeSession } from './claude-session.js';
 import { LspManager } from './lsp.js';
-import { buildPrompt, NUDGE_PROMPT } from './prompts.js';
+import { buildPrompt, buildSideQuestionPrompt, NUDGE_PROMPT, SIDE_QUESTION_NUDGE } from './prompts.js';
 import {
   validateToken,
   extractToken,
@@ -129,7 +129,26 @@ const ATTACHMENT_FIELDS = {
   submit_for_review: 'reply',
   reply_to_comment: 'text',
   dispute_comment: 'reasoning',
+  answer_side_question: 'answer',
   serve_preview: 'poster', // a bare screenshot src (live-preview.md)
+};
+
+// The tools that end a turn (mcp-contract.md §2), and which of them each kind
+// of turn may end with. A `side_question` turn explains a piece of code — it
+// must not be able to submit the branch for review or park the task on a
+// clarification — and no other kind of turn has an open question to answer.
+// The in-container MCP server refuses a mismatched call up front so the agent
+// can fix it inside the turn (mcp-contract.md §3); applySignal enforces the
+// same table on arrival, which is the part that actually holds. Non-terminal
+// tools are unconstrained, and so is a turn reason not listed here.
+const TERMINAL_TOOLS = new Set(['ask_human', 'submit_for_review', 'answer_side_question']);
+const WORK_TURN_TERMINALS = new Set(['ask_human', 'submit_for_review']);
+const TURN_TERMINAL_TOOLS = {
+  initial: WORK_TURN_TERMINALS,
+  clarify_answers: WORK_TURN_TERMINALS,
+  review_batch: WORK_TURN_TERMINALS,
+  rebase: WORK_TURN_TERMINALS,
+  side_question: new Set(['answer_side_question']),
 };
 
 // How long a terminal signal (ask_human/submit_for_review) lets the `claude`
@@ -153,6 +172,10 @@ const MAX_FILENAME_RESULTS = 50;
 // opposed to a committed revision — treated the same as a null/absent revision.
 const WORKTREE_REV = '@worktree';
 
+// Lifecycle a turn moves the task into when it starts. A `side_question` turn
+// is deliberately absent: it's a side channel that answers a reviewer's
+// question without touching the branch, so the task stays exactly where it was
+// (normally AWAITING_REVIEW) for its duration — see runTurn.
 const START_LIFECYCLE = {
   initial: 'WORKING',
   clarify_answers: 'WORKING',
@@ -1072,8 +1095,13 @@ export class Orchestrator extends EventEmitter {
   async retryTask(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
+    // The last turn that was actually *work* — a side question the human asked
+    // in the meantime (which never fails the task, see failTurn) is not what
+    // "Retry" means, and replaying it would leave the real failure unretried.
     const last = this.db
-      .prepare(`SELECT * FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
+      .prepare(
+        `SELECT * FROM turn WHERE task_id=? AND reason != 'side_question' ORDER BY enqueued_at DESC LIMIT 1`,
+      )
       .get(taskId);
     if (!last) throw new Error('no turn to retry');
     // A retry is an explicit "run this now", so clear any leftover system-pause
@@ -1830,6 +1858,110 @@ export class Orchestrator extends EventEmitter {
     this.tick();
   }
 
+  // ---- side questions (design/review-view.md §7) ---------------------------
+  // A reviewer selects a span of code in a peek snippet and asks the agent
+  // about it. Unlike a review comment this asks for *no work*: it takes a turn
+  // (the same warm session), the agent answers with `answer_side_question`, and
+  // the task never leaves the lifecycle it was in. Kept out of the main
+  // conversation on purpose — it's a side channel, rendered in its own stacked
+  // sheet next to the code it's about.
+
+  // Every side question on a task, each with its chat, oldest first. Small
+  // enough to hand over whole: the sheet finds its own by anchor and the rest
+  // costs nothing.
+  listSideQuestions(taskId) {
+    const questions = this.db
+      .prepare(`SELECT * FROM side_question WHERE task_id=? ORDER BY created_at`)
+      .all(taskId);
+    const msgs = this.db.prepare(
+      `SELECT id, author, body, turn_id, created_at FROM side_message WHERE question_id=? ORDER BY created_at, rowid`,
+    );
+    return questions.map((q) => ({ ...q, messages: msgs.all(q.id) }));
+  }
+
+  sideQuestionForTurn(turn) {
+    const m = this.db
+      .prepare(`SELECT question_id FROM side_message WHERE turn_id=? ORDER BY created_at LIMIT 1`)
+      .get(turn.id);
+    return m ? this.db.prepare(`SELECT * FROM side_question WHERE id=?`).get(m.question_id) : null;
+  }
+
+  addSideMessage(taskId, questionId, author, body, turnId) {
+    const t = now();
+    this.db
+      .prepare(
+        `INSERT INTO side_message (id,question_id,author,body,turn_id,created_at) VALUES (?,?,?,?,?,?)`,
+      )
+      .run(randomUUID().slice(0, 8), questionId, author, body || '', turnId || null, t);
+    this.db.prepare(`UPDATE side_question SET updated_at=? WHERE id=?`).run(t, questionId);
+    this.emit('side_question:updated', { taskId, questionId });
+  }
+
+  // Human asks (or follows up on) a side question about `snippet` at
+  // file:startLine-endLine, and hands the agent a turn to answer it.
+  // `questionId` continues an existing chat; without one the anchor is
+  // find-or-created, so re-selecting the same lines resumes rather than forks.
+  askSideQuestion({ taskId, questionId, file, startLine, endLine, snippet, body }) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    // The answer needs the agent's own container/session. Once a request is
+    // integrated (or abandoned) both are gone — the peek still works off the
+    // materialized revision, but there is nobody left to ask.
+    if (['ADOPTED', 'MERGED', 'ABANDONED', 'DRAFT'].includes(task.lifecycle)) {
+      throw new Error(`this request's agent is no longer running (${task.lifecycle})`);
+    }
+    if (!String(body || '').trim()) throw new Error('empty question');
+
+    let q = questionId
+      ? this.db.prepare(`SELECT * FROM side_question WHERE id=? AND task_id=?`).get(questionId, taskId)
+      : this.db
+          .prepare(
+            `SELECT * FROM side_question WHERE task_id=? AND file=? AND start_line=? AND end_line=?`,
+          )
+          .get(taskId, file, startLine, endLine);
+    if (!q) {
+      const t = now();
+      const id = randomUUID().slice(0, 8);
+      this.db
+        .prepare(
+          `INSERT INTO side_question (id,task_id,file,start_line,end_line,snippet,head_commit,created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(id, taskId, file, startLine, endLine, snippet || '', task.head_commit || null, t, t);
+      q = this.db.prepare(`SELECT * FROM side_question WHERE id=?`).get(id);
+    }
+
+    const conversation = [
+      ...this.db
+        .prepare(`SELECT author, body FROM side_message WHERE question_id=? ORDER BY created_at, rowid`)
+        .all(q.id),
+      { author: 'human', body },
+    ]
+      .map((m) => `${m.author}: ${m.body}`)
+      .join('\n\n');
+    // The human's message carries the turn it kicks off, which is also how the
+    // turn finds its way back to this question (sideQuestionForTurn).
+    const turnId = this.enqueueTurn(taskId, 'side_question', buildSideQuestionPrompt({ question: q, conversation }));
+    this.addSideMessage(taskId, q.id, 'human', body, turnId);
+    // Deliberately no task row write (not even updated_at/unread): asking a
+    // side question is not a turn-take on the request, so it must not reorder
+    // or re-flag it in the inbox. The chat's own event is what the sheet reads.
+    this.tick();
+    return { questionId: q.id, turnId };
+  }
+
+  // The agent's answer (answer_side_question, mcp-contract.md §4.6). Marks the
+  // request unread like every other ai→human hand-off, so an answer that lands
+  // after the reviewer moved on is still visible in the inbox.
+  recordSideAnswer(taskId, questionId, text) {
+    const q = this.db
+      .prepare(`SELECT * FROM side_question WHERE id=? AND task_id=?`)
+      .get(questionId, taskId);
+    if (!q) return; // unknown question_id — ignore rather than crash the turn
+    this.addSideMessage(taskId, q.id, 'agent', text, this.runningTurnId(taskId));
+    this.updateTask(taskId, { updated_at: now(), unread: 1 }); // turn-take: ai -> human
+  }
+
   // A sensible default branch name from the task title.
   defaultBranchName(task) {
     const slug = (task.title || '')
@@ -2448,13 +2580,20 @@ export class Orchestrator extends EventEmitter {
   async runTurn(turn) {
     const task = this.getTask(turn.task_id);
     this.updateTurn(turn.id, { status: 'running', started_at: now() });
-    this.updateTask(task.id, { lifecycle: START_LIFECYCLE[turn.reason], error: null });
+    this.updateTask(task.id, {
+      // A side-question turn leaves the lifecycle alone (no entry in
+      // START_LIFECYCLE) — the request is still awaiting review, it's just
+      // answering a question while it waits.
+      ...(START_LIFECYCLE[turn.reason] ? { lifecycle: START_LIFECYCLE[turn.reason] } : {}),
+      error: null,
+    });
     this.emit('task:updated', this.getTask(task.id));
 
     try {
       await this.ensureContainer(this.getTask(task.id));
       const t = this.getTask(task.id);
       const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
+      this.writeTurnMode(t, turn);
 
       // One long-lived `claude` process per task, driven turn-by-turn over
       // stdin in stream-json input mode (ClaudeSession) — so turns after the
@@ -2671,7 +2810,15 @@ export class Orchestrator extends EventEmitter {
         // perfectly successful turn — that's expected, not a failure.
         const fresh = this.getTask(task.id);
         if (!fresh) return; // task was deleted mid-turn — nothing to classify
-        const sawTerminal = ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
+        // A side-question turn has no lifecycle change to read (it answers a
+        // reviewer's question and leaves the task where it was), so it's
+        // classified off its own terminal signal having landed instead.
+        const sawTerminal =
+          turn.reason === 'side_question'
+            ? !!this.db
+                .prepare(`SELECT 1 FROM side_message WHERE turn_id=? AND author='agent'`)
+                .get(turn.id)
+            : ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
         // Classify off the in-memory result event (present on a normal turn end
         // and carried over from just before a process death) — no log re-read,
         // no flush race.
@@ -2699,7 +2846,7 @@ export class Orchestrator extends EventEmitter {
           // Turn ended cleanly but no terminal signal: the agent stopped short.
           // Nudge the same live session and re-classify (see the loop comment).
           nudges++;
-          promptForStdin = NUDGE_PROMPT;
+          promptForStdin = turn.reason === 'side_question' ? SIDE_QUESTION_NUDGE : NUDGE_PROMPT;
           continue;
         } else {
           const why = outcome.exited
@@ -2711,8 +2858,7 @@ export class Orchestrator extends EventEmitter {
           // a resumed --resume avoids re-sending it into a still-live transcript
           // (and recovers cleanly if the process itself is what wedged).
           this.killSession(task.id);
-          this.updateTask(task.id, { lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
-          this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
+          this.failTurn(task.id, turn, why);
         }
         break;
       }
@@ -2721,11 +2867,7 @@ export class Orchestrator extends EventEmitter {
       // with `stop` (not `pause`) and a retry resumes cleanly — matches the
       // rate-limit/FAILED-classification paths above.
       this.killSession(task.id);
-      if (this.getTask(task.id)) {
-        const error = String(e);
-        this.updateTask(task.id, { lifecycle: 'FAILED', error, waiting_for: null, updated_at: now(), unread: 1 }); // turn-take: ai -> human
-        this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
-      }
+      if (this.getTask(task.id)) this.failTurn(task.id, turn, String(e));
     } finally {
       const fresh = this.getTask(task.id);
       if (fresh) {
@@ -2763,6 +2905,53 @@ export class Orchestrator extends EventEmitter {
       }
       this.tick();
     }
+  }
+
+  // Tell the in-container MCP server which turn is running, so it can reject a
+  // tool that doesn't belong to it (mcp-contract.md §3). Written next to the
+  // signal channel on the same bind mount, because that server is spawned once
+  // with the long-lived `claude` process and driven across every turn — its env
+  // is fixed at spawn time and can't say which turn is current.
+  //
+  // Best-effort: the gate is a courtesy that lets the agent correct itself
+  // inside its turn, not the guarantee. The host enforces the same rule when
+  // signals land (applySignal), so a missing file only costs the nicer error.
+  writeTurnMode(task, turn) {
+    try {
+      const dir = path.join(task.workspace_dir, 'repo', '.agent');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'turn.json'),
+        JSON.stringify({ turn_id: turn.id, reason: turn.reason }) + '\n',
+      );
+    } catch {
+      /* not fatal — see above */
+    }
+  }
+
+  // The reason of the turn currently executing for this task, or null. Used to
+  // reject a terminal signal that doesn't belong to the running turn.
+  runningTurnReason(taskId) {
+    const t = this.db
+      .prepare(`SELECT reason FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`)
+      .get(taskId);
+    return t ? t.reason : null;
+  }
+
+  // Mark a turn failed. Normally that fails the whole request (FAILED, waiting
+  // on a human retry) — but a `side_question` turn never touched the branch, so
+  // it must not drag the request out of AWAITING_REVIEW with it: report the
+  // failure into that chat instead and leave the task exactly where it was.
+  failTurn(taskId, turn, why) {
+    this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
+    if (turn.reason === 'side_question') {
+      const q = this.sideQuestionForTurn(turn);
+      if (q) this.addSideMessage(taskId, q.id, 'agent', `I couldn't answer that — ${why}`, turn.id);
+      return;
+    }
+    this.updateTask(taskId, {
+      lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1, // turn-take: ai -> human
+    });
   }
 
   // Kill and forget a task's long-lived claude process. The next turn spawns a
@@ -3093,6 +3282,23 @@ export class Orchestrator extends EventEmitter {
       }
     }
     this.insertSignal(taskId, signal);
+    // A terminal tool that doesn't belong to the running turn is refused, not
+    // applied. A `side_question` turn answers a question about a piece of code:
+    // letting it submit the branch for review (or park the task on a
+    // clarification) would move a request the human is in the middle of
+    // reviewing, off the back of a question they asked in passing. The
+    // in-container MCP server rejects the call outright so the agent can
+    // correct itself (mcp-contract.md §3); this is the guarantee behind that —
+    // it holds even for a container running an older server. The signal is
+    // still recorded above (it's the audit log), the turn is NOT ended, and the
+    // agent gets nudged to answer properly.
+    // The same rule the other way round too: answering a side question is how
+    // a side-question turn ends, so it can't end a work turn (which would cut
+    // that turn short and strand its actual work).
+    if (TERMINAL_TOOLS.has(signal.type)) {
+      const allowed = TURN_TERMINAL_TOOLS[this.runningTurnReason(taskId)];
+      if (allowed && !allowed.has(signal.type)) return;
+    }
     // Terminal signals (mcp-contract.md §2) end the turn. In the old model every
     // turn was a one-shot `claude` process, so ending the turn meant ending the
     // process (SIGINT, to still get the trailing 'result' + total_cost_usd). Now
@@ -3102,7 +3308,7 @@ export class Orchestrator extends EventEmitter {
     // still carries the cumulative total_cost_usd (finalizeTurnCost handles the
     // per-turn delta), and runTurn's classification is lifecycle-based, so
     // whatever subtype that result carries isn't misread as a failure.
-    if (signal.type === 'ask_human' || signal.type === 'submit_for_review') {
+    if (TERMINAL_TOOLS.has(signal.type)) {
       this.endTurnSoon(taskId);
     }
     switch (signal.type) {
@@ -3183,6 +3389,12 @@ export class Orchestrator extends EventEmitter {
         break;
       case 'dispute_comment':
         this.recordAgentReply(taskId, payload.comment_id, 'dispute', payload.reasoning);
+        break;
+      case 'answer_side_question':
+        // Terminal, but nothing about the task's own state changes: the agent
+        // answered a reviewer's question about a piece of code, which is not
+        // work on the branch. The answer lands in that question's chat.
+        this.recordSideAnswer(taskId, payload.question_id, payload.answer);
         break;
       case 'serve_preview':
         // Non-terminal: register a runnable demo variant, rendered under the
@@ -3502,6 +3714,10 @@ export class Orchestrator extends EventEmitter {
     const delComments = this.db.prepare(`DELETE FROM comment WHERE thread_id=?`);
     for (const { id } of threadIds) delComments.run(id);
     this.db.prepare(`DELETE FROM thread WHERE task_id=?`).run(taskId);
+    const questionIds = this.db.prepare(`SELECT id FROM side_question WHERE task_id=?`).all(taskId);
+    const delSideMsgs = this.db.prepare(`DELETE FROM side_message WHERE question_id=?`);
+    for (const { id } of questionIds) delSideMsgs.run(id);
+    this.db.prepare(`DELETE FROM side_question WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM message WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM signal WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM preview WHERE task_id=?`).run(taskId);
@@ -3573,12 +3789,14 @@ export class Orchestrator extends EventEmitter {
   }
 
   enqueueTurn(taskId, reason, prompt) {
+    const id = randomUUID().slice(0, 8);
     this.db
       .prepare(
         `INSERT INTO turn (id,task_id,reason,prompt,status,enqueued_at)
          VALUES (?,?,?,?, 'queued', ?)`,
       )
-      .run(randomUUID().slice(0, 8), taskId, reason, prompt, now());
+      .run(id, taskId, reason, prompt, now());
+    return id;
   }
 
   updateTurn(id, fields) {

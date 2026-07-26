@@ -67,14 +67,15 @@ Tools split into two kinds:
 - **Non-terminal** — returns immediately; the agent keeps working in the same
   turn.
 
-| Tool                 | Kind         |
-|----------------------|--------------|
-| `ask_human`          | terminal     |
-| `submit_for_review`  | terminal     |
-| `serve_preview`      | non-terminal |
-| `suggest_task`       | non-terminal |
-| `reply_to_comment`   | non-terminal |
-| `dispute_comment`    | non-terminal |
+| Tool                    | Kind         |
+|-------------------------|--------------|
+| `ask_human`             | terminal     |
+| `submit_for_review`     | terminal     |
+| `answer_side_question`  | terminal     |
+| `serve_preview`         | non-terminal |
+| `suggest_task`          | non-terminal |
+| `reply_to_comment`      | non-terminal |
+| `dispute_comment`       | non-terminal |
 
 The resume tradeoff: answers/inputs from the human arrive as the **next turn's
 prompt text**, not as a tool return value.
@@ -122,6 +123,20 @@ prompt text**, not as a tool return value.
   ```
 - Every terminal tool's result includes `"end_turn": true` so behavior does not
   rely on the system prompt alone.
+- **Turn channel:** `<repo>/.agent/turn.json`, written by the orchestrator
+  (`writeTurnMode`) beside the signal channel before each turn:
+  `{"turn_id": "…", "reason": "initial|clarify_answers|review_batch|rebase|side_question"}`.
+  The server is spawned once with the long-lived `claude` process and driven
+  across every turn, so its env can't say which turn is current; it re-reads
+  this per tool call. It exists because **which terminal tool may end a turn
+  depends on the turn**: a `side_question` turn (§4.6) explains a piece of code
+  and must not be able to submit the branch or park the task on a
+  clarification, and no other kind of turn has an open question to answer. A
+  mismatched call is refused with a tool error naming the right tool, so the
+  agent corrects itself inside the same turn rather than the host silently
+  dropping the signal. The host applies the same table when signals land
+  (`applySignal`) — that, not this, is the guarantee; the file is missing
+  gates nothing, which keeps an older orchestrator's behaviour unchanged.
 
 ---
 
@@ -316,6 +331,35 @@ calling one tool per comment **at its own discretion**, then ends the round with
 Both append a comment to the thread in SQLite and push to the UI live — neither
 touches thread status. Only a human resolving/reopening a thread
 (`setThreadStatus`) does that.
+
+### 4.6 `answer_side_question` — terminal
+
+The one tool that ends a turn without the task's state moving anywhere. A
+reviewer selected a span of code in a peek snippet and asked about it
+([`review-view.md`](./review-view.md) §7); the orchestrator hands the agent a
+`side_question` turn carrying that snippet, the chat so far, and the
+`question_id` to answer.
+
+```jsonc
+{
+  "question_id": "string",   // as given in the prompt that asked
+  "answer": "string"         // short Markdown, may embed a screenshot (§7)
+}
+// returns: { "status": "answered", "end_turn": true, "note": "..." }
+```
+
+The prompt is explicit that this is a **question, not a work request**: read
+whatever is needed, then answer — no edits, no builds, no commits. The answer
+lands in that question's own chat, the task keeps whatever lifecycle it had,
+and the container re-freezes with the session still warm.
+
+"Not part of the review round" is enforced, not just asked for:
+`submit_for_review` and `ask_human` are **refused** on a side-question turn (§3),
+so a question the human asked in passing can't move a request they're in the
+middle of reviewing. The refusal happens in-container, before a signal is
+written, so the agent sees a tool error pointing it at `answer_side_question`
+and recovers within the turn; `applySignal` drops either signal anyway if one
+arrives. The reverse holds too — `answer_side_question` can't end a work turn.
 
 ---
 

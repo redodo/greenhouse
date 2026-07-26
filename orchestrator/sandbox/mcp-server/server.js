@@ -19,6 +19,59 @@ const TASK_ID = process.env.TASK_ID || 'unknown-task';
 const SESSION_ID = process.env.CLAUDE_SESSION_ID || TASK_ID;
 const PROTOCOL_VERSION = '2024-11-05';
 
+// --- which turn is running (mcp-contract.md §3) -----------------------------
+// This process is long-lived — spawned once with the `claude` process and
+// driven across every turn of the task — so env can't tell it what the CURRENT
+// turn is. The orchestrator writes that next to the signal channel before each
+// turn instead, and this reads it per tool call.
+//
+// It exists because turn kinds have *different* terminal tools, and asking the
+// agent nicely in the prompt is not a guarantee: a `side_question` turn answers
+// a reviewer's question and must not be able to submit the branch for review or
+// park the task on a clarification, and conversely a work turn has no open
+// question to answer. Rejecting the call here (rather than letting the host
+// quietly drop the signal) is what makes it self-correcting: the agent gets a
+// normal tool error naming the tool it should have used and fixes it inside the
+// same turn — the same early-feedback reasoning as the attachment checks below.
+const TURN_FILE = path.join(path.dirname(SIGNAL_FILE), 'turn.json');
+
+function currentTurnReason() {
+  try {
+    const reason = JSON.parse(fs.readFileSync(TURN_FILE, 'utf8')).reason;
+    return typeof reason === 'string' && reason ? reason : null;
+  } catch {
+    return null; // no file / unreadable: an orchestrator that doesn't write it → no gating
+  }
+}
+
+// Terminal tool per turn kind. Only enforced when the turn kind is actually
+// known — an unknown one restricts nothing.
+const SIDE_QUESTION_ONLY = 'answer_side_question';
+const NOT_DURING_SIDE_QUESTION = new Set(['ask_human', 'submit_for_review']);
+
+function checkToolAllowedInTurn(name) {
+  const reason = currentTurnReason();
+  if (!reason) return;
+  if (reason === 'side_question' && NOT_DURING_SIDE_QUESTION.has(name)) {
+    throw {
+      code: -32602,
+      message:
+        `${name} is not available during a side question: this turn answers the human's question ` +
+        `about a piece of code, it is not part of the review round and must not touch the branch ` +
+        `or the task's state. Reply with ${SIDE_QUESTION_ONLY} instead — that is what ends this ` +
+        `turn. If answering surfaced work worth doing, say so in the answer (or suggest_task it).`,
+    };
+  }
+  if (reason !== 'side_question' && name === SIDE_QUESTION_ONLY) {
+    throw {
+      code: -32602,
+      message:
+        `${SIDE_QUESTION_ONLY} is only available on a side-question turn (this one is "${reason}"), ` +
+        `and there is no open question to answer. End this turn with submit_for_review or ask_human.`,
+    };
+  }
+}
+
 let seq = 0;
 
 // --- image attachment pre-validation (mcp-contract.md §7) -------------------
@@ -238,7 +291,7 @@ const PREVIEW_PORT_MIN = 30000;
 const PREVIEW_PORT_MAX = 30010;
 
 // --- Tool definitions (schemas mirror design/mcp-contract.md §4) ------------
-const TERMINAL = new Set(['ask_human', 'submit_for_review']);
+const TERMINAL = new Set(['ask_human', 'submit_for_review', 'answer_side_question']);
 
 const TOOLS = [
   {
@@ -310,6 +363,33 @@ const TOOLS = [
         },
         base_branch: { type: 'string' },
         reason: { enum: ['initial', 'addressed_comments', 'rebased'] },
+      },
+    },
+  },
+  {
+    name: 'answer_side_question',
+    description:
+      "Answer the human's side question about a piece of code they selected while reviewing " +
+      '(you are only ever asked to call this by a turn that hands you a question_id). It is a ' +
+      'QUESTION, not a work request: read whatever you need, then reply briefly — do not edit ' +
+      'files, run builds, commit, or submit_for_review. Terminal: this ends your turn — stop ' +
+      'immediately after it returns.',
+    inputSchema: {
+      type: 'object',
+      required: ['question_id', 'answer'],
+      properties: {
+        question_id: {
+          type: 'string',
+          description: 'The question_id given in the prompt that asked you this.',
+        },
+        answer: {
+          type: 'string',
+          description:
+            'Short conversational Markdown answer addressed to the human — a few sentences, a ' +
+            'short code block only if it genuinely helps. May include a screenshot as a plain ' +
+            'Markdown image pointing at an absolute path to an image in your container — ' +
+            '`![state](/workspace/repo/.agent/state.png)` or `/tmp/state.png`.',
+        },
       },
     },
   },
@@ -461,12 +541,13 @@ function callTool(name, args) {
   if (!TOOL_NAMES.has(name)) {
     throw { code: -32602, message: `unknown tool: ${name}` };
   }
+  checkToolAllowedInTurn(name);
   if (name === 'serve_preview') validateServePreview(args);
   validateImages(args);
   writeSignal(name, args || {});
   const result = TERMINAL.has(name)
     ? {
-        status: name === 'ask_human' ? 'parked' : 'submitted',
+        status: name === 'ask_human' ? 'parked' : name === 'answer_side_question' ? 'answered' : 'submitted',
         end_turn: true,
         note: 'Your turn is over. Stop now — do not call this or any other tool again until the human responds.',
       }

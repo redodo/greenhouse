@@ -135,6 +135,37 @@ CREATE TABLE IF NOT EXISTS message (
   created_at INTEGER NOT NULL
 );
 
+-- Side questions (design/review-view.md §7): a reviewer selects a span of code
+-- in an LSP-peek snippet and asks the agent about it, in a chat that lives in
+-- its own stacked sheet instead of the main conversation. Anchored to the
+-- selection (file + line range + the exact selected text) so re-selecting the
+-- same lines reopens the same chat; deliberately NOT migrated when head moves
+-- (unlike a review thread's anchor) — it's a transient side channel, not a
+-- review artifact.
+CREATE TABLE IF NOT EXISTS side_question (
+  id          TEXT PRIMARY KEY,
+  task_id     TEXT NOT NULL,
+  file        TEXT NOT NULL,
+  start_line  INTEGER NOT NULL,     -- 1-based, inclusive
+  end_line    INTEGER NOT NULL,     -- 1-based, inclusive
+  snippet     TEXT NOT NULL,        -- the selected text itself (what the agent is asked about)
+  head_commit TEXT,                 -- head the selection was read at (provenance)
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+
+-- One turn of a side-question chat. turn_id links an agent answer to the turn
+-- that produced it — also how runTurn tells a side-question turn actually
+-- answered (there's no lifecycle change to classify off).
+CREATE TABLE IF NOT EXISTS side_message (
+  id          TEXT PRIMARY KEY,
+  question_id TEXT NOT NULL,
+  author      TEXT NOT NULL,        -- human | agent
+  body        TEXT NOT NULL,        -- markdown
+  turn_id     TEXT,
+  created_at  INTEGER NOT NULL
+);
+
 -- Live previews (design/live-preview.md): a submitting agent can advertise one
 -- or more runnable demo "variants" of its work — each a shell command that
 -- (re)starts a server on a published container port, an initial path, and an
@@ -207,6 +238,8 @@ CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_suggestion_task ON task_suggestion(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_suggestion_created_task ON task_suggestion(created_task_id);
 CREATE INDEX IF NOT EXISTS idx_check_run_task ON check_run(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_side_question_task ON side_question(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_side_message_question ON side_message(question_id, created_at);
 `;
 
 // Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS

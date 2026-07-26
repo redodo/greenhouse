@@ -16,6 +16,45 @@ export const NUDGE_PROMPT =
   `blocked on a decision only the human can make). If the work is in fact already complete, ` +
   `call submit_for_review now with the required fields.`;
 
+// The side-question flavour of NUDGE_PROMPT: same "you stopped without ending
+// your turn" situation, but the tool that ends it — and the fact that there is
+// no work to pick back up — is different.
+export const SIDE_QUESTION_NUDGE =
+  `Your previous turn ended without calling answer_side_question, so the human is still ` +
+  `waiting on an answer to their side question. Nothing resumes you automatically. Answer it ` +
+  `now — briefly, without changing any code — by calling the answer_side_question MCP tool ` +
+  `with the question_id you were given. If you already worked out the answer, just send it.`;
+
+// A side question (design/review-view.md §7) is the one turn that is NOT a work
+// request: the human selected a span of code while reviewing and wants it
+// explained. It rides the same long-lived session as every other turn, so it
+// deliberately skips the guardrails block below — the agent has already been
+// told the rules, and repeating them here would only invite it to start working.
+// What it needs instead is a hard "answer, don't act" framing plus the one tool
+// that ends the turn.
+export function buildSideQuestionPrompt({ question, conversation }) {
+  const loc =
+    question.start_line === question.end_line
+      ? `${question.file}:${question.start_line}`
+      : `${question.file}:${question.start_line}-${question.end_line}`;
+  return (
+    `The human is reviewing your work and has a SIDE QUESTION about a specific piece of code. ` +
+    `This is a question, not a work request.\n\n` +
+    `They selected this text in ${loc}:\n\n` +
+    '```\n' + question.snippet + '\n```\n\n' +
+    `Conversation so far (oldest first):\n${conversation}\n\n` +
+    `Answer their latest message directly and briefly — a few sentences, a short code block only ` +
+    `if it genuinely helps. Read whatever files you need to answer accurately, but do NOT edit ` +
+    `files, run builds or tests, commit, rebase, or start any work: if answering surfaces ` +
+    `something worth doing, say so and let them decide (or use suggest_task).\n\n` +
+    `When you have your answer, call the \`answer_side_question\` MCP tool with question_id ` +
+    `"${question.id}" and your answer. That tool is terminal: it ends your turn, so stop ` +
+    `immediately after it returns. It is also the ONLY way to end this turn — ` +
+    `submit_for_review and ask_human are rejected on a side-question turn (this is not part of ` +
+    `the review round, and the request stays exactly where it is in the human's review).`
+  );
+}
+
 export function buildPrompt(reason, task, extra = {}) {
   const base = task.base_branch;
   const tip = task.tip;

@@ -176,9 +176,16 @@ Turn triggers (each creates a `turn` row with `status='queued'`):
 | Human answered `ask_human`         | `clarify_answers` | formatted answers                       | `WORKING` |
 | Human clicked **Submit Review**    | `review_batch`    | comments + referenced hunks             | `AWAITING_REVIEW`→(work) |
 | Human clicked **Rebase with agent**| `rebase`          | "fetch <base> fresh, rebase onto FETCH_HEAD, resolve" | `REBASING` |
+| Human asked about selected code    | `side_question`   | the selected snippet + that chat so far | *unchanged*† |
 
 \* The first turn starts in `WORKING`; if the agent calls `ask_human`, lifecycle
 moves to `CLARIFYING` and the task goes idle `waiting_for='human'`.
+
+† A side question ([`review-view.md`](./review-view.md) §7) asks for an
+explanation, not work, so it is the one turn that leaves `lifecycle` alone —
+the request stays `AWAITING_REVIEW` while it answers. It still queues and holds
+a slot like any other turn; it just ends on `answer_side_question` instead, and
+a failure reports into that chat rather than failing the request.
 
 ---
 
@@ -251,6 +258,7 @@ Applied as each line lands in `signals.jsonl` (envelope from [`mcp-contract.md`]
 | `submit_for_review`  | resolve `head_commit` from the clone; `lifecycle=AWAITING_REVIEW`; append the derived commit changelog to the timeline (committed / force-pushed vs. the prior head); **recompute mergeability** (§8); re-anchor open threads ([`review-view.md`](./review-view.md) §5); notify. |
 | `reply_to_comment`   | insert agent `comment`; `thread.agent_action='reply'`.                          |
 | `dispute_comment`    | insert agent `comment`; `thread.agent_action='dispute'`. Status untouched — the agent never marks a thread; only a human can resolve one, and the commits addressing a comment surface as the timeline changelog on the next `submit_for_review`. |
+| `answer_side_question` | insert agent `side_message` on that question; mark the task unread. **No lifecycle change** ([`review-view.md`](./review-view.md) §7). Turn ends on exit. |
 
 `reply/dispute` are non-terminal — several arrive within one
 `review_batch` turn before the closing `submit_for_review`.

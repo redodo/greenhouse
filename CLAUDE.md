@@ -77,15 +77,18 @@ and the orchestrator CLI demo.
 cd orchestrator
 node bin/demo.js                 # bin: adoption-demo; needs node >=22.5
 # or: npm run demo
+npm test                         # node:test suite (test/*.test.js), no podman needed
 ```
 
 `bin/demo.js` is the closest thing to an integration test: it spins up a scratch
 git repo + a real `Orchestrator`, creates a task against the real
 `adoption-agent:real` container image, and asserts the task reaches
-`AWAITING_REVIEW` with the agent's commit landed under its own identity. For the
-orchestrator there is still **no unit test suite** — verification there is these
-demo/integration scripts plus manual runs through the app. The `app/` renderer,
-however, now has a **Vitest + jsdom + Testing Library** suite (`cd app && bun run
+`AWAITING_REVIEW` with the agent's commit landed under its own identity. On top
+of that there's a **`node:test` suite** under `orchestrator/test/` (`npm test`,
+which is `node --experimental-sqlite --experimental-test-module-mocks --test`) —
+it drives a real `Orchestrator` against a temp SQLite DB with podman mocked out
+via `mock.module`, so control flow is exercised without a container. The `app/`
+renderer has a **Vitest + jsdom + Testing Library** suite (`cd app && bun run
 test`; config in `app/vitest.config.ts`, tests are `*.test.tsx` next to the code)
 that renders components in isolation with `window.api` stubbed — no Electron main
 process or orchestrator involved. There is still **no lint/format config**
@@ -176,7 +179,8 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   used to (re)establish the on-disk session when a *fresh* process must be
   spawned (the first-ever turn, or the first turn after an app restart — the
   in-memory process is our child and dies with us). A turn ends on its `result`
-  stream event (a **terminal** MCP tool call — `ask_human`, `submit_for_review`
+  stream event (a **terminal** MCP tool call — `ask_human`, `submit_for_review`,
+  `answer_side_question`
   — makes the agent stop, and `applySignal`→`endTurnSoon` will control-protocol-
   *interrupt* the turn if it doesn't, keeping the process warm); the orchestrator
   then frees the concurrency slot. Non-terminal tools (`serve_preview`,
@@ -222,6 +226,18 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   (agent commits, rebase) — see [`review-view.md`](./design/review-view.md) §5 for the line-mapping
   algorithm and `orchestrator/src/git.js`'s `migrateLine` for the implementation.
   A bad migration is a display bug only; the anchor is never lost.
+- A **side question** is the other way to reach the agent from the review, for
+  an explanation rather than a change: select code in an LSP-peek snippet →
+  *"Deep dive: Ask agent about this"* → a chat sheet stacked on the peek
+  (`DeepDiveSheet.tsx`, tables `side_question`/`side_message`). It takes a real
+  turn (`reason='side_question'`) but is explicitly *not* work: the task keeps
+  its lifecycle for the duration, the chat stays out of the conversation
+  timeline, and a failure lands in the chat rather than failing the request.
+  `answer_side_question` is the only terminal tool such a turn may call —
+  `submit_for_review`/`ask_human` are refused, in-container and again host-side
+  (`.agent/turn.json`, [`mcp-contract.md`](./design/mcp-contract.md) §3), so a
+  side question can't move a request mid-review. See
+  [`review-view.md`](./design/review-view.md) §7.
 - Free-text fields anywhere in the protocol (summaries, replies, comments) carry
   screenshots as Markdown images. An **agent** references a file it saved in its
   container by plain path; the orchestrator copies it out into
@@ -262,8 +278,8 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `main` with `Merge branch '<topic>' into main`.
 - **Don't commit** `package-lock.json` (the app uses `bun.lock`; a stray
   `package-lock.json` has been accidentally committed and reverted before) or
-  any `.agent/signals.jsonl` / other `~/.greenhouse`- or `~/.adoption`-style
-  runtime state.
+  anything under a task's `.agent/` (`signals.jsonl`, `turn.json`, attachments)
+  / other `~/.greenhouse`- or `~/.adoption`-style runtime state.
 - Design docs describe the target model and sometimes lead the implementation
   (e.g. `better-sqlite3` in [`orchestrator.md`](./design/orchestrator.md)'s schema vs. the actual
   `node:sqlite` in `orchestrator/src/db.js`) — when the two disagree, the code

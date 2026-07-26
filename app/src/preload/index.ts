@@ -189,6 +189,19 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'deleteThread', { taskId, threadId }),
   submitReview: (taskId: string, note?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'submitReview', { taskId, note }),
+  // Side questions (design/review-view.md §7): ask the agent about a span of
+  // code selected in a peek snippet, in a chat of its own.
+  listSideQuestions: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'listSideQuestions', { taskId }),
+  askSideQuestion: (args: {
+    taskId: string;
+    questionId?: string;
+    file: string;
+    startLine: number;
+    endLine: number;
+    snippet: string;
+    body: string;
+  }) => ipcRenderer.invoke('orchestrator:cmd', 'askSideQuestion', args),
   adoptTask: (taskId: string, branch?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'adoptTask', { taskId, branch }),
   mergeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'mergeTask', { taskId }),
