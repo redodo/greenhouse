@@ -457,6 +457,14 @@ restart) still shows the latest known partial output. `checks:updated` is
 deliberately left out of that hot path — it drives a full `getReview` (a git
 diff recompute), too expensive to fire several times a second.
 
+That snapshot is the **tail** of the output (the last 16 KiB, where a failure
+explains itself), and no buffer on the way to it holds more than that either: a
+check is an arbitrary command holding the stream open for up to ten minutes, so
+the podman wrapper reading it (`run()`) caps what it keeps per stream and flushes
+a line that never terminates rather than growing one — accumulating a whole
+stream is how the orchestrator process reaches its heap limit and dies
+(`orchestrator/scripts/bench-check-output.js` measures both).
+
 ---
 
 ## 11. Open items

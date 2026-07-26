@@ -4,6 +4,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+// How much of a child's stdout/stderr run() will hold in memory (the TAIL —
+// where a failure's explanation is), and how long a run of output with no
+// newline in it may get before onLine is handed it anyway. Nothing the
+// orchestrator runs through run() legitimately produces megabytes on a single
+// stream — but a *check* is an arbitrary user command with a ten-minute leash
+// (orchestrator.js's CHECK_TIMEOUT_MS), so run() must never assume the stream
+// ends before memory does: `podman logs`, a `podman build`, and a check that
+// dumps a build log all used to be accumulated whole, at ~2 bytes per byte in
+// V8, until the process hit its heap cap (measured: 256 MiB of check output =
+// 527 MiB of heap; 1 GiB threw `RangeError: Invalid string length` from inside
+// this data handler, i.e. an uncaught crash — scripts/bench-check-output.js).
+const MAX_CAPTURE = 8 * 1024 * 1024;
+const MAX_LINE = 64 * 1024;
+
 // Thin Podman wrapper. run() collects output (or streams to a file); execRepo()
 // runs a shell command inside the task clone and returns trimmed stdout.
 // onSpawn (optional): handed the child process synchronously after spawn, so a
@@ -14,7 +28,11 @@ import path from 'node:path';
 // execve() argument at MAX_ARG_STRLEN (128KiB), so one long argv string blows
 // past it with `spawn E2BIG` well before total argv/env size is a factor —
 // see callers passing `input` instead of an argv element.
-export function run(args, { outFile, onLine, onSpawn, input } = {}) {
+// maxOut (optional): how much of each stream to keep, overriding MAX_CAPTURE —
+// pass the caller's own cap when it only ever uses a bounded tail (the checks
+// runner keeps CHECK_OUTPUT_MAX). `out`/`err` are that tail, with `truncated`
+// set when anything ahead of it was dropped.
+export function run(args, { outFile, onLine, onSpawn, input, maxOut = MAX_CAPTURE } = {}) {
   return new Promise((resolve) => {
     const p = spawn('podman', args, { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     if (onSpawn) onSpawn(p);
@@ -22,10 +40,19 @@ export function run(args, { outFile, onLine, onSpawn, input } = {}) {
     let out = '';
     let err = '';
     let lineBuf = '';
+    let truncated = false;
+    // Keep only the tail, trimmed lazily at 2×maxOut so a long stream pays one
+    // slice per `maxOut` chars streamed rather than one per chunk.
+    const capture = (buf, chunk) => {
+      const next = buf + chunk;
+      if (next.length <= 2 * maxOut) return next;
+      truncated = true;
+      return next.slice(next.length - maxOut);
+    };
     const ws = outFile ? fs.createWriteStream(outFile) : null;
     p.stdout.on('data', (d) => {
       if (ws) ws.write(d);
-      else out += d;
+      else out = capture(out, d);
       if (onLine) {
         lineBuf += d.toString();
         let i;
@@ -34,14 +61,24 @@ export function run(args, { outFile, onLine, onSpawn, input } = {}) {
           lineBuf = lineBuf.slice(i + 1);
           if (line.trim()) onLine(line);
         }
+        // Output that never reaches a newline — a \r progress bar (npm, apt,
+        // curl, playwright) is the normal case — would otherwise grow this
+        // buffer for the whole run, and the indexOf above rescans it on every
+        // chunk, so the cost is quadratic as well as unbounded (measured: 32
+        // MiB of \r-separated output = 817 MiB of heap and 5s of pure rescan;
+        // 256 MiB never finished). Hand it over as a line and start fresh.
+        if (lineBuf.length > MAX_LINE) {
+          onLine(lineBuf);
+          lineBuf = '';
+        }
       }
     });
-    p.stderr.on('data', (d) => (err += d));
-    p.on('error', (e) => resolve({ code: -1, out: '', err: String(e) }));
+    p.stderr.on('data', (d) => (err = capture(err, d)));
+    p.on('error', (e) => resolve({ code: -1, out: '', err: String(e), truncated: false }));
     p.on('close', (code) => {
       if (ws) ws.end();
       if (onLine && lineBuf.trim()) onLine(lineBuf);
-      resolve({ code, out: out.trim(), err: err.trim() });
+      resolve({ code, out: out.trim(), err: err.trim(), truncated });
     });
   });
 }

@@ -13,6 +13,14 @@ import fs from 'node:fs';
 // the first read the cache instead of rebuilding it. The session dies with the
 // orchestrator (its stdio is a child of ours); the first turn after a restart
 // falls back to `--resume` (one unavoidable rebuild) — see orchestrator.js's runTurn.
+
+// How much of the session's stderr to keep. Only the tail is ever read (turn
+// classification, and the error text shown to the human when a turn dies), and a
+// turn can run for hours: accumulating all of it is unbounded growth on the
+// hottest stream in the orchestrator. Same reasoning — and the same shape — as
+// LspClient's bounded stderr in lsp.js.
+const MAX_STDERR = 64 * 1024;
+
 export class ClaudeSession {
   constructor(proc) {
     this.proc = proc;
@@ -32,12 +40,12 @@ export class ClaudeSession {
     this._endTimers = null; // scheduled interrupt/kill for a terminal turn
 
     proc.stdout.on('data', (d) => this._ingest(d));
-    proc.stderr.on('data', (d) => (this._stderr += d));
+    proc.stderr.on('data', (d) => this._appendStderr(d));
     // A spawn failure (e.g. podman missing) fires 'error' with no 'exit' — mark
     // dead and resolve any in-flight turn so runTurn doesn't hang forever.
     proc.on('error', (e) => {
       this.alive = false;
-      this._stderr += String(e);
+      this._appendStderr(String(e));
       this._resolveTurn({ exited: true, code: -1, err: this._stderr.trim(), result: this._lastResult });
     });
     proc.on('exit', (code) => {
@@ -46,6 +54,13 @@ export class ClaudeSession {
       // just before dying) so classification doesn't have to re-read the log.
       this._resolveTurn({ exited: true, code, err: this._stderr.trim(), result: this._lastResult });
     });
+  }
+
+  // Keep the last MAX_STDERR chars, trimmed lazily at 2× so a chatty session
+  // pays one slice per MAX_STDERR chars rather than one per chunk.
+  _appendStderr(chunk) {
+    const next = this._stderr + chunk;
+    this._stderr = next.length > 2 * MAX_STDERR ? next.slice(next.length - MAX_STDERR) : next;
   }
 
   _ingest(d) {

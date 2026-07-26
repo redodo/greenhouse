@@ -75,7 +75,23 @@ const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 const CHECK_OUTPUT_MAX = 16 * 1024;
 const CHECK_STREAM_INTERVAL_MS = 200;
 
+// How much of `claude setup-token` / `claude auth login`'s TUI output we keep
+// while scraping the login URL and the token out of it (beginTokenSetup/
+// beginLogin) — a redrawing TUI streams for as long as the human takes.
+const SETUP_OUTPUT_MAX = 256 * 1024;
+
 const tailString = (s, max) => (s.length > max ? s.slice(s.length - max) : s);
+
+// Append to a buffer that only ever gets read as its last `max` chars, dropping
+// anything older. Trimmed lazily at 2×max so a long stream pays one slice per
+// `max` chars streamed instead of one per chunk. Used wherever the orchestrator
+// reads a stream whose length it does not control — a check's output, the
+// `claude setup-token`/`claude auth login` TUIs — since holding one of those
+// whole is how the process reaches its heap cap (see podman.js's run()).
+const appendTail = (buf, chunk, max) => {
+  const next = buf + chunk;
+  return next.length > 2 * max ? next.slice(next.length - max) : next;
+};
 
 // Run one check's command inside the task container, capturing exit code +
 // output and killing it past `timeoutMs` (podman's run() has no timeout, so we
@@ -89,6 +105,11 @@ function execCheck(container, command, timeoutMs, onLine) {
     let timedOut = false;
     let timer = null;
     run(['exec', container, 'bash', '-lc', `cd /workspace/repo && (${command}) 2>&1`], {
+      // Only the tail is ever persisted or shown, and the command is arbitrary
+      // (`bun run build`, a test suite, a docker build) with a ten-minute leash:
+      // capture no more than we keep, or a chatty check takes the orchestrator's
+      // heap with it.
+      maxOut: CHECK_OUTPUT_MAX,
       onSpawn: (p) => {
         timer = setTimeout(() => {
           timedOut = true;
@@ -105,6 +126,32 @@ function execCheck(container, command, timeoutMs, onLine) {
       resolve({ ...res, timedOut });
     });
   });
+}
+
+// How much of a task's activity log (activity.jsonl, one distilled item per
+// line, appended for the whole life of the task — and of a turn's raw
+// stream-json log, which is every event Claude Code emitted) is read back for
+// the activity feed. These files grow with how much the agent does, so reading
+// one whole (then handing it to the renderer, or snapshotting it into the DB on
+// adopt/merge) grows with it; the feed is a "what is it doing" tail anyway.
+const ACTIVITY_TAIL_BYTES = 4 * 1024 * 1024;
+
+// The last `maxBytes` of a file, as utf8, dropping a leading partial line when
+// the file was longer than that (so the caller only ever sees whole lines).
+// Throws like readFileSync when the file isn't there.
+function readFileTail(filePath, maxBytes) {
+  const size = fs.statSync(filePath).size;
+  if (size <= maxBytes) return fs.readFileSync(filePath, 'utf8');
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(maxBytes);
+    fs.readSync(fd, buf, 0, maxBytes, size - maxBytes);
+    const text = buf.toString('utf8');
+    const nl = text.indexOf('\n');
+    return nl < 0 ? '' : text.slice(nl + 1);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 // Claude Code's own configured model, read from the host's `claude` settings
@@ -1578,7 +1625,9 @@ export class Orchestrator extends EventEmitter {
             this.emit('checks:output', { taskId, checkId: r.id, output: snapshot });
           };
           const { code, out, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS, (line) => {
-            buf += (buf ? '\n' : '') + line;
+            // Bounded to the snapshot size for the same reason execCheck caps
+            // its own capture: `buf` exists only to be tailed below.
+            buf = appendTail(buf, (buf ? '\n' : '') + line, CHECK_OUTPUT_MAX);
             emitSnapshot(false);
           });
           const output = tailString(
@@ -1697,10 +1746,17 @@ export class Orchestrator extends EventEmitter {
   // Read the activity items from the task's workspace: the persisted, timestamped
   // activity.jsonl if present, else distilled from the newest stream log (older
   // tasks). Returns [] if the workspace is gone. Shared by getActivity (live
-  // read) and persistActivity (snapshot before teardown).
+  // read) and persistActivity (snapshot before teardown). Either source is read
+  // only up to its last ACTIVITY_TAIL_BYTES — both files grow with everything
+  // the agent has ever done, and the feed is the recent tail of that anyway
+  // (the stream-log path was already capped to its last 400 items by
+  // distillLog; this stops it having to parse gigabytes to get there).
   readActivityItems(task) {
     try {
-      const text = fs.readFileSync(path.join(task.workspace_dir, 'activity.jsonl'), 'utf8');
+      const text = readFileTail(
+        path.join(task.workspace_dir, 'activity.jsonl'),
+        ACTIVITY_TAIL_BYTES,
+      );
       const items = text
         .split('\n')
         .filter(Boolean)
@@ -1727,7 +1783,7 @@ export class Orchestrator extends EventEmitter {
       return [];
     }
     if (!logs.length) return [];
-    const text = fs.readFileSync(path.join(task.workspace_dir, logs[0].f), 'utf8');
+    const text = readFileTail(path.join(task.workspace_dir, logs[0].f), ACTIVITY_TAIL_BYTES);
     return distillLog(text);
   }
 
@@ -2400,7 +2456,12 @@ export class Orchestrator extends EventEmitter {
     emit('started');
 
     const onChunk = (d) => {
-      buf += d.toString();
+      // An ANSI TUI redraws itself for as long as the human takes to finish in
+      // the browser, so this stream has no natural end: keep only the tail the
+      // scrapers actually read (the URL is matched as it arrives, the token is
+      // printed last), or a slow login grows the buffer — and re-scans all of it
+      // per chunk — until it doesn't fit.
+      buf = appendTail(buf, d, SETUP_OUTPUT_MAX);
       if (!urlSent) {
         const url = extractUrl(buf);
         if (url) {
@@ -2479,7 +2540,12 @@ export class Orchestrator extends EventEmitter {
     emit('started');
 
     const onChunk = (d) => {
-      buf += d.toString();
+      // An ANSI TUI redraws itself for as long as the human takes to finish in
+      // the browser, so this stream has no natural end: keep only the tail the
+      // scrapers actually read (the URL is matched as it arrives, the token is
+      // printed last), or a slow login grows the buffer — and re-scans all of it
+      // per chunk — until it doesn't fit.
+      buf = appendTail(buf, d, SETUP_OUTPUT_MAX);
       if (!urlSent) {
         const url = extractUrl(buf);
         if (url) {
