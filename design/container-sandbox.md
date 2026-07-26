@@ -103,6 +103,88 @@ hash of the base image + file content, so unrelated repos/tasks share a
 cached build whenever their extension is byte-identical, and an edited file
 triggers exactly one rebuild.
 
+#### Why a content-hash label *and* podman's layer cache
+
+Podman/Buildah caches layers exactly like Docker does, and we lean on it — that's
+what the `CLAUDE_CODE_NONCE` build-arg manipulates, and it's why the `COPY`
+ordering below matters. The two caches answer different questions: **podman's
+decides how much of a build to redo, ours decides whether to run a build at
+all.** Always building instead (the `docker compose run --build` model) breaks on
+three counts, the first two measured:
+
+- **The layer cache can't see inputs that aren't in the build context.** A
+  fully-cached rebuild reuses `RUN npm install -g @anthropic-ai/claude-code`
+  forever — same layer, registry never re-checked, however many releases land
+  (verified: a `RUN` writing a timestamp kept its original value across
+  rebuilds). `CLAUDE_CODE_NONCE` and the base image's `srchash` exist precisely
+  to bust a layer whose *text* is stable but whose *result* isn't. Note that this
+  particular case is self-inflicted and fixable: **pinning** the version
+  (`npm install -g @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION`, resolved once
+  from the registry and persisted in settings, bumped by the sidebar's Update
+  action) puts the real input *in* the instruction text, at which point the layer
+  cache invalidates correctly on its own and the nonce can go away. The two
+  bullets below are the ones that would remain.
+- **The layer cache is host-local, ephemeral and prunable; the label rides the
+  image.** After a `builder prune` an "unchanged" build re-ran every layer
+  (verified) — for the real image that's apt + several `npm -g` installs + a
+  126MB download, on the task-launch path. With the label we don't build: the
+  already-tagged image just runs. It also survives `podman image prune` and
+  moving between hosts, which a build cache doesn't.
+- **The hash is an identity, not only a cache.** `…:real-project-<hash>` names
+  image *content*, so unrelated repos with byte-identical extensions share one
+  build, and two concurrent launches (a task and a review peek) can never race on
+  a mutable per-project tag — one of them rewriting what the other is starting.
+
+Cost of the check itself: one `podman inspect` of a label, ~0.01s, against ~0.6s
+for a no-op cached build of a *toy* image (bigger for ours, and that's the happy
+path — the pruned-cache path is minutes).
+
+For the dependency manifests below, note what our key does *not* buy: podman
+keys a `COPY` layer on file content, so an edited lockfile would invalidate the
+install step even without it (verified). What the key adds there is the same as
+everywhere else — skipping the build decision, and a deterministic tag.
+
+#### The repo's own dependency manifests are in the build context
+
+Layering *system* packages needs nothing from the repo, but pre-installing the
+repo's **own** dependencies (`bun install`, `uv sync`, `cargo fetch`, …) needs
+the files that pin them — and the build context is otherwise empty. So before
+each build the orchestrator stages every dependency manifest and lockfile
+committed at the base tip (`orchestrator/src/git.js`'s
+`readProjectDepManifests` — `package.json`, `bun.lock`, `uv.lock`, `Cargo.lock`,
+`go.sum`, … anywhere in the tree, minus vendored trees like `node_modules/`)
+into the context, and copies them into the image at **`$GREENHOUSE_DEPS`**
+(`/opt/greenhouse/deps`), each file keeping its repo-relative path. The
+project's body can then install against them — this repo's own extension does:
+
+```
+ENV BUN_INSTALL_CACHE_DIR=/opt/bun-cache
+RUN cd "$GREENHOUSE_DEPS/app" && bun install --frozen-lockfile && rm -rf node_modules
+```
+
+![What a derived project image is built from, and what invalidates it](./project-image-inputs.svg)
+
+**Manifests only, never the tree** — that restriction is the mechanism, not a
+safety rail. The derived image's cache tag folds in the staged files' *blob
+SHAs*, so it changes when a dependency pin changes and at no other time: staging
+the whole tree would rebuild the image on every commit, and staging nothing
+leaves a project unable to install its own dependencies at all. Being
+content-addressed (not commit- or mtime-addressed) also means reverting a pin
+lands back on the already-built image.
+
+What this buys a project is a warm **cache**, not a shipped `node_modules`:
+`/workspace` is a bind mount and the clone is created inside it at container
+start, so nothing baked at the clone's path is visible to a task. The install in
+the clone still runs — it just resolves from disk instead of the network (for
+`app/`: 1.06s and zero bytes fetched, against 1.49s and ~126MB per task before).
+
+One deliberate cost: the synthesized `COPY` sits *above* the project's body
+(which can't `COPY` for itself), so a changed lockfile invalidates that project's whole
+layer stack rather than just its install step. The alternative — a second
+derived image holding only the install, so the expensive `apt`/`npm -g` layers
+survive — buys a faster rebuild of a rare event with a second image and a second
+config file, and isn't worth it yet.
+
 A sibling manifest, **`.greenhouse/checks.yaml`**, defines the repo's CI checks —
 shell commands run inside this container after each submission and surfaced in
 the review's Checks tab ([`orchestrator.md`](./orchestrator.md) §12). Unlike the Containerfile it is
@@ -157,7 +239,9 @@ container a Containerfile `RUN` executes in during `podman build` — the task
 container gets `--privileged`/Docker-in-Docker, the RW workspace bind mount,
 the RO host `.git` mount, an OAuth token in its env, and (like the build,
 see below) no network egress restriction actually implemented yet; the build
-gets none of that, just an empty build context. So a bad `RUN` line can't do
+gets none of that — its build context holds the repo's committed dependency
+manifests (read from the base tip, same as the Containerfile itself) and
+nothing else. So a bad `RUN` line can't do
 anything the agent couldn't already do in a normal turn — it doesn't need
 `.greenhouse/Containerfile` to run arbitrary shell against this host.
 

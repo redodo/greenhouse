@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 
 // Resolve a directory git can operate in from whatever the user gave as the
@@ -617,6 +618,91 @@ export function readProjectConfigFile(repoDir, ref, name) {
 
 export function readProjectContainerfile(repoDir, baseBranch) {
   return readProjectConfigFile(repoDir, baseBranch, 'Containerfile');
+}
+
+// Dependency manifests/lockfiles a project's Containerfile extension may want at
+// build time, so it can pre-install the repo's OWN dependencies (`bun install`,
+// `uv sync`, `cargo fetch`, …) and not just system packages. Basenames only —
+// matched anywhere in the tree, so a monorepo's per-package manifests all come
+// along.
+const DEP_MANIFEST_FILES = new Set([
+  'package.json', 'bun.lock', 'bun.lockb', 'package-lock.json', 'npm-shrinkwrap.json',
+  'yarn.lock', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc',
+  'pyproject.toml', 'uv.lock', 'poetry.lock', 'Pipfile', 'Pipfile.lock', 'requirements.txt',
+  'Cargo.toml', 'Cargo.lock', 'go.mod', 'go.sum',
+  'Gemfile', 'Gemfile.lock', 'composer.json', 'composer.lock', 'mix.exs', 'mix.lock',
+]);
+
+// A manifest inside a vendored dependency tree describes a *dependency*, not
+// this repo, and is already pinned by the lockfile above it — staging those
+// would bloat the context and make the image rebuild on things that aren't
+// this repo's pins. (Usually they aren't committed at all; some repos do.)
+const VENDORED_DIRS = new Set(['node_modules', 'vendor', 'bower_components', 'third_party', '.venv', 'venv']);
+
+// Same `git cat-file` as git(), but keeping stdout as raw bytes: a lockfile can
+// be binary (bun.lockb), and utf8-decoding one would corrupt it.
+function gitBlob(repoDir, sha) {
+  const r = spawnSync('git', ['-C', repoDir, 'cat-file', 'blob', sha], { maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`git cat-file blob ${sha} failed: ${String(r.stderr || '').trim()}`);
+  return r.stdout;
+}
+
+// Every dependency manifest committed at `ref`, as the build context for that
+// project's derived image (podman.js's ensureProjectImage): a `key` to fold into
+// the image's cache tag, and a `stage()` that writes the files out — called only
+// when a build actually runs, so a cache hit costs one `git ls-tree` and reads no
+// blobs.
+//
+// Manifests only, never the whole tree, and that's the point of the mechanism:
+// the derived image's cache key folds in `key`, so it must change when a
+// dependency pin changes and *not* when anything else does. Staging the tree
+// would rebuild the image on every commit; staging nothing leaves a project
+// unable to install its own dependencies at all (the build context is otherwise
+// empty — design/container-sandbox.md §3.1).
+//
+// `key` is content-addressed: it's the blob SHA (not the file's mtime, and not
+// the commit) paired with each path, so it's identical for two commits that
+// leave the manifests alone, and different the moment one byte of one changes.
+// Read from the same ref as the Containerfile — the BASE tip for a task — so a
+// pin the agent bumps mid-task doesn't silently re-cut its own sandbox.
+export function readProjectDepManifests(repoDir, ref) {
+  const files = [];
+  // -z: NUL-separated records, and no path quoting/escaping to undo.
+  const r = git(repoDir, ['ls-tree', '-r', '-z', ref]);
+  if (r.code === 0) {
+    for (const entry of r.out.split('\0')) {
+      const tab = entry.indexOf('\t'); // "<mode> <type> <sha>\t<path>"
+      if (tab < 0) continue;
+      const [mode, type, blob] = entry.slice(0, tab).split(' ');
+      // Regular files only (100644/100755). A symlinked manifest's blob is its
+      // target *path*, which staged as a file is a manifest that parses as
+      // garbage — skip it and let the install fail on the missing file instead.
+      if (type !== 'blob' || !mode.startsWith('100')) continue;
+      const filePath = entry.slice(tab + 1);
+      const dirs = filePath.split('/');
+      if (!DEP_MANIFEST_FILES.has(dirs.pop())) continue;
+      // `..` can't appear in a valid git tree, but stage() writes these paths to
+      // a host directory, so don't take that on trust.
+      if (dirs.some((d) => d === '..' || VENDORED_DIRS.has(d))) continue;
+      files.push({ path: filePath, blob });
+    }
+    files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
+  return {
+    files,
+    key: files.map((f) => `${f.blob} ${f.path}`).join('\n'),
+    // Write them into `destDir`, keeping their repo-relative paths, so a
+    // Containerfile finds `app/bun.lock` next to `app/package.json` exactly as
+    // its install command expects. Returns the paths staged.
+    stage(destDir) {
+      for (const f of files) {
+        const dest = path.join(destDir, f.path);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, gitBlob(repoDir, f.blob));
+      }
+      return files.map((f) => f.path);
+    },
+  };
 }
 
 // `<project-config-dir>/lsp.json` — the language→server registry a repo commits

@@ -49,6 +49,7 @@ import {
   resolveBaseTip,
   listBranches as gitListBranches,
   readProjectContainerfile,
+  readProjectDepManifests,
   readProjectLspServers,
   listTrackedFiles,
   searchWorkingTree,
@@ -1408,7 +1409,7 @@ export class Orchestrator extends EventEmitter {
           const body = readProjectContainerfile(repoDir, ref);
           if (!body) return this.config.image;
           validateProjectContainerfile(body);
-          return ensureProjectImage(this.config.image, body);
+          return ensureProjectImage(this.config.image, body, readProjectDepManifests(repoDir, ref));
         })();
         const done = () => { inflight = null; };
         inflight.then(done, done);
@@ -3246,13 +3247,22 @@ export class Orchestrator extends EventEmitter {
       // only (git.js's readProjectContainerfile), never the task branch, so the
       // agent can't alter its own sandbox without a human merging the change
       // into base first. Falls back to the plain base image when absent.
+      // Alongside it goes the repo's own dependency manifests (same ref, same
+      // reason), so that Containerfile can pre-install the project's
+      // dependencies — and so the derived image is rebuilt when one of those
+      // pins moves, not on every commit.
       let image = this.config.image;
-      const projectContainerfile = readProjectContainerfile(this.hostRepoDir(task), task.base_branch);
+      const hostRepoDir = this.hostRepoDir(task);
+      const projectContainerfile = readProjectContainerfile(hostRepoDir, task.base_branch);
       if (projectContainerfile) {
         validateProjectContainerfile(projectContainerfile);
         this.updateTask(task.id, { phase: 'building_image' });
         this.emit('task:updated', this.getTask(task.id));
-        image = await ensureProjectImage(this.config.image, projectContainerfile);
+        image = await ensureProjectImage(
+          this.config.image,
+          projectContainerfile,
+          readProjectDepManifests(hostRepoDir, task.base_branch),
+        );
       }
 
       this.updateTask(task.id, { phase: 'launching' });

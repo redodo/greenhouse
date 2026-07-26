@@ -242,6 +242,15 @@ const CACHE_LABELS_FMT =
 // image itself as a label (not a side file), so it survives across hosts and
 // `podman image prune`.
 //
+// This hash does NOT duplicate Buildah/Docker's layer cache — see
+// design/container-sandbox.md §3.1 "Why a content-hash label *and* podman's
+// layer cache" for the full argument. In short: theirs decides how much of a
+// build to redo, ours decides whether to run a build at all. Always building
+// instead can't notice a layer whose inputs aren't in the build context (the
+// unpinned `npm install -g` below — hence claudeNonce, which a pinned
+// CLAUDE_CODE_VERSION would make unnecessary), and after a build-cache prune an
+// "unchanged" rebuild re-runs every layer, on the task-launch path.
+//
 // claudeNonce is a separate, independent cache key: bumped by the app's
 // "Update Claude Code" action (Orchestrator#updateClaudeCode) whenever a
 // newer npm release is available. It's threaded into the Containerfile as
@@ -304,6 +313,42 @@ export function validateProjectContainerfile(content) {
   }
 }
 
+// Where the repo's dependency manifests are staged in the derived image, and the
+// env var a project's Containerfile extension reads to find them. A fixed system
+// path (not under $HOME or /workspace) for the same reason as the base image's
+// uv/Playwright dirs: the entrypoint rewrites HOME to the workspace bind mount at
+// runtime, and /workspace is a bind mount that shadows anything baked at that
+// path anyway.
+const DEPS_CONTEXT_SUBDIR = 'deps';
+export const DEPS_IMAGE_DIR = '/opt/greenhouse/deps';
+
+// The Containerfile actually built for a derived project image: the synthesized
+// `FROM` + dependency-manifest context, then the project's own body verbatim.
+//
+// The project body can't `COPY` (validateProjectContainerfile), so the manifests
+// git.js's readProjectDepManifests staged into the build context are copied in
+// here, ahead of the body, together with the `$GREENHOUSE_DEPS` that names where
+// they landed — which is the whole interface a project uses:
+//
+//   RUN cd "$GREENHOUSE_DEPS/app" && bun install --frozen-lockfile
+//
+// Both lines are unconditional, so a project that installs nothing still gets a
+// stable, byte-identical Containerfile (and keeps sharing a cached image with
+// every other project whose body matches). Note the ordering cost: because the
+// COPY sits above the body, a changed manifest invalidates the *whole* body's
+// layer cache, not just the install step — one full rebuild of that project's
+// layers per dependency-pin change, which is the trade for not needing a second
+// image (and second config file) to hold the install step on its own.
+export function renderProjectContainerfile(baseImage, containerfileBody) {
+  return [
+    `FROM ${baseImage}`,
+    `COPY ${DEPS_CONTEXT_SUBDIR} ${DEPS_IMAGE_DIR}`,
+    `ENV GREENHOUSE_DEPS=${DEPS_IMAGE_DIR}`,
+    containerfileBody,
+    '',
+  ].join('\n');
+}
+
 // Build (or reuse a cached) derived image = `baseImage` + a project's
 // Containerfile extension body layered on top. Tagged deterministically from
 // a hash of both, so unchanged (baseImage, containerfileBody) pairs skip the
@@ -311,6 +356,12 @@ export function validateProjectContainerfile(content) {
 // instead of baked into the shared base image. Returns the resolved image tag
 // to run. Caller must have already validated `containerfileBody`
 // (validateProjectContainerfile).
+//
+// `deps` (git.js's readProjectDepManifests, optional) is the repo's own
+// dependency manifests: its `key` joins the cache key, so an image that
+// pre-installs dependencies is rebuilt when a lockfile changes and at no other
+// time, and its `stage()` is called only on a real build — a cache hit never
+// reads a blob.
 //
 // The hash also folds in `baseImage`'s own cache-key labels (adoption.srchash
 // + adoption.claudenonce, the same ones ensureImage stamps on). Without it,
@@ -322,10 +373,11 @@ export function validateProjectContainerfile(content) {
 // extension (this repo included — see `.greenhouse/Containerfile`) would keep
 // running whatever the base image looked like the first time its derived
 // image was built, however many times ensureImage rebuilt the base since.
-export async function ensureProjectImage(baseImage, containerfileBody) {
+export async function ensureProjectImage(baseImage, containerfileBody, deps = null) {
   const { out: baseCacheKey } = await run(['inspect', '-f', CACHE_LABELS_FMT, baseImage]);
   const hash = crypto.createHash('sha256')
     .update(baseImage).update(baseCacheKey.trim()).update(containerfileBody)
+    .update(deps?.key || '')
     .digest('hex').slice(0, 16);
   const [repo, tag = 'latest'] = baseImage.split(':');
   const projectImage = `${repo}:${tag}-project-${hash}`;
@@ -337,7 +389,17 @@ export async function ensureProjectImage(baseImage, containerfileBody) {
 
   const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-project-image-'));
   try {
-    fs.writeFileSync(path.join(buildDir, 'Containerfile'), `FROM ${baseImage}\n${containerfileBody}\n`);
+    // The context is otherwise empty: the repo's dependency manifests, and a
+    // listing of them so the dir exists (COPY needs a source) even for a repo
+    // that has none, and so the image itself records what it was built against.
+    const depsDir = path.join(buildDir, DEPS_CONTEXT_SUBDIR);
+    fs.mkdirSync(depsDir, { recursive: true });
+    const staged = deps ? deps.stage(depsDir) : [];
+    fs.writeFileSync(path.join(depsDir, 'MANIFESTS'), `${staged.join('\n')}\n`);
+    fs.writeFileSync(
+      path.join(buildDir, 'Containerfile'),
+      renderProjectContainerfile(baseImage, containerfileBody),
+    );
     const { code, err } = await run([
       'build',
       '--label', `adoption.projecthash=${hash}`,
