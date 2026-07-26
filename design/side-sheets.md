@@ -99,8 +99,10 @@ this sheet" shouldn't appear and disappear depending on how deep you happen to
 be, and two ways out of one sheet costs nothing.
 
 **One width, and it's the reviewer's.** Every kind is exactly as wide as every
-other (`--sheet-w`, dragged by the handle on the frontmost sheet's left edge and
-remembered in `localStorage`, the same gesture as the sidebar's resizer), so the
+other (dragged by the handle on the frontmost sheet's left edge and remembered in
+`localStorage`, the same gesture as the sidebar's resizer — written onto the
+panels themselves, for the reason in
+[sheet-resize-perf.md](./sheet-resize-perf.md)), so the
 only thing visible left of the top sheet is the 14px-per-level trail, and
 stepping back lands on the configured width again. Per-kind widths were the
 earlier model and they broke the illusion: a narrower kind pushed onto a wider

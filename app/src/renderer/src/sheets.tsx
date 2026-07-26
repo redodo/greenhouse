@@ -203,25 +203,40 @@ function storedSheetWidth(): number {
   return clampSheetWidth(Number.isFinite(v) && v > 0 ? v : SHEET_W_DEFAULT);
 }
 
-// The width lives in a CSS variable, not React state: a drag then repaints every
-// sheet in the stack (and the check sheet, which isn't in one) at once without
-// re-rendering any of them, and there's no state to thread through panels that
-// don't otherwise care.
-function applySheetWidth(w: number): void {
-  document.documentElement.style.setProperty('--sheet-w', `${w}px`);
+// The width is written straight onto the sheet elements — an inline `width`, not
+// React state and not a custom property on the document root. A drag then
+// repaints every sheet in the stack (and the check sheet, which isn't in one) at
+// once without re-rendering any of them, and there's no state to thread through
+// panels that don't otherwise care.
+//
+// It used to be `--sheet-w` on <html>, which is what made dragging a sheet
+// crawl: a custom property is inherited, so writing it on the root marks the
+// style of *every node in the document* dirty — the entire review diff behind
+// the scrim included — and Chromium then recalculates all of it, once per
+// mousemove, to resize one fixed-position panel. Measured on a review-sized
+// document that was 189ms per frame, 163 of them style recalc; writing the width
+// on the panels instead is 42ms with recalc all but gone — an inline width is
+// inherited by nothing, so only the panel's own box is dirtied and the drag costs
+// one layout of the sheet, which is the work the reviewer actually asked for. See
+// design/sheet-resize-perf.md and scripts/bench-sheet-resize.sh.
+//
+// The current width lives here so it's one value shared by the imperative writes
+// and by the render below (a sheet pushed onto the stack mid-session must mount
+// at the dragged width, not the stored one).
+let sheetWidth = 0;
+
+function currentSheetWidth(): number {
+  if (!sheetWidth) sheetWidth = storedSheetWidth();
+  return sheetWidth;
 }
 
-// Set once per session, during the first sheet's render rather than in an
-// effect — an effect runs after paint, so the first sheet would flash at the
-// default width before snapping to the stored one.
-let widthApplied = false;
+function applySheetWidth(w: number): void {
+  sheetWidth = w;
+  for (const el of document.querySelectorAll<HTMLElement>('.sheet-panel')) el.style.width = `${w}px`;
+}
 
-// Wires the variable up and returns the drag handler for a sheet's left edge.
-function useSheetWidth(): (e: React.MouseEvent) => void {
-  if (!widthApplied) {
-    widthApplied = true;
-    applySheetWidth(storedSheetWidth());
-  }
+// Wires the width up and returns the drag handler for a sheet's left edge.
+function useSheetWidth(): { width: number; startResize: (e: React.MouseEvent) => void } {
   // Shrinking the window can push the stored width past the gutter; re-clamping
   // keeps the strip exposed without forgetting what the reviewer picked.
   React.useEffect(() => {
@@ -230,23 +245,29 @@ function useSheetWidth(): (e: React.MouseEvent) => void {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  return (e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = storedSheetWidth();
-    const widthAt = (ev: MouseEvent): number => clampSheetWidth(startW - (ev.clientX - startX));
-    const onMove = (ev: MouseEvent): void => applySheetWidth(widthAt(ev));
-    const onUp = (ev: MouseEvent): void => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      const w = widthAt(ev);
-      applySheetWidth(w);
-      localStorage.setItem(SHEET_W_KEY, String(w));
-    };
-    document.body.style.cursor = 'col-resize';
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+  return {
+    // Rendered by the panel itself rather than applied in an effect: an effect
+    // runs after paint, so a sheet would flash at the stylesheet's default width
+    // before snapping to the reviewer's.
+    width: currentSheetWidth(),
+    startResize: (e: React.MouseEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = currentSheetWidth();
+      const widthAt = (ev: MouseEvent): number => clampSheetWidth(startW - (ev.clientX - startX));
+      const onMove = (ev: MouseEvent): void => applySheetWidth(widthAt(ev));
+      const onUp = (ev: MouseEvent): void => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.style.cursor = '';
+        const w = widthAt(ev);
+        applySheetWidth(w);
+        localStorage.setItem(SHEET_W_KEY, String(w));
+      };
+      document.body.style.cursor = 'col-resize';
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
   };
 }
 
@@ -322,7 +343,7 @@ export function SheetPanel({
   bodyClassName?: string;
   children: React.ReactNode;
 }): React.ReactElement {
-  const startResize = useSheetWidth();
+  const { width, startResize } = useSheetWidth();
   return (
     <div
       className={`sheet-slot${active ? '' : ' inactive'}${leaving ? ' leaving' : ''}`}
@@ -334,6 +355,7 @@ export function SheetPanel({
     >
       <aside
         className={`sheet-panel sheet-${kind}${leaving ? ' closing' : ''}`}
+        style={{ width }}
         role="dialog"
         aria-label={ariaLabel}
       >

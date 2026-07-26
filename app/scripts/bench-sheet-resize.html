@@ -1,0 +1,85 @@
+<!doctype html>
+<!--
+  Benchmark harness for dragging a side sheet's width (sheets.tsx's
+  useSheetWidth). Like harness-doc-sheet.html it mounts the REAL components and
+  loads the real production stylesheet — the sheet, its code table and the drag
+  handler are the actual app, so what's measured is the app's own layout cost.
+  The referenced ./bench-sheet-resize.bundle.js is built on the fly by
+  scripts/bench-sheet-resize.sh (esbuild, gitignored output); it is not checked
+  in.
+
+  It's also servable — `scripts/bench-sheet-resize.sh --serve [port]` — so the
+  drag can be *felt* rather than only measured, with the checkbox switching the
+  width back to the way it used to be written.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family: 'IBM Plex Sans', system-ui, sans-serif;
+      }
+      /* The review the sheet is opened over: enough diff to stand in for a big
+         one, in the real `.lines` markup. */
+      #backdrop .file {
+        margin: 0 12px 10px;
+        border: 1px solid var(--border);
+      }
+      #backdrop .file-head {
+        padding: 6px 10px;
+        background: var(--panel2);
+        font-size: 12px;
+      }
+      /* Reconstructs the pre-fix mechanism — the panel taking its width from an
+         inherited custom property — so it can be measured next to the current
+         one. `!important` because the panel now carries its width as an inline
+         style, which a plain class rule would lose to. */
+      body.bench-var-width .sheet-panel {
+        width: var(--sheet-w, 800px) !important;
+      }
+      /* The live-demo control, over the backdrop and left of the sheet. */
+      #controls {
+        position: fixed;
+        top: 24px;
+        left: 24px;
+        z-index: 10;
+        max-width: 300px;
+        padding: 14px 16px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      #controls .checkbox-field {
+        margin: 0;
+      }
+      #controls .hint {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="backdrop"></div>
+    <div id="controls">
+      <label class="checkbox-field">
+        <input type="checkbox" id="old-mechanism" />
+        <span>
+          <strong>Resize the old way</strong>
+          <span class="hint">
+            Drag the sheet's left edge. Unchecked is this branch: the width is
+            written on the sheet panels. Checked restores the previous write — the
+            same width, as a custom property on the document root, which dirties
+            the style of every node behind the scrim too.
+          </span>
+        </span>
+      </label>
+    </div>
+    <div id="root"></div>
+    <script src="./bench-sheet-resize.bundle.js"></script>
+  </body>
+</html>

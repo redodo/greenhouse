@@ -6608,7 +6608,8 @@ code {
    the top is nudged 14px further left, revealing a stepped trail) while the
    panel inside plays the right-edge slide. Two transforms on two elements so
    they compose: the slot glides between depths, the panel slides in/out.
-   Every kind is the same width (--sheet-w, dragged by the reviewer), so the
+   Every kind is the same width (dragged by the reviewer, written onto the panels
+   by sheets.tsx's useSheetWidth), so the
    only thing showing left of the frontmost sheet is the stepped trail. */
 .sheet-scrim {
   background: rgba(0, 0, 0, 0.32);
@@ -6643,9 +6644,11 @@ code {
 }
 .sheet-panel {
   position: relative; /* laid out by the flex slot; anchors the resize handle */
-  /* One width for every kind, set by dragging any sheet's left edge and kept in
-     --sheet-w by sheets.tsx (fallback for the first paint only). */
-  width: var(--sheet-w, 800px);
+  /* One width for every kind, set by dragging any sheet's left edge — sheets.tsx
+     writes it as an inline width on each panel (deliberately, so a drag dirties
+     nothing but the panels; see its useSheetWidth). This is only the default for
+     a panel rendered outside that hook, and it matches SHEET_W_DEFAULT. */
+  width: 800px;
   height: 100vh;
   max-height: 100vh;
   display: flex;

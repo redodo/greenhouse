@@ -194,6 +194,14 @@ text as `ReviewView` state) and `bench-review-reload.sh` (an open review
 reloading on every `task:updated` the orchestrator broadcasts while the agent
 works).
 
+`bench-sheet-resize.sh` is the one that isn't synthetic: it esbuild-bundles a
+harness that mounts the **real** sheet stack over a review-sized diff and drags
+the real handle, so the drag being measured is the app's own
+(`design/sheet-resize-perf.md` has the numbers). It also serves that harness —
+`bash scripts/bench-sheet-resize.sh --serve 30000` — so the drag can be felt in
+a browser, with a checkbox that switches the width back to the way it used to be
+written.
+
 ## Token (subscription auth)
 
 Header **🔑 Token** opens the token panel (a banner also nags if none is set):
