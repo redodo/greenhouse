@@ -6463,7 +6463,8 @@ code {
    the top is nudged 14px further left, revealing a stepped trail) while the
    panel inside plays the right-edge slide. Two transforms on two elements so
    they compose: the slot glides between depths, the panel slides in/out.
-   `kind` only sets the width — a peek is always as wide as another peek. */
+   Every kind is the same width (--sheet-w, dragged by the reviewer), so the
+   only thing showing left of the frontmost sheet is the stepped trail. */
 .sheet-scrim {
   background: rgba(0, 0, 0, 0.32);
 }
@@ -6489,9 +6490,10 @@ code {
   transition: background 180ms ease;
 }
 .sheet-panel {
-  position: static; /* laid out by the flex slot */
-  width: 800px;
-  max-width: 94vw;
+  position: relative; /* laid out by the flex slot; anchors the resize handle */
+  /* One width for every kind, set by dragging any sheet's left edge and kept in
+     --sheet-w by sheets.tsx (fallback for the first paint only). */
+  width: var(--sheet-w, 800px);
   height: 100vh;
   max-height: 100vh;
   display: flex;
@@ -6501,13 +6503,20 @@ code {
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
   animation: sheet-in-right 220ms var(--m3-emphasized-decelerate);
 }
-.sheet-panel.sheet-file {
-  width: 720px;
-  max-width: 92vw;
+/* The drag handle on the frontmost sheet's left edge — the sidebar's .resizer,
+   docked the other way round. */
+.sheet-resizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 6;
 }
-.sheet-panel.sheet-check {
-  width: 640px;
-  max-width: 92vw;
+.sheet-resizer:hover,
+.sheet-resizer:active {
+  background: var(--accent);
 }
 .sheet-panel.closing {
   animation: sheet-out-right 160ms var(--m3-emphasized-accelerate) forwards;
@@ -6845,7 +6854,7 @@ code {
     animation: none;
   }
 }
-/* The chat sheet is a peek-width .sheet-panel like any other, so only its body
+/* The chat sheet is a .sheet-panel like any other, so only its body
    differs: a snippet on top, the conversation under it, and a composer pinned to
    the bottom of the sheet. */
 .dd-title {

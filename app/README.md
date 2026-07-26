@@ -127,6 +127,7 @@ of booting the app, so no orchestrator/task is needed:
 bash scripts/screenshot-image-flip.sh out.gif                        # click-to-enlarge FLIP
 bash scripts/screenshot-doc-sheet.sh out.gif                         # doc reference → side sheet
 bash scripts/screenshot-deep-dive.sh out.gif                         # select code → ask the agent → answer
+bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 
@@ -134,7 +135,11 @@ HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.pn
 press/move/release rather than a scripted `Selection` call, so the gesture it
 captures is the one a human makes — and it writes `-button.png` / `-asked.png` /
 `-answered.png` alongside the gif for the three states worth showing on their
-own.
+own. `screenshot-sheet-stack.sh` is the same idea for the side-sheet stack: it
+overrides the viewport (Electron's default-app window is 800×600, narrower than
+the sheet-width clamp allows for), builds the trail with real clicks and then
+press-move-releases the resize handle, writing `-stacked.png` / `-wide.png` /
+`-back.png`.
 
 ## Benchmarking scroll jank (headless)
 

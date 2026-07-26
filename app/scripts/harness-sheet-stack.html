@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Interactive harness for the side-sheet stack (sheet-stack.tsx / sheets.tsx):
+  a real SheetStack over a real code surface, so the trail's geometry — every
+  kind at one width, each covered level stepped 14px left — and the drag-resize
+  of that width can be driven and captured without a live orchestrator, an LSP
+  index or podman. Mounts the REAL panels (PeekPanel, FilePanel) against stubbed
+  IPC; everything visual below that is production code, including the real
+  stylesheet. ./harness-sheet-stack.bundle.js is built on the fly by
+  scripts/screenshot-sheet-stack.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        padding: 28px;
+        max-width: 560px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-sheet-stack.bundle.js"></script>
+  </body>
+</html>

@@ -82,6 +82,15 @@ the trail rather than replacing it or portaling a second scrim: the levels below
 slide left 14px each, dim, and a click of an exposed edge pops back to that
 level. Escape steps back one; from the root it closes.
 
+**One width, and it's the reviewer's.** Every kind is exactly as wide as every
+other (`--sheet-w`, dragged by the handle on the frontmost sheet's left edge and
+remembered in `localStorage`, the same gesture as the sidebar's resizer), so the
+only thing visible left of the top sheet is the 14px-per-level trail, and
+stepping back lands on the configured width again. Per-kind widths were the
+earlier model and they broke the illusion: a narrower kind pushed onto a wider
+one left a slab of the covered sheet showing, which reads as two overlapping
+panels rather than a stack.
+
 The consequence is the point. The trail is *whatever the reviewer followed* —
 diff → peek → the file that definition lives in → a peek of something in it → a
 question about a span of that — and none of those steps needed to know about the

@@ -164,6 +164,78 @@ export function useCodeSheets(source: LspSource | null): CodeSheets | null {
 // Shared so the stack's timers and the CSS can't drift apart.
 export const SHEET_OUT_MS = 180;
 
+// ---- One width, the reviewer's ---------------------------------------------
+
+// Every sheet is the same width, and that width is the reviewer's to set (drag
+// the frontmost sheet's left edge, exactly like the sidebar's `.resizer`).
+// Per-kind widths were the old model, and they made the trail unreadable: a
+// narrower sheet on top of a wider one left a 90px slab of the covered sheet
+// showing instead of the 14px step, so a file sheet over a peek didn't read as
+// stacked at all. With one width, the only thing left of the top sheet is the
+// fan-out — and stepping back always returns to the configured width.
+export const SHEET_W_MIN = 420;
+const SHEET_W_DEFAULT = 800;
+const SHEET_W_KEY = 'sheetW';
+// Never let a sheet cover the whole window: the strip left of it is what the
+// scrim-click dismiss and the covered sheets' edges live in.
+const SHEET_W_GUTTER = 120;
+
+export function clampSheetWidth(w: number): number {
+  return Math.min(Math.max(Math.round(w), SHEET_W_MIN), Math.max(SHEET_W_MIN, window.innerWidth - SHEET_W_GUTTER));
+}
+
+function storedSheetWidth(): number {
+  const v = Number(localStorage.getItem(SHEET_W_KEY));
+  return clampSheetWidth(Number.isFinite(v) && v > 0 ? v : SHEET_W_DEFAULT);
+}
+
+// The width lives in a CSS variable, not React state: a drag then repaints every
+// sheet in the stack (and the check sheet, which isn't in one) at once without
+// re-rendering any of them, and there's no state to thread through panels that
+// don't otherwise care.
+function applySheetWidth(w: number): void {
+  document.documentElement.style.setProperty('--sheet-w', `${w}px`);
+}
+
+// Set once per session, during the first sheet's render rather than in an
+// effect — an effect runs after paint, so the first sheet would flash at the
+// default width before snapping to the stored one.
+let widthApplied = false;
+
+// Wires the variable up and returns the drag handler for a sheet's left edge.
+function useSheetWidth(): (e: React.MouseEvent) => void {
+  if (!widthApplied) {
+    widthApplied = true;
+    applySheetWidth(storedSheetWidth());
+  }
+  // Shrinking the window can push the stored width past the gutter; re-clamping
+  // keeps the strip exposed without forgetting what the reviewer picked.
+  React.useEffect(() => {
+    const onResize = (): void => applySheetWidth(storedSheetWidth());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  return (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = storedSheetWidth();
+    const widthAt = (ev: MouseEvent): number => clampSheetWidth(startW - (ev.clientX - startX));
+    const onMove = (ev: MouseEvent): void => applySheetWidth(widthAt(ev));
+    const onUp = (ev: MouseEvent): void => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      const w = widthAt(ev);
+      applySheetWidth(w);
+      localStorage.setItem(SHEET_W_KEY, String(w));
+    };
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+}
+
 // ---- Shared chrome --------------------------------------------------------
 
 // The scrim every sheet stack sits on: one fixed backdrop, portaled to the body
@@ -223,9 +295,8 @@ export function SheetPanel({
   onActivate,
   children,
 }: SheetFrameProps & {
-  // Width + body variant, emitted as `sheet-<kind>` / `sheet-body-<kind>`. Not a
-  // visual detail the caller can pick freely — the kinds are the sheet kinds, so
-  // a peek is always as wide as another peek.
+  // Body variant, emitted as `sheet-<kind>` / `sheet-body-<kind>`. Not a width:
+  // every sheet is as wide as the reviewer set the sheets to be.
   kind: 'peek' | 'file' | 'check';
   title: React.ReactNode;
   // Where this sheet's subject lives, right of the title (ellipsised from the
@@ -237,6 +308,7 @@ export function SheetPanel({
   bodyClassName?: string;
   children: React.ReactNode;
 }): React.ReactElement {
+  const startResize = useSheetWidth();
   return (
     <div
       className={`sheet-slot${active ? '' : ' inactive'}${leaving ? ' leaving' : ''}`}
@@ -251,6 +323,17 @@ export function SheetPanel({
         role="dialog"
         aria-label={ariaLabel}
       >
+        {/* Only the frontmost sheet carries the handle — a covered one's left
+            edge is already the "step back to here" target. */}
+        {active && (
+          <div
+            className="sheet-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            title="Drag to resize"
+            onMouseDown={startResize}
+          />
+        )}
         <header className="sheet-head">
           {canBack && (
             <button className="rail-icon-btn sheet-back" onClick={onBack} title="Back (Esc)">
