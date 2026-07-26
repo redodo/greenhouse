@@ -133,11 +133,11 @@ describe('sheet triggers on the diff itself', () => {
     const btn = await screen.findByRole('button', { name: 'Deep dive: Ask agent about this' });
     await userEvent.click(btn);
 
-    // The chat opens as the *first* sheet on the stack — nothing under it to go
-    // back to, so no back control.
+    // The chat opens as the *first* sheet on the stack. It still carries a back
+    // control — with nothing under it, back is out of the stack entirely.
     await waitFor(() => expect(screen.getByText('Agent deep dive')).toBeTruthy());
     expect(document.querySelectorAll('.sheet-panel').length).toBe(1);
-    expect(document.querySelector('.sheet-back')).toBeNull();
+    expect(document.querySelector('.sheet-back')).toBeTruthy();
     // Anchored to the head-clone lines the selection covered.
     expect(document.querySelector('.sheet-loc')?.textContent).toBe('src/foo.ts:1-2');
     expect(api.listSideQuestions).toHaveBeenCalledWith('t1');
@@ -184,5 +184,54 @@ describe('sheet triggers on the diff itself', () => {
     await waitFor(() =>
       expect(document.querySelectorAll('.sheet-panel.sheet-file .linetext[data-code-line]').length).toBe(3),
     );
+  });
+
+  // A task file sheet opens on the agent's clone, but carries the same revision
+  // selector every other file sheet has — its other entries being the project's,
+  // so "what does this file look like on main?" is answerable without leaving
+  // the review for the Codebase tab.
+  it("offers the project's revisions on a task file, and reads from there once one is picked", async () => {
+    const api = installApi({
+      getTask: vi.fn().mockResolvedValue({ id: 't1', project_id: 'proj1' }),
+      listCodebaseRevisions: vi.fn().mockResolvedValue({ branches: ['main'], currentBranch: 'main' }),
+      readCodebaseFile: vi
+        .fn()
+        .mockResolvedValue({ path: 'src/foo.ts', size: 12, truncated: false, binary: false, content: 'on main;\n' }),
+    });
+    await renderFilesTab();
+    await userEvent.click(screen.getByTitle('Open src/foo.ts in a sheet'));
+
+    const picker = await waitFor(() => {
+      const el = document.querySelector('.doc-sheet-rev .codebase-rev-btn') as HTMLElement;
+      expect(el).toBeTruthy();
+      return el;
+    });
+    // `null` is the clone here, not the project's working tree.
+    expect(picker.textContent).toContain('Task tree');
+
+    await userEvent.click(picker);
+    await userEvent.click(await screen.findByText('main'));
+
+    await waitFor(() => expect(api.readCodebaseFile).toHaveBeenCalledWith('proj1', 'src/foo.ts', 'main'));
+    await waitFor(() => expect(document.querySelector('.sheet-body-file')?.textContent).toContain('on main;'));
+    // Off the clone, the agent can no longer be asked about these lines.
+    selectSpans(
+      document.querySelector('.sheet-panel.sheet-file .linetext') as HTMLElement,
+      document.querySelector('.sheet-panel.sheet-file .linetext') as HTMLElement,
+    );
+    await endSelectionGesture(document.querySelector('.sheet-body-file') as HTMLElement);
+    expect(document.querySelector('.dd-ask-btn')).toBeNull();
+  });
+
+  // The root sheet's back button: with nothing under it, "‹" leaves the stack —
+  // the same thing the ✕ beside it does, kept as a second way out.
+  it('closes the stack from the first sheet’s back button', async () => {
+    installApi();
+    await renderFilesTab();
+    await userEvent.click(screen.getByTitle('Open src/foo.ts in a sheet'));
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
+
+    await userEvent.click(document.querySelector('.sheet-back') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeNull());
   });
 });

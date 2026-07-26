@@ -21,6 +21,16 @@ Three, and they are kinds of *content*, not kinds of window:
 | **deep dive** | a side question: the code being asked about, the chat with the agent under it | `DeepDiveSheet.tsx`'s `DeepDivePanel` |
 | **file** | one whole file, live from a tree — Markdown rendered, anything else through the shared code view | `FileSheet.tsx`'s `FilePanel` |
 
+A file sheet always carries a **revision selector**, whichever tree it was opened
+against. For a file in a project's repo that selector is the Codebase tab's, at
+the sheet's own revision. For a file in a task's clone — the one a diff header
+opens — `null` is that clone, and the rest of the list is the *project's*
+revisions: the question a file over a diff invites is "what did this look like on
+`main`?", and answering it shouldn't mean leaving the review. Picking one reads
+through `readCodebaseFile` from there on, which also moves the sheet's source off
+the task and so withholds the ask (see §2). The one sheet with no selector is a
+Markdown *attachment*: a frozen snapshot with no tree behind it.
+
 A fourth, the **check output** (`CheckOutputSheet.tsx`), shares the frame but not
 the stack: nothing in a check's log names a file or a symbol, so there is nowhere
 further to go from it.
@@ -81,6 +91,12 @@ One stack, holding entries of any kind. Opening a sheet from a sheet pushes onto
 the trail rather than replacing it or portaling a second scrim: the levels below
 slide left 14px each, dim, and a click of an exposed edge pops back to that
 level. Escape steps back one; from the root it closes.
+
+The header's **‹ is on every sheet**, the root one included, where "back" is out
+of the stack — the same thing the ✕ beside it does, and the same thing Escape
+does. It's deliberately not hidden at the root: the control that means "leave
+this sheet" shouldn't appear and disappear depending on how deep you happen to
+be, and two ways out of one sheet costs nothing.
 
 **One width, and it's the reviewer's.** Every kind is exactly as wide as every
 other (`--sheet-w`, dragged by the handle on the frontmost sheet's left edge and

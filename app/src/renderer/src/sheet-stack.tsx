@@ -109,7 +109,11 @@ export function SheetStack({
             depth: top - i,
             active: i === top && !closing && collapseTo == null,
             leaving: closing || (collapseTo != null && i > collapseTo),
-            canBack: i > 0,
+            // Every sheet carries a back button, the root one included: there it
+            // steps out of the stack entirely (same as the close ✕ next to it,
+            // and same as Escape), so "‹" always means "leave this sheet" rather
+            // than appearing only once a second one is on top.
+            canBack: true,
             onBack: back,
             onCloseAll: closeAll,
             onActivate: () => collapse(i),
