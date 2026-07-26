@@ -49,6 +49,7 @@ import {
   resolveBaseTip,
   listBranches as gitListBranches,
   readProjectContainerfile,
+  readProjectLspServers,
   listTrackedFiles,
   searchWorkingTree,
   searchFilenames,
@@ -219,6 +220,10 @@ const MAX_FILENAME_RESULTS = 50;
 // opposed to a committed revision — treated the same as a null/absent revision.
 const WORKTREE_REV = '@worktree';
 
+// How long a project's committed `.greenhouse/lsp.json` registry is reused
+// before being re-read from git — see projectLspConfig for why it's cached at all.
+const PROJECT_LSP_TTL_MS = 10_000;
+
 // Lifecycle a turn moves the task into when it starts. A `side_question` turn
 // is deliberately absent: it's a side channel that answers a reviewer's
 // question without touching the branch, so the task stays exactly where it was
@@ -260,6 +265,11 @@ export class Orchestrator extends EventEmitter {
     // Review-time language-server engine (design/lsp-review-spike.md): lazily
     // spins up a per-task server for "click an identifier → definition/usages".
     this.lsp = new LspManager(this, this.config);
+    // "<repoDir> <ref>" -> the image thunk lsp.js calls to learn which image that
+    // project's LSP container should run (lspImageFor), and the short-lived cache
+    // of that project's committed language→server registry (projectLspConfig).
+    this._lspImageThunks = new Map();
+    this._lspProjectServers = new Map();
     // Lazily set by mcpServerDir() the first time a container is started.
     this._mcpServerSnapshotDir = null;
     // Cached subscription usage limits (5h/weekly/weekly-Fable) for the
@@ -1337,7 +1347,64 @@ export class Orchestrator extends EventEmitter {
     };
   }
   taskLspSource(task) {
-    return { ...this.taskLspNames(task), hostDir: this.taskRepoDir(task) };
+    const repoDir = this.hostRepoDir(task);
+    return {
+      ...this.taskLspNames(task),
+      hostDir: this.taskRepoDir(task),
+      ...this.projectLspConfig(repoDir, task.base_branch),
+    };
+  }
+
+  // The two project-supplied halves of a source's LSP config (lsp.js's `image` /
+  // `servers`), read from the same ref and the same committed `.greenhouse/` dir
+  // as everything else about the sandbox: the servers a project can use are the
+  // ones its own image installs, and the language→command mapping for them can
+  // ride along in `lsp.json` when our defaults don't cover the language.
+  //
+  // `image` is a thunk, not a value: resolving it means a `git show` plus a
+  // possible `podman build`, and lsp.js only wants that when it actually has to
+  // launch a container (and bounds how long it will wait for it). One thunk per
+  // (repoDir, ref), so a build that outlived the lookup that started it is
+  // shared with — not restarted by — the next one.
+  // `servers`, by contrast, is read eagerly — but memoized for a few seconds,
+  // because this runs per *query*, and the peek's hover-resolvability prefetch
+  // asks a query per identifier in a file: reading `.greenhouse/lsp.json` off the
+  // base tip costs three `git` spawns, and paying that hundreds of times while a
+  // file warms up would be pure waste. Short TTL rather than forever, so a commit
+  // to base is picked up without an app restart.
+  projectLspConfig(repoDir, ref) {
+    const key = `${repoDir} ${ref}`;
+    let cached = this._lspProjectServers.get(key);
+    if (!cached || now() - cached.at >= PROJECT_LSP_TTL_MS) {
+      cached = { at: now(), servers: readProjectLspServers(repoDir, ref) };
+      this._lspProjectServers.set(key, cached);
+    }
+    return { image: this.lspImageFor(repoDir, ref), servers: cached.servers };
+  }
+
+  lspImageFor(repoDir, ref) {
+    const key = `${repoDir} ${ref}`;
+    let thunk = this._lspImageThunks.get(key);
+    if (!thunk) {
+      let inflight = null;
+      thunk = () => {
+        // A resolution in flight is shared; a settled one is re-run, so an edited
+        // `.greenhouse/Containerfile` (or a base-image rebuild) is picked up on
+        // the next container launch rather than being cached for the session.
+        if (inflight) return inflight;
+        inflight = (async () => {
+          const body = readProjectContainerfile(repoDir, ref);
+          if (!body) return this.config.image;
+          validateProjectContainerfile(body);
+          return ensureProjectImage(this.config.image, body);
+        })();
+        const done = () => { inflight = null; };
+        inflight.then(done, done);
+        return inflight;
+      };
+      this._lspImageThunks.set(key, thunk);
+    }
+    return thunk;
   }
 
   // The LSP source for the Codebase tab: the project's working tree (default,
@@ -1349,14 +1416,17 @@ export class Orchestrator extends EventEmitter {
     const rev = this.resolveCodebaseRev(project, revision);
     const revKey = rev || WORKTREE_REV;
     const safe = `${project.id}-${revKey}`.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 200);
-    const hostDir = rev
-      ? this.materializeCodebaseRevision(project, rev)
-      : resolveHostRepoDir(project.host_gitdir);
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    const hostDir = rev ? this.materializeCodebaseRevision(project, rev) : repoDir;
     return {
       key: `cb:${project.id}:${revKey}`,
       hostDir,
       containerName: `adoption-lsp-cb-${safe}`,
       cacheVol: `adoption-lsp-cache-cb-${safe}`,
+      // The Codebase tab indexes the human's own repo, so its `.greenhouse/`
+      // config is read from whatever it has checked out (HEAD) rather than from a
+      // task's base branch — there is no task, and no agent to gate against.
+      ...this.projectLspConfig(repoDir, 'HEAD'),
     };
   }
 

@@ -32,6 +32,23 @@ RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null 
     && npm install electron@33.4.11 --no-save --loglevel=error \
     && cd / && rm -rf /tmp/electron-warm
 
+# The language server the review peek uses on this repo. It lives here, not in
+# the shared base image, for the same reason as everything else in this file: the
+# LSP container is built from THIS image (design/lsp-review-spike.md "Amended as
+# built"), so each project installs the servers its own stack needs — this one is
+# TypeScript/JavaScript throughout and has no Python, so it takes
+# typescript-language-server and skips pyright.
+#
+# typescript is pinned to 5.x on purpose: typescript-language-server drives the
+# classic `tsserver.js`, which the TypeScript 7 native preview (npm `latest`) no
+# longer ships, so an unpinned install breaks every peek with "Could not find a
+# valid TypeScript installation".
+#
+# No `.greenhouse/lsp.json` needed alongside it — config.lspServers already names
+# `typescript-language-server --stdio` for typescript/javascript. That file is for
+# a language the built-in registry doesn't name (zig → zls, and the like).
+RUN npm install -g typescript@5 typescript-language-server
+
 # ffmpeg, for turning screenshot.sh-style CDP screen-capture frames into demo
 # GIFs to attach to reviews (design/mcp-contract.md's image-attachment guidance
 # recommends this for visual changes). An earlier task needed exactly this and

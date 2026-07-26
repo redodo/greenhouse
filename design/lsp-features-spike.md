@@ -195,10 +195,10 @@ bundled server actually guarantees.
 tree the LSP indexes never has its dependencies installed.** Checked against
 `orchestrator/sandbox/entrypoint.sh` and `Containerfile` to confirm rather than
 guess: neither runs an install step for a *project's own* dependencies
-(`npm`/`pip`/`go mod`/`cargo`) — the container only `git clone`s the repo and
-bakes in the language servers themselves (`Containerfile`'s
-`npm install -g typescript@5 typescript-language-server pyright`), never each
-project's package graph. It's structurally worse than "sometimes missing":
+(`npm`/`pip`/`go mod`/`cargo`) — the container only `git clone`s the repo, and the
+language server itself comes from the project's `.greenhouse/Containerfile`
+(`npm install -g typescript@5 typescript-language-server` in this repo's own),
+never each project's package graph. It's structurally worse than "sometimes missing":
 `materializeTaskRevision`/`materializeCodebaseRevision` (finished requests, and
 any non-working-tree Codebase revision) are a `git archive <sha> | tar -x`
 export of tracked files only, which by construction never includes a

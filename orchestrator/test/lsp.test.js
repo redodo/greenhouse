@@ -27,8 +27,11 @@ function makeTree(files) {
   return dir;
 }
 
-// A manager wired to the stub, plus the status events it emitted.
-function makeManager(stubConfig, { hostDir, lspHost = true } = {}) {
+// A manager wired to the stub, plus the status events it emitted. `servers` is a
+// function given the stub's argv, returning the project's own registry entries (a
+// repo's committed `.greenhouse/lsp.json`, as the Orchestrator resolves it onto
+// the source).
+function makeManager(stubConfig, { hostDir, lspHost = true, servers } = {}) {
   const statePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-state-')), 'state.json');
   const command = [process.execPath, STUB, '--serve', JSON.stringify({ statePath, ...stubConfig })];
   const events = [];
@@ -47,9 +50,12 @@ function makeManager(stubConfig, { hostDir, lspHost = true } = {}) {
     },
   };
   const manager = new LspManager(orch, config);
-  const source = { key: 'test', hostDir, containerName: 'unused', cacheVol: 'unused' };
+  const source = {
+    key: 'test', hostDir, containerName: 'unused', cacheVol: 'unused',
+    ...(servers ? { servers: servers(command) } : {}),
+  };
   const readState = () => JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  return { manager, source, events, readState };
+  return { manager, source, events, readState, command };
 }
 
 const JS_TREE = {
@@ -230,4 +236,75 @@ test('a containerised server is told processId null, a host-side one our own pid
     assert.equal(readState().initialize.processId, lspHost ? process.pid : null);
     await manager.close(source);
   }
+});
+
+// ---- project-supplied configuration ---------------------------------------
+// The servers a peek can use are the ones the project's own image installs
+// (`.greenhouse/Containerfile`), so a project must also be able to say which
+// language they serve — `.greenhouse/lsp.json`, arriving here as source.servers.
+
+test("a project's own registry entry serves a language the defaults never heard of", async () => {
+  const hostDir = makeTree({ 'src/main.zig': 'const std = @import("std");\nfn frobnicate() void {}\n' });
+  const { manager, source, readState } = makeManager(
+    { refs: [['src/main.zig', 1]] },
+    { hostDir, servers: (command) => ({ zig: { command, extensions: ['.zig'] } }) },
+  );
+  const res = await manager.query(source, { ...QUERY, file: 'src/main.zig', line: 1, character: 3 });
+  assert.equal(res.supported, true, res.reason);
+  assert.deepEqual(res.locations.map((l) => `${l.path}:${l.line}`), ['src/main.zig:2']);
+  // The extension it declared also decides the didOpen languageId, so the server
+  // parses the file as what it is.
+  assert.equal(readState().languageIds['src/main.zig'], 'zig');
+  await manager.close(source);
+});
+
+test('a project entry overrides a default server for the same language', async () => {
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source } = makeManager(
+    { refs: [['src/util.js', 0], ['src/main.js', 1]] },
+    {
+      hostDir,
+      // The default `javascript` entry is a working stub; point it at a binary
+      // that doesn't exist to prove the project's entry is the one used.
+      servers: () => ({ javascript: { command: ['adoption-no-such-language-server'] } }),
+    },
+  );
+  const res = await manager.query(source, QUERY);
+  assert.equal(res.supported, false);
+  assert.match(res.reason, /adoption-no-such-language-server/);
+  await manager.close(source);
+});
+
+test('an unmapped extension names the two files that would map it', async () => {
+  const hostDir = makeTree({ 'main.zig': 'fn frobnicate() void {}\n' });
+  const { manager, source } = makeManager({}, { hostDir });
+  const res = await manager.query(source, { ...QUERY, file: 'main.zig', line: 0, character: 3 });
+  assert.equal(res.supported, false);
+  assert.match(res.reason, /no language server for \.zig/);
+  assert.match(res.reason, /\.greenhouse\/Containerfile/);
+  assert.match(res.reason, /\.greenhouse\/lsp\.json/);
+  await manager.close(source);
+});
+
+test('a server binary missing from the image is reported as such, and not retried', async () => {
+  // `podman exec` of a command that isn't in the image exits 127. No number of
+  // retries — or fresh containers — installs it, and the fix is one line in the
+  // project's Containerfile, so say that instead of "language server unavailable"
+  // after three launches.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, readState } = makeManager({ exitCode: 127 }, { hostDir, lspHost: false });
+  // Container mode (so the reason talks about the image), host-side spawn (so the
+  // test needs no podman) — the same split the processId test uses.
+  manager._spawnServer = LspManager.prototype._spawnServer.bind({
+    ...manager,
+    config: { ...manager.config, lspHost: true },
+  });
+  manager._rootDir = () => hostDir;
+
+  const res = await manager.query(source, QUERY);
+  assert.equal(res.supported, false);
+  assert.match(res.reason, /is not installed in this project's image/);
+  assert.match(res.reason, /\.greenhouse\/Containerfile/);
+  assert.equal(readState().launches, 1, 'a missing binary is not a transient failure');
+  await manager.close(source);
 });

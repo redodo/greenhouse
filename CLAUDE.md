@@ -236,6 +236,14 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   [`side-sheets.md`](./design/side-sheets.md) for the kinds, the trigger matrix
   and why `ask` is withheld off the *source* (only a task's own clone is the tree
   the agent has).
+- The **language servers** a peek can use come from the project, not from us: its
+  LSP container (`orchestrator/src/lsp.js`) runs the same **derived project
+  image** the agent works in, and the shared base image installs **no** server —
+  a repo installs what its stack needs in its own `.greenhouse/Containerfile`
+  (this repo: `typescript@5 typescript-language-server`) and, where our built-in
+  `config.lspServers` mapping doesn't name the language, maps it in a committed
+  `.greenhouse/lsp.json`. See
+  [`lsp-review-spike.md`](./design/lsp-review-spike.md) "Amended as built".
 - A **side question** is the other way to reach the agent from the review, for
   an explanation rather than a change: select code anywhere code is shown →
   *"Deep dive: Ask agent about this"* → a chat sheet on that stack

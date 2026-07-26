@@ -876,6 +876,12 @@ function LocationRow({
 function statusLabel(phase: LspStatus['phase'], error?: string): string {
   const because = error ? ` (${error})` : '';
   switch (phase) {
+    case 'image':
+      // The project's own image (its .greenhouse/Containerfile) is what carries
+      // the language servers, so a project whose image nothing has built yet
+      // waits on that build here — briefly: after a few seconds the lookup says
+      // the image is still building rather than waiting out a whole build.
+      return 'Preparing project image…';
     case 'container':
       return 'Starting container…';
     case 'container-retry':

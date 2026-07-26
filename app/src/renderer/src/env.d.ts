@@ -90,6 +90,7 @@ export type LspStatus = {
   queryId: string;
   phase:
     | 'starting'
+    | 'image'
     | 'container'
     | 'container-retry'
     | 'server'

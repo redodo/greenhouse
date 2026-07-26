@@ -605,14 +605,53 @@ export function resolveProjectConfigDir(repoDir, baseBranch) {
   return PROJECT_CONFIG_DIRS[0];
 }
 
-// Read `<project-config-dir>/Containerfile` from the BASE branch tip only —
-// never the task branch/clone — so the agent can extend its own sandbox only
-// by getting a change merged into base first, not unilaterally mid-task.
-// Returns null if the branch or file doesn't exist.
-export function readProjectContainerfile(repoDir, baseBranch) {
-  const dir = resolveProjectConfigDir(repoDir, baseBranch);
-  const r = git(repoDir, ['show', `${baseBranch}:${dir}/Containerfile`]);
+// Read `<project-config-dir>/<name>` from the given ref (the BASE branch tip for
+// a task — never the task branch/clone — so the agent can extend its own sandbox
+// only by getting a change merged into base first, not unilaterally mid-task).
+// Returns null if the ref or file doesn't exist.
+export function readProjectConfigFile(repoDir, ref, name) {
+  const dir = resolveProjectConfigDir(repoDir, ref);
+  const r = git(repoDir, ['show', `${ref}:${dir}/${name}`]);
   return r.code === 0 ? r.out : null;
+}
+
+export function readProjectContainerfile(repoDir, baseBranch) {
+  return readProjectConfigFile(repoDir, baseBranch, 'Containerfile');
+}
+
+// `<project-config-dir>/lsp.json` — the language→server registry a repo commits
+// alongside the servers its Containerfile installs, so a project's own stack
+// (`{"zig": {"command": ["zls"], "extensions": [".zig"]}}`) travels with the code
+// instead of living in one developer's global settings. Same ref rule and same
+// trust boundary as the Containerfile: read from the base tip, so a change lands
+// only through review.
+//
+// Entries that don't carry a usable `command` argv are dropped rather than
+// merged: a typo'd entry that shadowed a working default would otherwise turn
+// "peek works" into "no language server for typescript" with nothing to go on. A
+// malformed file is ignored entirely for the same reason — a review must never
+// hard-fail on it; the peek just falls back to the built-in registry.
+export function readProjectLspServers(repoDir, ref) {
+  const raw = readProjectConfigFile(repoDir, ref, 'lsp.json');
+  if (!raw) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const out = {};
+  for (const [langId, entry] of Object.entries(parsed)) {
+    const command = entry?.command;
+    if (!Array.isArray(command) || !command.length) continue;
+    if (!command.every((a) => typeof a === 'string' && a.length)) continue;
+    const extensions = Array.isArray(entry.extensions)
+      ? entry.extensions.filter((e) => typeof e === 'string' && e.length)
+      : undefined;
+    out[langId] = { command, ...(extensions?.length ? { extensions } : {}) };
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 // --- codebase browser --------------------------------------------------

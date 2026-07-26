@@ -24,12 +24,17 @@
 //                       nothing from references until it has been answered
 //   dieOnFirstLaunchAfterRequests  the first process to start exits (code 1)
 //                       after this many requests, later ones behave normally
+//   exitCode            exit with this code the instant we start, before saying
+//                       anything — stands in for a server binary that isn't in
+//                       the image at all (`podman exec` of a missing command
+//                       exits 127). The launch is still counted, so a test can
+//                       assert it was NOT retried.
 import fs from 'node:fs';
 
 if (process.argv[2] !== '--serve') process.exit(0);
 const cfg = JSON.parse(process.argv[3] || '{}');
 
-const state = { opened: [], initialize: null, configReplied: false, launches: 0 };
+const state = { opened: [], languageIds: {}, initialize: null, configReplied: false, launches: 0 };
 function loadState() {
   if (!cfg.statePath) return state;
   try {
@@ -45,6 +50,7 @@ const saveState = () => {
 s.launches += 1;
 const isFirstLaunch = s.launches === 1;
 saveState();
+if (cfg.exitCode != null) process.exit(cfg.exitCode);
 
 const send = (obj) => {
   const body = Buffer.from(JSON.stringify(obj), 'utf8');
@@ -97,7 +103,9 @@ function onMessage(msg) {
     return;
   }
   if (msg.method === 'textDocument/didOpen') {
-    s.opened.push(msg.params.textDocument.uri.replace(`${rootUri}/`, ''));
+    const rel = msg.params.textDocument.uri.replace(`${rootUri}/`, '');
+    s.opened.push(rel);
+    s.languageIds[rel] = msg.params.textDocument.languageId;
     saveState();
     return;
   }

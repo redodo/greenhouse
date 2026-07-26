@@ -110,6 +110,38 @@ read from the task's working tree at head (checks are not a sandbox boundary —
 the agent already runs arbitrary code here), so a check can rely on whatever the
 Containerfile extension installed.
 
+### The Containerfile extension is also where language servers come from
+
+The review view's **LSP container** — a second, read-only container per reviewed
+tree ([`lsp-review-spike.md`](./lsp-review-spike.md)) — runs this *same derived
+image*, so a project's Containerfile extension decides which language servers its
+reviewers get. The shared base image installs **none**: every server is a `RUN`
+line in the project's own extension, at the version that project wants
+(`typescript-language-server` for a TS repo, `gopls` for a Go one, …), and no
+project pays for another's toolchain. This repo's own
+[`.greenhouse/Containerfile`](../.greenhouse/Containerfile) is the worked example.
+`orchestrator/src/lsp.js` bounds the wait: if the derived image still needs
+building, the peek says so after ~10s rather than sitting behind a `podman build`
+— it does *not* substitute the base image, which would answer "server not
+installed" about a project that installs one perfectly well.
+
+The **mapping** from a language to that server's launch command stays ours
+(`config.lspServers` covers the common stacks), extended globally by the
+`lspServers` settings key and per-repo by a third sibling manifest,
+**`.greenhouse/lsp.json`** — `{"zig": {"command": ["zls"], "extensions":
+[".zig"]}}`, read from the base tip like the Containerfile, so a language we've
+never heard of needs no change on our side:
+
+```
+.greenhouse/Containerfile   installs the server binary   (base tip, review-gated)
+.greenhouse/lsp.json        names the command for a language (base tip, review-gated)
+.greenhouse/checks.yaml     the repo's CI checks         (task head)
+```
+
+Committing a command in `lsp.json` is not a new hole: it runs in the read-only,
+throwaway LSP container over the tree it is indexing, and that repo's own
+Containerfile can already `RUN` anything in the image it comes from.
+
 A **warm/long-lived container with agent-installed packages** was considered
 as an alternative and rejected for now: it conflicts with "one container per
 task" and "image is prebuilt" above, containers are destroyed after

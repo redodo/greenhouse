@@ -274,6 +274,62 @@ layers:
   the per-project modal — matching where the config now lives; not needed for a
   spike, listed for scope.
 
+### Amended as built: the *binaries* are the project's, the mapping is ours
+
+The two layers above shipped as described, and a third was added — because
+layer 1's "the LSP image ships the usual servers" doesn't survive contact with a
+general-purpose tool. `gopls`, `rust-analyzer`, `clangd` and friends each drag in
+a full toolchain, and baking every one of them into the image every project pays
+for is the wrong trade (see the human's framing: *"should we require users to
+install their desired lsps in the containerfile? […] it is entirely configurable
+by them"*).
+
+So the LSP container runs the **project's derived image** — the base sandbox
+image plus its committed `.greenhouse/Containerfile`, the same image its agent
+works in ([`container-sandbox.md`](./container-sandbox.md) §3) — and a project
+installs the servers it wants there, at the version it wants. The base image
+installs **none at all**: reviewed in this shape, the "cheap npm defaults" it
+briefly kept (`typescript-language-server`, `pyright`) went the same way as
+`gopls` — *"we should then move this to this project's Containerfile"* — so the
+rule has no exceptions to remember, and even a TS repo declares its server. This
+repo's own [`.greenhouse/Containerfile`](../.greenhouse/Containerfile) is the
+worked example (`npm install -g typescript@5 typescript-language-server`, no
+pyright — there's no Python here).
+
+What layer 1 was for — *zero setup* — is now served by the mapping instead of by
+the image: the built-in registry already names the command for the common
+languages, so a project's whole configuration is the one `RUN` line that installs
+it, and a peek on a repo with no line at all says exactly that.
+
+![Where a review peek's language server comes from](./lsp-server-sources.svg)
+
+What we keep owning is the **mapping**, now in three layers, low → high:
+built-in `config.lspServers` ‹ global `lspServers` settings ‹ the project's
+committed `.greenhouse/lsp.json`. An entry may carry its own `extensions`
+(`{"zig": {"command": ["zls"], "extensions": [".zig"]}}`), which is what makes a
+language the built-in extension table never heard of reachable without a change
+on our side. The project layer is not a walk-back of "config is global": defaults
+still cover a user's several repos on one stack — it's for the language *that
+repo* installs a server for, committed next to the line that installs it and
+review-gated the same way.
+
+Two consequences worth knowing, both handled in `orchestrator/src/lsp.js`:
+
+- **A derived image that isn't built yet.** For a reviewed task it always is (its
+  agent container built it), but the Codebase tab of a project no task has run
+  for, or a project whose extension changed, can need a real `podman build`. A
+  peek waits `lspImageWaitMs` (10s) for it — narrating *"Preparing project
+  image…"* — and then **reports that it's still building** rather than waiting the
+  build out. It deliberately does not substitute the base image: with no server in
+  there, that would answer "not installed" about a project that installs one. The
+  build carries on in the background, so the next lookup gets the image and
+  replaces the container.
+- **A configured-but-not-installed server** (`podman exec` exits 127) is a
+  configuration answer, not a transient failure: it is reported as *"gopls is not
+  installed in this project's image — add it to .greenhouse/Containerfile"* and
+  not retried, instead of three container launches ending in "language server
+  unavailable".
+
 ---
 
 ## Why not a static / text-based approach (and the tree-sitter question)
@@ -412,7 +468,10 @@ into the image).
   first review of a task pays the cold-index cost, not every re-open.
 - **Toolchain/version drift.** The LSP container should carry a toolchain
   matching what the code expects; a mismatched toolchain yields silently wrong
-  results. Sharing the agent image's toolchain base is the safe default.
+  results. Sharing the agent image's toolchain base is the safe default — as
+  built it shares the *project's* image, so the servers and the toolchain a
+  reviewer's peek uses are the same ones the agent worked with (see "Amended as
+  built" above).
 - **LEFT/base and off-diff correctness.** The clone is at `head_commit`, so
   RIGHT-side clicks map cleanly; base-side content isn't checked out there. v1
   should scope clicks to RIGHT/context lines and read results from the clone, not
@@ -445,11 +504,11 @@ into the image).
 
 ## Open questions for the human
 
-- **Default server set.** Which languages should the LSP image ship out of the
-  box (TS/JS, Go, Python, Rust, C/C++, …)? The registry is generic, but the image
-  has to actually contain the binaries for a language to work with zero config —
-  so this is a "which do we bake in vs. leave to the shared user config" call, not
-  a limit on what the tool supports.
+- ~~**Default server set.** Which languages should the LSP image ship out of the
+  box (TS/JS, Go, Python, Rust, C/C++, …)?~~ **Answered: none.** Every server is a
+  line in the project's own `.greenhouse/Containerfile`, mapped by
+  `.greenhouse/lsp.json` where our built-in registry doesn't name it. See
+  "Amended as built" above.
 - **Peek-pane depth.** For an off-diff reference, how much surrounding context
   should the peek show by default — a few lines, the whole enclosing
   function/scope, or an expandable window?

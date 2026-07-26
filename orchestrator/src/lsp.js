@@ -15,6 +15,16 @@
 // only for trusted (base-side / dev) code, and what the tests use to exercise
 // the real JSON-RPC client without podman.
 //
+// *Which* servers exist is up to the project, not to us: that container runs the
+// project's own derived image — the base sandbox image plus whatever its
+// committed `.greenhouse/Containerfile` installs (container-sandbox.md §3), the
+// same image its agent works in — and the base image installs none at all, so
+// every server a peek can use is one the repo asked for. All we own is the
+// *mapping*:
+// language → launch command (config.lspServers), which a project can extend from
+// `.greenhouse/lsp.json` for a language our defaults don't cover
+// (source.servers, resolved by the Orchestrator).
+//
 // Much of what follows is about being *patient and honest* rather than fast:
 // waiting for a container to actually be exec-able, for a server to finish
 // loading its project before its answer is trusted, retrying a couple of times
@@ -27,12 +37,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnPodman, run, ensureImage, isRunning } from './podman.js';
 
-// File extension → server-registry key. Deliberately small: the languages we
-// ship a default server for (config.lspServers). Unknown extension → no server →
-// the UI shows "no language server for .x". This is a *server-selection* key,
-// not the didOpen languageId (see lspLanguageIdForPath): one
-// `typescript-language-server` serves .ts and .tsx alike, so both key to
-// 'typescript' here.
+// File extension → server-registry key, for the languages we ship a default
+// server for (config.lspServers). Deliberately small, and deliberately not the
+// whole story: a registry entry from *outside* this file — global settings, or a
+// project's committed `.greenhouse/lsp.json` — may declare its own `extensions`,
+// which is overlaid on this table per source (LspManager#_extMap). That is what
+// makes a language we've never heard of reachable with no change here: install
+// the server in `.greenhouse/Containerfile`, map it in `.greenhouse/lsp.json`.
+// Unknown extension → no server → the UI shows "no language server for .x".
+//
+// This is a *server-selection* key, not the didOpen languageId (see
+// LspManager#_lspLanguageIdFor): one `typescript-language-server` serves .ts and
+// .tsx alike, so both key to 'typescript' here.
 const EXT_LANGID = {
   ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
   js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
@@ -41,19 +57,25 @@ const EXT_LANGID = {
   rs: 'rust',
 };
 
-export function langIdForPath(filePath) {
-  const ext = (filePath.split('.').pop() || '').toLowerCase();
-  return EXT_LANGID[ext] || null;
+function extOf(filePath) {
+  return (filePath.split('.').pop() || '').toLowerCase();
 }
 
-// The languageId for a file's textDocument/didOpen. It is an *override* of
-// langIdForPath (above, the server-registry key): only the extensions in the map
+// The extensions a registry entry claims, normalized: '.zig', 'zig' and 'ZIG'
+// all name the same thing, and an entry with none (every baked-in default) just
+// relies on EXT_LANGID.
+function entryExtensions(entry) {
+  const raw = entry && Array.isArray(entry.extensions) ? entry.extensions : [];
+  return raw.map((e) => String(e).replace(/^\./, '').toLowerCase()).filter(Boolean);
+}
+
+// The languageId for a file's textDocument/didOpen. It is an *override* of the
+// server-registry key (LspManager#_langIdFor): only the extensions in the map
 // below — the JSX dialects — get a different didOpen languageId; every other
-// extension (.ts, .js, .py, .go, .rs, …) falls straight through to langIdForPath
-// and keeps its existing languageId. So this is NOT a second full ext→lang table
-// to keep in sync, and the server registry (config.lspServers) stays keyed by the
-// family name from langIdForPath, never these dialects — which is why .ts and
-// .tsx still share one server.
+// extension (.ts, .js, .py, .go, .rs, …) falls straight through to the registry
+// key and keeps its existing languageId. So this is NOT a second full ext→lang
+// table to keep in sync, and the server registry stays keyed by the family name,
+// never these dialects — which is why .ts and .tsx still share one server.
 //
 // Why override at all: tsserver picks its parser (ScriptKind) from the
 // languageId, so a .tsx/.jsx file opened as plain 'typescript'/'javascript' has
@@ -63,11 +85,6 @@ export function langIdForPath(filePath) {
 // and the bug this fixes). 'plaintext' backstops a hopped-into file with an
 // extension we don't map.
 const JSX_LANGID_OVERRIDES = { tsx: 'typescriptreact', jsx: 'javascriptreact' };
-
-function lspLanguageIdForPath(filePath) {
-  const ext = (filePath.split('.').pop() || '').toLowerCase();
-  return JSX_LANGID_OVERRIDES[ext] || langIdForPath(filePath) || 'plaintext';
-}
 
 function pathToUri(absPath) {
   // Minimal file:// URI. Encode each segment but keep the separators.
@@ -141,6 +158,33 @@ const CONTAINER_PROBE_MS = 200;
 const SERVER_START_ATTEMPTS = 3;
 const SERVER_START_RETRY_MS = 400;
 const INITIALIZE_TIMEOUT_MS = 60_000;
+// …with one exception to all that patience: a server binary that simply isn't in
+// the image. `podman exec`ing a command that doesn't exist exits 127 (a host-mode
+// spawn ENOENTs), and no number of retries — or fresh containers — will install
+// it. Detected on the error text, because a dead exec leaves nothing else behind.
+// Reported as the configuration answer it is ("add it to .greenhouse/
+// Containerfile") instead of three container launches and "language server
+// unavailable".
+// Deliberately narrow, so a server that merely *logs* an ENOENT on its way down
+// isn't misread as absent: an exec that couldn't run the command at all (127/126,
+// or the runtime saying so in words), or a host-mode spawn that never started.
+function missingServerBinary(err, server) {
+  const msg = err?.message || '';
+  const missing =
+    /exited \(code 12[67]\)/.test(msg) ||
+    /executable file not found|not found in \$PATH/i.test(msg) ||
+    /failed to start:.*\bENOENT\b/i.test(msg);
+  return missing ? server.command[0] : null;
+}
+// How long a lookup waits for a source's image to resolve before saying so and
+// giving up on *this* lookup. Resolving can mean *building* a project's derived
+// image (a repo whose `.greenhouse/Containerfile` no task has built yet), which
+// takes minutes — a peek must never sit behind that. The build keeps running in
+// the background (the Orchestrator memoizes it), so the next lookup gets the
+// image. Deliberately NOT a fall back to the base image: since no language
+// server lives there any more, indexing with it would answer "not installed"
+// about a project that installs the server perfectly well.
+const IMAGE_WAIT_MS = 10_000;
 // references(): how hard to push past a still-indexing server. See
 // _resolveReferences for what "still indexing" means and why a declaration-only
 // answer is treated as suspect while the session is young.
@@ -168,7 +212,7 @@ const SEED_IGNORE_DIRS = new Set([
 // still works, it just sees the subset we opened.
 const SEED_MAX_FILES = 600;
 const SEED_MAX_BYTES = 8 * 1024 * 1024;
-// Extensions to seed with, per server-registry key (langIdForPath's values).
+// Extensions to seed with, per server-registry key (EXT_LANGID's values).
 const SEED_EXTS = {
   typescript: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
   javascript: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
@@ -395,8 +439,15 @@ class LspClient {
 //   hostDir       host-side path to mount read-only + read files from
 //   containerName / cacheVol   podman names, derived host-side so teardown
 //                              doesn't have to re-resolve hostDir
+//   image         optional: the image to run the LSP container from, as an async
+//                 thunk (resolving it reads git and may build the project's
+//                 derived image). Defaults to config.image.
+//   servers       optional: the project's own language→server entries, merged
+//                 over the defaults and the user's global settings.
 // This is what lets the exact same server/container/JSON-RPC machinery serve
-// both surfaces.
+// both surfaces — and what keeps every notion of tasks/projects/git out of this
+// file: `image`/`servers` are the two places a project's own configuration
+// enters, and both arrive pre-resolved on the source.
 export class LspManager {
   // orch: the Orchestrator, used for settings/config.
   constructor(orch, cfg) {
@@ -406,9 +457,20 @@ export class LspManager {
     // The promise resolves only once the server's `initialize` handshake has
     // completed, so awaiting it is enough — there is no separate ready signal.
     this.sessions = new Map();
-    // source.key -> Promise<container name> (production launcher), lazily created.
-    // A promise (not the bare name) so concurrent peek queries share one launch.
+    // source.key -> { name, image } of the container we believe is up for it,
+    // recorded only once a launch has succeeded. The image is part of it because
+    // a container is only reusable while it runs the image the source *now*
+    // resolves to — a project that edits its `.greenhouse/Containerfile` (or
+    // whose derived image finished building since) must get a new container, not
+    // the old one silently missing the servers it just installed.
     this.containers = new Map();
+    // source.key -> Promise of the in-flight container resolution. Each call
+    // chains onto the previous one (_ensureContainer), which is what lets the
+    // liveness/image re-check be async without two concurrent peeks racing into
+    // two `podman run --name <same name>` — the second would die with "container
+    // name is already in use". A single review peek fires definition and
+    // references at once, so this is the common case, not an edge one.
+    this.containerOps = new Map();
     // source.key -> source, so teardown (close/evict) can recover a session's
     // container/cache names without the caller re-resolving them.
     this.sources = new Map();
@@ -447,41 +509,92 @@ export class LspManager {
     } catch { /* no emitter (tests / headless) */ }
   }
 
-  // Merged registry: baked-in defaults overlaid with the user's global
-  // `lspServers` settings blob (shared across all projects — the config is just
-  // a launch-command map, so sharing it crosses no isolation boundary).
-  _registry() {
+  // Merged registry, low → high precedence: baked-in defaults, the user's global
+  // `lspServers` settings blob, then the project's own entries (source.servers,
+  // its committed `.greenhouse/lsp.json`). The global layer is shared across all
+  // projects — a user with several repos on one stack configures a server once —
+  // and the project layer is what a repo needs for a language our defaults don't
+  // cover, committed next to the `.greenhouse/Containerfile` line that installs
+  // it so it travels with the code instead of with one developer's install.
+  //
+  // Sharing crosses no isolation boundary either way: this is only a
+  // launch-command map, and the command runs inside the per-source, read-only,
+  // throwaway container (a project's own Containerfile can already RUN anything
+  // in there).
+  _registry(source) {
     let user = {};
     try {
       user = this.orch.getConfig().settings.lspServers || {};
     } catch { /* settings unreadable → defaults only */ }
-    return { ...this.config.lspServers, ...user };
+    return { ...this.config.lspServers, ...user, ...(source?.servers || {}) };
   }
 
-  serverFor(langId) {
-    const entry = this._registry()[langId];
+  serverFor(langId, source) {
+    const entry = this._registry(source)[langId];
     return entry && Array.isArray(entry.command) && entry.command.length ? entry : null;
   }
 
-  // Reuse the memoized container only if it is *actually still there*. The
-  // memo used to be unconditional, which turned any container that died behind
-  // our back — podman restarted, the host slept, someone pruned — into a
-  // permanent failure: every later peek `podman exec`s a container that no
-  // longer exists, the exec exits 1, and the cached name means the next attempt
-  // does exactly the same thing forever ("lsp process exited (1)", on repeat).
-  // One `podman inspect` per *session* launch (not per query — sessions are
-  // memoized too) buys automatic recovery.
-  async _liveContainer(source) {
-    const existing = this.containers.get(source.key);
-    if (!existing) return null;
-    const name = await existing.catch(() => null);
-    if (name && (await isRunning(name).catch(() => false))) return name;
-    if (this.containers.get(source.key) === existing) this.containers.delete(source.key);
-    return null;
+  // ext → server-registry key for one source: the baked-in EXT_LANGID table with
+  // whatever the merged registry's entries claim in `extensions` laid over it, so
+  // a project (or the global settings) can bring a language we don't map. Later
+  // entries win, i.e. an explicit mapping beats a default for the same extension.
+  _extMap(source) {
+    const map = { ...EXT_LANGID };
+    for (const [langId, entry] of Object.entries(this._registry(source))) {
+      for (const ext of entryExtensions(entry)) map[ext] = langId;
+    }
+    return map;
   }
 
-  // Forget the memoized container so the next launch recreates it. Called when
-  // a server exec fails: a dead/missing container is by far the likeliest cause.
+  _langIdFor(source, filePath) {
+    return this._extMap(source)[extOf(filePath)] || null;
+  }
+
+  // See JSX_LANGID_OVERRIDES: the didOpen languageId, which differs from the
+  // server-registry key only for the JSX dialects.
+  _lspLanguageIdFor(source, filePath) {
+    return JSX_LANGID_OVERRIDES[extOf(filePath)] || this._langIdFor(source, filePath) || 'plaintext';
+  }
+
+  // The image this source's LSP container runs. A project installs the language
+  // servers it wants by committing them into `.greenhouse/Containerfile`
+  // (container-sandbox.md §3) — the base image ships none — so the peek runs the
+  // project's *derived* image, the same one its agent works in.
+  //
+  // Resolving it is the Orchestrator's job (git + `podman build`) and can take
+  // minutes the first time, so it's bounded by IMAGE_WAIT_MS. Past that we say
+  // what we're waiting on rather than substituting an image that has no servers
+  // in it: the build carries on in the background, and the next peek gets it.
+  async _resolveImage(source) {
+    if (typeof source.image !== 'function') return source.image || this.config.image;
+    this._status(source, 'image');
+    let timer;
+    try {
+      const resolving = source.image().then((image) => ({ image }), (error) => ({ error }));
+      const waited = new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ pending: true }), this.config.lspImageWaitMs ?? IMAGE_WAIT_MS);
+      });
+      const outcome = await Promise.race([resolving, waited]);
+      if (outcome.image) return outcome.image;
+      // Neither outcome improves by trying again right now — a build takes
+      // minutes (and is still running), a broken `.greenhouse/Containerfile`
+      // needs a human — so mark it fatal and let the peek report it instead of
+      // spending the retry budget on two more container launches.
+      const err = new Error(
+        outcome.pending
+          ? "this project's image is still building — the language servers it installs aren't there yet; try again in a moment"
+          : `could not prepare this project's image: ${outcome.error?.message || outcome.error}`,
+      );
+      err.fatal = true;
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Forget the container we believe is up so the next launch recreates it. Called
+  // when a server exec fails: a dead/missing container is by far the likeliest
+  // cause.
   _dropContainer(source) {
     this.containers.delete(source.key);
   }
@@ -503,92 +616,109 @@ export class LspManager {
     throw new Error(`LSP container did not become ready${lastErr ? `: ${lastErr}` : ''}`);
   }
 
-  // Dedicated read-only LSP container for a source (production path). Reuses the
-  // agent image (has the toolchains); mounts the source's tree read-only at
-  // /workspace/repo (source.hostDir: a task's reviewed clone/materialized
-  // checkout, or a project's working tree / materialized revision) and a
-  // persistent named volume for the server's index/cache, keyed to the source so
-  // it survives review sessions and is removed only when the source is (close,
-  // called from destroy/adopt/merge or a revision switch).
+  // Dedicated read-only LSP container for a source (production path). Runs the
+  // source's image (_resolveImage: the project's derived image where it has one,
+  // so it carries whatever servers the project installed, else the base image);
+  // mounts the source's tree read-only at /workspace/repo (source.hostDir: a
+  // task's reviewed clone/materialized checkout, or a project's working tree /
+  // materialized revision) and a persistent named volume for the server's
+  // index/cache, keyed to the source so it survives review sessions and is
+  // removed only when the source is (close, called from destroy/adopt/merge or a
+  // revision switch).
   //
-  // The map holds the in-flight creation *promise*, not just the finished name,
-  // so concurrent callers share one `podman run`. A single review peek fires its
-  // definition and references queries at once and they'd otherwise both race
-  // past a name-only check and each `podman run --name <name>` — the first wins,
-  // the other crashes with "container name ... is already in use".
-  async _ensureContainer(source, deadline = Date.now() + QUERY_DEADLINE_MS) {
-    const live = await this._liveContainer(source);
-    if (live) return live;
-    const existing = this.containers.get(source.key);
-    if (existing) return existing;
+  // Calls are serialized per source rather than memoized: the reuse decision
+  // depends on an async liveness + image check, and two concurrent peeks (a single
+  // review peek fires definition and references at once) must never both get past
+  // it into `podman run --name <same name>` — the first wins, the other crashes
+  // with "container name ... is already in use". Chaining makes the second peek
+  // wait for the first launch and then just re-verify it, one `podman inspect`.
+  _ensureContainer(source, deadline = Date.now() + QUERY_DEADLINE_MS) {
+    const prev = this.containerOps.get(source.key);
+    const next = (prev ? prev.catch(() => {}) : Promise.resolve()).then(() =>
+      this._resolveContainer(source, deadline),
+    );
+    this.containerOps.set(source.key, next);
+    // A rejected op must not poison the chain (the next call `.catch`es it above)
+    // nor surface as an unhandled rejection if nobody else awaits it.
+    next.catch(() => {});
+    return next;
+  }
+
+  async _resolveContainer(source, deadline) {
+    // Rebuild the sandbox image if its sources changed since it was last built,
+    // the same guard the task-container path uses (Orchestrator#ensureContainer).
+    // The LSP container `podman exec`s servers out of the image; if the image
+    // predates the LSP-server layer in the Containerfile, that exec exits 127
+    // ("typescript-language-server not found in $PATH"). A task created before
+    // this feature landed keeps its old image — nothing on the review peek path
+    // rebuilds it — so ensure it here before we depend on the servers being
+    // present. Skipped when imageDir doesn't point at a real Containerfile
+    // (packaged deployments that pre-build the image), matching the task path.
+    // Must come before _resolveImage: a project's derived image is built FROM
+    // this one, and its cache key folds in this one's labels.
+    if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+      await ensureImage(this.config.image, this.config.imageDir);
+    }
+    const image = await this._resolveImage(source);
+    // Reuse the container we already have only if it is *actually still there*,
+    // and still running the image we just resolved. The reuse used to be
+    // unconditional, which turned any container that died behind our back —
+    // podman restarted, the host slept, someone pruned — into a permanent
+    // failure: every later peek `podman exec`s a container that no longer exists,
+    // the exec exits 1, and the cached name means the next attempt does exactly
+    // the same thing forever ("lsp process exited (1)", on repeat). One `podman
+    // inspect` per *session* launch (not per query — sessions are memoized too)
+    // buys automatic recovery.
+    const have = this.containers.get(source.key);
+    if (have?.image === image && (await isRunning(have.name).catch(() => false))) return have.name;
+    this.containers.delete(source.key);
     const name = source.containerName;
-    const promise = (async () => {
-      // Rebuild the sandbox image if its sources changed since it was last
-      // built, the same guard the task-container path uses (Orchestrator#ensureContainer).
-      // The LSP container reuses config.image and `podman exec`s the servers
-      // baked into it; if the image predates the LSP-server layer in the
-      // Containerfile, that exec exits 127 ("typescript-language-server not
-      // found in $PATH"). A task created before this feature landed keeps its
-      // old image — nothing on the review peek path rebuilds it — so ensure it
-      // here before we depend on the servers being present. Skipped when
-      // imageDir doesn't point at a real Containerfile (packaged deployments
-      // that pre-build the image), matching the task path.
-      if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-        await ensureImage(this.config.image, this.config.imageDir);
+    const repoDir = source.hostDir;
+    const cacheVol = source.cacheVol;
+    // Override the image's ENTRYPOINT (sandbox/entrypoint.sh). That script is
+    // for a *task* container: under `set -euo pipefail` it hard-requires
+    // TASK_ID/BASE_BRANCH and clones the host repo into /workspace/repo — none
+    // of which this container is given or needs (the clone is already
+    // bind-mounted read-only above, the servers are baked into the image, and
+    // the index cache is a separate volume). Left as the entrypoint, it aborts
+    // on the missing env before its final `exec sleep infinity`, so the
+    // detached container exits the instant it starts. `podman run -d` still
+    // reports success (it only waits for the container to *start*), so the name
+    // gets cached and the next `podman exec` then dies with "can only create
+    // exec sessions on running containers: container state improper". Run
+    // `sleep` directly so the container just idles, holding the mounts open for
+    // the server execs.
+    //
+    // Starting a container is the one step here that routinely takes seconds
+    // and can fail for reasons that clear up on their own (a name still being
+    // reaped, a storage lock), so it gets its own patient retry loop rather
+    // than surfacing the first `podman run` hiccup as "no language server".
+    let lastErr = '';
+    for (let attempt = 1; attempt <= CONTAINER_START_ATTEMPTS; attempt++) {
+      this._status(source, attempt === 1 ? 'container' : 'container-retry', {
+        attempt,
+        error: lastErr || undefined,
+      });
+      await run(['rm', '-f', name]).catch(() => {});
+      const { code, err } = await run([
+        'run', '-d', '--name', name,
+        '--entrypoint', 'sleep',
+        '-v', `${repoDir}:/workspace/repo:ro`,
+        '-v', `${cacheVol}:/workspace/.lsp-cache`,
+        '-w', '/workspace/repo',
+        image, 'infinity',
+      ]);
+      try {
+        if (code !== 0) throw new Error(err || `podman run exited ${code}`);
+        await this._awaitContainerReady(name, Math.min(deadline, Date.now() + CONTAINER_READY_TIMEOUT_MS));
+        this.containers.set(source.key, { name, image });
+        return name;
+      } catch (e) {
+        lastErr = e?.message || String(e);
+        if (attempt === CONTAINER_START_ATTEMPTS || Date.now() > deadline) break;
       }
-      const repoDir = source.hostDir;
-      const cacheVol = source.cacheVol;
-      // Override the image's ENTRYPOINT (sandbox/entrypoint.sh). That script is
-      // for a *task* container: under `set -euo pipefail` it hard-requires
-      // TASK_ID/BASE_BRANCH and clones the host repo into /workspace/repo — none
-      // of which this container is given or needs (the clone is already
-      // bind-mounted read-only above, the servers are baked into the image, and
-      // the index cache is a separate volume). Left as the entrypoint, it aborts
-      // on the missing env before its final `exec sleep infinity`, so the
-      // detached container exits the instant it starts. `podman run -d` still
-      // reports success (it only waits for the container to *start*), so the name
-      // gets cached and the next `podman exec` then dies with "can only create
-      // exec sessions on running containers: container state improper". Run
-      // `sleep` directly so the container just idles, holding the mounts open for
-      // the server execs.
-      //
-      // Starting a container is the one step here that routinely takes seconds
-      // and can fail for reasons that clear up on their own (a name still being
-      // reaped, a storage lock), so it gets its own patient retry loop rather
-      // than surfacing the first `podman run` hiccup as "no language server".
-      let lastErr = '';
-      for (let attempt = 1; attempt <= CONTAINER_START_ATTEMPTS; attempt++) {
-        this._status(source, attempt === 1 ? 'container' : 'container-retry', {
-          attempt,
-          error: lastErr || undefined,
-        });
-        await run(['rm', '-f', name]).catch(() => {});
-        const { code, err } = await run([
-          'run', '-d', '--name', name,
-          '--entrypoint', 'sleep',
-          '-v', `${repoDir}:/workspace/repo:ro`,
-          '-v', `${cacheVol}:/workspace/.lsp-cache`,
-          '-w', '/workspace/repo',
-          this.config.image, 'infinity',
-        ]);
-        try {
-          if (code !== 0) throw new Error(err || `podman run exited ${code}`);
-          await this._awaitContainerReady(name, Math.min(deadline, Date.now() + CONTAINER_READY_TIMEOUT_MS));
-          return name;
-        } catch (e) {
-          lastErr = e?.message || String(e);
-          if (attempt === CONTAINER_START_ATTEMPTS || Date.now() > deadline) break;
-        }
-      }
-      throw new Error(`could not start LSP container: ${lastErr}`);
-    })();
-    this.containers.set(source.key, promise);
-    // A failed launch must not poison the slot: drop the rejected promise so the
-    // next query retries instead of re-awaiting the same rejection forever.
-    promise.catch(() => {
-      if (this.containers.get(source.key) === promise) this.containers.delete(source.key);
-    });
-    return promise;
+    }
+    throw new Error(`could not start LSP container: ${lastErr}`);
   }
 
   // Launch the language server process for a source+language. Container by
@@ -623,7 +753,7 @@ export class LspManager {
     const existing = byLang.get(langId);
     if (existing) return existing;
 
-    const server = this.serverFor(langId);
+    const server = this.serverFor(langId, source);
     if (!server) return Promise.reject(new Error(`no language server configured for ${langId}`));
 
     const promise = (async () => {
@@ -682,6 +812,19 @@ export class LspManager {
         } catch (e) {
           lastErr = e instanceof Error ? e : new Error(String(e));
           client?.dispose();
+          // The one failure worth no patience at all: the server binary isn't in
+          // the image. Retrying (and dropping a perfectly good container to do
+          // it) can't install it — stop here and let query() report where it
+          // should be installed instead.
+          const missing = missingServerBinary(lastErr, server);
+          if (missing) {
+            lastErr.fatal = true;
+            lastErr.missingBinary = missing;
+          }
+          // …and the same for anything already marked fatal on the way up (an
+          // image that isn't built yet, a `.greenhouse/Containerfile` that won't
+          // build): retrying costs another wait and answers the same.
+          if (lastErr.fatal) break;
           // The overwhelmingly likely reason an exec+handshake failed is that the
           // container isn't there any more, so don't reuse it on the next try.
           this._dropContainer(source);
@@ -708,15 +851,20 @@ export class LspManager {
 
   // textDocument/didOpen a file (from the clone) once per session so the server
   // has its content. Read host-side from the clone regardless of launcher. The
-  // languageId is derived from the file's own extension (lspLanguageIdForPath),
-  // not the session's server key, so a .tsx/.jsx file is opened with JSX enabled.
+  // languageId is derived from the file's own extension (_lspLanguageIdFor), not
+  // the session's server key, so a .tsx/.jsx file is opened with JSX enabled.
   _ensureOpen(source, session, relPath) {
     const abs = path.posix.join(session.rootDir, relPath);
     if (session.opened.has(abs)) return;
     const hostAbs = path.join(source.hostDir, relPath);
     const text = fs.readFileSync(hostAbs, 'utf8');
     session.client.notify('textDocument/didOpen', {
-      textDocument: { uri: pathToUri(abs), languageId: lspLanguageIdForPath(relPath), version: 1, text },
+      textDocument: {
+        uri: pathToUri(abs),
+        languageId: this._lspLanguageIdFor(source, relPath),
+        version: 1,
+        text,
+      },
     });
     session.opened.add(abs);
   }
@@ -1022,9 +1170,18 @@ export class LspManager {
   // and the lookup is silent.
   async query(source, params) {
     const { file, kind, queryId } = params;
-    const langId = langIdForPath(file);
-    if (!langId) return { supported: false, reason: `no language mapping for ${file}` };
-    if (!this.serverFor(langId)) return { supported: false, reason: `no language server for ${langId}` };
+    // Both "we don't know this extension" and "we know it but have no server"
+    // are the same thing to a reviewer — a language nobody configured — so both
+    // reasons name the two files that configure it.
+    const langId = this._langIdFor(source, file);
+    if (!langId || !this.serverFor(langId, source)) {
+      return {
+        supported: false,
+        reason:
+          `no language server for ${langId || `.${extOf(file)}`} — install one in ` +
+          '.greenhouse/Containerfile and map it in .greenhouse/lsp.json',
+      };
+    }
     this.sources.set(source.key, source); // remembered so teardown can recover its names
 
     if (queryId) {
@@ -1042,7 +1199,7 @@ export class LspManager {
     const live = this.sessions.get(source.key)?.get(langId);
     if (live?.settled) this._statusTo(queryId, { phase: 'query' });
     else {
-      const pending = (live || this.containers.has(source.key)) && this.phases.get(source.key);
+      const pending = (live || this.containerOps.has(source.key)) && this.phases.get(source.key);
       this._statusTo(queryId, pending || { phase: 'starting' });
     }
     // A server that won't start or dies mid-request is a degraded-but-expected
@@ -1066,7 +1223,7 @@ export class LspManager {
           if (lastErr.fatal || Date.now() > deadline) break;
         }
       }
-      return { supported: false, reason: lastErr?.message || 'language server unavailable' };
+      return { supported: false, reason: this._failureReason(lastErr, langId) };
     } finally {
       const ids = this.watchers.get(source.key);
       if (queryId && ids) {
@@ -1074,6 +1231,19 @@ export class LspManager {
         if (!ids.size) this.watchers.delete(source.key);
       }
     }
+  }
+
+  // What the peek says when a lookup couldn't run. A server that is configured
+  // but not *installed* is the one failure with an actionable answer, so it gets
+  // one — the language servers a peek can use are the ones the project's image
+  // carries (container-sandbox.md §3), and that's a line in a file the reviewer
+  // can open. Everything else reports the underlying error as before.
+  _failureReason(err, langId) {
+    if (!err?.missingBinary) return err?.message || 'language server unavailable';
+    const where = this.config.lspHost
+      ? 'is not on PATH'
+      : "is not installed in this project's image — add it to .greenhouse/Containerfile";
+    return `${err.missingBinary} ${where} (language "${langId}")`;
   }
 
   // One attempt at a lookup: session up, file (and, when needed, the project)
@@ -1143,8 +1313,9 @@ export class LspManager {
         try { (await p).client.dispose(); } catch { /* launch failed → nothing to dispose */ }
       }
     }
-    if (this.containers.has(source.key)) {
-      const inflight = this.containers.get(source.key);
+    if (this.containerOps.has(source.key)) {
+      const inflight = this.containerOps.get(source.key);
+      this.containerOps.delete(source.key);
       this.containers.delete(source.key);
       await Promise.resolve(inflight).catch(() => {}); // let any in-progress `podman run` finish first
       await run(['rm', '-f', source.containerName]).catch(() => {});

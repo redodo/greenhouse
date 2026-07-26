@@ -85,11 +85,18 @@ export const config = {
   protectedBranches: ['master', 'main', 'trunk'],
   // Review-time "click an identifier → definition/usages/type" (design/lsp-review-spike.md).
   // Default language→server registry, baked in so common stacks work out of the
-  // box; a user can extend/override it globally via the `lspServers` settings key
-  // (readSettings). Keys are LSP languageIds; `command` is the argv to launch the
-  // server (stdio JSON-RPC). The server runs against the task's clone — inside a
-  // dedicated read-only LSP container in production, or host-side over the clone
-  // when ADOPTION_LSP_HOST=1 (dev / trusted base-side; see LspManager).
+  // box. Keys are LSP languageIds; `command` is the argv to launch the server
+  // (stdio JSON-RPC), and an entry may add `extensions: ['.zig']` when its files
+  // aren't in lsp.js's built-in extension table. Two layers extend/override this:
+  // the `lspServers` settings key globally (readSettings), and a project's
+  // committed `.greenhouse/lsp.json` for its own stack (git.js's
+  // readProjectLspServers) — the mapping is all we own, since the *binaries* come
+  // from the project's image (its `.greenhouse/Containerfile`): the shared base
+  // image installs no language server at all, so every entry below is a command
+  // that only resolves once some project asks for it. The server runs against the task's
+  // clone — inside a dedicated read-only LSP container in production, or
+  // host-side over the clone when ADOPTION_LSP_HOST=1 (dev / trusted base-side;
+  // see LspManager).
   lspServers: {
     typescript: { command: ['typescript-language-server', '--stdio'] },
     javascript: { command: ['typescript-language-server', '--stdio'] },
@@ -97,6 +104,11 @@ export const config = {
     go: { command: ['gopls'] },
     rust: { command: ['rust-analyzer'] },
   },
+  // How long a peek waits for its source's image to resolve before reporting that
+  // it's still being built. Resolving means building the project's derived image
+  // when nothing has built it yet, which takes minutes — the build continues in
+  // the background and the next peek picks it up (LspManager#_resolveImage).
+  lspImageWaitMs: Number(process.env.ADOPTION_LSP_IMAGE_WAIT_MS || 10_000),
   // When set (ADOPTION_LSP_HOST=1), language servers are spawned directly on the
   // host over the clone instead of in a container. Safe only for the human's own
   // trusted base-side code; used in dev/tests. Default off — production uses the

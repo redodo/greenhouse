@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="520" viewBox="0 0 1180 520" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; }
+      .mono   { font-size: 11.5px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .lane   { font-size: 11.5px; font-weight: 700; fill: #6b7480; }
+      .edge   { font-size: 11px; fill: #5b6472; }
+      .note   { font-size: 11.5px; fill: #5b6472; }
+    </style>
+  </defs>
+
+  <text x="30" y="38" class="title">Where a review peek's language server comes from</text>
+  <text x="30" y="58" class="sub">Two independent supplies converge in the LSP container: the project's image provides the binary, the merged registry provides the command to run.</text>
+
+  <!-- ============ lane 1: the binary ============ -->
+  <text x="30" y="100" class="lane">THE BINARY — the project's own image</text>
+
+  <rect x="30" y="112" width="240" height="52" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="44" y="133" class="mono">.greenhouse/Containerfile</text>
+  <text x="44" y="152" class="where">committed, read at the base tip only</text>
+
+  <rect x="312" y="112" width="168" height="52" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="326" y="133" class="who">Orchestrator</text>
+  <text x="326" y="152" class="where">ensureProjectImage (cached)</text>
+
+  <rect x="522" y="112" width="200" height="52" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="536" y="133" class="who">Derived project image</text>
+  <text x="536" y="152" class="where">base image + the project's layer</text>
+
+  <rect x="522" y="196" width="200" height="52" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="536" y="217" class="who">Shared base image</text>
+  <text x="536" y="236" class="where">no language server of its own</text>
+
+  <rect x="764" y="96" width="230" height="152" rx="10" fill="#f4f6f9" stroke="#5b6472" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="778" y="116" class="where">LSP container (throwaway)</text>
+  <text x="778" y="131" class="where">reviewed tree mounted read-only</text>
+  <rect x="778" y="142" width="202" height="52" rx="8" fill="#ffffff" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="792" y="163" class="who">Language server</text>
+  <text x="792" y="182" class="where">podman exec, stdio JSON-RPC</text>
+
+  <rect x="1030" y="142" width="130" height="52" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="1044" y="163" class="who">Peek sheet</text>
+  <text x="1044" y="182" class="where">definition · references</text>
+
+  <!-- lane-1 edges -->
+  <line x1="270" y1="138" x2="306" y2="138" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="480" y1="138" x2="516" y2="138" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="722" y1="138" x2="758" y2="150" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="726" y="106" class="edge">runs</text>
+  <line x1="622" y1="196" x2="622" y2="170" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="630" y="188" class="edge">FROM</text>
+  <!-- No second arrow into the container: when the derived image isn't built yet
+       nothing is launched at all, which is the point of the note below. -->
+  <text x="300" y="286" class="edge">If the derived image still needs building, the peek waits 10s, says so, and stops —</text>
+  <text x="300" y="301" class="edge">it never falls back to the base image, whose answer would be "server not installed".</text>
+  <line x1="994" y1="168" x2="1024" y2="168" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ============ lane 2: the mapping ============ -->
+  <text x="30" y="348" class="lane">THE MAPPING — language → launch command</text>
+
+  <rect x="30" y="360" width="240" height="44" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
+  <text x="44" y="381" class="mono">config.lspServers</text>
+  <text x="44" y="397" class="where">built-in defaults</text>
+
+  <rect x="30" y="412" width="240" height="44" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
+  <text x="44" y="433" class="mono">settings · lspServers</text>
+  <text x="44" y="449" class="where">this install, every project</text>
+
+  <rect x="30" y="464" width="240" height="44" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="44" y="485" class="mono">.greenhouse/lsp.json</text>
+  <text x="44" y="501" class="where">committed at the base tip — wins</text>
+
+  <rect x="522" y="412" width="200" height="52" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="536" y="433" class="who">Merged registry</text>
+  <text x="536" y="452" class="where">later layer wins · may add extensions</text>
+
+  <!-- lane-2 edges: three layers into the merge, the merge up into the container -->
+  <path d="M270,382 C400,382 430,430 516,434" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M270,434 C390,434 430,436 516,437" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M270,486 C400,486 430,444 516,440" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M722,430 C800,430 850,360 872,204" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="900" y="396" class="edge">names the command</text>
+  <text x="900" y="411" class="edge">exec'd in there</text>
+
+  <text x="900" y="452" class="note">A language nobody configured — or one</text>
+  <text x="900" y="467" class="note">whose server the image doesn't carry — is</text>
+  <text x="900" y="482" class="note">reported as such, naming the file that</text>
+  <text x="900" y="497" class="note">would fix it.</text>
+</svg>
