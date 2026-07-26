@@ -5217,19 +5217,15 @@ tr.hunk.gap-only td {
   width: 100%;
 }
 .thread {
-  border-left: 3px solid var(--accent);
   padding: 6px 10px;
   background: var(--panel2);
   border-radius: 6px;
 }
 .thread.resolved {
-  border-left-color: #2f7d4f;
   opacity: 0.85;
 }
-.thread.outdated {
-  border-left-color: var(--muted);
-  opacity: 0.6;
-}
+/* No .thread.outdated rule on purpose: an outdated thread is called out by its
+   tag alone, with the same card background/opacity as any other. */
 .thread.collapsed {
   padding: 0;
 }

@@ -1,0 +1,37 @@
+<!doctype html>
+<!--
+  Harness for the review-comment thread card (ThreadCard in
+  src/renderer/src/ReviewView.tsx). Like harness-doc-sheet.html it mounts the
+  REAL component and loads the real production stylesheet
+  (src/renderer/src/styles.css) — the tag row, the agent reply and the reply box
+  are the actual production code, not a port — so the card can be screenshot
+  without a live orchestrator + a task under review. The referenced
+  ./harness-thread-card.bundle.js is built on the fly by
+  scripts/screenshot-thread-card.sh (esbuild, gitignored output); it is not
+  checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        max-width: 700px;
+        padding: 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-thread-card.bundle.js"></script>
+  </body>
+</html>

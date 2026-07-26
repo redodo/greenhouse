@@ -129,7 +129,6 @@ const ATTACHMENT_FIELDS = {
   submit_for_review: 'reply',
   reply_to_comment: 'text',
   dispute_comment: 'reasoning',
-  resolve_comment: 'text',
   serve_preview: 'poster', // a bare screenshot src (live-preview.md)
 };
 
@@ -1754,8 +1753,8 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Human marks a thread resolved or reopens it. Resolving is human-only —
-  // the agent's resolve_comment tool (recordAgentReply) records what it did
-  // but never flips thread status itself.
+  // the agent only ever replies to a thread (recordAgentReply); nothing it does
+  // flips thread status.
   setThreadStatus({ taskId, threadId, status }) {
     if (!['open', 'resolved'].includes(status)) throw new Error(`bad status: ${status}`);
     const th = this.db.prepare(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
@@ -1778,8 +1777,8 @@ export class Orchestrator extends EventEmitter {
     const agentComment = this.db
       .prepare(`SELECT 1 FROM comment WHERE thread_id=? AND author='agent' LIMIT 1`)
       .get(threadId);
-    // suggest_task can attach a suggestion to a thread without also replying/
-    // disputing/resolving it, so agent_action/agentComment alone don't prove
+    // suggest_task can attach a suggestion to a thread without also replying to
+    // or disputing it, so agent_action/agentComment alone don't prove
     // the agent left it untouched — check task_suggestion directly too, or a
     // later human reply (which resets submitted back to 0, mcp-contract.md
     // §4.4) would make an already-suggested-from thread look freshly unsent.
@@ -3185,12 +3184,6 @@ export class Orchestrator extends EventEmitter {
       case 'dispute_comment':
         this.recordAgentReply(taskId, payload.comment_id, 'dispute', payload.reasoning);
         break;
-      case 'resolve_comment':
-        // The commits that addressed the comment now surface as the timeline's
-        // commit changelog on the next submit, so resolve_comment no longer
-        // carries (nor records) a self-reported commit list.
-        this.recordAgentReply(taskId, payload.comment_id, 'resolve', payload.text);
-        break;
       case 'serve_preview':
         // Non-terminal: register a runnable demo variant, rendered under the
         // submission it precedes (turn_id). The container is frozen for review,
@@ -3234,25 +3227,17 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Persist an agent review-reply signal (mcp-contract.md §4.5) onto its
-  // thread. Never touches thread.status — even for a 'resolve' action, the
-  // agent is only recording the commits that addressed the comment; only the
-  // human (setThreadStatus) can actually resolve a thread.
-  recordAgentReply(taskId, commentId, action, text, commits) {
+  // thread. Never touches thread.status — the agent only replies (or disputes);
+  // only the human (setThreadStatus) can resolve a thread.
+  recordAgentReply(taskId, commentId, action, text) {
     const th = this.db.prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(commentId, taskId);
     if (!th) return; // unknown comment_id — ignore rather than crash
     this.db
       .prepare(
-        `INSERT INTO comment (id,thread_id,author,body,linked_commits,created_at)
-         VALUES (?,?,?,?,?,?)`,
+        `INSERT INTO comment (id,thread_id,author,body,created_at)
+         VALUES (?,?,?,?,?)`,
       )
-      .run(
-        randomUUID().slice(0, 8),
-        th.id,
-        'agent',
-        text || '',
-        commits ? JSON.stringify(commits) : null,
-        now(),
-      );
+      .run(randomUUID().slice(0, 8), th.id, 'agent', text || '', now());
     this.db.prepare(`UPDATE thread SET agent_action=? WHERE id=?`).run(action, th.id);
     this.emit('thread:updated', { taskId, threadId: th.id, action });
   }

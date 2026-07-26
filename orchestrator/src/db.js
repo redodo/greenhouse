@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS thread (
   anchor_line    INTEGER NOT NULL,
   display_line   INTEGER,              -- derived; null while pending
   status         TEXT NOT NULL,        -- open | resolved | outdated
-  agent_action   TEXT,                 -- reply | dispute | resolve | NULL
+  agent_action   TEXT,                 -- reply | dispute | NULL
   submitted      INTEGER NOT NULL DEFAULT 0,  -- 0 = pending (composing), 1 = sent to agent
   created_at     INTEGER NOT NULL
 );
@@ -114,7 +114,10 @@ CREATE TABLE IF NOT EXISTS comment (
   thread_id      TEXT NOT NULL,
   author         TEXT NOT NULL,        -- human | agent
   body           TEXT NOT NULL,
-  linked_commits TEXT,                 -- JSON array (agent resolutions)
+  -- @deprecated 2026-07-26 — only ever written by the dropped resolve_comment
+  -- tool; kept so pre-existing rows still render. Safe to remove once no live DB
+  -- has a non-NULL value.
+  linked_commits TEXT,                 -- JSON array
   created_at     INTEGER NOT NULL
 );
 

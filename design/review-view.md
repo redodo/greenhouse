@@ -6,7 +6,7 @@ agent responds to. This document defines the persistent data model and the
 **live line-migration** algorithm that keeps comments anchored as commits land.
 
 > Companion to [`mcp-contract.md`](./mcp-contract.md). The review-reply tools there
-> (`reply_to_comment` / `dispute_comment` / `resolve_comment`) mutate the
+> (`reply_to_comment` / `dispute_comment`) mutate the
 > entities defined here — but none of them change `thread.status`; only the
 > human can resolve a thread (§3).
 
@@ -140,7 +140,7 @@ Mapping to MCP tools ([`mcp-contract.md`](./mcp-contract.md) §4.4):
 |---------------------|--------------------------------------------------------------------------|
 | `reply_to_comment`  | insert `comment(author='agent')`; `thread.agent_action='reply'`          |
 | `dispute_comment`   | insert `comment(author='agent')`; `thread.agent_action='dispute'`        |
-| `resolve_comment`   | insert `comment(author='agent', linked_commits=[…])`; `agent_action='resolve'` — status untouched, only a human resolving (setThreadStatus) sets `thread.status='resolved'` |
+| _(either)_          | status untouched — only a human resolving (setThreadStatus) sets `thread.status='resolved'` |
 | _(untouched)_       | no change; `agent_action=NULL`, `status='open'` (see §7 defer)           |
 | `suggest_task`      | insert `task_suggestion(comment_id=thread.id, …)` ([`mcp-contract.md`](./mcp-contract.md) §4.3b) — doesn't touch the thread row itself; the UI joins matching rows in as `thread.suggestions` (usually 0 or 1, but calling it more than once against the same comment_id is allowed — e.g. to refine an earlier suggestion — and every one renders its own "create this follow-up" button, or, once filed, a link) alongside the thread's comments |
 
@@ -240,12 +240,10 @@ map_line(L, diff):
 |------------|------------|---------------------------------------------------------------------|
 | migrated   | `open`     | thread floats to `display_*` on the current diff                    |
 | outdated   | `outdated` | thread collapsed, shown against the **original** blob (`anchor_*`), labeled "on an outdated diff" (GitHub-style) |
-| resolved   | `resolved` | pinned; shows the agent's resolution + `linked_commits`             |
+| resolved   | `resolved` | pinned; shows the agent's replies                                   |
 
-`resolve_comment.commits` are stored in `comment.linked_commits` and let the UI
-render "fixed in <sha>" and jump to the fixing hunk — but the agent calling
-`resolve_comment` does not itself resolve the thread (§3): the human still has
-to click Resolve. Once they do, the thread is **pinned** — not migrated
+Nothing the agent does resolves a thread (§3) — it only ever replies, and the
+human still has to click Resolve. Once they do, the thread is **pinned** — not migrated
 further, and collapsed in the UI (GitHub-style) — since its conversation is
 closed even as code keeps moving.
 

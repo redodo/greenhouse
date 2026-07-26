@@ -395,7 +395,10 @@ const TOOLS = [
   },
   {
     name: 'reply_to_comment',
-    description: 'Thread a reply to a review comment. Non-terminal.',
+    description:
+      'Thread a reply to a review comment — including to say you changed the code it asked ' +
+      'about. Your commits show up on their own in the conversation timeline, and only the ' +
+      'human ever resolves a thread, so a reply is all there is to do here. Non-terminal.',
     inputSchema: {
       type: 'object',
       required: ['comment_id', 'text'],
@@ -425,28 +428,6 @@ const TOOLS = [
             'Short Markdown reasoning — a sentence or two. May include a screenshot as a plain ' +
             'Markdown image pointing at an absolute path to an image in your container — ' +
             '`![state](/workspace/repo/.agent/state.png)` or `/tmp/state.png`.',
-        },
-      },
-    },
-  },
-  {
-    name: 'resolve_comment',
-    description:
-      'Mark a review comment as addressed by your latest changes. This does NOT resolve the ' +
-      "thread — only the human can do that; it just tells them you've handled it. The commits " +
-      'you make appear on their own in the conversation timeline, so you no longer report SHAs ' +
-      'here. Non-terminal.',
-    inputSchema: {
-      type: 'object',
-      required: ['comment_id', 'text'],
-      properties: {
-        comment_id: { type: 'string' },
-        text: {
-          type: 'string',
-          description:
-            'Short Markdown explanation of the fix — a sentence or two. May include a ' +
-            'before/after screenshot as a plain Markdown image pointing at an absolute path to ' +
-            'an image in your container — `![after](/workspace/repo/.agent/after.png)` or `/tmp/after.png`.',
         },
       },
     },

@@ -175,10 +175,10 @@ export function buildPrompt(reason, task, extra = {}) {
       return (
         guardrails +
         `\n\nThe human submitted review comments:\n${extra.comments}\n\n` +
-        `For each comment, at your discretion: reply_to_comment, dispute_comment, or ` +
-        `make a change and resolve_comment. Note resolve_comment does NOT resolve the thread — ` +
-        `only the human can do that; it just marks that you've addressed it (the commits you ` +
-        `make show up on their own in the conversation timeline). When a ` +
+        `For each comment, at your discretion: reply_to_comment (including to say you made the ` +
+        `change it asked for), dispute_comment, or leave it. You never resolve a thread — only ` +
+        `the human does that; your reply is the whole of your side (the commits you make show ` +
+        `up on their own in the conversation timeline). When a ` +
         `comment asks for a code change — however small — do NOT tack it on as a new "address ` +
         `review" commit: find the commit already on the branch that the change belongs in and ` +
         `fold it there by rewriting history (the fixup workflow above). A one-line tweak landing as its own commit on top is ` +

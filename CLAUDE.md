@@ -180,7 +180,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   — makes the agent stop, and `applySignal`→`endTurnSoon` will control-protocol-
   *interrupt* the turn if it doesn't, keeping the process warm); the orchestrator
   then frees the concurrency slot. Non-terminal tools (`serve_preview`,
-  `reply_to_comment`, `dispute_comment`, `resolve_comment`) return immediately
+  `reply_to_comment`, `dispute_comment`) return immediately
   within the same turn. A task waiting on a human still holds no concurrency slot
   (its container is frozen) — see [`mcp-contract.md`](./design/mcp-contract.md) §2 and
   `orchestrator/src/prompts.js` for how each turn's prompt is built per `reason`.
@@ -241,7 +241,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   section and the `run` skill for the mechanics). Capturing it locally isn't
   enough — the screenshot must actually be attached to the review (in your
   `submit_for_review` reply, or an inline review-comment reply via
-  `resolve_comment`/`reply_to_comment`) so the human can see the result without
+  `reply_to_comment`) so the human can see the result without
   checking out the branch themselves. If you're a sandboxed task agent, attach
   it by saving the PNG to a file and referencing it with a **plain Markdown
   image** at that file's absolute container path — e.g.

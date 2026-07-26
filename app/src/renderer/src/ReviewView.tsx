@@ -2173,7 +2173,7 @@ export function ThreadCard({
   // An unsent pending comment (never seen by the agent) can be discarded
   // outright; anything already submitted carries history and can't be deleted.
   // A suggested follow-up counts as the agent having acted on it too, even
-  // without a reply/dispute/resolve alongside it (mirrors the server-side
+  // without a reply/dispute alongside it (mirrors the server-side
   // guard in Orchestrator#deleteThread).
   const deletable =
     thread.submitted === 0 &&
@@ -2225,7 +2225,9 @@ export function ThreadCard({
           </span>
         )}
         {thread.submitted === 0 && <span className="tag pending">pending</span>}
-        {thread.agent_action && <span className="tag action">agent: {thread.agent_action}</span>}
+        {/* Only a dispute is worth a badge — a plain reply speaks for itself
+            below, and the agent never marks a thread as handled. */}
+        {thread.agent_action === 'dispute' && <span className="tag action">agent: dispute</span>}
       </div>
       {thread.comments.map((c) => (
         <div key={c.id} className={`msg ${c.author}`}>

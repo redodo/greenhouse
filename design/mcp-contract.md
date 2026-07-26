@@ -75,7 +75,6 @@ Tools split into two kinds:
 | `suggest_task`       | non-terminal |
 | `reply_to_comment`   | non-terminal |
 | `dispute_comment`    | non-terminal |
-| `resolve_comment`    | non-terminal |
 
 The resume tradeoff: answers/inputs from the human arrive as the **next turn's
 prompt text**, not as a tool return value.
@@ -302,23 +301,20 @@ calling one tool per comment **at its own discretion**, then ends the round with
 > author's inline reply — not a report.
 
 ```jsonc
-// reply_to_comment — threads a reply, no code change
+// reply_to_comment — threads a reply, whether or not the agent changed code
+// for it. There is no "mark as addressed" tool: only the human resolves a
+// thread (review-view.md §3), and the commits that addressed a comment surface
+// as the timeline's commit changelog on the next submit_for_review (§4.3).
 { "comment_id": "string", "text": "string" }
 
 // dispute_comment — pushes back, no code change
 { "comment_id": "string", "reasoning": "string" }
 
-// resolve_comment — made code changes addressing the comment (does NOT
-// resolve the thread; only the human can — see review-view.md §3). No commit
-// list: the commits surface as the timeline's commit changelog on the next
-// submit_for_review (§4.3).
-{ "comment_id": "string", "text": "string" }
-
 // all return: { "ok": true }
 ```
 
-Each appends a comment to the thread in SQLite and pushes to the UI live — none
-of them touch thread status. Only a human resolving/reopening a thread
+Both append a comment to the thread in SQLite and push to the UI live — neither
+touches thread status. Only a human resolving/reopening a thread
 (`setThreadStatus`) does that.
 
 ---
@@ -365,7 +361,7 @@ resume(prompt = task + clarification answers) → agent works
 
 human reviews, submits 3 comments
 resume(prompt = comment batch) → thaw
-  ↳ resolve_comment(c1, text=…)                    [non-terminal]
+  ↳ reply_to_comment(c1, "fixed — see the commit")  [non-terminal]
   ↳ dispute_comment(c2, reasoning=…)               [non-terminal]
   ↳ reply_to_comment(c3, "handled in c1's fix")    [non-terminal]
   ↳ (c4 left untouched — agent's call)
@@ -382,8 +378,7 @@ human clicks Adopt (mergeability CLEAN)
 The agent attaches an image by **saving it to a file and referencing it with a
 plain Markdown image** in any free-text field of §4 (`ask_human.context`,
 `submit_for_review.reply`, `reply_to_comment.text`, `dispute_comment.reasoning`,
-`resolve_comment.text`, and `serve_preview.poster`, which is a bare src rather
-than Markdown):
+and `serve_preview.poster`, which is a bare src rather than Markdown):
 
 ```
 ![state](/workspace/repo/.agent/state.png)   # an absolute path to an image in the container
