@@ -184,7 +184,6 @@ function TreeRow({
       <div
         className={`tree-row tree-file ${cursor === node.path ? 'active' : ''}`}
         style={indent}
-        title={node.path}
         onClick={() => onSelectFile(node.path)}
       >
         <span className="tree-icon">
@@ -201,7 +200,6 @@ function TreeRow({
       <div
         className={`tree-row tree-dir ${cursor === node.path ? 'active' : ''}`}
         style={indent}
-        title={node.path}
         onClick={() => onToggle(node.path)}
       >
         <ChevronIcon className={`tree-chevron ${isOpen ? 'open' : ''}`} />
