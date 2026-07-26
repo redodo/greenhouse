@@ -51,9 +51,9 @@ RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null 
 # longer ships, so an unpinned install breaks every peek with "Could not find a
 # valid TypeScript installation".
 #
-# No `.greenhouse/lsp.json` needed alongside it — config.lspServers already names
-# `typescript-language-server --stdio` for typescript/javascript. That file is for
-# a language the built-in registry doesn't name (zig → zls, and the like).
+# The command to launch it is named in `.greenhouse/lsp.json` beside this file:
+# Greenhouse ships no built-in mapping, since it ships no servers either, so every
+# project declares both halves — the install here, the command there.
 RUN npm install -g typescript@5 typescript-language-server
 
 # ffmpeg, for turning screenshot.sh-style CDP screen-capture frames into demo

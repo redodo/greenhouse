@@ -25,7 +25,7 @@ const FILE_LINES = [
 // A definition to peek, so the sheet renders the (expanded-by-default) snippet
 // the selection gesture then happens in.
 const DEFINITION = {
-  supported: true,
+  status: 'ok',
   kind: 'definition',
   locations: [{ path: 'src/greet.js', line: 3, character: 9, preview: FILE_LINES[2] }],
 };
@@ -33,7 +33,7 @@ const DEFINITION = {
 function installApi(overrides: Record<string, unknown> = {}) {
   const api = {
     lspQuery: vi.fn().mockImplementation(async (_t: string, p: { kind: string }) =>
-      p.kind === 'definition' ? DEFINITION : { supported: true, kind: p.kind, locations: [] },
+      p.kind === 'definition' ? DEFINITION : { status: 'ok', kind: p.kind, locations: [] },
     ),
     readTaskFile: vi.fn().mockImplementation(async (_t: string, _f: string, from = 1, count = 5) => ({
       path: 'src/greet.js',
@@ -199,7 +199,7 @@ describe('deep-dive ask button', () => {
   it('is not offered when there is no agent behind the peek (Codebase tab)', async () => {
     installApi({
       lspQueryCodebase: vi.fn().mockImplementation(async (_p: string, _r: unknown, p: { kind: string }) =>
-        p.kind === 'definition' ? DEFINITION : { supported: true, kind: p.kind, locations: [] },
+        p.kind === 'definition' ? DEFINITION : { status: 'ok', kind: p.kind, locations: [] },
       ),
       readCodebaseFileLines: vi.fn().mockImplementation(async (_p: string, _r: unknown, _f: string, from = 1, count = 5) => ({
         path: 'src/greet.js',

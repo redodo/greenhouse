@@ -236,12 +236,15 @@ building, the peek says so after ~10s rather than sitting behind a `podman build
 — it does *not* substitute the base image, which would answer "server not
 installed" about a project that installs one perfectly well.
 
-The **mapping** from a language to that server's launch command stays ours
-(`config.lspServers` covers the common stacks), extended globally by the
-`lspServers` settings key and per-repo by a third sibling manifest,
-**`.greenhouse/lsp.json`** — `{"zig": {"command": ["zls"], "extensions":
-[".zig"]}}`, read from the base tip like the Containerfile, so a language we've
-never heard of needs no change on our side:
+The **mapping** from a language to that server's launch command is declared the
+same way, in a second sibling manifest: **`.greenhouse/lsp.json`** —
+`{"zig": {"command": ["zls"], "extensions": [".zig"]}}`, read from the base tip
+like the Containerfile. We ship no registry at all, global or built-in: a command
+only resolves inside the image the repo's own Containerfile built, so both halves
+are the repo's to declare and a language we've never heard of needs no change on
+our side. An entry may also carry a `preopenFiles` rule, for a server that only
+knows about the files it is handed (tsserver's inferred project — see this repo's
+own `lsp.json`):
 
 ```
 .greenhouse/Containerfile   installs the server binary   (base tip, review-gated)

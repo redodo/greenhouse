@@ -14,6 +14,23 @@ type DraftPatch = {
   saved?: boolean;
 };
 
+// What an LSP peek lookup answers with (orchestrator/src/lsp.js LspManager#query).
+// One type for both query commands — they answer identically, and spelling the
+// shape out twice inline is how it went stale before. The renderer's own copy is
+// `LspResult` in app/src/renderer/src/env.d.ts.
+type LspQueryResult =
+  | {
+      status: 'ok';
+      kind: 'definition' | 'references' | 'hover';
+      hover?: string | null;
+      locations?: { path: string; line: number; character: number; preview: string }[];
+      note?: string;
+    }
+  // Conclusive, and distinct from a lookup that failed: this project configures
+  // no language server for that file type.
+  | { status: 'no-server'; ext: string }
+  | { status: 'error'; reason: string };
+
 // The only surface the renderer sees. Commands go over ipcRenderer.invoke;
 // orchestrator events are pushed on the 'orchestrator:event' channel.
 const api = {
@@ -37,7 +54,10 @@ const api = {
   saveCodebaseRevision: (projectId: string, revision: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseRevision', { projectId, revision }),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
-  openNewRequest: (projectId: string) => ipcRenderer.send('open-new-request', projectId),
+  // `prefill` opens the compose form with its title/request text already filled
+  // in (the review peek's "set this up for me" button).
+  openNewRequest: (projectId: string, prefill?: { title?: string; text?: string }) =>
+    ipcRenderer.send('open-new-request', projectId, prefill),
   openConfigWindow: () => ipcRenderer.send('open-config-window'),
   zoomBy: (delta: number) => ipcRenderer.send('zoom-by', delta),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
@@ -91,13 +111,7 @@ const api = {
       queryId?: string;
     },
   ) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'lspQuery', { taskId, params }) as Promise<{
-      supported: boolean;
-      reason?: string;
-      kind?: string;
-      hover?: string | null;
-      locations?: { path: string; line: number; character: number; preview: string }[];
-    }>,
+    ipcRenderer.invoke('orchestrator:cmd', 'lspQuery', { taskId, params }) as Promise<LspQueryResult>,
   lspQueryCodebase: (
     projectId: string,
     revision: string | null,
@@ -109,13 +123,11 @@ const api = {
       queryId?: string;
     },
   ) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'lspQueryCodebase', { projectId, revision, params }) as Promise<{
-      supported: boolean;
-      reason?: string;
-      kind?: string;
-      hover?: string | null;
-      locations?: { path: string; line: number; character: number; preview: string }[];
-    }>,
+    ipcRenderer.invoke('orchestrator:cmd', 'lspQueryCodebase', {
+      projectId,
+      revision,
+      params,
+    }) as Promise<LspQueryResult>,
   readTaskFile: (taskId: string, filePath: string, fromLine?: number, count?: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'readTaskFile', { taskId, filePath, fromLine, count }),
   listProjects: () => ipcRenderer.invoke('orchestrator:cmd', 'listProjects', {}),

@@ -101,17 +101,28 @@ export type LspStatus = {
   attempt?: number;
   error?: string;
 };
-export type LspResult = {
-  supported: boolean;
-  reason?: string;
-  kind?: 'definition' | 'references' | 'hover';
-  hover?: string | null;
-  locations?: LspLocation[];
-  // Why a supported lookup has no locations, in the language server's own words:
-  // its error on an import a definition dead-ended at (LspManager#_queryOnce).
-  // Shown in place of "No definition found".
-  note?: string;
-};
+// A peek lookup's answer (orchestrator/src/lsp.js LspManager#query), tagged so
+// each case carries only its own fields — no reading a location off a failure, or
+// a reason off a hit.
+export type LspResult =
+  | {
+      status: 'ok';
+      kind: 'definition' | 'references' | 'hover';
+      hover?: string | null;
+      locations?: LspLocation[];
+      // Why a hit has no locations, in the language server's own words: its error
+      // on an import a definition dead-ended at (LspManager#_queryOnce). Shown in
+      // place of "No definition found".
+      note?: string;
+    }
+  // The lookup never ran: this project configures no language server for that
+  // file type. Conclusive, not a failure — and what to tell the reviewer about it
+  // is the UI's business (LspSetupHelp in lsp-peek.tsx), which needs only the
+  // extension.
+  | { status: 'no-server'; ext: string }
+  // A lookup that should have worked didn't (server died, file unreadable, image
+  // still building); `reason` is the whole of what we know.
+  | { status: 'error'; reason: string };
 export type Comment = {
   id: string;
   author: 'human' | 'agent';
@@ -481,7 +492,7 @@ declare global {
       saveCodebaseScroll(projectId: string, scrollTop: number): Promise<void>;
       saveCodebaseRevision(projectId: string, revision: string | null): Promise<void>;
       openTaskWindow(taskId: string): void;
-      openNewRequest(projectId: string): void;
+      openNewRequest(projectId: string, prefill?: { title?: string; text?: string }): void;
       openConfigWindow(): void;
       zoomBy(delta: number): void;
       pickDirectory(): Promise<string | null>;

@@ -19,11 +19,12 @@
 // project's own derived image — the base sandbox image plus whatever its
 // committed `.greenhouse/Containerfile` installs (container-sandbox.md §3), the
 // same image its agent works in — and the base image installs none at all, so
-// every server a peek can use is one the repo asked for. All we own is the
-// *mapping*:
-// language → launch command (config.lspServers), which a project can extend from
-// `.greenhouse/lsp.json` for a language our defaults don't cover
-// (source.servers, resolved by the Orchestrator).
+// every server a peek can use is one the repo asked for — and so is the
+// *mapping* from a language to that server's launch command, declared in the
+// repo's `.greenhouse/lsp.json` (source.servers, resolved by the Orchestrator).
+// We ship neither half: a command we guessed would only be right by luck when
+// the image it runs in is the project's, and the mapping has to be committed
+// next to the Containerfile line that installs the binary anyway.
 //
 // Much of what follows is about being *patient and honest* rather than fast:
 // waiting for a container to actually be exec-able, for a server to finish
@@ -38,45 +39,25 @@ import path from 'node:path';
 import { spawnPodman, run, ensureImage, isRunning } from './podman.js';
 import { readSettings } from './settings.js';
 
-// File extension → server-registry key, for the languages we ship a default
-// server for (config.lspServers). Deliberately small, and deliberately not the
-// whole story: a registry entry from *outside* this file — global settings, or a
-// project's committed `.greenhouse/lsp.json` — may declare its own `extensions`,
-// which is overlaid on this table per source (LspManager#_extMap). That is what
-// makes a language we've never heard of reachable with no change here: install
-// the server in `.greenhouse/Containerfile`, map it in `.greenhouse/lsp.json`.
-// Unknown extension → no server → the UI shows "no language server for .x".
-//
-// This is a *server-selection* key, not the didOpen languageId (see
-// LspManager#_lspLanguageIdFor): one `typescript-language-server` serves .ts and
-// .tsx alike, so both key to 'typescript' here.
-const EXT_LANGID = {
-  ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
-  js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
-  py: 'python', pyi: 'python',
-  go: 'go',
-  rs: 'rust',
-};
-
 function extOf(filePath) {
   return (filePath.split('.').pop() || '').toLowerCase();
 }
 
-// The extensions a registry entry claims, normalized: '.zig', 'zig' and 'ZIG'
-// all name the same thing, and an entry with none (every baked-in default) just
-// relies on EXT_LANGID.
+// The extensions a registry entry claims, normalized: '.zig', 'zig' and 'ZIG' all
+// name the same thing. This is the *only* source of ext → language: we ship no
+// table of our own, the same way we ship no servers and no commands, so a file
+// whose extension no entry claims has no language server.
 function entryExtensions(entry) {
   const raw = entry && Array.isArray(entry.extensions) ? entry.extensions : [];
   return raw.map((e) => String(e).replace(/^\./, '').toLowerCase()).filter(Boolean);
 }
 
 // The languageId for a file's textDocument/didOpen. It is an *override* of the
-// server-registry key (LspManager#_langIdFor): only the extensions in the map
-// below — the JSX dialects — get a different didOpen languageId; every other
-// extension (.ts, .js, .py, .go, .rs, …) falls straight through to the registry
-// key and keeps its existing languageId. So this is NOT a second full ext→lang
-// table to keep in sync, and the server registry stays keyed by the family name,
-// never these dialects — which is why .ts and .tsx still share one server.
+// server-registry key (LspManager#_langIdFor) for two extensions only — the JSX
+// dialects; every other extension falls straight through to the key the project
+// mapped it to. So this is not a second ext→language table (there is none any
+// more): it's a protocol detail about how one file must be *announced* to a
+// server the project already chose, not a guess about which server that is.
 //
 // Why override at all: tsserver picks its parser (ScriptKind) from the
 // languageId, so a .tsx/.jsx file opened as plain 'typescript'/'javascript' has
@@ -228,51 +209,65 @@ function countLocations(result) {
   return arr.filter((loc) => locUriRange(loc)).length;
 }
 
-// Directories never worth handing to a language server as project seed
-// (_seedProject): dependency trees and build output dwarf the source and are
+// Directories never worth handing to a language server up front
+// (_preopenProject): dependency trees and build output dwarf the source and are
 // exactly what makes a naive "open everything" unusable.
-const SEED_IGNORE_DIRS = new Set([
+const PREOPEN_IGNORE_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt',
   '.venv', 'venv', '__pycache__', 'vendor', 'target', '.cache', '.turbo',
 ]);
-// Seeding is bounded on both axes: a repo with 50k source files would spend
+// Pre-opening is bounded on both axes: a repo with 50k source files would spend
 // longer being read+parsed than any reviewer will wait. Past the cap the peek
 // still works, it just sees the subset we opened.
-const SEED_MAX_FILES = 600;
-const SEED_MAX_BYTES = 8 * 1024 * 1024;
-// Extensions to seed with, per server-registry key (EXT_LANGID's values).
-const SEED_EXTS = {
-  typescript: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
-  javascript: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
-};
-// Project files whose presence means the server already knows the whole project
-// without our help — see _seedProject.
-const SEED_PROJECT_FILES = {
-  typescript: ['tsconfig.json', 'jsconfig.json'],
-  javascript: ['tsconfig.json', 'jsconfig.json'],
-};
+const PREOPEN_MAX_FILES = 600;
+const PREOPEN_MAX_BYTES = 8 * 1024 * 1024;
+// Some servers only know about the files they have been *told* about — ask one
+// for the references of a symbol and you get the ones in the file you opened,
+// because that's the only file it has. The fix is to open the rest of the tree at
+// it up front (_preopenProject below). Whether a server needs that is a property
+// of that server, so it's declared with it — `preopenFiles` on the registry entry
+// (`.greenhouse/lsp.json`), not a ts/js special case in here:
+//   "preopenFiles": { "extensions": [".ts", ".js"], "skipIfProjectFile": ["tsconfig.json"] }
+// `extensions` defaults to the entry's own; `skipIfProjectFile` names the files
+// whose presence means the server can find the project by itself after all. No
+// `preopenFiles`, no pre-opening — right for every server that walks the
+// workspace on its own.
+function preopenRule(server) {
+  const rule = server?.preopenFiles;
+  if (!rule || typeof rule !== 'object') return null;
+  const exts = (Array.isArray(rule.extensions) && rule.extensions.length
+    ? rule.extensions
+    : server.extensions || []
+  ).map((e) => (e.startsWith('.') ? e : `.${e}`).toLowerCase());
+  if (!exts.length) return null;
+  const projectFiles = Array.isArray(rule.skipIfProjectFile)
+    ? rule.skipIfProjectFile.filter((n) => typeof n === 'string' && n)
+    : [];
+  return { exts, projectFiles };
+}
 
 // Does this source line begin an import/re-export binding (as opposed to a real
 // declaration)? Used to decide whether a definition hop is worth chasing
 // further. Best-effort and per-language; a false negative just stops the trace
 // early (no worse than not tracing), a false positive wastes a couple of hops.
-function isImportLine(langId, text) {
+//
+// Keyed by the file's extension: what an `import` line looks like is a fact about
+// the file, while the registry key it resolves to is a name the project picked.
+// Unlike pre-opening, this needs nothing from the project — a wrong guess costs at
+// most a couple of wasted definition hops, never a wrong answer.
+const IMPORT_LINE = [
+  // `import ...`, or a re-export `export { x } from '...'` / `export * from '...'`.
+  [['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
+    (t) => /^import\b/.test(t) || (/^export\b/.test(t) && /\bfrom\b/.test(t))],
+  [['.py', '.pyi'], (t) => /^(import|from)\b/.test(t)],
+  [['.rs'], (t) => /^(pub\s+)?use\b/.test(t)],
+  [['.go'], (t) => /^import\b/.test(t)],
+];
+function isImportLine(filePath, text) {
   if (!text) return false;
-  const t = text.trim();
-  switch (langId) {
-    case 'typescript':
-    case 'javascript':
-      // `import ...` or a re-export `export { x } from '...'` / `export * from '...'`.
-      return /^import\b/.test(t) || (/^export\b/.test(t) && /\bfrom\b/.test(t));
-    case 'python':
-      return /^(import|from)\b/.test(t);
-    case 'rust':
-      return /^(pub\s+)?use\b/.test(t);
-    case 'go':
-      return /^import\b/.test(t);
-    default:
-      return false;
-  }
+  const ext = `.${extOf(filePath)}`;
+  const rule = IMPORT_LINE.find(([exts]) => exts.includes(ext));
+  return rule ? rule[1](text.trim()) : false;
 }
 
 // Pull plain text out of an LSP Hover result (MarkupContent | MarkedString |
@@ -563,24 +558,15 @@ export class LspManager {
     } catch { /* no emitter (tests / headless) */ }
   }
 
-  // Merged registry, low → high precedence: baked-in defaults, the user's global
-  // `lspServers` settings blob, then the project's own entries (source.servers,
-  // its committed `.greenhouse/lsp.json`). The global layer is shared across all
-  // projects — a user with several repos on one stack configures a server once —
-  // and the project layer is what a repo needs for a language our defaults don't
-  // cover, committed next to the `.greenhouse/Containerfile` line that installs
-  // it so it travels with the code instead of with one developer's install.
-  //
-  // Sharing crosses no isolation boundary either way: this is only a
-  // launch-command map, and the command runs inside the per-source, read-only,
-  // throwaway container (a project's own Containerfile can already RUN anything
-  // in there).
+  // The registry for one source, which is the project's own and nothing else:
+  // `source.servers`, its committed `.greenhouse/lsp.json` as the Orchestrator
+  // resolved it. There is no global layer and no built-in one, because a mapping
+  // is only worth anything alongside the image that has the binary — and that
+  // image is built from the project's own `.greenhouse/Containerfile`. Naming a
+  // command anywhere else would be configuring half of a thing whose other half
+  // has to be committed to the repo regardless.
   _registry(source) {
-    let user = {};
-    try {
-      user = this.orch.getConfig().settings.lspServers || {};
-    } catch { /* settings unreadable → defaults only */ }
-    return { ...this.config.lspServers, ...user, ...(source?.servers || {}) };
+    return source?.servers || {};
   }
 
   serverFor(langId, source) {
@@ -588,12 +574,13 @@ export class LspManager {
     return entry && Array.isArray(entry.command) && entry.command.length ? entry : null;
   }
 
-  // ext → server-registry key for one source: the baked-in EXT_LANGID table with
-  // whatever the merged registry's entries claim in `extensions` laid over it, so
-  // a project (or the global settings) can bring a language we don't map. Later
-  // entries win, i.e. an explicit mapping beats a default for the same extension.
+  // ext → server-registry key for one source, built entirely from what the merged
+  // registry's entries claim in `extensions` — a project maps its own languages
+  // (`.greenhouse/lsp.json`), and an extension nobody claims has no language and
+  // so no server. Later entries win, i.e. the project's mapping beats the global
+  // settings' for the same extension.
   _extMap(source) {
-    const map = { ...EXT_LANGID };
+    const map = {};
     for (const [langId, entry] of Object.entries(this._registry(source))) {
       for (const ext of entryExtensions(entry)) map[ext] = langId;
     }
@@ -875,7 +862,7 @@ export class LspManager {
             Math.max(1000, Math.min(INITIALIZE_TIMEOUT_MS, deadline - Date.now())),
           );
           client.notify('initialized', {});
-          return { client, opened: new Set(), rootDir: this._rootDir(source), seeded: false };
+          return { client, opened: new Set(), rootDir: this._rootDir(source), preopened: false };
         } catch (e) {
           lastErr = e instanceof Error ? e : new Error(String(e));
           client?.dispose();
@@ -942,29 +929,33 @@ export class LspManager {
   // `textDocument/references` can only report hits in files the server has in
   // its program. Servers that discover a project themselves (pyright walks the
   // workspace, gopls reads go.mod, rust-analyzer reads Cargo.toml) need nothing
-  // from us. tsserver is the exception: with a tsconfig/jsconfig it loads that
-  // project and sees every file in it, but a tree with *no* such file gets an
-  // "inferred project" containing only the files the editor has opened — for us,
-  // the single file the reviewer clicked in. Everything reachable by import gets
-  // pulled in, so definitions still work, but references stop at that file's
-  // boundary. Measured on a plain-ESM tree: 1 location before, 6 after.
-  // (`orchestrator/` is exactly this shape — plain ESM, no tsconfig anywhere.)
+  // from us — and say so by declaring no `preopenFiles`. tsserver is the one that
+  // does: with a tsconfig/jsconfig it loads that project and sees every file, but
+  // a tree with *no* such file gets an "inferred project" containing only the
+  // files the editor has opened — for us, the single file the reviewer clicked
+  // in. Everything reachable by import gets pulled in, so definitions still work,
+  // but references stop at that file's boundary. Measured on a plain-ESM tree: 1
+  // location before, 6 after. (`orchestrator/` is exactly this shape — plain ESM,
+  // no tsconfig anywhere, which is why this repo's own `.greenhouse/lsp.json`
+  // asks for pre-opening.)
   //
-  // So: only for the ts/js family, only when no tsconfig/jsconfig covers the
-  // clicked file, open the tree's other source files once per session. Bounded
-  // by SEED_MAX_FILES/SEED_MAX_BYTES so a huge repo degrades to "sees a subset"
-  // instead of stalling the peek.
-  _seedProject(source, session, langId, relPath) {
-    if (session.seeded) return;
-    session.seeded = true; // one attempt per session either way
-    const exts = SEED_EXTS[langId];
-    if (!exts) return;
-    if (this._hasProjectFile(source, langId, relPath)) return;
+  // So: only when the entry asked for it, only for the extensions it named, only
+  // when none of its `skipIfProjectFile` covers the clicked file — then open the
+  // tree's other source files once per session. Bounded by PREOPEN_MAX_FILES /
+  // PREOPEN_MAX_BYTES so a huge repo degrades to "sees a subset" rather than
+  // stalling the peek.
+  _preopenProject(source, session, langId, relPath) {
+    if (session.preopened) return;
+    session.preopened = true; // one attempt per session either way
+    const rule = preopenRule(this.serverFor(langId, source));
+    if (!rule) return;
+    if (!rule.exts.includes(path.extname(relPath).toLowerCase())) return;
+    if (this._hasProjectFile(source, rule, relPath)) return;
 
     let files = 0;
     let bytes = 0;
     const walk = (dir) => {
-      if (files >= SEED_MAX_FILES || bytes >= SEED_MAX_BYTES) return;
+      if (files >= PREOPEN_MAX_FILES || bytes >= PREOPEN_MAX_BYTES) return;
       let entries;
       try {
         entries = fs.readdirSync(path.join(source.hostDir, dir), { withFileTypes: true });
@@ -972,16 +963,16 @@ export class LspManager {
         return;
       }
       for (const e of entries) {
-        if (files >= SEED_MAX_FILES || bytes >= SEED_MAX_BYTES) return;
+        if (files >= PREOPEN_MAX_FILES || bytes >= PREOPEN_MAX_BYTES) return;
         const rel = dir ? `${dir}/${e.name}` : e.name;
         if (e.isDirectory()) {
           // A subtree with its own tsconfig/jsconfig is a configured project the
-          // server loads by itself — seeding it would only make the inferred
+          // server loads by itself — opening it would only make the inferred
           // project bigger and slower for no extra reference coverage.
-          if (!SEED_IGNORE_DIRS.has(e.name) && !this._hasProjectFileIn(source, langId, rel)) walk(rel);
+          if (!PREOPEN_IGNORE_DIRS.has(e.name) && !this._hasProjectFileIn(source, rule, rel)) walk(rel);
           continue;
         }
-        if (!e.isFile() || !exts.includes(path.extname(e.name).toLowerCase())) continue;
+        if (!e.isFile() || !rule.exts.includes(path.extname(e.name).toLowerCase())) continue;
         let size = 0;
         try {
           size = fs.statSync(path.join(source.hostDir, rel)).size;
@@ -991,7 +982,7 @@ export class LspManager {
         try {
           this._ensureOpen(source, session, rel);
         } catch {
-          continue; // unreadable file — skip, the rest of the seed still counts
+          continue; // unreadable file — skip, the rest still counts
         }
         files++;
         bytes += size;
@@ -1000,22 +991,22 @@ export class LspManager {
     walk('');
   }
 
-  // Does a project file (tsconfig.json/jsconfig.json) sit at or above `relPath`,
-  // inside the tree? If so the server already knows the whole project and
-  // seeding would be pure cost.
-  _hasProjectFile(source, langId, relPath) {
+  // Does one of the rule's project files (tsconfig.json/jsconfig.json, for
+  // tsserver) sit at or above `relPath`, inside the tree? If so the server
+  // already knows the whole project and pre-opening would be pure cost.
+  _hasProjectFile(source, rule, relPath) {
     let dir = path.dirname(relPath);
     for (;;) {
-      if (this._hasProjectFileIn(source, langId, dir)) return true;
+      if (this._hasProjectFileIn(source, rule, dir)) return true;
       if (dir === '.') return false;
       dir = path.dirname(dir);
     }
   }
 
   // …and the single-directory form the tree walk uses.
-  _hasProjectFileIn(source, langId, relDir) {
+  _hasProjectFileIn(source, rule, relDir) {
     const base = relDir === '.' ? source.hostDir : path.join(source.hostDir, relDir);
-    return (SEED_PROJECT_FILES[langId] || []).some((n) => fs.existsSync(path.join(base, n)));
+    return rule.projectFiles.some((n) => fs.existsSync(path.join(base, n)));
   }
 
   // "Go to definition" on an imported symbol resolves only to the nearest
@@ -1033,7 +1024,7 @@ export class LspManager {
   // LspClient#errorOnLine), set only when there is one. That's the one case where
   // the binding is worse than no answer at all: the peek would otherwise present
   // the import line the reviewer clicked as its own definition.
-  async _followToSource(source, session, langId, loc, deadline) {
+  async _followToSource(source, session, loc, deadline) {
     let current = loc;
     const seen = new Set();
     for (let hop = 0; hop < MAX_DEF_HOPS; hop++) {
@@ -1051,7 +1042,7 @@ export class LspManager {
       // worth chasing past. This also lets a self-referential definition result
       // (declaration whose definition is itself) terminate the loop.
       const lineText = this._lineAt(source, rel, ur.range.start.line);
-      if (!isImportLine(langId, lineText)) return { loc: current };
+      if (!isImportLine(rel, lineText)) return { loc: current };
 
       try {
         this._ensureOpen(source, session, rel);
@@ -1232,14 +1223,14 @@ export class LspManager {
   // whose chain dead-ended on an import the server itself reports an error for is
   // dropped (it's the clicked import line, not a definition) and that error
   // returned as `why` instead.
-  async _traceDefinitions(source, session, langId, locs, deadline) {
+  async _traceDefinitions(source, session, locs, deadline) {
     if (!locs) return { locs, why: null };
     const arr = Array.isArray(locs) ? locs : [locs];
     const traced = [];
     const seen = new Set();
     let why = null;
     for (const loc of arr) {
-      const { loc: final, why: complaint } = await this._followToSource(source, session, langId, loc, deadline);
+      const { loc: final, why: complaint } = await this._followToSource(source, session, loc, deadline);
       if (complaint) {
         why = why || complaint;
         continue;
@@ -1312,19 +1303,21 @@ export class LspManager {
   // sheet can open immediately and narrate the wait instead of showing one
   // undifferentiated spinner. Omit it (the hover-resolvability prefetch does)
   // and the lookup is silent.
+  // Answers one of exactly three shapes, tagged by `status`, so a caller can't
+  // read a location off a failure or a reason off a hit:
+  //   { status: 'ok',        kind, locations | hover, note? }
+  //   { status: 'no-server', ext }   — nothing is configured for this file type
+  //   { status: 'error',     reason } — a lookup that should have worked didn't
   async query(source, params) {
     const { file, kind, queryId } = params;
     // Both "we don't know this extension" and "we know it but have no server"
-    // are the same thing to a reviewer — a language nobody configured — so both
-    // reasons name the two files that configure it.
+    // are the same thing: this project configures no language server for the
+    // file. It carries only the extension, which is all the UI needs to say so
+    // (app/src/renderer/src/lsp-peek.tsx owns that copy) — there is no error
+    // here to report, nothing ran.
     const langId = this._langIdFor(source, file);
     if (!langId || !this.serverFor(langId, source)) {
-      return {
-        supported: false,
-        reason:
-          `no language server for ${langId || `.${extOf(file)}`} — install one in ` +
-          '.greenhouse/Containerfile and map it in .greenhouse/lsp.json',
-      };
+      return { status: 'no-server', ext: `.${extOf(file)}` };
     }
     this.sources.set(source.key, source); // remembered so teardown can recover its names
 
@@ -1367,7 +1360,7 @@ export class LspManager {
           if (lastErr.fatal || Date.now() > deadline) break;
         }
       }
-      return { supported: false, reason: this._failureReason(lastErr, langId) };
+      return { status: 'error', reason: this._failureReason(lastErr, langId) };
     } finally {
       const ids = this.watchers.get(source.key);
       if (queryId && ids) {
@@ -1403,9 +1396,9 @@ export class LspManager {
       err.fatal = true;
       throw err;
     }
-    if (!session.seeded) {
+    if (!session.preopened) {
       this._status(source, 'indexing');
-      this._seedProject(source, session, langId, file);
+      this._preopenProject(source, session, langId, file);
     }
     const uri = pathToUri(path.posix.join(session.rootDir, file));
     const position = { line, character };
@@ -1415,7 +1408,7 @@ export class LspManager {
       const hover = await session.client.request('textDocument/hover', {
         textDocument: { uri }, position,
       });
-      return { supported: true, kind, hover: hoverText(hover) };
+      return { status: 'ok', kind, hover: hoverText(hover) };
     }
     if (kind === 'definition') {
       // Resolve the initial query, absorbing the cold-server race where
@@ -1424,16 +1417,16 @@ export class LspManager {
       // …then, since a definition on an imported symbol lands on the
       // import/re-export rather than the declaration, trace the chain the rest
       // of the way to the source.
-      const { locs, why } = await this._traceDefinitions(source, session, langId, initial, deadline);
+      const { locs, why } = await this._traceDefinitions(source, session, initial, deadline);
       const locations = this._normalizeLocations(source, session, locs);
       // With nothing to show, pass on the server's own complaint rather than
       // leaving the reviewer with a bare "No definition found" for a symbol that
       // plainly has a definition somewhere.
       const note = locations.length || !why ? undefined : `The language server can't resolve this import: ${why}`;
-      return { supported: true, kind, locations, ...(note ? { note } : {}) };
+      return { status: 'ok', kind, locations, ...(note ? { note } : {}) };
     }
     const locs = await this._resolveReferences(session, uri, position, deadline, !!queryId);
-    return { supported: true, kind, locations: this._normalizeLocations(source, session, locs) };
+    return { status: 'ok', kind, locations: this._normalizeLocations(source, session, locs) };
   }
 
   // Drop (and kill) a source's server for one language so the next query starts

@@ -370,9 +370,15 @@ function openTaskWindow(taskId: string): void {
 // base size fits the form at zoom level 0; scale it by the current zoom
 // factor (shared across windows via Electron's per-origin zoom) so a zoomed-in
 // user doesn't get a window too small for its own (zoomed) content.
-function openNewRequestWindow(projectId: string): void {
+// `prefill` fills the form's title/text in — what the review's "ask an agent to
+// set this up" affordances open with (the peek's language-server help). It rides
+// in the hash so the compose window stays one route with no extra IPC.
+function openNewRequestWindow(projectId: string, prefill?: { title?: string; text?: string }): void {
   const zoomFactor = (BrowserWindow.getFocusedWindow() ?? mainWin)?.webContents.getZoomFactor() ?? 1;
-  spawnWindow(Math.round(640 * zoomFactor), Math.round(620 * zoomFactor), 'New request', `new?project=${projectId}`, {
+  const q = new URLSearchParams({ project: projectId });
+  if (prefill?.title) q.set('title', prefill.title);
+  if (prefill?.text) q.set('text', prefill.text);
+  spawnWindow(Math.round(640 * zoomFactor), Math.round(620 * zoomFactor), 'New request', `new?${q}`, {
     centerOnMain: true,
     contentSize: true,
   });
@@ -489,7 +495,9 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) => client!.request(cmd, args));
   ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));
-  ipcMain.on('open-new-request', (_e, projectId: string) => openNewRequestWindow(projectId));
+  ipcMain.on('open-new-request', (_e, projectId: string, prefill?: { title?: string; text?: string }) =>
+    openNewRequestWindow(projectId, prefill),
+  );
   ipcMain.on('open-config-window', () => openConfigWindow());
   // Ctrl+scroll zoom: the renderer detects ctrl+wheel (see zoom-wheel.ts) and
   // reports a step here, mirroring enableZoom's Ctrl+=/- keyboard handling.

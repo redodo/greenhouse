@@ -100,13 +100,25 @@ function BranchAutocomplete({
 // task and closes the window; the task then appears in the main inbox. Scoped
 // to a project — the request inherits that project's repository, so there's
 // no host-repo-path field here (contrast NewProjectModal, which has one).
-export default function NewRequestWindow({ projectId }: { projectId: string }): React.ReactElement {
+// `initialTitle`/`initialText` pre-fill the form: the window can be opened from
+// somewhere that already knows what the request should say (the review peek's
+// "Have an agent set this up" button). Both are plain starting values — the human
+// edits and files it like any other request, or closes the window.
+export default function NewRequestWindow({
+  projectId,
+  initialTitle = '',
+  initialText = '',
+}: {
+  projectId: string;
+  initialTitle?: string;
+  initialText?: string;
+}): React.ReactElement {
   const [config, setConfig] = useState<Config | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [creating, setCreating] = useState(false);
 
-  const [title, setTitle] = useState('');
-  const [requestText, setRequestText] = useState('');
+  const [title, setTitle] = useState(initialTitle);
+  const [requestText, setRequestText] = useState(initialText);
   const requestAttach = useAttachments();
   const [baseBranch, setBaseBranch] = useState('origin/master');
   const [tip, setTip] = useState('');

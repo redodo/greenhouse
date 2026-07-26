@@ -273,7 +273,11 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
     // A `note` counts as resolvable too: "defined in a dependency this tree
     // doesn't have" is an answer worth opening the peek for, and withholding the
     // affordance would look like the identifier simply isn't known.
-    .then(([d, r]) => (d.locations?.length ?? 0) > 0 || !!d.note || (r.locations?.length ?? 0) > 0)
+    .then(
+      ([d, r]) =>
+        (d.status === 'ok' && ((d.locations?.length ?? 0) > 0 || !!d.note)) ||
+        (r.status === 'ok' && (r.locations?.length ?? 0) > 0),
+    )
     .catch(() => false);
   resolvablePending.set(key, p);
   p.then((ok) => {
@@ -920,6 +924,70 @@ function locKey(l: LspLocation): string {
   return `${l.path}:${l.line}:${l.character}`;
 }
 
+// The peek's "this project has no language server for this file" state. All of
+// this copy is ours, not the engine's: the engine answers `noServer` and the file
+// is right there in the target, so the only thing that varies is the extension.
+//
+// It's worth more than a one-liner because the peek is where a reviewer meets
+// this configuration for the first and probably only time — and the fix is two
+// small files, which is also exactly the shape of work to hand to an agent, hence
+// the button.
+function extensionOf(file: string): string {
+  const ext = file.split('/').pop()?.split('.').slice(1).pop();
+  return ext ? `.${ext}` : '';
+}
+
+function requestFor(ext: string): { title: string; text: string } {
+  const what = ext || 'this language';
+  return {
+    title: `Add ${what} language server support`,
+    text:
+      `Peeking a ${what} file in review says there's no language server for it. Please pick a ` +
+      'suitable language server for it, install it in `.greenhouse/Containerfile` and configure ' +
+      'it in `.greenhouse/lsp.json`.',
+  };
+}
+
+function LspSetupHelp({ file, source }: { file: string; source: LspSource }): React.ReactElement {
+  const ext = extensionOf(file);
+  const askAgent = async (): Promise<void> => {
+    // A peek on a task knows its task, not its project; the compose window is
+    // scoped to a project, so resolve it before opening (one lookup, on click).
+    const projectId =
+      source.kind === 'codebase'
+        ? source.projectId
+        : ((await window.api.getTask(source.taskId)) as { project_id?: string } | null)?.project_id;
+    if (!projectId) return;
+    window.api.openNewRequest(projectId, requestFor(ext));
+  };
+  return (
+    <div className="lsp-setup">
+      <h3 className="lsp-setup-headline">No language server for {ext ? `${ext} files` : 'this file'}</h3>
+      <p className="lsp-setup-intro">Language servers come from your project&rsquo;s own image:</p>
+      <ol className="lsp-setup-steps">
+        <li>
+          <div className="lsp-setup-step-title">Install one in .greenhouse/Containerfile</div>
+          <p>Add the file if your repo has none, with a step that installs the server.</p>
+          <pre className="lsp-setup-code">
+            <code>RUN npm install -g typescript-language-server   # or apt-get / pip / go install</code>
+          </pre>
+        </li>
+        <li>
+          <div className="lsp-setup-step-title">Configure it in .greenhouse/lsp.json</div>
+          <p>Point {ext ? `${ext} files` : 'this language'} at the command you just installed.</p>
+          <pre className="lsp-setup-code">
+            <code>{`{\n  "mylang": { "command": ["<server-binary>", "--stdio"]${ext ? `, "extensions": ["${ext}"]` : ''} }\n}`}</code>
+          </pre>
+        </li>
+      </ol>
+      <p className="lsp-setup-footer">Both files are read from your base branch, so commit them there.</p>
+      <button className="lsp-setup-ask" onClick={askAgent}>
+        Have an agent set this up
+      </button>
+    </div>
+  );
+}
+
 // One sheet in the stack: the language server's answer for a single target.
 // Each level owns its own definition/references query so a deeper peek loads
 // independently while the sheets it sits on stay put with their state intact.
@@ -935,7 +1003,9 @@ export function PeekPanel({
 } & SheetFrameProps) {
   const [defs, setDefs] = useState<LspLocation[] | null>(null);
   const [refs, setRefs] = useState<LspLocation[] | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'unsupported'>('loading');
+  // Mirrors the engine's own three answers (LspManager#query): a hit, a language
+  // nothing is configured for, or a lookup that failed with a reason.
+  const [status, setStatus] = useState<'loading' | 'ok' | 'no-server' | 'error'>('loading');
   const [phase, setPhase] = useState<{ phase: LspStatus['phase']; error?: string }>({ phase: 'starting' });
   const [reason, setReason] = useState<string>('');
   const [defNote, setDefNote] = useState<string>('');
@@ -955,29 +1025,28 @@ export function PeekPanel({
       if (data?.queryId !== queryId) return;
       setPhase({ phase: data.phase, error: data.error });
     });
-    const unsupported = (r: LspResult) => {
-      if (!live) return true;
-      if (r.supported === false) {
-        setStatus('unsupported');
-        setReason(r.reason || 'no language server');
-        return true;
-      }
-      return false;
+    // Either query answering with something other than a hit decides the sheet:
+    // both ask about the same position, so they agree on whether it's answerable.
+    const show = (r: Exclude<LspResult, { status: 'ok' }>) => {
+      setStatus(r.status);
+      setReason(r.status === 'error' ? r.reason : '');
     };
     Promise.all([
       querySource(source, { ...pos, kind: 'definition', queryId }),
       querySource(source, { ...pos, kind: 'references', queryId }),
     ])
       .then(([d, r]) => {
-        if (unsupported(d) || unsupported(r)) return;
+        if (!live) return;
+        if (d.status !== 'ok') return show(d);
+        if (r.status !== 'ok') return show(r);
         setDefs(d.locations ?? []);
         setDefNote(d.note ?? '');
         setRefs(r.locations ?? []);
-        setStatus('ready');
+        setStatus('ok');
       })
       .catch((e) => {
         if (!live) return;
-        setStatus('unsupported');
+        setStatus('error');
         setReason(String(e?.message ?? e));
       })
       .finally(() => off?.());
@@ -1013,8 +1082,11 @@ export function PeekPanel({
           <span className="spinner" /> {statusLabel(phase.phase, phase.error)}
         </div>
       )}
-      {status === 'unsupported' && <div className="lsp-msg">{reason}</div>}
-      {status === 'ready' && (
+      {/* A fixable configuration gap gets the full walkthrough; a failed lookup
+          (server died, unreadable file) is still its own one-liner. */}
+      {status === 'no-server' && <LspSetupHelp file={target.file} source={source} />}
+      {status === 'error' && <div className="lsp-msg">{reason}</div>}
+      {status === 'ok' && (
         <>
           <Section
             title="Definition"

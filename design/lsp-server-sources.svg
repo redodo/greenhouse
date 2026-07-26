@@ -16,7 +16,7 @@
   </defs>
 
   <text x="30" y="38" class="title">Where a review peek's language server comes from</text>
-  <text x="30" y="58" class="sub">Two independent supplies converge in the LSP container: the project's image provides the binary, the merged registry provides the command to run.</text>
+  <text x="30" y="58" class="sub">Both halves come from the same repo, committed side by side: its image provides the binary, its lsp.json names the command to run.</text>
 
   <!-- ============ lane 1: the binary ============ -->
   <text x="30" y="100" class="lane">THE BINARY — the project's own image</text>
@@ -62,28 +62,18 @@
   <line x1="994" y1="168" x2="1024" y2="168" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
 
   <!-- ============ lane 2: the mapping ============ -->
-  <text x="30" y="348" class="lane">THE MAPPING — language → launch command</text>
+  <text x="30" y="348" class="lane">THE MAPPING — extensions → language → launch command</text>
 
-  <rect x="30" y="360" width="240" height="44" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
-  <text x="44" y="381" class="mono">config.lspServers</text>
-  <text x="44" y="397" class="where">built-in defaults</text>
-
-  <rect x="30" y="412" width="240" height="44" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
-  <text x="44" y="433" class="mono">settings · lspServers</text>
-  <text x="44" y="449" class="where">this install, every project</text>
-
-  <rect x="30" y="464" width="240" height="44" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
-  <text x="44" y="485" class="mono">.greenhouse/lsp.json</text>
-  <text x="44" y="501" class="where">committed at the base tip — wins</text>
+  <rect x="30" y="412" width="240" height="52" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="44" y="433" class="mono">.greenhouse/lsp.json</text>
+  <text x="44" y="452" class="where">committed at the base tip — the only one</text>
 
   <rect x="522" y="412" width="200" height="52" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
-  <text x="536" y="433" class="who">Merged registry</text>
-  <text x="536" y="452" class="where">later layer wins · may add extensions</text>
+  <text x="536" y="433" class="who">Registry</text>
+  <text x="536" y="452" class="where">command · extensions · preopenFiles</text>
 
-  <!-- lane-2 edges: three layers into the merge, the merge up into the container -->
-  <path d="M270,382 C400,382 430,430 516,434" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M270,434 C390,434 430,436 516,437" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M270,486 C400,486 430,444 516,440" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <!-- lane-2 edges: the repo's registry, then up into the container -->
+  <path d="M270,438 C390,438 430,438 516,438" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
   <path d="M722,430 C800,430 850,360 872,204" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="900" y="396" class="edge">names the command</text>
   <text x="900" y="411" class="edge">exec'd in there</text>

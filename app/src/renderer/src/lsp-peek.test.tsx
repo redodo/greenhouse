@@ -34,7 +34,10 @@ describe('identifierAt', () => {
   });
 });
 
-function installApi(overrides: Record<string, unknown> = {}) {
+// Generic in `overrides` so a test that stubs an extra api method (getTask,
+// openNewRequest, …) gets it back typed rather than having to cast at the use
+// site.
+function installApi<T extends Record<string, unknown>>(overrides: T = {} as T) {
   const api = {
     lspQuery: vi.fn(),
     readTaskFile: vi.fn().mockResolvedValue({ path: 'x', totalLines: 0 }),
@@ -58,14 +61,14 @@ const target: LspTarget = {
 // jsdom doesn't implement.
 describe('ensureResolvable', () => {
   const source = { kind: 'task' as const, taskId: 't1' };
-  const empty: LspResult = { supported: true, locations: [] };
+  const empty: LspResult = { status: 'ok', kind: 'definition', locations: [] };
 
   it('resolves true when the server finds a definition or a reference', async () => {
     const api = installApi();
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
       Promise.resolve(
         p.kind === 'definition'
-          ? { supported: true, kind: 'definition', locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }] }
+          ? { status: 'ok', kind: 'definition', locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }] }
           : empty,
       ),
     );
@@ -79,7 +82,7 @@ describe('ensureResolvable', () => {
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
       Promise.resolve(
         p.kind === 'definition'
-          ? { supported: true, kind: 'definition', locations: [], note: "The language server can't resolve this import: Cannot find module 'react'." }
+          ? { status: 'ok', kind: 'definition', locations: [], note: "The language server can't resolve this import: Cannot find module 'react'." }
           : empty,
       ),
     );
@@ -94,17 +97,17 @@ describe('ensureResolvable', () => {
 
   it('resolves false (not an error) when the language is unsupported', async () => {
     const api = installApi();
-    api.lspQuery.mockResolvedValue({ supported: false, reason: 'no language server for ruby' } as LspResult);
+    api.lspQuery.mockResolvedValue({ status: 'no-server', ext: '.rb' } as LspResult);
     await expect(ensureResolvable(source, 'src/c.rb', 1, 0)).resolves.toBe(false);
   });
 
   it('caches by (source, file, line, character): a second lookup of the same token refires nothing', async () => {
     const api = installApi();
     api.lspQuery.mockResolvedValue({
-      supported: true,
+      status: 'ok',
       kind: 'definition',
       locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }],
-    });
+    } as LspResult);
     await ensureResolvable(source, 'src/d.ts', 1, 0);
     const callsAfterFirst = api.lspQuery.mock.calls.length;
     await ensureResolvable(source, 'src/d.ts', 1, 0);
@@ -129,7 +132,7 @@ describe('ensureResolvable', () => {
     api.lspQuery.mockImplementation((_t: string, p: { kind: string; character: number }): Promise<LspResult> =>
       Promise.resolve(
         p.character === 0 && p.kind === 'definition'
-          ? { supported: true, kind: 'definition', locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }] }
+          ? { status: 'ok', kind: 'definition', locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }] }
           : empty,
       ),
     );
@@ -151,7 +154,7 @@ describe('identifierStarts', () => {
 // + round trip. Verified at the resolvable-cache layer (where the latency
 // lives), not via real mousemove/caret APIs jsdom lacks.
 describe('warmResolvable', () => {
-  const empty: LspResult = { supported: true, locations: [] };
+  const empty: LspResult = { status: 'ok', kind: 'definition', locations: [] };
 
   it('prefetches every identifier so a later hover fires no new queries', async () => {
     const api = installApi();
@@ -224,9 +227,9 @@ describe('peek sheet', () => {
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
       Promise.resolve(
         p.kind === 'definition'
-          ? { supported: true, kind: 'definition', locations: [def] }
+          ? { status: 'ok', kind: 'definition', locations: [def] }
           : {
-              supported: true,
+              status: 'ok',
               kind: 'references',
               locations: [
                 def,
@@ -265,7 +268,7 @@ describe('peek sheet', () => {
     const api = installApi();
     const def = { path: 'src/foo.ts', line: 12, character: 9, preview: 'export type Widget = {' };
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
-      Promise.resolve({ supported: true, kind: p.kind as 'definition', locations: [def] }),
+      Promise.resolve({ status: 'ok', kind: p.kind as 'definition', locations: [def] }),
     );
     render(<SheetStack
         initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
@@ -290,12 +293,12 @@ describe('peek sheet', () => {
       Promise.resolve(
         p.kind === 'definition'
           ? {
-              supported: true,
+              status: 'ok',
               kind: 'definition',
               locations: [],
               note: "The language server can't resolve this import: Cannot find module 'react' or its corresponding type declarations.",
             }
-          : { supported: true, kind: 'references', locations: [] },
+          : { status: 'ok', kind: 'references', locations: [] },
       ),
     );
     render(<SheetStack
@@ -309,13 +312,72 @@ describe('peek sheet', () => {
 
   it('still says "No definition found" when there is nothing to add', async () => {
     const api = installApi();
-    api.lspQuery.mockResolvedValue({ supported: true, kind: 'definition', locations: [] } as LspResult);
+    api.lspQuery.mockResolvedValue({ status: 'ok', kind: 'definition', locations: [] } as LspResult);
     render(<SheetStack
         initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
         onClose={() => {}}
         renderMarkdown={renderSheetMarkdown}
       />);
     expect(await screen.findByText('No definition found')).toBeTruthy();
+  });
+
+  it('walks through the setup when the project configures no language server', async () => {
+    // The engine only says `noServer`; every word below is the UI's own, and the
+    // only thing it varies is the clicked file's extension.
+    const api = installApi();
+    api.lspQuery.mockResolvedValue({
+      status: 'no-server',
+      ext: '.zig',
+    } as LspResult);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: { ...target, file: 'src/main.zig' }, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
+    expect(await screen.findByText('No language server for .zig files')).toBeTruthy();
+    expect(screen.getByText('Install one in .greenhouse/Containerfile')).toBeTruthy();
+    expect(screen.getByText('Configure it in .greenhouse/lsp.json')).toBeTruthy();
+    expect(document.querySelectorAll('.lsp-setup-code').length).toBe(2);
+    expect(document.body.textContent).toContain('"extensions": [".zig"]');
+    expect(screen.getByText(/read from your base branch/)).toBeTruthy();
+  });
+
+  it('hands the same fix to an agent, pre-filled, from the peek', async () => {
+    // The button is the alternative to doing it by hand: it opens the compose
+    // window for the peeked task's *project* (a peek only knows its task) with
+    // the request text already in it. It files nothing by itself.
+    const api = installApi({
+      getTask: vi.fn().mockResolvedValue({ id: 't1', project_id: 'p9' }),
+      openNewRequest: vi.fn(),
+    });
+    api.lspQuery.mockResolvedValue({ status: 'no-server', ext: '.zig' } as LspResult);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: { ...target, file: 'src/main.zig' }, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Have an agent set this up' }));
+    await waitFor(() => expect(api.openNewRequest).toHaveBeenCalledTimes(1));
+    const [projectId, prefill] = api.openNewRequest.mock.calls[0];
+    expect(projectId).toBe('p9');
+    expect(prefill.title).toBe('Add .zig language server support');
+    expect(prefill.text).toMatch(/\.greenhouse\/Containerfile/);
+    expect(prefill.text).toMatch(/\.greenhouse\/lsp\.json/);
+  });
+
+  it('falls back to the plain message when the lookup failed rather than went unconfigured', async () => {
+    const api = installApi();
+    api.lspQuery.mockResolvedValue({
+      status: 'error',
+      reason: 'cannot read src/foo.ts: ENOENT',
+    } as LspResult);
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
+    expect(await screen.findByText('cannot read src/foo.ts: ENOENT')).toBeTruthy();
+    expect(document.querySelector('.lsp-setup')).toBeNull();
   });
 
   it('narrates what it is waiting for while the engine starts up', async () => {
@@ -351,15 +413,17 @@ describe('peek sheet', () => {
     expect(screen.queryByText('Indexing project…')).toBeNull();
   });
 
-  it('shows the reason when no language server is configured', async () => {
+  it('names the clicked file\'s own extension in the no-server state', async () => {
+    // The engine's 'no-server' answer carries only the extension, and the UI
+    // writes the sentence — so the sentence has to follow the file clicked.
     const api = installApi();
-    api.lspQuery.mockResolvedValue({ supported: false, reason: 'no language server for ruby' } as LspResult);
+    api.lspQuery.mockResolvedValue({ status: 'no-server', ext: '.rb' } as LspResult);
     render(<SheetStack
         initial={{ kind: 'peek', target: { ...target, file: 'x.rb' }, source: { kind: 'task', taskId: 't1' } }}
         onClose={() => {}}
         renderMarkdown={renderSheetMarkdown}
       />);
-    expect(await screen.findByText('no language server for ruby')).toBeTruthy();
+    expect(await screen.findByText('No language server for .rb files')).toBeTruthy();
   });
 
   it('expands a reference to peek its surrounding code from the clone', async () => {
@@ -374,8 +438,8 @@ describe('peek sheet', () => {
     });
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> => {
       if (p.kind === 'references')
-        return Promise.resolve({ supported: true, kind: 'references', locations: [{ path: 'src/bar.ts', line: 40, character: 2, preview: 'function use(w: Widget) {' }] });
-      return Promise.resolve({ supported: true, kind: p.kind as 'hover', hover: null, locations: [] });
+        return Promise.resolve({ status: 'ok', kind: 'references', locations: [{ path: 'src/bar.ts', line: 40, character: 2, preview: 'function use(w: Widget) {' }] });
+      return Promise.resolve({ status: 'ok', kind: p.kind as 'hover', hover: null, locations: [] });
     });
     render(<SheetStack
         initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
@@ -413,7 +477,7 @@ describe('peek sheet', () => {
     // screen (the sheet no longer opens with a snippet of the clicked line).
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
       Promise.resolve({
-        supported: true,
+        status: 'ok',
         kind: p.kind as 'definition',
         locations:
           p.kind === 'definition'
@@ -452,7 +516,7 @@ describe('peek sheet', () => {
     // (no hljs sub-spans), so the stubbed caret lands in a single predictable node.
     api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
       Promise.resolve({
-        supported: true,
+        status: 'ok',
         kind: p.kind as 'definition',
         locations:
           p.kind === 'definition'
@@ -514,11 +578,11 @@ describe('peek → file sheet', () => {
       Promise.resolve(
         p.kind === 'references'
           ? {
-              supported: true,
+              status: 'ok',
               kind: 'references',
               locations: [{ path: 'src/bar.ts', line: 3, character: 9, preview: 'function use(w: Widget) {' }],
             }
-          : { supported: true, kind: 'definition', locations: [] },
+          : { status: 'ok', kind: 'definition', locations: [] },
       ),
     );
     render(

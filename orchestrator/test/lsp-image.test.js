@@ -84,7 +84,6 @@ function makeManager(hostDir, image, { lspImageWaitMs } = {}) {
     image: 'adoption-agent:real',
     imageDir: null, // no Containerfile to hash → ensureImage skipped, like a packaged deploy
     lspImageWaitMs,
-    lspServers: { javascript: { command } },
   });
   const source = {
     key: 'task:t1',
@@ -92,6 +91,8 @@ function makeManager(hostDir, image, { lspImageWaitMs } = {}) {
     containerName: 'adoption-lsp-t1',
     cacheVol: 'adoption-lsp-cache-t1',
     image,
+    // The project's committed `.greenhouse/lsp.json`, which is the whole registry.
+    servers: { javascript: { command, extensions: ['.js', '.mjs', '.cjs'] } },
   };
   return { manager, source, events };
 }
@@ -102,7 +103,7 @@ test("the LSP container runs the project's derived image, not the base image", a
   const { manager, source } = makeManager(hostDir, async () => 'adoption-agent:real-project-abc123');
 
   const res = await manager.query(source, QUERY);
-  assert.equal(res.supported, true, res.reason);
+  assert.equal(res.status, 'ok', res.reason);
   assert.equal(ctl.runs().length, 1);
   assert.ok(
     ctl.runs()[0].includes('adoption-agent:real-project-abc123'),
@@ -125,7 +126,7 @@ test('a changed project image replaces the container instead of reusing it', asy
   manager._evictSession(source, 'javascript'); // next lookup relaunches the server
   const res = await manager.query(source, { ...QUERY, queryId: 'q2' });
 
-  assert.equal(res.supported, true, res.reason);
+  assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(
     ctl.runs().map((a) => a[a.length - 2]),
     ['adoption-agent:real-project-old', 'adoption-agent:real-project-new'],
@@ -157,7 +158,7 @@ test('an image that is still building is reported, not substituted with the base
   const { manager, source, events } = makeManager(hostDir, () => building, { lspImageWaitMs: 50 });
 
   const res = await manager.query(source, QUERY);
-  assert.equal(res.supported, false);
+  assert.equal(res.status, 'error');
   assert.match(res.reason, /image is still building/);
   assert.equal(ctl.runs().length, 0, 'no container started against a serverless base image');
   assert.ok(
@@ -178,7 +179,7 @@ test('an image that cannot be built at all reports the build error', async () =>
   });
 
   const res = await manager.query(source, QUERY);
-  assert.equal(res.supported, false);
+  assert.equal(res.status, 'error');
   assert.match(res.reason, /could not prepare this project's image: .*"COPY" is not allowed/);
   assert.equal(ctl.runs().length, 0);
   await manager.close(source);
@@ -196,8 +197,8 @@ test('concurrent lookups share one container launch', async () => {
     manager.query(source, QUERY),
   ]);
 
-  assert.equal(defs.supported, true, defs.reason);
-  assert.equal(refs.supported, true, refs.reason);
+  assert.equal(defs.status, 'ok', defs.reason);
+  assert.equal(refs.status, 'ok', refs.reason);
   assert.equal(ctl.runs().length, 1, 'one `podman run`, not a name collision');
   await manager.close(source);
 });

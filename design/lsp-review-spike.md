@@ -274,11 +274,11 @@ layers:
   the per-project modal — matching where the config now lives; not needed for a
   spike, listed for scope.
 
-### Amended as built: the *binaries* are the project's, the mapping is ours
+### Amended as built: the binaries *and* the mapping are the project's
 
-The two layers above shipped as described, and a third was added — because
-layer 1's "the LSP image ships the usual servers" doesn't survive contact with a
-general-purpose tool. `gopls`, `rust-analyzer`, `clangd` and friends each drag in
+Layer 2 (a global registry) shipped and was then taken back out; layer 1 ("the
+LSP image ships the usual servers") never survived contact with a general-purpose
+tool at all. `gopls`, `rust-analyzer`, `clangd` and friends each drag in
 a full toolchain, and baking every one of them into the image every project pays
 for is the wrong trade (see the human's framing: *"should we require users to
 install their desired lsps in the containerfile? […] it is entirely configurable
@@ -296,22 +296,72 @@ repo's own [`.greenhouse/Containerfile`](../.greenhouse/Containerfile) is the
 worked example (`npm install -g typescript@5 typescript-language-server`, no
 pyright — there's no Python here).
 
-What layer 1 was for — *zero setup* — is now served by the mapping instead of by
-the image: the built-in registry already names the command for the common
-languages, so a project's whole configuration is the one `RUN` line that installs
-it, and a peek on a repo with no line at all says exactly that.
+The **mapping** followed the binaries out for the same reason, on review: a
+default command we guessed is only ever right by luck when we ship no server to
+match it, and when it was wrong it turned "this project configures no language
+server" into "typescript-language-server is not installed in this project's
+image". So there is no built-in registry at all now, and a repo declares both
+halves —
+this repo included, in its own
+[`.greenhouse/lsp.json`](../.greenhouse/lsp.json) beside the `RUN` line that
+installs the server.
+
+A peek on a repo that has neither says so, and says what to do. A lookup answers
+one of exactly three tagged shapes, so no caller can read a location off a failure
+or a reason off a hit:
+
+```
+{ status: 'ok',        kind, locations | hover, note? }
+{ status: 'no-server', ext }      // nothing is configured for this file type
+{ status: 'error',     reason }   // a lookup that should have worked didn't
+```
+
+`no-server` carries nothing but the extension, because the walkthrough is the
+**UI's**, hardcoded in `LspSetupHelp`
+(`app/src/renderer/src/lsp-peek.tsx`) with only the clicked file's extension
+filled in. Two steps (install one in `.greenhouse/Containerfile`, configure it in
+`.greenhouse/lsp.json`) and a line saying both are read from the base branch. The
+engine builds no prose beyond a log-shaped `reason`: help text is presentation,
+and putting it in the LSP layer meant shipping instruction objects over IPC for
+the renderer to parse back apart.
+
+Underneath the steps, a **Have an agent set this up** button opens the compose
+window for that project pre-filled with the same errand as a request
+(`openNewRequest(projectId, prefill)`, carried in the window's hash). It files
+nothing by itself — same rule as `suggest_task`, the human sends it or doesn't.
+Good fit for an agent: two small files in a repo whose stack it can see.
 
 ![Where a review peek's language server comes from](./lsp-server-sources.svg)
 
-What we keep owning is the **mapping**, now in three layers, low → high:
-built-in `config.lspServers` ‹ global `lspServers` settings ‹ the project's
-committed `.greenhouse/lsp.json`. An entry may carry its own `extensions`
-(`{"zig": {"command": ["zls"], "extensions": [".zig"]}}`), which is what makes a
-language the built-in extension table never heard of reachable without a change
-on our side. The project layer is not a walk-back of "config is global": defaults
-still cover a user's several repos on one stack — it's for the language *that
-repo* installs a server for, committed next to the line that installs it and
-review-gated the same way.
+The mapping goes in the **same file, in the same repo**: the project's committed
+`.greenhouse/lsp.json` is the whole registry — no built-in defaults, and no global
+setting either. A global one was in this doc's original plan ("the LSP config
+should be global/shared across projects") and it doesn't survive the same contact
+with reality that took the binaries out: the command it names only resolves inside
+an image built from *this repo's* `.greenhouse/Containerfile`, so anyone
+configuring a language is editing that repo anyway, and the mapping belongs in the
+file next to the line that installs it. Half a configuration in `~/.greenhouse`
+would just be a second place to look when a peek says nothing is configured.
+
+An entry carries **both halves** — `{"zig": {"command": ["zls"], "extensions":
+[".zig"]}}` — because the built-in ext→language table went the way of the built-in
+commands: knowing that `.ts` is TypeScript buys nothing when we have no TypeScript
+server to point it at, and an extension nobody claims is now conclusively "no
+language server for .x" rather than a guess at a server that isn't there.
+
+Pre-opening went out the same door. Some servers only know about files they have
+been told about — ask tsserver with no `tsconfig` for a symbol's references and
+you get the ones in the file you opened — so the rest of the tree is opened at it
+up front. That's a property of *that server*, so it's declared next to the command
+that has it: `"preopenFiles": {"extensions": [...], "skipIfProjectFile":
+["tsconfig.json"]}`, rather than a rule keyed on the language being called
+typescript. No `preopenFiles`, no pre-opening, which is right for every server
+that discovers a project by itself (pyright walks the workspace, gopls reads
+go.mod). What stays built in is the import-line syntax the definition tracer uses,
+keyed by extension: a wrong guess there costs a couple of wasted hops, never a
+wrong answer, so it isn't worth a config knob. This repo's own
+[`.greenhouse/lsp.json`](../.greenhouse/lsp.json) is the worked example of all
+three.
 
 Two consequences worth knowing, both handled in `orchestrator/src/lsp.js`:
 
@@ -543,8 +593,8 @@ into the image).
 
 - ~~**Default server set.** Which languages should the LSP image ship out of the
   box (TS/JS, Go, Python, Rust, C/C++, …)?~~ **Answered: none.** Every server is a
-  line in the project's own `.greenhouse/Containerfile`, mapped by
-  `.greenhouse/lsp.json` where our built-in registry doesn't name it. See
+  line in the project's own `.greenhouse/Containerfile`, mapped by its own
+  `.greenhouse/lsp.json` — we ship neither servers nor mappings. See
   "Amended as built" above.
 - **Peek-pane depth.** For an off-diff reference, how much surrounding context
   should the peek show by default — a few lines, the whole enclosing

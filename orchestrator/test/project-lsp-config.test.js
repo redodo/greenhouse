@@ -5,8 +5,8 @@
 // real ones.
 //
 // What's pinned here is mostly the *filtering*: this file is hand-written by a
-// human and reaches a review peek, so a typo in it must degrade to "the built-in
-// registry" and never to "no language server for typescript".
+// human and is the whole registry a peek has, so a typo in it must degrade to
+// "this language isn't configured" and never to a lookup that fails strangely.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -51,15 +51,15 @@ test('a repo still on .adoption/ is read from there', () => {
   assert.deepEqual(readProjectLspServers(dir, 'main'), { zig: { command: ['zls'] } });
 });
 
-test('no file, malformed JSON, or a wrong shape falls back to the built-in registry', () => {
+test('no file, malformed JSON, or a wrong shape leaves the project with no registry', () => {
   assert.equal(readProjectLspServers(repoWith({ 'checks.yaml': 'checks: []\n' }), 'main'), null);
   assert.equal(readProjectLspServers(repoWith({ 'lsp.json': '{ not json' }), 'main'), null);
   assert.equal(readProjectLspServers(repoWith({ 'lsp.json': '["zls"]' }), 'main'), null);
 });
 
-test('an entry with no usable command is dropped, not merged over a working default', () => {
-  // The footgun this guards: a typo'd `typescript` entry shadowing the default
-  // would turn a working peek into "no language server for typescript".
+test('an entry with no usable command is dropped, not half-applied', () => {
+  // A typo'd entry should read as "this language isn't configured" rather than as
+  // a lookup that mysteriously fails on a command that isn't one.
   const dir = repoWith({
     'lsp.json': JSON.stringify({
       typescript: { cmd: ['typescript-language-server'] }, // wrong key
@@ -69,4 +69,26 @@ test('an entry with no usable command is dropped, not merged over a working defa
     }),
   });
   assert.deepEqual(readProjectLspServers(dir, 'main'), { zig: { command: ['zls'] } });
+});
+
+test('a preopen rule rides along with the entry, normalized like the rest', () => {
+  // Which servers must be handed the rest of the tree is the server's property,
+  // so it's declared next to the command (LspManager#_preopenProject) — and junk
+  // in it is dropped rather than failing the read.
+  const dir = repoWith({
+    'lsp.json': JSON.stringify({
+      typescript: {
+        command: ['typescript-language-server', '--stdio'],
+        preopenFiles: { extensions: ['.ts', 7], skipIfProjectFile: ['tsconfig.json'], nonsense: true },
+      },
+      zig: { command: ['zls'], preopenFiles: 'yes please' },
+    }),
+  });
+  assert.deepEqual(readProjectLspServers(dir, 'main'), {
+    typescript: {
+      command: ['typescript-language-server', '--stdio'],
+      preopenFiles: { extensions: ['.ts'], skipIfProjectFile: ['tsconfig.json'] },
+    },
+    zig: { command: ['zls'] },
+  });
 });

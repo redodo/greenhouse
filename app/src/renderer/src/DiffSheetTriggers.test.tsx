@@ -56,7 +56,7 @@ function installApi(overrides: Record<string, unknown> = {}, adopted = false) {
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     listSideQuestions: vi.fn().mockResolvedValue([]),
-    lspQuery: vi.fn().mockResolvedValue({ supported: true, kind: 'definition', locations: [] }),
+    lspQuery: vi.fn().mockResolvedValue({ status: 'ok', kind: 'definition', locations: [] }),
     readTaskFile: vi.fn().mockImplementation((_t: string, path: string, from?: number) =>
       from == null
         ? Promise.resolve({ path, content: 'const a = 1;\nconst b = 2;\nconst c = 3;\n', totalLines: 3 })

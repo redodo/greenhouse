@@ -137,8 +137,9 @@ arbitrary code execution — the whole reason for the container). A host mode
 exists but is gated behind `ADOPTION_LSP_HOST` for trusted use only. It even
 traces definitions through import/re-export chains (`_followToSource`,
 `lsp.js:446`) and rides out the cold-`tsserver` "echoes your position" race
-(`_resolveInitialDefinition`, `lsp.js:487`). Registry: ts/js, python, go, rust
-(`config.js:53`), extensible via a global `settings.lspServers`.
+(`_resolveInitialDefinition`, `lsp.js:487`). Registry: whatever a repo declares in
+its `.greenhouse/lsp.json` — command *and* extensions, since Greenhouse ships
+neither.
 
 But it answers only **three** requests — `definition`, `references`, `hover`
 (`lsp.js:399-405,623-642`) — and the client (`lsp-peek.tsx`) is attached to

@@ -702,17 +702,20 @@ export function readProjectDepManifests(repoDir, ref) {
 }
 
 // `<project-config-dir>/lsp.json` — the language→server registry a repo commits
-// alongside the servers its Containerfile installs, so a project's own stack
-// (`{"zig": {"command": ["zls"], "extensions": [".zig"]}}`) travels with the code
-// instead of living in one developer's global settings. Same ref rule and same
-// trust boundary as the Containerfile: read from the base tip, so a change lands
-// only through review.
+// alongside the servers its Containerfile installs
+// (`{"zig": {"command": ["zls"], "extensions": [".zig"]}}`). It is the *whole*
+// registry (LspManager#_registry): we ship no defaults, and a global setting
+// would only ever be half a configuration, since the binary it names has to come
+// from this repo's own image anyway. Same ref rule and same trust boundary as the
+// Containerfile: read from the base tip, so a change lands only through review.
 //
-// Entries that don't carry a usable `command` argv are dropped rather than
-// merged: a typo'd entry that shadowed a working default would otherwise turn
-// "peek works" into "no language server for typescript" with nothing to go on. A
-// malformed file is ignored entirely for the same reason — a review must never
-// hard-fail on it; the peek just falls back to the built-in registry.
+// An entry needs a usable `command` argv and, to match any file, `extensions`.
+// It may also carry `preopenFiles` (`{extensions?, skipIfProjectFile?}`), for a
+// server that only sees the files it is handed — see LspManager#_preopenProject.
+// Anything malformed is dropped rather than half-applied, and a malformed file is
+// ignored entirely: a review must never hard-fail on it, and a broken entry
+// should read as "this language isn't configured" rather than as a lookup that
+// mysteriously fails.
 export function readProjectLspServers(repoDir, ref) {
   const raw = readProjectConfigFile(repoDir, ref, 'lsp.json');
   if (!raw) return null;
@@ -730,10 +733,30 @@ export function readProjectLspServers(repoDir, ref) {
     if (!command.every((a) => typeof a === 'string' && a.length)) continue;
     const extensions = Array.isArray(entry.extensions)
       ? entry.extensions.filter((e) => typeof e === 'string' && e.length)
-      : undefined;
-    out[langId] = { command, ...(extensions?.length ? { extensions } : {}) };
+      : [];
+    const preopenFiles = preopenOf(entry.preopenFiles);
+    out[langId] = {
+      command,
+      ...(extensions.length ? { extensions } : {}),
+      ...(preopenFiles ? { preopenFiles } : {}),
+    };
   }
   return Object.keys(out).length ? out : null;
+}
+
+// The `preopenFiles` half of a registry entry, normalized the same defensive way:
+// both keys optional, anything that isn't a list of non-empty strings dropped. An
+// empty object is still meaningful ("pre-open, using my own extensions, with no
+// project file to skip on"), so only a non-object yields null.
+function preopenOf(rule) {
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return null;
+  const strings = (v) => (Array.isArray(v) ? v.filter((e) => typeof e === 'string' && e) : []);
+  const extensions = strings(rule.extensions);
+  const skipIfProjectFile = strings(rule.skipIfProjectFile);
+  return {
+    ...(extensions.length ? { extensions } : {}),
+    ...(skipIfProjectFile.length ? { skipIfProjectFile } : {}),
+  };
 }
 
 // --- codebase browser --------------------------------------------------

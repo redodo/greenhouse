@@ -191,7 +191,7 @@ describe('file sheet → peek', () => {
     (api as unknown as { lspQueryCodebase: unknown }).lspQueryCodebase = vi
       .fn()
       .mockImplementation(async (_p: string, _r: unknown, p: { kind: string }) => ({
-        supported: true,
+        status: 'ok',
         kind: p.kind,
         locations: [],
       }));

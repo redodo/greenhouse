@@ -30,10 +30,26 @@ function makeTree(files) {
 }
 
 // A manager wired to the stub, plus the status events it emitted. `servers` is a
-// function given the stub's argv, returning the project's own registry entries (a
-// repo's committed `.greenhouse/lsp.json`, as the Orchestrator resolves it onto
-// the source).
-function makeManager(stubConfig, { hostDir, lspHost = true, servers } = {}) {
+// function given the stub's argv, returning the registry entries to put on the
+// source — a repo's committed `.greenhouse/lsp.json`, as the Orchestrator
+// resolves it, which is the *only* registry there is: no built-in defaults, no
+// global layer. It defaults to a JS/TS/Python stand-in stack, where every entry
+// carries its own extensions and only `javascript` asks to have the tree opened
+// at it (`python` stands in for a server that indexes the workspace itself).
+const STUB_SERVERS = (command) => ({
+  javascript: {
+    command,
+    extensions: ['.js', '.mjs', '.cjs', '.jsx'],
+    preopenFiles: {
+      extensions: ['.js', '.mjs', '.cjs', '.jsx'],
+      skipIfProjectFile: ['tsconfig.json'],
+    },
+  },
+  typescript: { command, extensions: ['.ts', '.tsx', '.mts', '.cts'] },
+  python: { command, extensions: ['.py', '.pyi'] },
+});
+
+function makeManager(stubConfig, { hostDir, lspHost = true, servers = STUB_SERVERS } = {}) {
   const statePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-state-')), 'state.json');
   const command = [process.execPath, STUB, '--serve', JSON.stringify({ statePath, ...stubConfig })];
   const events = [];
@@ -41,20 +57,10 @@ function makeManager(stubConfig, { hostDir, lspHost = true, servers } = {}) {
     getConfig: () => ({ settings: {} }),
     emit: (name, data) => events.push({ name, ...data }),
   };
-  const config = {
-    lspHost,
-    image: 'unused',
-    imageDir: null,
-    lspServers: {
-      javascript: { command },
-      typescript: { command },
-      python: { command },
-    },
-  };
-  const manager = new LspManager(orch, config);
+  const manager = new LspManager(orch, { lspHost, image: 'unused', imageDir: null });
   const source = {
     key: 'test', hostDir, containerName: 'unused', cacheVol: 'unused',
-    ...(servers ? { servers: servers(command) } : {}),
+    servers: servers(command),
   };
   const readState = () => JSON.parse(fs.readFileSync(statePath, 'utf8'));
   return { manager, source, events, readState, command };
@@ -81,7 +87,7 @@ test('references wait for the server to finish loading its project', async () =>
     { hostDir },
   );
   const res = await manager.query(source, QUERY);
-  assert.equal(res.supported, true);
+  assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(
     res.locations.map((l) => `${l.path}:${l.line}`),
     ['src/util.js:1', 'src/main.js:2', 'src/other.js:2'],
@@ -146,7 +152,7 @@ test('a server that dies mid-request is respawned and the lookup retried', async
     { hostDir },
   );
   const res = await manager.query(source, QUERY);
-  assert.equal(res.supported, true, res.reason);
+  assert.equal(res.status, 'ok', res.reason);
   assert.equal(res.locations.length, 2);
   const retry = events.find((e) => e.phase === 'retry');
   assert.ok(retry, 'a retry status was reported to the UI');
@@ -196,7 +202,7 @@ test('a tree with a tsconfig is left alone — the server already knows the proj
   await manager.close(source);
 });
 
-test('seeding skips dependency and build directories', async () => {
+test('pre-opening skips dependency and build directories', async () => {
   const hostDir = makeTree({
     ...JS_TREE,
     'node_modules/dep/index.js': 'export const x = 1;\n',
@@ -209,8 +215,29 @@ test('seeding skips dependency and build directories', async () => {
   await manager.close(source);
 });
 
-test('a language with no seed rule is never seeded', async () => {
-  // pyright walks the workspace itself; opening files at it would be pure cost.
+test('pre-opening is the entry\'s own rule, whatever the project calls the language', async () => {
+  // Which servers must be handed the rest of the tree is declared next to the
+  // command that needs it (`.greenhouse/lsp.json`), so it works for a repo that
+  // names the language anything it likes — and `extensions` defaults to the
+  // entry's own.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, readState } = makeManager(
+    { refs: [['src/util.js', 0]] },
+    {
+      hostDir,
+      servers: (command) => ({
+        'js-by-another-name': { command, extensions: ['.js'], preopenFiles: {} },
+      }),
+    },
+  );
+  await manager.query(source, QUERY);
+  assert.deepEqual(readState().opened.sort(), ['src/main.js', 'src/other.js', 'src/util.js']);
+  await manager.close(source);
+});
+
+test('an entry that declares no preopen rule is never pre-opened', async () => {
+  // The default: pyright walks the workspace itself, so opening files at it would
+  // be pure cost — and its entry says nothing about pre-opening.
   const hostDir = makeTree({ 'pkg/util.py': 'def frobnicate(x):\n    return x\n', 'pkg/main.py': 'x = 1\n' });
   const { manager, source, readState } = makeManager({ refs: [['pkg/util.py', 0]] }, { hostDir });
   await manager.query(source, { ...QUERY, file: 'pkg/util.py', line: 0, character: 4 });
@@ -242,17 +269,18 @@ test('a containerised server is told processId null, a host-side one our own pid
 
 // ---- project-supplied configuration ---------------------------------------
 // The servers a peek can use are the ones the project's own image installs
-// (`.greenhouse/Containerfile`), so a project must also be able to say which
-// language they serve — `.greenhouse/lsp.json`, arriving here as source.servers.
+// (`.greenhouse/Containerfile`), so the same project says which language they
+// serve — `.greenhouse/lsp.json`, arriving here as source.servers, and the only
+// registry there is.
 
-test("a project's own registry entry serves a language the defaults never heard of", async () => {
+test("a project's own registry entry serves any language it likes", async () => {
   const hostDir = makeTree({ 'src/main.zig': 'const std = @import("std");\nfn frobnicate() void {}\n' });
   const { manager, source, readState } = makeManager(
     { refs: [['src/main.zig', 1]] },
     { hostDir, servers: (command) => ({ zig: { command, extensions: ['.zig'] } }) },
   );
   const res = await manager.query(source, { ...QUERY, file: 'src/main.zig', line: 1, character: 3 });
-  assert.equal(res.supported, true, res.reason);
+  assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(res.locations.map((l) => `${l.path}:${l.line}`), ['src/main.zig:2']);
   // The extension it declared also decides the didOpen languageId, so the server
   // parses the file as what it is.
@@ -260,31 +288,56 @@ test("a project's own registry entry serves a language the defaults never heard 
   await manager.close(source);
 });
 
-test('a project entry overrides a default server for the same language', async () => {
+test("the project's entry is the one launched — there is nothing else to fall back on", async () => {
+  // No defaults anywhere: name a binary that doesn't exist and the lookup fails
+  // on *that* binary rather than quietly finding some other server for .js.
   const hostDir = makeTree(JS_TREE);
   const { manager, source } = makeManager(
     { refs: [['src/util.js', 0], ['src/main.js', 1]] },
     {
       hostDir,
-      // The default `javascript` entry is a working stub; point it at a binary
-      // that doesn't exist to prove the project's entry is the one used.
-      servers: () => ({ javascript: { command: ['adoption-no-such-language-server'] } }),
+      servers: () => ({
+        javascript: { command: ['adoption-no-such-language-server'], extensions: ['.js'] },
+      }),
     },
   );
   const res = await manager.query(source, QUERY);
-  assert.equal(res.supported, false);
+  assert.equal(res.status, 'error');
   assert.match(res.reason, /adoption-no-such-language-server/);
   await manager.close(source);
 });
 
-test('an unmapped extension names the two files that would map it', async () => {
+test('an extension the project maps nowhere has no language server', async () => {
+  // The only ext→language source is what a registry entry claims: no built-in
+  // table backstops it, so a .zig file in a project that maps only JS/TS is a
+  // conclusive "no server", not a lookup against the wrong one.
+  const hostDir = makeTree({ 'src/main.zig': 'fn frobnicate() void {}\n' });
+  const { manager, source } = makeManager({}, { hostDir });
+  const res = await manager.query(source, { ...QUERY, file: 'src/main.zig', line: 0, character: 3 });
+  assert.equal(res.status, 'no-server');
+  await manager.close(source);
+});
+
+test('a language with no configured server is answered conclusively, not as a failure', async () => {
+  // The engine's whole job here is to be unambiguous: 'no-server' says "this
+  // project configures none for that file" and carries nothing but the extension
+  // — no reason to mistake for an error, and no locations to mistake for a hit.
+  // What the reviewer is told about it is the UI's copy (LspSetupHelp in
+  // app/src/renderer/src/lsp-peek.tsx), not instructions built here.
   const hostDir = makeTree({ 'main.zig': 'fn frobnicate() void {}\n' });
   const { manager, source } = makeManager({}, { hostDir });
   const res = await manager.query(source, { ...QUERY, file: 'main.zig', line: 0, character: 3 });
-  assert.equal(res.supported, false);
-  assert.match(res.reason, /no language server for \.zig/);
-  assert.match(res.reason, /\.greenhouse\/Containerfile/);
-  assert.match(res.reason, /\.greenhouse\/lsp\.json/);
+  assert.deepEqual(res, { status: 'no-server', ext: '.zig' });
+  await manager.close(source);
+});
+
+test('a lookup that fails is an error, not a "no server"', async () => {
+  // The distinction the UI keys off: a dead server is a failure to report, not a
+  // configuration gap to walk someone through.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source } = makeManager({ exitCode: 1 }, { hostDir });
+  const res = await manager.query(source, QUERY);
+  assert.equal(res.status, 'error', 'a crashed server is not a missing configuration');
   await manager.close(source);
 });
 
@@ -304,7 +357,7 @@ test('a server binary missing from the image is reported as such, and not retrie
   manager._rootDir = () => hostDir;
 
   const res = await manager.query(source, QUERY);
-  assert.equal(res.supported, false);
+  assert.equal(res.status, 'error');
   assert.match(res.reason, /is not installed in this project's image/);
   assert.match(res.reason, /\.greenhouse\/Containerfile/);
   assert.equal(readState().launches, 1, 'a missing binary is not a transient failure');
@@ -330,7 +383,7 @@ test("an import the server can't resolve is explained in its own words, not answ
   const hostDir = makeTree(DEP_TREE);
   const { manager, source } = makeManager({ defEchoes: true, diagnostics: DEP_DIAGS }, { hostDir });
   const res = await manager.query(source, DEP_QUERY);
-  assert.equal(res.supported, true);
+  assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(res.locations, [], 'the import line is not its own definition');
   assert.match(res.note, /Cannot find module 'widgets'/);
   await manager.close(source);

@@ -163,6 +163,7 @@ bash scripts/screenshot-dep-peek.sh out.png                          # peek on a
 bash scripts/screenshot-codebase-loc.sh out.png                      # the Codebase tree's LOC counts + the cloc breakdown on hover
 bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root
 bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
+bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 
@@ -192,6 +193,14 @@ dependencies present (straight into `app/node_modules/@types/react/index.d.ts`).
 Both answers are the real `LspManager`'s, recorded from a host-mode run against
 this repo and replayed by `harness-dep-peek.tsx`, so the sheet is production code
 showing engine output rather than a mock-up.
+`screenshot-lsp-setup.sh` is its sibling for the *unsupported* answer, the same
+recorded-not-invented way: `<out>` is a language the project configures no server
+for (the peek's setup walkthrough) and `<out>-not-installed.png` a configured
+server the project's image lacks — a failed lookup, which correctly stays a
+one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
+button and captures what it opens (`<out>-request.png`) — the real
+`NewRequestWindow`, pre-filled, since spawning a window is the main process's job
+and a harness page has none.
 `screenshot-file-rev.sh` drives one file sheet's own header — the
 revision selector on a task file (clone → the project's `main`) and the back
 control on the first sheet of a stack — writing `-open.png` / `-menu.png` /

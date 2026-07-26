@@ -6838,6 +6838,71 @@ code {
 .lsp-msg .spinner {
   margin-left: 0;
 }
+/* "no language server" — the setup walkthrough that replaces the one-liner when
+   the gap is a fixable configuration one (LspSetupHelp in lsp-peek.tsx). */
+.lsp-setup {
+  padding: 4px 16px 8px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.lsp-setup-headline {
+  margin: 6px 0 4px;
+  font-size: 13px;
+}
+.lsp-setup-intro {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+.lsp-setup-steps {
+  margin: 0;
+  padding-left: 18px;
+}
+.lsp-setup-steps > li {
+  margin-bottom: 12px;
+}
+.lsp-setup-steps p {
+  margin: 2px 0 6px;
+  color: var(--muted);
+}
+.lsp-setup-step-title {
+  font-weight: 600;
+  color: var(--text);
+}
+/* the prose is muted; an emphasized span in it steps back up to body colour so
+   the emphasis reads as emphasis and not just as bolder grey */
+.lsp-setup strong {
+  color: var(--text);
+}
+.lsp-setup-footer {
+  margin: 2px 0 12px;
+  color: var(--muted);
+}
+.lsp-setup-ask {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.lsp-setup code {
+  background: var(--panel2);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.lsp-setup-code {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: var(--code-font-size);
+  line-height: var(--code-line-height);
+  tab-size: var(--code-tab-size);
+  white-space: pre;
+}
+.lsp-setup-code code {
+  background: none;
+  padding: 0;
+}
+
 /* the clicked token, highlighted inside its (syntax-highlighted) line */
 .lsp-tok {
   background: rgba(254, 128, 25, 0.28);

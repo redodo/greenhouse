@@ -1,0 +1,18 @@
+{
+  "typescript": {
+    "command": ["typescript-language-server", "--stdio"],
+    "extensions": [".ts", ".tsx", ".mts", ".cts"],
+    "preopenFiles": {
+      "extensions": [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+      "skipIfProjectFile": ["tsconfig.json", "jsconfig.json"]
+    }
+  },
+  "javascript": {
+    "command": ["typescript-language-server", "--stdio"],
+    "extensions": [".js", ".jsx", ".mjs", ".cjs"],
+    "preopenFiles": {
+      "extensions": [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+      "skipIfProjectFile": ["tsconfig.json", "jsconfig.json"]
+    }
+  }
+}

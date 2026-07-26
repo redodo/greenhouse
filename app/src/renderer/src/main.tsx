@@ -67,14 +67,20 @@ window.api.onEvent(({ name, data }) => {
   }
 });
 
-// Window routing by URL hash: #new(?project=<id>) = compose window,
-// #config = configuration popout, #task=<id> = task popout, otherwise the
-// main app (sidebar + detail).
+// Window routing by URL hash: #new(?project=<id>[&title=…&text=…]) = compose
+// window (title/text pre-fill it — see openNewRequestWindow in the main
+// process), #config = configuration popout, #task=<id> = task popout, otherwise
+// the main app (sidebar + detail).
 const hash = window.location.hash.replace(/^#/, '');
 const taskMatch = hash.match(/^task=([\w-]+)$/);
-const newMatch = hash.match(/^new(?:\?project=([\w-]+))?$/);
+const newMatch = hash.match(/^new(?:\?(.*))?$/);
+const newParams = new URLSearchParams(newMatch?.[1] ?? '');
 const root = newMatch ? (
-  <NewRequestWindow projectId={newMatch[1] ?? ''} />
+  <NewRequestWindow
+    projectId={newParams.get('project') ?? ''}
+    initialTitle={newParams.get('title') ?? ''}
+    initialText={newParams.get('text') ?? ''}
+  />
 ) : hash === 'config' ? (
   <ConfigWindow />
 ) : taskMatch ? (
