@@ -3507,11 +3507,25 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      included, regardless of their own position), so the box that's supposed
      to read as sliding/growing into place would visibly fade in and out along
      with it instead. background-color only paints this element's own layer. */
-  animation: scrim-in 140ms linear;
+  /* The fade is not a timing of its own: it is the *same* motion as the sheet
+     it backs, so the two read as one thing arriving and leaving. Each user
+     sets these to its own sheet's duration and easing — the defaults are the
+     shared stack's (.sheet-panel's slide, far below). A fixed `140ms linear`
+     for all three was the bug: under the stack's 160ms *accelerating* slide-out
+     the scrim was 47% gone by the time the sheet had moved 7% of its width and
+     fully clear while it was still a quarter on screen, so the backdrop
+     visibly left without it. Matching duration *and* easing is what makes the
+     dimming track the panel: same curve, same clock. */
+  --scrim-in: 220ms var(--m3-emphasized-decelerate);
+  --scrim-out: 160ms var(--m3-emphasized-accelerate);
+  animation: scrim-in var(--scrim-in);
 }
 /* files-changed tree sheet slides in from the left instead of the right */
 .sheet-backdrop.from-left {
   justify-content: flex-start;
+  /* .file-rail.sheet's own slide, below */
+  --scrim-in: 200ms var(--m3-emphasized-decelerate);
+  --scrim-out: 140ms var(--m3-emphasized-accelerate);
 }
 .file-rail.sheet {
   position: static;
@@ -3555,7 +3569,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* exit: scrim fades out (the box's shrink is JS-driven, matching the open morph) */
 .sheet-backdrop.closing {
-  animation: scrim-out 140ms linear forwards;
+  animation: scrim-out var(--scrim-out) forwards;
+}
+/* The activity sheet doesn't slide — it morphs, over ActivityPane's SHEET_DUR
+   with --m3-emphasized, both ways (MORPH_TRANSITION there). So does its scrim. */
+.sheet-backdrop.activity-scrim {
+  --scrim-in: 320ms var(--m3-emphasized);
+  --scrim-out: 320ms var(--m3-emphasized);
 }
 /* .activity-scrim scopes this to the activity sheet only — .sheet-backdrop is
    shared with the unrelated file-rail sheet, which should keep its normal
@@ -6498,8 +6518,15 @@ code {
 }
 /* A covered sheet dims and invites a click of its exposed left edge to step the
    stack back to it. The overlay sits above its own sheet's content but below the
-   sheets stacked in front (later slots paint later), so only that edge is live. */
-.sheet-slot.inactive::after {
+   sheets stacked in front (later slots paint later), so only that edge is live.
+   Not while it's leaving, though: a sheet on its way out is neither covered nor
+   clickable (sheet-stack.tsx's onActivate ignores it too). The overlay is on the
+   *slot*, and it's the panel inside that slides — so on a close, where every
+   slot goes inactive at once, every overlay stayed pinned at full width
+   while the panels left from under them, compositing into a hard-edged,
+   sheet-shaped dark slab left standing where the stack had been. That, not the
+   scrim, is most of what "the backdrop stays" looked like. */
+.sheet-slot.inactive:not(.leaving)::after {
   content: '';
   position: absolute;
   inset: 0;
