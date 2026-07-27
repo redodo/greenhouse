@@ -249,6 +249,12 @@ function TokenTooltip({
     setPos({ top: r.bottom + 6, left: r.left });
   };
 
+  // The token stat is underlined (on hover shows detailed stats), but if we concat
+  // the string inline we get two fragments with their own dotted underline rendering.
+  // This causes the midpoints to have two connected dots, forming a short line.
+  // Concatting outside of JSX fixes this.
+  const tokenStat = `${fmtTokens(tokens)} tokens`;
+
   return (
     <span
       className="peek-stat token-stat"
@@ -256,7 +262,7 @@ function TokenTooltip({
       onMouseEnter={show}
       onMouseLeave={() => setPos(null)}
     >
-      {fmtTokens(tokens)} tokens
+      {tokenStat}
       {pos &&
         createPortal(
           <div className="token-tooltip" style={{ top: pos.top, left: pos.left }} role="tooltip">
