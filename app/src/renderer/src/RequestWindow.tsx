@@ -5,6 +5,7 @@ import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
 import DraftDetail from './DraftDetail';
 import ServerCrashBanner from './ServerCrashBanner';
+import ErrorBoundary from './ErrorBoundary';
 
 // Standalone popout window showing a single request (no sidebar) — opened via
 // ctrl/cmd-click on a request. Subscribes to updates for just this task. A
@@ -68,15 +69,19 @@ export default function RequestWindow({ taskId }: { taskId: string }): React.Rea
   return (
     <main className="detail popout-window">
       <ServerCrashBanner />
-      {task ? (
-        task.lifecycle === 'DRAFT' ? (
-          <DraftDetail task={task} autoFocusTitle standalone />
+      {/* A popout has no sidebar to fall back on, but the boundary still beats a
+          blank window: it names what threw and offers the reload. */}
+      <ErrorBoundary label="request" resetKey={taskId}>
+        {task ? (
+          task.lifecycle === 'DRAFT' ? (
+            <DraftDetail task={task} autoFocusTitle standalone />
+          ) : (
+            <RequestDetail task={task} standalone />
+          )
         ) : (
-          <RequestDetail task={task} standalone />
-        )
-      ) : (
-        <div className="placeholder">Loading…</div>
-      )}
+          <div className="placeholder">Loading…</div>
+        )}
+      </ErrorBoundary>
     </main>
   );
 }

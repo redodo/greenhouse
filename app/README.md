@@ -161,6 +161,7 @@ bash scripts/screenshot-sheet-close.sh out.gif                       # that stac
 bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
 bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules
 bash scripts/screenshot-codebase-loc.sh out.png                      # the Codebase tree's LOC counts + the cloc breakdown on hover
+bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 
@@ -203,6 +204,15 @@ aren't fixtures: the script runs the orchestrator's own counter
 IPC calls the tree makes. Its capture stays at `deviceScaleFactor: 1` — at 2 the
 emulated viewport and the real surface disagree, so hovers land on the wrong row
 and the portaled tooltip misses the capture entirely.
+
+`screenshot-error-boundary.sh` is the odd one out of the family in that its
+harness mounts the whole real `App` rather than one component, because what it
+has to show is *scope*: which parts of the window survive a throw. It breaks the
+app three ways for real (a malformed `commits` payload in the conversation, a
+malformed LSP answer in a peek sheet, a missing `window.api.listTasks` — the
+dev-reload skew) and writes `-pane.png` / `-sheet.png` / `-window.png`, expanding
+each banner's stack disclosure first. Nothing about the banners is mocked: the
+throws come out of production components and `ErrorBoundary.tsx` catches them.
 
 ## Benchmarking scroll jank (headless)
 

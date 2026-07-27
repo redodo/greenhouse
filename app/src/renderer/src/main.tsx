@@ -6,6 +6,7 @@ import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import App from './App';
+import ErrorBoundary from './ErrorBoundary';
 import RequestWindow from './RequestWindow';
 import NewRequestWindow from './NewRequestWindow';
 import { ConfigWindow } from './ConfigSettings';
@@ -82,4 +83,12 @@ const root = newMatch ? (
   <App />
 );
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode>{root}</React.StrictMode>);
+// The outermost boundary, one per window: the panes have their own (see
+// ErrorBoundary.tsx), so what reaches this one is a throw in the window's own
+// shell — the sidebar, a popout's frame, the compose form. Without it React
+// would unmount the root and leave the window blank.
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <ErrorBoundary>{root}</ErrorBoundary>
+  </React.StrictMode>,
+);

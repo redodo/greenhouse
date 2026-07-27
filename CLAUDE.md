@@ -162,6 +162,14 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   *retainer* is a Configuration → Development setting, **off by default** —
   [`heap-diagnostics.md`](./design/heap-diagnostics.md) has the measurements
   behind that call.
+- The **renderer's** own fatal failure is handled the same way and rendered in
+  the same card (`crash-banner.tsx`, shared with the banner above): every
+  window's root, plus each request pane, the review, the conversation and each
+  side sheet, sits in an `ErrorBoundary.tsx`, which names what threw and offers
+  the reload instead of letting React 18 unmount the root into a blank window.
+  The boundaries nest so a throw is contained to the pane that caused it. What
+  they can't catch is an async throw (a rejected promise, a later listener) —
+  there's no render to unwind — but those don't blank the window either.
 - `orchestrator/src/orchestrator.js` (`Orchestrator` class, ~1300 lines) is the
   center of gravity: task CRUD, the turn scheduler/semaphore (`tick()`), signal
   application (`applySignal`), review/comment plumbing, and the git-host

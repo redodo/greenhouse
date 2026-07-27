@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Harness for the renderer error boundary (ErrorBoundary.tsx): the REAL App with
+  the REAL boundaries in it, broken for real — a malformed conversation payload
+  (?break=pane) or a missing window.api method (?break=window) — so the banner in
+  a capture is production code catching a production throw, not a mock of one.
+  Only the IPC underneath is fixtures (harness-error-boundary.tsx).
+  ./harness-error-boundary.bundle.js is built on the fly by
+  scripts/screenshot-error-boundary.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="purple" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-error-boundary.bundle.js"></script>
+  </body>
+</html>

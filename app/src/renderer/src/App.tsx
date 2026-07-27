@@ -12,6 +12,7 @@ import CodebaseTree from './CodebaseTree';
 import CodebaseFileView from './CodebaseFileView';
 import CodebaseSearch from './CodebaseSearch';
 import ServerCrashBanner from './ServerCrashBanner';
+import ErrorBoundary from './ErrorBoundary';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
@@ -1347,42 +1348,50 @@ export default function App(): React.ReactElement {
             </div>
           )}
 
-          {projectPage === 'codebase' && (
-            <CodebaseFileView
-              projectId={selectedProject}
-              filePath={codebaseFile}
-              revision={codebaseRevision}
-              initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
-              targetLine={codebaseTarget?.line ?? null}
-              targetNonce={codebaseTarget?.nonce ?? 0}
-            />
-          )}
+          {/* Scoped to the detail pane so a request that can't render — a bad
+              diff, a bad migration — leaves the sidebar and the rail usable;
+              picking another request (or page) is a working way out, so that
+              selection is the reset key. */}
+          <ErrorBoundary
+            label={projectPage === 'codebase' ? 'file view' : 'request'}
+            resetKey={`${projectPage}:${selected}`}
+          >
+            {projectPage === 'codebase' && (
+              <CodebaseFileView
+                projectId={selectedProject}
+                filePath={codebaseFile}
+                revision={codebaseRevision}
+                initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
+                targetLine={codebaseTarget?.line ?? null}
+                targetNonce={codebaseTarget?.nonce ?? 0}
+              />
+            )}
 
-          {projectPage === 'requests' && (
-            <>
-              {switching && (
-                <div className="detail-loading" aria-hidden>
-                  <span className="spinner" /> Loading…
-                </div>
-              )}
+            {projectPage === 'requests' && (
+              <>
+                {switching && (
+                  <div className="detail-loading" aria-hidden>
+                    <span className="spinner" /> Loading…
+                  </div>
+                )}
 
-              {current && isDraft(current) && (
-                <DraftDetail
-                  key={current.id}
-                  task={current}
-                  autoFocusTitle={current.id === freshDraftId}
-                />
-              )}
-              {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
+                {current && isDraft(current) && (
+                  <DraftDetail
+                    key={current.id}
+                    task={current}
+                    autoFocusTitle={current.id === freshDraftId}
+                  />
+                )}
+                {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
 
-              {!current && (
-                <div className="placeholder">
-                  {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
-                </div>
-              )}
-            </>
-          )}
-
+                {!current && (
+                  <div className="placeholder">
+                    {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
+                  </div>
+                )}
+              </>
+            )}
+          </ErrorBoundary>
         </main>
       </div>
 

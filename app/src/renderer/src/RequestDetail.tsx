@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Account, ActivityItem, Message, Preview, Project, Task, TaskSuggestion, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
+import ErrorBoundary from './ErrorBoundary';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
@@ -1477,163 +1478,168 @@ export default function RequestDetail({
 
       <div className="detail-body">
         {tab === 'conversation' && (
-          <div className="convo-timeline">
-            {conversationLoading && (
-              <section className="status-line convo-loading">
-                <span className="spinner" /> Loading conversation…
-              </section>
-            )}
+          // Its own boundary too: a message the renderer can't handle (a
+          // malformed attachment, a bad Markdown node) shouldn't cost the
+          // reviewer the header and the diff as well.
+          <ErrorBoundary label="conversation" resetKey={task.id}>
+            <div className="convo-timeline">
+              {conversationLoading && (
+                <section className="status-line convo-loading">
+                  <span className="spinner" /> Loading conversation…
+                </section>
+              )}
 
-            {(convoEntries.length > 0 || showLive) && (
-              <div className="tl-track">
-                {convoEntries.map((entry) =>
-                  entry.type === 'message' ? (
-                    entry.msg.kind === 'rebase' || entry.msg.kind === 'integration' ? (
-                      <TimelineAction key={entry.msg.id} msg={entry.msg} entering={freshEntries.has(entry.msg.id)} />
-                    ) : entry.msg.kind === 'commits' ? (
-                      <CommitsAction
-                        key={entry.msg.id}
-                        msg={entry.msg}
-                        liveShas={liveShas}
-                        orphansAvailable={!['ADOPTED', 'MERGED'].includes(task.lifecycle)}
-                        onOpenCommit={openCommit}
-                        entering={freshEntries.has(entry.msg.id)}
-                      />
+              {(convoEntries.length > 0 || showLive) && (
+                <div className="tl-track">
+                  {convoEntries.map((entry) =>
+                    entry.type === 'message' ? (
+                      entry.msg.kind === 'rebase' || entry.msg.kind === 'integration' ? (
+                        <TimelineAction key={entry.msg.id} msg={entry.msg} entering={freshEntries.has(entry.msg.id)} />
+                      ) : entry.msg.kind === 'commits' ? (
+                        <CommitsAction
+                          key={entry.msg.id}
+                          msg={entry.msg}
+                          liveShas={liveShas}
+                          orphansAvailable={!['ADOPTED', 'MERGED'].includes(task.lifecycle)}
+                          onOpenCommit={openCommit}
+                          entering={freshEntries.has(entry.msg.id)}
+                        />
+                      ) : (
+                        <MessageCard
+                          key={entry.msg.id}
+                          msg={entry.msg}
+                          threads={meta?.threads ?? []}
+                          previews={
+                            entry.msg.kind === 'submission' && entry.msg.turn_id
+                              ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
+                              : []
+                          }
+                          suggestions={
+                            entry.msg.turn_id
+                              ? suggestions.filter((s) => s.turn_id === entry.msg.turn_id && !s.comment_id)
+                              : []
+                          }
+                          taskId={task.id}
+                          readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
+                          onOpenFiles={() => setTab('files')}
+                          entering={freshEntries.has(entry.msg.id)}
+                        />
+                      )
                     ) : (
-                      <MessageCard
-                        key={entry.msg.id}
-                        msg={entry.msg}
-                        threads={meta?.threads ?? []}
-                        previews={
-                          entry.msg.kind === 'submission' && entry.msg.turn_id
-                            ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
-                            : []
-                        }
-                        suggestions={
-                          entry.msg.turn_id
-                            ? suggestions.filter((s) => s.turn_id === entry.msg.turn_id && !s.comment_id)
-                            : []
-                        }
-                        taskId={task.id}
-                        readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
-                        onOpenFiles={() => setTab('files')}
-                        entering={freshEntries.has(entry.msg.id)}
-                      />
+                      <div
+                        className={`msg-card agent activity ${freshEntries.has(`activity-${entry.turn}`) ? 'entering' : ''}`}
+                        key={`activity-${entry.turn}`}
+                      >
+                        <TurnActivity
+                          items={entry.items}
+                          durationMs={entry.durationMs}
+                          tokens={entry.tokens}
+                          cached={entry.cached}
+                          input={entry.input}
+                          output={entry.output}
+                          cacheCreation={entry.cacheCreation}
+                          cost={entry.cost}
+                          activityKey={entry.turn}
+                          onOpen={() => setSheetKey(entry.turn)}
+                        />
+                      </div>
                     )
-                  ) : (
-                    <div
-                      className={`msg-card agent activity ${freshEntries.has(`activity-${entry.turn}`) ? 'entering' : ''}`}
-                      key={`activity-${entry.turn}`}
-                    >
-                      <TurnActivity
-                        items={entry.items}
-                        durationMs={entry.durationMs}
-                        tokens={entry.tokens}
-                        cached={entry.cached}
-                        input={entry.input}
-                        output={entry.output}
-                        cacheCreation={entry.cacheCreation}
-                        cost={entry.cost}
-                        activityKey={entry.turn}
-                        onOpen={() => setSheetKey(entry.turn)}
+                  )}
+
+                  {/* the agent's in-progress comment: its activity so far, live */}
+                  {!conversationLoading && showLive && (
+                    <div className="msg-card agent live">
+                      <ActivityPeek
+                        items={looseActivity}
+                        status={status.label}
+                        spin={status.spin}
+                        tokens={task.current_turn_tokens_used ?? 0}
+                        cached={task.current_turn_cache_read_tokens ?? 0}
+                        input={task.current_turn_input_tokens ?? 0}
+                        output={task.current_turn_output_tokens ?? 0}
+                        cacheCreation={task.current_turn_cache_creation_tokens ?? 0}
+                        cost={task.current_turn_cost_usd ?? 0}
+                        settled={activityReady}
+                        activityKey="live"
+                        onOpen={() => setSheetKey('live')}
                       />
                     </div>
-                  )
-                )}
-
-                {/* the agent's in-progress comment: its activity so far, live */}
-                {!conversationLoading && showLive && (
-                  <div className="msg-card agent live">
-                    <ActivityPeek
-                      items={looseActivity}
-                      status={status.label}
-                      spin={status.spin}
-                      tokens={task.current_turn_tokens_used ?? 0}
-                      cached={task.current_turn_cache_read_tokens ?? 0}
-                      input={task.current_turn_input_tokens ?? 0}
-                      output={task.current_turn_output_tokens ?? 0}
-                      cacheCreation={task.current_turn_cache_creation_tokens ?? 0}
-                      cost={task.current_turn_cost_usd ?? 0}
-                      settled={activityReady}
-                      activityKey="live"
-                      onOpen={() => setSheetKey('live')}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {orphanedSuggestions.length > 0 && <TaskSuggestionStrip suggestions={orphanedSuggestions} />}
-
-            {task.error && (
-              <section className="status-line">
-                {running && !task.paused && <span className="spinner" />}
-                <span className="err">{task.error}</span>
-                {task.lifecycle === 'FAILED' && (
-                  <button onClick={() => window.api.retryTask(task.id)}>Retry</button>
-                )}
-              </section>
-            )}
-
-            {legacyQuestions.length > 0 && (
-              <section className="clarify">
-                <h3>The agent needs clarification</h3>
-                {legacyContext && <p className="ctx">{legacyContext}</p>}
-                <ul>
-                  {legacyQuestions.map((q) => (
-                    <li key={q.id}>{q.text}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {/* The adopt/merge outcome now lands as a timeline event (see
-                TimelineAction's integration events). These banners are the
-                fallback for tasks integrated before that existed, so their
-                conversation still shows the outcome. */}
-            {task.lifecycle === 'ADOPTED' && !conversationLoading && !hasIntegrationMsg && (
-              <section className="adopted">
-                ✓ Adopted as branch <code>{task.adopted_branch}</code> in your repo (the diff in
-                Files changed is read-only).
-              </section>
-            )}
-
-            {task.lifecycle === 'MERGED' && !conversationLoading && !hasIntegrationMsg && (
-              <section className="adopted">
-                ✓ Merged into <code>{task.adopted_branch}</code> in your repo (the diff in Files
-                changed is read-only).
-              </section>
-            )}
-
-            {/* replying hands the turn back to the agent */}
-            {!conversationLoading && composerMode && (
-              <section className="convo-composer">
-                <RichTextArea
-                  minRows={3}
-                  placeholder={
-                    composerMode === 'answer'
-                      ? 'Answer the agent… (drop a file or paste a screenshot to attach)'
-                      : 'Reply to the agent… sends any pending review comments and hands it the turn'
-                  }
-                  value={answer}
-                  onChange={setAnswer}
-                  onFiles={answerAttach.addFiles}
-                />
-                <AttachmentStrip attach={answerAttach} />
-                <div className="clarify-actions">
-                  <button className="primary" onClick={sendMessage} disabled={sending || !canSend}>
-                    {sending
-                      ? 'Sending…'
-                      : composerMode === 'answer'
-                        ? 'Send answers'
-                        : pendingComments > 0
-                          ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
-                          : 'Reply'}
-                  </button>
+                  )}
                 </div>
-              </section>
-            )}
-          </div>
+              )}
+
+              {orphanedSuggestions.length > 0 && <TaskSuggestionStrip suggestions={orphanedSuggestions} />}
+
+              {task.error && (
+                <section className="status-line">
+                  {running && !task.paused && <span className="spinner" />}
+                  <span className="err">{task.error}</span>
+                  {task.lifecycle === 'FAILED' && (
+                    <button onClick={() => window.api.retryTask(task.id)}>Retry</button>
+                  )}
+                </section>
+              )}
+
+              {legacyQuestions.length > 0 && (
+                <section className="clarify">
+                  <h3>The agent needs clarification</h3>
+                  {legacyContext && <p className="ctx">{legacyContext}</p>}
+                  <ul>
+                    {legacyQuestions.map((q) => (
+                      <li key={q.id}>{q.text}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {/* The adopt/merge outcome now lands as a timeline event (see
+                  TimelineAction's integration events). These banners are the
+                  fallback for tasks integrated before that existed, so their
+                  conversation still shows the outcome. */}
+              {task.lifecycle === 'ADOPTED' && !conversationLoading && !hasIntegrationMsg && (
+                <section className="adopted">
+                  ✓ Adopted as branch <code>{task.adopted_branch}</code> in your repo (the diff in
+                  Files changed is read-only).
+                </section>
+              )}
+
+              {task.lifecycle === 'MERGED' && !conversationLoading && !hasIntegrationMsg && (
+                <section className="adopted">
+                  ✓ Merged into <code>{task.adopted_branch}</code> in your repo (the diff in Files
+                  changed is read-only).
+                </section>
+              )}
+
+              {/* replying hands the turn back to the agent */}
+              {!conversationLoading && composerMode && (
+                <section className="convo-composer">
+                  <RichTextArea
+                    minRows={3}
+                    placeholder={
+                      composerMode === 'answer'
+                        ? 'Answer the agent… (drop a file or paste a screenshot to attach)'
+                        : 'Reply to the agent… sends any pending review comments and hands it the turn'
+                    }
+                    value={answer}
+                    onChange={setAnswer}
+                    onFiles={answerAttach.addFiles}
+                  />
+                  <AttachmentStrip attach={answerAttach} />
+                  <div className="clarify-actions">
+                    <button className="primary" onClick={sendMessage} disabled={sending || !canSend}>
+                      {sending
+                        ? 'Sending…'
+                        : composerMode === 'answer'
+                          ? 'Send answers'
+                          : pendingComments > 0
+                            ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
+                            : 'Reply'}
+                    </button>
+                  </div>
+                </section>
+              )}
+            </div>
+          </ErrorBoundary>
         )}
 
         {tab !== 'conversation' && !inReview && (
@@ -1647,14 +1653,20 @@ export default function RequestDetail({
             the task has a reviewable head — including during re-work — and
             after Adopt (read-only, diff from the host repo). */}
         {inReview && (
-          <ReviewView
-            taskId={task.id}
-            tab={tab}
-            view={commitView}
-            setView={setCommitView}
-            onOpenCommit={openCommit}
-            onMeta={setMeta}
-          />
+          // Its own boundary, not the pane's: the diff is where the migration and
+          // parsing live, and a review that can't render should still leave the
+          // header, the tabs and the conversation reachable. Reset on the head it
+          // was rendering, so the agent's next commit gets it back.
+          <ErrorBoundary label="review" resetKey={task.head_commit}>
+            <ReviewView
+              taskId={task.id}
+              tab={tab}
+              view={commitView}
+              setView={setCommitView}
+              onOpenCommit={openCommit}
+              onMeta={setMeta}
+            />
+          </ErrorBoundary>
         )}
       </div>
     </div>

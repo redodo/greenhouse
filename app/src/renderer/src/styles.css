@@ -3927,6 +3927,18 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   user-select: text;
 }
 
+/* A renderer crash caught by ErrorBoundary.tsx, in the same card as the server
+   one above. Inline (a pane, a sheet) it just sits where the pane would have
+   been; at a window root there's no layout left around it, so it supplies its
+   own margin and stops short of the full window width. */
+.banner.crash-inline {
+  margin: 12px 0;
+}
+.banner.crash-window {
+  margin: 24px;
+  max-width: 760px;
+}
+
 /* token modal */
 .modal-backdrop {
   position: fixed;

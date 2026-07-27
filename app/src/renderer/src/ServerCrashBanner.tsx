@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { BannerDisclosure, CrashBanner } from './crash-banner';
 import type { ServerExit } from './env';
 
 // The orchestrator server dying used to be invisible in the app: the UI simply
@@ -12,7 +13,9 @@ import type { ServerExit } from './env';
 //
 // Deliberately terminal: nothing restarts the server, so the banner stays until
 // the app is restarted. Rendered in every window that shows requests, since a
-// popout may be the only one open.
+// popout may be the only one open. Its card and its collapsible tail are shared
+// with the renderer's own crash surface (crash-banner.tsx, ErrorBoundary.tsx) —
+// the two fatal failures read as one thing.
 
 // An OOM is worth naming as one (it's the failure this was all built for); past
 // that, whatever the OS told us. `code` is null when a signal killed it, and vice
@@ -25,7 +28,6 @@ function describeExit(exit: ServerExit): string {
 
 export default function ServerCrashBanner(): React.ReactElement | null {
   const [exit, setExit] = useState<ServerExit | null>(null);
-  const [showLog, setShowLog] = useState(false);
 
   useEffect(() => {
     // Ask as well as listen: this window may have been opened — or force-reloaded
@@ -40,9 +42,14 @@ export default function ServerCrashBanner(): React.ReactElement | null {
 
   if (!exit) return null;
   return (
-    <div className="banner error" role="alert">
-      <strong>The orchestrator server {describeExit(exit)}.</strong> Nothing can run until Greenhouse
-      is restarted.
+    <CrashBanner
+      headline={
+        <>
+          <strong>The orchestrator server {describeExit(exit)}.</strong> Nothing can run until
+          Greenhouse is restarted.
+        </>
+      }
+    >
       {exit.report && (
         <div className="banner-row">
           Crash report: <code>{exit.report}</code>
@@ -75,18 +82,10 @@ export default function ServerCrashBanner(): React.ReactElement | null {
         </div>
       )}
       {exit.stderr.length > 0 && (
-        <div className="banner-row">
-          <button type="button" className="banner-link" onClick={() => setShowLog((v) => !v)}>
-            {showLog ? 'Hide' : 'Show'} last {exit.stderr.length} lines of server output
-          </button>
-          {showLog && (
-            // Top-anchored on purpose: the tail opens on the memory ramp and the
-            // "Last few GCs"/FATAL ERROR lines, not on the native frames V8 ends
-            // with — those are the part that never says anything.
-            <pre className="banner-log">{exit.stderr.join('\n')}</pre>
-          )}
-        </div>
+        <BannerDisclosure label={`last ${exit.stderr.length} lines of server output`}>
+          {exit.stderr.join('\n')}
+        </BannerDisclosure>
       )}
-    </div>
+    </CrashBanner>
   );
 }
