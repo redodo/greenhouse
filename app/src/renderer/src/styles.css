@@ -2830,6 +2830,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   gap: 14px;
   max-width: 860px;
 }
+/* A card is a flex column whose `gap` is the *single* source of vertical
+   spacing between its sections (head, body, questions, commits, previews,
+   suggestions, threads) — no section carries a bottom margin/padding of its
+   own, or a boundary between two of them would read as gap+padding while the
+   head→body boundary reads as just the gap. The card itself supplies the
+   closing gap under the last section, so the inner rhythm is one constant. */
 .msg-card {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -2838,6 +2844,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding-bottom: 12px;
 }
 /* Agent-activity entries (live "working…" row + peek box, or a finished
    "worked" row) are GitHub-style timeline rows on the rail, not bordered
@@ -2849,6 +2856,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: none;
   border-radius: 0;
   overflow: visible;
+  padding-bottom: 0;
 }
 .msg-card-head {
   display: flex;
@@ -2875,32 +2883,41 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 12px;
 }
 .msg-card-body {
-  padding: 0 12px 12px;
+  padding: 0 12px;
 }
 .msg-card-body.empty {
   font-size: 13px;
 }
 .msg-card-questions {
   margin: 0;
-  padding: 0 12px 10px 30px;
+  padding: 0 12px 0 30px;
   color: var(--text); /* match the comment body text (.msg-md) */
 }
 .msg-card-questions li {
   margin: 3px 0;
 }
+/* the list's outer margins would otherwise add to the card's gap, making the
+   question block sit further from the comment above it than anything else */
+.msg-card-questions li:first-child {
+  margin-top: 0;
+}
+.msg-card-questions li:last-child {
+  margin-bottom: 0;
+}
 .msg-card-commits {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 0 12px 10px;
+  padding: 0 12px;
   font-size: 12px;
   color: var(--muted);
 }
+/* The threads stack on the same 12px rhythm as the card's own sections. */
 .msg-card-threads {
-  padding: 0 12px 10px;
-}
-.msg-card-threads .convo-item:last-child {
-  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 12px;
 }
 
 /* The conversation as a GitHub-style timeline. The comment cards are unchanged
@@ -3354,9 +3371,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin-bottom: 0;
 }
 
-/* Conversation: review threads as a timeline */
+/* Conversation: review threads as a timeline — one item is its file/line
+   header button fused onto the thread card below it, so it stacks as a single
+   block in .msg-card-threads' 12px rhythm rather than spacing itself. */
 .convo-item {
-  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
 }
 .convo-loc {
   display: flex;
@@ -5303,7 +5323,13 @@ tr.hunk.gap-only td {
   display: block;
   width: 100%;
 }
+/* Same rule as .msg-card, one scale down: the thread's parts (tags, each
+   comment, a suggestion, the reply box) are spaced only by this gap, so they
+   sit an equal distance apart wherever a thread is rendered. */
 .thread {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding: 6px 10px;
   background: var(--panel2);
   border-radius: 6px;
@@ -5315,6 +5341,11 @@ tr.hunk.gap-only td {
    tag alone, with the same card background/opacity as any other. */
 .thread.collapsed {
   padding: 0;
+}
+/* collapsed, the bar is full-bleed and supplies its own padding — a suggestion
+   rendered under it still needs the card's reading edge and closing gap */
+.thread.collapsed > .task-suggestion-strip {
+  padding: 0 10px 6px;
 }
 .thread-collapsed-bar {
   display: flex;
@@ -5372,7 +5403,6 @@ tr.hunk.gap-only td {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 4px;
 }
 .tag {
   font-size: 10px;
@@ -5400,7 +5430,6 @@ tr.hunk.gap-only td {
 .msg {
   display: flex;
   gap: 8px;
-  padding: 3px 0;
   font-family: var(--font-sans);
   font-size: 13px;
 }
@@ -5453,11 +5482,7 @@ tr.hunk.gap-only td {
 .linked code {
   margin-left: 4px;
 }
-.thread .task-suggestion {
-  margin-top: 6px;
-}
 .thread-reply {
-  margin-top: 6px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -6232,7 +6257,7 @@ code {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 0 12px 12px;
+  padding: 0 12px;
 }
 .preview-card {
   display: flex;
@@ -6263,7 +6288,12 @@ code {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 0 12px 12px;
+  padding: 0 12px;
+}
+/* Inline in a review thread the strip is just another of the thread's own
+   stacked parts — the thread's padding already sets the reading edge. */
+.thread > .task-suggestion-strip {
+  padding: 0;
 }
 .task-suggestion {
   display: flex;
