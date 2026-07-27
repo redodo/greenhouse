@@ -139,7 +139,9 @@ HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.pn
 press/move/release rather than a scripted `Selection` call, so the gesture it
 captures is the one a human makes — and it writes `-button.png` / `-asked.png` /
 `-answered.png` alongside the gif for the three states worth showing on their
-own. `screenshot-sheet-stack.sh` is the same idea for the side-sheet stack: it
+own. `HARNESS_LONG=1` makes the agent answer at a length that overflows the
+sheet, for the case where the chat has to scroll under a pinned composer.
+`screenshot-sheet-stack.sh` is the same idea for the side-sheet stack: it
 overrides the viewport (Electron's default-app window is 800×600, narrower than
 the sheet-width clamp allows for), builds the trail with real clicks and then
 press-move-releases the resize handle, writing `-stacked.png` / `-wide.png` /

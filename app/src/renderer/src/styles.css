@@ -7054,9 +7054,15 @@ code {
   flex-direction: column;
   padding-bottom: 0; /* the sticky composer owns the bottom edge */
 }
+/* Grows to fill a short chat (so the composer sits at the bottom edge rather
+   than floating under two lines), but never *shrinks*: `flex: 1` alone made a
+   chat taller than the sheet get squeezed to the leftover space instead of
+   extending the sheet body's scroll height, so the overflowing messages spilled
+   out behind the composer with nothing to scroll them back into view. Basis
+   auto + shrink 0 keeps the box the size of its content, and .sheet-body — the
+   scroll container the sticky composer is pinned in — scrolls it. */
 .dd-chat {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   padding: 0 16px;
 }
 .dd-msg {

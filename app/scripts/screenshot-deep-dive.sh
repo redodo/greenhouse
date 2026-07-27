@@ -21,6 +21,8 @@
 # Usage: scripts/screenshot-deep-dive.sh [output.gif|output.png]  (needs `bun install`)
 #   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode (the
 #   harness html defaults to purple/dark).
+#   HARNESS_LONG=1   the agent answers at a length that overflows the sheet —
+#   the case where the chat has to scroll and the composer has to stay pinned.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
@@ -55,7 +57,7 @@ Xvfb ":$DISPLAY_NUM" -screen 0 1280x800x24 >/tmp/screenshot-deep-dive-xvfb.log 2
 XVFB_PID=$!
 sleep 0.7
 setsid env DISPLAY=":$DISPLAY_NUM" "$EL" --no-sandbox --disable-gpu --remote-debugging-port="$PORT" \
-  "$(pwd)/scripts/harness-deep-dive.html" \
+  "file://$(pwd)/scripts/harness-deep-dive.html${HARNESS_LONG:+?long=1}" \
   >/tmp/screenshot-deep-dive-electron.log 2>&1 &
 ELECTRON_PID=$!
 

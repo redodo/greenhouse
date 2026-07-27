@@ -85,11 +85,17 @@ export function DeepDivePanel({
   // that has grown past the sheet would otherwise arrive unnoticed. Only on
   // growth: a freshly-opened empty chat must stay put, showing the code the
   // question is about rather than scrolling past it.
+  //
+  // Scroll the sheet body itself rather than scrollIntoView on the sentinel:
+  // the composer is sticky, so aligning the sentinel with the bottom of the
+  // scrollport parks the last lines of the answer *behind* it. Going to
+  // scrollHeight lands past the composer's own flow position instead.
   const endRef = useRef<HTMLDivElement>(null);
   const seen = useRef<number | null>(null);
   useEffect(() => {
     if (seen.current !== null && messages.length > seen.current) {
-      endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+      const body = endRef.current?.closest('.sheet-body');
+      body?.scrollTo({ top: body.scrollHeight, behavior: 'smooth' });
     }
     seen.current = messages.length;
   }, [messages.length]);

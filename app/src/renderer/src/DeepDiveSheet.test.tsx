@@ -56,6 +56,7 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = () =>
     ({ left: 100, top: 40, right: 300, bottom: 56, width: 200, height: 16, x: 100, y: 40, toJSON: () => ({}) }) as DOMRect;
   Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.scrollTo = vi.fn(); // jsdom has none; the chat follows new turns with it
 });
 
 afterEach(() => {

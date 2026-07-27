@@ -1,10 +1,10 @@
 // React entry for the "Deep dive: ask agent about this" harness
-// (harness-deep-dive.html / screenshot-deep-dive.sh). Mounts the REAL LspSheet
-// (src/renderer/src/lsp-peek.tsx) — the peek stack, the selection gesture, the
-// floating ask button, and the REAL chat sheet it pushes
-// (src/renderer/src/DeepDiveSheet.tsx) — so the whole select → ask → answer
-// flow can be driven and captured without a live orchestrator, container or
-// language server.
+// (harness-deep-dive.html / screenshot-deep-dive.sh). Mounts the REAL
+// SheetStack (src/renderer/src/sheet-stack.tsx) opened on a peek — the peek
+// panel, the selection gesture, the floating ask button, and the REAL chat
+// sheet it pushes (src/renderer/src/DeepDiveSheet.tsx) — so the whole select →
+// ask → answer flow can be driven and captured without a live orchestrator,
+// container or language server.
 //
 // Everything downstream of the stubbed `window.api` is production code. The
 // stub plays the orchestrator's part: it keeps a side-question chat in memory,
@@ -18,7 +18,9 @@
 // animation capture.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { LspSheet, type LspTarget } from '../src/renderer/src/lsp-peek';
+import SheetStack from '../src/renderer/src/sheet-stack';
+import { renderSheetMarkdown } from '../src/renderer/src/markdown';
+import type { LspTarget } from '../src/renderer/src/sheets';
 
 const FILE = 'orchestrator/src/proxy.js';
 
@@ -85,13 +87,31 @@ const emit = (): void => {
   for (const cb of listeners) cb({ name: 'side_question:updated', data: { taskId: 'demo' } });
 };
 
-const ANSWER =
+const SHORT_ANSWER =
   "Because they're not competing — they're two entries of one multi-value variable. " +
   '`UV_INDEX` (like `PIP_EXTRA_INDEX_URL`) is space-separated by design, so uv walks each URL in ' +
   'order until a package resolves. Erroring would make the common case — a private index plus the ' +
   'public one as fallback — impossible to express.\n\n' +
   'The merge is deliberately dumb: it never parses the value, so a template for some ecosystem I ' +
   "haven't heard of still works as long as that ecosystem also splits on spaces.";
+
+// `?long` (HARNESS_LONG=1) answers at a length that overflows the sheet — the
+// case where the chat has to scroll and the composer has to stay pinned to the
+// bottom rather than being pushed along by the conversation.
+const LONG_ANSWER = [
+  SHORT_ANSWER,
+  'Concretely: `proxyEnvVars` walks every proxy entry, interpolates its own `env` templates against ' +
+    "that entry's `PROXY_URL`, and collects the results per variable name in a `Map`. Only at the very " +
+    'end does it join — so the merge is a property of the collection step, not of any one template.',
+  'The alternative — first writer wins, or a hard error on a duplicate key — would push ecosystem ' +
+    'knowledge into the orchestrator: it would have to know that `UV_INDEX` takes a list while, say, ' +
+    '`NPM_CONFIG_REGISTRY` takes exactly one. Joining unconditionally keeps that knowledge in ' +
+    "`.greenhouse/proxy.json`, where the project that declared the index already has it.",
+  'If a single-valued variable ever does get templated twice, the failure is loud and local (the ' +
+    'toolchain rejects the value), which is a better trade than the orchestrator guessing.',
+].join('\n\n');
+
+const ANSWER = new URLSearchParams(location.search).has('long') ? LONG_ANSWER : SHORT_ANSWER;
 
 (window as unknown as { api: Record<string, unknown> }).api = {
   lspQuery: async (_taskId: string, params: { kind: string }) => {
@@ -166,7 +186,11 @@ function Harness(): React.ReactElement {
           Files changed · <code>{FILE}</code>
         </div>
       </div>
-      <LspSheet source={{ kind: 'task', taskId: 'demo' }} target={target} onClose={() => {}} />
+      <SheetStack
+        initial={{ kind: 'peek', target, source: { kind: 'task', taskId: 'demo' } }}
+        renderMarkdown={renderSheetMarkdown}
+        onClose={() => {}}
+      />
     </>
   );
 }
