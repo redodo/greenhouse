@@ -162,6 +162,7 @@ bash scripts/screenshot-file-rev.sh out.gif                          # a task fi
 bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules
 bash scripts/screenshot-codebase-loc.sh out.png                      # the Codebase tree's LOC counts + the cloc breakdown on hover
 bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root
+bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 
@@ -213,6 +214,20 @@ malformed LSP answer in a peek sheet, a missing `window.api.listTasks` — the
 dev-reload skew) and writes `-pane.png` / `-sheet.png` / `-window.png`, expanding
 each banner's stack disclosure first. Nothing about the banners is mocked: the
 throws come out of production components and `ErrorBoundary.tsx` catches them.
+
+`screenshot-review-state.sh` captures the review's per-file view state — the
+viewed marks, the folds and an expanded context section — surviving a comment and
+then a reload, which is the whole point of it and impossible to show in a still.
+Two things about it are unlike the others: it serves the harness over
+`http://127.0.0.1` rather than `file://` (the folds are remembered in
+`localStorage`, and a `file://` page has no usable one), and its stubbed
+`window.api` keeps its own viewed marks + threads in `localStorage` too, standing
+in for the task row the orchestrator persists them on — otherwise the reload at
+the end would look like it lost them. Frames are resampled onto a fixed 8fps
+real-time axis before the gif is encoded: the screencast only emits on visual
+change, so one-frame-per-capture would replay a 15-second sequence in three. It
+writes `-set.png` / `-after-comment.png` / `-after-reload.png` alongside the gif,
+captured outright rather than fished out of the screencast by timestamp.
 
 ## Benchmarking scroll jank (headless)
 

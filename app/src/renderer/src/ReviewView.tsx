@@ -29,6 +29,28 @@ function fileHash(file: DiffFile): string {
   return String(h >>> 0);
 }
 
+// Which files the human has folded away, remembered per task across reloads.
+// Purely view state (no bearing on the review data), so it lives in
+// localStorage next to `filesRailCollapsed` rather than in the task row —
+// unlike "viewed", which is a review *mark* the orchestrator persists.
+const collapseKey = (taskId: string) => `reviewCollapsed:${taskId}`;
+function readCollapsedFiles(taskId: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(collapseKey(taskId)) || '[]');
+    return Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function writeCollapsedFiles(taskId: string, paths: Set<string>): void {
+  try {
+    if (paths.size) localStorage.setItem(collapseKey(taskId), JSON.stringify([...paths]));
+    else localStorage.removeItem(collapseKey(taskId));
+  } catch {
+    /* private mode / quota — collapse state just doesn't persist */
+  }
+}
+
 const slug = (s: string) =>
   (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
 
@@ -40,9 +62,12 @@ export type Composing = { file: string; side: string; start: number; end: number
 // The commit rail and file headers stick just below the review action bar, so
 // their sticky `top` must equal the bar's real rendered height. Measure it and
 // publish --bar-h on the panel (robust to wrapping/zoom, unlike a hardcoded px).
+// Stable identity (useCallback): a fresh callback ref every render would have
+// React detach/reattach it — tearing down and rebuilding the observer — on each
+// of the many re-renders a review does.
 function useBarHeightRef(): React.RefCallback<HTMLDivElement> {
   const ro = useRef<ResizeObserver | null>(null);
-  return (el) => {
+  return useCallback((el) => {
     ro.current?.disconnect();
     ro.current = null;
     if (!el) return;
@@ -55,7 +80,7 @@ function useBarHeightRef(): React.RefCallback<HTMLDivElement> {
     ro.current = new ResizeObserver(apply);
     ro.current.observe(el);
     apply();
-  };
+  }, []);
 }
 
 // ---- Files-changed virtualization ------------------------------------------
@@ -545,7 +570,7 @@ export default function ReviewView({
   const diffElRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
-  const seededCollapse = useRef(false);
+  const seededCollapse = useRef<string | null>(null); // taskId whose stored folds have been applied
   // Files-changed sidebar: user-pinned collapse (persisted) + the narrow-
   // container overlay sheet (see .file-rail / .file-rail.sheet in styles.css).
   const [railCollapsed, setRailCollapsedState] = useState(() => localStorage.getItem('filesRailCollapsed') === '1');
@@ -732,16 +757,36 @@ export default function ReviewView({
     return () => window.removeEventListener('keydown', onKey);
   }, [tab]);
 
-  // Seed collapse state once: files already marked viewed start collapsed.
+  // Seed collapse state once per task, from what was folded away last time
+  // plus the files currently marked viewed. Only once: later reloads (a
+  // comment, the agent streaming, a viewed toggle) must never reshuffle folds
+  // under the human — every fold after this point is their own toggle below.
+  // Keyed on the task rather than a bare "did it once" flag, so a taskId
+  // change re-seeds from that task's own stored state instead of inheriting
+  // the folds of the one before it.
   useEffect(() => {
-    if (!review || seededCollapse.current) return;
-    seededCollapse.current = true;
-    const viewed = new Set<string>();
+    if (!review || review.task.id !== taskId || seededCollapse.current === taskId) return;
+    seededCollapse.current = taskId;
+    const inDiff = new Set(review.diff.files.map((f) => f.path));
+    // Paths no longer in the diff are dropped rather than kept forever.
+    const next = new Set(readCollapsedFiles(taskId).filter((p) => inDiff.has(p)));
     for (const f of review.diff.files) {
-      if (review.viewedFiles[f.path] === fileHash(f)) viewed.add(f.path);
+      const mark = review.viewedFiles[f.path];
+      if (mark === fileHash(f)) next.add(f.path); // viewed ⇒ folded
+      else if (mark != null) next.delete(f.path); // viewed mark went stale (the file changed) ⇒ unfold, it needs another look
     }
-    if (viewed.size) setCollapsed(viewed);
-  }, [review]);
+    // Keep the old (empty) set when there's nothing to fold, so seeding a
+    // diff with no folds doesn't re-render every file for no change.
+    setCollapsed((prev) => (next.size || prev.size ? next : prev));
+    writeCollapsedFiles(taskId, next);
+  }, [review, taskId]);
+
+  // Persist every later fold/unfold. Guarded on the seed so neither the
+  // initial empty set nor the previous task's folds can clobber what's stored.
+  useEffect(() => {
+    if (seededCollapse.current !== taskId) return;
+    writeCollapsedFiles(taskId, collapsed);
+  }, [collapsed, taskId]);
 
   // In ALL view show every thread on its (migrated) display line; in a commit
   // view show only threads anchored to that commit, on their anchor line.
@@ -1467,9 +1512,15 @@ const FileDiff = React.memo(function FileDiff({
 
   // Expand-context: which gaps this file has, and how far each has been
   // expanded so far (reset whenever the diff itself changes underneath us).
+  // Keyed on the file's *content*, not its object identity: every review
+  // reload — and one lands on each comment, viewed toggle and agent message —
+  // hands down a freshly parsed `file` for an unchanged diff, which used to
+  // collapse every gap the human had expanded. Deliberately not persisted:
+  // expansions are meant to survive a comment, not a reload.
   const gaps = useMemo(() => computeGaps(file), [file]);
   const [gapState, setGapState] = useState<Record<string, GapExpansion>>({});
-  useEffect(() => setGapState({}), [file]);
+  const contentKey = useMemo(() => fileHash(file), [file]);
+  useEffect(() => setGapState({}), [contentKey, diffRef]);
 
   const expandGap = (gap: Gap, direction: 'head' | 'tail') => {
     const cur: GapExpansion = gapState[gap.id] ?? { start: gap.rangeStart, end: gap.rangeEnd, headLines: [], tailLines: [] };

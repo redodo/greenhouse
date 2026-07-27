@@ -36,6 +36,22 @@ agent responds to. This document defines the persistent data model and the
 - **Review** — a batch of comments the human composes together and submits in one
   action (GitHub "review" semantics). Submitting a review is what thaws the
   container and resumes the agent with the batch.
+- **Per-file view state** — how far through the diff the human is, as opposed to
+  what they said about it. Three kinds, deliberately persisted to three
+  different lifetimes, because a review reload (which every comment, viewed
+  toggle and agent message triggers) must not undo any of them:
+  - *viewed* — a review **mark**, so it lives on the task row
+    (`viewed_files`, keyed by a content hash so it auto-clears when that file's
+    diff changes) and survives an app restart.
+  - *collapsed* — pure view state, remembered per task in the renderer's
+    `localStorage` (`reviewCollapsed:<taskId>`, pruned to the paths still in the
+    diff). Seeded once per task from the stored folds plus whatever is currently
+    viewed; a file whose viewed mark went stale unfolds again, since it needs
+    another look.
+  - *expanded context* — session-scoped on purpose (React state in the file's
+    `FileDiff`, keyed on the file's content rather than its object identity so a
+    reload of an unchanged diff keeps it). Reopening the review starts from the
+    diff again.
 
 Key invariant: **the anchor is immutable source-of-truth; the display position is
 always derived.** A bad migration is therefore a display bug, never data loss.
