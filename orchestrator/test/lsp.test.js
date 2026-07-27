@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { LspManager } from '../src/lsp.js';
 
 const STUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'stub-lsp.js');
@@ -388,4 +390,74 @@ test('a definition that will not move forward stops once the server reports itse
   assert.match(res.note, /Cannot find module 'widgets'/);
   assert.ok(readState().defCalls <= 4, `asked ${readState().defCalls} times, not the full budget`);
   await manager.close(source);
+});
+
+// What an answer costs. `references` on a widely used symbol names one big file
+// hundreds of times over — in the tree this repo reviews, ~2000 hits in a 2 MB
+// `electron.d.ts` — and the review UI fires one such query per identifier it
+// renders (the hover-resolvability prefetch). Normalizing that answer used to
+// re-read the file per *hit* and cut each preview straight out of the text, which
+// V8 hands back as a view that keeps the whole parent alive: 4.3 GB of heap in
+// 1916 copies of one .d.ts, twice on 2026-07-27 (design/heap-diagnostics.md §7).
+// Both assertions below fail on that code — the second by ~700 MB.
+v8.setFlagsFromString('--expose-gc');
+const forceGc = vm.runInNewContext('gc');
+
+const BIG_HITS = 400;
+const BIG_LINES = 20000; // ~1.7 MB of text, an order of magnitude under electron.d.ts
+const BIG_DTS = Array.from(
+  { length: BIG_LINES },
+  (_, i) => `  declare function someExportedName${i}(options: SomeOptionsObject): Promise<void>;`,
+).join('\n');
+// A tsconfig so the tree isn't seeded (see above) — then every read during the
+// lookup is one this test is actually about.
+const BIG_TREE = { ...JS_TREE, 'tsconfig.json': '{}', 'big.d.ts': BIG_DTS };
+
+// Both of these tear down through `t.after` rather than a trailing close(): a
+// failing assertion would otherwise leave the stub server running and the test
+// process unable to exit, which is a poor way to learn the leak is back.
+test('a many-hit answer reads each file once, not once per hit', async (t) => {
+  const hostDir = makeTree(BIG_TREE);
+  const refs = Array.from({ length: BIG_HITS }, (_, i) => ['big.d.ts', i]);
+  const { manager, source } = makeManager({ refs }, { hostDir });
+  t.after(() => manager.close(source));
+  // Counted by hand rather than with t.mock.method, which keeps every call's
+  // *result* — i.e. a copy of the file per read, the very thing under test.
+  const realReadFileSync = fs.readFileSync;
+  let bigReads = 0;
+  fs.readFileSync = function counted(p, ...rest) {
+    if (String(p).endsWith('big.d.ts')) bigReads++;
+    return realReadFileSync.call(this, p, ...rest);
+  };
+  try {
+    const res = await manager.query(source, QUERY);
+    assert.equal(res.locations.length, BIG_HITS);
+    assert.equal(bigReads, 1, `read big.d.ts ${bigReads} times for ${BIG_HITS} hits`);
+    assert.equal(
+      res.locations[7].preview,
+      'declare function someExportedName7(options: SomeOptionsObject): Promise<void>;',
+    );
+  } finally {
+    fs.readFileSync = realReadFileSync;
+  }
+});
+
+test('previews do not retain the file text they were cut from', async (t) => {
+  const hostDir = makeTree(BIG_TREE);
+  const refs = Array.from({ length: BIG_HITS }, (_, i) => ['big.d.ts', i]);
+  const { manager, source } = makeManager({ refs }, { hostDir });
+  t.after(() => manager.close(source));
+
+  forceGc();
+  const before = process.memoryUsage().heapUsed;
+  const res = await manager.query(source, QUERY);
+  forceGc();
+  const retained = process.memoryUsage().heapUsed - before;
+  // The previews themselves are ~30 KB all told; the budget is loose because it
+  // only has to separate "the previews" from "the file, once per hit".
+  assert.ok(
+    retained < 32 * 1024 * 1024,
+    `${BIG_HITS} previews retained ${(retained / 1024 / 1024).toFixed(1)} MB of heap`,
+  );
+  assert.equal(res.locations.length, BIG_HITS); // …with the answer still alive
 });

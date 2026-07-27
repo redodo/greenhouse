@@ -107,6 +107,23 @@ function locUriRange(loc) {
   return uri && range ? { uri, range } : null;
 }
 
+// How much of a location's line the peek shows next to it.
+const PREVIEW_CHARS = 200;
+
+// A copy of `s` that shares storage with nothing — specifically not with the
+// file text it was cut out of.
+//
+// V8 answers a substring of 13+ characters with a *sliced string*: a (parent,
+// offset, length) view that keeps the whole parent alive. So the obvious way to
+// take a preview — `readFileSync(f, 'utf8').split('\n')[i].trim().slice(0, 200)`
+// — hands back 200 characters that pin the entire file in the heap, and
+// `references` on a common identifier means thousands of those. That is what
+// killed the orchestrator server twice on 2026-07-27, holding 1916 separate 2 MB
+// copies of one `electron.d.ts` in a 4.3 GB heap (design/heap-diagnostics.md §7).
+// Round-tripping through a Buffer copies the characters into a string of their
+// own, so the file text becomes collectable.
+const detached = (s) => (s ? Buffer.from(s, 'utf8').toString('utf8') : s);
+
 // Does a definition/references result carry at least one usable location? Lets
 // us tell an empty result (a genuine "no definition") apart from an echo of the
 // query position (the cold-server fallback that's worth retrying).
@@ -1199,10 +1216,12 @@ export class LspManager {
 
   // Read a single 0-based line from a file in the clone (host-side), or '' if
   // unreadable. Used to classify a definition hop as import vs declaration.
+  // Detached (see `detached`) because the caller holds the line across the awaits
+  // of the rest of its hop, and a view onto a whole .d.ts is a lot to hold.
   _lineAt(source, rel, line) {
     try {
       const text = fs.readFileSync(path.join(source.hostDir, rel), 'utf8');
-      return text.split('\n')[line] || '';
+      return detached(text.split('\n')[line] || '');
     } catch {
       return '';
     }
@@ -1240,26 +1259,46 @@ export class LspManager {
     if (!locs) return [];
     const arr = Array.isArray(locs) ? locs : [locs];
     const out = [];
+    const byFile = new Map(); // rel → [entry, 0-based line][], filled by _addPreviews
     for (const loc of arr) {
       const uri = loc.uri || loc.targetUri;
       const range = loc.range || loc.targetSelectionRange || loc.targetRange;
       if (!uri || !range) continue;
       const abs = uriToPath(uri);
       if (!abs) continue;
-      let rel = abs.startsWith(session.rootDir + '/') ? abs.slice(session.rootDir.length + 1) : abs;
-      let preview = '';
-      try {
-        const lines = fs.readFileSync(path.join(source.hostDir, rel), 'utf8').split('\n');
-        preview = (lines[range.start.line] || '').trim().slice(0, 200);
-      } catch { /* file outside clone or unreadable → no preview */ }
-      out.push({
+      const rel = abs.startsWith(session.rootDir + '/') ? abs.slice(session.rootDir.length + 1) : abs;
+      const entry = {
         path: rel,
         line: range.start.line + 1, // 1-based for display
         character: range.start.character,
-        preview,
-      });
+        preview: '',
+      };
+      out.push(entry);
+      let hits = byFile.get(rel);
+      if (!hits) byFile.set(rel, (hits = []));
+      hits.push([entry, range.start.line]);
     }
+    this._addPreviews(source, byFile);
     return out;
+  }
+
+  // Fill in the one-line previews for `byFile` (rel → [entry, 0-based line][]) in
+  // place: one read per *file*, not one per location. `references` on a widely
+  // used symbol names the same file hundreds of times, and the files it names are
+  // often the biggest in the tree (`electron.d.ts`: 2 MB). Only one file's text is
+  // live at a time here, and none of it outlives the loop — see `detached`.
+  _addPreviews(source, byFile) {
+    for (const [rel, hits] of byFile) {
+      let lines;
+      try {
+        lines = fs.readFileSync(path.join(source.hostDir, rel), 'utf8').split('\n');
+      } catch {
+        continue; // file outside clone or unreadable → no preview
+      }
+      for (const [entry, line] of hits) {
+        entry.preview = detached((lines[line] || '').trim().slice(0, PREVIEW_CHARS));
+      }
+    }
   }
 
   // The one method the IPC layer calls. `source` is the tree to run against

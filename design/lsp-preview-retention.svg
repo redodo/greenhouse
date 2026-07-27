@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="486" viewBox="0 0 900 486" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <title>What retained 4.3 GB: a references answer's previews, before and after</title>
+  <desc>Before: each of 7372 location entries holds a 200-character preview that is a V8 sliced string whose parent is the whole file text, so 1916 separate 2.01 MB copies of electron.d.ts stay reachable. After: each preview is a flat string of its own and the file text, read once per file, is collected.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-pin" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b45309"/>
+    </marker>
+  </defs>
+
+  <rect width="900" height="486" fill="#ffffff"/>
+  <text x="24" y="28" font-size="15" font-weight="600" fill="#0f172a">Why 200-character previews cost 4.3 GB of heap</text>
+  <text x="24" y="48" font-size="12" fill="#64748b">One <tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace">textDocument/references</tspan> answer, as the 2026-07-27 heap snapshot holds it (left) and as it is held now (right).</text>
+
+  <!-- ================= BEFORE ================= -->
+  <g transform="translate(24, 66)">
+    <rect x="0" y="0" width="400" height="396" rx="8" fill="#fdfaf5" stroke="#e7d9c4"/>
+    <text x="16" y="26" font-size="13" font-weight="600" fill="#7c2d12">Before · a preview is a view on its file</text>
+
+    <rect x="16" y="42" width="368" height="40" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="32" y="67" font-size="12.5" fill="#0f172a">references answer · Array, 7372 locations</text>
+
+    <line x1="200" y1="82" x2="200" y2="112" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="210" y="102" font-size="11" fill="#475569">elements</text>
+
+    <rect x="16" y="112" width="368" height="44" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="32" y="132" font-size="12.5" fill="#0f172a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">{ path, line, character, preview }</text>
+    <text x="32" y="148" font-size="11" fill="#64748b">one per location</text>
+
+    <line x1="200" y1="156" x2="200" y2="186" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="210" y="176" font-size="11" fill="#475569">preview</text>
+
+    <rect x="16" y="186" width="368" height="44" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="32" y="206" font-size="12.5" fill="#0f172a">sliced string · 200 chars</text>
+    <text x="32" y="222" font-size="11" fill="#64748b">what split/trim/slice hands back for 13+ chars</text>
+
+    <line x1="200" y1="230" x2="200" y2="268" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-pin)"/>
+    <text x="210" y="253" font-size="11" font-weight="600" fill="#b45309">parent — pins it</text>
+
+    <rect x="16" y="268" width="368" height="62" rx="6" fill="#ffffff" stroke="#b45309" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <rect x="296" y="277" width="76" height="17" rx="3" fill="#b45309"/>
+    <text x="334" y="289.5" font-size="10" font-weight="600" letter-spacing="0.6" fill="#ffffff" text-anchor="middle">RETAINED</text>
+    <text x="32" y="290" font-size="12.5" fill="#0f172a">electron.d.ts text · 2.01 MB</text>
+    <text x="32" y="308" font-size="11.5" fill="#7c2d12">re-read per hit → 1916 separate copies, all reachable</text>
+    <text x="32" y="323" font-size="11.5" fill="#7c2d12">= 3.86 GB (of a 4.29 GB large-object space)</text>
+
+    <text x="16" y="360" font-size="11.5" fill="#64748b">Heap at death: 4.39 GB used, ceiling 4.50 GB. 51045 strings,</text>
+    <text x="16" y="376" font-size="11.5" fill="#64748b">3636 of them a preview's pinned file text.</text>
+  </g>
+
+  <!-- ================= AFTER ================= -->
+  <g transform="translate(476, 66)">
+    <rect x="0" y="0" width="400" height="396" rx="8" fill="#f6faf7" stroke="#cfe3d5"/>
+    <text x="16" y="26" font-size="13" font-weight="600" fill="#14532d">After · a preview owns its characters</text>
+
+    <rect x="16" y="42" width="368" height="40" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="32" y="67" font-size="12.5" fill="#0f172a">references answer · Array, 7372 locations</text>
+
+    <line x1="200" y1="82" x2="200" y2="112" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="210" y="102" font-size="11" fill="#475569">elements</text>
+
+    <rect x="16" y="112" width="368" height="44" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="32" y="132" font-size="12.5" fill="#0f172a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">{ path, line, character, preview }</text>
+    <text x="32" y="148" font-size="11" fill="#64748b">one per location</text>
+
+    <line x1="200" y1="156" x2="200" y2="186" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="210" y="176" font-size="11" fill="#475569">preview</text>
+
+    <rect x="16" y="186" width="368" height="44" rx="6" fill="#ffffff" stroke="#15803d" stroke-width="1.5"/>
+    <text x="32" y="206" font-size="12.5" fill="#0f172a">flat string · 200 chars</text>
+    <text x="32" y="222" font-size="11" fill="#166534">copied out through a Buffer — no parent</text>
+
+    <text x="200" y="254" font-size="11" font-weight="600" fill="#166534" text-anchor="middle">no edge out</text>
+
+    <rect x="16" y="268" width="368" height="62" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="2 4"/>
+    <rect x="290" y="277" width="82" height="17" rx="3" fill="#ffffff" stroke="#15803d"/>
+    <text x="331" y="289.5" font-size="10" font-weight="600" letter-spacing="0.6" fill="#15803d" text-anchor="middle">COLLECTED</text>
+    <text x="32" y="290" font-size="12.5" fill="#64748b">electron.d.ts text · 2.01 MB</text>
+    <text x="32" y="308" font-size="11.5" fill="#64748b">read once per file, unreachable when the loop moves on</text>
+    <text x="32" y="323" font-size="11.5" fill="#64748b">peak: one file's text at a time, whatever the hit count</text>
+
+    <text x="16" y="360" font-size="11.5" fill="#166534">Same 7372-hit answer, measured: 0.2 MB retained, 15 ms,</text>
+    <text x="16" y="376" font-size="11.5" fill="#166534">5 file reads (was: heap OOM).</text>
+  </g>
+</svg>

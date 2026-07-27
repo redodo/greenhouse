@@ -214,7 +214,104 @@ bash scripts/screenshot-server-crash.sh /tmp/crash.png              # the defaul
 SNAPSHOT=1 HEAP_MB=32 bash scripts/screenshot-server-crash.sh /tmp/crash-snap.png
 ```
 
-## 7. Not done here
+## 7. What it caught: the first one diagnosed from evidence
+
+Two deaths on 2026-07-27, 27 minutes apart, in exactly the workflow §4 describes:
+the 10:42 report's `commandLine` carries no `--heapsnapshot-near-heap-limit`, the
+11:09 one does — the setting was turned on in between, and the second crash left a
+report **and** a usable snapshot.
+
+**The report already narrows it to a shape.** `javascriptHeap` at 11:09:
+
+| space | used |
+|---|---|
+| `large_object_space` | 4288.2 MB |
+| `old_space` | 97.6 MB |
+| everything else | < 3 MB |
+
+`usedMemory` 4.39 GB against a `memoryLimit` of 4.50 GB, `rss` 4.58 GB, and
+`externalMemory` just 5.2 MB. A heap that is 98% large-object space is holding a
+few thousand *huge* objects rather than millions of small ones, and with
+`external` flat they are on-heap strings or arrays, not buffers. (The 10:42 report
+has the same profile: 4186.2 MB / 97.9 MB — one bug, twice.)
+
+**The snapshot names them.** 195350 nodes and 750668 edges: a tiny object count
+for 4.3 GB, and the reason this snapshot cost nothing like §4's same-ceiling row
+(204 s, 41 GiB rss, a truncated 2 GB fragment). This one is 15 MB, parses clean,
+and its last write landed 0.3 s before the fatal report. Snapshot cost tracks the
+number of objects, not the bytes in them.
+
+Of 4281.3 MB in strings, **4199.9 MB is file text held alive by previews** — one
+`textDocument/references` answer of 7372 locations:
+
+| rows | file | retained by their previews |
+|---|---|---|
+| 1916 | `app/node_modules/electron/electron.d.ts` (2.01 MB) | 3855.6 MB |
+| 1837 | `typescript/lib/lib.dom.d.ts`, inside the LSP container | — (see below) |
+| 700 | `@types/node/inspector.generated.d.ts` | 142.7 MB |
+| 288 | `@types/node/fs.d.ts` | 80.4 MB |
+| 381 | `@types/node/http2.d.ts` | 44.8 MB |
+| … | 5 more `@types/node` files | 76.3 MB |
+
+The `lib.dom.d.ts` rows are the give-away for *what* was clicked (a DOM type), and
+they retain nothing: they live in the server's own container image, outside the
+clone, so the host-side read fails and the preview stays empty. Every row from the
+clone is retained the same way:
+
+```
+(GC roots) → Array (7372 elements)
+           → Object { path, line, character, preview }
+           → preview: sliced string
+           → parent: "// Type definitions for Electron 33.4.11…"   ← 2.01 MB
+```
+
+![Why 200-character previews cost 4.3 GB](./lsp-preview-retention.svg)
+
+**The cause.** That object is the review peek's location row, and the array is one
+`textDocument/references` answer, in `LspManager#_normalizeLocations`
+(`orchestrator/src/lsp.js`). It read the file **per location** and cut the preview
+straight out of the text:
+
+```js
+const lines = fs.readFileSync(path.join(source.hostDir, rel), 'utf8').split('\n');
+preview = (lines[range.start.line] || '').trim().slice(0, 200);
+```
+
+V8 answers a substring of 13 characters or more with a **sliced string** — a
+`(parent, offset, length)` view — so each 200-character preview kept its whole
+2 MB file alive, and re-reading per hit meant a *fresh* 2 MB parent per hit rather
+than one shared copy. Find-usages on a widely used identifier in this repo answers
+with thousands of hits in the same handful of `.d.ts` files, and the review UI
+fires one such query **per identifier it renders** (`ensureResolvable`'s prefetch,
+up to 1500 positions per file) while discarding everything but `locations.length`.
+Opening one review was enough.
+
+Worth knowing for the next one, measured on Node 22.23: of the obvious ways to
+copy a short string out of a big one, `Buffer.from(s, 'utf8').toString('utf8')`,
+`JSON.parse(JSON.stringify(s))`, `(' ' + s).slice(1)` and
+`s.padStart(s.length + 1).slice(1)` all detach it — and `s.repeat(1)` does not
+(V8 returns the same string), so it leaks silently.
+
+**The fix** (`_normalizeLocations` + `_addPreviews`): group the answer's locations
+by file, read each file once, and copy each preview through a Buffer so it owns its
+characters. `orchestrator/scripts/bench-lsp-preview.js` measures one answer over a
+2 MB file, `before` being the ten lines this replaced:
+
+| locations | mode | wall | retained heap | peak rss | file reads |
+|---|---|---|---|---|---|
+| 100 | before | 202 ms | 180.2 MB | 253.5 MB | 100 |
+| 100 | after | 4 ms | 0.0 MB | 69.6 MB | 5 |
+| 400 | before | 842 ms | 720.8 MB | 796.3 MB | 400 |
+| 400 | after | 5 ms | 0.0 MB | 69.5 MB | 5 |
+| 2000 | before | 3930 ms | 3603.9 MB | 3694.5 MB | 2000 |
+| 2000 | after | 8 ms | 0.1 MB | 70.6 MB | 5 |
+| 7372 *(the crash's own answer size)* | before | — | **heap OOM** | — | — |
+| 7372 | after | 15 ms | 0.2 MB | 79.3 MB | 5 |
+
+Two `orchestrator/test/lsp.test.js` cases hold it: a 400-hit answer must read its
+file once, and its previews must retain under 32 MB (they retained 644 MB before).
+
+## 8. Not done here
 
 - **Nothing restarts the server.** A supervised restart (re-spawn, replay the
   handshake, re-fetch what the renderer holds) is a bigger change than making the
