@@ -146,15 +146,42 @@ function enableZoom(win: BrowserWindow): void {
   });
 }
 
+// Tear down and re-create the window's keyboard-input focus.
+//
+// A renderer reload can't fix "the fields won't accept typing" on its own: the
+// state that breaks is one level *below* the page. Chromium keeps a text-input
+// client per focused web view — the thing a Linux input method (ibus/fcitx, via
+// the GTK IM module) attaches to — and when that client goes stale, plain
+// character keys are swallowed by the input method while Ctrl-modified keys
+// (Ctrl+V, Ctrl+R) still arrive as shortcuts. That asymmetry is the tell: you
+// can paste but not type. Reloading the page leaves the stale client in place,
+// which is why clicking to another window and back is the folk remedy —
+// blurring and re-focusing the web view is what makes Chromium drop the client
+// and hand the input method a fresh one.
+//
+// Doing that costs nothing when nothing is wrong, so the reload below runs it
+// unconditionally: Ctrl+R is the one shortcut still getting through in this
+// state, so it's the whole recovery.
+//
+// See app/README.md's "When typing stops working" for the symptom table.
+function resetInputFocus(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  win.blurWebView();
+  win.focusOnWebView();
+}
+
 // Ctrl+R force-reloads this window's renderer. A backup for when part of the
 // UI (e.g. an input) becomes unresponsive — reloading resets all renderer
-// state and event listeners without restarting the whole app.
+// state and event listeners without restarting the whole app, and (per
+// resetInputFocus above) re-establishes the keyboard focus a fresh page would
+// otherwise inherit in the same wedged state.
 function enableForceReload(win: BrowserWindow): void {
   const wc = win.webContents;
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
     if (input.key.toLowerCase() !== 'r') return;
     event.preventDefault();
+    wc.once('did-finish-load', () => resetInputFocus(win));
     wc.reload();
   });
 }
@@ -576,6 +603,10 @@ app.whenReady().then(async () => {
     const result = win
       ? await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })
       : await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+    // A native modal is a documented way to come back with the page focused but
+    // the keyboard gone (electron#20821), so hand the web view a fresh input
+    // focus on the way out rather than waiting for the human to notice.
+    if (win) resetInputFocus(win);
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
 

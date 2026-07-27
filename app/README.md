@@ -71,6 +71,43 @@ Two consequences worth knowing:
   replacement without waiting for the old process to exit, so the new one has to
   outlast a corpse still holding the lock. See the comment there.
 
+## When typing stops working
+
+The fields go dead — clicks still focus them, the caret still blinks, the rest of
+the UI still reacts to the mouse — and there are **two unrelated causes** with the
+same look. Which one you have is decided by one question: does anything still get
+through the keyboard?
+
+**The test, no tooling needed:** click empty space so no field is focused, then
+press `j` / `k` in the request list (they step the selection) or `r` (opens a new
+request). Those are plain, unmodified letters going through the renderer's own
+shortcuts, so:
+
+| what happens                                    | where it is                     | what to do                                       |
+| ----------------------------------------------- | ------------------------------- | ------------------------------------------------ |
+| `j`/`k`/`r` do nothing either, while Ctrl+V and Ctrl+R still work | **below the page** — the window's text-input client / your Linux input method | Ctrl+R (see below) |
+| `j`/`k`/`r` work, but fields still won't take characters | **in the renderer** — our bug   | report it: the keys arrive, so it's ours to find |
+
+"I can paste but I can't type" is the first row, and it's the confusing one: a
+paste is a *shortcut*, so it rides the same path as Ctrl+R while every
+text-producing key goes through the input method (ibus/fcitx via the GTK IM
+module) instead. When that handshake goes stale, the keys are swallowed before
+Chromium ever sees them — which is why **reloading the page doesn't fix it** and
+why clicking to another window and back sometimes does. What actually re-does the
+handshake is blurring and re-focusing the web view: `resetInputFocus()` in
+`src/main/index.ts`, which Ctrl+R's force-reload runs once the reloaded page has
+landed. Ctrl+R is a *shortcut*, so it's still getting through in exactly the state
+that needs it — which is why it's the only recovery here.
+
+If a wedged input method survives even that, the standard Electron-on-Linux
+escape hatch is to take ibus out of the path for the app:
+`GTK_IM_MODULE=xim bun run dev` (at the cost of ibus-composed input, so it's a
+diagnosis, not a setting to keep). See
+[electron#20821](https://github.com/electron/electron/issues/20821) (a native
+modal leaving the page focused but the keyboard gone) and
+[claude-desktop-debian#545](https://github.com/aaddrick/claude-desktop-debian/issues/545)
+(ibus swallowing keys while paste keeps working) for the upstream write-ups.
+
 ## Toolchain notes
 
 - **Why Bun.** On Node 26, `npm audit` crashes (`semver.simplifyRange is not a
