@@ -5,7 +5,7 @@
   "description": "Desktop UI for the adoption-agent tool (Electron + React + Vite).",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --watch",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "test": "vitest run",

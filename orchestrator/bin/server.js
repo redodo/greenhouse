@@ -197,5 +197,17 @@ const shutdown = () => {
 };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
+// stdin closing means the app that spawned us is gone (it died without getting
+// as far as its own client.stop(), e.g. the SIGTERM electron-vite --watch sends
+// to restart the app on a main-process edit). stdin is our only input channel,
+// so there is nobody left to serve: shut down rather than linger as an orphan
+// holding the DB — a second scheduler alongside the replacement app's server is
+// precisely what the app's single-instance lock exists to prevent.
+rl.on('close', shutdown);
+// …and the outbound half can be gone before we notice: an event mid-write to a
+// closed pipe raises EPIPE on the stream, which as an unhandled 'error' would
+// take us down as a crash (complete with a fatal-error report) instead of the
+// orderly exit above.
+process.stdout.on('error', () => {});
 
 send({ type: 'ready' });

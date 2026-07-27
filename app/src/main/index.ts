@@ -62,10 +62,28 @@ installLinuxDesktopEntry(icon);
 // still starting up) would otherwise spawn its own orchestrator server against
 // the same ~/.greenhouse (or ~/.adoption) SQLite DB — two schedulers racing on the same queued
 // turn can both pick it and start two claude sessions on one task. Refuse the
-// second instance outright and focus the first one's window instead.
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-}
+// second instance outright and focus the first one's window instead
+// (see the 'second-instance' handler below).
+//
+// In dev the lock is also contended by our *own* predecessor: `bun run dev`
+// (electron-vite --watch) restarts us on every main-process edit by SIGTERMing
+// the old process and spawning the replacement immediately, without waiting for
+// the old one to exit. The replacement then loses the lock to a corpse and, if
+// it gave up at once, the reload would just kill the app — no window at all
+// until you re-ran `bun run dev` by hand. So keep asking for a few seconds
+// before concluding a *real* other instance holds it. A packaged launch has no
+// such predecessor and still bails immediately.
+const LOCK_WAIT_MS = app.isPackaged ? 0 : 5_000;
+const LOCK_RETRY_MS = 100;
+const singleInstanceLock: Promise<boolean> = new Promise((resolve) => {
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  const attempt = (): void => {
+    if (app.requestSingleInstanceLock()) resolve(true);
+    else if (Date.now() >= deadline) resolve(false);
+    else setTimeout(attempt, LOCK_RETRY_MS);
+  };
+  attempt();
+});
 
 // The orchestrator copies each image an agent attaches out of its container
 // into <homeDir>/attachments as `{uuid}.{ext}` and rewrites the message
@@ -394,7 +412,16 @@ app.on('second-instance', () => {
   }
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // Losing the lock has to short-circuit the whole of startup, not just skip
+  // the window: everything below spawns an orchestrator server and starts
+  // handing out IPC against the shared DB, which is the exact thing the lock
+  // exists to keep single.
+  if (!(await singleInstanceLock)) {
+    app.quit();
+    return;
+  }
+
   Menu.setApplicationMenu(null); // hide the default File/Edit/View… menu
 
   // macOS ignores the per-window `icon` option (the dock/app icon comes from the

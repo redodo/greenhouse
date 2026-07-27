@@ -53,7 +53,7 @@ projects with their own lockfiles/toolchains (see below), not an npm workspace.
 ```sh
 cd app
 bun install
-bun run dev          # launch the Electron window (electron-vite dev)
+bun run dev          # launch the Electron window (electron-vite dev --watch)
 bun run build        # bundle main/preload/renderer, no display needed
 bun run preview      # preview a production build
 bun run test         # renderer component tests (Vitest + jsdom), one pass

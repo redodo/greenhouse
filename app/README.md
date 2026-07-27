@@ -42,6 +42,35 @@ bash scripts/fix-electron-install.sh
 bun run dev        # launches the Electron window
 ```
 
+`dev` runs `electron-vite dev --watch`, which watches **all three** bundles, each
+reloading as much as it has to and no more:
+
+| edited          | what happens                                       |
+| --------------- | -------------------------------------------------- |
+| `src/renderer/` | Vite HMR — component state survives                |
+| `src/preload/`  | rebuild, then the renderer full-reloads            |
+| `src/main/`     | rebuild, then Electron restarts (windows reopen)   |
+
+The `--watch` matters more than it looks, and this is the flag to suspect if the
+app starts misbehaving after you merge something. Without it electron-vite builds
+main and preload *once*, at startup, and then only ever hot-updates the renderer
+— so pulling in a change that touches both halves leaves today's renderer
+talking to whatever `window.api` looked like when you started the app. The first
+call into a method the running preload doesn't have yet throws, and since nothing
+above it catches, React unmounts the whole tree: a live-looking window whose
+inputs (or everything) stop responding, with no way back except restarting
+`bun run dev` by hand. That skew is why developing Greenhouse in Greenhouse
+didn't work.
+
+Two consequences worth knowing:
+
+- An Electron restart closes popout windows and briefly blanks the main one.
+  That's the cost of a main-process edit actually taking effect.
+- The restart is what makes `requestSingleInstanceLock()` in `src/main/index.ts`
+  retry rather than quit on the first refusal — electron-vite spawns the
+  replacement without waiting for the old process to exit, so the new one has to
+  outlast a corpse still holding the lock. See the comment there.
+
 ## Toolchain notes
 
 - **Why Bun.** On Node 26, `npm audit` crashes (`semver.simplifyRange is not a
