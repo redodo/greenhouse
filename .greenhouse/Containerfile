@@ -44,8 +44,9 @@ RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null 
 # LSP container is built from THIS image (design/lsp-review-spike.md "Amended as
 # built"), so each project installs the servers its own stack needs — this one is
 # TypeScript/JavaScript plus the shell scripts under app/scripts,
-# orchestrator/sandbox and the sandbox hooks, and has no Python, so it takes
-# typescript-language-server and bash-language-server and skips pyright.
+# orchestrator/sandbox and the sandbox hooks, plus the renderer's one (large)
+# stylesheet, and has no Python, so it takes typescript-language-server,
+# bash-language-server and the CSS server, and skips pyright.
 #
 # typescript is pinned to 5.x on purpose: typescript-language-server drives the
 # classic `tsserver.js`, which the TypeScript 7 native preview (npm `latest`) no
@@ -60,10 +61,33 @@ RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null 
 # uninstalled; both majors are pinned so a breaking CLI change can't silently
 # take the peek out.
 #
+# CSS is `vscode-css-language-server`, from `vscode-langservers-extracted` — the
+# VS Code built-in servers repackaged with bins, which is where a maintained CSS
+# server actually lives (the standalone `css-languageserver` packages are all
+# long-dead forks of it). It bundles the html/json/markdown/eslint servers too,
+# unused here, for ~30MB; a css-only package would be the dead fork, so that's
+# the price. Like bash-language-server it needs nothing pre-opened, but for the
+# opposite reason: `vscode-css-languageservice` resolves symbols *within one
+# stylesheet* only, so a peek on a custom property answers with the declarations
+# and uses in that file and there is no cross-file result to be had — fine for
+# this repo, whose CSS is the single app/src/renderer/src/styles.css.
+#
+# What it answers, measured on that file: a custom property (`--text`) gets both
+# a definition and its 91 references; a class selector (`.rail-avatar`) gets
+# every rule that mentions it under References but *no* definition — upstream's
+# `findDefinition` only walks variable-ish symbols — so the peek reads "No
+# definition found" over a full reference list. Nothing here can jump from a
+# `className="…"` string in a .tsx to its rule either: that file is tsserver's,
+# and it sees a string literal. Its own
+# nested `typescript@4` dependency does not disturb the global `typescript@5`
+# above (verified: npm keeps it under the package, and `tsc`/`tsserver` stay
+# linked to 5.x).
+#
 # The command to launch each is named in `.greenhouse/lsp.json` beside this file:
 # Greenhouse ships no built-in mapping, since it ships no servers either, so every
 # project declares both halves — the install here, the command there.
-RUN npm install -g typescript@5 typescript-language-server bash-language-server@5
+RUN npm install -g typescript@5 typescript-language-server bash-language-server@5 \
+    vscode-langservers-extracted@4
 
 # ffmpeg, for turning screenshot.sh-style CDP screen-capture frames into demo
 # GIFs to attach to reviews (design/mcp-contract.md's image-attachment guidance

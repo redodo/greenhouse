@@ -1,4 +1,8 @@
 {
+  "css": {
+    "command": ["vscode-css-language-server", "--stdio"],
+    "extensions": [".css"]
+  },
   "shellscript": {
     "command": ["bash-language-server", "start"],
     "extensions": [".sh", ".bash"],
