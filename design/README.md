@@ -30,7 +30,7 @@ Agents never touch `master` and never commit as the human.
 |-----|-------|
 | [`mcp-contract.md`](./mcp-contract.md) | The agent↔orchestrator protocol: the 6 MCP tools, the signal channel, the resume-based turn model, the lifecycle state machine. |
 | [`review-view.md`](./review-view.md) | The PR-style review surface: comment/thread schema, immutable anchors, and the live line-migration algorithm that keeps comments pinned as commits land. |
-| [`side-sheets.md`](./side-sheets.md) | The review's docked-right overlay surface: the three kinds of sheet, the two code gestures every code surface offers, and the one stack any sheet can push any other onto. |
+| [`side-sheets.md`](./side-sheets.md) | The review's docked-right overlay surface: the kinds of sheet (peek, deep dive, string search, file), the two code gestures every code surface offers, and the one stack any sheet can push any other onto. |
 | [`container-sandbox.md`](./container-sandbox.md) | Isolation: Podman rootless, the read-only `.git` mount, the RW bind-mounted clone, forced commit identity + hooks, credential injection, egress allowlist. |
 | [`orchestrator.md`](./orchestrator.md) | The Electron main-process spine: task schema, turn scheduling under a semaphore, signal→transition mapping, rate-limit handling, host-side git (mergeability, rebase, Adopt). |
 | [`configuration.md`](./configuration.md) | **Analysis/proposal**: Claude Code's full configuration surface (MCP, skills, subagents, hooks, output styles, permissions, …), what Greenhouse exposes today, and how to pass the rest through the global/project/request scopes without weakening the sandbox. |

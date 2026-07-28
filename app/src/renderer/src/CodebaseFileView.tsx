@@ -3,7 +3,7 @@ import type { CodebaseFile } from './env';
 import { langFor } from './highlight';
 import CodeView from './CodeView';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
-import { codeGestures, warmResolvable, hideTokenHighlight } from './lsp-peek';
+import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight } from './lsp-peek';
 import SheetStack from './sheet-stack';
 import { renderSheetMarkdown } from './markdown';
 import type { LspSource, SheetEntry } from './sheets';
@@ -133,6 +133,14 @@ export default function CodebaseFileView({
         ? codeGestures(source, filePath, (target) => setSheet({ kind: 'peek', target, source }))
         : undefined,
     [filePath, source],
+  );
+  // The other half of the shared code gestures: selecting a string offers the
+  // search sheet, the same one the review's diff opens (design/side-sheets.md
+  // §2). No agent behind a project, so no deep dive to offer beside it.
+  const { button: selActions, onMouseUp } = useSelectionActions(
+    rootRef,
+    { ask: null, search: source ? (query) => setSheet({ kind: 'search', target: { query }, source }) : null },
+    filePath ?? '',
   );
   // Drop the imperative hover box if this pane unmounts mid-hover, and close a
   // stale sheet when the file or revision changes underneath it.
@@ -277,7 +285,7 @@ export default function CodebaseFileView({
           </div>
         )}
       </div>
-      <div className="codebase-file-body">
+      <div className="codebase-file-body" onMouseUp={onMouseUp}>
         <CodeView
           lines={lines}
           lang={lang}
@@ -287,6 +295,7 @@ export default function CodebaseFileView({
           noTrailingNewline={noTrailingNewline}
         />
       </div>
+      {selActions}
       {sheet && (
         <SheetStack initial={sheet} renderMarkdown={renderSheetMarkdown} onClose={() => setSheet(null)} />
       )}

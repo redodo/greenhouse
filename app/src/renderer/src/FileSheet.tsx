@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CodebaseRevisionPicker from './CodebaseRevisionPicker';
 import CodeView from './CodeView';
 import { langFor } from './highlight';
-import { codeGestures, useAskSelection } from './lsp-peek';
+import { codeGestures, useSelectionActions } from './lsp-peek';
 import {
   SheetPanel,
   fileSheetSource,
@@ -200,7 +200,11 @@ export function FilePanel({
     [target, revision, taskProject],
   );
   const code = useCodeSheets(source);
-  const { button: askButton, onMouseUp } = useAskSelection(rootRef, code?.ask ?? null, path ?? '');
+  const { button: selActions, onMouseUp } = useSelectionActions(
+    rootRef,
+    { ask: code?.ask ?? null, search: code?.search ?? null },
+    path ?? '',
+  );
 
   // Scroll a line-anchored open (a peek's location row) into view once the
   // content is actually there to scroll to.
@@ -278,7 +282,7 @@ export function FilePanel({
       <div className="doc-sheet-content" ref={rootRef} onMouseUp={onMouseUp}>
         {body}
       </div>
-      {askButton}
+      {selActions}
     </SheetPanel>
   );
 }

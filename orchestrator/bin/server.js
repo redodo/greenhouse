@@ -115,6 +115,7 @@ const handlers = {
   listCodebaseRevisions: ({ projectId }) => orch.listCodebaseRevisions(projectId),
   lspQuery: ({ taskId, params }) => orch.lspQuery(taskId, params),
   lspQueryCodebase: ({ projectId, revision, params }) => orch.lspQueryCodebase(projectId, revision, params),
+  searchTask: ({ taskId, query }) => orch.searchTask(taskId, query),
   readTaskFile: ({ taskId, filePath, fromLine, count }) =>
     orch.readTaskFile(taskId, filePath, fromLine, count),
   renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),

@@ -96,6 +96,10 @@ const api = {
   ) => ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFileLines', { projectId, revision, filePath, fromLine, count }),
   searchCodebase: (projectId: string, query: string, revision?: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'searchCodebase', { projectId, query, revision }),
+  // The same search over a task's reviewed clone — what the review's search
+  // sheet runs, so hits are the code as the agent left it.
+  searchTask: (taskId: string, query: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'searchTask', { taskId, query }),
   listCodebaseRevisions: (projectId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseRevisions', { projectId }) as Promise<{
       branches: string[];

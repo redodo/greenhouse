@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CodebaseFileView from './CodebaseFileView';
 
@@ -115,5 +115,55 @@ describe('Codebase no-newline-at-EOF indicator', () => {
     // wait for content to render, then assert no marker
     await waitFor(() => expect(container.querySelectorAll('tr[data-ln]').length).toBe(2));
     expect(container.querySelectorAll('.no-newline').length).toBe(0);
+  });
+});
+
+// The Codebase tab is a code surface like the review diff, so a selection there
+// offers the string search too (design/side-sheets.md §2) — over the project's
+// tree at the tab's revision. There's no agent behind a project, so the deep
+// dive stays withheld.
+describe('Codebase string search from a selection', () => {
+  beforeEach(() => {
+    installApi('const needle = 1;\nconst other = 2;\n');
+    installDomStubs();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('offers the search (and only the search), and stacks a hit as a file sheet', async () => {
+    const api = window.api as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    api.searchCodebase = vi.fn().mockResolvedValue({
+      results: [{ path: 'src/bar.ts', line: 7, text: 'const needle = 1;', ranges: [[6, 12]] }],
+      truncated: false,
+      fileMatches: [],
+    });
+    const { container } = render(<CodebaseFileView projectId="p1" filePath="src/foo.ts" revision="main" />);
+    await screen.findByText('src/foo.ts');
+    await waitFor(() => expect(container.querySelectorAll('tr[data-ln]').length).toBe(2));
+
+    const span = container.querySelector('.linetext[data-code-line="1"]') as HTMLElement;
+    const range = document.createRange();
+    range.setStart(span.firstChild ?? span, 0);
+    range.setEnd(span.lastChild ?? span, (span.lastChild?.textContent ?? '').length);
+    const sel = document.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    fireEvent.mouseUp(container.querySelector('.codebase-file-body') as HTMLElement);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(document.querySelector('.dd-ask-btn')).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Search the codebase for this' }));
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-search')).toBeTruthy());
+    await waitFor(() => expect(api.searchCodebase).toHaveBeenCalledWith('p1', 'const needle = 1;', 'main'));
+
+    // A hit keeps the trail going: it stacks a file sheet on the search, here
+    // exactly as in the review — the tab's own pane is left where it was.
+    await userEvent.click(await screen.findByTitle('src/bar.ts:7'));
+    await waitFor(() => expect(document.querySelectorAll('.sheet-panel').length).toBe(2));
+    expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy();
   });
 });

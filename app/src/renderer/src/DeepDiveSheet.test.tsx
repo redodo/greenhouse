@@ -219,6 +219,9 @@ describe('deep-dive ask button', () => {
     selectLines(root, 2, 0, 2, 28);
     await endSelectionGesture(root);
     expect(document.querySelector('.dd-ask-btn')).toBeNull();
+    // The string search is still offered: it's a grep over whichever tree the
+    // snippet came from, and needs no agent.
+    expect(document.querySelector('.dd-search-btn')).toBeTruthy();
   });
 });
 

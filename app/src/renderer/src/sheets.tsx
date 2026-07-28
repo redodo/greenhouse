@@ -46,6 +46,10 @@ export type CodeSelection = {
   ranges: { line: number; start: number; end: number }[];
 };
 
+// A plain string search over a tree. Its query starts as the selected text and
+// is then the reviewer's to edit, so this is the *opening* query, not the search.
+export type SearchTarget = { query: string };
+
 // What the orchestrator stores for a side question (review-view.md §7).
 export type AskTarget = {
   file: string;
@@ -124,6 +128,7 @@ export function fileTargetFor(source: LspSource, path: string, line?: number): F
 export type SheetEntry =
   | { kind: 'peek'; target: LspTarget; source: LspSource }
   | { kind: 'ask'; target: AskSelection; source: LspSource }
+  | { kind: 'search'; target: SearchTarget; source: LspSource }
   | { kind: 'file'; target: FileTarget };
 
 // What any sheet (or any surface that opened one) can open *next*, on the same
@@ -134,6 +139,7 @@ export type SheetEntry =
 export type SheetApi = {
   peek: (target: LspTarget, source: LspSource) => void;
   file: (target: FileTarget) => void;
+  search: (target: SearchTarget, source: LspSource) => void;
   ask: ((target: AskSelection, source: LspSource) => void) | null;
 };
 
@@ -149,6 +155,9 @@ export type SheetApi = {
 export type CodeSheets = {
   peek: (target: LspTarget) => void;
   file: (path: string, line?: number) => void;
+  // Unlike `ask`, never withheld: a string search is a grep over whichever tree
+  // this surface reads, and every source kind has one.
+  search: (query: string) => void;
   ask: ((target: AskSelection) => void) | null;
 };
 
@@ -157,6 +166,7 @@ export function codeSheets(sheets: SheetApi | null, source: LspSource | null): C
   return {
     peek: (target) => sheets.peek(target, source),
     file: (path, line) => sheets.file(fileTargetFor(source, path, line)),
+    search: (query) => sheets.search({ query }, source),
     ask: sheets.ask && source.kind === 'task' ? (target) => sheets.ask!(target, source) : null,
   };
 }
@@ -332,7 +342,7 @@ export function SheetPanel({
 }: SheetFrameProps & {
   // Body variant, emitted as `sheet-<kind>` / `sheet-body-<kind>`. Not a width:
   // every sheet is as wide as the reviewer set the sheets to be.
-  kind: 'peek' | 'file' | 'check';
+  kind: 'peek' | 'file' | 'check' | 'search';
   title: React.ReactNode;
   // Where this sheet's subject lives, right of the title (ellipsised from the
   // left, so the identifying tail survives).

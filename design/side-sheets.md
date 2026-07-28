@@ -13,13 +13,34 @@ them — the kinds, where each can be opened from, and how they stack.
 
 ## 1. Kinds
 
-Three, and they are kinds of *content*, not kinds of window:
+Four, and they are kinds of *content*, not kinds of window:
 
 | Kind | Shows | Panel |
 | --- | --- | --- |
 | **peek** | a language server's answer for one identifier: its definition and its other references, each expandable to a snippet | `lsp-peek.tsx`'s `PeekPanel` |
 | **deep dive** | a side question: the code being asked about, the chat with the agent under it | `DeepDiveSheet.tsx`'s `DeepDivePanel` |
+| **search** | every place a string appears in the tree the selection came from — the Codebase tab's own results list, grouped per file | `SearchSheet.tsx`'s `SearchPanel` |
 | **file** | one whole file, live from a tree — Markdown rendered, anything else through the shared code view | `FileSheet.tsx`'s `FilePanel` |
+
+The **search** is the answer to the question a peek structurally can't take: a
+peek needs a *symbol*, and plenty of what a reviewer wants to trace isn't one — a
+CSS class, a log line, a config key, a comment, a string literal. So it's a plain
+literal grep (`searchTask` / `searchCodebase` → ripgrep or `git grep`, the same
+backend the Codebase tab searches with, pointed at whichever tree the selection
+came from) rather than anything language-aware. The selected text is only the
+*opening* query: the field stays editable, because the string you happened to
+select is rarely exactly the string you want to count.
+
+Opening a hit pushes a **file** sheet at that line — the stack's own way from
+"here are the places" to "here is the place" — and it does so wherever the search
+was opened from, the Codebase tab included. The tab has a file view of its own,
+but sending a hit *there* would end the trail (and drop the search you'd have to
+re-run to try the next hit); stacking keeps it, and the way back out is the same
+‹ / Escape as everywhere else.
+
+Only a *single-line* selection offers it. The grep is literal and line-oriented,
+so a query spanning a newline can never match anything; a multi-line selection
+still offers the deep dive, which anchors to lines rather than to text.
 
 A file sheet always carries a **revision selector**, whichever tree it was opened
 against. For a file in a project's repo that selector is the Codebase tab's, at
@@ -31,7 +52,7 @@ through `readCodebaseFile` from there on, which also moves the sheet's source of
 the task and so withholds the ask (see §2). The one sheet with no selector is a
 Markdown *attachment*: a frozen snapshot with no tree behind it.
 
-A fourth, the **check output** (`CheckOutputSheet.tsx`), shares the frame but not
+A fifth, the **check output** (`CheckOutputSheet.tsx`), shares the frame but not
 the stack: nothing in a check's log names a file or a symbol, so there is nowhere
 further to go from it.
 
@@ -50,7 +71,10 @@ Two gestures, and one rule: **any surface that renders code offers both**.
 - **click an identifier** → peek it. Hovering first confirms the language server
   actually resolves that exact position, so only a token that will answer gets
   the "click me" highlight.
-- **select a span** → *"Deep dive: Ask agent about this"*.
+- **select a span** → a floating pair of actions: the search icon (search that
+  string in this tree) and *"Deep dive: Ask agent about this"*. Either may be
+  absent — the search off a multi-line selection, the deep dive where there's no
+  agent — and with neither there's no popup at all.
 
 Both are built once (`lsp-peek.tsx`'s `codeGestures` / `useAskSelection`) and
 wired into every code surface, so a new surface gets them by wiring and an
@@ -65,15 +89,16 @@ any rendered Markdown → open that file. The agent writes those as ordinary
 Markdown links and the orchestrator rewrites them to `repo-file://` URLs
 ([`mcp-contract.md`](./mcp-contract.md) §7).
 
-| Opened from | peek | deep dive | file |
-| --- | --- | --- | --- |
-| the review diff (both layouts) | ✅ | ✅ | ✅ its header path |
-| a peek's snippets | ✅ | ✅ | ✅ its location paths |
-| a deep dive's snippet | ✅ | ✅ | — |
-| a file sheet's code | ✅ | ✅ *(task tree only)* | — |
-| a file sheet's Markdown | — | — | ✅ |
-| agent text in the conversation / a comment / a deep-dive answer | — | — | ✅ |
-| the Codebase tab's file view | ✅ | — *(no agent)* | ✅ via a peek |
+| Opened from | peek | deep dive | search | file |
+| --- | --- | --- | --- | --- |
+| the review diff (both layouts) | ✅ | ✅ | ✅ | ✅ its header path |
+| a peek's snippets | ✅ | ✅ | ✅ | ✅ its location paths |
+| a deep dive's snippet | ✅ | ✅ | ✅ | — |
+| a file sheet's code | ✅ | ✅ *(task tree only)* | ✅ | — |
+| a search sheet's hits | — | — | — | ✅ the hit's file, at its line |
+| a file sheet's Markdown | — | — | — | ✅ |
+| agent text in the conversation / a comment / a deep-dive answer | — | — | — | ✅ |
+| the Codebase tab's file view | ✅ | — *(no agent)* | ✅ | ✅ via a peek |
 
 **Why `ask` is withheld where it is.** A side question anchors to
 `(file, line range)` in the tree the agent is working in, and only a task's own
@@ -84,6 +109,11 @@ rule replaces what used to be a per-call-site decision, and it's applied in one
 place (`codeSheets`). The stack adds one gate of its own on top: an integrated
 request (`ADOPTED`/`MERGED`) still peeks off its materialized revision, but its
 container and session are gone, so nothing can be asked at all.
+
+The **search** is deliberately not gated by any of that: it's a grep over the
+tree the surface already reads, and every source kind has one — a task's clone (or
+an integrated request's materialized revision) via `searchTask`, a project
+revision via `searchCodebase`.
 
 ## 3. Stacking
 
@@ -126,7 +156,7 @@ convention.
 ## 4. Module shape
 
 `sheets.tsx` is the vocabulary (`LspSource`, `LspTarget`, `AskSelection`,
-`FileTarget`, `SheetEntry`, `SheetApi`) plus the shared chrome. `sheet-stack.tsx`
+`SearchTarget`, `FileTarget`, `SheetEntry`, `SheetApi`) plus the shared chrome. `sheet-stack.tsx`
 is the only module that knows the full set of kinds: it owns the stack state
 machine and dispatches an entry to its panel. Panels depend on `sheets.tsx` and
 never on each other or on the stack.

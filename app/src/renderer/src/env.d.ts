@@ -514,6 +514,7 @@ declare global {
         count?: number,
       ): Promise<{ path: string; fromLine?: number; lines?: string[]; content?: string; totalLines: number }>;
       searchCodebase(projectId: string, query: string, revision?: string | null): Promise<CodebaseSearchResponse>;
+      searchTask(taskId: string, query: string): Promise<CodebaseSearchResponse>;
       listCodebaseRevisions(
         projectId: string,
       ): Promise<{ branches: string[]; currentBranch: string | null }>;

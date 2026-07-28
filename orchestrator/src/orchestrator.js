@@ -273,8 +273,9 @@ export class Orchestrator extends EventEmitter {
     // A terminal signal (mcp-contract.md §2) ends the turn through this handle
     // without killing the process.
     this.liveSessions = new Map();
-    // projectId -> AbortController for that project's in-flight codebase search,
-    // so a newer real-time search kills the rg still running for the last one.
+    // search key (a projectId, or `task:<id>`) -> AbortController for that
+    // tree's in-flight search, so a newer real-time search kills the rg still
+    // running for the last one — see searchTree.
     this.searchAborters = new Map();
     // taskId -> pending auto-stop timer for a launched-but-unattended live
     // preview (design/live-preview.md). See schedulePreviewIdleStop.
@@ -976,12 +977,30 @@ export class Orchestrator extends EventEmitter {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
-    const rev = this.resolveCodebaseRev(project, revision);
-    // Real-time search fires one call per keystroke; abort the project's
-    // previous in-flight search so a stale one can't hold CPU or outrace this.
-    this.searchAborters.get(projectId)?.abort();
+    return this.searchTree(projectId, dir, query, this.resolveCodebaseRev(project, revision));
+  }
+
+  // The same search over a task's *reviewed* tree — the clone the diff, the LSP
+  // index and readTaskFile all read from, so a hit is the code as the agent left
+  // it rather than as the host repo still has it. Drives the review's search
+  // sheet (design/side-sheets.md §1): select a string in a diff, search it here.
+  async searchTask(taskId, query) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    // A clone/checkout on disk, never a git revision — the task's head is
+    // nothing the host repo can name (see taskRepoDir), so it's the rg path.
+    return this.searchTree(`task:${taskId}`, this.taskRepoDir(task), query, null);
+  }
+
+  // One tree's content + filename search, shared by both of the above: ripgrep
+  // over a working tree, `git grep` at a revision. `key` scopes the abort so a
+  // project's and a task's searches don't cancel each other.
+  async searchTree(key, dir, query, rev) {
+    // Real-time search fires one call per keystroke; abort this tree's previous
+    // in-flight search so a stale one can't hold CPU or outrace this.
+    this.searchAborters.get(key)?.abort();
     const ac = new AbortController();
-    this.searchAborters.set(projectId, ac);
+    this.searchAborters.set(key, ac);
     try {
       // Filename matches are surfaced above the content hits (see the renderer).
       const files = rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
@@ -994,7 +1013,7 @@ export class Orchestrator extends EventEmitter {
       // filename matches so filename search keeps working.
       return res.aborted ? res : { ...res, fileMatches };
     } finally {
-      if (this.searchAborters.get(projectId) === ac) this.searchAborters.delete(projectId);
+      if (this.searchAborters.get(key) === ac) this.searchAborters.delete(key);
     }
   }
 

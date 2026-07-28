@@ -194,6 +194,7 @@ bash scripts/screenshot-image-flip.sh out.gif                        # click-to-
 bash scripts/screenshot-doc-sheet.sh out.gif                         # doc reference → side sheet
 bash scripts/screenshot-deep-dive.sh out.gif                         # select code → ask the agent → answer
 bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider
+bash scripts/screenshot-search-sheet.sh out.gif                      # select a string in the diff → search sheet → open a hit
 bash scripts/screenshot-sheet-close.sh out.gif                       # that stack closing, beside how it closed before the scrim tracked it
 bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
 bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules

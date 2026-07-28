@@ -63,7 +63,9 @@ function installApi(overrides: Record<string, unknown> = {}, adopted = false) {
         : Promise.resolve({ path, fromLine: from, lines: ['const a = 1;', 'const b = 2;'], totalLines: 3 }),
     ),
     ...overrides,
-  };
+    // Typed as a bag of mocks rather than as the literal above, so a test that
+    // overrides (or adds) one still gets a Mock back from it.
+  } as Record<string, ReturnType<typeof vi.fn>>;
   (window as unknown as { api: typeof api }).api = api;
   return api;
 }
@@ -159,6 +161,32 @@ describe('sheet triggers on the diff itself', () => {
     selectSpans(lineSpan(1), lineSpan(2));
     await endSelectionGesture(file);
     expect(document.querySelector('.dd-ask-btn')).toBeNull();
+  });
+
+  it('searches the request’s own tree for a string selected in the diff', async () => {
+    const api = installApi({ searchTask: vi.fn().mockResolvedValue({ results: [], truncated: false }) });
+    await renderFilesTab();
+
+    const file = document.querySelector('.file') as HTMLElement;
+    // One line: a literal grep can't match across a newline, so that's the
+    // selection shape the search is offered for.
+    selectSpans(lineSpan(2), lineSpan(2));
+    await endSelectionGesture(file);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Search the codebase for this' }));
+    await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-search')).toBeTruthy());
+    await waitFor(() => expect(api.searchTask).toHaveBeenCalledWith('t1', 'const b = 2;'));
+  });
+
+  // An integrated request has no agent left to ask, but its diff can still be
+  // grepped — the search reads the same materialized tree the peek does.
+  it('still offers the search on an integrated request', async () => {
+    installApi({ searchTask: vi.fn().mockResolvedValue({ results: [], truncated: false }) }, true);
+    await renderFilesTab();
+    const file = document.querySelector('.file') as HTMLElement;
+    selectSpans(lineSpan(2), lineSpan(2));
+    await endSelectionGesture(file);
+    expect(await screen.findByRole('button', { name: 'Search the codebase for this' })).toBeTruthy();
   });
 
   it('refuses to render a binary file as text — readTaskFile has no verdict of its own', async () => {

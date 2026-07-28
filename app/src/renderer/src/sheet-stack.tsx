@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import ErrorBoundary from './ErrorBoundary';
 import DeepDivePanel from './DeepDiveSheet';
 import FilePanel, { type RenderMarkdown } from './FileSheet';
+import SearchPanel from './SearchSheet';
 import { CodeSnippet, PeekPanel, ASK_SNIPPET_CONTEXT, hideTokenHighlight } from './lsp-peek';
 import { langFor } from './highlight';
 import {
@@ -17,8 +18,9 @@ import {
 // The one side-sheet stack (design/side-sheets.md): a Datadog-style trail of
 // docked-right sheets over a single scrim. Whatever the first sheet was, any
 // sheet in the stack can push any *kind* of sheet on top of it — a peek, a deep
-// dive, a whole file — and the trail of what-led-here stays visible, one click
-// of an exposed edge steps back, and Escape walks out the way you came in.
+// dive, a string search, a whole file — and the trail of what-led-here stays
+// visible, one click of an exposed edge steps back, and Escape walks out the way
+// you came in.
 //
 // This is the only module that knows the full set of sheet kinds. Each panel
 // gets its frame position and the SheetApi and is otherwise unaware of the
@@ -80,6 +82,7 @@ export function SheetStack({
   const api: SheetApi = {
     peek: (target, source) => push({ kind: 'peek', target, source }),
     file: (target) => push({ kind: 'file', target }),
+    search: (target, source) => push({ kind: 'search', target, source }),
     ask: askable ? (target, source) => push({ kind: 'ask', target, source }) : null,
   };
 
@@ -112,6 +115,9 @@ export function SheetStack({
     }
     if (entry.kind === 'peek') {
       return <PeekPanel source={entry.source} target={entry.target} {...frame} />;
+    }
+    if (entry.kind === 'search') {
+      return <SearchPanel source={entry.source} target={entry.target} {...frame} />;
     }
     // Only ever pushed from a task's own tree (codeSheets withholds `ask`
     // otherwise) — that's where the agent and the side_question rows are.

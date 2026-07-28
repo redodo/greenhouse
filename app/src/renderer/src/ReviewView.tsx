@@ -6,7 +6,7 @@ import { langFor, highlightHunk } from './highlight';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
 import { applyWordDiff } from './word-diff';
 import { CodeCell } from './CodeView';
-import { codeGestures, useAskSelection, warmResolvable, hideTokenHighlight } from './lsp-peek';
+import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight } from './lsp-peek';
 import SheetStack from './sheet-stack';
 import { fileTargetFor, type LspSource, type SheetEntry } from './sheets';
 import { AttachmentStrip, useAttachments } from './attachments';
@@ -1458,9 +1458,14 @@ const FileDiff = React.memo(function FileDiff({
         ),
     [source, file.path, drag],
   );
-  const { button: askButton, onMouseUp } = useAskSelection(
+  const { button: selActions, onMouseUp } = useSelectionActions(
     fileElRef,
-    !readOnly ? (target) => setSheet({ kind: 'ask', target, source }) : null,
+    {
+      ask: !readOnly ? (target) => setSheet({ kind: 'ask', target, source }) : null,
+      // A string search needs no agent — an integrated request's diff can still
+      // be grepped against its materialized tree.
+      search: (query) => setSheet({ kind: 'search', target: { query }, source }),
+    },
     file.path,
   );
   // Drop the imperative hover box if this file unmounts mid-hover.
@@ -1994,7 +1999,7 @@ const FileDiff = React.memo(function FileDiff({
         </tbody>
       </table>
       )}
-      {askButton}
+      {selActions}
       {sheet && (
         // `askable` is the deep-dive gate: an integrated request's peek still
         // works (off the materialized revision) but its agent is long gone.

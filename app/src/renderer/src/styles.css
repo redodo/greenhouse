@@ -6826,6 +6826,24 @@ code {
   flex-direction: column;
   overflow: hidden;
 }
+/* The search sheet: a field pinned at the top, the results list scrolling under
+   it — so the query stays editable however far down the hits you are. The list
+   itself is the Codebase tab's (.codebase-results), which sizes itself as the
+   flex child that scrolls. */
+.sheet-body-search {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.search-sheet-field-row {
+  flex: 0 0 auto;
+  padding: 10px 12px 6px;
+}
+/* The tab's list puts its scrollbar on the left (it sits right of the sidebar);
+   in a sheet every other body scrolls on the right, so put it back. */
+.sheet-body-search .codebase-results {
+  direction: ltr;
+}
 .lsp-msg {
   display: flex;
   align-items: center;
@@ -7077,15 +7095,23 @@ code {
   cursor: default;
 }
 
-/* ---- Deep dive: ask the agent about selected code (review-view.md §8) ----
-   Selecting text inside any peek snippet floats this button under the
-   selection. Body-level + fixed (positioned against the viewport, like
-   .lsp-tok-hl) so it can escape the sheet's own scroll container, and above
-   the sheets themselves so it stays clickable over one. */
-.dd-ask-btn {
+/* ---- What a selection in code offers (design/side-sheets.md §2) ----
+   Selecting text in any rendered code floats these under the selection: search
+   the tree for that string, and — where there's an agent that has those lines —
+   ask it about them. The group is body-level + fixed (positioned against the
+   viewport, like .lsp-tok-hl) so it can escape the sheet's own scroll container,
+   and above the sheets themselves so it stays clickable over one. */
+.dd-sel-actions {
   position: fixed;
   z-index: 52; /* above the sheet stack (backdrop 50), like .lsp-tok-hl; below modals */
+  display: flex;
+  gap: 6px;
   transform: translate(-50%, 0);
+  /* Its own rise (rather than the shared m3-act-in) so the keyframe keeps the
+     centering translateX instead of dropping it for the animation's duration. */
+  animation: dd-ask-in 140ms var(--m3-emphasized-decelerate);
+}
+.dd-sel-actions button {
   margin: 0;
   padding: 5px 12px;
   border: 1px solid var(--accent);
@@ -7098,13 +7124,18 @@ code {
   white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   cursor: pointer;
-  animation: dd-ask-in 140ms var(--m3-emphasized-decelerate);
 }
-.dd-ask-btn:hover {
+.dd-sel-actions button:hover {
   filter: brightness(1.12);
 }
-/* Its own rise (rather than the shared m3-act-in) so the keyframe keeps the
-   centering translateX instead of dropping it for the animation's duration. */
+/* The search action is the icon alone — the gesture is self-evident and a second
+   sentence-long pill beside the deep dive's would bury it. */
+.dd-sel-actions .dd-search-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 9px;
+}
 @keyframes dd-ask-in {
   from {
     opacity: 0;
@@ -7112,7 +7143,7 @@ code {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dd-ask-btn {
+  .dd-sel-actions {
     animation: none;
   }
 }

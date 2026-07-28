@@ -1,0 +1,47 @@
+<!doctype html>
+<!--
+  Interactive harness for the string-search sheet — selecting a string in the
+  review diff, the search icon that floats under the selection, the search sheet
+  it opens (SearchSheet.tsx) and the file sheet a hit pushes on top of it. Like
+  harness-doc-sheet.html it mounts the REAL components (ReviewView + the real
+  sheet stack) with the real production stylesheet, so the selection reader, the
+  debounced search and the stack are the actual production code, not a port. The
+  referenced ./harness-search-sheet.bundle.js is built on the fly by
+  scripts/screenshot-search-sheet.sh (esbuild, gitignored output); it is not
+  checked in.
+
+  `.detail` is the scroll container RequestDetail wraps the review in — the
+  review's sticky headers and its mark-as-viewed re-anchoring both measure it,
+  so the harness has to provide it too.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness-caption {
+        padding: 10px 16px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--fg);
+        background: var(--bg-alt, #1b1d24);
+        border-bottom: 1px solid var(--border, #2a2d36);
+      }
+      .detail {
+        height: calc(100vh - 40px);
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-search-sheet.bundle.js"></script>
+  </body>
+</html>

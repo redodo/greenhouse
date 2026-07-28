@@ -253,11 +253,13 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   algorithm and `orchestrator/src/git.js`'s `migrateLine` for the implementation.
   A bad migration is a display bug only; the anchor is never lost.
 - The review's side sheets are **one stack** (`sheet-stack.tsx`) holding entries
-  of three kinds — an LSP **peek**, an agent **deep dive**, a whole **file** — over
+  of four kinds — an LSP **peek**, an agent **deep dive**, a string **search**, a
+  whole **file** — over
   one scrim, with the frame/header/Escape/fan-out shared in `sheets.tsx`. Any
   sheet can push any kind on top of any other, and every surface that renders
   code offers the same two gestures (click an identifier → peek, select a span →
-  ask), built once in `lsp-peek.tsx` and wired into the diff, the Codebase file
+  search that string / ask the agent), built once in `lsp-peek.tsx` and wired
+  into the diff, the Codebase file
   view, peek snippets and file sheets alike. Read
   [`side-sheets.md`](./design/side-sheets.md) for the kinds, the trigger matrix
   and why `ask` is withheld off the *source* (only a task's own clone is the tree

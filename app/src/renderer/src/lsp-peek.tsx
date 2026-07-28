@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { LspLocation, LspResult, LspStatus } from './env';
 import { langFor, highlightLine } from './highlight';
 import CodeView, { type CodeCellLsp, type CodeMark } from './CodeView';
+import { SearchIcon } from './icons';
 import {
   SheetPanel,
   useCodeSheets,
@@ -557,28 +558,43 @@ export function selectionInCode(root: HTMLElement, sel: Selection | null): CodeS
   };
 }
 
-// The floating "Deep dive" affordance, at body level so it can sit over the
-// sheet's own scroll container. `onMouseDown`'s preventDefault is what makes it
-// clickable at all: without it the press clears the very selection the button
-// exists to act on, and the click never lands.
-function AskSelectionButton({
+// The floating affordances a selection offers, at body level so they can sit
+// over the sheet's own scroll container. `onMouseDown`'s preventDefault is what
+// makes them clickable at all: without it the press clears the very selection
+// the buttons exist to act on, and the click never lands.
+//
+// Two of them, either of which may be absent: search this string in the tree
+// (any code surface, always — it's a grep), and ask the agent about these lines
+// (only where there's an agent that has them; see codeSheets).
+function SelectionActions({
   x,
   y,
+  onSearch,
   onAsk,
 }: {
   x: number;
   y: number;
-  onAsk: () => void;
+  onSearch: (() => void) | null;
+  onAsk: (() => void) | null;
 }): React.ReactElement {
   return createPortal(
-    <button
-      className="dd-ask-btn"
-      style={{ left: `${x}px`, top: `${y}px` }}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onAsk}
-    >
-      Deep dive: Ask agent about this
-    </button>,
+    <div className="dd-sel-actions" style={{ left: `${x}px`, top: `${y}px` }} onMouseDown={(e) => e.preventDefault()}>
+      {onSearch && (
+        <button
+          className="dd-search-btn"
+          title="Search the codebase for this"
+          aria-label="Search the codebase for this"
+          onClick={onSearch}
+        >
+          <SearchIcon />
+        </button>
+      )}
+      {onAsk && (
+        <button className="dd-ask-btn" onClick={onAsk}>
+          Deep dive: Ask agent about this
+        </button>
+      )}
+    </div>,
     document.body,
   );
 }
@@ -633,14 +649,28 @@ export function lineFromRow(span: HTMLElement): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-// The select-then-ask half. Watches for a selection settling inside `rootRef`
-// and returns the floating affordance to render (null when there's nothing
-// selected, or nobody to ask). The button is dropped as soon as the selection
-// it belongs to is gone, or the ground under it moves — it's positioned against
-// the viewport, so a stale one would float over unrelated code.
-export function useAskSelection(
+// A selection is only worth offering a *string search* for when it's one line of
+// it: the search is a literal, line-oriented grep (rg --fixed-strings /
+// git grep -F), so a query spanning a newline can never match anything. A
+// multi-line selection still offers the deep dive, which is anchored to lines
+// rather than to text.
+const SEARCH_QUERY_MAX = 200; // a pasted-paragraph-length "string" isn't a search
+
+export function searchQueryFor(sel: CodeSelection): string | null {
+  if (sel.startLine !== sel.endLine) return null;
+  const q = sel.text.trim();
+  return q && q.length <= SEARCH_QUERY_MAX ? q : null;
+}
+
+// The select-then-act half. Watches for a selection settling inside `rootRef`
+// and returns the floating affordances to render (null when there's nothing
+// selected, or nothing to offer for it). They're dropped as soon as the
+// selection they belong to is gone, or the ground under them moves — they're
+// positioned against the viewport, so a stale one would float over unrelated
+// code.
+export function useSelectionActions(
   rootRef: React.RefObject<HTMLElement | null>,
-  ask: ((a: AskSelection) => void) | null,
+  { ask, search }: { ask: ((a: AskSelection) => void) | null; search: ((query: string) => void) | null },
   file: string,
 ): { button: React.ReactNode; onMouseUp: () => void } {
   const [picked, setPicked] = useState<{ sel: CodeSelection; x: number; y: number } | null>(null);
@@ -662,11 +692,11 @@ export function useAskSelection(
     };
   }, [picked]);
 
-  // Offer the deep dive after a selection gesture ends. Deferred a tick: on
+  // Offer the actions after a selection gesture ends. Deferred a tick: on
   // mouseup the browser hasn't necessarily settled the new selection yet (a
   // click that collapses one still reports the old range synchronously).
   const onMouseUp = (): void => {
-    if (!ask) return;
+    if (!ask && !search) return;
     setTimeout(() => {
       const root = rootRef.current;
       if (!root) return;
@@ -682,18 +712,20 @@ export function useAskSelection(
     }, 0);
   };
 
+  // What to do once one of them is clicked: the selection has served its purpose,
+  // so it and the buttons go away before the sheet slides in over them.
+  const consume = (act: () => void) => (): void => {
+    setPicked(null);
+    document.getSelection()?.removeAllRanges();
+    act();
+  };
+
+  const query = picked ? searchQueryFor(picked.sel) : null;
+  const onSearch = search && query ? consume(() => search(query)) : null;
+  const onAsk = ask && picked ? consume(() => ask({ file, ...picked.sel })) : null;
   const button =
-    picked && ask ? (
-      <AskSelectionButton
-        x={picked.x}
-        y={picked.y}
-        onAsk={() => {
-          const { startLine, endLine, text, ranges } = picked.sel;
-          setPicked(null);
-          document.getSelection()?.removeAllRanges();
-          ask({ file, startLine, endLine, text, ranges });
-        }}
-      />
+    picked && (onSearch || onAsk) ? (
+      <SelectionActions x={picked.x} y={picked.y} onSearch={onSearch} onAsk={onAsk} />
     ) : null;
 
   return { button, onMouseUp };
@@ -735,7 +767,11 @@ export function CodeSnippet({
   const [total, setTotal] = useState<number | null>(null);
   const [busy, setBusy] = useState<'up' | 'down' | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
-  const { button: askButton, onMouseUp } = useAskSelection(rootRef, sheets?.ask ?? null, file);
+  const { button: selActions, onMouseUp } = useSelectionActions(
+    rootRef,
+    { ask: sheets?.ask ?? null, search: sheets?.search ?? null },
+    file,
+  );
   // The last line the window must cover — the hit line, or the end of a
   // multi-line selection.
   const subjectEnd = Math.max(centerLine, endLine ?? centerLine);
@@ -842,7 +878,7 @@ export function CodeSnippet({
           ⇊
         </button>
       )}
-      {askButton}
+      {selActions}
     </div>
   );
 }
