@@ -202,7 +202,7 @@ export function FilePanel({
   const code = useCodeSheets(source);
   const { button: selActions, onMouseUp } = useSelectionActions(
     rootRef,
-    { ask: code?.ask ?? null, search: code?.search ?? null },
+    { ask: code?.ask ?? null, search: code?.search ?? null, source },
     path ?? '',
   );
 

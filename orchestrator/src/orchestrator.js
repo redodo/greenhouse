@@ -185,6 +185,28 @@ function readClaudeDefaultModel() {
   }
 }
 
+// A composed request text carries its attachments as a *trailing* block of
+// Markdown lines — a pasted screenshot as an image, a dropped file as a link to
+// the attachments store — which the compose form splits back off when it reopens
+// a draft (app/src/renderer/src/attachments.tsx's withAttachments /
+// splitAttachments). This is the one shape of that convention this side needs to
+// know: a block appended to a draft goes *before* it, or those lines stop being
+// trailing and the form shows them as raw Markdown instead of as thumbnails.
+const ATTACHMENT_LINE = /^(?:!\[screenshot\]\(.+\)|\[[^\]]+\]\((?:data:[^)]+|attachment:\/\/[^)]+)\))$/;
+
+// `existing` request text with `block` added after its body, keeping any
+// attachment block last. Exported for its own test.
+export function appendToRequestText(existing, block) {
+  const lines = String(existing ?? '').replace(/\n+$/, '').split('\n');
+  let end = lines.length;
+  while (end > 0 && ATTACHMENT_LINE.test(lines[end - 1])) end--;
+  const body = lines.slice(0, end).join('\n').trim();
+  const attachments = lines.slice(end);
+  const out = body ? [body, '', block] : [block];
+  if (attachments.length) out.push('', ...attachments);
+  return `${out.join('\n')}\n`;
+}
+
 // Which field of each signal type may carry image attachments (mcp-contract.md
 // §7) — copied out of the container into the attachments store in applySignal,
 // before the payload is stored. All are Markdown-image text fields except
@@ -805,6 +827,35 @@ export class Orchestrator extends EventEmitter {
     this.updateTask(taskId, fields);
     this.emitTask(taskId);
     return this.getTask(taskId);
+  }
+
+  // Add a block of Markdown (the review's "add this selection to a request"
+  // gesture — a fenced code snippet) to a draft's request text. Either to an
+  // existing draft (`taskId`) or to a brand-new one in `projectId`, so both menu
+  // entries are one call.
+  //
+  // Done here rather than as a read-modify-write in the renderer because the
+  // draft may be open in a compose form in another window: the append has to
+  // land on whatever is *persisted* right now, not on a snapshot the caller read
+  // a while ago. The form adopts the result when it sees the row change
+  // (DraftDetail.tsx).
+  appendToDraft({ taskId, projectId, text }) {
+    const block = String(text ?? '').trim();
+    if (!block) throw new Error('nothing to add');
+    let id = taskId;
+    if (id) {
+      const task = this.getTask(id);
+      if (!task) throw new Error('no such task');
+      if (task.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
+    } else {
+      id = this.createDraft({ projectId });
+    }
+    const requestText = appendToRequestText(this.getTask(id).request_text, block);
+    this.updateDraft(id, { requestText });
+    const draft = this.getTask(id);
+    // Deliberately not the whole row — a draft that already carries a pasted
+    // screenshot is megabytes of data: URI the caller doesn't need back.
+    return { id, title: draft.title, created: !taskId };
   }
 
   // Promote a draft into a real, running request: persist any final form edits,

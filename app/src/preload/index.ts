@@ -178,6 +178,14 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'updateDraft', { taskId, patch }),
   startDraft: (taskId: string, patch: DraftPatch) =>
     ipcRenderer.invoke('orchestrator:cmd', 'startDraft', { taskId, patch }) as Promise<string>,
+  // Add a block of Markdown (a code snippet selected in a review) to a draft:
+  // `taskId` an existing one, or omit it to file a fresh draft in the project.
+  appendToDraft: (args: { taskId?: string; projectId: string; text: string }) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'appendToDraft', args) as Promise<{
+      id: string;
+      title: string;
+      created: boolean;
+    }>,
   renameTask: (taskId: string, title: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'renameTask', { taskId, title }),
   changeBaseBranch: (taskId: string, baseBranch: string) =>

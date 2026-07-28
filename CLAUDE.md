@@ -257,10 +257,14 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   whole **file** — over
   one scrim, with the frame/header/Escape/fan-out shared in `sheets.tsx`. Any
   sheet can push any kind on top of any other, and every surface that renders
-  code offers the same two gestures (click an identifier → peek, select a span →
-  search that string / ask the agent), built once in `lsp-peek.tsx` and wired
+  code offers the same gestures (click an identifier → peek, select a span →
+  search that string / add it to a request / ask the agent), built once in
+  `lsp-peek.tsx` and wired
   into the diff, the Codebase file
-  view, peek snippets and file sheets alike. Read
+  view, peek snippets and file sheets alike. The one action there that isn't a
+  sheet is **add to a request** (`snippet-request.tsx` → `appendToDraft`): it
+  writes the selection into a new or existing DRAFT request as a fenced snippet.
+  Read
   [`side-sheets.md`](./design/side-sheets.md) for the kinds, the trigger matrix
   and why `ask` is withheld off the *source* (only a task's own clone is the tree
   the agent has).

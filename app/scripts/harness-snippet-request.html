@@ -1,0 +1,60 @@
+<!doctype html>
+<!--
+  Interactive harness for "add a selected snippet to a request": the review diff
+  on the left, the compose form of a draft request on the right, and the gesture
+  that carries code from one to the other. Mounts the REAL components (ReviewView
+  + DraftDetail) with the real production stylesheet, so the selection reader, the
+  request picker and the form's adopt-an-append path are the actual production
+  code. The referenced ./harness-snippet-request.bundle.js is built on the fly by
+  scripts/screenshot-snippet-request.sh (esbuild, gitignored output); it is not
+  checked in.
+
+  `.detail` is the scroll container RequestDetail wraps the review in — the
+  review's sticky headers measure it, so the harness has to provide it too.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness-caption {
+        padding: 10px 16px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--fg);
+        background: var(--bg-alt, #1b1d24);
+        border-bottom: 1px solid var(--border, #2a2d36);
+      }
+      .harness-split {
+        display: flex;
+        align-items: stretch;
+        height: calc(100vh - 40px);
+      }
+      .detail {
+        flex: 1;
+        min-width: 0;
+        overflow: auto;
+      }
+      /* The pane the request is composed in — the main window's detail pane, at
+         the width a side-by-side capture can spare. */
+      .harness-draft {
+        width: 470px;
+        flex: none;
+        overflow: auto;
+        border-left: 1px solid var(--border, #2a2d36);
+        background: var(--panel, #14161c);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-snippet-request.bundle.js"></script>
+  </body>
+</html>

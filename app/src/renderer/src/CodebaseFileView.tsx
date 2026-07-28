@@ -139,7 +139,11 @@ export default function CodebaseFileView({
   // §2). No agent behind a project, so no deep dive to offer beside it.
   const { button: selActions, onMouseUp } = useSelectionActions(
     rootRef,
-    { ask: null, search: source ? (query) => setSheet({ kind: 'search', target: { query }, source }) : null },
+    {
+      ask: null,
+      search: source ? (query) => setSheet({ kind: 'search', target: { query }, source }) : null,
+      source,
+    },
     filePath ?? '',
   );
   // Drop the imperative hover box if this pane unmounts mid-hover, and close a

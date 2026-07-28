@@ -576,6 +576,11 @@ declare global {
       createDraft(projectId: string): Promise<string>;
       updateDraft(taskId: string, patch: DraftPatch): Promise<Task>;
       startDraft(taskId: string, patch: DraftPatch): Promise<string>;
+      appendToDraft(args: {
+        taskId?: string;
+        projectId: string;
+        text: string;
+      }): Promise<{ id: string; title: string; created: boolean }>;
       renameTask(taskId: string, title: string): Promise<void>;
       changeBaseBranch(taskId: string, baseBranch: string): Promise<Task>;
       markTaskRead(taskId: string): Promise<void>;

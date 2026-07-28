@@ -195,6 +195,7 @@ bash scripts/screenshot-doc-sheet.sh out.gif                         # doc refer
 bash scripts/screenshot-deep-dive.sh out.gif                         # select code → ask the agent → answer
 bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider
 bash scripts/screenshot-search-sheet.sh out.gif                      # select a string in the diff → search sheet → open a hit
+bash scripts/screenshot-snippet-request.sh out.gif                    # select code in the diff → add it to a draft request, fenced
 bash scripts/screenshot-sheet-close.sh out.gif                       # that stack closing, beside how it closed before the scrim tracked it
 bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
 bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules
@@ -239,6 +240,17 @@ one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
 button and captures what it opens (`<out>-request.png`) — the real
 `NewRequestWindow`, pre-filled, since spawning a window is the main process's job
 and a harness page has none.
+`screenshot-snippet-request.sh` is the two-pane one: it mounts the real
+`ReviewView` *and* the real `DraftDetail` compose form side by side, because the
+gesture it captures ends somewhere else than it starts — a selection in the diff,
+the request picker under it, and the fenced snippet arriving in the draft's own
+form (`-actions.png` / `-menu.png` / `-landed.png` beside the gif). Only the
+orchestrator's `appendToDraft` is stubbed, and it broadcasts the changed row the
+way the real one does, so the form takes the snippet in through its own
+adopt-an-append path rather than being re-mounted with it. Its drag starts at
+column 2 of a line rather than column 0: the code cell's own "+" (add a comment)
+button overlays the first few pixels of every line, and a press there hits the
+button instead of placing a caret.
 `screenshot-file-rev.sh` drives one file sheet's own header — the
 revision selector on a task file (clone → the project's `main`) and the back
 control on the first sheet of a stack — writing `-open.png` / `-menu.png` /

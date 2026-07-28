@@ -7136,14 +7136,109 @@ code {
   justify-content: center;
   padding: 5px 9px;
 }
+/* "Add this snippet to a request" — an icon button like the search's, with the
+   request picker hanging under it (snippet-request.tsx). The wrapper is what the
+   menu is positioned against, so it must not add any box of its own. */
+.dd-sel-actions .dd-add-wrap {
+  position: relative;
+  display: flex;
+}
+.dd-sel-actions .dd-add-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 9px;
+}
+.dd-add-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  min-width: 190px;
+  max-width: 320px;
+  margin: 0;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  list-style: none;
+  transform: translateX(-50%);
+  transform-origin: top;
+  /* Its own keyframe rather than popover-in's, which would drop the centering
+     translateX for the animation's duration (same reason as dd-ask-in above). */
+  animation: dd-add-menu-in 120ms var(--m3-emphasized-decelerate);
+}
+/* Menu rows are rows, not the pills .dd-sel-actions gives its own buttons. */
+.dd-add-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  box-shadow: none;
+}
+.dd-add-menu button:hover {
+  background: var(--panel2);
+  filter: none;
+}
+.dd-add-menu .dd-add-new {
+  font-weight: 600;
+}
+.dd-add-menu .dd-add-sep {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.dd-add-menu .dd-add-loading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+/* What the row leaves behind once the snippet has landed somewhere the reviewer
+   isn't looking — a pill, like the actions it replaces, but inert. */
+.dd-sel-flash {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
 @keyframes dd-ask-in {
   from {
     opacity: 0;
     transform: translate(-50%, 5px);
   }
 }
+@keyframes dd-add-menu-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -4px) scale(0.96);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .dd-sel-actions {
+    animation: none;
+  }
+  .dd-add-menu {
     animation: none;
   }
 }

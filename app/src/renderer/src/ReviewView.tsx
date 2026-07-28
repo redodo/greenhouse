@@ -1463,8 +1463,10 @@ const FileDiff = React.memo(function FileDiff({
     {
       ask: !readOnly ? (target) => setSheet({ kind: 'ask', target, source }) : null,
       // A string search needs no agent — an integrated request's diff can still
-      // be grepped against its materialized tree.
+      // be grepped against its materialized tree. Nor does adding the selection
+      // to a request of one's own.
       search: (query) => setSheet({ kind: 'search', target: { query }, source }),
+      source,
     },
     file.path,
   );

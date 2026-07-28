@@ -71,10 +71,11 @@ Two gestures, and one rule: **any surface that renders code offers both**.
 - **click an identifier** → peek it. Hovering first confirms the language server
   actually resolves that exact position, so only a token that will answer gets
   the "click me" highlight.
-- **select a span** → a floating pair of actions: the search icon (search that
-  string in this tree) and *"Deep dive: Ask agent about this"*. Either may be
-  absent — the search off a multi-line selection, the deep dive where there's no
-  agent — and with neither there's no popup at all.
+- **select a span** → a floating row of actions: the search icon (search that
+  string in this tree), the add-to-a-request icon (see below) and *"Deep dive:
+  Ask agent about this"*. Any may be absent — the search off a multi-line
+  selection, the deep dive where there's no agent — and with none there's no
+  popup at all.
 
 Both are built once (`lsp-peek.tsx`'s `codeGestures` / `useAskSelection`) and
 wired into every code surface, so a new surface gets them by wiring and an
@@ -83,6 +84,24 @@ improvement to either lands everywhere. The selection reader
 which is also what decides *askability* per line: a diff's LEFT side and its
 deleted lines have no line number in the tree the agent has, carry no
 `data-code-line`, and are skipped by a sweep that crosses them.
+
+**One action on that row opens nothing** — *add this snippet to a request*
+(`snippet-request.tsx`). It's on the row because it belongs to the same gesture
+(you have selected some code and want to do something with it), but where the
+other two answer a question about the code, this one keeps it: it writes the
+selection into a request the human is composing, as a fenced block tagged with the
+file's language and preceded by the `path:line-range` it came from, so the code
+that prompted the request is *in* the request rather than described from memory.
+The picker is a small menu — **New request**, or any draft already open in this
+project — and the write itself is `Orchestrator#appendToDraft`, which owns the
+draft row and so can add to a draft whose compose form is open at the same time
+(the form adopts the append; see `DraftDetail.tsx`). Picking a draft leaves the
+reviewer where they are and says where the snippet went; **New request** pops the
+new draft open, since nothing on this screen would otherwise show it. Which
+project's drafts are on offer follows the source the same way `ask` does — a
+`codebase` source names its project, a `task` source is asked for its — and
+unlike `ask` it's never withheld: an integrated request's diff can still be
+quoted into a new one.
 
 A third gesture belongs to text rather than code: **click a file reference** in
 any rendered Markdown → open that file. The agent writes those as ordinary

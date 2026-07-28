@@ -204,6 +204,30 @@ export function InboxIcon(): React.ReactElement {
   );
 }
 
+// Selection action: add the selected code to a request. The inbox tray above,
+// so it reads as the same "a request" the Requests tab's icon means, with a plus
+// feeding into it.
+export function AddToRequestIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 14h4l1.5 2.5h7L17 14h4" />
+      <path d="M3 14v5a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-5" />
+      <path d="M12 3v8" />
+      <path d="M8 7h8" />
+    </svg>
+  );
+}
+
 // Codebase-search field icon: a magnifying glass.
 export function SearchIcon(): React.ReactElement {
   return (

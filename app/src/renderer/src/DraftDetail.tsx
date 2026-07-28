@@ -192,9 +192,17 @@ export default function DraftDetail({
   // format the agent receives (see attachments.tsx / mcp-contract.md §7).
   const composed = () => requestAttach.withAttachments(requestText);
 
+  // The request text this form last wrote out — what tells an edit of *ours*
+  // apart from one made to the draft from somewhere else (see the adopt effect
+  // below). Set optimistically: a failed write just means the next external
+  // append is measured against text that never landed, and the append itself
+  // still can't be lost, since it happens on the persisted row.
+  const lastSaved = useRef(task.request_text ?? '');
+
   // Autosave helper: persist a patch of the current form. Fire-and-forget — a
   // failing write just leaves the last-good draft on disk.
   const save = (patch: DraftPatch) => {
+    if (patch.requestText != null) lastSaved.current = patch.requestText;
     window.api.updateDraft(task.id, patch).catch(() => {});
   };
 
@@ -228,6 +236,25 @@ export default function DraftDetail({
     queueSave({ requestText: composed() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attachKey]);
+
+  // A code snippet added to this draft from a review (snippet-request.tsx →
+  // appendToDraft) is written to the row, not into this form — and this form's
+  // local state is what the next autosave writes back over it. So adopt it:
+  // take whatever was *appended* past the text we last saved ourselves and put it
+  // at the end of the box. Only an append is adopted, and only the added part, so
+  // anything typed here in the meantime survives (and anything else the row might
+  // ever say leaves the form's own state alone).
+  useEffect(() => {
+    const incoming = splitAttachments(task.request_text ?? '').text;
+    const mine = splitAttachments(lastSaved.current).text;
+    if (incoming === mine || !incoming.startsWith(mine)) return;
+    const added = incoming.slice(mine.length).trim();
+    if (!added) return;
+    const next = requestText === mine ? incoming : `${requestText.trimEnd()}\n\n${added}`;
+    setRequestText(next);
+    save({ requestText: requestAttach.withAttachments(next) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.request_text]);
 
   const contextDirsChanged =
     contextDirs.length !== seededContextDirs.current.length ||

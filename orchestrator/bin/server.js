@@ -104,6 +104,7 @@ const handlers = {
   createDraft: ({ projectId }) => orch.createDraft({ projectId }),
   updateDraft: ({ taskId, patch }) => orch.updateDraft(taskId, patch),
   startDraft: ({ taskId, patch }) => orch.startDraft(taskId, patch),
+  appendToDraft: ({ taskId, projectId, text }) => orch.appendToDraft({ taskId, projectId, text }),
   checkHostRepo: ({ hostGitDir }) => orch.checkHostRepo(hostGitDir),
   listBranches: ({ hostGitDir }) => orch.listBranches(hostGitDir),
   listCodebaseFiles: ({ projectId, revision }) => orch.listCodebaseFiles(projectId, revision),

@@ -4,6 +4,7 @@ import type { LspLocation, LspResult, LspStatus } from './env';
 import { langFor, highlightLine } from './highlight';
 import CodeView, { type CodeCellLsp, type CodeMark } from './CodeView';
 import { SearchIcon } from './icons';
+import AddToRequest from './snippet-request';
 import {
   SheetPanel,
   useCodeSheets,
@@ -563,19 +564,24 @@ export function selectionInCode(root: HTMLElement, sel: Selection | null): CodeS
 // makes them clickable at all: without it the press clears the very selection
 // the buttons exist to act on, and the click never lands.
 //
-// Two of them, either of which may be absent: search this string in the tree
-// (any code surface, always — it's a grep), and ask the agent about these lines
-// (only where there's an agent that has them; see codeSheets).
+// Three of them, any of which may be absent: search this string in the tree (any
+// code surface, always — it's a grep), add it to a request (any surface with a
+// project behind it), and ask the agent about these lines (only where there's an
+// agent that has them; see codeSheets).
 function SelectionActions({
   x,
   y,
   onSearch,
   onAsk,
+  snippet,
 }: {
   x: number;
   y: number;
   onSearch: (() => void) | null;
   onAsk: (() => void) | null;
+  // The "add to a request" action, built by snippet-request.tsx — it owns a menu
+  // of its own, so it comes in as an element rather than as a callback.
+  snippet: React.ReactNode;
 }): React.ReactElement {
   return createPortal(
     <div className="dd-sel-actions" style={{ left: `${x}px`, top: `${y}px` }} onMouseDown={(e) => e.preventDefault()}>
@@ -589,11 +595,26 @@ function SelectionActions({
           <SearchIcon />
         </button>
       )}
+      {snippet}
       {onAsk && (
         <button className="dd-ask-btn" onClick={onAsk}>
           Deep dive: Ask agent about this
         </button>
       )}
+    </div>,
+    document.body,
+  );
+}
+
+// What's left where the actions were once one of them has been taken and there's
+// no sheet to show for it: a one-line confirmation that the snippet landed (and
+// in which request), so an action whose whole result is elsewhere still says so.
+const FLASH_MS = 2200;
+
+function SelectionFlash({ x, y, text }: { x: number; y: number; text: string }): React.ReactElement {
+  return createPortal(
+    <div className="dd-sel-actions dd-sel-flash" style={{ left: `${x}px`, top: `${y}px` }} role="status">
+      {text}
     </div>,
     document.body,
   );
@@ -670,13 +691,37 @@ export function searchQueryFor(sel: CodeSelection): string | null {
 // code.
 export function useSelectionActions(
   rootRef: React.RefObject<HTMLElement | null>,
-  { ask, search }: { ask: ((a: AskSelection) => void) | null; search: ((query: string) => void) | null },
+  {
+    ask,
+    search,
+    source,
+  }: {
+    ask: ((a: AskSelection) => void) | null;
+    search: ((query: string) => void) | null;
+    // The tree this surface renders, for the "add to a request" action — it
+    // resolves the project whose drafts the snippet can go to. Absent only where
+    // there's no source at all (a detached Markdown attachment).
+    source?: LspSource | null;
+  },
   file: string,
 ): { button: React.ReactNode; onMouseUp: () => void } {
   const [picked, setPicked] = useState<{ sel: CodeSelection; x: number; y: number } | null>(null);
+  // The "add to a request" menu is open. Held here rather than inside that
+  // action because the selection has to survive while it's up: the listeners
+  // below, which exist to drop stale actions, would otherwise close the menu
+  // from under the click that's picking a request in it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  // What became of an action whose result isn't a sheet (see SelectionFlash).
+  const [flash, setFlash] = useState<{ text: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
-    if (!picked) return;
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), FLASH_MS);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  useEffect(() => {
+    if (!picked || menuOpen) return;
     const clear = (): void => setPicked(null);
     const onSelChange = (): void => {
       const sel = document.getSelection();
@@ -690,13 +735,39 @@ export function useSelectionActions(
       window.removeEventListener('scroll', clear, true);
       window.removeEventListener('resize', clear);
     };
-  }, [picked]);
+  }, [picked, menuOpen]);
+
+  // With the listeners above suspended, the open menu owns the two ways out of
+  // it: a press anywhere else, and Escape — which is stopped here so it dismisses
+  // the menu rather than the whole sheet stack behind it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (): void => {
+      setMenuOpen(false);
+      setPicked(null);
+    };
+    const onDown = (e: MouseEvent): void => {
+      if ((e.target as HTMLElement | null)?.closest?.('.dd-sel-actions')) return;
+      close();
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [menuOpen]);
 
   // Offer the actions after a selection gesture ends. Deferred a tick: on
   // mouseup the browser hasn't necessarily settled the new selection yet (a
   // click that collapses one still reports the old range synchronously).
   const onMouseUp = (): void => {
-    if (!ask && !search) return;
+    if (!ask && !search && !source) return;
     setTimeout(() => {
       const root = rootRef.current;
       if (!root) return;
@@ -723,9 +794,28 @@ export function useSelectionActions(
   const query = picked ? searchQueryFor(picked.sel) : null;
   const onSearch = search && query ? consume(() => search(query)) : null;
   const onAsk = ask && picked ? consume(() => ask({ file, ...picked.sel })) : null;
+  // Unlike the other two this one acts without opening anything, so it reports
+  // back and the flash takes the row's place (see SelectionFlash).
+  const snippet =
+    source && picked ? (
+      <AddToRequest
+        source={source}
+        file={file}
+        sel={picked.sel}
+        open={menuOpen}
+        setOpen={setMenuOpen}
+        onDone={(text) => {
+          setMenuOpen(false);
+          setFlash({ text, x: picked.x, y: picked.y });
+          consume(() => {})();
+        }}
+      />
+    ) : null;
   const button =
-    picked && (onSearch || onAsk) ? (
-      <SelectionActions x={picked.x} y={picked.y} onSearch={onSearch} onAsk={onAsk} />
+    picked && (onSearch || onAsk || snippet) ? (
+      <SelectionActions x={picked.x} y={picked.y} onSearch={onSearch} onAsk={onAsk} snippet={snippet} />
+    ) : flash ? (
+      <SelectionFlash x={flash.x} y={flash.y} text={flash.text} />
     ) : null;
 
   return { button, onMouseUp };
@@ -769,7 +859,7 @@ export function CodeSnippet({
   const rootRef = React.useRef<HTMLDivElement>(null);
   const { button: selActions, onMouseUp } = useSelectionActions(
     rootRef,
-    { ask: sheets?.ask ?? null, search: sheets?.search ?? null },
+    { ask: sheets?.ask ?? null, search: sheets?.search ?? null, source },
     file,
   );
   // The last line the window must cover — the hit line, or the end of a
