@@ -207,6 +207,23 @@ export function appendToRequestText(existing, block) {
   return `${out.join('\n')}\n`;
 }
 
+// Two persisted context_dirs columns (JSON arrays, or null before anything was
+// written) holding the same dirs in the same order — how pruneEmptyDrafts tells
+// a draft still carrying its project's inherited defaults from one the human
+// edited the dirs of.
+function sameDirs(a, b) {
+  const parse = (raw) => {
+    try {
+      const arr = JSON.parse(raw || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  };
+  const [x, y] = [parse(a), parse(b)];
+  return x.length === y.length && x.every((d, i) => d === y[i]);
+}
+
 // Which field of each signal type may carry image attachments (mcp-contract.md
 // §7) — copied out of the container into the attachments store in applySignal,
 // before the payload is stored. All are Markdown-image text fields except
@@ -380,6 +397,7 @@ export class Orchestrator extends EventEmitter {
     // hang against a frozen cgroup.
     await this.unpauseSystemPaused();
     this.reconcile(); // recover orphaned turns from a previous run (orchestrator.md §9)
+    await this.pruneEmptyDrafts(); // and the invisible drafts it left behind
     this.watcher.start();
     // wake periodically so blocked tasks get requeued when their backoff elapses
     // (no other event would trigger a tick while everything is blocked/idle).
@@ -418,6 +436,33 @@ export class Orchestrator extends EventEmitter {
       if (t) this.updateTurn(t.id, { status: 'queued', started_at: null });
     }
     if (stale.length) this.emit('reconciled', { count: stale.length });
+  }
+
+  // A freshly-created, untouched draft (draft_saved=0, nothing typed, context
+  // dirs still the project's defaults — the same test as the renderer's
+  // `isEmptyDraft`) is state [1] of the new-request machine: the sidebar hides
+  // it and the app deletes it the moment the human navigates away. That only
+  // covers the in-session case — quitting or crashing with one open leaves the
+  // row behind, invisible in the sidebar yet real to everything else that
+  // enumerates drafts (the review's "add this snippet to a request" picker
+  // showed exactly these). No window can be holding one at boot, so the ones
+  // still here are all leftovers: sweep them.
+  async pruneEmptyDrafts() {
+    const rows = this.db
+      .prepare(
+        `SELECT id, project_id, context_dirs FROM task
+          WHERE lifecycle='DRAFT' AND draft_saved=0
+            AND trim(title)='' AND trim(request_text)=''`,
+      )
+      .all();
+    let pruned = 0;
+    for (const row of rows) {
+      const project = this.getProject(row.project_id);
+      if (!sameDirs(row.context_dirs, project?.context_dirs)) continue; // the human did touch it
+      await this.deleteTask(row.id);
+      pruned++;
+    }
+    return pruned;
   }
 
   // Pause (podman pause: a cgroup freeze, distinct from the stop/start
