@@ -293,8 +293,9 @@ briefly kept (`typescript-language-server`, `pyright`) went the same way as
 `gopls` — *"we should then move this to this project's Containerfile"* — so the
 rule has no exceptions to remember, and even a TS repo declares its server. This
 repo's own [`.greenhouse/Containerfile`](../.greenhouse/Containerfile) is the
-worked example (`npm install -g typescript@5 typescript-language-server`, no
-pyright — there's no Python here).
+worked example (`npm install -g typescript@5 typescript-language-server
+bash-language-server@5` — TypeScript/JavaScript and the shell scripts it drives
+itself with; no pyright, there's no Python here).
 
 The **mapping** followed the binaries out for the same reason, on review: a
 default command we guessed is only ever right by luck when we ship no server to

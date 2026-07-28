@@ -1,4 +1,11 @@
 {
+  "shellscript": {
+    "command": ["bash-language-server", "start"],
+    "extensions": [".sh", ".bash"],
+    "preopenFiles": {
+      "extensions": [".sh", ".bash"]
+    }
+  },
   "typescript": {
     "command": ["typescript-language-server", "--stdio"],
     "extensions": [".ts", ".tsx", ".mts", ".cts"],

@@ -266,9 +266,10 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   LSP container (`orchestrator/src/lsp.js`) runs the same **derived project
   image** the agent works in, and the shared base image installs **no** server —
   a repo installs what its stack needs in its own `.greenhouse/Containerfile`
-  (this repo: `typescript@5 typescript-language-server`) and, where our built-in
-  `config.lspServers` mapping doesn't name the language, maps it in a committed
-  `.greenhouse/lsp.json`. See
+  (this repo: `typescript@5 typescript-language-server bash-language-server@5`)
+  and maps each language to its launch command in a committed
+  `.greenhouse/lsp.json` — there is no built-in mapping either, since a command
+  we guessed would only be right by luck about an image that's the project's. See
   [`lsp-review-spike.md`](./design/lsp-review-spike.md) "Amended as built".
 - A **side question** is the other way to reach the agent from the review, for
   an explanation rather than a change: select code anywhere code is shown →
