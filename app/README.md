@@ -288,6 +288,37 @@ change, so one-frame-per-capture would replay a 15-second sequence in three. It
 writes `-set.png` / `-after-comment.png` / `-after-reload.png` alongside the gif,
 captured outright rather than fished out of the screencast by timestamp.
 
+## Benchmarking launch (headless)
+
+```sh
+bun run build && bash scripts/bench-startup.sh [runs]
+```
+
+Times a real launch of the built app — `exec electron` to the inbox on screen
+with its requests in it — over the same headless CDP mechanism as
+`screenshot.sh`, and reports the phases it splits into (main process + window,
+bundle parse/eval, first paint, the task list arriving) per run and as a median.
+Unlike the other `bench-*.sh` here it drives the **real** bundle out of `out/`,
+because the bundle's own load is part of what's being measured.
+
+Each run gets a throwaway `HOME` seeded by `bench-startup-seed.mjs` (a real
+orchestrator DB, ~40 requests, screenshots pasted into some of them), so it never
+touches your own `~/.greenhouse` and every run starts from identical state. Point
+`GH_BENCH_HOME` at a **copy** of a real `~/.greenhouse` to measure a full install
+instead — that's where the launch cost actually lives, since the opening
+`listTasks` reply carries every request in it:
+
+```sh
+cp -r ~/.greenhouse /tmp/gh-copy && GH_BENCH_HOME=/tmp/gh-copy bash scripts/bench-startup.sh
+```
+
+On a 199-request install, launch to inbox went 2172 ms → ~360 ms when the app
+stopped shipping task columns nothing reads (16.1 MB → 211 KB, see
+`appTaskRow` in the orchestrator) and stopped parsing the review view's chunk
+before its inbox (2.17 MB → 224 KB of entry bundle):
+
+![What a launch waits for, before and after](../design/launch-critical-path.svg)
+
 ## Benchmarking scroll jank (headless)
 
 ```sh

@@ -1,16 +1,16 @@
-import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Config, Project, Task, TaskUpdate, TaskUsage, TokenStatus } from './env';
-import TokenSettings from './TokenSettings';
 import UsageBars from './UsageBars';
 import ClaudeCodeUpdate from './ClaudeCodeUpdate';
-import ConfigSettings from './ConfigSettings';
-import NewProjectModal from './NewProjectModal';
-import ProjectSettingsModal from './ProjectSettingsModal';
-import RequestDetail from './RequestDetail';
-import DraftDetail from './DraftDetail';
-import CodebaseTree from './CodebaseTree';
-import CodebaseFileView from './CodebaseFileView';
-import CodebaseSearch from './CodebaseSearch';
 import ServerCrashBanner from './ServerCrashBanner';
 import ErrorBoundary from './ErrorBoundary';
 import { LIFECYCLE_COLORS } from './lifecycle';
@@ -27,6 +27,45 @@ import {
   TokenIcon,
   TokenMissingIcon
 } from './icons';
+
+// Everything the window doesn't show *as it opens* is its own chunk, so what the
+// inbox waits for on launch is the shell (rail + sidebar) and not the app: the
+// request/draft panes, the Codebase page and the modals are all loaded on first
+// use instead. The request pane is the expensive one — through the review view it
+// pulls highlight.js's full grammar set, two thirds of the bundle — and the
+// sidebar it was delaying is the part the human is looking at.
+const RequestDetail = React.lazy(() => import('./RequestDetail'));
+const DraftDetail = React.lazy(() => import('./DraftDetail'));
+const CodebaseTree = React.lazy(() => import('./CodebaseTree'));
+const CodebaseFileView = React.lazy(() => import('./CodebaseFileView'));
+const CodebaseSearch = React.lazy(() => import('./CodebaseSearch'));
+const TokenSettings = React.lazy(() => import('./TokenSettings'));
+const ConfigSettings = React.lazy(() => import('./ConfigSettings'));
+const NewProjectModal = React.lazy(() => import('./NewProjectModal'));
+const ProjectSettingsModal = React.lazy(() => import('./ProjectSettingsModal'));
+
+// Deferring those chunks off the launch path only pays if nobody then waits for
+// them either: with nothing selected at boot there's no pane mounting to pull
+// them in, and the first click on a request would be the thing that reads them
+// off disk. So warm them once the window has gone idle — after the paint that
+// was being blocked, before the click that would otherwise wait. `lazy` caches
+// the import promise, so a pane that mounts meanwhile just joins this one.
+function prefetchPanes(): void {
+  if (typeof requestIdleCallback !== 'function') return; // jsdom (tests) has no idle callback
+  requestIdleCallback(() => {
+    import('./RequestDetail');
+    import('./DraftDetail');
+  });
+}
+
+// The detail pane's own "still loading" state, reused as the Suspense fallback
+// for a pane whose chunk hasn't landed yet — same spinner the pane switch shows,
+// so a cold first open reads as the switch it already is rather than as a blank.
+const PaneLoading = (): React.ReactElement => (
+  <div className="detail-loading" aria-hidden>
+    <span className="spinner" /> Loading…
+  </div>
+);
 
 // The project's pages, navigable via a tab strip under the project title.
 const PROJECT_PAGES = [
@@ -632,6 +671,18 @@ export default function App(): React.ReactElement {
     // Whether the rows below are in `tasks` yet — a partial 'task:updated' has
     // nothing to merge into until they are (see the handler).
     let tasksLoaded = false;
+    // 'dot' switches the spinner back to the old breathing dot; anything else
+    // (default 'morph') uses the M3 morphing shape — see styles.css.
+    const applyLoadingIndicator = (c: Config) => {
+      document.documentElement.dataset.loadingIndicator =
+        c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph';
+    };
+    // 'off' reverts the rail avatar to the plain still disc it had before the
+    // working-loader morph existed; anything else (default) keeps it animated.
+    const applyProjectIconAnim = (c: Config) => {
+      document.documentElement.dataset.projectIconAnim =
+        c.settings.animateProjectIcon === false ? 'off' : 'on';
+    };
     // Loaded together: restoring the opened project/task needs the task/project
     // maps (to validate the persisted ids still exist, and to read each
     // project's own last_selected_task_id/list_scroll) alongside the config's
@@ -646,6 +697,11 @@ export default function App(): React.ReactElement {
         const pmap: Record<string, Project> = {};
         for (const p of projectList) pmap[p.id] = p;
         setProjects(pmap);
+
+        // Same config object the cosmetic settings below come off — one fetch,
+        // since a second round trip for it would only ever answer the same thing.
+        applyLoadingIndicator(cfg);
+        applyProjectIconAnim(cfg);
 
         const { lastProjectId, lastProjectPage } = cfg.settings;
         const restoredProject = lastProjectId && pmap[lastProjectId] ? lastProjectId : (projectList[0]?.id ?? null);
@@ -669,22 +725,7 @@ export default function App(): React.ReactElement {
       },
     );
     window.api.tokenStatus().then(setToken);
-    // 'dot' switches the spinner back to the old breathing dot; anything else
-    // (default 'morph') uses the M3 morphing shape — see styles.css.
-    const applyLoadingIndicator = (c: Config) => {
-      document.documentElement.dataset.loadingIndicator =
-        c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph';
-    };
-    // 'off' reverts the rail avatar to the plain still disc it had before the
-    // working-loader morph existed; anything else (default) keeps it animated.
-    const applyProjectIconAnim = (c: Config) => {
-      document.documentElement.dataset.projectIconAnim =
-        c.settings.animateProjectIcon === false ? 'off' : 'on';
-    };
-    window.api.getConfig().then((c) => {
-      applyLoadingIndicator(c);
-      applyProjectIconAnim(c);
-    });
+    prefetchPanes();
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'task:updated') {
         // Before the initial listTasks lands there is nothing to merge into, and
@@ -1229,23 +1270,28 @@ export default function App(): React.ReactElement {
             ))}
           </div>
 
+          {/* Its own boundary, not the detail pane's: the tree suspending must
+              not take the sidebar's own frame down with it (and without a
+              boundary here it would reach the window root and blank it). */}
           {projectPage === 'codebase' && (
-            <CodebaseSearch
-              key={selectedProject}
-              projectId={selectedProject}
-              revision={codebaseRevision}
-              onRevisionChange={changeCodebaseRevision}
-              onOpen={openCodebaseHit}
-            >
-              <CodebaseTree
+            <Suspense fallback={null}>
+              <CodebaseSearch
+                key={selectedProject}
                 projectId={selectedProject}
                 revision={codebaseRevision}
-                selectedFile={codebaseFile}
-                onSelectFile={selectCodebaseFile}
-                expanded={codebaseExpanded}
-                onToggle={toggleCodebaseDir}
-              />
-            </CodebaseSearch>
+                onRevisionChange={changeCodebaseRevision}
+                onOpen={openCodebaseHit}
+              >
+                <CodebaseTree
+                  projectId={selectedProject}
+                  revision={codebaseRevision}
+                  selectedFile={codebaseFile}
+                  onSelectFile={selectCodebaseFile}
+                  expanded={codebaseExpanded}
+                  onToggle={toggleCodebaseDir}
+                />
+              </CodebaseSearch>
+            </Suspense>
           )}
 
           {projectPage === 'requests' && (
@@ -1317,63 +1363,65 @@ export default function App(): React.ReactElement {
             label={projectPage === 'codebase' ? 'file view' : 'request'}
             resetKey={`${projectPage}:${selected}`}
           >
-            {projectPage === 'codebase' && (
-              <CodebaseFileView
-                projectId={selectedProject}
-                filePath={codebaseFile}
-                revision={codebaseRevision}
-                initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
-                targetLine={codebaseTarget?.line ?? null}
-                targetNonce={codebaseTarget?.nonce ?? 0}
-              />
-            )}
+            <Suspense fallback={<PaneLoading />}>
+              {projectPage === 'codebase' && (
+                <CodebaseFileView
+                  projectId={selectedProject}
+                  filePath={codebaseFile}
+                  revision={codebaseRevision}
+                  initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
+                  targetLine={codebaseTarget?.line ?? null}
+                  targetNonce={codebaseTarget?.nonce ?? 0}
+                />
+              )}
 
-            {projectPage === 'requests' && (
-              <>
-                {switching && (
-                  <div className="detail-loading" aria-hidden>
-                    <span className="spinner" /> Loading…
-                  </div>
-                )}
+              {projectPage === 'requests' && (
+                <>
+                  {switching && <PaneLoading />}
 
-                {current && isDraft(current) && (
-                  <DraftDetail
-                    key={current.id}
-                    task={current}
-                    autoFocusTitle={current.id === freshDraftId}
-                  />
-                )}
-                {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
+                  {current && isDraft(current) && (
+                    <DraftDetail
+                      key={current.id}
+                      task={current}
+                      autoFocusTitle={current.id === freshDraftId}
+                    />
+                  )}
+                  {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
 
-                {!current && (
-                  <div className="placeholder">
-                    {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
-                  </div>
-                )}
-              </>
-            )}
+                  {!current && (
+                    <div className="placeholder">
+                      {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
+                    </div>
+                  )}
+                </>
+              )}
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>
 
-      {showToken && <TokenSettings onClose={() => setShowToken(false)} />}
-      {showConfig && <ConfigSettings onClose={() => setShowConfig(false)} />}
-      {showNewProject && (
-        <NewProjectModal
-          onClose={() => setShowNewProject(false)}
-          onCreated={(id) => {
-            selectProject(id);
-            setShowNewProject(false);
-          }}
-        />
-      )}
-      {showProjectSettings && selectedProject && projects[selectedProject] && (
-        <ProjectSettingsModal
-          project={projects[selectedProject]}
-          requestCount={list.length}
-          onClose={() => setShowProjectSettings(false)}
-        />
-      )}
+      {/* No fallback: a modal appears on a click, and one frame of an empty
+          scrim on the way in would read worse than the modal arriving whole. */}
+      <Suspense fallback={null}>
+        {showToken && <TokenSettings onClose={() => setShowToken(false)} />}
+        {showConfig && <ConfigSettings onClose={() => setShowConfig(false)} />}
+        {showNewProject && (
+          <NewProjectModal
+            onClose={() => setShowNewProject(false)}
+            onCreated={(id) => {
+              selectProject(id);
+              setShowNewProject(false);
+            }}
+          />
+        )}
+        {showProjectSettings && selectedProject && projects[selectedProject] && (
+          <ProjectSettingsModal
+            project={projects[selectedProject]}
+            requestCount={list.length}
+            onClose={() => setShowProjectSettings(false)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

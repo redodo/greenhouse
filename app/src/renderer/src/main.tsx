@@ -1,15 +1,11 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
-import App from './App';
 import ErrorBoundary from './ErrorBoundary';
-import RequestWindow from './RequestWindow';
-import NewRequestWindow from './NewRequestWindow';
-import { ConfigWindow } from './ConfigSettings';
 import { installTouchpadScroll } from './touchpad-scroll';
 import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
@@ -18,6 +14,17 @@ import { resolveMonoFont } from './monoFonts';
 import { resolveMainFont } from './mainFonts';
 import type { Config } from './env';
 import './styles.css';
+
+// One route per window (see the hash routing below), each its own lazy chunk:
+// a window only parses the code it is going to show. Statically importing all
+// four made every window — the compose form, the config popout — pay for the
+// whole app on load, and the main window pay for the review view (which pulls
+// highlight.js's full grammar set, alone two thirds of the bundle) before it
+// could paint its inbox.
+const App = React.lazy(() => import('./App'));
+const RequestWindow = React.lazy(() => import('./RequestWindow'));
+const NewRequestWindow = React.lazy(() => import('./NewRequestWindow'));
+const ConfigWindow = React.lazy(() => import('./ConfigSettings').then((m) => ({ default: m.ConfigWindow })));
 
 // Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
 installTouchpadScroll();
@@ -92,9 +99,16 @@ const root = newMatch ? (
 // The outermost boundary, one per window: the panes have their own (see
 // ErrorBoundary.tsx), so what reaches this one is a throw in the window's own
 // shell — the sidebar, a popout's frame, the compose form. Without it React
-// would unmount the root and leave the window blank.
+// would unmount the root and leave the window blank. It sits *outside* the
+// Suspense boundary so a route chunk that fails to load lands in the same card
+// as any other shell failure, with the same reload out of it.
+//
+// The fallback is deliberately empty rather than a spinner: the route chunk is a
+// local file read away, and a spinner that flashes for one frame reads as jank.
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <ErrorBoundary>{root}</ErrorBoundary>
+    <ErrorBoundary>
+      <Suspense fallback={null}>{root}</Suspense>
+    </ErrorBoundary>
   </React.StrictMode>,
 );
