@@ -30,24 +30,62 @@ import {
 
 // Characters that make up an identifier across the languages we target.
 const IDENT = /[A-Za-z0-9_$]/;
+// Some languages spell one name with hyphens in it, so there the scan has to
+// swallow `-` as well or a click highlights and titles the peek with half the
+// token (the lookup itself is by position and resolves from anywhere inside the
+// name, so this is purely about what we show). Everywhere else a hyphen is an
+// operator and must stay a boundary: `a-b` in JS is two identifiers.
+const IDENT_HYPHEN = /[A-Za-z0-9_$-]/;
+// Keyed by the hljs language `langFor` resolves a path to, so adding one is a
+// single entry here — and a language we don't highlight can't get the wrong
+// class by accident. Deliberately *not* listed: shell, where a hyphen almost
+// always starts a flag rather than continuing a name.
+const HYPHEN_LANGS = new Set([
+  'css', // + the two preprocessors below: .rail-avatar, --panel2, box-shadow
+  'scss',
+  'less',
+  'xml', // html/svg/vue too (langFor maps all three here): <my-element>, data-id, stroke-width
+]);
+
+// The identifier character class to scan `file` with — its language decides.
+// Called with the path rather than the language because every call site already
+// has the path and none of them wants to own the mapping. Note this is per
+// *file*, so an embedded sub-language goes by its host: a hyphen inside an
+// .html file's <script> reads as part of a name, not as minus.
+function identCharsFor(file?: string | null): RegExp {
+  return file && HYPHEN_LANGS.has(langFor(file) ?? '') ? IDENT_HYPHEN : IDENT;
+}
+
+// Is `word` worth asking the server about? A pure number isn't a symbol — nor,
+// under the hyphen-aware class, is a bare minus sign (`calc(100% - 1px)`) or a
+// negative length's `-1`. The leading `-*` is inert for the default class,
+// which can't produce a hyphen in the first place.
+function isLookupWord(word: string): boolean {
+  return !/^-*[0-9]*$/.test(word);
+}
 
 // Extract the identifier straddling/adjacent to a 0-based column in `text`.
 // Returns the word plus its start column (used as the LSP character position),
-// or null if the click didn't land on an identifier.
-export function identifierAt(text: string, column: number): { word: string; start: number } | null {
+// or null if the click didn't land on an identifier. `file` picks the character
+// class (see identCharsFor); omitting it scans as a hyphen-free language.
+export function identifierAt(
+  text: string,
+  column: number,
+  file?: string | null,
+): { word: string; start: number } | null {
   if (column < 0 || column > text.length) return null;
+  const ident = identCharsFor(file);
   // Prefer the char at the column; if that's a boundary, try the one to its left
   // so a click on the trailing edge of a word still resolves it.
   let i = column;
-  if (!(i < text.length && IDENT.test(text[i]))) i = column - 1;
-  if (!(i >= 0 && i < text.length && IDENT.test(text[i]))) return null;
+  if (!(i < text.length && ident.test(text[i]))) i = column - 1;
+  if (!(i >= 0 && i < text.length && ident.test(text[i]))) return null;
   let start = i;
   let end = i;
-  while (start > 0 && IDENT.test(text[start - 1])) start--;
-  while (end < text.length - 1 && IDENT.test(text[end + 1])) end++;
+  while (start > 0 && ident.test(text[start - 1])) start--;
+  while (end < text.length - 1 && ident.test(text[end + 1])) end++;
   const word = text.slice(start, end + 1);
-  // A pure number isn't a symbol worth looking up.
-  if (/^[0-9]+$/.test(word)) return null;
+  if (!isLookupWord(word)) return null;
   return { word, start };
 }
 
@@ -158,10 +196,11 @@ export function updateTokenHighlight(
   span: HTMLElement,
   x: number,
   y: number,
+  file?: string | null,
 ): { word: string; start: number } | null {
   const col = columnAtPoint(span, x, y);
   const text = span.textContent ?? '';
-  const id = col == null ? null : identifierAt(text, col);
+  const id = col == null ? null : identifierAt(text, col, file);
   if (!id) {
     hideTokenHighlight();
     return null;
@@ -197,10 +236,11 @@ export function identifierAtPoint(
   span: HTMLElement,
   x: number,
   y: number,
+  file?: string | null,
 ): { word: string; start: number } | null {
   const col = columnAtPoint(span, x, y);
   if (col == null) return null;
-  return identifierAt(span.textContent ?? '', col);
+  return identifierAt(span.textContent ?? '', col, file);
 }
 
 // The peek vocabulary now lives with the rest of the sheet vocabulary
@@ -308,7 +348,7 @@ export function updateResolvableHighlight(
 ): void {
   const col = columnAtPoint(span, x, y);
   const text = span.textContent ?? '';
-  const id = col == null ? null : identifierAt(text, col);
+  const id = col == null ? null : identifierAt(text, col, file);
   if (!id) {
     hideTokenHighlight();
     return;
@@ -331,7 +371,7 @@ export function updateResolvableHighlight(
     return;
   }
   if (cached === true) {
-    updateTokenHighlight(span, x, y);
+    updateTokenHighlight(span, x, y, file);
     return;
   }
   // Unknown yet. Already debouncing/awaiting this exact token from an earlier
@@ -346,7 +386,7 @@ export function updateResolvableHighlight(
     ensureResolvable(source, file, line, id.start).then((ok) => {
       // The pointer may have moved to a different token (or off it entirely)
       // by the time the answer arrives; only paint if it's still this one.
-      if (ok && resolveTimerKey === key) updateTokenHighlight(span, x, y);
+      if (ok && resolveTimerKey === key) updateTokenHighlight(span, x, y, file);
     });
   }, HOVER_RESOLVE_DEBOUNCE_MS);
 }
@@ -371,17 +411,18 @@ export function updateResolvableHighlight(
 
 // The distinct identifier start columns in a line, in order — every position
 // worth a resolvability lookup (pure numbers excluded, matching identifierAt).
-export function identifierStarts(text: string): number[] {
+export function identifierStarts(text: string, file?: string | null): number[] {
   const starts: number[] = [];
+  const ident = identCharsFor(file);
   let i = 0;
   while (i < text.length) {
-    if (!IDENT.test(text[i])) {
+    if (!ident.test(text[i])) {
       i++;
       continue;
     }
     const start = i;
-    while (i < text.length && IDENT.test(text[i])) i++;
-    if (!/^[0-9]+$/.test(text.slice(start, i))) starts.push(start);
+    while (i < text.length && ident.test(text[i])) i++;
+    if (isLookupWord(text.slice(start, i))) starts.push(start);
   }
   return starts;
 }
@@ -430,7 +471,7 @@ export function warmResolvable(
   const token: WarmToken = { cancelled: false };
   let queued = 0;
   for (const { line, text } of lines) {
-    for (const character of identifierStarts(text)) {
+    for (const character of identifierStarts(text, file)) {
       if (queued >= WARM_MAX_POSITIONS) break;
       if (resolvableCache.has(resolveKey(source, file, line, character))) continue;
       warmQueue.push({ source, file, line, character, token });
@@ -575,7 +616,7 @@ export function codeGestures(
       const span = e.currentTarget as HTMLElement;
       const line = lineOf(span);
       if (line == null) return;
-      const id = identifierAtPoint(span, e.clientX, e.clientY);
+      const id = identifierAtPoint(span, e.clientX, e.clientY, file);
       if (!id) return;
       e.preventDefault();
       e.stopPropagation();
@@ -823,9 +864,9 @@ function LocationRow({
   // The preview line carries the referenced token's column — recover the token
   // itself so the expanded snippet marks it in place.
   const mark = useMemo(() => {
-    const id = identifierAt(loc.preview, loc.character);
+    const id = identifierAt(loc.preview, loc.character, loc.path);
     return id ? { character: id.start, word: id.word } : null;
-  }, [loc.preview, loc.character]);
+  }, [loc.preview, loc.character, loc.path]);
   // A location is a *place in a file*, so its path opens that whole file on the
   // stack, at the line it points to — the way out of "I can only see ±2 lines
   // of this reference". The caret/preview still toggles the inline snippet, so

@@ -32,6 +32,55 @@ describe('identifierAt', () => {
   it('ignores pure numbers', () => {
     expect(identifierAt('const n = 42;', 10)).toBeNull();
   });
+  it('keeps the hyphen a boundary in JS/TS, where it is an operator', () => {
+    expect(identifierAt('const d = a-b;', 11)).toEqual({ word: 'a', start: 10 });
+    expect(identifierAt('const d = a-b;', 12)).toEqual({ word: 'b', start: 12 });
+  });
+
+  // A CSS name is one hyphenated word, so the scan must swallow the hyphen —
+  // and a custom property its leading `--` — or the highlight covers half the
+  // token and the sheet titles half the symbol.
+  describe('in a CSS-ish file', () => {
+    const css = 'app/src/renderer/src/styles.css';
+    it('spans a hyphenated name from anywhere inside it', () => {
+      const rule = '.rail-avatar {';
+      expect(identifierAt(rule, 3, css)).toEqual({ word: 'rail-avatar', start: 1 });
+      expect(identifierAt(rule, 8, css)).toEqual({ word: 'rail-avatar', start: 1 });
+      expect(identifierAt(rule, 12, css)).toEqual({ word: 'rail-avatar', start: 1 });
+    });
+    it('includes a custom property’s leading --', () => {
+      const decl = '  color: var(--text);';
+      expect(identifierAt(decl, 15, css)).toEqual({ word: '--text', start: 13 });
+      expect(identifierAt(decl, 13, css)).toEqual({ word: '--text', start: 13 });
+      expect(identifierAt('  --text-dim: #888;', 4, css)).toEqual({ word: '--text-dim', start: 2 });
+    });
+    it('still ignores numbers, minus signs and negative lengths', () => {
+      expect(identifierAt('  width: calc(100% - 1px);', 19, css)).toBeNull(); // the ' - '
+      expect(identifierAt('  z-index: -1;', 12, css)).toBeNull(); // '-1'
+      expect(identifierAt('  z-index: -1;', 4, css)).toEqual({ word: 'z-index', start: 2 });
+    });
+    it('applies to scss and less too', () => {
+      expect(identifierAt('.rail-avatar {', 8, 'a/b.scss')).toEqual({ word: 'rail-avatar', start: 1 });
+      expect(identifierAt('.rail-avatar {', 8, 'a/b.less')).toEqual({ word: 'rail-avatar', start: 1 });
+    });
+  });
+
+  // Markup spells names the same way — custom elements, hyphenated attributes,
+  // SVG's presentation attributes.
+  describe('in a markup file', () => {
+    it('spans a custom element and a hyphenated attribute in html/vue', () => {
+      const tag = '<my-element data-task-id="7">';
+      expect(identifierAt(tag, 4, 'src/index.html')).toEqual({ word: 'my-element', start: 1 });
+      expect(identifierAt(tag, 17, 'src/App.vue')).toEqual({ word: 'data-task-id', start: 12 });
+    });
+    it('spans an svg presentation attribute', () => {
+      const el = '<path stroke-width="1.5" />';
+      expect(identifierAt(el, 9, 'design/flow.svg')).toEqual({ word: 'stroke-width', start: 6 });
+      // …and .svg now resolves to a language at all, which is what turns the
+      // hyphen-aware class on for it (see langFor).
+      expect(identifierAt(el, 9, 'design/flow.unknownext')).toEqual({ word: 'stroke', start: 6 });
+    });
+  });
 });
 
 // Generic in `overrides` so a test that stubs an extra api method (getTask,
@@ -146,6 +195,25 @@ describe('identifierStarts', () => {
     expect(identifierStarts('const fooBar = makeThing(x);')).toEqual([0, 6, 15, 25]);
     expect(identifierStarts('  a = 42 + b0')).toEqual([2, 11]); // '42' is a pure number, skipped
     expect(identifierStarts('   ')).toEqual([]);
+  });
+  it('warms one position per hyphenated name in a CSS file, not one per part', () => {
+    const line = '  border: 1px solid var(--rail-line);';
+    expect(identifierStarts(line, 'src/styles.css')).toEqual([
+      line.indexOf('border'),
+      line.indexOf('1px'),
+      line.indexOf('solid'),
+      line.indexOf('var'),
+      line.indexOf('--rail-line'),
+    ]);
+    // Same line read as JS: the hyphens split the custom property up.
+    expect(identifierStarts(line, 'src/a.ts')).toEqual([
+      line.indexOf('border'),
+      line.indexOf('1px'),
+      line.indexOf('solid'),
+      line.indexOf('var'),
+      line.indexOf('rail'),
+      line.indexOf('line'),
+    ]);
   });
 });
 

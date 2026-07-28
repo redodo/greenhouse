@@ -58,6 +58,7 @@ const EXT_LANG: Record<string, string> = {
   less: 'less',
   html: 'xml',
   xml: 'xml',
+  svg: 'xml',
   vue: 'xml',
   md: 'markdown',
   sql: 'sql',

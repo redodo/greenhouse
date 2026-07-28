@@ -38,6 +38,9 @@ describe('langFor', () => {
     expect(langFor('prod.tfvars')).toBe('hcl');
     expect(langFor('.terraform.lock.hcl')).toBe('hcl');
   });
+  it('maps svg to the xml grammar, like html', () => {
+    expect(langFor('design/flow.svg')).toBe('xml');
+  });
 });
 
 describe('highlightFencedCode (hcl)', () => {
