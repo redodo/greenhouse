@@ -7136,9 +7136,10 @@ code {
   justify-content: center;
   padding: 5px 9px;
 }
-/* "Add this snippet to a request" — an icon button like the search's, with the
-   request picker hanging under it (snippet-request.tsx). The wrapper is what the
-   menu is positioned against, so it must not add any box of its own. */
+/* "Add to request" — icon + label (unlike the search's bare icon: what this one
+   does to the selection isn't guessable from a glyph), with the request picker
+   hanging under it (snippet-request.tsx). The wrapper is what the menu is
+   positioned against, so it must not add any box of its own. */
 .dd-sel-actions .dd-add-wrap {
   position: relative;
   display: flex;
@@ -7146,8 +7147,10 @@ code {
 .dd-sel-actions .dd-add-btn {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 5px 9px;
+  gap: 6px;
+}
+.dd-sel-actions .dd-add-btn svg {
+  flex: none;
 }
 .dd-add-menu {
   position: absolute;

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { Task } from './env';
+import { isDraft, isEmptyDraft } from './drafts';
 import { langFor } from './highlight';
 import { AddToRequestIcon } from './icons';
 import type { CodeSelection, LspSource } from './sheets';
@@ -65,9 +66,13 @@ function DraftPicker({
     (async () => {
       const projectId = await projectOf(source);
       if (!projectId) throw new Error('this code has no project behind it');
-      const tasks = await window.api.listTasks();
+      const [tasks, project] = await Promise.all([window.api.listTasks(), window.api.getProject(projectId)]);
+      // Only drafts this project's owner can actually see: a freshly-created,
+      // untouched draft is state [1] of the new-request machine (App.tsx's
+      // isEmptyDraft) — never listed in the sidebar, discarded on navigate-away
+      // — so offering it here would name a request that exists nowhere else.
       const drafts = tasks
-        .filter((t) => t.lifecycle === 'DRAFT' && t.project_id === projectId)
+        .filter((t) => t.project_id === projectId && isDraft(t) && !isEmptyDraft(t, project))
         .sort((a, b) => b.updated_at - a.updated_at);
       if (live) setState({ projectId, drafts });
     })().catch((e) => {
@@ -155,12 +160,12 @@ export default function AddToRequest({
       <button
         className="dd-add-btn"
         title="Add this snippet to a request"
-        aria-label="Add this snippet to a request"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <AddToRequestIcon />
+        Add to request
       </button>
       {open && <DraftPicker source={source} onPick={add} onError={onDone} />}
     </div>

@@ -16,6 +16,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
+import { isDraft, isEmptyDraft } from './drafts';
 import {
   ChevronIcon,
   CodeIcon,
@@ -85,46 +86,6 @@ function initials(name: string): string {
 // stays newest-first by updated_at.
 function isResolved(t: Task): boolean {
   return t.lifecycle === 'ADOPTED' || t.lifecycle === 'MERGED';
-}
-
-// Unstarted requests being composed in place (Draft section). They never run,
-// so they're kept out of the Needs-you/In-progress/Done buckets entirely.
-function isDraft(t: Task): boolean {
-  return t.lifecycle === 'DRAFT';
-}
-
-function parseContextDirs(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
-  }
-}
-
-// A draft counts as "touched" the same way DraftDetail's own dirty check does
-// (title/request text/context dirs differing from the project's inherited
-// defaults) — kept in sync with DraftDetail.tsx's `dirty`/`contextDirsChanged`,
-// since by the time a field is persisted here any pasted attachments are
-// already folded into request_text. Context dirs are seeded from the project's
-// defaults on creation (createDraft), so an untouched draft in a project with
-// default context dirs configured still has a non-empty context_dirs — compare
-// against the project's current defaults rather than treating any non-empty
-// list as touched.
-function isTouchedDraft(t: Task, projects: Record<string, Project>): boolean {
-  const dirs = parseContextDirs(t.context_dirs);
-  const defaults = parseContextDirs(projects[t.project_id]?.context_dirs ?? null);
-  const contextDirsChanged = dirs.length !== defaults.length || dirs.some((d, i) => d !== defaults[i]);
-  return !!t.title.trim() || !!t.request_text.trim() || contextDirsChanged;
-}
-
-// State [1] of the new-request state machine: a freshly-created, untouched
-// draft. It's never shown in the sidebar and is silently discarded (same as
-// Cancel, minus the confirmation dialog since there's nothing to lose) the
-// moment the user navigates away from it.
-function isEmptyDraft(t: Task, projects: Record<string, Project>): boolean {
-  return isDraft(t) && t.draft_saved !== 1 && !isTouchedDraft(t, projects);
 }
 
 function byInboxOrder(a: Task, b: Task): number {
@@ -774,7 +735,7 @@ export default function App(): React.ReactElement {
     prevSelectedRef.current = selected;
     if (prevId && prevId !== selected) {
       const prevTask = tasks[prevId];
-      if (prevTask && isEmptyDraft(prevTask, projects)) window.api.deleteTask(prevId);
+      if (prevTask && isEmptyDraft(prevTask, projects[prevTask.project_id])) window.api.deleteTask(prevId);
     }
   }, [selected, tasks, projects]);
 
@@ -795,7 +756,7 @@ export default function App(): React.ReactElement {
   const list = useMemo(
     () =>
       Object.values(tasks)
-        .filter((t) => t.project_id === selectedProject && !isEmptyDraft(t, projects))
+        .filter((t) => t.project_id === selectedProject && !isEmptyDraft(t, projects[t.project_id]))
         .sort(byInboxOrder),
     [tasks, selectedProject, projects],
   );
@@ -810,7 +771,7 @@ export default function App(): React.ReactElement {
     if (!selectedProject) return;
     setProjectPage('requests');
     const cur = selected ? tasks[selected] : undefined;
-    if (cur && isEmptyDraft(cur, projects)) return;
+    if (cur && isEmptyDraft(cur, projects[cur.project_id])) return;
     window.api.createDraft(selectedProject).then((id) => {
       setFreshDraftId(id);
       setSelected(id);

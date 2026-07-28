@@ -3,6 +3,7 @@ import type { Config, DraftPatch, Project, Task } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import RichTextArea from './richtext';
 import { AttachmentStrip, splitAttachments, useAttachments } from './attachments';
+import { parseContextDirs } from './drafts';
 
 // Base-branch input with branch autocomplete against the project's repo. Same
 // widget as NewRequestWindow's, kept local to each compose surface (the two
@@ -100,16 +101,6 @@ function BranchAutocomplete({
       )}
     </div>
   );
-}
-
-function parseContextDirs(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
-  }
 }
 
 // In-pane compose form for a DRAFT task (replaces the old new-request window).

@@ -93,7 +93,10 @@ selection into a request the human is composing, as a fenced block tagged with t
 file's language and preceded by the `path:line-range` it came from, so the code
 that prompted the request is *in* the request rather than described from memory.
 The picker is a small menu — **New request**, or any draft already open in this
-project — and the write itself is `Orchestrator#appendToDraft`, which owns the
+project (the drafts the sidebar shows: a freshly-created, untouched one is state
+[1] of the new-request machine, listed nowhere and discarded on navigate-away, so
+offering it here would name a request the human can't see — `drafts.ts`'s
+`isEmptyDraft`, shared with `App.tsx`) — and the write itself is `Orchestrator#appendToDraft`, which owns the
 draft row and so can add to a draft whose compose form is open at the same time
 (the form adopts the append; see `DraftDetail.tsx`). Picking a draft leaves the
 reviewer where they are and says where the snippet went; **New request** pops the

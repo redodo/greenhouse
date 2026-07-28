@@ -61,6 +61,8 @@ function draft(id: string, over: Partial<Task> = {}): Task {
     project_id: 'proj1',
     updated_at: 1,
     request_text: '',
+    draft_saved: 0,
+    context_dirs: null,
     ...over,
   } as unknown as Task;
 }
@@ -73,10 +75,12 @@ function installApi(overrides: Record<string, unknown> = {}) {
     listSideQuestions: vi.fn().mockResolvedValue([]),
     lspQuery: vi.fn().mockResolvedValue({ status: 'ok', kind: 'definition', locations: [] }),
     getTask: vi.fn().mockResolvedValue({ id: 't1', project_id: 'proj1' }),
+    getProject: vi.fn().mockResolvedValue({ id: 'proj1', context_dirs: null }),
     listTasks: vi.fn().mockResolvedValue([
       draft('d1', { title: 'add a footer', updated_at: 2 }),
-      draft('d2', { title: '', updated_at: 3 }),
+      draft('d2', { title: '', draft_saved: 1, updated_at: 3 }),
       draft('d3', { project_id: 'other' }), // another project's draft
+      draft('d4', { title: '', updated_at: 4 }), // freshly-composed, untouched: shown nowhere
       { id: 't9', title: 'running', lifecycle: 'WORKING', project_id: 'proj1', updated_at: 9 } as unknown as Task,
     ]),
     appendToDraft: vi.fn().mockResolvedValue({ id: 'd1', title: 'add a footer', created: false }),
@@ -131,7 +135,7 @@ async function openPicker(from = 1, to = 2): Promise<void> {
   await screen.findByText('src/foo.ts');
   selectSpans(lineSpan(from), lineSpan(to));
   await endSelectionGesture(document.querySelector('.file') as HTMLElement);
-  await userEvent.click(await screen.findByRole('button', { name: 'Add this snippet to a request' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Add to request' }));
 }
 
 describe('add a selected snippet to a request', () => {
@@ -170,7 +174,9 @@ describe('add a selected snippet to a request', () => {
       return els;
     });
     // "New request" leads; then only DRAFT tasks of this task's own project,
-    // most recently touched first, an untitled one labelled as such.
+    // most recently touched first, an untitled one labelled as such. `d4` — a
+    // freshly-created, untouched draft — is left out: it isn't in the sidebar
+    // either, so naming it here would offer a request the human can't see.
     expect(items.map((b) => b.textContent)).toEqual(['New request', 'untitled draft', 'add a footer']);
 
     await userEvent.click(screen.getByRole('menuitem', { name: 'add a footer' }));

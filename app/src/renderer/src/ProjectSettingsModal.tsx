@@ -3,16 +3,7 @@ import type { Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import ProjectMemoriesModal from './ProjectMemoriesModal';
 import { exitDelay, useClosing } from './exit-anim';
-
-function parseContextDirs(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
-  }
-}
+import { parseContextDirs } from './drafts';
 
 // Per-project settings (opened from the gear next to the project title). Lets
 // the project be renamed and manages the extra context dirs new requests
