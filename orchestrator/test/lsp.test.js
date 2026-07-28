@@ -122,6 +122,37 @@ test('the silent prefetch does not pay for the declaration-only retry', async ()
   await manager.close(source);
 });
 
+test('an empty definition from a fresh server is retried too, not read as "none"', async () => {
+  // bash-language-server (this repo's shell server) indexes in the background and
+  // announces nothing while it does — until it finishes, every definition comes
+  // back empty, including one declared in the clicked file. Read as a settled
+  // answer, that made the first peek of a session on a .sh file say "No
+  // definition found" (design/lsp-reliability.md §6).
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source } = makeManager(
+    { emptyDefsForCalls: 2, refs: [['src/util.js', 0]] },
+    { hostDir },
+  );
+  const res = await manager.query(source, { ...QUERY, kind: 'definition' });
+  assert.deepEqual(res.locations.map((l) => l.path), ['src/util.js']);
+  await manager.close(source);
+});
+
+test('the silent prefetch does not pay for the empty-definition retry either', async () => {
+  // Same reason as the declaration-only case above: most positions the
+  // resolvability prefetch asks about genuinely have no definition, so the
+  // patience is reserved for a lookup someone is watching.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, readState } = makeManager(
+    { emptyDefsForCalls: 2, refs: [['src/util.js', 0]] },
+    { hostDir },
+  );
+  const res = await manager.query(source, { ...QUERY, kind: 'definition', queryId: undefined });
+  assert.deepEqual(res.locations, []);
+  assert.equal(readState().defCalls, 1, 'asked once and took the answer');
+  await manager.close(source);
+});
+
 test('a genuinely single-location answer is still returned', async () => {
   const hostDir = makeTree(JS_TREE);
   const { manager, source } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });

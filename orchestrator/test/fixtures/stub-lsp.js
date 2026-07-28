@@ -26,6 +26,11 @@
 //                       was asked about, i.e. never resolve past a binding — what
 //                       tsserver does for an unresolvable import. Calls counted
 //                       in state as `defCalls`.
+//   emptyDefsForCalls   answer this many textDocument/definition calls with an
+//                       empty result before answering properly — a server that
+//                       indexes the tree in the background and announces nothing
+//                       while it does (bash-language-server). Also counted in
+//                       `defCalls`.
 //   defBinding          [line, character] to answer every definition with instead
 //                       of the queried position: the import binding a usage
 //                       resolves to, which then resolves no further (it answers
@@ -76,6 +81,7 @@ let rootUri = '';
 let progressOpen = false;
 let requests = 0;
 let thinLeft = cfg.thinRefsForCalls || 0;
+let emptyDefsLeft = cfg.emptyDefsForCalls || 0;
 
 function refLocations() {
   const all = (cfg.refs || []).map(([p, line]) => ({
@@ -156,6 +162,13 @@ function onMessage(msg) {
   if (msg.method === 'textDocument/references') {
     send({ jsonrpc: '2.0', id: msg.id, result: refLocations() });
   } else if (msg.method === 'textDocument/definition') {
+    if (emptyDefsLeft > 0) {
+      emptyDefsLeft -= 1;
+      s.defCalls = (s.defCalls || 0) + 1;
+      saveState();
+      send({ jsonrpc: '2.0', id: msg.id, result: [] });
+      return;
+    }
     if (cfg.defEchoes) {
       // Answer every definition with the position it was asked about — what
       // tsserver does for a symbol whose module it cannot resolve (and, while

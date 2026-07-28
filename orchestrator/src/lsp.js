@@ -30,7 +30,7 @@
 // waiting for a container to actually be exec-able, for a server to finish
 // loading its project before its answer is trusted, retrying a couple of times
 // when either dies, and reporting each of those phases to the UI. See
-// design/lsp-reliability.md for the three defects that motivated it, with
+// design/lsp-reliability.md for the defects that motivated it, with
 // measurements.
 
 import { spawn } from 'node:child_process';
@@ -1073,10 +1073,30 @@ export class LspManager {
   // the very same query to the real declaration once loading finishes. Without
   // this, a definition lookup on a usage whose project isn't warm yet returns
   // the clicked line as its own "definition" — the exact same line the reviewer
-  // clicked. Retry while the result only echoes the query position; return as
-  // soon as it moves forward, or immediately on an empty result (a genuine "no
-  // definition", not the fallback — nothing to wait for).
-  async _resolveInitialDefinition(session, uri, position) {
+  // clicked. Retry while the result doesn't move forward; return as soon as it
+  // does.
+  //
+  // An *empty* answer is the other shape that race takes, and it needs the same
+  // patience — which it didn't get until bash-language-server was configured
+  // here. That server indexes the tree in the background, unannounced, and while
+  // it does it answers every definition — even one whose declaration is in the
+  // clicked file — with an empty result rather than an echo. Measured on this
+  // repo: the first peek of a session on `ok` in demo.sh got 0 locations, and the
+  // same query 1.5s later got its declaration. Reading empty as "genuine no
+  // definition" therefore made the *first* peek on a .sh file answer "No
+  // definition found" for a function defined 50 lines up.
+  //
+  // Only for a lookup a human is waiting on (`thorough`), for the reason
+  // _resolveReferences gives for its own cold-answer net: the hover-resolvability
+  // prefetch asks this same question for every identifier in a file, and most of
+  // those positions genuinely have no definition, so spending the retry budget on
+  // each would trade one slow peek for a slow whole file. The bound past that is
+  // _keepRetryingDef's, which stops as soon as a progress-reporting server says
+  // it's quiet — so, measured on this repo, a click with genuinely no definition
+  // costs all 8 attempts (~1.9s) against bash-language-server, which reports no
+  // progress at all, but 844ms against a tsserver still loading its project and
+  // 3ms against a warm one.
+  async _resolveInitialDefinition(session, uri, position, thorough) {
     const from = { uri, range: { start: position } };
     let locs;
     for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
@@ -1088,7 +1108,7 @@ export class LspManager {
       } catch {
         return locs;
       }
-      if (!hasLocations(locs) || this._pickForward(locs, from)) return locs;
+      if (hasLocations(locs) ? this._pickForward(locs, from) : !thorough) return locs;
       if (!this._keepRetryingDef(session.client, before)) return locs;
       if (attempt < DEF_RESOLVE_RETRIES - 1) await delay(DEF_RESOLVE_RETRY_MS);
     }
@@ -1413,7 +1433,7 @@ export class LspManager {
     if (kind === 'definition') {
       // Resolve the initial query, absorbing the cold-server race where
       // tsserver echoes the clicked position while loading the project…
-      const initial = await this._resolveInitialDefinition(session, uri, position);
+      const initial = await this._resolveInitialDefinition(session, uri, position, !!queryId);
       // …then, since a definition on an imported symbol lands on the
       // import/re-export rather than the declaration, trace the chain the rest
       // of the way to the source.

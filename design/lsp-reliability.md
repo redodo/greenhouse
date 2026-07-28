@@ -179,6 +179,41 @@ request the sheet simply no longer asks for
 ([`lsp-features-spike.md`](./lsp-features-spike.md) Tier 2b wants it back on
 hover rather than on click).
 
+## 6. A definition asked too early, of a server that announces nothing
+
+Found when `bash-language-server` was added to this repo's own
+[`.greenhouse/lsp.json`](../.greenhouse/lsp.json). §3(a) taught `references` to
+distrust a cold answer; `definition` had its own retry loop already, but only for
+the shape **tsserver** produces while loading — an *echo* of the clicked
+position. An empty answer was read as a settled "no definition, nothing to wait
+for".
+
+`bash-language-server` produces the other shape. It indexes the tree in the
+background, unannounced (no `$/progress`, only a log line), and until that
+finishes it answers every definition — including one whose declaration is in the
+clicked file — with nothing at all:
+
+```
+click `ok` (a function declared 51 lines up) in orchestrator/sandbox/scripts/demo.sh
+  first peek of the session: 0 locations   → "No definition found"
+  same query 1.5s later:     1 location    orchestrator/sandbox/scripts/demo.sh:22
+```
+
+*Fix:* retry an empty definition under exactly the rule §3(a) already uses —
+while a progress cycle overlapped the request, or (for a server that reports no
+progress at all) inside the session's warm-up window. Only for a lookup a human
+is waiting on, because the hover-resolvability prefetch asks the same question
+for every identifier in a file and most of those positions really have no
+definition. Measured cost of a click with genuinely nothing to find: ~1.9s (all 8
+attempts) against bash-language-server, 844ms against a tsserver still loading,
+3ms against a warm one. The first peek on a `.sh` file now answers in 878ms.
+
+The other half is §3(b)'s, and it turned out not to be a ts/js special case after
+all: bash-language-server does glob the workspace itself, but the peek that races
+that glob sees only part of it, so this repo's shell entry asks for the same
+pre-opening. On a first peek of `cleanup` in `app/scripts/screenshot.sh`: **16**
+locations without it, **29** (every script that declares one) with.
+
 ## What is still true
 
 Nothing above changes the isolation story in
