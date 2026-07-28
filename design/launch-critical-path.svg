@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="470" viewBox="0 0 1120 470" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .title { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub   { font-size: 12px; fill: #5b6472; }
+      .band  { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .bandn { font-size: 10.5px; fill: #6b7480; }
+      .seg   { font-size: 11px; fill: #24303d; }
+      .segm  { font-size: 10.5px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .tick  { font-size: 10.5px; fill: #8b939e; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .mark  { font-size: 11px; font-weight: 700; fill: #1b2733; }
+      .note  { font-size: 11.5px; fill: #5b6472; }
+      .total { font-size: 12px; font-weight: 700; fill: #1b2733; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <text x="26" y="38" class="title">What a launch waits for, before and after</text>
+  <text x="26" y="58" class="sub">One launch of the same install (199 requests), median of 5 runs of app/scripts/bench-startup.sh. Time from `exec electron` to the inbox on screen with its requests in it.</text>
+
+  <!-- ============ time axis ============ -->
+  <!-- scale: 0.412 px/ms, x0 = 130 -->
+  <line x1="130" y1="112" x2="1078" y2="112" stroke="#c9d1d9" stroke-width="1"/>
+  <g class="tick">
+    <line x1="130" y1="108" x2="130" y2="312" stroke="#e6ebf0" stroke-width="1"/>
+    <text x="130" y="102" text-anchor="middle">0</text>
+    <line x1="336" y1="108" x2="336" y2="312" stroke="#e6ebf0" stroke-width="1"/>
+    <text x="336" y="102" text-anchor="middle">500 ms</text>
+    <line x1="542" y1="108" x2="542" y2="312" stroke="#e6ebf0" stroke-width="1"/>
+    <text x="542" y="102" text-anchor="middle">1000</text>
+    <line x1="748" y1="108" x2="748" y2="312" stroke="#e6ebf0" stroke-width="1"/>
+    <text x="748" y="102" text-anchor="middle">1500</text>
+    <line x1="954" y1="108" x2="954" y2="312" stroke="#e6ebf0" stroke-width="1"/>
+    <text x="954" y="102" text-anchor="middle">2000</text>
+  </g>
+
+  <!-- ============ before ============ -->
+  <text x="26" y="152" class="band">before</text>
+  <text x="26" y="168" class="bandn">2.2 s to the inbox</text>
+
+  <!-- electron + main: 0-181ms -->
+  <rect x="130" y="132" width="74" height="34" rx="4" fill="#eef2f6" stroke="#5b6472" stroke-width="1.4"/>
+  <!-- bundle eval: 181-296 -->
+  <rect x="204" y="132" width="48" height="34" rx="4" fill="#dfe7ef" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="4 2"/>
+  <!-- first paint: 296-320 -->
+  <rect x="252" y="132" width="10" height="34" rx="2" fill="#5b6472"/>
+  <!-- waiting on listTasks: 320-2170 -->
+  <rect x="262" y="132" width="762" height="34" rx="4" fill="#f3dfd8" stroke="#a5563f" stroke-width="1.6"/>
+  <text x="272" y="153" class="seg">waiting for the opening <tspan class="segm">listTasks</tspan> reply — 16.1 MB of task rows, then the first render</text>
+  <line x1="1024" y1="126" x2="1024" y2="196" stroke="#a5563f" stroke-width="1.6"/>
+  <text x="1032" y="146" class="total">2172 ms</text>
+
+  <!-- ============ after ============ -->
+  <text x="26" y="252" class="band">after</text>
+  <text x="26" y="268" class="bandn">0.36 s to the inbox</text>
+
+  <rect x="130" y="232" width="74" height="34" rx="4" fill="#eef2f6" stroke="#5b6472" stroke-width="1.4"/>
+  <rect x="204" y="232" width="32" height="34" rx="4" fill="#dfe7ef" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="4 2"/>
+  <rect x="236" y="232" width="13" height="34" rx="2" fill="#5b6472"/>
+  <rect x="249" y="232" width="29" height="34" rx="4" fill="#e2efe4" stroke="#3f7a52" stroke-width="1.6"/>
+  <line x1="278" y1="226" x2="278" y2="296" stroke="#3f7a52" stroke-width="1.6"/>
+  <text x="286" y="246" class="total">~360 ms</text>
+  <text x="286" y="262" class="seg"><tspan class="segm">listTasks</tspan> is 211 KB now, so this leg is 9 ms</text>
+
+  <!-- the pane chunk, off the critical path -->
+  <rect x="278" y="276" width="120" height="26" rx="4" fill="#f7f9fb" stroke="#8b939e" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="288" y="293" class="seg">request pane loads here</text>
+  <text x="406" y="293" class="note">— after the inbox is up, no longer ahead of it</text>
+
+  <!-- ============ legend ============ -->
+  <g>
+    <rect x="130" y="336" width="18" height="14" rx="3" fill="#eef2f6" stroke="#5b6472" stroke-width="1.4"/>
+    <text x="156" y="347" class="seg">Electron + main process, up to the window (unchanged: ~180 ms)</text>
+
+    <rect x="130" y="358" width="18" height="14" rx="3" fill="#dfe7ef" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="4 2"/>
+    <text x="156" y="369" class="seg">renderer parses its bundle — 2.17 MB before (115 ms), 224 KB after (78 ms): the review view and its
+      syntax-highlighting grammars are their own chunks now</text>
+
+    <rect x="130" y="388" width="18" height="14" rx="3" fill="#5b6472"/>
+    <text x="156" y="399" class="seg">first paint: the window stops being blank (the shell, no requests in it yet)</text>
+
+    <rect x="130" y="410" width="18" height="14" rx="3" fill="#f3dfd8" stroke="#a5563f" stroke-width="1.6"/>
+    <rect x="152" y="410" width="18" height="14" rx="3" fill="#e2efe4" stroke="#3f7a52" stroke-width="1.6"/>
+    <text x="178" y="421" class="seg">the task list: one reply carrying every request in the install, which is what the app blocks its inbox on</text>
+  </g>
+
+  <text x="26" y="452" class="note">The 16.1 MB was activity logs, request texts and last-agent-reply payloads on rows nothing reads them off (appTaskRow); 211 KB is what the inbox actually renders.</text>
+</svg>

@@ -78,8 +78,11 @@ for (const ev of [
 }
 
 const handlers = {
-  listTasks: () => orch.listTasks(),
-  getTask: ({ id }) => orch.getTask(id),
+  // appTaskRow, not the raw row: the app gets no activity_log and no
+  // request_text it can't use (see orchestrator.js) — on a real install that's
+  // most of the bytes of the launch's opening listTasks.
+  listTasks: () => orch.listTasks().map((t) => orch.appTaskRow(t)),
+  getTask: ({ id }) => orch.appTaskRow(orch.getTask(id)),
   getConfig: () => orch.getConfig(),
   saveSettings: (args) => orch.saveSettings(args),
   saveTaskScroll: ({ taskId, scrollTop }) => orch.saveTaskScroll(taskId, scrollTop),

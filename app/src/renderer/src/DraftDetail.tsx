@@ -137,7 +137,10 @@ export default function DraftDetail({
   // request_text (see composed() below) — split it back off so it re-appears
   // as an attachment thumbnail instead of as a raw data: URL in the text box.
   const [title, setTitle] = useState(task.title);
-  const initialSplit = splitAttachments(task.request_text);
+  // `?? ''`: a DRAFT row always carries request_text (it's the one lifecycle the
+  // orchestrator sends it for — appTaskRow), the fallback is just the type being
+  // honest that other lifecycles don't.
+  const initialSplit = splitAttachments(task.request_text ?? '');
   const [requestText, setRequestText] = useState(initialSplit.text);
   const requestAttach = useAttachments(initialSplit.attachments);
   const [baseBranch, setBaseBranch] = useState(task.base_branch);

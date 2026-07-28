@@ -35,7 +35,9 @@ export function isTouchedDraft(t: Task, project?: Project | null): boolean {
   const dirs = parseContextDirs(t.context_dirs);
   const defaults = parseContextDirs(project?.context_dirs ?? null);
   const contextDirsChanged = dirs.length !== defaults.length || dirs.some((d, i) => d !== defaults[i]);
-  return !!t.title.trim() || !!t.request_text.trim() || contextDirsChanged;
+  // request_text only reaches us for a DRAFT (appTaskRow), which is exactly when
+  // this is asked — isEmptyDraft gates on isDraft before calling in here.
+  return !!t.title.trim() || !!t.request_text?.trim() || contextDirsChanged;
 }
 
 // State [1] of the new-request state machine: a freshly-created, untouched

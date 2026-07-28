@@ -301,7 +301,12 @@ export type ProjectMemory = {
 export type Task = {
   id: string;
   title: string;
-  request_text: string;
+  // Only present on a DRAFT — the one lifecycle whose surface (DraftDetail) shows
+  // the raw request. Everywhere else it's the first message of the conversation
+  // instead, and the orchestrator keeps this column (pasted screenshots as inline
+  // `data:` URIs, so the fattest thing on the row) out of the rows it hands us —
+  // see appTaskRow in orchestrator.js.
+  request_text?: string;
   base_branch: string; // merge target: diff base, mergeability, rebase target
   tip: string | null; // optional fork point (existing work to rework); null = fork off base_branch
   project_id: string;
@@ -323,7 +328,10 @@ export type Task = {
   current_turn_cache_creation_tokens: number | null;
   current_turn_cost_usd: number | null;
   head_commit: string | null;
-  pending_payload: string | null;
+  // Only present on a CLARIFYING task, where it's the legacy fallback for
+  // questions asked before the conversation table existed (RequestDetail). Same
+  // reasoning as request_text above — see appTaskRow in orchestrator.js.
+  pending_payload?: string | null;
   error: string | null;
   context_dirs: string | null;
   model: string | null;
@@ -345,7 +353,7 @@ export type Task = {
 // Payload of a 'task:updated' event: a **partial** row. Everything about the
 // task except the fields it withheld because they haven't changed since the last
 // one — the request with its inline screenshots, the pending ask_human/
-// submit_for_review payload, the activity snapshot: megabytes, re-sent to say
+// submit_for_review payload: megabytes, re-sent to say
 // that `head_commit` moved. Merged into the row we hold rather than replacing it
 // (mergeTaskUpdate), and `bulk_rev` is what makes a withheld field checkable.
 export type TaskUpdate = Partial<Task> & { id: string; bulk_rev?: Record<string, number> };

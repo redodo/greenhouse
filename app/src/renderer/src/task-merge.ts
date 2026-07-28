@@ -2,11 +2,17 @@ import type { Task, TaskUpdate } from './env';
 
 // The task-row fields a `task:updated` withholds while they haven't changed (the
 // orchestrator's BULK_TASK_FIELDS): the human's request — pasted screenshots and
-// all, as inline `data:` URIs — the last ask_human/submit_for_review payload, and
-// the activity snapshot taken on Adopt/Merge. Together they're most of a row's
-// bytes and none of them move when an agent commits or a lifecycle advances, so
-// the event is a *partial* row that we merge into the one we already hold.
-export const WITHHELD_TASK_FIELDS = ['request_text', 'pending_payload', 'activity_log'] as const;
+// all, as inline `data:` URIs — and the last ask_human/submit_for_review payload.
+// Together they're most of a row's bytes and neither moves when an agent commits
+// or a lifecycle advances, so the event is a *partial* row that we merge into the
+// one we already hold. (The activity snapshot used to be a third such field; it
+// no longer reaches us on the row at all — see appTaskRow in orchestrator.js.)
+//
+// Each is also only sent for the one lifecycle whose surface reads it — the draft
+// editor's request text, the legacy clarify fallback's payload (appTaskRow's
+// APP_ROW_LIFECYCLE, mirrored here). Outside it the field isn't withheld but
+// absent, and its absence is nothing to refetch over.
+export const WITHHELD_TASK_FIELDS = { request_text: 'DRAFT', pending_payload: 'CLARIFYING' } as const;
 
 // Fold a `task:updated` payload into the row we hold. `null` means this payload
 // can't make a complete row on its own and the caller has to refetch instead:
@@ -26,8 +32,12 @@ export function mergeTaskUpdate(prev: Task | null | undefined, patch: TaskUpdate
   // No stamp: a payload that withheld nothing, i.e. a whole row. It stands on
   // its own whether or not we hold one.
   if (!patch.bulk_rev) return prev ? { ...prev, ...patch } : (patch as Task);
-  for (const f of WITHHELD_TASK_FIELDS) {
+  for (const [f, lifecycle] of Object.entries(WITHHELD_TASK_FIELDS)) {
     if (f in patch) continue;
+    // Not withheld — never sent for this lifecycle, and nothing here reads it
+    // (appTaskRow). Demanding it would send most events down the refetch path for
+    // a field the refetch wouldn't carry either.
+    if (patch.lifecycle !== lifecycle) continue;
     if (!prev) return null;
     const held = prev.bulk_rev?.[f];
     if (held !== undefined && held !== patch.bulk_rev?.[f]) return null;

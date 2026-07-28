@@ -87,11 +87,20 @@ const USAGE_EVENT_INTERVAL_MS = 250;
 // The task-row columns that make a `task:updated` fat, and that a genuine update
 // (a commit, a lifecycle move, a mergeability recompute) almost never touches:
 // the human's request — which carries their pasted screenshots as inline `data:`
-// URIs, so megabytes — the last ask_human/submit_for_review payload, and the
-// activity snapshot taken on Adopt/Merge. `emitTask` withholds each one until it
-// actually changes; everything else about the row still goes out every time. See
-// taskUpdatePayload.
-const BULK_TASK_FIELDS = ['request_text', 'pending_payload', 'activity_log'];
+// URIs, so megabytes — and the last ask_human/submit_for_review payload.
+// `emitTask` withholds each one until it actually changes; everything else about
+// the row still goes out every time. See taskUpdatePayload. (`activity_log`, the
+// third fat column, isn't here because it doesn't reach the app at all — see
+// appTaskRow.)
+const BULK_TASK_FIELDS = ['request_text', 'pending_payload'];
+
+// The one lifecycle each of those columns is *for*, past which the app has no
+// surface that reads it (see appTaskRow): a DRAFT's request text is what the draft
+// editor edits, and a CLARIFYING task's pending payload is the legacy fallback for
+// questions asked before the conversation table existed. Both hold agent- or
+// human-authored text with attachments in it, so on a real install they are the
+// two biggest columns in the table — and every launch was sending all of both.
+const APP_ROW_LIFECYCLE = { request_text: 'DRAFT', pending_payload: 'CLARIFYING' };
 
 // How much of `claude setup-token` / `claude auth login`'s TUI output we keep
 // while scraping the login URL and the token out of it (beginTokenSetup/
@@ -1755,7 +1764,11 @@ export class Orchestrator extends EventEmitter {
       /* leave empty */
     }
     return {
-      task,
+      // Only ever read by the app (bin/server.js is the sole caller), so the same
+      // row it gets everywhere else — a review that was left open is part of what
+      // a launch waits for, and this row is the one carrying the whole last agent
+      // reply (appTaskRow).
+      task: this.appTaskRow(task),
       diff,
       diffError: error,
       threads,
@@ -4138,6 +4151,35 @@ export class Orchestrator extends EventEmitter {
     return this.db.prepare(`SELECT * FROM task ORDER BY created_at DESC`).all();
   }
 
+  // A task row as the *app* sees it — which is not the whole row. Three columns
+  // dominate a task's bytes and none of them is read off the row by the app:
+  //
+  //   - `activity_log`: the tool-by-tool agent log, snapshotted here on
+  //     Adopt/Merge before the workspace goes. The app asks `getActivity` for it
+  //     (which reads this column, or the live log while the workspace is still
+  //     around), so shipping it on the row was pure weight.
+  //   - `request_text` and `pending_payload`: only meaningful for one lifecycle
+  //     each (APP_ROW_LIFECYCLE above). Past it, the same text is in the
+  //     conversation — the request as its first message, an agent's reply as its
+  //     submission message — which is what the request view actually renders.
+  //
+  // That matters most at launch, where `listTasks` is one reply holding every
+  // request in the install: it was the largest single thing the app waited for
+  // before it could paint its inbox, and it grew with every request ever filed —
+  // 17 MB across 199 requests on the install this was measured against, ~1 MB of
+  // which is the columns anything reads. Applied at the protocol boundary
+  // (bin/server.js, and taskUpdatePayload for the event stream); the
+  // orchestrator's own getTask/listTasks stay complete rows, since the code in
+  // here does read these columns.
+  appTaskRow(task) {
+    if (!task) return task;
+    const { activity_log: _activityLog, ...row } = task;
+    for (const [field, lifecycle] of Object.entries(APP_ROW_LIFECYCLE)) {
+      if (row.lifecycle !== lifecycle) delete row[field];
+    }
+    return row;
+  }
+
   // Every `task:updated` goes out through here, and it is a **partial row**: the
   // whole row minus the BULK_TASK_FIELDS columns that haven't changed since the
   // last one we sent for this task. Consumers merge it into the row they already
@@ -4151,8 +4193,9 @@ export class Orchestrator extends EventEmitter {
   //
   // Two things make that safe for a consumer that is not caught up:
   //   - the first `task:updated` for a task has nothing to withhold (no `sent`
-  //     revs yet), so a brand-new task always arrives complete — which is how a
-  //     consumer with no row for it ever gets one from the stream alone;
+  //     revs yet), so a brand-new task always arrives as complete as an app-facing
+  //     row gets (appTaskRow) — which is how a consumer with no row for it ever
+  //     gets one from the stream alone;
   //   - `bulk_rev` stamps every event with the write count of each withheld
   //     column, so a consumer whose copy came from an older rev can tell (its
   //     own stamp won't match) and refetch the row instead of merging into it.
@@ -4163,6 +4206,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   taskUpdatePayload(task) {
+    const row = this.appTaskRow(task);
     let st = this.bulkRevs.get(task.id);
     if (!st) {
       st = { rev: {}, sent: {} };
@@ -4173,12 +4217,13 @@ export class Orchestrator extends EventEmitter {
       this.bulkRevs.set(task.id, st);
     }
     const out = {};
-    for (const k of Object.keys(task)) {
-      if (!BULK_TASK_FIELDS.includes(k)) out[k] = task[k];
+    for (const k of Object.keys(row)) {
+      if (!BULK_TASK_FIELDS.includes(k)) out[k] = row[k];
     }
     for (const f of BULK_TASK_FIELDS) {
+      if (!(f in row)) continue; // not the app's to see at all (appTaskRow)
       if (st.sent[f] === st.rev[f]) continue; // unchanged since our last event
-      out[f] = task[f] ?? null;
+      out[f] = row[f] ?? null;
       st.sent[f] = st.rev[f];
     }
     out.bulk_rev = { ...st.rev };

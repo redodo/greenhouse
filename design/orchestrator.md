@@ -439,8 +439,8 @@ lifecycle move, a thread change, a mergeability recompute — still shipping the
 whole row: no longer hundreds of times a turn, but still megabytes per event, for
 a task whose `request_text` holds a couple of pasted screenshots. So a
 `task:updated` now carries everything about the row **except** the fat columns
-that haven't changed since the last one (`BULK_TASK_FIELDS`: `request_text`,
-`pending_payload`, `activity_log`), and the app merges it into the row it holds
+that haven't changed since the last one (`BULK_TASK_FIELDS`: `request_text` and
+`pending_payload`), and the app merges it into the row it holds
 (`task-merge.ts`) instead of replacing it.
 
 Which of them changed isn't guessed: `updateTask` is the single funnel for writes
@@ -462,6 +462,39 @@ Measured the same way (one turn, 200 assistant messages, 40 genuine updates, a
 MiB is the *one* event that carried the request, the rest being ~0.5 KiB each — the
 app-side parse + re-serialize for them from 81 ms to 3 ms, and the orchestrator's
 peak heap for the turn from 102.4 MiB to 10.1 MiB.
+
+### The app's row is smaller than the DB's row (`appTaskRow`)
+
+Withholding an *unchanged* column still leaves the case where it changed once and
+the app is sent it forever after — and, more to the point, the case the event
+stream never covers: `listTasks`, one reply carrying **every** request in the
+install, which is the first thing the app asks for at launch and the last thing it
+waits for before it can paint its inbox. On a 199-request install that reply was
+16.1 MB.
+
+So there is a second, stronger filter, at the protocol boundary rather than in the
+event stream: three columns don't reach the app on a row at all, or reach it only
+for the one lifecycle whose surface reads them.
+
+| column | who reads it | on an app-facing row |
+| --- | --- | --- |
+| `activity_log` | the activity pane, via `getActivity` | never — that command reads this column server-side |
+| `request_text` | the draft editor (`DraftDetail`) | `DRAFT` only; afterwards the request is the conversation's first message |
+| `pending_payload` | the legacy clarify-questions fallback | `CLARIFYING` only; an agent's reply is its `submission` message |
+
+`appTaskRow` applies that to `listTasks`, `getTask`, `getReview`'s `task`, and
+every `task:updated` — so the same rule holds however a row reaches the app, and
+`task-merge.ts` mirrors the lifecycle table so an absent-by-contract field isn't
+mistaken for a stale one worth refetching. The orchestrator's own
+`getTask`/`listTasks` still return whole rows; this is about what crosses the
+wire.
+
+That reply is 211 KB now, and launch-to-inbox on that install went 2172 ms →
+~360 ms (`app/scripts/bench-startup.sh`, median of 5; the rest of the win is the app not parsing
+its review-view chunk before its inbox — see app/README.md's "Benchmarking
+launch").
+
+![What a launch waits for, before and after](./launch-critical-path.svg)
 
 ---
 
