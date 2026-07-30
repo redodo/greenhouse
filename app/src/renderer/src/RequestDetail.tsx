@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Account, ActivityItem, Message, Preview, Project, Task, TaskSuggestion, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import ErrorBoundary from './ErrorBoundary';
-import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel } from './ActivityPane';
+import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel, fmtTokens } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
@@ -520,6 +520,24 @@ function ContextDirsBadge({ dirs }: { dirs: string[] }): React.ReactElement {
           document.body,
         )}
     </span>
+  );
+}
+
+// Footnote under the reply box: how much context the task's Claude Code session
+// is holding right now — what the agent will resume the next turn with, so a
+// reply that depends on it still remembering the work isn't sent blind. Nothing
+// to show before the first turn has run (0), and nothing to show for a session
+// that no longer exists, which is the same case: an integrated task's row keeps
+// its last value, but its composer is gone with the lifecycle.
+export function AgentContextSize({ tokens }: { tokens: number }): React.ReactElement | null {
+  if (tokens <= 0) return null;
+  return (
+    <p
+      className="composer-context"
+      title={`${tokens.toLocaleString()} tokens in the agent's Claude Code session — its last request's whole prompt. Shrinks when the session compacts.`}
+    >
+      Current agent context size: {fmtTokens(tokens)} tokens
+    </p>
   );
 }
 
@@ -1636,6 +1654,7 @@ export default function RequestDetail({
                             : 'Reply'}
                     </button>
                   </div>
+                  <AgentContextSize tokens={task.context_tokens} />
                 </section>
               )}
             </div>

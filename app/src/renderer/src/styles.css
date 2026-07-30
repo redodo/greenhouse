@@ -5590,6 +5590,14 @@ tr.hunk.gap-only td {
 .convo-composer .attach-strip {
   margin: 8px 0 0;
 }
+/* Footnote under the reply box: the agent session's current context size.
+   Deliberately the quietest thing in the composer — it's reference, not an
+   action, so it sits below the send button in muted 11px. */
+.composer-context {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
 
 /* Slack-style attachment previews below the comment box */
 .attach-strip {

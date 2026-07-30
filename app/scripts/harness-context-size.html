@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Harness for the composer's context-size footnote (RequestDetail.tsx's
+  AgentContextSize): the REAL App on a stubbed IPC layer, showing a task that's
+  awaiting review so the real reply composer renders. `?context=0` is the state
+  every task was in before the change (no line), `?context=<n>` a session with a
+  context recorded — see harness-context-size.tsx.
+  ./harness-context-size.bundle.js is built on the fly by
+  scripts/screenshot-context-size.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="purple" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-context-size.bundle.js"></script>
+  </body>
+</html>

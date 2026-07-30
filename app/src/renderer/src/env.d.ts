@@ -320,6 +320,10 @@ export type Task = {
   input_tokens: number; // cumulative raw input_tokens across turns
   output_tokens: number; // cumulative raw output_tokens across turns
   cache_creation_tokens: number; // cumulative raw cache_creation_input_tokens across turns
+  // Not cumulative: how much context the task's Claude Code session is holding
+  // right now (its last request's whole prompt, cached parts included). Falls as
+  // well as rises — a compaction shrinks it. 0 = no turn has run yet.
+  context_tokens: number;
   cost_usd: number;
   current_turn_tokens_used: number | null; // running turn's own usage; null when no turn is running
   current_turn_cache_read_tokens: number | null;
@@ -370,6 +374,7 @@ export type TaskUsage = { taskId: string } & Pick<
   | 'input_tokens'
   | 'output_tokens'
   | 'cache_creation_tokens'
+  | 'context_tokens'
   | 'cost_usd'
   | 'current_turn_tokens_used'
   | 'current_turn_cache_read_tokens'

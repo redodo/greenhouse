@@ -84,6 +84,29 @@ const CHECK_STREAM_INTERVAL_MS = 200;
 // a turn. See emitUsage.
 const USAGE_EVENT_INTERVAL_MS = 250;
 
+// How much context a Claude Code session is holding, read off one `assistant`
+// stream event: every token that message's request carried in its prompt,
+// whether it was cached or not (uncached + newly-cached + cache-read). That sum
+// *is* the prompt's length — the same number Claude Code's own /context reports
+// — so the newest main-chain message's value is the session's context size right
+// now. It goes down as well as up (a compaction shrinks the prompt), which is
+// why it's kept as a level rather than accumulated like the token counters.
+//
+// null = this event says nothing about the session's context, so leave the last
+// known value alone: a subagent (Task tool) message carries its own, much
+// smaller context (`parent_tool_use_id` set — see ClaudeSession's header) and
+// would otherwise stomp the session's, and an event with no usage at all (the
+// terminal `result`, which only brings cost) measures nothing.
+export function sessionContext(ev) {
+  if (ev.parent_tool_use_id) return null;
+  const u = ev.message?.usage || {};
+  const context =
+    (u.input_tokens || 0) +
+    (u.cache_creation_input_tokens || 0) +
+    (u.cache_read_input_tokens || 0);
+  return context > 0 ? context : null;
+}
+
 // The task-row columns that make a `task:updated` fat, and that a genuine update
 // (a commit, a lifecycle move, a mergeability recompute) almost never touches:
 // the human's request — which carries their pasted screenshots as inline `data:`
@@ -3001,17 +3024,22 @@ export class Orchestrator extends EventEmitter {
       // usage, so we count each message id once. `addUsage` takes the raw
       // usage object as-is and stores every component (input/output/
       // cache_creation/cache_read) so a future change to what the headline
-      // number counts doesn't need another migration — but `tokens_used`
-      // (the headline count) and `cache_read_tokens` (shown alongside it)
-      // are the only two the UI reads today: `tokens_used` excludes
-      // cache_read_input_tokens (the same context re-read on every step,
-      // ~20x the real ingestion/generation). Cost only arrives on the
+      // number counts doesn't need another migration. `tokens_used` is the
+      // headline count and excludes cache_read_input_tokens (the same context
+      // re-read on every step, ~20x the real ingestion/generation); the raw
+      // components are what the activity readout breaks that total down into.
+      // Cost only arrives on the
       // terminal 'result' event — assistant events carry none. Tracked both
       // on the task (cumulative, for the live "agent working" display) and on
       // the turn (this turn's own share, so a finished turn's message reports
       // only what it actually used instead of the task's running total).
+      //
+      // `context_tokens` is the odd one out: not a total but the session's
+      // current context length (sessionContext above), so it's assigned rather
+      // than accumulated, and only on the task — the Claude Code session spans
+      // every turn of the task, so there's no per-turn version of it.
       const countedMsgs = new Set();
-      const addUsage = (usage, cost) => {
+      const addUsage = (usage, cost, context = null) => {
         const input = usage.input_tokens || 0;
         const output = usage.output_tokens || 0;
         const cacheCreation = usage.cache_creation_input_tokens || 0;
@@ -3025,6 +3053,8 @@ export class Orchestrator extends EventEmitter {
           input_tokens: (cur.input_tokens || 0) + input,
           output_tokens: (cur.output_tokens || 0) + output,
           cache_creation_tokens: (cur.cache_creation_tokens || 0) + cacheCreation,
+          // A level, not a sum — assigned, and only when the caller measured one.
+          ...(context === null ? {} : { context_tokens: context }),
           cost_usd: (cur.cost_usd || 0) + cost,
         });
         const curTurn = this.db
@@ -3068,7 +3098,7 @@ export class Orchestrator extends EventEmitter {
           const hasUsage =
             (u.input_tokens || 0) + (u.output_tokens || 0) +
             (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) > 0;
-          if (hasUsage) addUsage(u, 0);
+          if (hasUsage) addUsage(u, 0, sessionContext(ev));
         } else if (ev.type === 'result') {
           // total_cost_usd on a result is CUMULATIVE across the whole session
           // (Agent SDK semantics), so with one process serving many turns we
@@ -4263,6 +4293,7 @@ export class Orchestrator extends EventEmitter {
         input_tokens: t.input_tokens || 0,
         output_tokens: t.output_tokens || 0,
         cache_creation_tokens: t.cache_creation_tokens || 0,
+        context_tokens: t.context_tokens || 0,
         cost_usd: t.cost_usd || 0,
         current_turn_tokens_used: t.current_turn_tokens_used,
         current_turn_cache_read_tokens: t.current_turn_cache_read_tokens,

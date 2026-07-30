@@ -54,9 +54,10 @@ CREATE TABLE IF NOT EXISTS task (
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
   tokens_used    INTEGER NOT NULL DEFAULT 0, -- cumulative agent tokens (in+out+cache_creation) across turns — presentation total, derived from the raw columns below
   cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- cumulative cache_read_input_tokens across turns (not part of tokens_used)
-  input_tokens   INTEGER NOT NULL DEFAULT 0, -- cumulative raw input_tokens across turns (future-proofing: full usage breakdown, not surfaced in UI yet)
+  input_tokens   INTEGER NOT NULL DEFAULT 0, -- cumulative raw input_tokens across turns (the breakdown behind tokens_used, broken out in the activity readout)
   output_tokens  INTEGER NOT NULL DEFAULT 0, -- cumulative raw output_tokens across turns
   cache_creation_tokens INTEGER NOT NULL DEFAULT 0, -- cumulative raw cache_creation_input_tokens across turns
+  context_tokens INTEGER NOT NULL DEFAULT 0, -- NOT cumulative: the live Claude Code session's current context length (last main-chain request's whole prompt)
   cost_usd       REAL NOT NULL DEFAULT 0,     -- cumulative agent cost (USD) across turns
   head_commit    TEXT,
   pending_payload TEXT,                    -- last ask_human / submit_for_review payload (JSON)
@@ -293,6 +294,11 @@ const MIGRATIONS = [
   ['turn', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   ['turn', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   ['turn', 'cache_creation_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  // How much context this task's Claude Code session is currently holding — a
+  // *level*, not a total like every other column above, so it's overwritten per
+  // assistant message rather than added to. Task-only: the session outlives any
+  // one turn (see sessionContext in orchestrator.js).
+  ['task', 'context_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   // Manual nav-rail position (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown move the
   // selected project up/down). Nullable here for the same ALTER-TABLE-can't-
   // backfill reason as task.project_id above — migrateProjectOrder() below
