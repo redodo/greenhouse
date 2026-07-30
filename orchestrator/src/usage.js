@@ -1,4 +1,4 @@
-// Claude subscription usage limits (5h session / weekly / weekly Fable),
+// Claude subscription usage limits (5h session / weekly),
 // fetched from the same account-usage endpoint Claude Code's own CLI and
 // claude.ai's "Usage limits" settings page read from — there is no public,
 // documented API for this. The endpoint and its Bearer-token auth were
@@ -28,21 +28,11 @@ function bucket(raw) {
   return { utilization: raw.utilization, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null };
 }
 
-// The CLI's own code destructures `five_hour`/`seven_day`/`seven_day_opus`/
-// `seven_day_sonnet` by name (confirmed), but never a distinct weekly-Fable
-// bucket — so its exact key is unconfirmed. Try the spellings that would
-// match the opus/sonnet pattern; fall back to unavailable rather than guess
-// wrong and show a number that isn't really Fable's.
-function fableBucket(body) {
-  return bucket(body.seven_day_fable ?? body.fable ?? body.seven_day?.fable ?? null);
-}
-
 export function normalizeUsage(body) {
   return {
     fetchedAt: Date.now(),
     session: bucket(body.five_hour),
     week: bucket(body.seven_day),
-    fable: fableBucket(body || {}),
   };
 }
 

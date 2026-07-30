@@ -30,7 +30,7 @@ describe('UsageBars error states', () => {
   });
 
   it('renders a clean explanation for the usage-scope error instead of the raw message', async () => {
-    installApi({ fetchedAt: 1, session: null, week: null, fable: null, error: SCOPE_ERROR });
+    installApi({ fetchedAt: 1, session: null, week: null, error: SCOPE_ERROR });
     render(<UsageBars />);
     await hoverWidget();
 
@@ -38,7 +38,7 @@ describe('UsageBars error states', () => {
   });
 
   it('still offers to add an account when none is configured', async () => {
-    installApi({ fetchedAt: null, session: null, week: null, fable: null, error: 'no Claude account configured' });
+    installApi({ fetchedAt: null, session: null, week: null, error: 'no Claude account configured' });
     const onOpenToken = vi.fn();
     render(<UsageBars onOpenToken={onOpenToken} />);
     await hoverWidget();
@@ -48,7 +48,7 @@ describe('UsageBars error states', () => {
   });
 
   it('falls back to the generic wrapper for an unrecognized error', async () => {
-    installApi({ fetchedAt: 1, session: null, week: null, fable: null, error: 'usage fetch failed: HTTP 500 — boom' });
+    installApi({ fetchedAt: 1, session: null, week: null, error: 'usage fetch failed: HTTP 500 — boom' });
     render(<UsageBars />);
     await hoverWidget();
 

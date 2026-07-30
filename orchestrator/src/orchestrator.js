@@ -370,12 +370,12 @@ export class Orchestrator extends EventEmitter {
     this._lspProjectServers = new Map();
     // Lazily set by mcpServerDir() the first time a container is started.
     this._mcpServerSnapshotDir = null;
-    // Cached subscription usage limits (5h/weekly/weekly-Fable) for the
+    // Cached subscription usage limits (5h/weekly) for the
     // default account — see refreshUsage()/usage.js. Populated on start() and
     // refreshed on a timer, so a fresh renderer window gets the last-known
     // values immediately from getUsage() instead of waiting on a network round
     // trip.
-    this.usage = { fetchedAt: null, session: null, week: null, fable: null, error: null };
+    this.usage = { fetchedAt: null, session: null, week: null, error: null };
     // Cached Claude Code CLI version-freshness check (installed-in-image vs.
     // npm's `latest`) — same cache-then-poll shape as `usage` above, see
     // refreshClaudeUpdate()/claude-version.js.
@@ -2558,7 +2558,7 @@ export class Orchestrator extends EventEmitter {
     this.refreshUsage(); // new/changed account → don't wait for the poll timer
   }
 
-  // ---- usage limits (subscription 5h/weekly/weekly-Fable, usage.js) --------
+  // ---- usage limits (subscription 5h/weekly, usage.js) --------------------
   //
   // Polled on a timer (start()/stop()) and refreshed on demand (accounts
   // changing, or the sidebar's manual refresh). Prefers a 'login' account if

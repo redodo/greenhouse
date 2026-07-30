@@ -8,7 +8,7 @@ export type TokenStatus = {
   savedAt?: number;
 };
 
-// One subscription usage-limit bucket (5h session / weekly / weekly Fable) —
+// One subscription usage-limit bucket (5h session / weekly) —
 // see orchestrator/src/usage.js. null when the underlying data isn't
 // available (no matching bucket in the response, or the endpoint hasn't
 // been fetched yet).
@@ -17,7 +17,6 @@ export type UsageStatus = {
   fetchedAt: number | null;
   session: UsageBucket | null;
   week: UsageBucket | null;
-  fable: UsageBucket | null;
   error: string | null;
 };
 

@@ -1176,8 +1176,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex: 1;
 }
 
-/* Usage limits widget (sidebar): three thin bars in the nav rail (5h session /
-   weekly / weekly Fable) — see UsageBars.tsx. Sits as a .rail-item so it shares
+/* Usage limits widget (sidebar): two thin bars in the nav rail (5h session /
+   weekly) — see UsageBars.tsx. Sits as a .rail-item so it shares
    the hover treatment, but it's a plain div (no click action of its own; the
    detail is hover-only). */
 .usage-mini {
@@ -1222,14 +1222,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-weight: 600;
   font-size: 13px;
   margin-bottom: 10px;
-}
-.usage-popover-section {
-  font-weight: 600;
-  color: var(--muted);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin: 12px 0 6px;
 }
 .usage-row {
   margin-bottom: 8px;

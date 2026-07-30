@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { UsageBucket, UsageStatus } from './env';
 
-// Sidebar usage widget: three thin progress bars (5h session / weekly / weekly
-// Fable) in the nav rail, with a detail popover on hover — mirrors claude.ai's
+// Sidebar usage widget: two thin progress bars (5h session / weekly) in the
+// nav rail, with a detail popover on hover — mirrors claude.ai's
 // own "Usage limits" settings page. Data comes from the same undocumented
 // account-usage endpoint that page and the Claude Code CLI itself read from
 // (orchestrator/src/usage.js); a bucket is `null` whenever that data isn't
@@ -85,7 +85,7 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
   const showPopover = () => {
     const r = ref.current?.getBoundingClientRect();
     if (!r) return;
-    const estHeight = 280;
+    const estHeight = 220;
     setPos({ top: Math.max(8, Math.min(r.top, window.innerHeight - estHeight - 12)), left: r.right + 8 });
     setHover(true);
   };
@@ -103,7 +103,6 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
   const rows: { label: string; bucket: UsageBucket | null }[] = [
     { label: '5h', bucket: usage?.session ?? null },
     { label: 'weekly', bucket: usage?.week ?? null },
-    { label: 'fable', bucket: usage?.fable ?? null },
   ];
 
   return (
@@ -142,9 +141,7 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
 
             <UsageRow title="Current session" bucket={usage?.session ?? null} />
 
-            <div className="usage-popover-section">Weekly limits</div>
-            <UsageRow title="All models" bucket={usage?.week ?? null} />
-            <UsageRow title="Fable" bucket={usage?.fable ?? null} />
+            <UsageRow title="Weekly (all models)" bucket={usage?.week ?? null} />
 
             {usage?.error && (
               <div className="usage-popover-error">
