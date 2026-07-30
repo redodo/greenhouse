@@ -11,6 +11,7 @@ import { TaskSuggestionStrip } from './TaskSuggestion';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
+import { ThreadSnippet, type ThreadCode } from './thread-code';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -163,10 +164,11 @@ function parsePayload(msg?: Message): any {
 // One time-stamped comment in the conversation. The activity that prepared an
 // agent's reply is its own standalone card in the timeline (see the 'activity'
 // branch in the render loop below), not nested in here; review messages still
-// carry their code threads.
-function MessageCard({
+// carry their code threads — each with the code it was left on.
+export function MessageCard({
   msg,
   threads,
+  threadCode,
   previews,
   suggestions,
   taskId,
@@ -176,6 +178,8 @@ function MessageCard({
 }: {
   msg: Message;
   threads: Thread[];
+  // Each thread's commented lines, keyed by thread id (ReviewMeta.threadCode).
+  threadCode?: Record<string, ThreadCode>;
   previews: Preview[];
   suggestions: TaskSuggestion[];
   taskId: string;
@@ -226,22 +230,63 @@ function MessageCard({
       {msgThreads.length > 0 && (
         <div className="msg-card-threads">
           {msgThreads.map((t) => (
-            <div className="convo-item" key={t.id}>
-              <button className="convo-loc" onClick={onOpenFiles} title="Open in Files changed">
-                <code>{t.anchor_file}</code>
-                <span>
-                  {t.anchor_start_line != null
-                    ? `lines ${t.anchor_start_line}–${t.anchor_line}`
-                    : `line ${t.anchor_line}`}
-                  {t.anchor_side === 'LEFT' ? ' (old)' : ''}
-                </span>
-              </button>
-              {/* refreshes ride the thread:updated events ReviewView already handles */}
-              <ThreadCard thread={t} taskId={taskId} onReload={() => {}} readOnly={readOnly} />
-            </div>
+            <ConvoThread
+              key={t.id}
+              thread={t}
+              code={threadCode?.[t.id]}
+              taskId={taskId}
+              readOnly={readOnly}
+              onOpenFiles={onOpenFiles}
+            />
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// One review thread in the conversation: where it is, the code it's on, then the
+// discussion — a single block, fused by the shared borders in `.convo-item`.
+// Resolved threads collapse to their summary bar, and the snippet collapses with
+// them (a closed conversation shouldn't spend the timeline's height on code);
+// expanding the card brings it back, so ThreadCard reports its collapsed-ness
+// here rather than this deciding it a second time.
+function ConvoThread({
+  thread,
+  code,
+  taskId,
+  readOnly,
+  onOpenFiles,
+}: {
+  thread: Thread;
+  code: ThreadCode | undefined;
+  taskId: string;
+  readOnly: boolean;
+  onOpenFiles: () => void;
+}): React.ReactElement {
+  // Seeded from the thread's own status so a resolved thread never renders its
+  // snippet for a frame before the card reports back.
+  const [collapsed, setCollapsed] = useState(thread.status === 'resolved');
+  return (
+    <div className="convo-item">
+      <button className="convo-loc" onClick={onOpenFiles} title="Open in Files changed">
+        <code>{thread.anchor_file}</code>
+        <span>
+          {thread.anchor_start_line != null
+            ? `lines ${thread.anchor_start_line}–${thread.anchor_line}`
+            : `line ${thread.anchor_line}`}
+          {thread.anchor_side === 'LEFT' ? ' (old)' : ''}
+        </span>
+      </button>
+      {!collapsed && <ThreadSnippet taskId={taskId} thread={thread} code={code} />}
+      {/* refreshes ride the thread:updated events ReviewView already handles */}
+      <ThreadCard
+        thread={thread}
+        taskId={taskId}
+        onReload={() => {}}
+        readOnly={readOnly}
+        onCollapsedChange={setCollapsed}
+      />
     </div>
   );
 }
@@ -1527,6 +1572,7 @@ export default function RequestDetail({
                           key={entry.msg.id}
                           msg={entry.msg}
                           threads={meta?.threads ?? []}
+                          threadCode={meta?.threadCode}
                           previews={
                             entry.msg.kind === 'submission' && entry.msg.turn_id
                               ? previews.filter((p) => p.turn_id === entry.msg.turn_id)

@@ -27,7 +27,21 @@ agent responds to. This document defines the persistent data model and the
   made the diff show already-landed commits as if they were the task's own.
 - **Thread** — an anchored conversation. Created by a human comment; replies
   (human or agent) append. Carries an **immutable anchor** and a derived
-  **display position**.
+  **display position**. It renders in two places: inline under its line in the
+  diff, and in the request's conversation timeline as part of the review that
+  submitted it — there too with **the code it was left on** (line-numbered and
+  syntax-highlighted), cut out of the same diff at the derived display position.
+  Nothing stores that snippet: like the display position it is recomputed from
+  the current diff, and falls back to reading the range from the task's clone
+  when the diff doesn't carry those lines (a comment on expanded context).
+  Highlighting runs over the whole containing hunk (the clone fallback: over a
+  lead-in above the range) before the range is cut out of the result, so a
+  snippet starting inside a template literal or block comment is coloured as the
+  diff colours the very same lines — highlighting a bare window of a file in
+  isolation is what gets that wrong. A **resolved** thread collapses in the
+  timeline as it does in the diff (§5), and the snippet collapses with it:
+  a closed conversation costs one summary bar, and expanding it shows the code
+  again.
 - **Comment** — one message in a thread. Author is `human` or `agent`. `body`
   is Markdown and may embed screenshots as `data:` URI images, or link a
   Markdown doc the reader opens rendered in a side sheet — see

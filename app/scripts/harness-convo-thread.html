@@ -1,0 +1,52 @@
+<!doctype html>
+<!--
+  Harness for a submitted review as the conversation shows it (MessageCard in
+  src/renderer/src/RequestDetail.tsx). Like harness-thread-card.html it mounts
+  the REAL component and loads the real production stylesheet
+  (src/renderer/src/styles.css) — the location header, the code snippet and the
+  thread card are the actual production code, not a port — so the commented
+  lines can be screenshot without a live orchestrator + a task under review.
+  The referenced ./harness-convo-thread.bundle.{js,css} are built on the fly by
+  scripts/screenshot-convo-thread.sh (esbuild, gitignored output); it is not
+  checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <!-- built alongside the bundle by screenshot-convo-thread.sh: the CSS the
+         renderer's own modules import, highlight.js's token palette above all -->
+    <link rel="stylesheet" href="./harness-convo-thread.bundle.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        display: flex;
+        align-items: flex-start;
+        gap: 20px;
+        padding: 20px;
+      }
+      /* min-width: 0 because .harness is a row flex: without it a column's
+         min-content width (the code snippet's) would let it grow past 560px,
+         which the app's own block-laid-out, max-width:860px timeline can't do. */
+      .harness-col {
+        width: 560px;
+        min-width: 0;
+      }
+      .harness-caption {
+        padding: 0 0 10px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-convo-thread.bundle.js"></script>
+  </body>
+</html>

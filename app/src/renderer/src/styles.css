@@ -3398,6 +3398,54 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .convo-item .thread {
   border-radius: 0 0 8px 8px;
 }
+/* The commented code between the location header and the thread card: another
+   fused slice of the same block (square corners, shared side borders). Renders
+   through the shared <CodeView>, so `.convo-snippet-view` only compacts the
+   `.lines` grid the way `.lsp-snippet-view` does for the peek sheets — long
+   lines wrap as they do in the diff rather than scrolling sideways, which is
+   what `min-width: 0` is for: the flex chain down from .msg-card-threads would
+   otherwise let the code's min-content width push the whole card wider. */
+.convo-snippet {
+  min-width: 0;
+  background: var(--code-bg);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-top: 1px solid var(--border);
+}
+.convo-snippet .codeview {
+  padding: 4px 0;
+}
+.lines.convo-snippet-view {
+  background: transparent;
+}
+.convo-snippet-view td.ln {
+  width: 1%;
+  min-width: 4ch;
+  padding: 0 8px;
+  background: transparent;
+  border-right: none;
+  color: var(--muted);
+}
+.convo-snippet-view td.code {
+  padding: 0 12px 0 6px;
+}
+.convo-snippet-more {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 2px 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.convo-snippet-more:hover {
+  background: var(--accent);
+  color: var(--bg);
+}
 .request p {
   margin: 0;
   white-space: pre-wrap;

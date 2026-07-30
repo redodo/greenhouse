@@ -103,18 +103,30 @@ export type CodeViewProps = {
   // When true, the file has no trailing newline — draw the end-of-file
   // indicator on the last rendered line (mirrors the diff view's marker).
   noTrailingNewline?: boolean;
+  // Already-highlighted HTML, one entry per line of `lines`, used instead of
+  // highlighting them here. For a *window* of a file, whose grammar state
+  // depends on text above it that isn't being shown: the caller highlights the
+  // wider context in one pass and hands down just this window's lines, so a
+  // snippet opening inside a template literal or block comment is coloured the
+  // way the same code is in the diff — see thread-code.tsx.
+  html?: string[];
 };
 
 export type CodeMark = { line: number; ranges: [number, number][]; className: string };
 
 export default forwardRef<HTMLDivElement, CodeViewProps>(function CodeView(
-  { lines, lang, startLine = 1, targetLine, tableClassName, marks, lsp, noTrailingNewline },
+  { lines, lang, startLine = 1, targetLine, tableClassName, marks, lsp, noTrailingNewline, html: given },
   ref,
 ) {
   // Highlight the whole content in one pass, then index per line — preserves
   // multi-line comments/strings and <script> sub-language state, unlike
-  // per-line highlighting.
-  const html = useMemo(() => highlightAllLines(lines.join('\n'), lang), [lines, lang]);
+  // per-line highlighting. Skipped entirely when the caller already highlighted
+  // these lines against their wider context (`html`).
+  const own = useMemo(
+    () => (given ? [] : highlightAllLines(lines.join('\n'), lang)),
+    [given, lines, lang],
+  );
+  const html = given ?? own;
   return (
     <div className="codeview" ref={ref}>
       <table className={`lines ${tableClassName ?? ''}`}>

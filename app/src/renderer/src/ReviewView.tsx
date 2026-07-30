@@ -16,6 +16,7 @@ import ChecksTab from './ChecksTab';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { summarize } from './textPreview';
 import CheckOutputSheet from './CheckOutputSheet';
+import { threadCodeMap, type ThreadCode } from './thread-code';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -507,6 +508,10 @@ export type ReviewMeta = {
   deletions: number;
   pending: number;
   threads: Thread[]; // full threads, rendered as the Conversation timeline
+  // Each thread's commented lines, cut out of this diff — the Conversation shows
+  // the code under every comment (see thread-code.tsx), and this is the only
+  // place that has the diff to cut it from.
+  threadCode: Record<string, ThreadCode>;
   diffError: string | null; // set when the diff/commit-list computation failed
 };
 
@@ -646,6 +651,7 @@ export default function ReviewView({
         deletions,
         pending: r.threads.filter((t) => t.submitted === 0).length,
         threads: r.threads,
+        threadCode: threadCodeMap(r.diff.files, r.threads),
         diffError: r.diffError,
       });
       startRender(() => setReview(r));
@@ -2252,11 +2258,17 @@ export function ThreadCard({
   taskId,
   onReload,
   readOnly,
+  onCollapsedChange,
 }: {
   thread: Thread;
   taskId: string;
   onReload: () => void;
   readOnly: boolean;
+  // Told whether the card is currently collapsed to its resolved summary bar,
+  // for chrome the *caller* renders around it and that collapsing should take
+  // with it — the conversation's code snippet above the card (RequestDetail's
+  // ConvoThread). The collapse itself stays this card's own state.
+  onCollapsedChange?: (collapsed: boolean) => void;
 }): React.ReactElement {
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
@@ -2271,6 +2283,10 @@ export function ThreadCard({
     if (isResolved && !wasResolved.current) setExpanded(false);
     wasResolved.current = isResolved;
   }, [thread.status]);
+  const collapsed = thread.status === 'resolved' && !expanded;
+  useEffect(() => {
+    onCollapsedChange?.(collapsed);
+  }, [collapsed, onCollapsedChange]);
 
   const sendReply = async () => {
     const body = replyAttach.withAttachments(reply);
@@ -2307,7 +2323,7 @@ export function ThreadCard({
 
   // Resolved threads collapse to a single summary bar (GitHub-style) until
   // explicitly expanded.
-  if (thread.status === 'resolved' && !expanded) {
+  if (collapsed) {
     const last = thread.comments[thread.comments.length - 1];
     return (
       <div className="thread resolved collapsed">
