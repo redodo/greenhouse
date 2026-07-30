@@ -67,11 +67,16 @@ error in a test or in a `scripts/` capture harness — keep it green. Whole
 no `as Task` assertion) so a new column fails there once instead of drifting
 across every test's and harness's own literal.
 
-Inside a task container that `bun install` is offline and takes ~1s: this repo's
-[`.greenhouse/Containerfile`](./.greenhouse/Containerfile) pre-installs `app/`'s
-dependencies at image-build time from the lockfile the orchestrator stages into
-the build context, so the clone's install resolves entirely from the image's
-package cache (see [`container-sandbox.md`](./design/container-sandbox.md) §3.1).
+Inside a task container the clone has **no `app/node_modules` yet** — run `bun
+install` in `app/` before the first typecheck/build/test, or `tsc` fails with
+"Cannot find type definition file for 'node'". It's cheap and needs no network:
+this repo's [`.greenhouse/Containerfile`](./.greenhouse/Containerfile) warms Bun's
+package cache at image-build time from the lockfile the orchestrator stages into
+its build context, so the install resolves entirely from disk (measured 1.99s in
+a task container, zero bytes fetched). What the image can't do is ship the
+`node_modules` itself: `/workspace` is a bind mount the clone is created in at
+container start, so nothing baked at the clone's path is visible to a task (see
+[`container-sandbox.md`](./design/container-sandbox.md) §3.1).
 
 If `bun run dev` fails with "Electron uninstall" (a Node ≥26 extraction bug),
 run `bash scripts/fix-electron-install.sh` once after install (see the script's
