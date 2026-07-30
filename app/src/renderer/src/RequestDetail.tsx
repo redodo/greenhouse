@@ -6,6 +6,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel, fmtTokens } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { agentStatus } from './agent-status';
+import { countComments, hasNoDiff, hasReviewableHead, shouldShowLiveActivity } from './request-derived';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
 import { TaskSuggestionStrip } from './TaskSuggestion';
@@ -1036,35 +1037,9 @@ export default function RequestDetail({
   // Current agent status, shown as the activity box title.
   const status = agentStatus(task);
 
-  // The review is shown once the task has produced a reviewable head, and it
-  // stays shown while the agent re-works submitted comments.
-  const inReview =
-    task.lifecycle === 'AWAITING_REVIEW' ||
-    task.lifecycle === 'ADOPTED' ||
-    task.lifecycle === 'MERGED' ||
-    (['WORKING', 'REBASING'].includes(task.lifecycle) && !!task.head_commit);
-
-  // Commits/Checks/Files changed have nothing to show until there's a diff —
-  // disable them rather than let them open to an empty tab. Once the task has
-  // ever produced a reviewable head, `meta` keeps reflecting that diff (it
-  // doesn't reset just because the agent is back to WORKING for another round
-  // of comments), so this only fires for a genuinely empty diff, never for
-  // pre-existing changes mid re-work. A failed diff/commit-list computation
-  // (meta.diffError) also reports commits===0 && files===0, but that's not an
-  // empty diff — it's a bug the reviewer needs to see, so it must not be
-  // treated the same as "nothing to show" (which would hide the diffError
-  // banner behind a disabled tab).
-  const noDiff = !inReview || (meta != null && meta.commits === 0 && meta.files === 0 && !meta.diffError);
-
-  // Conversation tab badge: every top-level message except the initial
-  // request and lightweight timeline actions (rebases, integration events),
-  // plus every comment in every review thread (mirrors "Files changed"/"Commits"
-  // showing meta's counts once loaded).
-  const commentCount = conversationLoading
-    ? null
-    : messages.filter((m) => m.kind !== 'request' && m.kind !== 'rebase' && m.kind !== 'integration')
-        .length +
-      (meta?.threads ?? []).reduce((sum, t) => sum + t.comments.length, 0);
+  const inReview = hasReviewableHead(task);
+  const noDiff = hasNoDiff(task, meta);
+  const commentCount = countComments(messages, meta, conversationLoading);
   // Whether the adopt/merge outcome is already in the timeline (as an integration
   // event); if not — an older task integrated before that existed — fall back to
   // the static banner below.
@@ -1155,21 +1130,13 @@ export default function RequestDetail({
       looseActivity.push(it);
     }
   }
-  // The running turn already replied (its message exists in the conversation)
-  // once it has no loose activity left of its own — run_state just hasn't
-  // flipped back to idle yet because the CLI process is still exiting. Without
-  // this check, that reply's message card and a redundant "still working" box
-  // briefly show at the same time for the same turn.
   const latestMessage = messages[messages.length - 1];
-  const currentTurnAlreadyReplied =
-    latestMessage?.author === 'agent' && !!latestMessage.turn_id && looseActivity.length === 0;
-  const showLive =
-    (running && !currentTurnAlreadyReplied) ||
-    !!task.paused ||
-    task.run_state === 'blocked' ||
-    task.lifecycle === 'FAILED' ||
-    // legacy tasks: no turn-linked messages at all → show the whole feed
-    (looseActivity.length > 0 && referencedTurns.size === 0);
+  const showLive = shouldShowLiveActivity(task, {
+    alreadyReplied:
+      latestMessage?.author === 'agent' && !!latestMessage.turn_id && looseActivity.length === 0,
+    looseCount: looseActivity.length,
+    referencedCount: referencedTurns.size,
+  });
 
   // The finished timeline, merged from two independent sources (messages and
   // per-turn activity) and sorted by when each entry was actually created —

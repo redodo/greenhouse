@@ -17,11 +17,13 @@ import type {
   Commit,
   Config,
   DiffFile,
+  Message,
   Project,
   Review,
   Task,
   Thread,
 } from './env';
+import type { ReviewMeta } from './ReviewView';
 
 export function makeTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -136,6 +138,37 @@ export function makeCommit(overrides: Partial<Commit> = {}): Commit {
     author: 'agent',
     date: 'today',
     body: '',
+    ...overrides,
+  };
+}
+
+export function makeMessage(overrides: Partial<Message> = {}): Message {
+  return {
+    id: 'm1',
+    task_id: 't1',
+    author: 'agent',
+    kind: 'reply',
+    body: 'hello',
+    payload: null,
+    turn_id: null,
+    created_at: 0,
+    ...overrides,
+  };
+}
+
+// The *derived* review meta RequestDetail gets back from ReviewView (counts +
+// threads for the tabs and badges), not the `Review` the API returns.
+export function makeReviewMeta(overrides: Partial<ReviewMeta> = {}): ReviewMeta {
+  return {
+    commits: 1,
+    commitShas: ['deadbeef'],
+    files: 1,
+    additions: 1,
+    deletions: 0,
+    pending: 0,
+    threads: [],
+    threadCode: {},
+    diffError: null,
     ...overrides,
   };
 }
