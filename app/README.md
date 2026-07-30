@@ -183,6 +183,20 @@ waiting for it). A prior attempt at "screenshot the app as-is" drove this via
 `playwright-core`'s Electron driver and took ~8 minutes, mostly stuck waiting
 on a hung shutdown; this path takes ~2 seconds.
 
+`screenshot-shortkeys.sh` boots the real app the same way, rather than mounting
+the component standalone the way the harnesses further down do: what it captures
+is *where in `App.tsx`'s nav rail* the Shortkeys item sits, and only the shipped
+rail can settle that.
+
+```sh
+bash scripts/screenshot-shortkeys.sh out.png   # + out-rail.png (the rail at 3x) and out.gif (hold Ctrl+/ → release)
+```
+
+It asserts as it goes — the modal has to appear on the Ctrl+/ keydown, vanish on
+the keyup, survive a click, and close on Escape — and prints the card's
+scrollHeight/clientHeight, so a shortcut added to `shortkeys.ts` that no longer
+fits shows up here instead of as a silently clipped last section.
+
 ## Recording a UI animation (headless)
 
 ```sh

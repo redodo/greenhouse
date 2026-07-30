@@ -1174,6 +1174,25 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .rail-spacer {
   flex: 1;
+  /* Also the anchor for the middle section's bottom-aligned tail (the
+     half-height Shortkeys item — see App.tsx): hanging it off the end of the
+     *spacer* keeps it out of the bottom cluster below, so it reads as flush with
+     that group while a newly added bottom item still lands underneath it rather
+     than between it and the rest. */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+/* Half-height rail item, for the Shortkeys tail above. A regular .rail-item is
+   ~50px tall (8+8 padding, a 20px icon, a 3px gap, its ~11px label); this drops
+   the label entirely and halves the rest — 4 + 17 + 4 = 25px. */
+.rail-item.rail-half {
+  padding: 4px 2px;
+  gap: 0;
+  border-radius: 8px;
+}
+.rail-item.rail-half .rail-icon {
+  height: 17px;
 }
 
 /* Usage limits widget (sidebar): two thin bars in the nav rail (5h session /
@@ -4042,6 +4061,93 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
   font-size: 16px;
 }
+/* Shortkeys modal (Shortkeys.tsx): the whole keyboard map, by context. Much
+   wider than the default card and flowed into columns, so ~45 bindings read as
+   one scannable sheet instead of a scroller — a reference you scan is worth the
+   width. A column *width* rather than a count, so a smaller window drops to two
+   columns (and then one) on its own instead of squeezing three into a strip too
+   narrow for the descriptions. Sections are kept whole across the break — a
+   heading stranded at the foot of a column would look like it belonged to the
+   rows above it. */
+.shortkeys-modal {
+  width: 1080px;
+}
+.sk-cols {
+  /* The count is floor((available + gap) / (width + gap)), and `available` is
+     what's left of the card after 90vw clamps it — so this is set low enough to
+     still yield three columns on a ~1100px-wide window, the narrowest the app
+     realistically opens at. Two of the 45 rows wrap at the ~300px that gives
+     them; a third column is worth two wrapped rows, since it's what makes the
+     whole map fit without a scroll. */
+  columns: 290px;
+  column-gap: 26px;
+  margin-top: 10px;
+}
+.sk-section {
+  break-inside: avoid;
+  margin: 0 0 9px;
+}
+.sk-section h3 {
+  margin: 0 0 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.sk-where {
+  font-weight: 400;
+  color: var(--muted);
+}
+/* Dense on purpose: the whole map has to clear .modal's 90vh at a laptop-height
+   window without turning into a scroller, and a shortcut sheet is scanned by eye
+   rather than read line by line.
+
+   Wrapping, so the widest rows (Ctrl+Shift+J *or* Ctrl+PageDown) drop their keys
+   onto a second line instead of squeezing the description into a one-word-per-
+   line column. */
+.sk-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  padding: 1px 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.sk-what {
+  color: var(--text);
+}
+.sk-note,
+.sk-or {
+  color: var(--muted);
+}
+/* The keys column: pushed right (rather than `space-between` on the row, which
+   the wrap above would leave stranded on its own line) so the chords line up
+   into a readable stripe even though each description runs a different length. */
+.sk-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-left: auto;
+}
+.sk-or {
+  font-size: 10px;
+}
+.shortkeys-modal kbd {
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  /* thicker bottom edge: the one keycap-ish cue, cheap enough not to need a
+     gradient or shadow to sell it */
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--panel2);
+  color: var(--text);
+  white-space: nowrap;
+}
+
 /* Configuration modal/popout: wider card so the sidebar + content two-column
    layout below has room, similar to Claude's settings menu. Fixed height (not
    just max-height) so switching sections doesn't resize the card — the nav

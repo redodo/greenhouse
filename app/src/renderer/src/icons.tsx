@@ -194,6 +194,35 @@ export function PlusIcon(): React.ReactElement {
   );
 }
 
+// Shortkeys nav-rail icon: a keyboard — a key row of dots over a spacebar.
+// Drawn at 15px rather than the rail's usual 18–19, since it sits in the
+// half-height .rail-half item at the foot of the middle section (see
+// Shortkeys.tsx) and a full-size glyph would overflow it.
+export function ShortkeysIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2" y="5.5" width="20" height="13" rx="2.5" />
+      {/* keys: near-zero-length strokes, rendered as dots by strokeLinecap="round"
+          (`h.01` rather than a literal `h0` — a truly empty subpath is allowed to
+          paint nothing) */}
+      <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01" />
+      {/* spacebar */}
+      <path d="M7.5 14.5h9" />
+    </svg>
+  );
+}
+
 // "No newline at end of file" marker: a circle with a minus, shown at the end
 // of the last line of a file that lacks a trailing newline (code + diff views).
 export function NoNewlineIcon(): React.ReactElement {

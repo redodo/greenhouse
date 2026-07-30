@@ -11,6 +11,7 @@ import React, {
 import type { Config, Project, Task, TaskUpdate, TaskUsage, TokenStatus } from './env';
 import UsageBars from './UsageBars';
 import ClaudeCodeUpdate from './ClaudeCodeUpdate';
+import Shortkeys from './Shortkeys';
 import ServerCrashBanner from './ServerCrashBanner';
 import ErrorBoundary from './ErrorBoundary';
 import { LIFECYCLE_COLORS } from './lifecycle';
@@ -1186,7 +1187,13 @@ export default function App(): React.ReactElement {
             <span className="rail-label">Add</span>
           </button>
         </div>
-        <div className="rail-spacer" />
+        {/* The middle section's tail rather than a bottom item: pinning Shortkeys
+            to the end of the *spacer* leaves it flush above the bottom cluster
+            without joining it, so a bottom item added later lands below it and
+            can never wedge itself between these two groups. */}
+        <div className="rail-spacer">
+          <Shortkeys />
+        </div>
         <ClaudeCodeUpdate />
         <UsageBars onOpenToken={() => setShowToken(true)} />
         <button

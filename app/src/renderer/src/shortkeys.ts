@@ -1,0 +1,146 @@
+// Every keyboard binding in the app, grouped by the context it applies in —
+// the data behind the Shortkeys modal (Shortkeys.tsx). Kept as plain data in
+// its own module so the list is one greppable place to update when a handler is
+// added or moved, rather than prose buried in JSX.
+//
+// This is documentation, not wiring: each entry has to be kept in step with the
+// handler that actually implements it. Where a binding lives:
+//   - global / project / main tabs .. App.tsx's keydown effects
+//   - window-level (zoom, reload, fullscreen, DevTools) .. src/main/index.ts's
+//     before-input-event handlers
+//   - requests list .. App.tsx; request page tabs .. RequestDetail.tsx
+//   - files changed .. ReviewView.tsx; codebase .. CodebaseTree/CodebaseSearch/
+//     CodebaseFileView.tsx
+//   - editor bindings .. richtext.tsx; sheet/overlay Escape .. sheet-stack.tsx,
+//     ImageModal.tsx
+//
+// Modifier spelling is literal about what the handler accepts. `Mod` is the
+// platform's own primary modifier, for the handlers that test
+// `e.ctrlKey || e.metaKey` and so work with either — it renders as ⌘ on a Mac and
+// Ctrl everywhere else. A chord that says `Ctrl` outright means exactly that: ⌘ is
+// explicitly rejected (most of App.tsx's rail navigation, and everything
+// main-process, which reads `input.control`), so on a Mac those still read Ctrl
+// rather than claiming a ⌘ chord that does nothing.
+
+export type Shortkey = {
+  /** Equivalent chords for the same action, rendered as "A or B". One <kbd> per
+      chord, `+` and all — the separators ride inside the keycap rather than
+      between three of them, which is both tighter and easier to read. */
+  chords: string[];
+  what: string;
+  /** A narrower condition than the section heading already implies. */
+  note?: string;
+};
+
+// True on macOS. `navigator.platform` is deprecated but still the most direct
+// answer in Chromium ('MacIntel'); the userAgent is the fallback. Read once —
+// the OS doesn't change under a running window — and false under jsdom, so the
+// component tests see a stable 'Ctrl'.
+const MAC = /Mac|iP(?:hone|ad|od)/.test(navigator.platform || navigator.userAgent);
+
+/** A chord with its `Mod` token resolved to this platform's modifier key. */
+export function chordLabel(chord: string): string {
+  return chord.replace(/\bMod\b/g, MAC ? '⌘' : 'Ctrl');
+}
+
+export type ShortkeySection = {
+  title: string;
+  /** Where the section's bindings apply, when the title alone is ambiguous. */
+  where?: string;
+  keys: Shortkey[];
+};
+
+export const SHORTKEY_SECTIONS: ShortkeySection[] = [
+  {
+    title: 'Global',
+    where: 'anywhere in the main window',
+    keys: [
+      { chords: ['R'], what: 'New request' },
+      { chords: ['C'], what: 'Open Configuration' },
+      { chords: ['U'], what: 'Usage limits', note: 'hold' },
+      { chords: ['Mod+/'], what: 'Shortkey list', note: 'hold' },
+      { chords: ['Escape'], what: 'Close the topmost overlay' },
+    ],
+  },
+  {
+    title: 'Projects & tabs',
+    where: 'the nav rail and Requests / Codebase',
+    keys: [
+      { chords: ['Ctrl+J', 'Ctrl+Shift+↓'], what: 'Next project' },
+      { chords: ['Ctrl+K', 'Ctrl+Shift+↑'], what: 'Previous project' },
+      { chords: ['Ctrl+Shift+J', 'Ctrl+PageDown'], what: 'Move project down' },
+      { chords: ['Ctrl+Shift+K', 'Ctrl+PageUp'], what: 'Move project up' },
+      { chords: ['Ctrl+L', 'Ctrl+Shift+→'], what: 'Next main tab' },
+      { chords: ['Ctrl+H', 'Ctrl+Shift+←'], what: 'Previous main tab' },
+    ],
+  },
+  {
+    title: 'Requests list',
+    where: 'the sidebar, on the Requests tab',
+    keys: [
+      { chords: ['J', 'Ctrl+↓'], what: 'Next request' },
+      { chords: ['K', 'Ctrl+↑'], what: 'Previous request' },
+    ],
+  },
+  {
+    title: 'Request page',
+    keys: [
+      { chords: ['L', 'Ctrl+→'], what: 'Next tab' },
+      { chords: ['H', 'Ctrl+←'], what: 'Previous tab' },
+    ],
+  },
+  {
+    title: 'Files changed',
+    where: 'the review diff',
+    keys: [
+      { chords: ['F'], what: 'Show / hide the file sidebar' },
+      { chords: ['D'], what: 'Toggle unified / split diff' },
+      { chords: ['N'], what: 'Next commit', note: 'viewing one commit' },
+      { chords: ['P'], what: 'Previous commit', note: 'viewing one commit' },
+      { chords: ['Mod+F'], what: 'Search in the diff' },
+      { chords: ['Enter'], what: 'Next match', note: 'in the search box' },
+      { chords: ['Shift+Enter'], what: 'Previous match', note: 'in the search box' },
+    ],
+  },
+  {
+    title: 'Codebase',
+    keys: [
+      { chords: ['/'], what: 'Focus the search box' },
+      { chords: ['J'], what: 'Next file or match' },
+      { chords: ['K'], what: 'Previous file or match' },
+      { chords: ['Space'], what: 'Expand / collapse the folder' },
+      { chords: ['Mod+F'], what: 'Find in the open file' },
+    ],
+  },
+  {
+    title: 'Writing',
+    where: 'a request, reply or review comment',
+    keys: [
+      { chords: ['Mod+Enter'], what: 'Send' },
+      { chords: ['Mod+B'], what: 'Bold' },
+      { chords: ['Mod+I'], what: 'Italic' },
+      { chords: ['Mod+Shift+X'], what: 'Strikethrough' },
+      { chords: ['Mod+Shift+C'], what: 'Inline code' },
+    ],
+  },
+  {
+    title: 'Sheets & overlays',
+    keys: [
+      { chords: ['Escape'], what: 'Step back one sheet or overlay' },
+      { chords: ['Escape'], what: 'Leave a deep dive’s composer', note: 'again to close' },
+      { chords: ['←', '→'], what: 'Previous / next image', note: 'viewer' },
+    ],
+  },
+  {
+    title: 'Window',
+    keys: [
+      { chords: ['Mod+W'], what: 'Close this window' },
+      { chords: ['Ctrl+R'], what: 'Reload the window', note: 'unwedges typing' },
+      { chords: ['Ctrl+='], what: 'Zoom in' },
+      { chords: ['Ctrl+-'], what: 'Zoom out' },
+      { chords: ['Ctrl+0'], what: 'Reset zoom' },
+      { chords: ['F11'], what: 'Toggle fullscreen' },
+      { chords: ['F12', 'Mod+Shift+I'], what: 'Toggle DevTools', note: 'dev mode only' },
+    ],
+  },
+];

@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Headless capture of the Shortkeys rail item and the modal behind it
+# (Shortkeys.tsx), driven against the REAL built app rather than a harness page —
+# the whole point of the change is where the item sits in App.tsx's nav rail, and
+# only the shipped rail can show that. Same Xvfb + Electron + CDP mechanism as
+# scripts/screenshot.sh; the click and the Ctrl+/ chord are real
+# Input.dispatch*Event calls, so they run the shipped handlers.
+#
+# Writes:
+#   <out>                the modal open, whole window (the full keyboard map).
+#   <out:.png=-rail.png> the rail's bottom third at 3x: the half-height item
+#                        hanging off the middle section, above the bottom cluster.
+#   <out:.png=.gif>      idle → hold Ctrl+/ → release, one loop.
+#
+# Usage: scripts/screenshot-shortkeys.sh [output.png]   (needs `bun run build`)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO_ROOT="$(cd .. && pwd)"
+source scripts/lib/harness.sh
+
+OUT="${1:-$REPO_ROOT/.agent/attachments/shortkeys.png}"
+RAIL="${OUT%.*}-rail.png"
+GIF="${OUT%.*}.gif"
+mkdir -p "$(dirname "$OUT")"
+command -v ffmpeg >/dev/null || { echo "ffmpeg needed for the gif" >&2; exit 1; }
+
+[ -d out ] || { echo "no build output; run 'bun run build' first" >&2; exit 1; }
+
+harness_setup shortkeys 1280x800
+harness_start .
+
+CDP_PORT="$PORT" OUT_PATH="$OUT" RAIL_PATH="$RAIL" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
+import fs from 'node:fs';
+import { run } from './scripts/lib/cdp.mjs';
+
+await run(async (page) => {
+  for (let i = 0; i < 40 && !(await page.evalJs(`!!document.querySelector('.rail-half')`)); i++) {
+    await page.wait(250);
+  }
+
+  const open = () => page.evalJs(`!!document.querySelector('.shortkeys-modal')`);
+  // Ctrl+/ as a real key event (modifiers bit 2 = Ctrl), so the shipped window
+  // keydown/keyup pair drives the peek rather than a poked-at React state.
+  const chord = (type) => page.send('Input.dispatchKeyEvent', {
+    type, modifiers: 2, key: '/', code: 'Slash', windowsVirtualKeyCode: 191, nativeVirtualKeyCode: 191,
+  });
+
+  // 1. The rail's foot, before anything is open: the half-height item at the end
+  //    of the middle section, with the full-height bottom cluster under it. Framed
+  //    from a little above the item down to the rail's bottom edge — the empty
+  //    stretch of spacer above it carries no information at 3x.
+  const rail = JSON.parse(await page.evalJs(`(() => {
+    const nav = document.querySelector('.nav-rail').getBoundingClientRect();
+    const item = document.querySelector('.rail-half').getBoundingClientRect();
+    const y = item.top - 22;
+    return JSON.stringify({ x: nav.left, y, width: nav.width, height: nav.bottom - y });
+  })()`));
+  await page.shot(process.env.RAIL_PATH, { clip: { ...rail, scale: 3 } });
+
+  // 2. Held Ctrl+/ → the modal shows; released → it's gone again. The gif's three
+  //    frames are shot in this order, before anything is clicked: a click leaves
+  //    a focus ring on the rail item, which would make the "idle" bookends of the
+  //    loop disagree with each other.
+  const dir = process.env.FRAMEDIR;
+  await page.shot(`${dir}/f0.png`);
+  await chord('keyDown');
+  await page.wait(300);
+  if (!(await open())) throw new Error('holding Ctrl+/ did not show the shortkeys');
+  await page.shot(`${dir}/f1.png`);
+  await chord('keyUp');
+  await page.wait(300);
+  if (await open()) throw new Error('releasing Ctrl+/ did not hide the shortkeys');
+  await page.shot(`${dir}/f2.png`);
+  fs.writeFileSync(`${dir}/list.txt`,
+    ["file 'f0.png'", 'duration 0.9', "file 'f1.png'", 'duration 2.2', "file 'f2.png'", 'duration 0.9', "file 'f2.png'"].join('\n') + '\n');
+
+  // 3. Clicked open, it stays — and that's the still worth keeping.
+  await page.clickSel('.rail-half');
+  await page.wait(400);
+  if (!(await open())) throw new Error('clicking the rail item did not open the modal');
+  await page.shot(process.env.OUT_PATH);
+  // The map is meant to fit whole — print the numbers so a row added later shows
+  // up as an overflow here rather than as a silently clipped last section.
+  console.log('modal fit:', await page.evalJs(`(() => {
+    const m = document.querySelector('.shortkeys-modal');
+    return \`\${m.scrollHeight} of \${m.clientHeight}px in \${getComputedStyle(m.querySelector('.sk-cols')).columnCount} column(s), window \${innerWidth}x\${innerHeight}\`;
+  })()`));
+  await page.pressEscape();
+  await page.wait(300);
+  if (await open()) throw new Error('Escape did not close the modal');
+  console.log('wrote', process.env.OUT_PATH, 'and', process.env.RAIL_PATH);
+});
+EOF
+
+ffmpeg -y -loglevel error -f concat -safe 0 -i "$FRAMEDIR/list.txt" \
+  -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=192[p];[b][p]paletteuse=dither=none" \
+  -loop 0 "$GIF"
+echo "wrote $OUT, $RAIL and $GIF"
