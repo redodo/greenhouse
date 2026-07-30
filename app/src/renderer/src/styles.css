@@ -4038,6 +4038,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .modal.closing {
   animation: preview-modal-out 140ms var(--m3-emphasized-accelerate) forwards;
 }
+/* A modal that appears because a key is being held (the Ctrl+/ shortkey peek)
+   skips the entrance entirely: the human is holding a chord to read something
+   *now*, and 200ms of scale-in is 200ms of not-yet-readable list. The same
+   reason its exit is already unanimated. Deliberately not applied to the
+   click-the-rail-item path, where the ease is what ties the card to the icon. */
+.modal-backdrop.instant,
+.modal.instant {
+  animation: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop,
   .modal,

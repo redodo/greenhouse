@@ -94,6 +94,18 @@ describe('Shortkeys rail item', () => {
     expect(modal()).toBeNull();
   });
 
+  it('skips the scale-in for a peek but keeps it for the clicked-open modal', async () => {
+    render(<Shortkeys />);
+
+    chord('keydown');
+    expect(modal()?.classList.contains('instant')).toBe(true);
+    expect(document.querySelector('.modal-backdrop')?.classList.contains('instant')).toBe(true);
+    chord('keyup');
+
+    await userEvent.click(railItem());
+    expect(modal()?.classList.contains('instant')).toBe(false);
+  });
+
   it('treats letting go of Ctrl first as a release too', () => {
     render(<Shortkeys />);
 

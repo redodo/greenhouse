@@ -9,8 +9,10 @@ import { useClosing } from './exit-anim';
 //   - click the rail item → the modal stays up until Escape/✕/backdrop (`pinned`)
 //   - hold Ctrl+/ → it shows while the key is down and hides on release (`held`),
 //     the same peek gesture UsageBars gives `u`
-// A pinned modal animates out via useClosing; a held peek just disappears, since
-// the release is the human already looking away.
+// A pinned modal animates in and out (in via CSS on mount, out via useClosing);
+// a held peek does neither — it appears in one frame because the human is
+// holding a chord to read it right now, and disappears in one because the
+// release is them already looking away.
 
 function Row({ sk }: { sk: Shortkey }): React.ReactElement {
   return (
@@ -38,11 +40,16 @@ function ShortkeysModal({
   peek,
   onClose,
 }: {
-  /** A held-key peek: no exit animation, and no way to interact with it. */
+  /** A held-key peek: no enter/exit animation, and no way to interact with it. */
   peek: boolean;
   onClose: () => void;
 }): React.ReactElement {
   const [closing, requestClose] = useClosing(onClose);
+  // Whether to skip the entrance is decided once, at mount: pinning a peek
+  // mid-hold (clicking the rail item through the pointer-transparent scrim)
+  // flips `peek` to false, and re-adding the class then would replay the
+  // scale-in over a card the human is already reading.
+  const [instant] = useState(peek);
 
   useEffect(() => {
     if (peek) return;
@@ -59,7 +66,7 @@ function ShortkeysModal({
 
   return (
     <div
-      className={`modal-backdrop${closing ? ' closing' : ''}`}
+      className={`modal-backdrop${instant ? ' instant' : ''}${closing ? ' closing' : ''}`}
       // A peek is pointer-transparent: the human is holding a key, not aiming at
       // anything, and a scrim that swallowed the next click would be a trap.
       style={peek ? { pointerEvents: 'none' } : undefined}
@@ -69,7 +76,7 @@ function ShortkeysModal({
       }}
     >
       <div
-        className={`modal shortkeys-modal${closing ? ' closing' : ''}`}
+        className={`modal shortkeys-modal${instant ? ' instant' : ''}${closing ? ' closing' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-head">
