@@ -153,12 +153,18 @@ code as `*.test.tsx`. Whole-`Task`/`Review` fixtures come from
 `src/renderer/src/test-fixtures.ts` rather than a literal per file — they're typed
 without an `as Task` assertion on purpose, so adding a column to `Task` breaks
 compilation in that one place instead of leaving every test's own literal quietly
-stale (which is how five `Review` fixtures ended up missing `baseRemote`). Vitest
-transpiles without typechecking, so that only shows up under:
+stale (which is how five `Review` fixtures ended up missing `baseRemote`). The
+capture harnesses under `scripts/` build their fixtures from the same module, for
+the same reason. Vitest transpiles without typechecking, and neither
+`electron-vite` nor `esbuild` reads types either, so that only shows up under:
 
 ```sh
-bun run typecheck   # tsc --noEmit over both projects (main/preload, renderer)
+bun run typecheck   # tsc --noEmit over all three projects: main/preload, renderer, scripts/
 ```
+
+Keep it green — it is the only thing that catches a fixture that has drifted from
+its type, in a test or in a harness. (Four screenshot scripts had been failing for
+weeks on a harness still stubbing `lspQuery` with the pre-`status` LSP shape.)
 
 ## Screenshotting the app (headless)
 
@@ -193,6 +199,20 @@ animation and a wrapped `window.setTimeout` for the JS delay that keeps a
 closing overlay mounted. Slowing only one desyncs them and the overlay
 unmounts mid-fade. Worth it because the screencast only manages ~15fps here,
 which is 2 frames of a 140ms exit.
+
+Every capture script drives Chromium through one shared module,
+`scripts/lib/cdp.mjs` — target discovery, the CDP `send()`, `evalJs`, the click/
+drag/keypress gestures, `page.shot()`, and the screencast buffer with its
+frame-picking rules. `scripts/lib/harness.sh` is its shell half (throwaway Xvfb,
+`esbuild` of a harness bundle, Electron launch, cleanup, ffmpeg). What stays in
+each script is only what makes that capture that capture:
+
+```sh
+CDP_PORT="$PORT" node --input-type=module <<'EOF'
+import { run } from './scripts/lib/cdp.mjs';
+await run(async (page) => { ... });
+EOF
+```
 
 The same screencast mechanism drives the interaction harnesses, which mount the
 real components standalone (esbuild bundle + the production stylesheet) instead
@@ -251,7 +271,16 @@ one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
 button and captures what it opens (`<out>-request.png`) — the real
 `NewRequestWindow`, pre-filled, since spawning a window is the main process's job
 and a harness page has none.
-`screenshot-snippet-request.sh` is the two-pane one: it mounts the real
+The four that mount `ReviewView` — `screenshot-review-state.sh`,
+`screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab)
+and `screenshot-snippet-request.sh` — share one harness,
+`scripts/harness-review.tsx`, whose fixture is a query parameter
+(`harness-review.html?fixture=review-state|search|search-codebase|snippet`).
+Each fixture is a diff, a task and the `window.api` answers that flow needs; a
+new review capture is an entry in its `FIXTURES` map, not another
+`.tsx`/`.html`/`.sh` trio.
+
+`screenshot-snippet-request.sh` is the two-pane one: its fixture mounts the real
 `ReviewView` *and* the real `DraftDetail` compose form side by side, because the
 gesture it captures ends somewhere else than it starts — a selection in the diff,
 the request picker under it, and the fenced snippet arriving in the draft's own

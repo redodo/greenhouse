@@ -25,103 +25,32 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
+source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/.agent/attachments/image-pan.gif}"
 mkdir -p "$(dirname "$OUT")"
 MODE=png; [[ "$OUT" == *.gif ]] && MODE=gif
 OUTBASE="${OUT%.*}"
-FRAMEDIR="$(mktemp -d)"
-DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
-PORT=$(( (RANDOM % 5000) + 20000 ))
 
-EL=node_modules/electron/dist/electron
-[ -x "$EL" ] || { echo "electron not installed; run 'bun install' first" >&2; exit 1; }
-[ -x node_modules/.bin/esbuild ] || { echo "esbuild not installed; run 'bun install' first" >&2; exit 1; }
+harness_setup screenshot-image-pan 1000x820
+harness_bundle scripts/harness-image-pan.tsx
 
-node_modules/.bin/esbuild scripts/harness-image-pan.tsx \
-  --bundle --format=iife --jsx=automatic \
-  --loader:.css=empty \
-  --outfile=scripts/harness-image-pan.bundle.js
+harness_start "$(pwd)/scripts/harness-image-pan.html"
 
-cleanup() {
-  [ -n "${ELECTRON_PID:-}" ] && kill -9 -- "-$ELECTRON_PID" 2>/dev/null
-  [ -n "${XVFB_PID:-}" ] && kill -9 "$XVFB_PID" 2>/dev/null
-  rm -f scripts/harness-image-pan.bundle.js
-  rm -rf "$FRAMEDIR"
-  true
-}
-trap cleanup EXIT
+CDP_PORT="$PORT" OUTBASE="$OUTBASE" MODE="$MODE" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
+import fs from 'node:fs';
+import { run } from './scripts/lib/cdp.mjs';
 
-Xvfb ":$DISPLAY_NUM" -screen 0 1000x820x24 >/tmp/screenshot-image-pan-xvfb.log 2>&1 &
-XVFB_PID=$!
-sleep 0.7
-setsid env DISPLAY=":$DISPLAY_NUM" "$EL" --no-sandbox --disable-gpu --remote-debugging-port="$PORT" \
-  "$(pwd)/scripts/harness-image-pan.html" \
-  >/tmp/screenshot-image-pan-electron.log 2>&1 &
-ELECTRON_PID=$!
+await run(async (page) => {
+  await page.wait(700); // let React mount + the data: image decode
 
-CDP_PORT="$PORT" OUTBASE="$OUTBASE" MODE="$MODE" FRAMEDIR="$FRAMEDIR" node <<'EOF'
-const http = require('http');
-const fs = require('fs');
-function get(url) {
-  return new Promise((resolve, reject) => {
-    http.get(url, res => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => resolve(JSON.parse(data)));
-    }).on('error', reject);
-  });
-}
-async function main() {
-  const port = process.env.CDP_PORT;
-  let targets;
-  for (let i = 0; i < 40; i++) {
-    try {
-      targets = await get(`http://127.0.0.1:${port}/json/list`);
-      if (targets.some(t => t.type === 'page')) break;
-    } catch {}
-    await new Promise(r => setTimeout(r, 250));
-  }
-  const page = targets && targets.find(t => t.type === 'page');
-  if (!page) throw new Error('no page target found: ' + JSON.stringify(targets));
-
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-  let nextId = 1;
-  function send(method, params = {}) {
-    return new Promise(resolve => {
-      const id = nextId++;
-      const handler = (ev) => {
-        const msg = JSON.parse(ev.data);
-        if (msg.id === id) { ws.removeEventListener('message', handler); resolve(msg.result); }
-      };
-      ws.addEventListener('message', handler);
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-  const evalJs = async (expr) => {
-    const { result } = await send('Runtime.evaluate', { expression: expr, returnByValue: true });
-    return result.value;
-  };
-
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await new Promise(r => setTimeout(r, 700)); // let React mount + the data: image decode
-
-  const centerOf = async (sel) => JSON.parse(await evalJs(
-    `(() => { const r = document.querySelector('${sel}').getBoundingClientRect();
-      return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
-  const thumb = await centerOf('.md img');
+  const thumb = await page.centerOf('.md img');
 
   const mouse = (type, x, y, extra = {}) =>
-    send('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra });
+    page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra });
   const click = async (x, y) => {
     await mouse('mousePressed', x, y, { clickCount: 1 });
     await mouse('mouseReleased', x, y, { clickCount: 1 });
-  };
-  const press = async (key, code, vk) => {
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk });
   };
   const hold = (ms) => new Promise(r => setTimeout(r, ms));
   // One wheel notch is 120px of deltaY, the same as a real mouse — the modal's
@@ -150,17 +79,7 @@ async function main() {
   // frames arrive as Chromium actually composites them, dense enough to resolve
   // the ~220ms open FLIP and a 400ms drag, and deferring disk I/O keeps the acks
   // prompt so the browser doesn't throttle the stream mid-burst.
-  const frames = []; // { t, buf }
-  const onMessage = (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.method !== 'Page.screencastFrame') return;
-    const { data, sessionId, metadata } = msg.params;
-    frames.push({ t: metadata.timestamp * 1000, buf: Buffer.from(data, 'base64') });
-    send('Page.screencastFrameAck', { sessionId });
-  };
-  ws.addEventListener('message', onMessage);
-
-  await send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+  const cast = await page.screencast();
   await hold(200); // a few idle (thumbnail) frames
   const tClick = Date.now();
   await click(thumb.x, thumb.y);
@@ -170,7 +89,7 @@ async function main() {
   // numbers (and the pan limit it clamps to) rather than leaving the gif as the
   // only evidence.
   const state = async (label) => {
-    const s = JSON.parse(await evalJs(
+    const s = JSON.parse(await page.evalJs(
       `(() => { const el = document.querySelector('.img-modal');
         // Chromium re-serializes the offsets it was given, which for a
         // zoom-about-a-point lands on values like -1.2e-05px — so the number
@@ -190,7 +109,7 @@ async function main() {
     return s;
   };
 
-  const mid = await centerOf('.img-modal');
+  const mid = await page.centerOf('.img-modal');
   await state('fitted');
   const tWheel = Date.now();
   // 3 notches ~ 1.7x: enough that the image overflows the window, while keeping
@@ -213,43 +132,36 @@ async function main() {
   await hold(700);
   await state('clamped');
 
-  await press('Escape', 'Escape', 27);
+  await page.press('Escape', 'Escape', 27);
   await hold(700); // close FLIP + settle, with margin
-  await send('Page.stopScreencast');
-  ws.removeEventListener('message', onMessage);
-  await hold(150); // drain any in-flight frame events
-
-  if (frames.length === 0) throw new Error('screencast produced no frames');
+  await cast.stop();
   const dir = process.env.FRAMEDIR;
-  frames.forEach((f, i) => fs.writeFileSync(`${dir}/${String(i).padStart(5, '0')}.png`, f.buf));
+  cast.write(dir);
   // metadata.timestamp is seconds on the same clock as Date.now(), so it is
   // directly comparable to the t* marks above. A held state contributes one
   // frame and then nothing, so take the last frame at or before the target —
   // that is what was on screen then — rather than the nearest one, which can
   // land on the next state's first frame.
-  const at = (target) => frames.filter(f => f.t <= target).pop() ?? frames[0];
-  fs.writeFileSync(`${process.env.OUTBASE}-thumb.png`, frames[0].buf);
-  fs.writeFileSync(`${process.env.OUTBASE}-enlarged.png`, at(tClick + 600).buf);
-  fs.writeFileSync(`${process.env.OUTBASE}-zoomed.png`, at(tWheel + 900).buf);
-  fs.writeFileSync(`${process.env.OUTBASE}-panned.png`, at(tPanned + 400).buf);
-  fs.writeFileSync(`${process.env.OUTBASE}-clamped.png`, at(tClamped + 500).buf);
+  cast.save(`${process.env.OUTBASE}-thumb.png`, 'first');
+  cast.save(`${process.env.OUTBASE}-enlarged.png`, cast.at(tClick + 600));
+  cast.save(`${process.env.OUTBASE}-zoomed.png`, cast.at(tWheel + 900));
+  cast.save(`${process.env.OUTBASE}-panned.png`, cast.at(tPanned + 400));
+  cast.save(`${process.env.OUTBASE}-clamped.png`, cast.at(tClamped + 500));
 
   // The frames are unevenly spaced in real time (dense through a drag, one per
   // hold), so a fixed -framerate would swallow every pause. Emit a concat list
   // carrying each frame's real duration and let ffmpeg resample from that.
-  const list = frames
+  const list = cast.frames
     .map((f, i) => {
-      const dur = i + 1 < frames.length ? (frames[i + 1].t - f.t) / 1000 : 0.7;
+      const dur = i + 1 < cast.frames.length ? (cast.frames[i + 1].t - f.t) / 1000 : 0.7;
       return `file '${String(i).padStart(5, '0')}.png'\nduration ${Math.max(0.02, dur).toFixed(3)}`;
     })
     .join('\n');
   fs.writeFileSync(`${dir}/concat.txt`,
-    `${list}\nfile '${String(frames.length - 1).padStart(5, '0')}.png'\n`);
+    `${list}\nfile '${String(cast.frames.length - 1).padStart(5, '0')}.png'\n`);
 
-  console.log('captured', frames.length, 'screencast frames in', dir);
-  ws.close();
-}
-main().catch(e => { console.error('ERR', e); process.exit(1); });
+  console.log('captured', cast.frames.length, 'screencast frames in', dir);
+});
 EOF
 
 if [ "$MODE" = "gif" ]; then

@@ -19,6 +19,8 @@ import { createRoot } from 'react-dom/client';
 import SheetStack from '../src/renderer/src/sheet-stack';
 import { renderSheetMarkdown } from '../src/renderer/src/markdown';
 import type { SheetEntry } from '../src/renderer/src/sheets';
+import { makeTask } from '../src/renderer/src/test-fixtures';
+import { installStubApi } from './lib/stub-api';
 
 const PATH = 'app/src/renderer/src/sheets.tsx';
 
@@ -60,11 +62,11 @@ export function fileTargetSource(target) {
 }
 `;
 
-(window as unknown as { api: Record<string, unknown> }).api = {
+installStubApi({
   onEvent: () => () => {},
-  getTask: async () => ({ id: 't1', project_id: 'greenhouse', title: 'new requests for side sheets' }),
-  readTaskFile: async (_t: string, path: string) => ({ path, content: IN_CLONE, totalLines: IN_CLONE.split('\n').length }),
-  readCodebaseFile: async (_p: string, path: string) => ({
+  getTask: async () => makeTask({ id: 't1', project_id: 'greenhouse', title: 'new requests for side sheets' }),
+  readTaskFile: async (_t, path) => ({ path, content: IN_CLONE, totalLines: IN_CLONE.split('\n').length }),
+  readCodebaseFile: async (_p, path) => ({
     path,
     size: ON_MAIN.length,
     truncated: false,
@@ -72,10 +74,12 @@ export function fileTargetSource(target) {
     content: ON_MAIN,
   }),
   listCodebaseRevisions: async () => ({ branches: ['main', 'task/14fae9a7'], currentBranch: 'main' }),
-  lspQuery: async () => ({ supported: false, kind: 'definition', locations: [] }),
-  lspQueryCodebase: async () => ({ supported: false, kind: 'definition', locations: [] }),
+  // No language server is configured for this file type here — the peek then
+  // simply never lights a token up, which is what this capture wants.
+  lspQuery: async () => ({ status: 'no-server', ext: '.ts' }),
+  lspQueryCodebase: async () => ({ status: 'no-server', ext: '.ts' }),
   listSideQuestions: async () => [],
-};
+});
 
 const initial: SheetEntry = { kind: 'file', target: { kind: 'task', taskId: 't1', path: PATH } };
 

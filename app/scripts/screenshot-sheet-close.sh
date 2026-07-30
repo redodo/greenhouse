@@ -28,55 +28,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
+source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/.agent/attachments/sheet-close.gif}"
 mkdir -p "$(dirname "$OUT")"
 MODE=png; [[ "$OUT" == *.gif ]] && MODE=gif
 OUTBASE="${OUT%.*}"
-FRAMEDIR="$(mktemp -d)"
-DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
-PORT=$(( (RANDOM % 5000) + 20000 ))
 
-EL=node_modules/electron/dist/electron
-[ -x "$EL" ] || { echo "electron not installed; run 'bun install' first" >&2; exit 1; }
-[ -x node_modules/.bin/esbuild ] || { echo "esbuild not installed; run 'bun install' first" >&2; exit 1; }
+harness_setup screenshot-sheet-close 1280x800
+harness_bundle scripts/harness-sheet-stack.tsx
 
-node_modules/.bin/esbuild scripts/harness-sheet-stack.tsx \
-  --bundle --format=iife --jsx=automatic \
-  --loader:.css=empty \
-  --outfile=scripts/harness-sheet-stack.bundle.js
-
-cleanup() {
-  [ -n "${ELECTRON_PID:-}" ] && kill -9 -- "-$ELECTRON_PID" 2>/dev/null
-  [ -n "${XVFB_PID:-}" ] && kill -9 "$XVFB_PID" 2>/dev/null
-  rm -f scripts/harness-sheet-stack.bundle.js
-  rm -rf "$FRAMEDIR"
-  true
-}
-trap cleanup EXIT
-
-Xvfb ":$DISPLAY_NUM" -screen 0 1280x800x24 >/tmp/screenshot-sheet-close-xvfb.log 2>&1 &
-XVFB_PID=$!
-sleep 0.7
-setsid env DISPLAY=":$DISPLAY_NUM" "$EL" --no-sandbox --disable-gpu --remote-debugging-port="$PORT" \
-  "$(pwd)/scripts/harness-sheet-stack.html" \
-  >/tmp/screenshot-sheet-close-electron.log 2>&1 &
-ELECTRON_PID=$!
+harness_start "$(pwd)/scripts/harness-sheet-stack.html"
 
 CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" \
-  HARNESS_THEME="${HARNESS_THEME:-}" HARNESS_MODE="${HARNESS_MODE:-light}" node <<'EOF'
-const http = require('http');
-const fs = require('fs');
-
-function get(url) {
-  return new Promise((resolve, reject) => {
-    http.get(url, res => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => resolve(JSON.parse(data)));
-    }).on('error', reject);
-  });
-}
+  HARNESS_THEME="${HARNESS_THEME:-}" HARNESS_MODE="${HARNESS_MODE:-light}" node --input-type=module <<'EOF'
+import fs from 'node:fs';
+import { run } from './scripts/lib/cdp.mjs';
 
 // The rules as they were before this fix, re-injected for the "before" run.
 // A later stylesheet, so the two `animation` declarations win on source order
@@ -97,92 +64,18 @@ const AXIS = [];
 for (let t = FROM; t <= TO; t += STEP) AXIS.push(t);
 const MID = 96; // sheets ~a fifth of the way out — the whole comparison in one still
 
-async function main() {
-  const port = process.env.CDP_PORT;
-  let targets;
-  for (let i = 0; i < 40; i++) {
-    try {
-      targets = await get(`http://127.0.0.1:${port}/json/list`);
-      if (targets.some(t => t.type === 'page')) break;
-    } catch {}
-    await new Promise(r => setTimeout(r, 250));
-  }
-  const page = targets && targets.find(t => t.type === 'page');
-  if (!page) throw new Error('no page target found: ' + JSON.stringify(targets));
-
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-  let nextId = 1;
-  function send(method, params = {}) {
-    return new Promise(resolve => {
-      const id = nextId++;
-      const handler = (ev) => {
-        const msg = JSON.parse(ev.data);
-        if (msg.id === id) { ws.removeEventListener('message', handler); resolve(msg.result); }
-      };
-      ws.addEventListener('message', handler);
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-  const evalJs = async (expr) => {
-    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression: expr, returnByValue: true });
-    if (exceptionDetails) throw new Error(exceptionDetails.text + ' ' + JSON.stringify(exceptionDetails.exception));
-    return result.value;
-  };
-
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 880, deviceScaleFactor: 1, mobile: false });
-
-  const centerOfText = async (rootSel, needle) => JSON.parse(await evalJs(
-    `(() => {
-      const root = document.querySelector(${JSON.stringify(rootSel)});
-      if (!root) return 'null';
-      const needle = ${JSON.stringify(needle)};
-      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-        const i = n.textContent.indexOf(needle);
-        if (i < 0) continue;
-        const range = document.createRange();
-        range.setStart(n, i); range.setEnd(n, i + needle.length);
-        const r = range.getBoundingClientRect();
-        if (!r.width) continue;
-        return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-      }
-      return 'null';
-    })()`));
-  const click = async (p, what) => {
-    if (!p) throw new Error('nothing to click for ' + what);
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 });
-  };
-
-  // Screencast frames arrive continuously; each run slices out its own.
-  let frames = [];
-  const onMessage = (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.method !== 'Page.screencastFrame') return;
-    const { data, sessionId, metadata } = msg.params;
-    frames.push({ t: metadata.timestamp * 1000, buf: Buffer.from(data, 'base64') });
-    send('Page.screencastFrameAck', { sessionId });
-  };
-  ws.addEventListener('message', onMessage);
+await run(async (page) => {
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 880, deviceScaleFactor: 1, mobile: false });
 
   // One close, captured: reload to a fresh stack, build it three deep the way
   // a reviewer does (peek → file → peek), then click the ✕ and hold.
   async function runOnce(label, legacy) {
-    await send('Page.reload');
-    await new Promise(r => setTimeout(r, 1200));
-    if (process.env.HARNESS_THEME) {
-      await evalJs(`document.documentElement.dataset.theme = ${JSON.stringify(process.env.HARNESS_THEME)}`);
-    }
-    if (process.env.HARNESS_MODE) {
-      await evalJs(`document.documentElement.dataset.mode = ${JSON.stringify(process.env.HARNESS_MODE)}`);
-    }
+    await page.send('Page.reload');
+    await page.wait(1200);
+    await page.setTheme();
     // The harness copy doubles as the clip's caption — it's the one thing left
     // of the sheets, and it's exactly where the scrim difference shows.
-    await evalJs(`(() => {
+    await page.evalJs(`(() => {
       const h = document.querySelector('.harness h2');
       const p = document.querySelector('.harness p');
       if (h) h.textContent = ${JSON.stringify(label)};
@@ -191,17 +84,17 @@ async function main() {
         : 'the dimming leaves with the sheets, and the scrim fades on their duration and easing')};
     })()`);
     if (legacy) {
-      await evalJs(`(() => {
+      await page.evalJs(`(() => {
         const s = document.createElement('style');
         s.textContent = ${JSON.stringify(LEGACY_CSS)};
         document.head.appendChild(s);
       })()`);
     }
 
-    await click(await centerOfText('.sheet-slot:last-of-type', 'sheet-stack.tsx'), 'location path');
-    await new Promise(r => setTimeout(r, 1400));
-    await click(await centerOfText('.sheet-slot:last-of-type .sheet-body', 'clampSheetWidth'), 'identifier');
-    await new Promise(r => setTimeout(r, 1600));
+    await page.click(await page.centerOfText('.sheet-slot:last-of-type', 'sheet-stack.tsx'), 'location path');
+    await page.wait(1400);
+    await page.click(await page.centerOfText('.sheet-slot:last-of-type .sheet-body', 'clampSheetWidth'), 'identifier');
+    await page.wait(1600);
 
     // Anchor on when the slide-out actually starts, not on when the ✕ was
     // clicked: the click→React-commit→first-frame latency varies by tens of
@@ -210,7 +103,7 @@ async function main() {
     // the comparison meaningless. `animationstart`'s timeStamp is on the
     // renderer's performance clock, and CDP frame timestamps are epoch
     // seconds, so timeOrigin puts them on one axis.
-    await evalJs(`(() => {
+    await page.evalJs(`(() => {
       window.__t0 = null;
       document.addEventListener('animationstart', (e) => {
         if (e.animationName === 'sheet-out-right' && window.__t0 == null) {
@@ -219,20 +112,17 @@ async function main() {
       }, true);
     })()`);
 
-    frames = [];
-    await send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
-    await new Promise(r => setTimeout(r, 500)); // idle frames of the open stack
-    await click(await centerOfText('.sheet-slot:last-of-type .sheet-head', '✕'), 'close button');
-    await new Promise(r => setTimeout(r, 700));
-    await send('Page.stopScreencast');
-    await new Promise(r => setTimeout(r, 150));
-    if (!frames.length) throw new Error('screencast produced no frames for ' + label);
-    const t0 = await evalJs('window.__t0');
+    // Each run gets its own recorder, so the two clips can't bleed into each
+    // other and each starts from an empty buffer.
+    const cast = await page.screencast();
+    await page.wait(500); // idle frames of the open stack
+    await page.click(await page.centerOfText('.sheet-slot:last-of-type .sheet-head', '✕'), 'close button');
+    await page.wait(700);
+    await cast.stop();
+    const t0 = await page.evalJs('window.__t0');
     if (!t0) throw new Error('the sheets never started sliding out for ' + label);
-    const captured = frames.slice();
     // Resample onto the shared axis so the two runs line up frame for frame.
-    return AXIS.map(dt => captured.reduce((best, f) =>
-      Math.abs(f.t - (t0 + dt)) < Math.abs(best.t - (t0 + dt)) ? f : best).buf);
+    return AXIS.map((dt) => cast.nearest(t0 + dt).buf);
   }
 
   const before = await runOnce('before', true);
@@ -246,9 +136,7 @@ async function main() {
   fs.writeFileSync(`${dir}/mid-a.png`, before[mid]);
   fs.writeFileSync(`${dir}/mid-b.png`, after[mid]);
   console.log('captured', AXIS.length, 'aligned frames per run');
-  ws.close();
-}
-main().catch(e => { console.error('ERR', e); process.exit(1); });
+});
 EOF
 
 command -v ffmpeg >/dev/null || { echo "ffmpeg required to stack the two runs" >&2; exit 1; }

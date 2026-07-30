@@ -1,0 +1,17 @@
+{
+  // The capture harnesses under scripts/ mount the real renderer components
+  // against stubbed fixtures, so they go stale exactly the way the test files
+  // did — a harness kept answering `lspQuery` with the pre-`status` shape long
+  // after the type changed, and four screenshot scripts had been failing on it
+  // unnoticed. Nothing bundles them but esbuild, which strips types without
+  // checking them, so this is the only thing that looks.
+  //
+  // Not a composite project and not referenced from tsconfig.json: `tsc` pulls
+  // the renderer modules a harness imports in on its own, and they're already
+  // checked by tsconfig.web.json.
+  "extends": "./tsconfig.web.json",
+  "compilerOptions": {
+    "composite": false
+  },
+  "include": ["scripts/**/*.tsx"]
+}

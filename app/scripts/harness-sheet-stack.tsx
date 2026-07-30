@@ -16,6 +16,7 @@ import { createRoot } from 'react-dom/client';
 import SheetStack from '../src/renderer/src/sheet-stack';
 import { renderSheetMarkdown } from '../src/renderer/src/markdown';
 import type { SheetEntry } from '../src/renderer/src/sheets';
+import { installStubApi } from './lib/stub-api';
 
 const PROJECT_ID = 'greenhouse';
 
@@ -80,24 +81,24 @@ function withPreview(l: { path: string; line: number; character: number }) {
   return { ...l, preview: lines(l.path)[l.line - 1] ?? '' };
 }
 
-(window as unknown as { api: Record<string, unknown> }).api = {
+installStubApi({
   onEvent: () => () => {},
-  lspQueryCodebase: async (_p: string, _rev: string | null, params: { kind: string }) => ({
-    supported: true,
+  lspQueryCodebase: async (_p, _rev, params) => ({
+    status: 'ok',
     kind: params.kind,
     locations: (params.kind === 'definition' ? [DEF] : REFS).map(withPreview),
   }),
-  readCodebaseFileLines: async (_p: string, _rev: string | null, path: string, fromLine = 1, count = 40) => {
+  readCodebaseFileLines: async (_p, _rev, path, fromLine = 1, count = 40) => {
     const all = lines(path);
-    return { fromLine, totalLines: all.length, lines: all.slice(fromLine - 1, fromLine - 1 + count) };
+    return { path, fromLine, totalLines: all.length, lines: all.slice(fromLine - 1, fromLine - 1 + count) };
   },
-  readCodebaseFile: async (_p: string, path: string) => {
+  readCodebaseFile: async (_p, path) => {
     const content = FILES[path];
     if (content == null) throw new Error(`no such file: ${path}`);
     return { path, size: content.length, truncated: false, binary: false, content };
   },
   listCodebaseRevisions: async () => ({ branches: ['main'], currentBranch: 'main' }),
-};
+});
 
 const initial: SheetEntry = {
   kind: 'peek',

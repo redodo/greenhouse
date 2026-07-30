@@ -22,18 +22,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
+source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/.agent/attachments/server-crash.png}"
 HEAP_MB="${HEAP_MB:-32}"
 mkdir -p "$(dirname "$OUT")"
-DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
-PORT=$(( (RANDOM % 5000) + 20000 ))
 SHIM="$(mktemp -d)"
 TMPHOME="$(mktemp -d)"
 REAL_NODE="$(command -v node)"
 
-EL=node_modules/electron/dist/electron
-[ -x "$EL" ] || { echo "electron not installed; run 'bun install' first" >&2; exit 1; }
 [ -d out ] || { echo "no build output; run 'bun run build' first" >&2; exit 1; }
 
 # Reproduce the failure mode under test: a retained, unbounded pile of strings —
@@ -76,84 +73,27 @@ if [ -n "${SNAPSHOT:-}" ]; then
   ' "$SETTINGS"
 fi
 
-cleanup() {
-  [ -n "${ELECTRON_PID:-}" ] && kill -9 -- "-$ELECTRON_PID" 2>/dev/null
-  [ -n "${XVFB_PID:-}" ] && kill -9 "$XVFB_PID" 2>/dev/null
-  rm -rf "$SHIM" "$TMPHOME"
-  true
-}
-trap cleanup EXIT
+harness_setup screenshot-server-crash 1280x800
+harness_atexit "rm -rf '$SHIM' '$TMPHOME'"
+HARNESS_ENV="HOME=$TMPHOME PATH=$SHIM:$PATH" harness_start .
 
-Xvfb ":$DISPLAY_NUM" -screen 0 1280x800x24 >/tmp/screenshot-xvfb.log 2>&1 &
-XVFB_PID=$!
-sleep 0.7
-setsid env DISPLAY=":$DISPLAY_NUM" HOME="$TMPHOME" PATH="$SHIM:$PATH" "$EL" --no-sandbox --disable-gpu \
-  --remote-debugging-port="$PORT" . >/tmp/screenshot-crash-electron.log 2>&1 &
-ELECTRON_PID=$!
+CDP_PORT="$PORT" OUT_PATH="$OUT" SETTLE_MS="${SETTLE_MS:-9000}" "$REAL_NODE" --input-type=module <<'EOF'
+import { run } from './scripts/lib/cdp.mjs';
 
-CDP_PORT="$PORT" OUT_PATH="$OUT" SETTLE_MS="${SETTLE_MS:-9000}" "$REAL_NODE" <<'EOF'
-const http = require('http');
-
-function get(url) {
-  return new Promise((resolve, reject) => {
-    http.get(url, res => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => resolve(JSON.parse(data)));
-    }).on('error', reject);
-  });
-}
-
-async function main() {
-  const port = process.env.CDP_PORT;
-  let targets;
-  for (let i = 0; i < 40; i++) {
-    try {
-      targets = await get(`http://127.0.0.1:${port}/json/list`);
-      if (targets.some(t => t.type === 'page')) break;
-    } catch {}
-    await new Promise(r => setTimeout(r, 250));
-  }
-  const page = targets && targets.find(t => t.type === 'page');
-  if (!page) throw new Error('no page target found: ' + JSON.stringify(targets));
-
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-
-  let nextId = 1;
-  function send(method, params = {}) {
-    return new Promise(resolve => {
-      const id = nextId++;
-      const handler = (ev) => {
-        const msg = JSON.parse(ev.data);
-        if (msg.id === id) { ws.removeEventListener('message', handler); resolve(msg.result); }
-      };
-      ws.addEventListener('message', handler);
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  await send('Page.enable');
-  await send('Runtime.enable');
+await run(async (page) => {
   // Wait out the forced OOM (2.5s in) plus however long V8 takes to die and, if
   // armed, write its snapshot.
-  await new Promise(r => setTimeout(r, Number(process.env.SETTLE_MS)));
+  await page.wait(Number(process.env.SETTLE_MS));
   // Expand the captured stderr tail, so the frame shows the evidence the banner
   // is holding rather than just the offer of it.
-  await send('Runtime.evaluate', {
-    expression: `(() => {
-      const b = [...document.querySelectorAll('.banner.error button')]
-        .find(el => /lines of server output/.test(el.textContent));
-      if (b) b.click();
-      return !!b;
-    })()`,
-  });
-  await new Promise(r => setTimeout(r, 400));
-  const { data } = await send('Page.captureScreenshot', { format: 'png' });
-  require('fs').writeFileSync(process.env.OUT_PATH, Buffer.from(data, 'base64'));
+  await page.evalJs(`(() => {
+    const b = [...document.querySelectorAll('.banner.error button')]
+      .find(el => /lines of server output/.test(el.textContent));
+    if (b) b.click();
+    return !!b;
+  })()`);
+  await page.wait(400);
+  await page.shot(process.env.OUT_PATH);
   console.log('wrote', process.env.OUT_PATH);
-  ws.close();
-}
-
-main().catch(e => { console.error('ERR', e); process.exit(1); });
+});
 EOF

@@ -21,6 +21,7 @@ import { createRoot } from 'react-dom/client';
 import SheetStack from '../src/renderer/src/sheet-stack';
 import { renderSheetMarkdown } from '../src/renderer/src/markdown';
 import type { LspTarget } from '../src/renderer/src/sheets';
+import { installStubApi } from './lib/stub-api';
 
 const FILE = 'orchestrator/src/proxy.js';
 
@@ -113,17 +114,17 @@ const LONG_ANSWER = [
 
 const ANSWER = new URLSearchParams(location.search).has('long') ? LONG_ANSWER : SHORT_ANSWER;
 
-(window as unknown as { api: Record<string, unknown> }).api = {
-  lspQuery: async (_taskId: string, params: { kind: string }) => {
+installStubApi({
+  lspQuery: async (_taskId, params) => {
     if (params.kind === 'definition') {
       return {
-        supported: true,
+        status: 'ok',
         kind: 'definition',
         locations: [{ path: FILE, line: DEF_LINE, character: 16, preview: LINES[DEF_LINE - 1] }],
       };
     }
     return {
-      supported: true,
+      status: 'ok',
       kind: 'references',
       locations: [
         { path: FILE, line: DEF_LINE, character: 16, preview: LINES[DEF_LINE - 1] },
@@ -165,11 +166,13 @@ const ANSWER = new URLSearchParams(location.search).has('long') ? LONG_ANSWER : 
     }, 2600);
     return { questionId: q.id, turnId: 't1' };
   },
-  onEvent: (cb: (evt: { name: string; data: unknown }) => void) => {
-    listeners.push(cb);
-    return () => listeners.splice(listeners.indexOf(cb), 1);
+  onEvent: (cb) => {
+    listeners.push(cb as (evt: { name: string; data: unknown }) => void);
+    return () => {
+      listeners.splice(listeners.indexOf(cb as (evt: { name: string; data: unknown }) => void), 1);
+    };
   },
-};
+});
 
 const target: LspTarget = {
   file: FILE,

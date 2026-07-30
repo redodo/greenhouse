@@ -57,14 +57,15 @@ bun run dev          # launch the Electron window (electron-vite dev --watch)
 bun run build        # bundle main/preload/renderer, no display needed
 bun run preview      # preview a production build
 bun run test         # renderer component tests (Vitest + jsdom), one pass
-bun run typecheck    # tsc --noEmit over both tsconfigs (main/preload + renderer)
+bun run typecheck    # tsc --noEmit over app, tests and scripts/ capture harnesses
 ```
 
-Vitest transpiles without typechecking, so `bun run typecheck` is the only thing
-that catches a type error in a test — keep it green. Whole `Task`/`Review`
-fixtures belong in `app/src/renderer/src/test-fixtures.ts` (typed, no `as Task`
-assertion) so a new column fails there once instead of drifting across every
-test's own literal.
+Vitest transpiles without typechecking (and neither `electron-vite` nor `esbuild`
+reads types either), so `bun run typecheck` is the only thing that catches a type
+error in a test or in a `scripts/` capture harness — keep it green. Whole
+`Task`/`Review` fixtures belong in `app/src/renderer/src/test-fixtures.ts` (typed,
+no `as Task` assertion) so a new column fails there once instead of drifting
+across every test's and harness's own literal.
 
 Inside a task container that `bun install` is offline and takes ~1s: this repo's
 [`.greenhouse/Containerfile`](./.greenhouse/Containerfile) pre-installs `app/`'s
@@ -104,8 +105,10 @@ via `mock.module`, so control flow is exercised without a container. The `app/`
 renderer has a **Vitest + jsdom + Testing Library** suite (`cd app && bun run
 test`; config in `app/vitest.config.ts`, tests are `*.test.tsx` next to the code)
 that renders components in isolation with `window.api` stubbed — no Electron main
-process or orchestrator involved. There is still **no lint/format config**
-(no eslint/prettier).
+process or orchestrator involved; their `Task`/`Review`/`DiffFile` fixtures come
+from `app/src/renderer/src/test-fixtures.ts`, shared with the capture harnesses
+under `app/scripts/` — see `bun run typecheck` above. There is still **no
+lint/format config** (no eslint/prettier).
 
 Requires: system `node` on PATH (the orchestrator server is spawned by the app
 under system Node, not Electron's bundled one, because it needs `node:sqlite`),

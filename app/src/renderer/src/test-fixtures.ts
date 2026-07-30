@@ -1,4 +1,5 @@
-// Shared fixtures for the renderer tests.
+// Shared fixtures for the renderer tests — and for the capture harnesses under
+// app/scripts/, which mount the same components against the same shapes.
 //
 // The point of these living in one place and being typed *without* an `as Task` /
 // `as Review` assertion: a column added to `Task` (or a field to `Review`) fails
@@ -11,7 +12,16 @@
 // Fixtures that are deliberately *partial* — a bare row that stands in for what
 // one event put on the wire — stay where they are; they mean something narrower
 // than "a task".
-import type { DiffFile, Review, Task } from './env';
+import type {
+  AppSettings,
+  Commit,
+  Config,
+  DiffFile,
+  Project,
+  Review,
+  Task,
+  Thread,
+} from './env';
 
 export function makeTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -79,4 +89,115 @@ export function makeReview(overrides: Partial<Review> = {}): Review {
 // A review of exactly these files, the shape every diff test wants.
 export function makeReviewOf(files: DiffFile[], overrides: Partial<Review> = {}): Review {
   return makeReview({ diff: { files }, ...overrides });
+}
+
+export function makeFile(overrides: Partial<DiffFile> = {}): DiffFile {
+  return {
+    path: 'src/foo.ts',
+    oldPath: null,
+    status: 'modified',
+    hunks: [
+      {
+        oldStart: 1,
+        oldCount: 1,
+        newStart: 1,
+        newCount: 1,
+        header: 'fn demo',
+        lines: [{ type: 'context', oldNo: 1, newNo: 1, text: 'const a = 1;' }],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function makeThread(overrides: Partial<Thread> = {}): Thread {
+  return {
+    id: 'th1',
+    anchor_commit: 'deadbeef',
+    anchor_file: 'src/foo.ts',
+    anchor_side: 'RIGHT',
+    anchor_line: 1,
+    anchor_start_line: null,
+    display_line: 1,
+    status: 'open',
+    agent_action: null,
+    submitted: 1,
+    comments: [],
+    suggestions: [],
+    ...overrides,
+  };
+}
+
+export function makeCommit(overrides: Partial<Commit> = {}): Commit {
+  return {
+    sha: 'deadbeef',
+    shortSha: 'deadbee',
+    subject: 'app: do a thing',
+    author: 'agent',
+    date: 'today',
+    body: '',
+    ...overrides,
+  };
+}
+
+export function makeProject(overrides: Partial<Project> = {}): Project {
+  return {
+    id: 'p1',
+    name: 'greenhouse',
+    host_gitdir: '/home/you/greenhouse/.git',
+    last_used_branch: null,
+    context_dirs: null,
+    list_scroll: null,
+    last_selected_task_id: null,
+    codebase_expanded_dirs: null,
+    codebase_active_file: null,
+    codebase_scroll_top: null,
+    codebase_revision: null,
+    sort_order: 0,
+    memories_enabled: 0,
+    created_at: 0,
+    updated_at: 0,
+    ...overrides,
+  };
+}
+
+// Every string setting defaults to '' and every flag to false — i.e. "unset",
+// which is what the renderer's `settings.x || fallback` reads see when a stub
+// leaves a field out. Spelling them satisfies the type without any setting
+// quietly acquiring a value the component then acts on.
+export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings {
+  return {
+    baseDir: '',
+    model: '',
+    effort: '',
+    maxConcurrent: '',
+    previewIdleTimeoutSec: '',
+    additionalPrompt: '',
+    diffLayout: '',
+    loadingIndicator: '',
+    theme: '',
+    mode: '',
+    animateProjectIcon: false,
+    mainFont: '',
+    monoFont: '',
+    monoLigatures: false,
+    devMode: false,
+    heapSnapshotOnOom: false,
+    lastProjectId: '',
+    lastProjectPage: '',
+    ...overrides,
+  };
+}
+
+export function makeConfig(overrides: Partial<Config> = {}): Config {
+  return {
+    defaultModel: null,
+    models: [],
+    efforts: [],
+    defaultMaxConcurrent: 1,
+    defaultPreviewIdleTimeoutSec: 0,
+    accounts: [],
+    ...overrides,
+    settings: makeSettings(overrides.settings),
+  };
 }

@@ -1,0 +1,508 @@
+// The review harness: the REAL ReviewView (src/renderer/src/ReviewView.tsx) —
+// an actual Files-changed diff, file rail, expand controls, viewed checkboxes,
+// selection actions, sheet stack and inline comment composer — mounted against a
+// stubbed `window.api`, so a review flow can be driven and captured without an
+// orchestrator, a host repo or a task under review.
+//
+// **Which review** is a query parameter, not a file: `?fixture=review-state`,
+// `?fixture=search`, `?fixture=search-codebase`, `?fixture=snippet`. This used
+// to be three harness-*.tsx + three .html + three esbuild invocations that
+// differed only in their fixture data — every one of them re-declaring the same
+// Task, the same Review wrapper and the same api Proxy. Adding a capture is now
+// a FIXTURES entry.
+//
+// Everything downstream of the stub is production code. The fixtures below are
+// deliberately behavioural rather than canned: `search` really greps its corpus
+// (so editing the query in the sheet re-searches), `review-state` really
+// persists viewed marks and threads (so a reload doesn't look like it lost
+// them), `snippet` really appends to the draft it's asked for and broadcasts the
+// changed row the way Orchestrator#appendToDraft does.
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import ReviewView from '../src/renderer/src/ReviewView';
+import CodebaseFileView from '../src/renderer/src/CodebaseFileView';
+import DraftDetail from '../src/renderer/src/DraftDetail';
+import {
+  makeCommit,
+  makeConfig,
+  makeFile,
+  makeProject,
+  makeReview,
+  makeTask,
+  makeThread,
+} from '../src/renderer/src/test-fixtures';
+import { installStubApi, type StubApi } from './lib/stub-api';
+import type { DiffFile, Review, Task } from '../src/renderer/src/env';
+
+const TASK_ID = 'demo-task';
+const PROJECT_ID = 'p1';
+const HEAD = 'a1b2c3d4';
+
+type Fixture = {
+  task: Partial<Task>;
+  files: DiffFile[];
+  subject: string;
+  /** What the capture starts with in its caption strip. */
+  caption?: string;
+  /** Answers this flow needs on top of the review itself. */
+  api?: (review: () => Review) => StubApi;
+  /** The pane under the caption; the review by default. */
+  pane?: () => React.ReactElement;
+};
+
+// ---------------------------------------------------------------------------
+// review-state — the per-file view state (viewed marks, folds, expanded gaps)
+// surviving a comment and then a reload.
+// ---------------------------------------------------------------------------
+
+// Three files worth of plausible diff. Each hunk starts well past line 1 so the
+// top gap has an "Expand up" control to click.
+const REVIEW_STATE_FILES: DiffFile[] = [
+  makeFile({
+    path: 'app/src/renderer/src/ReviewView.tsx',
+    hunks: [
+      {
+        oldStart: 40,
+        oldCount: 6,
+        newStart: 40,
+        newCount: 8,
+        header: 'function useBarHeightRef()',
+        lines: [
+          { type: 'context', oldNo: 40, newNo: 40, text: 'function useBarHeightRef(): React.RefCallback<HTMLDivElement> {' },
+          { type: 'context', oldNo: 41, newNo: 41, text: '  const ro = useRef<ResizeObserver | null>(null);' },
+          { type: 'del', oldNo: 42, newNo: null, text: '  return (el) => {' },
+          { type: 'add', oldNo: null, newNo: 42, text: '  return useCallback((el) => {' },
+          { type: 'add', oldNo: null, newNo: 43, text: '    ro.current?.disconnect();' },
+          { type: 'context', oldNo: 43, newNo: 44, text: '    if (!el) return;' },
+          { type: 'context', oldNo: 44, newNo: 45, text: "    const panel = el.closest('.review-panel');" },
+          { type: 'context', oldNo: 45, newNo: 46, text: '    if (!panel) return;' },
+        ],
+      },
+    ],
+  }),
+  makeFile({
+    path: 'app/src/renderer/src/DiffViewState.test.tsx',
+    status: 'added',
+    hunks: [
+      {
+        oldStart: 0,
+        oldCount: 0,
+        newStart: 1,
+        newCount: 7,
+        header: '',
+        lines: [
+          { type: 'add', oldNo: null, newNo: 1, text: "import ReviewView from './ReviewView';" },
+          { type: 'add', oldNo: null, newNo: 2, text: '' },
+          { type: 'add', oldNo: null, newNo: 3, text: "describe('diff view state', () => {" },
+          { type: 'add', oldNo: null, newNo: 4, text: "  it('survives placing a comment', async () => {" },
+          { type: 'add', oldNo: null, newNo: 5, text: '    // expand a gap, fold a file, mark one viewed…' },
+          { type: 'add', oldNo: null, newNo: 6, text: '  });' },
+          { type: 'add', oldNo: null, newNo: 7, text: '});' },
+        ],
+      },
+    ],
+  }),
+  makeFile({
+    path: 'design/review-view.md',
+    hunks: [
+      {
+        oldStart: 120,
+        oldCount: 4,
+        newStart: 120,
+        newCount: 5,
+        header: '## 5. Line migration',
+        lines: [
+          { type: 'context', oldNo: 120, newNo: 120, text: 'A comment is anchored immutably to (commit, file, side, line).' },
+          { type: 'del', oldNo: 121, newNo: null, text: 'Per-file review state is not persisted.' },
+          { type: 'add', oldNo: null, newNo: 121, text: 'Viewed marks live on the task row; folds are per-machine view state.' },
+          { type: 'add', oldNo: null, newNo: 122, text: 'Expanded context is session-scoped on purpose.' },
+          { type: 'context', oldNo: 122, newNo: 123, text: 'A bad migration is a display bug only.' },
+          { type: 'context', oldNo: 123, newNo: 124, text: '' },
+        ],
+      },
+    ],
+  }),
+];
+
+// The stub stands in for the orchestrator, so its viewed marks have to outlive a
+// page reload the way the real ones outlive an app restart (they live on the
+// task row, `viewed_files`). localStorage is this harness's task row — the review
+// itself never reads it. Threads are kept there for the same reason: a comment
+// doesn't vanish when the window reloads, and the capture would imply it did.
+function reviewStateApi(): StubApi {
+  const VIEWED_STORE = 'harnessViewedFiles';
+  const THREAD_STORE = 'harnessThreads';
+  const viewedFiles: Record<string, string> = JSON.parse(localStorage.getItem(VIEWED_STORE) || '{}');
+  const threads = JSON.parse(localStorage.getItem(THREAD_STORE) || '[]') as ReturnType<typeof makeThread>[];
+  let listener: ((evt: { name: string; data: unknown }) => void) | null = null;
+  const broadcast = (): void => listener?.({ name: 'thread:updated', data: { taskId: TASK_ID } });
+
+  return {
+    getReview: async () =>
+      makeReview({
+        task: makeTask(FIXTURES['review-state'].task),
+        diff: { files: JSON.parse(JSON.stringify(REVIEW_STATE_FILES)) },
+        commits: [makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: FIXTURES['review-state'].subject })],
+        headCommit: HEAD,
+        threads: JSON.parse(JSON.stringify(threads)),
+        viewedFiles: { ...viewedFiles },
+      }),
+    onEvent: (cb) => {
+      listener = cb as typeof listener;
+      return () => {
+        listener = null;
+      };
+    },
+    setFileViewed: async (_taskId, file, hash) => {
+      if (hash) viewedFiles[file] = hash;
+      else delete viewedFiles[file];
+      localStorage.setItem(VIEWED_STORE, JSON.stringify(viewedFiles));
+      broadcast();
+    },
+    // Enough of the real context fetch to fill an expanded gap with
+    // real-looking source lines.
+    getDiffContext: async (_t, _ref, _file, fromLine, count) => ({
+      lines: Array.from({ length: count }, (_, i) => `  // context line ${fromLine + i} — unchanged, revealed on demand`),
+    }),
+    addComment: async ({ file, line, side, body }) => {
+      threads.push(
+        makeThread({
+          id: `th${threads.length + 1}`,
+          anchor_commit: HEAD,
+          anchor_file: file,
+          anchor_side: side,
+          anchor_line: line,
+          display_line: line,
+          submitted: 0,
+          comments: [{ id: `c${threads.length + 1}`, author: 'human', body, linked_commits: null, created_at: Date.now() }],
+        }),
+      );
+      localStorage.setItem(THREAD_STORE, JSON.stringify(threads));
+      broadcast();
+      return threads[threads.length - 1].id;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// search / search-codebase — select a string, search it, open a hit.
+// ---------------------------------------------------------------------------
+
+// The tree under review, as the orchestrator would read it off the clone. Small,
+// but every file the search below finds is really in here — the file sheet a hit
+// opens reads its lines from the same corpus.
+const CORPUS: Record<string, string> = {
+  'orchestrator/src/orchestrator.js': `  // A submitted task waits for a human: it holds no concurrency slot and its
+  // container is frozen in place until the review moves it on.
+  submitForReview(taskId, payload) {
+    this.updateTask(taskId, { lifecycle: 'AWAITING_REVIEW', run_state: 'idle' });
+    this.recomputeMergeability(taskId);
+    this.emitTask(taskId);
+  }
+
+  // Adopt / merge are the only paths that write back into the host repo, and
+  // both leave the task out of AWAITING_REVIEW for good.
+  adoptTask(taskId, branch) {
+    const task = this.getTask(taskId);
+    if (task.lifecycle !== 'AWAITING_REVIEW') throw new Error('not awaiting review');
+    return this.integrate(task, { kind: 'adopt', branch });
+  }
+`,
+  'app/src/renderer/src/lifecycle.ts': `// The lifecycle states a request moves through, in the order the timeline shows
+// them. 'AWAITING_REVIEW' is the one the human acts on — everything before it is
+// the agent's, everything after it is integrated.
+export const LIFECYCLE = [
+  'DRAFT',
+  'CLARIFYING',
+  'RUNNING',
+  'AWAITING_REVIEW',
+  'ADOPTED',
+  'MERGED',
+  'ABANDONED',
+] as const;
+
+export function isAwaitingHuman(lifecycle: string): boolean {
+  return lifecycle === 'AWAITING_REVIEW' || lifecycle === 'CLARIFYING';
+}
+`,
+  'app/src/renderer/src/RequestDetail.tsx': `  // The review tabs only exist once there is something to review.
+  const reviewable = task.lifecycle === 'AWAITING_REVIEW' || task.adopted;
+`,
+  'design/orchestrator.md': `| \`AWAITING_REVIEW\` | the agent submitted; the request is the human's move |
+`,
+};
+
+const linesOf = (path: string): string[] => CORPUS[path].split('\n');
+
+const SEARCH_FILES: DiffFile[] = [
+  makeFile({
+    path: 'orchestrator/src/orchestrator.js',
+    hunks: [
+      {
+        oldStart: 1,
+        oldCount: 7,
+        newStart: 1,
+        newCount: 8,
+        header: 'submitForReview()',
+        lines: [
+          { type: 'context', oldNo: 1, newNo: 1, text: '  // A submitted task waits for a human: it holds no concurrency slot and its' },
+          { type: 'context', oldNo: 2, newNo: 2, text: '  // container is frozen in place until the review moves it on.' },
+          { type: 'context', oldNo: 3, newNo: 3, text: '  submitForReview(taskId, payload) {' },
+          { type: 'del', oldNo: 4, newNo: null, text: "    this.updateTask(taskId, { lifecycle: 'AWAITING_REVIEW' });" },
+          { type: 'add', oldNo: null, newNo: 4, text: "    this.updateTask(taskId, { lifecycle: 'AWAITING_REVIEW', run_state: 'idle' });" },
+          { type: 'add', oldNo: null, newNo: 5, text: '    this.recomputeMergeability(taskId);' },
+          { type: 'context', oldNo: 5, newNo: 6, text: '    this.emitTask(taskId);' },
+          { type: 'context', oldNo: 6, newNo: 7, text: '  }' },
+        ],
+      },
+    ],
+  }),
+];
+
+// The orchestrator's half of the search, in miniature: literal, smart-case,
+// per-line, with the matched spans the renderer marks — plus the filename
+// matches that rank above the content hits.
+function grep(query: string) {
+  const caseSensitive = /[A-Z]/.test(query);
+  const needle = caseSensitive ? query : query.toLowerCase();
+  const results: { path: string; line: number; text: string; ranges: [number, number][] }[] = [];
+  for (const [path, content] of Object.entries(CORPUS)) {
+    content.split('\n').forEach((text, i) => {
+      const hay = caseSensitive ? text : text.toLowerCase();
+      const ranges: [number, number][] = [];
+      for (let from = 0; needle; ) {
+        const idx = hay.indexOf(needle, from);
+        if (idx === -1) break;
+        ranges.push([idx, idx + needle.length]);
+        from = idx + needle.length;
+      }
+      if (ranges.length) results.push({ path, line: i + 1, text, ranges });
+    });
+  }
+  const fileMatches = Object.keys(CORPUS)
+    .filter((p) => (caseSensitive ? p : p.toLowerCase()).includes(needle))
+    .map((p) => ({ path: p, ranges: [[0, 0]] as [number, number][] }));
+  return { results, fileMatches, truncated: false };
+}
+
+function fileLines(file: string, from?: number, count?: number) {
+  const all = linesOf(file);
+  if (from == null) return { path: file, content: all.join('\n'), totalLines: all.length };
+  return { path: file, fromLine: from, lines: all.slice(from - 1, from - 1 + (count || 1)), totalLines: all.length };
+}
+
+function searchApi(review: () => Review): StubApi {
+  return {
+    getReview: async () => review(),
+    searchTask: async (_taskId, query) => grep(query),
+    searchCodebase: async (_projectId, query) => grep(query),
+    readCodebaseFile: async (_projectId, file) => ({
+      path: file,
+      size: CORPUS[file].length,
+      truncated: false,
+      binary: false,
+      content: CORPUS[file],
+    }),
+    readCodebaseFileLines: async (_p, _rev, file, from, count) => fileLines(file, from, count),
+    readTaskFile: async (_taskId, file, from, count) => fileLines(file, from, count),
+    // No language server behind the harness: the hover gate then simply never
+    // lights a token up, which is the honest "nothing configured" behaviour.
+    lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// snippet — select code in the diff, add it to a request, watch it land in that
+// request's own compose form.
+// ---------------------------------------------------------------------------
+
+const SNIPPET_FILES: DiffFile[] = [
+  makeFile({
+    path: 'app/src/renderer/src/lsp-peek.tsx',
+    hunks: [
+      {
+        oldStart: 655,
+        oldCount: 8,
+        newStart: 655,
+        newCount: 10,
+        header: 'useSelectionActions()',
+        lines: [
+          { type: 'context', oldNo: 655, newNo: 655, text: '  // Offer the actions after a selection gesture ends. Deferred a tick: on' },
+          { type: 'context', oldNo: 656, newNo: 656, text: "  // mouseup the browser hasn't settled the new selection yet." },
+          { type: 'context', oldNo: 657, newNo: 657, text: '  const onMouseUp = (): void => {' },
+          { type: 'del', oldNo: 658, newNo: null, text: '    if (!ask && !search) return;' },
+          { type: 'add', oldNo: null, newNo: 658, text: '    if (!ask && !search && !source) return;' },
+          { type: 'context', oldNo: 659, newNo: 659, text: '    setTimeout(() => {' },
+          { type: 'context', oldNo: 660, newNo: 660, text: '      const root = rootRef.current;' },
+          { type: 'add', oldNo: null, newNo: 661, text: '      if (!root) return;' },
+          { type: 'context', oldNo: 661, newNo: 662, text: '      const sel = document.getSelection();' },
+          { type: 'context', oldNo: 662, newNo: 663, text: '      const picks = selectionInCode(root, sel);' },
+        ],
+      },
+    ],
+  }),
+];
+
+// The drafts this project has open, as the sidebar's Draft section would list
+// them — the right-hand pane shows the first one's compose form.
+const DRAFT_ID = 'draft-1';
+const drafts: Record<string, Task> = {
+  [DRAFT_ID]: makeTask({
+    id: DRAFT_ID,
+    title: 'selection actions: keep the row from going stale',
+    request_text: 'The floating actions under a selection outlive the selection itself when the page scrolls.',
+    project_id: PROJECT_ID,
+    lifecycle: 'DRAFT',
+    draft_saved: 1,
+    updated_at: Date.now(),
+  }),
+  'draft-2': makeTask({
+    id: 'draft-2',
+    title: '',
+    request_text: '',
+    project_id: PROJECT_ID,
+    lifecycle: 'DRAFT',
+    draft_saved: 0,
+    updated_at: Date.now() - 60_000,
+  }),
+};
+
+// Whoever is showing a draft re-renders when its row changes — the harness's
+// stand-in for the app's `task:updated` broadcast.
+const rowListeners = new Set<(id: string) => void>();
+
+function snippetApi(review: () => Review): StubApi {
+  return {
+    getReview: async () => review(),
+    getTask: async (id) => (id === TASK_ID ? makeTask(FIXTURES.snippet.task) : drafts[id]),
+    getProject: async () => makeProject({ id: PROJECT_ID }),
+    listBranches: async () => ['main'],
+    listTasks: async () => Object.values(drafts),
+    lspQuery: async () => ({ status: 'no-server', ext: '.tsx' }),
+    listSideQuestions: async () => [],
+    updateDraft: async (id, patch) => {
+      if (patch.requestText != null) drafts[id] = { ...drafts[id], request_text: patch.requestText };
+      return drafts[id];
+    },
+    // The shape (not the implementation) of Orchestrator#appendToDraft, down to
+    // broadcasting the changed row — so the form on the right takes the snippet
+    // in through its real adopt-an-append path rather than being told what to
+    // show.
+    appendToDraft: async ({ taskId, text }) => {
+      const id = taskId ?? 'draft-2';
+      const cur = drafts[id].request_text ?? '';
+      drafts[id] = { ...drafts[id], request_text: cur.trim() ? `${cur.trim()}\n\n${text}\n` : `${text}\n` };
+      rowListeners.forEach((f) => f(id));
+      return { id, title: drafts[id].title, created: !taskId };
+    },
+    openTaskWindow: () => {},
+  };
+}
+
+// The compose form of one draft, re-rendered whenever its row changes — exactly
+// what App.tsx does with the row it holds. Not keyed on the text: the point is
+// that the mounted form adopts the append rather than being remounted with it.
+function DraftPane({ id }: { id: string }): React.ReactElement {
+  const [, bump] = React.useState(0);
+  React.useEffect(() => {
+    const onChange = (changedId: string): void => {
+      if (changedId === id) bump((n) => n + 1);
+    };
+    rowListeners.add(onChange);
+    return () => {
+      rowListeners.delete(onChange);
+    };
+  }, [id]);
+  return <DraftDetail key={id} task={drafts[id]} />;
+}
+
+// ---------------------------------------------------------------------------
+
+const FIXTURES: Record<string, Fixture> = {
+  'review-state': {
+    task: { id: TASK_ID, title: 'diff resets after comment', request_text: 'In the review diff, when I mark files as viewed…' },
+    subject: 'app: remember per-file review state',
+    files: REVIEW_STATE_FILES,
+    api: reviewStateApi,
+  },
+  search: {
+    task: { id: TASK_ID, title: 'orchestrator: park a submitted task idle' },
+    subject: 'orchestrator: park a submitted task idle',
+    files: SEARCH_FILES,
+    api: searchApi,
+  },
+  'search-codebase': {
+    task: { id: TASK_ID, title: 'orchestrator: park a submitted task idle' },
+    subject: 'orchestrator: park a submitted task idle',
+    files: SEARCH_FILES,
+    caption: 'Codebase',
+    api: searchApi,
+    // The other code surface the same gesture is wired into, mounted the way
+    // App.tsx mounts it — where the selection offers the search alone (a project
+    // has no agent to deep-dive with).
+    pane: () => <CodebaseFileView projectId={PROJECT_ID} filePath="app/src/renderer/src/lifecycle.ts" revision={null} />,
+  },
+  snippet: {
+    task: { id: TASK_ID, title: 'app: add a snippet to a request' },
+    subject: 'app: add a snippet to a request',
+    files: SNIPPET_FILES,
+    api: snippetApi,
+    pane: () => (
+      <div className="harness-split">
+        <div className="detail">
+          <ReviewView taskId={TASK_ID} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+        </div>
+        <div className="harness-draft">
+          <DraftPane id={DRAFT_ID} />
+        </div>
+      </div>
+    ),
+  },
+};
+
+const NAME = new URLSearchParams(location.search).get('fixture') ?? 'review-state';
+const FIXTURE = FIXTURES[NAME];
+if (!FIXTURE) throw new Error(`unknown fixture "${NAME}" — one of: ${Object.keys(FIXTURES).join(', ')}`);
+
+const task = makeTask({ project_id: PROJECT_ID, head_commit: HEAD, created_at: Date.now(), ...FIXTURE.task });
+
+// Re-parsed per call, like the real stdio protocol: same content, new object
+// identities. That's exactly what used to make the review drop expanded context
+// on each reload.
+const review = (): Review =>
+  makeReview({
+    task,
+    diff: { files: JSON.parse(JSON.stringify(FIXTURE.files)) },
+    commits: [makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: FIXTURE.subject })],
+    headCommit: HEAD,
+  });
+
+installStubApi({
+  getReview: async () => review(),
+  getConfig: async () => makeConfig({ settings: { mode: 'dark', theme: 'blue' } as never }),
+  onEvent: () => () => {},
+  ...FIXTURE.api?.(review),
+});
+
+// A caption strip the capture script writes each step into, so the gif says
+// which gesture is being performed. Chrome of the harness only — nothing here
+// stands in for app UI.
+function Harness(): React.ReactElement {
+  const [caption, setCaption] = React.useState(FIXTURE.caption ?? 'Files changed');
+  (window as unknown as { __caption: (s: string) => void }).__caption = setCaption;
+  return (
+    <>
+      <div className="harness-caption">{caption}</div>
+      {FIXTURE.pane ? (
+        FIXTURE.pane()
+      ) : (
+        <div className="detail">
+          <ReviewView taskId={TASK_ID} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+        </div>
+      )}
+    </>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<Harness />);

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# The shell half of a headless capture, shared by scripts/screenshot-*.sh and
+# scripts/bench-*.sh: throwaway Xvfb display, Electron launched against it with
+# a remote-debugging port, and the kill -9 that gets rid of both afterwards.
+# (The CDP side of the same job is scripts/lib/cdp.mjs.)
+#
+# Sourced, not run:
+#
+#   source "$(dirname "$0")/lib/harness.sh"
+#   harness_setup image-flip 1000x1150      # names the log files, sizes the screen
+#   harness_bundle scripts/harness-review.tsx
+#   harness_start "$(pwd)/scripts/harness-review.html?fixture=snippet"
+#   ... CDP_PORT="$PORT" node --input-type=module <<'EOF' ... EOF
+#   harness_gif "$FRAMEDIR" "$OUT" 24 900
+#
+# harness_setup exports PORT (the CDP port) and FRAMEDIR (a temp dir for
+# screencast frames) and installs the EXIT trap; harness_atexit adds to it.
+set -euo pipefail
+
+# Commands to run on exit, in reverse order of registration.
+_HARNESS_ATEXIT=()
+
+harness_atexit() { _HARNESS_ATEXIT+=("$1"); }
+
+_harness_cleanup() {
+  # Electron spawns gpu-process/renderer/zygote helper children that don't die
+  # with a plain `kill` on the main pid, so it runs as its own process group
+  # leader (setsid, below) and the whole group is killed here.
+  [ -n "${ELECTRON_PID:-}" ] && kill -9 -- "-$ELECTRON_PID" 2>/dev/null
+  [ -n "${XVFB_PID:-}" ] && kill -9 "$XVFB_PID" 2>/dev/null
+  for ((i = ${#_HARNESS_ATEXIT[@]} - 1; i >= 0; i--)); do
+    eval "${_HARNESS_ATEXIT[i]}" 2>/dev/null || true
+  done
+  true
+}
+
+# $1 = short name used in /tmp log filenames, $2 = Xvfb screen size (WxH).
+harness_setup() {
+  HARNESS_NAME="$1"
+  HARNESS_SCREEN="${2:-1280x800}"
+  EL=node_modules/electron/dist/electron
+  [ -x "$EL" ] || { echo "electron not installed; run 'bun install' first" >&2; exit 1; }
+  DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
+  PORT=$(( (RANDOM % 5000) + 20000 ))
+  FRAMEDIR="$(mktemp -d)"
+  harness_atexit "rm -rf '$FRAMEDIR'"
+  trap _harness_cleanup EXIT
+}
+
+# esbuild one harness entry into a sibling .bundle.js (gitignored, built on the
+# fly, removed on exit) that the harness .html loads.
+#
+# CSS imported by the bundled code is dropped by default — the harness pages link
+# the production stylesheet themselves. Pass `--css` to emit it as a sibling
+# .bundle.css instead, for a harness whose subject needs a stylesheet that isn't
+# styles.css (highlight.js's token palette, imported by highlight.ts: dropping it
+# flattens every keyword and string to the plain foreground).
+harness_bundle() {
+  local src="$1" css="${2:-}"
+  local out="${src%.tsx}.bundle.js"
+  [ -x node_modules/.bin/esbuild ] || { echo "esbuild not installed; run 'bun install' first" >&2; exit 1; }
+  if [ "$css" = --css ]; then
+    node_modules/.bin/esbuild "$src" --bundle --format=iife --jsx=automatic --outfile="$out"
+    harness_atexit "rm -f '${out%.js}.css'"
+  else
+    node_modules/.bin/esbuild "$src" --bundle --format=iife --jsx=automatic --loader:.css=empty --outfile="$out"
+  fi
+  harness_atexit "rm -f '$out'"
+}
+
+# Xvfb + Electron on it. $1 is what Electron opens (a file path, an http URL, or
+# "." for the built app); any further arguments are passed to Electron ahead of
+# it. Extra environment goes in HARNESS_ENV as name=value pairs.
+#
+# The display number is picked at random, so back-to-back runs collide sooner or
+# later — and a taken number doesn't fail loudly, it makes Xvfb exit while the
+# script sails on and Electron dies with "Missing X server or $DISPLAY" ten
+# seconds later, as a CDP timeout. Wait for Xvfb's socket to actually appear and
+# try another number if it doesn't.
+harness_start() {
+  local target="$1"; shift
+  local attempt
+  for attempt in $(seq 1 20); do
+    if [ ! -e "/tmp/.X${DISPLAY_NUM}-lock" ]; then
+      Xvfb ":$DISPLAY_NUM" -screen 0 "${HARNESS_SCREEN}x24" >"/tmp/${HARNESS_NAME}-xvfb.log" 2>&1 &
+      XVFB_PID=$!
+      local i
+      for i in $(seq 1 40); do
+        [ -e "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break
+        kill -0 "$XVFB_PID" 2>/dev/null || break
+        sleep 0.05
+      done
+      [ -e "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break
+      kill -9 "$XVFB_PID" 2>/dev/null
+      XVFB_PID=
+    fi
+    [ "$attempt" -eq 20 ] && { echo "could not start Xvfb on any display" >&2; exit 1; }
+    DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
+  done
+  sleep 0.7
+  setsid env DISPLAY=":$DISPLAY_NUM" ${HARNESS_ENV:-} "$EL" \
+    --no-sandbox --disable-gpu --remote-debugging-port="$PORT" "$@" "$target" \
+    >"/tmp/${HARNESS_NAME}-electron.log" 2>&1 &
+  ELECTRON_PID=$!
+}
+
+# Encode the frames a screencast left in $1 into the gif at $2, at $3 fps and $4
+# pixels wide (a generated palette, or the gradients band badly).
+harness_gif() {
+  local framedir="$1" out="$2" fps="${3:-24}" width="${4:-900}"
+  command -v ffmpeg >/dev/null || { echo "ffmpeg required for .gif output" >&2; exit 1; }
+  ffmpeg -y -framerate "$fps" -i "$framedir/%05d.png" \
+    -vf "scale=$width:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" -loop 0 "$out" \
+    >"/tmp/${HARNESS_NAME}-ffmpeg.log" 2>&1
+}

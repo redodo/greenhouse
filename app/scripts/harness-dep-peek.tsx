@@ -21,6 +21,8 @@ import { createRoot } from 'react-dom/client';
 import SheetStack from '../src/renderer/src/sheet-stack';
 import { renderSheetMarkdown } from '../src/renderer/src/markdown';
 import type { SheetEntry } from '../src/renderer/src/sheets';
+import type { LspResult } from '../src/renderer/src/env';
+import { installStubApi } from './lib/stub-api';
 
 const FILE = 'app/src/renderer/src/App.tsx';
 const IMPORT_LINE = "import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';";
@@ -46,20 +48,20 @@ const DECL = {
 
 type Case = 'missing' | 'installed';
 
-const RECORDED: Record<Case, Record<string, unknown>> = {
+const RECORDED: Record<Case, Record<string, LspResult>> = {
   missing: {
     definition: {
-      supported: true,
+      status: 'ok',
       kind: 'definition',
       locations: [],
       note: "The language server can't resolve this import: Cannot find module 'react' or its corresponding type declarations.",
     },
-    references: { supported: true, kind: 'references', locations: USAGES },
+    references: { status: 'ok', kind: 'references', locations: USAGES },
   },
   installed: {
-    definition: { supported: true, kind: 'definition', locations: [DECL] },
+    definition: { status: 'ok', kind: 'definition', locations: [DECL] },
     references: {
-      supported: true,
+      status: 'ok',
       kind: 'references',
       locations: [...USAGES, DECL],
     },
@@ -68,13 +70,13 @@ const RECORDED: Record<Case, Record<string, unknown>> = {
 
 let current: Case = 'missing';
 
-(window as unknown as { api: Record<string, unknown> }).api = {
+installStubApi({
   onEvent: () => () => {},
-  lspQuery: async (_taskId: string, params: { kind: string }) => RECORDED[current][params.kind],
+  lspQuery: async (_taskId, params) => RECORDED[current][params.kind],
   // Nothing in the captured states expands a location row, so no file bytes are
   // read — and inventing any would be the one thing this harness must not do.
-  readTaskFile: async (_taskId: string, path: string, fromLine = 1) => ({ fromLine, totalLines: 0, lines: [], path }),
-};
+  readTaskFile: async (_taskId, path, fromLine = 1) => ({ fromLine, totalLines: 0, lines: [], path }),
+});
 
 function Harness(): React.ReactElement {
   const [kase, setCase] = React.useState<Case>(current);

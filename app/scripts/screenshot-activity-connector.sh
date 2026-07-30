@@ -15,95 +15,30 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
+source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/.agent/attachments/connector.png}"
 mkdir -p "$(dirname "$OUT")"
 MODE=png; [[ "$OUT" == *.gif ]] && MODE=gif
-FRAMEDIR="$(mktemp -d)"
-DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
-PORT=$(( (RANDOM % 5000) + 20000 ))
 
-EL=node_modules/electron/dist/electron
-[ -x "$EL" ] || { echo "electron not installed; run 'bun install' first" >&2; exit 1; }
+harness_setup screenshot-activity-connector 900x760
+harness_start "$(pwd)/scripts/screenshot-activity-connector.html"
 
-cleanup() {
-  [ -n "${ELECTRON_PID:-}" ] && kill -9 -- "-$ELECTRON_PID" 2>/dev/null
-  [ -n "${XVFB_PID:-}" ] && kill -9 "$XVFB_PID" 2>/dev/null
-  rm -rf "$FRAMEDIR"
-  true
-}
-trap cleanup EXIT
+CDP_PORT="$PORT" OUT_PATH="$OUT" MODE="$MODE" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
+import { run } from './scripts/lib/cdp.mjs';
 
-Xvfb ":$DISPLAY_NUM" -screen 0 900x760x24 >/tmp/screenshot-connector-xvfb.log 2>&1 &
-XVFB_PID=$!
-sleep 0.7
-setsid env DISPLAY=":$DISPLAY_NUM" "$EL" --no-sandbox --disable-gpu --remote-debugging-port="$PORT" \
-  "$(pwd)/scripts/screenshot-activity-connector.html" \
-  >/tmp/screenshot-connector-electron.log 2>&1 &
-ELECTRON_PID=$!
+await run(async (page) => {
+  await page.wait(800);
 
-CDP_PORT="$PORT" OUT_PATH="$OUT" MODE="$MODE" FRAMEDIR="$FRAMEDIR" node <<'EOF'
-const http = require('http');
-const fs = require('fs');
-function get(url) {
-  return new Promise((resolve, reject) => {
-    http.get(url, res => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => resolve(JSON.parse(data)));
-    }).on('error', reject);
-  });
-}
-async function main() {
-  const port = process.env.CDP_PORT;
-  let targets;
-  for (let i = 0; i < 40; i++) {
-    try {
-      targets = await get(`http://127.0.0.1:${port}/json/list`);
-      if (targets.some(t => t.type === 'page')) break;
-    } catch {}
-    await new Promise(r => setTimeout(r, 250));
-  }
-  const page = targets && targets.find(t => t.type === 'page');
-  if (!page) throw new Error('no page target found: ' + JSON.stringify(targets));
-
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-  let nextId = 1;
-  function send(method, params = {}) {
-    return new Promise(resolve => {
-      const id = nextId++;
-      const handler = (ev) => {
-        const msg = JSON.parse(ev.data);
-        if (msg.id === id) { ws.removeEventListener('message', handler); resolve(msg.result); }
-      };
-      ws.addEventListener('message', handler);
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-  const evalJs = async (expr) => {
-    const { result } = await send('Runtime.evaluate', { expression: expr, returnByValue: true });
-    return result.value;
-  };
-
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await new Promise(r => setTimeout(r, 800));
-
-  const box = JSON.parse(await evalJs(
-    `(() => { const r = document.querySelector('.harness').getBoundingClientRect();
-      return JSON.stringify({ x: 0, y: 0, w: Math.ceil(r.right), h: Math.ceil(r.bottom + 20) }); })()`));
-  const clip = { x: box.x, y: box.y, width: box.w, height: box.h, scale: 2 };
+    const clip = await page.clipFromOrigin('.harness', { bottomPad: 20, scale: 2 });
   const shot = async (file) => {
-    const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip });
-    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    await page.shot(file, { clip, beyondViewport: true });
   };
 
   if (process.env.MODE !== 'gif') {
-    await evalJs(`window.seekDot1(0); window.seekDot2(0); true`); // both dots parked/invisible → just the line
+    await page.evalJs(`window.seekDot1(0); window.seekDot2(0); true`); // both dots parked/invisible → just the line
     await shot(process.env.OUT_PATH);
     console.log('wrote', process.env.OUT_PATH);
-    ws.close();
     return;
   }
 
@@ -124,7 +59,7 @@ async function main() {
   const frameAt = async (wallclock) => {
     const t1 = Math.min(Math.max(wallclock, 0), DUR);
     const t2 = Math.min(Math.max(wallclock - GAP, 0), DUR);
-    await evalJs(`
+    await page.evalJs(`
       window.seekDot1(${t1});
       window.seekDot2(${t2});
       ${wallclock >= DUR * 0.7 ? 'window.showStep1(true);' : ''}
@@ -140,16 +75,14 @@ async function main() {
   for (let i = 0; i <= N; i++) {
     const wallclock = (i / N) * END;
     await frameAt(wallclock);
-    await new Promise(r => setTimeout(r, 8));
+    await page.wait(8);
     await cap();
   }
   // hold at end (both dots gone, both steps landed)
   await frameAt(END);
   await cap(); await cap(); await cap(); await cap();
   console.log('captured', frame, 'frames in', dir);
-  ws.close();
-}
-main().catch(e => { console.error('ERR', e); process.exit(1); });
+});
 EOF
 
 if [ "$MODE" = "gif" ]; then
