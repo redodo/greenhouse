@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import TokenSettings from './TokenSettings';
+import ClaudeLogin from './ClaudeLogin';
 import type { Account } from './env';
 
 function installApi(accounts: Account[]) {
@@ -24,7 +24,7 @@ function installApi(accounts: Account[]) {
   return { api, fire: (name: string, data: any) => act(() => emit?.({ name, data })) };
 }
 
-describe('TokenSettings — sign in for real usage data', () => {
+describe('ClaudeLogin — sign in for real usage data', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -34,7 +34,7 @@ describe('TokenSettings — sign in for real usage data', () => {
       { id: 'a1', label: 'Personal', type: 'setup-token', present: true, validPrefix: true, prefix: 'sk-ant-oat01-a', savedAt: Date.now() },
       { id: 'a2', label: 'Work', type: 'login', present: true, scopes: ['user:profile'], savedAt: Date.now() },
     ]);
-    render(<TokenSettings onClose={() => {}} />);
+    render(<ClaudeLogin />);
 
     expect(await screen.findByText(/sk-ant-oat01-a/)).toBeInTheDocument();
     expect(await screen.findByText(/full login/)).toBeInTheDocument();
@@ -42,7 +42,7 @@ describe('TokenSettings — sign in for real usage data', () => {
 
   it('starts the login flow with the entered label', async () => {
     const { api } = installApi([]);
-    render(<TokenSettings onClose={() => {}} />);
+    render(<ClaudeLogin />);
 
     const inputs = screen.getAllByPlaceholderText('Account name (e.g. Work, Personal)');
     await userEvent.type(inputs[1], 'Work');
@@ -53,7 +53,7 @@ describe('TokenSettings — sign in for real usage data', () => {
 
   it('shows the fallback login link and a failure note from login:setup events', async () => {
     const { fire } = installApi([]);
-    render(<TokenSettings onClose={() => {}} />);
+    render(<ClaudeLogin />);
 
     fire('login:setup', { phase: 'url', url: 'https://claude.com/cai/oauth/authorize?fake=1' });
     expect(await screen.findByRole('link', { name: 'open login link' })).toHaveAttribute(

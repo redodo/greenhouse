@@ -69,7 +69,7 @@ function UsageRow({ title, bucket }: { title: string; bucket: UsageBucket | null
   );
 }
 
-export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void }): React.ReactElement {
+export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void }): React.ReactElement {
   const [usage, setUsage] = useState<UsageStatus | null>(null);
   const [hover, setHover] = useState(false);
   // Held-key disclosure, tracked separately from `hover` so releasing `u` can't
@@ -181,8 +181,8 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
                 {usage.error === 'no Claude account configured' ? (
                   <>
                     No Claude account configured.{' '}
-                    {onOpenToken && (
-                      <a onClick={onOpenToken} role="button">
+                    {onOpenLogin && (
+                      <a onClick={onOpenLogin} role="button">
                         Add one
                       </a>
                     )}

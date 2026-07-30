@@ -28,8 +28,8 @@ ships). Main ↔ orchestrator speak newline-JSON over stdio
 - System `node` on PATH — runs the orchestrator server (`node:sqlite`; spawned
   with `--experimental-sqlite`, so Node 22.5+ or newer works).
 - `adoption-agent:real` image built (see `../orchestrator/sandbox`).
-- A Claude subscription token — set it **in-app** via the header
-  **🔑 Token** button (see below), or drop it at `~/.greenhouse/oauth-token`
+- A Claude subscription token — set it **in-app** under Configuration →
+  **Claude login** (see below), or drop it at `~/.greenhouse/oauth-token`
   (`~/.adoption/oauth-token` still works if that's where your data already lives).
 - Rootless Podman configured (see project memory / [`../orchestrator/sandbox/README.md`](../orchestrator/sandbox/README.md)).
 
@@ -407,9 +407,12 @@ the real handle, so the drag being measured is the app's own
 a browser, with a checkbox that switches the width back to the way it used to be
 written.
 
-## Token (subscription auth)
+## Claude login (subscription auth)
 
-Header **🔑 Token** opens the token panel (a banner also nags if none is set):
+The nav rail's **⚙ Config** item opens Configuration on its first section,
+**Claude login** — where accounts are added and removed. A banner also nags if
+none is set (and the gear itself wears a warning dot), both of which open the
+same section:
 
 - **Get token** — runs `claude setup-token` on the host, which opens your
   browser to log in (use your current/migrated account) and, on success, saves
@@ -427,7 +430,7 @@ destroy + recreate a task that's stuck on a dead token.
 ## Status / gaps
 
 - Inbox: create task, live status, clarifications — done.
-- Token: in-app Get/paste + hot reload — done.
+- Claude login: in-app Get/paste + hot reload — done.
 - **Review view** (GitHub-PR-style diff, inline comment threads, Submit review →
   agent, agent reply/dispute/resolve, mergeability gate, Adopt) — done. Backend
   (diff/mergeability/adopt/line-migration) verified with real git (13/13); the

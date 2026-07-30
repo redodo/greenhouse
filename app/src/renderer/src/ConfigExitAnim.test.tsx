@@ -45,6 +45,7 @@ function installApi() {
     updateProject: vi.fn().mockResolvedValue(undefined),
     deleteProject: vi.fn().mockResolvedValue(undefined),
     listDirs: vi.fn().mockResolvedValue([]),
+    listAccounts: vi.fn().mockResolvedValue([]),
     onEvent: vi.fn(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = api;

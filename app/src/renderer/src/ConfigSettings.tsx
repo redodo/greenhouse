@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { Config } from './env';
+import ClaudeLogin from './ClaudeLogin';
 import PathAutocomplete from './PathAutocomplete';
 import { useClosing } from './exit-anim';
 import { MONO_FONTS, resolveMonoFont } from './monoFonts';
@@ -21,13 +22,22 @@ const LOADING_INDICATOR_OPTIONS: { key: string; label: string; hint: string }[] 
   { key: 'dot', label: 'Breathing dot', hint: 'The classic pulsing orange dot' },
 ];
 
+// 'login' first, and the default: without a Claude account nothing here can run
+// a task at all, so it's both the first thing a new install needs and where the
+// no-token banner and the usage popover's "Add one" link land.
 const SECTIONS: { key: string; label: string }[] = [
+  { key: 'login', label: 'Claude login' },
   { key: 'project', label: 'Project settings' },
   { key: 'agent', label: 'Agent settings' },
   { key: 'review', label: 'Code review' },
   { key: 'fonts', label: 'Fonts and theme' },
   { key: 'development', label: 'Development' },
 ];
+
+// The only sections holding fields that wait for an explicit Save — everything
+// else (and Claude login's own buttons) applies as soon as it's touched, so a
+// Save button there would only be a second, unrelated primary action.
+const SAVE_SECTIONS = new Set(['project', 'agent']);
 
 // Shared form content for the Configuration modal/popout: app-level defaults
 // that prefill (but never lock in) fields on the new-request form.
@@ -56,7 +66,7 @@ function ConfigForm({
   const [devMode, setDevMode] = useState(false);
   const [heapSnapshotOnOom, setHeapSnapshotOnOom] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [section, setSection] = useState('project');
+  const [section, setSection] = useState(SECTIONS[0].key);
 
   useEffect(() => {
     const apply = (c: Config) => {
@@ -203,6 +213,8 @@ function ConfigForm({
         </div>
 
         <div className="config-content">
+          {section === 'login' && <ClaudeLogin />}
+
           {section === 'project' && (
             <>
               <label className="field-label">Default base directory</label>
@@ -477,12 +489,14 @@ function ConfigForm({
             </>
           )}
 
-          <div className="compose-actions">
-            {saved && <span className="note">Saved.</span>}
-            <button className="primary" onClick={save}>
-              Save
-            </button>
-          </div>
+          {SAVE_SECTIONS.has(section) && (
+            <div className="compose-actions">
+              {saved && <span className="note">Saved.</span>}
+              <button className="primary" onClick={save}>
+                Save
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </>

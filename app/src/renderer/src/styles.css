@@ -1340,6 +1340,23 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 50%;
   background: var(--status-info);
 }
+/* Configuration rail item, warning state: no valid Claude token, so the section
+   behind this gear (Claude login) is the one thing blocking every task. Same
+   tinted-icon + notification-dot treatment as the update state above, in the
+   warning hue — the tooltip says which, so the color isn't carrying it alone. */
+.rail-config.needs-login .rail-icon {
+  color: var(--status-warning);
+}
+.rail-config.needs-login::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-warning);
+}
 .claude-update-row {
   display: flex;
   justify-content: space-between;
@@ -2258,6 +2275,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   height: 100vh;
   overflow: hidden;
   padding: 20px;
+  /* see .config-modal: the bottom 20px belongs to the scrollers inside */
+  padding-bottom: 0;
   display: flex;
   flex-direction: column;
   /* match the modal card's surface so text keeps the same contrast it had
@@ -4160,7 +4179,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* Configuration modal/popout: wider card so the sidebar + content two-column
    layout below has room, similar to Claude's settings menu. Fixed height (not
    just max-height) so switching sections doesn't resize the card — the nav
-   and content scroll independently inside it instead. */
+   and content scroll independently inside it instead.
+   The card's bottom AND right padding move onto the two scrollers (below), or
+   they'd sit *outside* them as dead bands the content clips into: a long
+   section would end mid-widget at the scroller's edge with 20px of empty card
+   beneath it, and its scrollbar would float 20px in from the card's edge. The
+   right one is a negative margin rather than `padding-right: 0` because the
+   header above the scrollers (title + ✕) still wants the card's own padding. */
 .config-modal {
   width: 720px;
   height: 640px;
@@ -4168,6 +4193,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  padding-bottom: 0;
 }
 .config-layout,
 .config-window .config-layout {
@@ -4175,6 +4201,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   align-items: stretch;
   gap: 24px;
   margin-top: 16px;
+  margin-right: -20px; /* out over the card's right padding — see above */
   flex: 1;
   min-height: 0;
 }
@@ -4185,6 +4212,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   width: 180px;
   flex-shrink: 0;
   overflow-y: auto;
+  padding-bottom: 20px;
 }
 .config-nav-btn {
   text-align: left;
@@ -4209,7 +4237,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 20px;
+  padding-bottom: 20px;
 }
 /* click-to-enlarge lightbox for attached/embedded images. The backdrop plays a
    plain scrim fade (scrim-in/-out, shared with the preview modal); the image

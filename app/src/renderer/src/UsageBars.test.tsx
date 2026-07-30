@@ -42,8 +42,8 @@ describe('UsageBars error states', () => {
 
   it('still offers to add an account when none is configured', async () => {
     installApi({ fetchedAt: null, session: null, week: null, error: 'no Claude account configured' });
-    const onOpenToken = vi.fn();
-    render(<UsageBars onOpenToken={onOpenToken} />);
+    const onOpenLogin = vi.fn();
+    render(<UsageBars onOpenLogin={onOpenLogin} />);
     await hoverWidget();
 
     expect(await screen.findByText(/No Claude account configured/)).toBeInTheDocument();

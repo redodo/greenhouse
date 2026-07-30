@@ -89,7 +89,7 @@ await run(async (page) => {
     await key('Escape');                  // the settings modal itself
     await sleep(800);
   } else {
-    await click('.rail-item[title^="Configuration"]');
+    await click('.rail-config');
     await waitFor('.modal.config-modal');
     await sleep(1100);
     await key('Escape');

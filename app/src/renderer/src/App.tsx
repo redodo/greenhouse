@@ -19,16 +19,7 @@ import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
 import { isTypingTarget } from './typing-target';
-import {
-  ChevronIcon,
-  CodeIcon,
-  GearIcon,
-  InboxIcon,
-  LogoIcon,
-  PlusIcon,
-  TokenIcon,
-  TokenMissingIcon
-} from './icons';
+import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon } from './icons';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
 // inbox waits for on launch is the shell (rail + sidebar) and not the app: the
@@ -41,7 +32,6 @@ const DraftDetail = React.lazy(() => import('./DraftDetail'));
 const CodebaseTree = React.lazy(() => import('./CodebaseTree'));
 const CodebaseFileView = React.lazy(() => import('./CodebaseFileView'));
 const CodebaseSearch = React.lazy(() => import('./CodebaseSearch'));
-const TokenSettings = React.lazy(() => import('./TokenSettings'));
 const ConfigSettings = React.lazy(() => import('./ConfigSettings'));
 const NewProjectModal = React.lazy(() => import('./NewProjectModal'));
 const ProjectSettingsModal = React.lazy(() => import('./ProjectSettingsModal'));
@@ -493,7 +483,6 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     if (freshDraftId !== null && selected !== freshDraftId) setFreshDraftId(null);
   }, [selected, freshDraftId]);
-  const [showToken, setShowToken] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
   const [showProjectSettings, setShowProjectSettings] = useState(false);
@@ -1202,18 +1191,15 @@ export default function App(): React.ReactElement {
           <Shortkeys />
         </div>
         <ClaudeCodeUpdate />
-        <UsageBars onOpenToken={() => setShowToken(true)} />
+        <UsageBars onOpenLogin={() => setShowConfig(true)} />
+        {/* Claude login is Configuration's first section, so the rail item that
+            opens it carries the missing-token warning the Token item used to —
+            same tinted-icon + dot treatment as ClaudeCodeUpdate's rail state. */}
         <button
-          className="rail-item"
-          title={tokenOk ? 'Claude token' : 'No valid Claude token — click to set one'}
-          onClick={() => setShowToken(true)}
-        >
-          <span className="rail-icon">{tokenOk ? <TokenIcon /> : <TokenMissingIcon />}</span>
-          <span className="rail-label">Token</span>
-        </button>
-        <button
-          className="rail-item"
-          title="Configuration (Ctrl/⌘-click or middle-click to open in a new window)"
+          className={`rail-item rail-config${tokenOk ? '' : ' needs-login'}`}
+          title={`${
+            tokenOk ? 'Configuration' : 'No valid Claude token — open Claude login'
+          } (Ctrl/⌘-click or middle-click to open in a new window)`}
           onClick={(e) => {
             if (e.ctrlKey || e.metaKey) window.api.openConfigWindow();
             else setShowConfig(true);
@@ -1357,7 +1343,7 @@ export default function App(): React.ReactElement {
           <ServerCrashBanner />
 
           {!tokenOk && (
-            <div className="banner" onClick={() => setShowToken(true)}>
+            <div className="banner" onClick={() => setShowConfig(true)}>
               No valid Claude token — tasks can’t run. Click to set one.
             </div>
           )}
@@ -1410,7 +1396,6 @@ export default function App(): React.ReactElement {
       {/* No fallback: a modal appears on a click, and one frame of an empty
           scrim on the way in would read worse than the modal arriving whole. */}
       <Suspense fallback={null}>
-        {showToken && <TokenSettings onClose={() => setShowToken(false)} />}
         {showConfig && <ConfigSettings onClose={() => setShowConfig(false)} />}
         {showNewProject && (
           <NewProjectModal
