@@ -15,6 +15,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import { mergeTaskUpdate } from './task-merge';
 import type { Config, Project, Task, TaskUpdate } from './env';
+import { makeTask as fixtureTask } from './test-fixtures';
 
 function makeProject(id: string): Project {
   return {
@@ -37,29 +38,7 @@ function makeProject(id: string): Project {
 }
 
 function makeTask(overrides: Partial<Task> & { id: string }): Task {
-  return {
-    title: overrides.id,
-    request_text: 'do a thing',
-    base_branch: 'main',
-    project_id: 'p1',
-    lifecycle: 'AWAITING_REVIEW',
-    run_state: 'idle',
-    phase: null,
-    waiting_for: null,
-    mergeability: 'CLEAN',
-    tokens_used: 0,
-    cost_usd: 0,
-    head_commit: 'deadbeef',
-    pending_payload: null,
-    draft_saved: 0,
-    paused: 0,
-    unread: 0,
-    adopted_branch: null,
-    scroll_top: null,
-    created_at: 0,
-    updated_at: 0,
-    ...overrides,
-  } as Task;
+  return fixtureTask({ title: overrides.id, ...overrides });
 }
 
 const CONFIG = {

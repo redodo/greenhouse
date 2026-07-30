@@ -149,7 +149,16 @@ Renderer component tests run under Vitest + jsdom + Testing Library (config in
 `vitest.config.ts`, global setup in `src/renderer/test/setup.ts`). They render a
 component in isolation and stub the `window.api` surface per-case, so no Electron
 main process, Podman, or orchestrator is involved. Test files live next to the
-code as `*.test.tsx`.
+code as `*.test.tsx`. Whole-`Task`/`Review` fixtures come from
+`src/renderer/src/test-fixtures.ts` rather than a literal per file — they're typed
+without an `as Task` assertion on purpose, so adding a column to `Task` breaks
+compilation in that one place instead of leaving every test's own literal quietly
+stale (which is how five `Review` fixtures ended up missing `baseRemote`). Vitest
+transpiles without typechecking, so that only shows up under:
+
+```sh
+bun run typecheck   # tsc --noEmit over both projects (main/preload, renderer)
+```
 
 ## Screenshotting the app (headless)
 

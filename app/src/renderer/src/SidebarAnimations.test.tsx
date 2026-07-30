@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Config, Project, Task } from './env';
+import { makeTask as fixtureTask } from './test-fixtures';
 
 // jsdom has no layout engine, so offsetTop/offsetLeft are normally always 0 —
 // useFlipMove (App.tsx) would then never see a position delta and the FLIP
@@ -65,43 +66,7 @@ function makeProject(id: string, name: string, sortOrder: number): Project {
 }
 
 function makeTask(overrides: Partial<Task> & { id: string; project_id: string }): Task {
-  return {
-    title: overrides.id,
-    request_text: '',
-    base_branch: 'main',
-    lifecycle: 'AWAITING_REVIEW',
-    run_state: 'idle',
-    phase: null,
-    waiting_for: null,
-    mergeability: 'CLEAN',
-    tokens_used: 0,
-    cache_read_tokens: 0,
-    input_tokens: 0,
-    output_tokens: 0,
-    cache_creation_tokens: 0,
-    cost_usd: 0,
-    current_turn_tokens_used: null,
-    current_turn_cache_read_tokens: null,
-    current_turn_input_tokens: null,
-    current_turn_output_tokens: null,
-    current_turn_cache_creation_tokens: null,
-    current_turn_cost_usd: null,
-    head_commit: null,
-    pending_payload: null,
-    error: null,
-    context_dirs: null,
-    model: null,
-    effort: null,
-    account_id: null,
-    draft_saved: 0,
-    paused: 0,
-    unread: 0,
-    adopted_branch: null,
-    scroll_top: null,
-    created_at: 0,
-    updated_at: 0,
-    ...overrides,
-  } as Task;
+  return fixtureTask({ title: overrides.id, request_text: '', head_commit: null, ...overrides });
 }
 
 function makeConfig(patch: Partial<Config['settings']>): Config {

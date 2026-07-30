@@ -57,7 +57,14 @@ bun run dev          # launch the Electron window (electron-vite dev --watch)
 bun run build        # bundle main/preload/renderer, no display needed
 bun run preview      # preview a production build
 bun run test         # renderer component tests (Vitest + jsdom), one pass
+bun run typecheck    # tsc --noEmit over both tsconfigs (main/preload + renderer)
 ```
+
+Vitest transpiles without typechecking, so `bun run typecheck` is the only thing
+that catches a type error in a test — keep it green. Whole `Task`/`Review`
+fixtures belong in `app/src/renderer/src/test-fixtures.ts` (typed, no `as Task`
+assertion) so a new column fails there once instead of drifting across every
+test's own literal.
 
 Inside a task container that `bun install` is offline and takes ~1s: this repo's
 [`.greenhouse/Containerfile`](./.greenhouse/Containerfile) pre-installs `app/`'s

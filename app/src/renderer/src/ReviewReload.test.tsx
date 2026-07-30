@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import ReviewView from './ReviewView';
 import type { DiffFile, Review, Task } from './env';
+import { makeReviewOf, makeTask as fixtureTask } from './test-fixtures';
 
 // The orchestrator broadcasts `task:updated` on every assistant message of a
 // running turn (it carries the live token/cost counters). A review left open
@@ -33,48 +34,14 @@ function makeFile(path: string): DiffFile {
 }
 
 function makeTask(patch: Partial<Task> = {}): Task {
-  return {
-    id: 't1',
-    title: 'demo',
-    request_text: 'do a thing',
-    base_branch: 'main',
-    project_id: 'p1',
-    lifecycle: 'WORKING',
-    run_state: 'running',
-    phase: null,
-    waiting_for: null,
-    mergeability: 'CLEAN',
-    tokens_used: 0,
-    cost_usd: 0,
-    head_commit: 'deadbeef',
-    paused: 0,
-    unread: 0,
-    adopted_branch: null,
-    scroll_top: null,
-    created_at: 0,
-    ...patch,
-  } as Task;
+  return fixtureTask({ lifecycle: 'WORKING', run_state: 'running', ...patch });
 }
 
 function installApi(task: Task) {
   let emit: ((evt: { name: string; data: any }) => void) | null = null;
   let current = task;
   const review = (): Review =>
-    ({
-      task: current,
-      diff: { files: [makeFile('src/foo.ts')] },
-      diffError: null,
-      threads: [],
-      commits: [],
-      mergeability: 'CLEAN',
-      headCommit: current.head_commit,
-      adopted: false,
-      adoptedBranch: null,
-      viewedFiles: {},
-      checks: [],
-      checksConfigured: false,
-      baseRemote: null,
-    }) as Review;
+    makeReviewOf([makeFile('src/foo.ts')], { task: current, headCommit: current.head_commit });
   const api: Record<string, (...a: any[]) => any> = {
     getReview: vi.fn().mockImplementation(() => Promise.resolve(review())),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),

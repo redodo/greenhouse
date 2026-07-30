@@ -4,24 +4,10 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChecksTab from './ChecksTab';
 import type { CheckRun, Review } from './env';
+import { makeReview as fixtureReview } from './test-fixtures';
 
 function makeReview(overrides: Partial<Review> = {}): Review {
-  return {
-    task: { lifecycle: 'AWAITING_REVIEW', run_state: 'idle', paused: 0 },
-    diff: { files: [] },
-    diffError: null,
-    threads: [],
-    commits: [],
-    mergeability: 'CLEAN',
-    headCommit: 'abc123',
-    adopted: false,
-    adoptedBranch: null,
-    viewedFiles: {},
-    checks: [],
-    checksConfigured: false,
-    baseRemote: null,
-    ...overrides,
-  } as unknown as Review;
+  return fixtureReview({ headCommit: 'abc123', ...overrides });
 }
 
 function check(overrides: Partial<CheckRun> = {}): CheckRun {

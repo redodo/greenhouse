@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
-import type { DiffFile, Review, Task } from './env';
+import type { DiffFile, Review } from './env';
+import { makeReviewOf } from './test-fixtures';
 
 // The diff is a code surface like the peek snippets and the file sheets, so it
 // offers the same sheet triggers they do (design/side-sheets.md): selecting code
@@ -34,20 +35,7 @@ function makeFile(): DiffFile {
 }
 
 function makeReview(adopted = false): Review {
-  return {
-    task: { id: 't1', title: 'demo', head_commit: 'deadbeef', lifecycle: 'AWAITING_REVIEW' } as Task,
-    diff: { files: [makeFile()] },
-    diffError: null,
-    threads: [],
-    commits: [],
-    mergeability: 'CLEAN',
-    headCommit: 'deadbeef',
-    adopted,
-    adoptedBranch: null,
-    viewedFiles: {},
-    checks: [],
-    checksConfigured: false,
-  } as unknown as Review;
+  return makeReviewOf([makeFile()], { adopted });
 }
 
 function installApi(overrides: Record<string, unknown> = {}, adopted = false) {

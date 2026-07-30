@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
-import type { DiffFile, Review, Task } from './env';
+import type { DiffFile, Review } from './env';
+import { makeReviewOf } from './test-fixtures';
 
 function makeFile(path: string): DiffFile {
   return {
@@ -26,53 +27,19 @@ function makeFile(path: string): DiffFile {
   };
 }
 
-function makeTask(): Task {
-  return {
-    id: 't1',
-    title: 'demo',
-    request_text: 'do a thing',
-    base_branch: 'main',
-    project_id: 'p1',
-    lifecycle: 'AWAITING_REVIEW',
-    run_state: 'idle',
-    phase: null,
-    waiting_for: null,
-    mergeability: 'CLEAN',
-    tokens_used: 0,
-    cost_usd: 0,
-    head_commit: 'deadbeef',
-    paused: 0,
-    unread: 0,
-    adopted_branch: null,
-    scroll_top: null,
-    created_at: 0,
-  } as unknown as Task;
-}
-
 function installApi() {
   const viewedFiles: Record<string, string> = {};
   let emit: ((evt: { name: string; data: any }) => void) | null = null;
   let files = [makeFile('src/foo.ts'), makeFile('src/bar.ts')];
   const api = {
-    getReview: vi.fn().mockImplementation(
-      async (): Promise<Review> =>
-        ({
-          task: makeTask(),
-          // Freshly parsed objects on every call, like the real newline-JSON
-          // IPC — identical content, new identities. That's exactly what used
-          // to make the review drop expanded context on each reload.
-          diff: { files: JSON.parse(JSON.stringify(files)) },
-          diffError: null,
-          threads: [],
-          commits: [],
-          mergeability: 'CLEAN',
-          headCommit: 'deadbeef',
-          adopted: false,
-          adoptedBranch: null,
-          viewedFiles: { ...viewedFiles },
-          checks: [],
-          checksConfigured: false,
-        }) as unknown as Review,
+    getReview: vi.fn().mockImplementation(async (): Promise<Review> =>
+      makeReviewOf(
+        // Freshly parsed objects on every call, like the real newline-JSON IPC —
+        // identical content, new identities. That's exactly what used to make the
+        // review drop expanded context on each reload.
+        JSON.parse(JSON.stringify(files)),
+        { viewedFiles: { ...viewedFiles } },
+      ),
     ),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockImplementation((cb: (evt: { name: string; data: any }) => void) => {

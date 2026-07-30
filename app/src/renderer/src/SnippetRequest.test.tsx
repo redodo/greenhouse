@@ -6,6 +6,7 @@ import ReviewView from './ReviewView';
 import DraftDetail from './DraftDetail';
 import { snippetMarkdown } from './snippet-request';
 import type { DiffFile, Review, Task } from './env';
+import { makeReviewOf, makeTask } from './test-fixtures';
 
 // The third selection gesture (design/side-sheets.md §2): code selected anywhere
 // code is rendered can be added to a request the human is writing — a new one, or
@@ -37,24 +38,11 @@ function makeFile(): DiffFile {
 }
 
 function makeReview(): Review {
-  return {
-    task: { id: 't1', title: 'demo', head_commit: 'deadbeef', lifecycle: 'AWAITING_REVIEW' } as Task,
-    diff: { files: [makeFile()] },
-    diffError: null,
-    threads: [],
-    commits: [],
-    mergeability: 'CLEAN',
-    headCommit: 'deadbeef',
-    adopted: false,
-    adoptedBranch: null,
-    viewedFiles: {},
-    checks: [],
-    checksConfigured: false,
-  } as unknown as Review;
+  return makeReviewOf([makeFile()]);
 }
 
 function draft(id: string, over: Partial<Task> = {}): Task {
-  return {
+  return makeTask({
     id,
     title: `draft ${id}`,
     lifecycle: 'DRAFT',
@@ -62,9 +50,8 @@ function draft(id: string, over: Partial<Task> = {}): Task {
     updated_at: 1,
     request_text: '',
     draft_saved: 0,
-    context_dirs: null,
     ...over,
-  } as unknown as Task;
+  });
 }
 
 function installApi(overrides: Record<string, unknown> = {}) {
@@ -81,7 +68,7 @@ function installApi(overrides: Record<string, unknown> = {}) {
       draft('d2', { title: '', draft_saved: 1, updated_at: 3 }),
       draft('d3', { project_id: 'other' }), // another project's draft
       draft('d4', { title: '', updated_at: 4 }), // freshly-composed, untouched: shown nowhere
-      { id: 't9', title: 'running', lifecycle: 'WORKING', project_id: 'proj1', updated_at: 9 } as unknown as Task,
+      makeTask({ id: 't9', title: 'running', lifecycle: 'WORKING', project_id: 'proj1', updated_at: 9 }),
     ]),
     appendToDraft: vi.fn().mockResolvedValue({ id: 'd1', title: 'add a footer', created: false }),
     openTaskWindow: vi.fn(),
@@ -228,18 +215,15 @@ describe('add a selected snippet to a request', () => {
 // the echoes of its own autosaves), so it has to take the append in deliberately.
 describe('a draft whose text grew underneath its compose form', () => {
   function makeDraft(over: Partial<Task> = {}): Task {
-    return {
+    return makeTask({
       id: 'd1',
       title: 'add a footer',
       request_text: 'Please do this.',
-      base_branch: 'main',
       project_id: 'proj1',
       lifecycle: 'DRAFT',
       draft_saved: 1,
-      context_dirs: null,
-      tip: null,
       ...over,
-    } as unknown as Task;
+    });
   }
 
   function installDraftApi() {
