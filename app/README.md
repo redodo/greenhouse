@@ -219,10 +219,12 @@ closing overlay mounted. Slowing only one desyncs them and the overlay
 unmounts mid-fade. Worth it because the screencast only manages ~15fps here,
 which is 2 frames of a 140ms exit.
 
-Every capture script drives Chromium through one shared module,
+Every capture *and* benchmark script drives Chromium through one shared module,
 `scripts/lib/cdp.mjs` — target discovery, the CDP `send()`, `evalJs`, the click/
-drag/keypress gestures, `page.shot()`, and the screencast buffer with its
-frame-picking rules. `scripts/lib/harness.sh` is its shell half (throwaway Xvfb,
+drag/keypress gestures, `page.shot()`, the screencast buffer with its
+frame-picking rules, and (for `bench-*.sh`) `waitFor` a harness's ready flag plus
+`measure`, which diffs Chromium's own `Performance.getMetrics` counters across a
+phase. `scripts/lib/harness.sh` is its shell half (throwaway Xvfb,
 `esbuild` of a harness bundle, Electron launch, cleanup, ffmpeg). What stays in
 each script is only what makes that capture that capture:
 
@@ -397,7 +399,9 @@ The other `scripts/bench-*.sh` scripts work the same way, each pinned to the
 render-cost fix it was written for — e.g. `bench-review-typing.sh` (composer
 text as `ReviewView` state) and `bench-review-reload.sh` (an open review
 reloading on every `task:updated` the orchestrator broadcasts while the agent
-works).
+works). All of them are the same six lines of shell around a
+`page.measure(...)` of one phase, so a new one is a harness page plus the
+`window.__runPhase(which)` it exports — not another CDP driver.
 
 `bench-sheet-resize.sh` is the one that isn't synthetic: it esbuild-bundles a
 harness that mounts the **real** sheet stack over a review-sized diff and drags

@@ -26,8 +26,14 @@ _harness_cleanup() {
   # Electron spawns gpu-process/renderer/zygote helper children that don't die
   # with a plain `kill` on the main pid, so it runs as its own process group
   # leader (setsid, below) and the whole group is killed here.
-  [ -n "${ELECTRON_PID:-}" ] && kill -9 -- "-$ELECTRON_PID" 2>/dev/null
-  [ -n "${XVFB_PID:-}" ] && kill -9 "$XVFB_PID" 2>/dev/null
+  #
+  # The `|| true` on each is load-bearing: killing an already-dead group fails,
+  # and `set -e` then abandons the rest of this handler — the atexit list below
+  # (temp dirs, esbuild bundles, bench-startup.sh's seeded HOME) never runs, and
+  # the script exits 1 however well it went. A leaked /tmp/gh-bench-home.* from
+  # a run whose Electron had already died is what turned this up.
+  [ -n "${ELECTRON_PID:-}" ] && kill -9 -- "-$ELECTRON_PID" 2>/dev/null || true
+  [ -n "${XVFB_PID:-}" ] && kill -9 "$XVFB_PID" 2>/dev/null || true
   for ((i = ${#_HARNESS_ATEXIT[@]} - 1; i >= 0; i--)); do
     eval "${_HARNESS_ATEXIT[i]}" 2>/dev/null || true
   done
@@ -68,17 +74,16 @@ harness_bundle() {
   harness_atexit "rm -f '$out'"
 }
 
-# Xvfb + Electron on it. $1 is what Electron opens (a file path, an http URL, or
-# "." for the built app); any further arguments are passed to Electron ahead of
-# it. Extra environment goes in HARNESS_ENV as name=value pairs.
+# Just the display. Split out of harness_start for a script that launches
+# Electron more than once on one Xvfb (bench-startup.sh times a launch, so it
+# does it $RUNS times over).
 #
 # The display number is picked at random, so back-to-back runs collide sooner or
 # later — and a taken number doesn't fail loudly, it makes Xvfb exit while the
 # script sails on and Electron dies with "Missing X server or $DISPLAY" ten
 # seconds later, as a CDP timeout. Wait for Xvfb's socket to actually appear and
 # try another number if it doesn't.
-harness_start() {
-  local target="$1"; shift
+harness_xvfb() {
   local attempt
   for attempt in $(seq 1 20); do
     if [ ! -e "/tmp/.X${DISPLAY_NUM}-lock" ]; then
@@ -98,10 +103,25 @@ harness_start() {
     DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
   done
   sleep 0.7
+}
+
+# Electron on the display harness_xvfb brought up, against the CDP port in
+# $PORT. $1 is what it opens (a file path, an http URL, or "." for the built
+# app); any further arguments are passed to Electron ahead of it. Extra
+# environment goes in HARNESS_ENV as name=value pairs.
+harness_electron() {
+  local target="$1"; shift
   setsid env DISPLAY=":$DISPLAY_NUM" ${HARNESS_ENV:-} "$EL" \
     --no-sandbox --disable-gpu --remote-debugging-port="$PORT" "$@" "$target" \
     >"/tmp/${HARNESS_NAME}-electron.log" 2>&1 &
   ELECTRON_PID=$!
+}
+
+# Both, which is what every script but bench-startup.sh wants.
+harness_start() {
+  local target="$1"; shift
+  harness_xvfb
+  harness_electron "$target" "$@"
 }
 
 # Encode the frames a screencast left in $1 into the gif at $2, at $3 fps and $4

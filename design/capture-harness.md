@@ -108,8 +108,58 @@ the rebased branch.
 Both suites pass: the renderer tests, and `bun run typecheck` clean over all
 three projects.
 
-## What deliberately did not move
+## The benchmarks, and what proves them
 
-`scripts/bench-*.sh` still carries its own CDP copy. Those scripts *measure*
-rather than capture, so an equivalent-output argument doesn't apply to them —
-moving them is its own change, with its own before/after numbers to defend.
+The eight `scripts/bench-*.sh` were held back from the move above on purpose:
+they *measure* rather than capture, so "the output is byte-identical" — the
+argument that carried the 26 captures — says nothing about them. Their
+equivalence proof has to be that the numbers didn't move.
+
+They are on the same two modules now. Three things went into `cdp.mjs` for them,
+and one split into `harness.sh`:
+
+| | |
+| --- | --- |
+| `page.metrics()` | `Performance.enable` + `getMetrics`, as a name → value map |
+| `page.measure(fn)` | `fn`'s own return value, plus how far each of `BENCH_METRICS` moved while it ran — the before/after diff all eight report |
+| `page.waitFor(expr)` | poll until a harness's `window.__ready` is true, and **throw** on timeout, where the copies fell through into a confusing `window.__runPhase is not a function` one step later |
+| `harness_xvfb` / `harness_electron` | the two halves of `harness_start`, because `bench-startup.sh` launches Electron `$RUNS` times on one display |
+
+`Performance.enable` is now armed by the first `metrics()` call rather than
+before the first navigation, which is safe because the agent accumulates its
+duration counters only while it is enabled and every reading a bench takes is a
+difference across a phase that happens later. Keeping it out of `connect()` is
+also what stops the 26 capture scripts, which never read a counter, from paying
+for the instrumentation.
+
+### The numbers
+
+Each script was run **7 times against the unmodified base and 7 times against
+the converted branch, interleaved** — base, head, base, head — from two
+checkouts sharing one `node_modules` and one `out/` build, so machine drift
+lands on both sides instead of on whichever ran second. 112 runs, every metric
+each script prints:
+
+| | |
+| ---: | --- |
+| **42** | of the 109 metrics identical in all 14 runs (every `*Count`, every `domCount`, every screencast `frames`) |
+| **62** | of the remaining 67 inside the range the unmodified script covered over its own 7 runs |
+| **5** | outside it — by +1.3%, −1.3%, +0.8%, +0.8% and +12.5% (that last on a 0.003 s value reported to four decimals), all still overlapping |
+
+[`bench-equivalence.md`](./bench-equivalence.md) is the full table and the chart,
+plus the one thing that *did* change: **5 of the 56 base-side runs failed
+outright** and none of the converted ones did. `kill -9` on Xvfb leaves
+`/tmp/.X<n>-lock` behind, 123 of them had accumulated by the end of the
+campaign, and the inline preamble launched Xvfb blind onto a random display
+number — Xvfb exited, Electron died with "Missing X server", and the script
+found out 15 seconds later as a CDP timeout. `harness_xvfb` checks the lock and
+picks another number.
+
+It also turned up a bug in `_harness_cleanup` that all 26 captures share: its
+opening `[ … ] && kill -9 …` fails when Electron is already dead, and `set -e`
+then abandons the rest of the handler — so the `harness_atexit` list never ran
+and the script exited 1 however well it went. Both kills now end in `|| true`.
+
+The eight scripts lost 590 lines between them and `lib/` gained 68, so
+`app/scripts/` goes 9,576 → 9,054 (**−522**) on top of the −1,870 above.
+

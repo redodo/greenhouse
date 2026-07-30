@@ -8,55 +8,15 @@
 // document may already be parsing — a first-render that beat us would have no
 // timestamp at all. `performance.timeOrigin` anchors every renderer-relative
 // number to wall clock so it can be compared against the exec timestamp $T0.
+//
+// This one keeps its own file rather than living in a heredoc like the other
+// bench-*.sh: it is spawned once per run inside bench-startup.sh's loop, and the
+// point of the measurement is how early it can attach — `connect()`'s retry
+// budget is tightened to 200 × 10ms accordingly.
 import fs from 'node:fs';
-import http from 'node:http';
+import { run } from './lib/cdp.mjs';
 
-const port = process.env.CDP_PORT;
 const T0 = Number(process.env.T0);
-
-const get = (url) =>
-  new Promise((resolve, reject) => {
-    http
-      .get(url, (res) => {
-        let data = '';
-        res.on('data', (c) => (data += c));
-        res.on('end', () => resolve(JSON.parse(data)));
-      })
-      .on('error', reject);
-  });
-
-let targets;
-for (let i = 0; i < 200; i++) {
-  try {
-    targets = await get(`http://127.0.0.1:${port}/json/list`);
-    if (targets.some((t) => t.type === 'page')) break;
-  } catch {
-    /* port not up yet */
-  }
-  await new Promise((r) => setTimeout(r, 10));
-}
-const page = targets && targets.find((t) => t.type === 'page');
-if (!page) throw new Error('no page target found: ' + JSON.stringify(targets));
-
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => {
-  ws.onopen = resolve;
-  ws.onerror = reject;
-});
-let nextId = 1;
-const send = (method, params = {}) =>
-  new Promise((resolve, reject) => {
-    const id = nextId++;
-    const handler = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id !== id) return;
-      ws.removeEventListener('message', handler);
-      if (msg.error) reject(new Error(JSON.stringify(msg.error)));
-      else resolve(msg.result);
-    };
-    ws.addEventListener('message', handler);
-    ws.send(JSON.stringify({ id, method, params }));
-  });
 
 // Records the first poll at which each milestone holds, on the page itself, so a
 // value survives the next poll and no round trip can double-count.
@@ -74,35 +34,39 @@ const PROBE = `(() => {
   });
 })()`;
 
-let last = null;
-const deadline = Date.now() + 30_000;
-while (Date.now() < deadline) {
-  try {
-    const r = await send('Runtime.evaluate', { expression: PROBE, returnByValue: true });
-    if (r.result?.value) {
-      last = JSON.parse(r.result.value);
-      if (last.rows != null && last.fcp != null && last.dcl) break;
+await run(
+  async (page) => {
+    let last = null;
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      try {
+        const value = await page.evalJs(PROBE);
+        if (value) {
+          last = JSON.parse(value);
+          if (last.rows != null && last.fcp != null && last.dcl) break;
+        }
+      } catch {
+        /* execution context swapped mid-navigation — try again */
+      }
     }
-  } catch {
-    /* execution context swapped mid-navigation — try again */
-  }
-}
-if (!last || last.rows == null) throw new Error('never saw a request row: ' + JSON.stringify(last));
+    if (!last || last.rows == null) throw new Error('never saw a request row: ' + JSON.stringify(last));
 
-const row = {
-  run: process.env.RUN,
-  boot: last.origin - T0,
-  eval: last.dcl,
-  fcp: last.fcp,
-  rows: last.rows,
-  total: last.origin + last.rows - T0,
-};
-if (process.env.WARMUP !== '1') fs.appendFileSync(process.env.RESULTS, JSON.stringify(row) + '\n');
-console.error(
-  `run ${row.run}${process.env.WARMUP === '1' ? ' (warm-up, discarded)' : ''}: ` +
-    Object.entries(row)
-      .filter(([k]) => k !== 'run')
-      .map(([k, v]) => `${k}=${v.toFixed(0)}ms`)
-      .join(' '),
+    const row = {
+      run: process.env.RUN,
+      boot: last.origin - T0,
+      eval: last.dcl,
+      fcp: last.fcp,
+      rows: last.rows,
+      total: last.origin + last.rows - T0,
+    };
+    if (process.env.WARMUP !== '1') fs.appendFileSync(process.env.RESULTS, JSON.stringify(row) + '\n');
+    console.error(
+      `run ${row.run}${process.env.WARMUP === '1' ? ' (warm-up, discarded)' : ''}: ` +
+        Object.entries(row)
+          .filter(([k]) => k !== 'run')
+          .map(([k, v]) => `${k}=${v.toFixed(0)}ms`)
+          .join(' '),
+    );
+  },
+  { tries: 200, every: 10 },
 );
-ws.close();

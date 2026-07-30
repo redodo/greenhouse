@@ -3,8 +3,10 @@
 # inbox actually being on screen with its requests in it.
 #
 # Driven headlessly the same way scripts/screenshot.sh drives the real app — a
-# throwaway Xvfb display + Electron with --remote-debugging-port, talked to over
-# the Chrome DevTools Protocol via Node's built-in http/WebSocket, no
+# throwaway Xvfb display + Electron with --remote-debugging-port
+# (scripts/lib/harness.sh), talked to over the Chrome DevTools Protocol via
+# Node's built-in http/WebSocket (scripts/lib/cdp.mjs, through
+# bench-startup-probe.mjs), no
 # Playwright. Unlike the other bench-*.sh here it runs the REAL bundle (`out/`,
 # so `bun run build` first), because what's being measured is the bundle's own
 # load: module eval, the first orchestrator round trips, the first render.
@@ -28,33 +30,25 @@
 # Usage: scripts/bench-startup.sh [runs]        (default 5, plus a discarded warm-up)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/harness.sh
 
 RUNS="${1:-5}"
-EL=node_modules/electron/dist/electron
-[ -x "$EL" ] || { echo "electron not installed; run 'bun install' first" >&2; exit 1; }
 [ -d out ] || { echo "no build output; run 'bun run build' first" >&2; exit 1; }
+
+harness_setup bench-startup 1280x800
 
 if [ -n "${GH_BENCH_HOME:-}" ]; then
   BENCH_HOME="$GH_BENCH_HOME"
-  KEEP_HOME=1
   echo "using existing home $BENCH_HOME"
 else
   BENCH_HOME="$(mktemp -d /tmp/gh-bench-home.XXXXXX)"
-  KEEP_HOME=
+  harness_atexit "rm -rf '$BENCH_HOME'"
   node scripts/bench-startup-seed.mjs "$BENCH_HOME"
 fi
 
-DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
-Xvfb ":$DISPLAY_NUM" -screen 0 1280x800x24 >/tmp/bench-startup-xvfb.log 2>&1 &
-XVFB_PID=$!
-cleanup() {
-  [ -n "${ELECTRON_PID:-}" ] && kill -9 -- "-$ELECTRON_PID" 2>/dev/null
-  [ -n "${XVFB_PID:-}" ] && kill -9 "$XVFB_PID" 2>/dev/null
-  [ -z "$KEEP_HOME" ] && rm -rf "$BENCH_HOME"
-  true
-}
-trap cleanup EXIT
-sleep 0.7
+# The display outlives every launch; only Electron is started per run, which is
+# why harness_start's two halves are separate.
+harness_xvfb
 
 RESULTS=/tmp/bench-startup-results.jsonl
 : >"$RESULTS"
@@ -64,10 +58,7 @@ RESULTS=/tmp/bench-startup-results.jsonl
 for i in $(seq 0 "$RUNS"); do
   PORT=$(( (RANDOM % 5000) + 20000 ))
   T0=$(node -e 'process.stdout.write(String(Date.now()))')
-  setsid env DISPLAY=":$DISPLAY_NUM" HOME="$BENCH_HOME" \
-    "$EL" --no-sandbox --disable-gpu --remote-debugging-port="$PORT" . \
-    >/tmp/bench-startup-electron.log 2>&1 &
-  ELECTRON_PID=$!
+  HARNESS_ENV="HOME=$BENCH_HOME" harness_electron .
   CDP_PORT="$PORT" T0="$T0" RUN="$i" WARMUP="$([ "$i" = 0 ] && echo 1 || echo 0)" \
     RESULTS="$RESULTS" node scripts/bench-startup-probe.mjs
   kill -9 -- "-$ELECTRON_PID" 2>/dev/null || true

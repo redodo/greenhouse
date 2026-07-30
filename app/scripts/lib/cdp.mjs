@@ -1,9 +1,9 @@
-// The headless-capture driver every scripts/screenshot-*.sh shares: find the
-// Electron page target, open a Chrome DevTools Protocol WebSocket on it, and
-// expose the handful of gestures the captures are written in (click, drag,
-// keypress, screenshot, screencast). The scripts/bench-*.sh set still carries
-// its own copy — it measures rather than captures, so moving it is its own
-// change with its own before/after numbers to defend.
+// The headless driver every scripts/screenshot-*.sh and scripts/bench-*.sh
+// shares: find the Electron page target, open a Chrome DevTools Protocol
+// WebSocket on it, and expose the handful of gestures the captures are written
+// in (click, drag, keypress, screenshot, screencast) plus the two the benches
+// are (`waitFor` a harness's ready flag, `measure` Chromium's own counters
+// across a phase).
 //
 // It used to be a ~130-line heredoc copied into each script — the same target
 // discovery loop, the same `send()`, the same `evalJs`, the same screencast
@@ -39,6 +39,18 @@ function getJson(url) {
 }
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The counters every bench-*.sh diffs across a phase: two style/layout costs in
+// seconds, the same two as counts, and the script/task totals that hold whatever
+// else the phase did. Named here so all eight report the same columns.
+export const BENCH_METRICS = [
+  'RecalcStyleDuration',
+  'LayoutDuration',
+  'RecalcStyleCount',
+  'LayoutCount',
+  'ScriptDuration',
+  'TaskDuration',
+];
 
 // Electron is still booting when the script gets here, so poll /json/list until
 // a page target shows up. `tries` covers the slowest case (the real app bundle
@@ -105,6 +117,19 @@ class Page {
 
   wait(ms) {
     return wait(ms);
+  }
+
+  // Poll a JS expression until it's truthy — how every bench harness announces
+  // it has finished building its synthetic DOM (`window.__ready === true`).
+  // Throws rather than falling through on timeout: a phase driven against a
+  // half-built harness measures nothing, and used to surface as a confusing
+  // "window.__runPhase is not a function" a step later.
+  async waitFor(expression, { tries = 40, every = 250, what = expression } = {}) {
+    for (let i = 0; i < tries; i++) {
+      if (await this.evalJs(expression)) return;
+      await wait(every);
+    }
+    throw new Error(`timed out waiting for ${what}`);
   }
 
   // Electron's default-app window is 800x600, narrower than several of the
@@ -204,6 +229,35 @@ class Page {
         return JSON.stringify({ x: b.left, y: b.top + b.height / 2 });
       })()`),
     );
+  }
+
+  // ---- counting ------------------------------------------------------------
+
+  // Chromium's own instrumentation counters as a name → value map. Enabled on
+  // first use rather than at connect(): the agent only accumulates
+  // Recalc/Layout/Script durations *while it is enabled*, and instrumenting a
+  // capture that never reads them would make the screenshots pay for it.
+  // Enabling late costs nothing here because every reading is a difference.
+  async metrics() {
+    if (!this._perfEnabled) {
+      await this.send('Performance.enable');
+      this._perfEnabled = true;
+    }
+    const { metrics } = await this.send('Performance.getMetrics');
+    return Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
+  }
+
+  // Run `body` and report what it cost: its own return value, plus how far each
+  // of `keys` moved while it ran. The counters are cumulative, so a phase is
+  // only ever a difference across it — which is what every bench-*.sh reports
+  // for its old/new pair.
+  async measure(body, keys = BENCH_METRICS) {
+    const before = await this.metrics();
+    const value = await body();
+    const after = await this.metrics();
+    const delta = {};
+    for (const k of keys) delta[k] = +((after[k] ?? 0) - (before[k] ?? 0)).toFixed(4);
+    return { value, delta };
   }
 
   // ---- driving -------------------------------------------------------------
