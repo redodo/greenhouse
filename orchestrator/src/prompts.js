@@ -203,6 +203,13 @@ export function buildPrompt(reason, task, extra = {}) {
       : '');
 
   switch (reason) {
+    // The `initial` step 1/2 wording carries two triggers that are NOT about how
+    // clear the request is — a request that is really a question, and a change
+    // that would extend a contract rather than use one. Both were earned:
+    // design/asking-first.md is the retro of the task that shipped a whole new
+    // project-config file off the back of a human asking "why did this happen?"
+    // — and had it dropped in one line of review.
+    // Don't compress them away; the ambiguity test alone doesn't catch either.
     case 'initial':
       return (
         preamble +
@@ -214,7 +221,20 @@ export function buildPrompt(reason, task, extra = {}) {
         `STOP. For subjective/cosmetic ambiguity with no functional stakes (e.g. an exact ` +
         `shade of a color), just pick a reasonable interpretation, note it briefly in your ` +
         `reply, and proceed — don't spend a round-trip on it.\n` +
+        `A request phrased as a question ("why did X happen?", "is Y stale?") is asking for ` +
+        `the answer, not for a mechanism: go find it, and if nothing is actually broken, say ` +
+        `so. The answer — plus at most the small fix that keeps the surprise from recurring ` +
+        `— is the whole deliverable. Whatever the wording, ask first (or file it with ` +
+        `suggest_task and stop there) when what you find yourself designing would ADD OR ` +
+        `REDEFINE A CONTRACT rather than use one: a new config file the tool reads, a new ` +
+        `protocol field or lifecycle state, a new extension point other projects inherit. ` +
+        `That is a design decision, and an unambiguous request does not make it yours to ` +
+        `take.\n` +
         `2. Otherwise implement it with minimal, focused changes and commit on the task branch. ` +
+        `Minimal means the smallest change that answers the request as asked — not the most ` +
+        `complete solution you can see: when both a small fix and a mechanism would work, do ` +
+        `the small fix and suggest_task the mechanism, rather than shipping the mechanism and ` +
+        `leaving the human to unpick it in review. ` +
         `If the request is about performance/efficiency, measure it (before vs after) and include ` +
         `the numbers in your reply — don't wait for the reviewer to ask.\n` +
         `3. When done, call submit_for_review with: a short \`reply\` (1–3 sentences) addressed ` +

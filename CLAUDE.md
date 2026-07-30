@@ -361,3 +361,11 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   <condition>.` The date is when it became deprecated; grep `@deprecated` to
   audit what's collectable and since when (e.g. `reauthorForHost` in
   `orchestrator/src/git.js`, dead since commits-as-user).
+- **A new project-config surface is a decision, not an implementation detail.**
+  The files a project commits for this tool to read (`.greenhouse/Containerfile`,
+  `lsp.json`, `checks.yaml`) are a contract every project inherits — adding to
+  it, or adding a protocol field or lifecycle state, is something to ask about or
+  `suggest_task` first, however clear the request was. Same for a request that
+  turns out to be a question: answer it, and don't promote the symptom to a
+  feature. See [`asking-first.md`](./design/asking-first.md), which is the retro
+  of getting exactly this wrong.
