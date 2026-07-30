@@ -17,6 +17,7 @@ import { LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
+import { isTypingTarget } from './typing-target';
 import {
   ChevronIcon,
   CodeIcon,
@@ -102,14 +103,6 @@ function fmtWhen(ts: number): string {
 
 function taskDomId(id: string): string {
   return `task:${id}`;
-}
-
-// True while the event's target is a text field/editable region — used to let
-// global Ctrl/Ctrl+Shift+arrow shortcuts stand down in favor of the browser's
-// native word-navigation/selection there (e.g. Ctrl+←/→, Ctrl+Shift+←/→).
-function isTypingTarget(e: KeyboardEvent): boolean {
-  const el = e.target as HTMLElement | null;
-  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 }
 
 // Discord-style server-avatar initials: first letter of each of the first two

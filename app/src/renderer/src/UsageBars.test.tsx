@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import UsageBars from './UsageBars';
 import type { UsageStatus } from './env';
@@ -19,9 +19,12 @@ function installApi(usage: UsageStatus) {
   return api;
 }
 
+function widget() {
+  return screen.getByTitle(/^Usage limits/);
+}
+
 async function hoverWidget() {
-  const widget = screen.getByTitle('Usage limits');
-  await userEvent.hover(widget);
+  await userEvent.hover(widget());
 }
 
 describe('UsageBars error states', () => {
@@ -53,5 +56,61 @@ describe('UsageBars error states', () => {
     await hoverWidget();
 
     expect(await screen.findByText('Usage data unavailable (usage fetch failed: HTTP 500 — boom)')).toBeInTheDocument();
+  });
+});
+
+// One `userEvent.setup()` per test: keyboard state (which keys are down) lives on
+// that instance, so a `{u>}` hold and its matching `{/u}` release have to come
+// from the same one — a bare `userEvent.keyboard('{/u}')` starts from a fresh
+// state where nothing is held and emits no keyup at all.
+describe('UsageBars hold-u shortcut', () => {
+  beforeEach(() => {
+    installApi({ fetchedAt: 1, session: { utilization: 42, resetsAt: null }, week: null, error: null });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows the details while u is held and hides them on release, highlighting the rail item', async () => {
+    const user = userEvent.setup();
+    render(<UsageBars />);
+    await screen.findByText('Usage');
+    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+
+    await user.keyboard('{u>}');
+    expect(await screen.findByText('Your usage limits')).toBeInTheDocument();
+    expect(widget().className).toContain('active');
+
+    await user.keyboard('{/u}');
+    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+    expect(widget().className).not.toContain('active');
+  });
+
+  it('ignores u typed into a text field', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <input aria-label="field" />
+        <UsageBars />
+      </>,
+    );
+    await user.click(screen.getByLabelText('field'));
+    await user.keyboard('{u>}');
+
+    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+  });
+
+  it('releases the popover when the window loses focus mid-hold', async () => {
+    const user = userEvent.setup();
+    render(<UsageBars />);
+    await screen.findByText('Usage');
+
+    await user.keyboard('{u>}');
+    expect(await screen.findByText('Your usage limits')).toBeInTheDocument();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
   });
 });

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { UsageBucket, UsageStatus } from './env';
+import { isTypingTarget } from './typing-target';
 
 // Sidebar usage widget: two thin progress bars (5h session / weekly) in the
-// nav rail, with a detail popover on hover — mirrors claude.ai's
+// nav rail, with a detail popover on hover or while `u` is held — mirrors claude.ai's
 // own "Usage limits" settings page. Data comes from the same undocumented
 // account-usage endpoint that page and the Claude Code CLI itself read from
 // (orchestrator/src/usage.js); a bucket is `null` whenever that data isn't
@@ -71,9 +72,13 @@ function UsageRow({ title, bucket }: { title: string; bucket: UsageBucket | null
 export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void }): React.ReactElement {
   const [usage, setUsage] = useState<UsageStatus | null>(null);
   const [hover, setHover] = useState(false);
+  // Held-key disclosure, tracked separately from `hover` so releasing `u` can't
+  // close a popover the pointer is still over, and vice versa.
+  const [held, setHeld] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const open = hover || held;
 
   useEffect(() => {
     window.api.usageStatus().then(setUsage);
@@ -82,14 +87,42 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
     });
   }, []);
 
-  const showPopover = () => {
+  const placePopover = () => {
     const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
+    if (!r) return false;
     const estHeight = 220;
     setPos({ top: Math.max(8, Math.min(r.top, window.innerHeight - estHeight - 12)), left: r.right + 8 });
-    setHover(true);
+    return true;
+  };
+  const showPopover = () => {
+    if (placePopover()) setHover(true);
   };
   const hidePopover = () => setHover(false);
+
+  // Hold `u` to peek at the details, release to dismiss — the keyboard analog of
+  // hovering the rail item. A window blur is treated as a release, since the
+  // keyup would otherwise be delivered to whatever took focus and leave the
+  // popover stuck open.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'u' && e.key !== 'U') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e)) return;
+      if (e.repeat) return;
+      if (placePopover()) setHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'u' || e.key === 'U') setHeld(false);
+    };
+    const release = () => setHeld(false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', release);
+    };
+  }, []);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -107,9 +140,9 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
 
   return (
     <div
-      className="rail-item rail-usage"
+      className={`rail-item rail-usage${open ? ' active' : ''}`}
       ref={ref}
-      title="Usage limits"
+      title="Usage limits (hold U for details)"
       onMouseEnter={showPopover}
       onMouseLeave={hidePopover}
     >
@@ -128,7 +161,7 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
       </span>
       <span className="rail-label">Usage</span>
 
-      {hover &&
+      {open &&
         pos &&
         createPortal(
           <div
