@@ -174,7 +174,7 @@ export default function UsageBars({ onOpenToken }: { onOpenToken?: () => void })
 
             <UsageRow title="Current session" bucket={usage?.session ?? null} />
 
-            <UsageRow title="Weekly (all models)" bucket={usage?.week ?? null} />
+            <UsageRow title="Weekly" bucket={usage?.week ?? null} />
 
             {usage?.error && (
               <div className="usage-popover-error">
