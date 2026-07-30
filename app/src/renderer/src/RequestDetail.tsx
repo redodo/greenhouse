@@ -5,6 +5,7 @@ import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './Revie
 import ErrorBoundary from './ErrorBoundary';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel, fmtTokens } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
+import { agentStatus } from './agent-status';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
 import { TaskSuggestionStrip } from './TaskSuggestion';
@@ -1033,27 +1034,7 @@ export default function RequestDetail({
   const running = task.run_state === 'running';
 
   // Current agent status, shown as the activity box title.
-  const status: { label: string; spin: boolean } = task.paused
-    ? { label: 'Agent is paused', spin: false }
-    : task.run_state === 'running'
-      ? task.phase === 'building_image'
-        ? { label: 'Building podman container…', spin: true }
-        : task.phase === 'launching'
-          ? { label: 'Launching agent…', spin: true }
-          : { label: 'Agent is working…', spin: true }
-      : task.run_state === 'blocked'
-        ? { label: 'Rate-limited — waiting', spin: false }
-        : task.waiting_for === 'human'
-          ? { label: 'Waiting for your answer', spin: false }
-          : task.lifecycle === 'AWAITING_REVIEW'
-            ? { label: 'Awaiting review', spin: false }
-            : task.lifecycle === 'ADOPTED'
-              ? { label: 'Adopted', spin: false }
-              : task.lifecycle === 'MERGED'
-              ? { label: 'Merged', spin: false }
-              : task.lifecycle === 'FAILED'
-                ? { label: 'Failed', spin: false }
-                : { label: 'Idle', spin: false };
+  const status = agentStatus(task);
 
   // The review is shown once the task has produced a reviewable head, and it
   // stays shown while the agent re-works submitted comments.
