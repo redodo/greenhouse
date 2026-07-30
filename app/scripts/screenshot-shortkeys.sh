@@ -12,7 +12,7 @@
 #                        hanging off the middle section, above the bottom cluster.
 #   <out:.png=.gif>      idle → hold Ctrl+/ → release, one loop.
 #   <out:.png=-mac.png>  the same modal with navigator.platform faked to a Mac's,
-#                        so the ⌘ spelling of every `Mod` chord (shortkeys.ts's
+#                        so the ⌘ spelling of every `Mod` chord (shortkey-list.ts's
 #                        chordLabel) is reviewable from a Linux box. Still the
 #                        shipped component reading the shipped data — only the
 #                        platform it asks about is overridden.
@@ -95,7 +95,7 @@ await run(async (page) => {
   await page.wait(300);
   if (await open()) throw new Error('Escape did not close the modal');
 
-  // 4. The same map as a Mac renders it. shortkeys.ts reads navigator.platform
+  // 4. The same map as a Mac renders it. shortkey-list.ts reads navigator.platform
   //    once at module load, so the override has to go in before the page is
   //    re-evaluated — hence the reload. Every modified chord has to read ⌘
   //    here: a Ctrl surviving means a handler still rejects ⌘.

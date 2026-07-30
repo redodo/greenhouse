@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ShortkeysIcon } from './icons';
-import { SHORTKEY_SECTIONS, chordLabel, type Shortkey } from './shortkeys';
+import { SHORTKEY_SECTIONS, chordLabel, type Shortkey } from './shortkey-list';
 import { useClosing } from './exit-anim';
 
 // The nav rail's keyboard-map item and the modal behind it. Two ways in, kept as

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Shortkeys from './Shortkeys';
-import { SHORTKEY_SECTIONS } from './shortkeys';
+import { SHORTKEY_SECTIONS } from './shortkey-list';
 
 function railItem(): HTMLElement {
   return screen.getByRole('button', { name: 'Shortkeys' });
@@ -67,7 +67,7 @@ describe('Shortkeys rail item', () => {
     vi.resetModules();
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
     try {
-      const { SHORTKEY_SECTIONS: mac, chordLabel } = await import('./shortkeys');
+      const { SHORTKEY_SECTIONS: mac, chordLabel } = await import('./shortkey-list');
       expect(chordLabel('Mod+Shift+↓')).toBe('⌘+Shift+↓');
 
       const labelled = mac.flatMap((s) => s.keys.flatMap((k) => k.chords.map(chordLabel)));

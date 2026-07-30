@@ -3,6 +3,12 @@
 // its own module so the list is one greppable place to update when a handler is
 // added or moved, rather than prose buried in JSX.
 //
+// `shortkey-list.ts`, not `shortkeys.ts`: a module differing from `Shortkeys.tsx`
+// only in case resolves to the *component* under esbuild's case-insensitive
+// resolution, which broke every capture harness that bundles App.tsx (`harness_bundle`
+// in app/scripts/lib/harness.sh) with "No matching export … for import
+// SHORTKEY_SECTIONS", while tsc/vite/vitest resolved it fine. Don't rename it back.
+//
 // This is documentation, not wiring: each entry has to be kept in step with the
 // handler that actually implements it. Where a binding lives:
 //   - global / project / main tabs .. App.tsx's keydown effects
