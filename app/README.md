@@ -212,6 +212,7 @@ bash scripts/screenshot-codebase-loc.sh out.png                      # the Codeb
 bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root
 bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
+bash scripts/screenshot-claude-update.sh out.png                      # the sidebar's Claude Code version rail glyph in each of its three states
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 

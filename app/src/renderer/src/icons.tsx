@@ -94,7 +94,8 @@ export function TokenMissingIcon(): React.ReactElement {
     >
       <path d="M12 3.5 21.5 20h-19Z" />
       <path d="M12 9.5v5" />
-      <circle cx="12" cy="17.2" r="0.15" fill="currentColor" />
+      {/* filled disc, not a hairline stroked circle — see VersionUnknownIcon */}
+      <circle cx="12" cy="17.2" r="0.9" fill="currentColor" stroke="none" />
     </svg>
   );
 }
@@ -118,6 +119,56 @@ export function UpdateIcon(): React.ReactElement {
       <circle cx="12" cy="12" r="9" />
       <path d="M12 16V8" />
       <path d="M8.5 11.5 12 8l3.5 3.5" />
+    </svg>
+  );
+}
+
+// Claude Code version nav-rail icon for "installed version is current": the
+// same circle as UpdateIcon with a checkmark in it, so the rail distinguishes
+// up-to-date from update-available at a glance (ClaudeCodeUpdate.tsx).
+export function VersionCurrentIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12.3l2.7 2.7L16 9.7" />
+    </svg>
+  );
+}
+
+// Claude Code version nav-rail icon for "we don't know": the check is a claim
+// we can't make while the check is in flight, has failed, or the sandbox image
+// has never been built — so the circle gets a question mark instead.
+export function VersionUnknownIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.7 9.4a2.4 2.4 0 1 1 3.4 2.2c-.7.4-1.1 1-1.1 1.7v.4" />
+      {/* A hairline circle stroked with the 1.7 width renders the dot as a
+          sub-pixel smudge, visibly dimmer than the strokes around it — draw it
+          as a filled disc of that same width instead. */}
+      <circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none" />
     </svg>
   );
 }

@@ -20,6 +20,12 @@ async function hoverWidget() {
   await userEvent.hover(widget);
 }
 
+// The rail icon is decorative (aria-hidden), so assert the state class the
+// widget carries — it's what picks both the glyph and its color.
+function railState(): string | undefined {
+  return [...screen.getByTitle('Claude Code version').classList].find((c) => c.startsWith('state-'));
+}
+
 describe('ClaudeCodeUpdate', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -32,6 +38,14 @@ describe('ClaudeCodeUpdate', () => {
 
     expect(await screen.findByText('Up to date')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(railState()).toBe('state-current');
+  });
+
+  it('does not claim up to date before the first check resolves', () => {
+    installApi({ installed: '2.1.212', latest: '2.1.212', updateAvailable: false, error: null, fetchedAt: 1 });
+    render(<ClaudeCodeUpdate />);
+
+    expect(railState()).toBe('state-unknown');
   });
 
   it('offers an Update button when a newer version is available, and applies it', async () => {
@@ -43,10 +57,13 @@ describe('ClaudeCodeUpdate', () => {
     await hoverWidget();
 
     const btn = await screen.findByRole('button', { name: /update available/i });
+    expect(railState()).toBe('state-update');
     await userEvent.click(btn);
 
     expect(api.updateClaudeCode).toHaveBeenCalled();
     expect(await screen.findByText('Up to date')).toBeInTheDocument();
+    // the rail glyph follows the new status, it isn't stuck on "upgrade"
+    expect(railState()).toBe('state-current');
   });
 
   it('does not claim "Up to date" when the image has never been built', async () => {
@@ -56,6 +73,7 @@ describe('ClaudeCodeUpdate', () => {
 
     expect(await screen.findByText('Image not built yet')).toBeInTheDocument();
     expect(screen.queryByText('Up to date')).not.toBeInTheDocument();
+    expect(railState()).toBe('state-unknown');
   });
 
   it('surfaces a check failure instead of silently showing stale data', async () => {
@@ -64,5 +82,6 @@ describe('ClaudeCodeUpdate', () => {
     await hoverWidget();
 
     expect(await screen.findByText(/Check failed: npm registry fetch failed/)).toBeInTheDocument();
+    expect(railState()).toBe('state-unknown');
   });
 });

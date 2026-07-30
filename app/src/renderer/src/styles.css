@@ -1301,13 +1301,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* Claude Code version widget (sidebar, sits directly above Usage): same
    rail-item + hover-popover shape as Usage above, so the two read as one
    family — see ClaudeCodeUpdate.tsx. */
-.rail-claude-update.has-update .rail-icon {
+.rail-claude-update.state-update .rail-icon {
   color: var(--status-info);
 }
+/* The other two states (up-to-date check, unknown question mark) keep
+   .rail-item's resting --muted: only an available update earns attention. */
 /* Small notification dot, only while an update is actually available —
    .rail-item is already `position: relative`, so this just needs its own
    offset. */
-.rail-claude-update.has-update::after {
+.rail-claude-update.state-update::after {
   content: '';
   position: absolute;
   top: 6px;

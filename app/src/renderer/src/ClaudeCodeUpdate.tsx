@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { UpdateIcon } from './icons';
+import { UpdateIcon, VersionCurrentIcon, VersionUnknownIcon } from './icons';
 import type { ClaudeUpdateStatus } from './env';
 
 // Sidebar nav-rail widget, sitting directly above UsageBars: shows whether the
@@ -41,17 +41,29 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
   };
 
   const updateAvailable = status?.updateAvailable ?? false;
+  // Three rail states on the same circle glyph: an up arrow when there is
+  // something to install, a check once we've actually compared two versions,
+  // and a question mark while we haven't — the check in flight, the check
+  // failed, or the sandbox image never built. The popover's foot line reads off
+  // the same state so the icon can't disagree with the words under it.
+  const railState = updateAvailable
+    ? 'update'
+    : status && !status.error && status.installed != null
+      ? 'current'
+      : 'unknown';
+  const StateIcon =
+    railState === 'update' ? UpdateIcon : railState === 'current' ? VersionCurrentIcon : VersionUnknownIcon;
 
   return (
     <div
-      className={`rail-item rail-claude-update ${updateAvailable ? 'has-update' : ''}`}
+      className={`rail-item rail-claude-update state-${railState}`}
       ref={ref}
       title="Claude Code version"
       onMouseEnter={showPopover}
       onMouseLeave={hidePopover}
     >
       <span className="rail-icon">
-        <UpdateIcon />
+        <StateIcon />
       </span>
       <span className="rail-label">Claude</span>
 
@@ -87,7 +99,7 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
                   {/* installed stays null until the sandbox image has been built at
                       least once — distinct from a confirmed "you're current", which
                       needs a real version to compare against. */}
-                  {!status ? 'Checking…' : status.installed == null ? 'Image not built yet' : 'Up to date'}
+                  {railState === 'current' ? 'Up to date' : !status ? 'Checking…' : 'Image not built yet'}
                 </div>
               )
             )}
