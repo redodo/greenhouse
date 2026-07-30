@@ -11,6 +11,11 @@
 #   <out:.png=-rail.png> the rail's bottom third at 3x: the half-height item
 #                        hanging off the middle section, above the bottom cluster.
 #   <out:.png=.gif>      idle → hold Ctrl+/ → release, one loop.
+#   <out:.png=-mac.png>  the same modal with navigator.platform faked to a Mac's,
+#                        so the ⌘ spelling of every `Mod` chord (shortkeys.ts's
+#                        chordLabel) is reviewable from a Linux box. Still the
+#                        shipped component reading the shipped data — only the
+#                        platform it asks about is overridden.
 #
 # Usage: scripts/screenshot-shortkeys.sh [output.png]   (needs `bun run build`)
 set -euo pipefail
@@ -21,6 +26,7 @@ source scripts/lib/harness.sh
 OUT="${1:-$REPO_ROOT/.agent/attachments/shortkeys.png}"
 RAIL="${OUT%.*}-rail.png"
 GIF="${OUT%.*}.gif"
+MACSHOT="${OUT%.*}-mac.png"
 mkdir -p "$(dirname "$OUT")"
 command -v ffmpeg >/dev/null || { echo "ffmpeg needed for the gif" >&2; exit 1; }
 
@@ -29,7 +35,7 @@ command -v ffmpeg >/dev/null || { echo "ffmpeg needed for the gif" >&2; exit 1; 
 harness_setup shortkeys 1280x800
 harness_start .
 
-CDP_PORT="$PORT" OUT_PATH="$OUT" RAIL_PATH="$RAIL" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
+CDP_PORT="$PORT" OUT_PATH="$OUT" RAIL_PATH="$RAIL" MAC_PATH="$MACSHOT" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
 import fs from 'node:fs';
 import { run } from './scripts/lib/cdp.mjs';
 
@@ -88,11 +94,29 @@ await run(async (page) => {
   await page.pressEscape();
   await page.wait(300);
   if (await open()) throw new Error('Escape did not close the modal');
-  console.log('wrote', process.env.OUT_PATH, 'and', process.env.RAIL_PATH);
+
+  // 4. The same map as a Mac renders it. shortkeys.ts reads navigator.platform
+  //    once at module load, so the override has to go in before the page is
+  //    re-evaluated — hence the reload. Every modified chord has to read ⌘
+  //    here: a Ctrl surviving means a handler still rejects ⌘.
+  const ua = await page.evalJs('navigator.userAgent');
+  await page.send('Emulation.setUserAgentOverride', { userAgent: ua, platform: 'MacIntel' });
+  await page.reload();
+  for (let i = 0; i < 40 && !(await page.evalJs(`!!document.querySelector('.rail-half')`)); i++) {
+    await page.wait(250);
+  }
+  await page.clickSel('.rail-half');
+  await page.wait(400);
+  if (!(await open())) throw new Error('the rail item did not reopen the modal after the reload');
+  const ctrl = await page.evalJs(`[...document.querySelectorAll('.shortkeys-modal kbd')]
+    .map((k) => k.textContent).filter((t) => t.includes('Ctrl')).join(' ')`);
+  if (ctrl) throw new Error(`chords still reading Ctrl on a Mac: ${ctrl}`);
+  await page.shot(process.env.MAC_PATH);
+  console.log('wrote', process.env.OUT_PATH, process.env.RAIL_PATH, 'and', process.env.MAC_PATH);
 });
 EOF
 
 ffmpeg -y -loglevel error -f concat -safe 0 -i "$FRAMEDIR/list.txt" \
   -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=192[p];[b][p]paletteuse=dither=none" \
   -loop 0 "$GIF"
-echo "wrote $OUT, $RAIL and $GIF"
+echo "wrote $OUT, $RAIL, $MACSHOT and $GIF"

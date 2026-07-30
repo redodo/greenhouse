@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Shortkeys from './Shortkeys';
@@ -59,6 +59,27 @@ describe('Shortkeys rail item', () => {
     expect(screen.getByText('Send').parentElement).toHaveTextContent('Ctrl+Enter');
     expect(screen.queryByText(/Mod/)).toBeNull();
     expect(screen.queryByText(/⌘/)).toBeNull();
+  });
+
+  it('spells every modified chord with ⌘ on a Mac', async () => {
+    // The module reads the platform once at import time, so re-import it with
+    // navigator.platform faked to a Mac's.
+    vi.resetModules();
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      const { SHORTKEY_SECTIONS: mac, chordLabel } = await import('./shortkeys');
+      expect(chordLabel('Mod+Shift+↓')).toBe('⌘+Shift+↓');
+
+      const labelled = mac.flatMap((s) => s.keys.flatMap((k) => k.chords.map(chordLabel)));
+      // Nothing reads Ctrl on a Mac: every modified chord's handler takes either
+      // modifier. A `Ctrl` showing up here is either a handler that still
+      // rejects ⌘ (fix the handler) or a chord that wasn't switched to `Mod`
+      // along with its handler.
+      expect(labelled.filter((c) => c.includes('Ctrl'))).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+      vi.resetModules();
+    }
   });
 
   it('shows the list while Ctrl+/ is held and hides it on release', () => {

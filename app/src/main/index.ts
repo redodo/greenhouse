@@ -116,8 +116,9 @@ let lastServerExit: ServerExit | null = null;
 // thereafter (see below).
 let devModeEnabled = false;
 
-// Ctrl+= / Ctrl+- / Ctrl+0 zoom (the native menu that normally provides these
-// accelerators is hidden), plus Ctrl+scroll, applied per window. Pinch-to-zoom
+// Ctrl/⌘+= / Ctrl/⌘+- / Ctrl/⌘+0 zoom (the native menu that normally provides
+// these accelerators is hidden — and ⌘ is the conventional mac spelling of all
+// three), plus Ctrl+scroll, applied per window. Pinch-to-zoom
 // (trackpad/touchscreen) is disabled by default in Electron, so it's
 // explicitly re-enabled here too — for accessibility, since it's an OS-level
 // gesture users may rely on to zoom the whole window, not just page content.
@@ -125,7 +126,7 @@ function enableZoom(win: BrowserWindow): void {
   const wc = win.webContents;
   wc.setVisualZoomLevelLimits(1, 3);
   wc.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
     if (input.key === '=' || input.key === '+') {
       wc.setZoomLevel(wc.getZoomLevel() + 0.5);
       event.preventDefault();
@@ -170,7 +171,7 @@ function resetInputFocus(win: BrowserWindow): void {
   win.focusOnWebView();
 }
 
-// Ctrl+R force-reloads this window's renderer. A backup for when part of the
+// Ctrl/⌘+R force-reloads this window's renderer. A backup for when part of the
 // UI (e.g. an input) becomes unresponsive — reloading resets all renderer
 // state and event listeners without restarting the whole app, and (per
 // resetInputFocus above) re-establishes the keyboard focus a fresh page would
@@ -178,7 +179,7 @@ function resetInputFocus(win: BrowserWindow): void {
 function enableForceReload(win: BrowserWindow): void {
   const wc = win.webContents;
   wc.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
     if (input.key.toLowerCase() !== 'r') return;
     event.preventDefault();
     wc.once('did-finish-load', () => resetInputFocus(win));

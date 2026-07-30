@@ -16,11 +16,14 @@
 //
 // Modifier spelling is literal about what the handler accepts. `Mod` is the
 // platform's own primary modifier, for the handlers that test
-// `e.ctrlKey || e.metaKey` and so work with either — it renders as ⌘ on a Mac and
-// Ctrl everywhere else. A chord that says `Ctrl` outright means exactly that: ⌘ is
-// explicitly rejected (most of App.tsx's rail navigation, and everything
-// main-process, which reads `input.control`), so on a Mac those still read Ctrl
-// rather than claiming a ⌘ chord that does nothing.
+// `e.ctrlKey || e.metaKey` (`input.control || input.meta` in the main process)
+// and so work with either — it renders as ⌘ on a Mac and Ctrl everywhere else.
+// A chord that says `Ctrl` outright means exactly that: ⌘ is explicitly
+// rejected, so on a Mac it would still read Ctrl rather than claim a ⌘ chord
+// that does nothing. Every modified chord here currently takes either, so the
+// list reads ⌘ throughout on a Mac — the `Ctrl` spelling is kept for a binding
+// that one day genuinely can't have ⌘ (see Shortkeys.test.tsx, which asserts
+// there is no such binding today).
 
 export type Shortkey = {
   /** Equivalent chords for the same action, rendered as "A or B". One <kbd> per
@@ -66,27 +69,27 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
     title: 'Projects & tabs',
     where: 'the nav rail and Requests / Codebase',
     keys: [
-      { chords: ['Ctrl+J', 'Ctrl+Shift+↓'], what: 'Next project' },
-      { chords: ['Ctrl+K', 'Ctrl+Shift+↑'], what: 'Previous project' },
-      { chords: ['Ctrl+Shift+J', 'Ctrl+PageDown'], what: 'Move project down' },
-      { chords: ['Ctrl+Shift+K', 'Ctrl+PageUp'], what: 'Move project up' },
-      { chords: ['Ctrl+L', 'Ctrl+Shift+→'], what: 'Next main tab' },
-      { chords: ['Ctrl+H', 'Ctrl+Shift+←'], what: 'Previous main tab' },
+      { chords: ['Mod+J', 'Mod+Shift+↓'], what: 'Next project' },
+      { chords: ['Mod+K', 'Mod+Shift+↑'], what: 'Previous project' },
+      { chords: ['Mod+Shift+J', 'Mod+PageDown'], what: 'Move project down' },
+      { chords: ['Mod+Shift+K', 'Mod+PageUp'], what: 'Move project up' },
+      { chords: ['Mod+L', 'Mod+Shift+→'], what: 'Next main tab' },
+      { chords: ['Mod+H', 'Mod+Shift+←'], what: 'Previous main tab' },
     ],
   },
   {
     title: 'Requests list',
     where: 'the sidebar, on the Requests tab',
     keys: [
-      { chords: ['J', 'Ctrl+↓'], what: 'Next request' },
-      { chords: ['K', 'Ctrl+↑'], what: 'Previous request' },
+      { chords: ['J', 'Mod+↓'], what: 'Next request' },
+      { chords: ['K', 'Mod+↑'], what: 'Previous request' },
     ],
   },
   {
     title: 'Request page',
     keys: [
-      { chords: ['L', 'Ctrl+→'], what: 'Next tab' },
-      { chords: ['H', 'Ctrl+←'], what: 'Previous tab' },
+      { chords: ['L', 'Mod+→'], what: 'Next tab' },
+      { chords: ['H', 'Mod+←'], what: 'Previous tab' },
     ],
   },
   {
@@ -135,10 +138,10 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
     title: 'Window',
     keys: [
       { chords: ['Mod+W'], what: 'Close this window' },
-      { chords: ['Ctrl+R'], what: 'Reload the window', note: 'unwedges typing' },
-      { chords: ['Ctrl+='], what: 'Zoom in' },
-      { chords: ['Ctrl+-'], what: 'Zoom out' },
-      { chords: ['Ctrl+0'], what: 'Reset zoom' },
+      { chords: ['Mod+R'], what: 'Reload the window', note: 'unwedges typing' },
+      { chords: ['Mod+='], what: 'Zoom in' },
+      { chords: ['Mod+-'], what: 'Zoom out' },
+      { chords: ['Mod+0'], what: 'Reset zoom' },
       { chords: ['F11'], what: 'Toggle fullscreen' },
       { chords: ['F12', 'Mod+Shift+I'], what: 'Toggle DevTools', note: 'dev mode only' },
     ],

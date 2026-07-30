@@ -910,17 +910,18 @@ export default function App(): React.ReactElement {
   });
 
   // Move the selection through the (inbox-ordered) request list:
-  // Ctrl+↑/↓ (not Shift — that's the project switcher below), or vim-style
+  // Ctrl/⌘+↑/↓ (not Shift — that's the project switcher below), or vim-style
   // j/k (the latter ignored while typing in a field). Scoped to the Requests
   // tab so the Codebase tab's own j/k (file tree / search-result navigation)
   // is the only handler that fires there.
   useEffect(() => {
     if (projectPage !== 'requests') return;
     const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
       let dir = 0;
-      if (e.ctrlKey && !e.shiftKey && e.key === 'ArrowDown') dir = 1;
-      else if (e.ctrlKey && !e.shiftKey && e.key === 'ArrowUp') dir = -1;
-      else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'j' || e.key === 'k')) {
+      if (mod && !e.shiftKey && e.key === 'ArrowDown') dir = 1;
+      else if (mod && !e.shiftKey && e.key === 'ArrowUp') dir = -1;
+      else if (!mod && !e.altKey && (e.key === 'j' || e.key === 'k')) {
         dir = e.key === 'j' ? 1 : -1;
       } else return;
       if (isTypingTarget(e)) return;
@@ -937,16 +938,16 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, [displayOrder, projectPage]);
 
-  // Switch the current project with Ctrl+j / Ctrl+k, or Ctrl+Shift+↑/↓ (the
-  // arrow-key analog, since plain Ctrl+↑/↓ is already taken by request-level
-  // navigation above — Shift bumps it up a level, mirroring how j/k already
-  // steps from request- to project-level by adding Ctrl), walking the nav
-  // rail in its sort_order.
+  // Switch the current project with Ctrl/⌘+j / Ctrl/⌘+k, or Ctrl/⌘+Shift+↑/↓
+  // (the arrow-key analog, since plain Ctrl/⌘+↑/↓ is already taken by
+  // request-level navigation above — Shift bumps it up a level, mirroring how
+  // j/k already steps from request- to project-level by adding the modifier),
+  // walking the nav rail in its sort_order.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const isVim = !e.shiftKey && (e.key === 'j' || e.key === 'k');
       const isArrow = e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp');
-      if (!e.ctrlKey || e.metaKey || e.altKey || !(isVim || isArrow)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || !(isVim || isArrow)) return;
       if (isArrow && isTypingTarget(e)) return;
       const ids = projectList.map((p) => p.id);
       if (ids.length === 0) return;
@@ -961,9 +962,9 @@ export default function App(): React.ReactElement {
   }, [projectList, selectedProject, projects, tasks]);
 
   // Reorder the selected project itself (as opposed to switching selection,
-  // above) with Ctrl+Shift+K/J, or Ctrl+PageUp/PageDown (the arrow-key
-  // analog — Page keys rather than ↑/↓ since Ctrl+↑/↓ and Ctrl+Shift+↑/↓ are
-  // already the project switcher above). Persists via the orchestrator,
+  // above) with Ctrl/⌘+Shift+K/J, or Ctrl/⌘+PageUp/PageDown (the arrow-key
+  // analog — Page keys rather than ↑/↓ since Ctrl/⌘+↑/↓ and Ctrl/⌘+Shift+↑/↓
+  // are already the project switcher above). Persists via the orchestrator,
   // which swaps sort_order with whichever neighbor is adjacent and no-ops at
   // either end; the resulting project:updated events patch `projects` and
   // projectList re-sorts.
@@ -972,7 +973,7 @@ export default function App(): React.ReactElement {
       const k = e.key.toLowerCase();
       const isLetter = e.shiftKey && (k === 'k' || k === 'j');
       const isPage = !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown');
-      if (!e.ctrlKey || e.metaKey || e.altKey || !(isLetter || isPage)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || !(isLetter || isPage)) return;
       if (isTypingTarget(e)) return;
       if (!selectedProject) return;
       e.preventDefault();
@@ -983,17 +984,23 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedProject]);
 
-  // Step the main tab strip (Requests/Codebase) with Ctrl+h / Ctrl+l,
-  // or Ctrl+Shift+←/→ (the arrow-key analog — plain ←/→ is unclaimed and used
-  // unprefixed by the request-tab switcher, and Ctrl+←/→ is that switcher's
-  // own modified form, so this one needs Shift on top to stay distinct one
-  // level up, mirroring the j/k → Ctrl+j/k relationship for project
-  // switching). Clamps at the ends rather than wrapping, like the request
-  // detail tabs' h/l/←/→ navigation.
+  // Step the main tab strip (Requests/Codebase) with Ctrl/⌘+h / Ctrl/⌘+l,
+  // or Ctrl/⌘+Shift+←/→ (the arrow-key analog — plain ←/→ is unclaimed
+  // and used unprefixed by the request-tab switcher, and Ctrl/⌘+←/→ is that
+  // switcher's own modified form, so this one needs Shift on top to stay
+  // distinct one level up, mirroring the j/k → Ctrl/⌘+j/k relationship for
+  // project switching). Clamps at the ends rather than wrapping, like the
+  // request detail tabs' h/l/←/→ navigation.
+  //
+  // ⌘+H is macOS's "hide the app", but that is an application-menu accelerator
+  // and this app runs without one (Menu.setApplicationMenu(null) in
+  // src/main/index.ts) — the same reason ⌘+W is ours to implement below rather
+  // than something the OS closes the window with. So nothing is shadowed by
+  // taking it, and the whole rail reads ⌘ on a Mac.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const isArrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
-      if (!e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (e.key !== 'h' && e.key !== 'l' && !isArrow) return;
       if (isArrow && !e.shiftKey) return;
       if (isArrow && isTypingTarget(e)) return;

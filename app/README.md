@@ -189,11 +189,16 @@ is *where in `App.tsx`'s nav rail* the Shortkeys item sits, and only the shipped
 rail can settle that.
 
 ```sh
-bash scripts/screenshot-shortkeys.sh out.png   # + out-rail.png (the rail at 3x) and out.gif (hold Ctrl+/ → release)
+bash scripts/screenshot-shortkeys.sh out.png   # + out-rail.png (the rail at 3x), out-mac.png and out.gif (hold Ctrl+/ → release)
 ```
 
+`out-mac.png` is the same modal with `navigator.platform` overridden to a Mac's
+(via CDP, then a reload — `shortkeys.ts` reads the platform once at load), so the
+`⌘` spelling of every `Mod` chord is reviewable without a Mac.
+
 It asserts as it goes — the modal has to appear on the Ctrl+/ keydown, vanish on
-the keyup, survive a click, and close on Escape — and prints the card's
+the keyup, survive a click, and close on Escape, and on a faked Mac no chord may
+still read Ctrl — and prints the card's
 scrollHeight/clientHeight, so a shortcut added to `shortkeys.ts` that no longer
 fits shows up here instead of as a silently clipped last section.
 
