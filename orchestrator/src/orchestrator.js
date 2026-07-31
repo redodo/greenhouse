@@ -1414,6 +1414,53 @@ export class Orchestrator extends EventEmitter {
     this.tick(); // pick up any turn queued while paused
   }
 
+  // Abandon: give up on a request without destroying anything. Unlike Adopt/Merge
+  // (which integrate the work and then tear the task down) and unlike Delete
+  // (which erases it), this is *reversible* — the container is frozen in place
+  // exactly as pauseTask freezes it, the workspace clone and every DB row stay,
+  // and the review stays readable off the still-live clone (reviewRefs keys on
+  // adopted_sha, not on the lifecycle). The scheduler skips ABANDONED tasks
+  // (nextQueuedTurn), so a turn queued at abandon time simply waits for
+  // unabandonTask instead of running.
+  async abandonTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle === 'ABANDONED') return this.getTask(taskId);
+    if (task.lifecycle === 'DRAFT') throw new Error('discard a draft instead of abandoning it');
+    if (['ADOPTED', 'MERGED'].includes(task.lifecycle))
+      throw new Error('this request is already integrated');
+    this.updateTask(taskId, {
+      lifecycle: 'ABANDONED',
+      abandoned_from: task.lifecycle,
+      waiting_for: null, // nothing is owed by either side any more
+      updated_at: now(),
+    });
+    if (task.container && (await isRunning(task.container))) {
+      await pause(task.container).catch(() => {});
+    }
+    this.emitTask(taskId);
+    return this.getTask(taskId);
+  }
+
+  // Unabandon: put the request back where Abandon found it and thaw its
+  // container. `abandoned_from` is null for a task abandoned before it was
+  // recorded (or hand-edited), so fall back to what its state implies.
+  async unabandonTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle !== 'ABANDONED') return this.getTask(taskId);
+    const back = task.abandoned_from || (task.head_commit ? 'AWAITING_REVIEW' : 'QUEUED');
+    this.updateTask(taskId, { lifecycle: back, abandoned_from: null, updated_at: now() });
+    // Only thaw what Abandon froze: a task the human had paused *before*
+    // abandoning it stays paused, matching its still-set `paused` flag.
+    if (!task.paused && task.container && (await isPaused(task.container))) {
+      await unpause(task.container).catch(() => {});
+    }
+    this.emitTask(taskId);
+    this.tick(); // pick up any turn that was queued when it was abandoned
+    return this.getTask(taskId);
+  }
+
   // Re-run a FAILED task by replaying its last turn (same reason + prompt). The
   // container/session persist, so the resumed turn continues where it left off.
   async retryTask(taskId) {
@@ -3005,8 +3052,11 @@ export class Orchestrator extends EventEmitter {
   nextQueuedTurn() {
     return this.db
       .prepare(
+        // An ABANDONED task keeps its queued turn (Unabandon ticks again) but
+        // must never be picked up while abandoned — its container is frozen.
         `SELECT tn.* FROM turn tn JOIN task tk ON tk.id = tn.task_id
          WHERE tn.status='queued' AND tk.run_state='idle' AND tk.paused=0 AND tk.system_paused=0
+           AND tk.lifecycle != 'ABANDONED'
          ORDER BY tn.enqueued_at LIMIT 1`,
       )
       .get();

@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS task (
   viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
   draft_saved    INTEGER NOT NULL DEFAULT 0, -- DRAFT lifecycle only: 0 = freshly-composed (Cancel discards), 1 = kept via "Create as draft"
   lifecycle      TEXT NOT NULL,            -- DRAFT|QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
+  abandoned_from TEXT,                     -- ABANDONED only: the lifecycle Abandon interrupted, so Unabandon can put it back
   run_state      TEXT NOT NULL,            -- idle|running|blocked
   phase          TEXT,                     -- sub-status while run_state='running': building_image|launching|NULL (agent engaged)
   waiting_for    TEXT,                     -- human|slot|NULL
@@ -340,6 +341,9 @@ const MIGRATIONS = [
   // co-author trailer names. Null for tasks that ran before this existed, and
   // until the task's first turn spawns a `claude` process.
   ['task', 'resolved_model', 'TEXT'],
+  // Which lifecycle Abandon froze the request in, so Unabandon can restore it
+  // rather than guess (abandonTask/unabandonTask). Null except while ABANDONED.
+  ['task', 'abandoned_from', 'TEXT'],
 ];
 
 function migrate(db) {

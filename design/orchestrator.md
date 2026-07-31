@@ -81,6 +81,13 @@ CREATE INDEX idx_turn_queue ON turn(status, enqueued_at);
 `lifecycle` values (mirrors [`mcp-contract.md`](./mcp-contract.md) §5):
 `QUEUED → CLARIFYING → WORKING → AWAITING_REVIEW → REBASING → ADOPTED | ABANDONED | FAILED`.
 
+`ABANDONED` is the one of those that is **not** terminal: unlike Adopt/Merge it
+destroys nothing (the container is frozen with `podman pause`, the workspace
+clone, the review and the conversation all stay), the scheduler simply never
+picks the task up while it's there, and **Unabandon** puts it back in the
+lifecycle Abandon interrupted — recorded on the row as `abandoned_from`
+(`abandonTask`/`unabandonTask`). Erasing a request is still Delete's job.
+
 Two orthogonal axes on purpose:
 - **`lifecycle`** = where the task is in the product flow.
 - **`run_state`** = whether an agent process is currently consuming a slot
