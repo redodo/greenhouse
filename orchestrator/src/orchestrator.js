@@ -1588,7 +1588,12 @@ export class Orchestrator extends EventEmitter {
   }
 
   lspImageFor(repoDir, ref) {
-    const key = `${repoDir} ${ref}`;
+    // U+001F (unit separator), not a literal NUL: it has the same "can't appear
+    // in a path or a git ref" property, but one raw NUL byte anywhere in a file
+    // makes grep call the whole thing binary and print no matches at all — on
+    // this, the largest source file in the repo. (`rg`, and `grep -a`, are
+    // unaffected either way.)
+    const key = `${repoDir}\u001f${ref}`;
     let thunk = this._lspImageThunks.get(key);
     if (!thunk) {
       let inflight = null;
