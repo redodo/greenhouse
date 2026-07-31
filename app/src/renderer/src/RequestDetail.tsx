@@ -288,6 +288,7 @@ function ConvoThread({
         taskId={taskId}
         onReload={() => {}}
         readOnly={readOnly}
+        code={code}
         onCollapsedChange={setCollapsed}
       />
     </div>

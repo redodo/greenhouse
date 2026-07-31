@@ -271,7 +271,10 @@ export function buildPrompt(reason, task, extra = {}) {
         `comment asks for a code change — however small — do NOT tack it on as a new "address ` +
         `review" commit: find the commit already on the branch that the change belongs in and ` +
         `fold it there by rewriting history (the fixup workflow above). A one-line tweak landing as its own commit on top is ` +
-        `exactly the noise to avoid. You need not act ` +
+        `exactly the noise to avoid. A fenced \`\`\`suggestion block in a comment is the exact ` +
+        `replacement text for that comment's whole line range (GitHub's convention): apply it ` +
+        `verbatim rather than retyping your own version of it — unless it's actually wrong, in ` +
+        `which case don't apply it and say why in your reply. You need not act ` +
         `on every comment. Keep each reply short — a sentence or two, like a human author ` +
         `replying inline, not a report. When done, call submit_for_review (reason ` +
         `"addressed_comments") including a short \`reply\` to the human summarizing how you ` +

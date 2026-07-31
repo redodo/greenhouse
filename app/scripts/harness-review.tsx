@@ -418,6 +418,71 @@ function DraftPane({ id }: { id: string }): React.ReactElement {
 }
 
 // ---------------------------------------------------------------------------
+// suggestion — comment on a range, insert a ```suggestion block pre-filled with
+// its current lines, edit one of them, and watch the posted comment render as a
+// two-side diff (design/review-view.md §8).
+// ---------------------------------------------------------------------------
+
+const SUGGESTION_FILES: DiffFile[] = [
+  makeFile({
+    path: 'orchestrator/src/git.js',
+    hunks: [
+      {
+        oldStart: 510,
+        oldCount: 5,
+        newStart: 510,
+        newCount: 7,
+        header: 'function anchorLines()',
+        lines: [
+          { type: 'context', oldNo: 510, newNo: 510, text: '// The lines a review comment is anchored to, as the clone has them now.' },
+          { type: 'del', oldNo: 511, newNo: null, text: 'function anchorLines(tree, file, start, end) {' },
+          { type: 'add', oldNo: null, newNo: 511, text: 'export function anchorLines(tree, file, start, end) {' },
+          { type: 'add', oldNo: null, newNo: 512, text: '  const lines = readLines(tree, file);' },
+          { type: 'add', oldNo: null, newNo: 513, text: '  return lines.slice(start, end);' },
+          { type: 'context', oldNo: 512, newNo: 514, text: '}' },
+          { type: 'context', oldNo: 513, newNo: 515, text: '' },
+        ],
+      },
+    ],
+  }),
+];
+
+// Threads live for the page's lifetime only — the capture posts one comment and
+// wants it back on the reload the broadcast triggers, nothing more.
+function suggestionApi(review: () => Review): StubApi {
+  const threads: ReturnType<typeof makeThread>[] = [];
+  let listener: ((evt: { name: string; data: unknown }) => void) | null = null;
+  return {
+    getReview: async () => ({ ...review(), threads: JSON.parse(JSON.stringify(threads)) }),
+    onEvent: (cb) => {
+      listener = cb as typeof listener;
+      return () => {
+        listener = null;
+      };
+    },
+    lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
+    listSideQuestions: async () => [],
+    addComment: async ({ file, line, startLine, side, body }) => {
+      threads.push(
+        makeThread({
+          id: `th${threads.length + 1}`,
+          anchor_commit: HEAD,
+          anchor_file: file,
+          anchor_side: side,
+          anchor_line: line,
+          anchor_start_line: startLine ?? null,
+          display_line: line,
+          submitted: 0,
+          comments: [{ id: 'c1', author: 'human', body, linked_commits: null, created_at: Date.now() }],
+        }),
+      );
+      listener?.({ name: 'thread:updated', data: { taskId: TASK_ID } });
+      return threads[threads.length - 1].id;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 
 const FIXTURES: Record<string, Fixture> = {
   'review-state': {
@@ -442,6 +507,12 @@ const FIXTURES: Record<string, Fixture> = {
     // App.tsx mounts it — where the selection offers the search alone (a project
     // has no agent to deep-dive with).
     pane: () => <CodebaseFileView projectId={PROJECT_ID} filePath="app/src/renderer/src/lifecycle.ts" revision={null} />,
+  },
+  suggestion: {
+    task: { id: TASK_ID, title: 'orchestrator: read a comment’s anchored lines' },
+    subject: 'orchestrator: read a comment’s anchored lines',
+    files: SUGGESTION_FILES,
+    api: suggestionApi,
   },
   snippet: {
     task: { id: TASK_ID, title: 'app: add a snippet to a request' },

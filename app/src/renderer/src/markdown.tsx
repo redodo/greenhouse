@@ -7,15 +7,19 @@ import { highlightFencedCode } from './highlight';
 import type { RequestRef } from './env';
 import { REQUEST_REF_TOKEN, useRequestPeek, useRequestRefs } from './request-ref';
 import { IMAGE_EXT, peekImageFile, readImageFile, type ImageFileSource } from './image-file';
+import { isSuggestionFence, suggestionHtml, type SuggestionBase } from './suggestion';
 
 // What the two rendering passes below take: `anyExt` widens which links are
 // openable (a doc's own body, see bareFileRef), `refs` are the resolved request
 // references to link (linkifyRequestRefs), `images` are the doc's own embedded
-// images, already read out of the repo (docImage/useDocImages).
+// images, already read out of the repo (docImage/useDocImages), `suggestBase` are
+// the lines a ```suggestion block in this text proposes to replace
+// (suggestion.ts).
 type MdOptions = {
   anyExt?: boolean;
   refs?: Record<string, RequestRef>;
   images?: Record<string, string | null>;
+  suggestBase?: SuggestionBase;
 };
 
 // Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
@@ -407,7 +411,15 @@ export function mdToHtml(src: string, opts?: MdOptions): string {
       i++;
       while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
       i++;
-      out.push(`<pre><code>${highlightFencedCode(unescapeHtml(buf.join('\n')), info)}</code></pre>`);
+      const code = unescapeHtml(buf.join('\n'));
+      // A ```suggestion fence isn't code to read, it's a proposed replacement
+      // for the lines the comment is anchored to — rendered as a two-side diff
+      // against them (suggestion.ts) rather than as a plain block.
+      out.push(
+        isSuggestionFence(info)
+          ? suggestionHtml(code, opts?.suggestBase)
+          : `<pre><code>${highlightFencedCode(code, info)}</code></pre>`,
+      );
       continue;
     }
     if (isTableStart(lines, i)) {
@@ -528,8 +540,13 @@ export function Markdown({
   source,
   fileContext,
   sheets,
+  suggestBase,
 }: {
   source: string;
+  // Set only where this text is a review comment on a known line range (see
+  // ThreadCard) — the lines a ```suggestion block in it proposes to replace,
+  // which is what lets it render as a diff rather than as the new text alone.
+  suggestBase?: SuggestionBase;
   // Set only when this Markdown renders a file sheet's body (see FileSheet.tsx)
   // — the (project, revision, directory) a plain relative link in that file's
   // own content resolves against.
@@ -594,6 +611,7 @@ export function Markdown({
           __html: mdToHtml(source, {
             anyExt: !!fileContext,
             refs,
+            suggestBase,
             ...(fileContext ? { images } : {}),
           }),
         }}

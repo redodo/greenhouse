@@ -16,7 +16,8 @@ import ChecksTab from './ChecksTab';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { summarize } from './textPreview';
 import CheckOutputSheet from './CheckOutputSheet';
-import { threadCodeMap, type ThreadCode } from './thread-code';
+import { threadCodeMap, threadCodeFromDiff, type ThreadCode } from './thread-code';
+import { appendSuggestion, hasSuggestion, rangeTextFromDiff } from './suggestion';
 import { SplitButton } from './split-button';
 
 export type DiffLayout = 'unified' | 'split';
@@ -1470,6 +1471,35 @@ const FileDiff = React.memo(function FileDiff({
     return () => window.removeEventListener('mouseup', onUp);
   }, [drag !== null]);
 
+  // The commented lines behind each thread *in this file* that carries a
+  // ```suggestion — what the block is diffed against (suggestion.ts). The
+  // conversation timeline gets the same thing from ReviewMeta.threadCode; here
+  // it's cut from the one file at hand, and only for the threads that need it
+  // (each costs a hunk re-highlight).
+  const suggestBases = useMemo(() => {
+    const out = new Map<string, ThreadCode>();
+    for (const threads of threadsByLine.values()) {
+      for (const t of threads) {
+        if (t.anchor_file !== file.path || !t.comments.some((c) => hasSuggestion(c.body))) continue;
+        const code = threadCodeFromDiff([file], t);
+        if (code) out.set(t.id, code);
+      }
+    }
+    return out;
+  }, [file, threadsByLine]);
+
+  // The current text of the range being commented on here, which the composer's
+  // "Suggest change" button pre-fills its block with. null when the diff doesn't
+  // carry every line of the range (expanded context outside every hunk) — the
+  // button then isn't offered rather than seeding a block missing lines.
+  const composeText = useMemo(
+    () =>
+      composing && composing.file === file.path
+        ? rangeTextFromDiff(file, composing.side, composing.start, composing.end)
+        : null,
+    [file, composing],
+  );
+
   const inComposeRange = (side: string, line: number) =>
     composing &&
     composing.file === file.path &&
@@ -1566,7 +1596,13 @@ const FileDiff = React.memo(function FileDiff({
           <tr key={t.id} className="thread-row">
             <td className="ln" colSpan={2} />
             <td className="code">
-              <ThreadCard thread={t} taskId={taskId} onReload={onReload} readOnly={readOnly} />
+              <ThreadCard
+                thread={t}
+                taskId={taskId}
+                onReload={onReload}
+                readOnly={readOnly}
+                code={suggestBases.get(t.id)}
+              />
             </td>
           </tr>
         ))}
@@ -1575,6 +1611,7 @@ const FileDiff = React.memo(function FileDiff({
             <td className="ln" colSpan={2} />
             <td className="code">
               <CommentComposer
+                suggestion={composeText}
                 placeholder={
                   composing!.start < composing!.end
                     ? `Comment on lines ${composing!.start}–${composing!.end}…`
@@ -1769,7 +1806,13 @@ const FileDiff = React.memo(function FileDiff({
         {threads?.map((t) => (
           <tr key={t.id} className="thread-row">
             <td className="code" colSpan={4}>
-              <ThreadCard thread={t} taskId={taskId} onReload={onReload} readOnly={readOnly} />
+              <ThreadCard
+                thread={t}
+                taskId={taskId}
+                onReload={onReload}
+                readOnly={readOnly}
+                code={suggestBases.get(t.id)}
+              />
             </td>
           </tr>
         ))}
@@ -1777,6 +1820,7 @@ const FileDiff = React.memo(function FileDiff({
           <tr className="thread-row">
             <td className="code" colSpan={4}>
               <CommentComposer
+                suggestion={composeText}
                 placeholder={
                   composing!.start < composing!.end
                     ? `Comment on lines ${composing!.start}–${composing!.end}…`
@@ -2129,11 +2173,16 @@ function DiffSearch({
 function CommentComposer({
   placeholder,
   buttonLabel,
+  suggestion,
   onAdd,
   onCancel,
 }: {
   placeholder: string;
   buttonLabel: string;
+  // The commented range's current text, when the diff carries it — seeds the
+  // "Suggest change" block so the human edits the lines instead of retyping
+  // them (suggestion.ts). null hides the button.
+  suggestion?: string[] | null;
   onAdd: (body: string) => void;
   onCancel: () => void;
 }): React.ReactElement {
@@ -2158,6 +2207,15 @@ function CommentComposer({
       <AttachmentStrip attach={draftAttach} />
       <div>
         <button onClick={send}>{buttonLabel}</button>
+        {suggestion?.length ? (
+          <button
+            className="suggest-btn"
+            title="Insert a suggestion block with these lines — the agent applies it verbatim"
+            onClick={() => setDraft((d) => appendSuggestion(d, suggestion))}
+          >
+            Suggest change
+          </button>
+        ) : null}
         <button onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -2214,12 +2272,17 @@ export function ThreadCard({
   taskId,
   onReload,
   readOnly,
+  code,
   onCollapsedChange,
 }: {
   thread: Thread;
   taskId: string;
   onReload: () => void;
   readOnly: boolean;
+  // The thread's commented lines (thread-code.tsx), when the caller has them —
+  // what a ```suggestion block in one of its comments is diffed against
+  // (suggestion.ts). Without it the block still renders, proposed side only.
+  code?: ThreadCode | null;
   // Told whether the card is currently collapsed to its resolved summary bar,
   // for chrome the *caller* renders around it and that collapsing should take
   // with it — the conversation's code snippet above the card (RequestDetail's
@@ -2240,6 +2303,14 @@ export function ThreadCard({
     wasResolved.current = isResolved;
   }, [thread.status]);
   const collapsed = thread.status === 'resolved' && !expanded;
+  // Only worth assembling when a comment here actually carries a suggestion.
+  const suggestBase = useMemo(
+    () =>
+      code && thread.comments.some((c) => hasSuggestion(c.body))
+        ? { lines: code.lines, html: code.html, lang: langFor(thread.anchor_file) }
+        : undefined,
+    [code, thread.comments, thread.anchor_file],
+  );
   useEffect(() => {
     onCollapsedChange?.(collapsed);
   }, [collapsed, onCollapsedChange]);
@@ -2324,7 +2395,7 @@ export function ThreadCard({
         <div key={c.id} className={`msg ${c.author}`}>
           <span className="who">{c.author === 'human' ? 'You' : 'Agent'}</span>
           <div className="body msg-md">
-            <Markdown source={c.body} />
+            <Markdown source={c.body} suggestBase={suggestBase} />
           </div>
           {c.linked_commits && (
             <span className="linked">

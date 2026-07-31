@@ -246,6 +246,7 @@ bash scripts/screenshot-deep-dive.sh out.gif                         # select co
 bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider
 bash scripts/screenshot-search-sheet.sh out.gif                      # select a string in the diff → search sheet → open a hit
 bash scripts/screenshot-snippet-request.sh out.gif                    # select code in the diff → add it to a draft request, fenced
+bash scripts/screenshot-suggestion.sh out.gif                        # comment on a range → Suggest change → edit it → posted as a two-side diff
 bash scripts/screenshot-sheet-close.sh out.gif                       # that stack closing, beside how it closed before the scrim tracked it
 bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
 bash scripts/screenshot-image-file.sh out.png                        # an image file opened: the Codebase view, the lightbox, a file sheet on a task's clone
@@ -294,11 +295,11 @@ one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
 button and captures what it opens (`<out>-request.png`) — the real
 `NewRequestWindow`, pre-filled, since spawning a window is the main process's job
 and a harness page has none.
-The four that mount `ReviewView` — `screenshot-review-state.sh`,
-`screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab)
-and `screenshot-snippet-request.sh` — share one harness,
-`scripts/harness-review.tsx`, whose fixture is a query parameter
-(`harness-review.html?fixture=review-state|search|search-codebase|snippet`).
+The five that mount `ReviewView` — `screenshot-review-state.sh`,
+`screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
+`screenshot-snippet-request.sh` and `screenshot-suggestion.sh` — share one
+harness, `scripts/harness-review.tsx`, whose fixture is a query parameter
+(`harness-review.html?fixture=review-state|search|search-codebase|snippet|suggestion`).
 Each fixture is a diff, a task and the `window.api` answers that flow needs; a
 new review capture is an entry in its `FIXTURES` map, not another
 `.tsx`/`.html`/`.sh` trio.
@@ -314,6 +315,13 @@ adopt-an-append path rather than being re-mounted with it. Its drag starts at
 column 2 of a line rather than column 0: the code cell's own "+" (add a comment)
 button overlays the first few pixels of every line, and a press there hits the
 button instead of placing a caret.
+`screenshot-suggestion.sh` captures a **suggested change** end to end
+(design/review-view.md §8): a gutter drag over two diff lines, the composer's
+"Suggest change" button filling a fenced block with those lines' current text, a
+real click-and-type edit inside the block, and the posted comment rendering as a
+two-side diff (`-prefilled.png` / `-edited.png` / `-posted.png` beside the gif).
+The edit is aimed with a caret measured off the draft's own text — the composer is
+a contenteditable, so its lines have no selectors for `caretAt()` to aim at.
 `screenshot-file-rev.sh` drives one file sheet's own header — the
 revision selector on a task file (clone → the project's `main`) and the back
 control on the first sheet of a stack — writing `-open.png` / `-menu.png` /

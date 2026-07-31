@@ -4860,6 +4860,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 13px;
   line-height: 1.6;
   margin-top: 8px;
+  /* Rendered Markdown is markup, so its own whitespace means nothing — and
+     `white-space` inherits: a comment card in the diff sits inside the code
+     cell's `pre-wrap` (.lines td.code), which turned the newline mdToHtml puts
+     between two blocks into a rendered blank line before every one of them. */
+  white-space: normal;
 }
 .md h1,
 .md h2,
@@ -4893,6 +4898,57 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .md pre code {
   background: none;
   padding: 0;
+}
+/* A ```suggestion block in a review comment (suggestion.ts): the commented lines
+   over the proposed replacement, as a miniature of the review diff — same
+   add/del washes, same intra-line .diff-word-* emphasis — instead of a plain
+   code block. Signs (-/+), not line numbers, carry the two sides: the block is
+   the same in the diff thread and in the conversation timeline, where the
+   numbered snippet above the card already says which lines these are. */
+.md-suggestion {
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.md-suggestion-head {
+  padding: 4px 10px;
+  background: var(--panel2);
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.md-suggestion-body {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: var(--code-font-size);
+  line-height: var(--code-line-height);
+  tab-size: var(--code-tab-size);
+}
+.md-suggestion .md-suggestion-body .row.add td.sg-sign {
+  background: var(--diff-add-ln-bg);
+}
+.md-suggestion .md-suggestion-body .row.del td.sg-sign {
+  background: var(--diff-del-ln-bg);
+}
+/* Both cells outrank `.thread-row td.code` (which pads a comment card's cell in
+   the diff) by one class — the block is nested inside exactly that cell. */
+.md-suggestion .md-suggestion-body td.sg-sign {
+  width: 1.6em;
+  padding: 0 0 0 8px;
+  text-align: center;
+  color: var(--muted);
+  user-select: none;
+}
+.md-suggestion .md-suggestion-body td.code {
+  padding: 0 10px 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .md a {
   color: var(--accent);
@@ -5768,6 +5824,9 @@ tr.hunk.gap-only td {
 .msg-md .md pre {
   margin: 4px 0;
   padding: 6px 8px;
+}
+.msg-md .md .md-suggestion {
+  margin: 4px 0;
 }
 .msg-md .md h1,
 .msg-md .md h2,

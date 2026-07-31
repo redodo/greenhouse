@@ -366,7 +366,50 @@ reviewed clone can be asked about, because that's the tree the agent has — see
 
 ---
 
-## 8. Open items
+## 8. Suggested changes (a Markdown convention)
+
+"Make this line exactly that" is worth saying literally rather than in prose, so
+a comment body may contain a fenced **`suggestion`** block — GitHub's convention,
+multi-line — holding the exact replacement text for that comment's whole line
+range:
+
+````
+this reads better as a nullish check:
+
+```suggestion
+  const who = name ?? 'world';
+```
+````
+
+It is deliberately **not** a protocol field. The block travels to the agent
+inside the comment text `submitReview` already batches (§4), so nothing new is on
+the wire, and no `apply` button is needed: one clause in `prompts.js`'s
+`review_batch` turn asks the agent to apply the block verbatim unless it's wrong
+(and to say so if it is), which it does on the same turn it replies. The
+structured version — a real suggestion payload with an anchor of its own — stays
+out: it would be a protocol change to buy what the convention already gets.
+
+Three small pieces, all in `app/src/renderer/src/suggestion.ts` plus its two call
+sites:
+
+- **Writing one.** With a range selected, the composer's *Suggest change* button
+  inserts the block pre-filled with that range's **current** text (read out of
+  the diff the app already holds), so the human edits lines instead of retyping
+  them. A range the diff doesn't carry every line of (expanded context outside
+  every hunk) gets no button rather than a block silently missing lines.
+- **Reading one.** `markdown.tsx` renders the fence as a miniature two-side diff
+  — the commented lines over the proposed ones, with `word-diff.ts`'s intra-line
+  emphasis — instead of a plain code block. The lines it diffs against are the
+  thread's own (§thread-code), which `ThreadCard` is handed; being one shared
+  card, it renders identically in the diff thread and in the conversation
+  timeline. Without them (a body with no resolvable anchor) only the proposed
+  side renders, still labelled.
+- **Applying one.** The agent's, on its next turn. Nothing here tracks whether it
+  did — its reply and the commits it lands say so, like every other comment.
+
+---
+
+## 9. Open items
 
 - **Explicit `defer` state.** The agent may leave a comment untouched by design
   (`agent_action = NULL`). Today that's indistinguishable in the UI from "not yet

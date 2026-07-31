@@ -292,6 +292,15 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   (agent commits, rebase) — see [`review-view.md`](./design/review-view.md) §5 for the line-mapping
   algorithm and `orchestrator/src/git.js`'s `migrateLine` for the implementation.
   A bad migration is a display bug only; the anchor is never lost.
+- A comment can carry a **suggested change**: a fenced ```` ```suggestion ````
+  block holding the exact replacement text for its line range (GitHub's
+  convention). It's a Markdown convention, not a protocol field — the block rides
+  along in the comment text `submitReview` already batches, one `review_batch`
+  prompt clause asks the agent to apply it verbatim, and there's no apply button
+  because the agent *is* the apply. Written by the composer's *Suggest change*
+  button (pre-filled with the range's current text), rendered by `markdown.tsx`
+  as a two-side diff via `suggestion.ts`. See
+  [`review-view.md`](./design/review-view.md) §8.
 - The review's side sheets are **one stack** (`sheet-stack.tsx`) holding entries
   of four kinds — an LSP **peek**, an agent **deep dive**, a string **search**, a
   whole **file** — over
