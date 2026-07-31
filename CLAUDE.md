@@ -119,11 +119,15 @@ Requires: system `node` on PATH (the orchestrator server is spawned by the app
 under system Node, not Electron's bundled one, because it needs `node:sqlite`),
 rootless Podman configured, and the `adoption-agent:real` image built (see
 `orchestrator/sandbox/`) — or just let the orchestrator build it on first task
-creation via `ensureImage()`. Two host binaries are shelled out to and neither is
+creation via `ensureImage()`. One host binary is shelled out to and isn't
 bundled: **ripgrep** (`rg`) for the Codebase tab's content search
-(`searchWorkingTree` in `git.js`) and **[`scc`](https://github.com/boyter/scc)**
-for its per-file statistics (`scc.js`). Both report their own absence rather than
-failing obscurely — the tree says which one to install.
+(`searchWorkingTree` in `git.js`); it reports its own absence rather than failing
+obscurely — the tree says to install it. The same tab's per-file statistics come
+from **[`scc`](https://github.com/boyter/scc)** (`scc.js`), which needs no host
+install: it's baked into the base sandbox image and run per count as a
+`podman run --rm` in the project's derived image over a read-only mount of the
+tree, the same isolation the review's LSP peek uses (`ADOPTION_SCC_HOST=1` spawns
+it host-side instead, for dev).
 
 ### Sandbox image (`orchestrator/sandbox/`) — container sandbox sources
 

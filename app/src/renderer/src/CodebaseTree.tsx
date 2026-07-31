@@ -318,8 +318,9 @@ export default function CodebaseTree({
   // Statistics arrive in a second, independent request: one `scc` run over the
   // tree, so the tree paints from the (cheap) file list first and the numbers
   // appear when they land instead of holding the whole sidebar behind them.
-  // `statsError` is the one failure worth naming — scc not being installed —
-  // because otherwise every row is silently numberless with no way to tell why.
+  // `statsError` is worth naming — the count runs `scc` in a container, so it can
+  // fail on the image or on podman — because otherwise every row is silently
+  // numberless with no way to tell why.
   const [stats, setStats] = useState<Record<string, FileStats>>({});
   const [statsError, setStatsError] = useState<string | null>(null);
   useEffect(() => {
@@ -437,13 +438,16 @@ export default function CodebaseTree({
 
   return (
     <div className="tree" ref={rootRef}>
-      {/* Named, not swallowed: without scc there are no numbers at all, and the
-          fix is one install away — the same courtesy the review's peek pays when
-          a project has no language server configured. */}
+      {/* Named, not swallowed: when the count fails there are no numbers at all,
+          and the reason is the only thing that makes it actionable — the same
+          courtesy the review's peek pays when a project has no language server
+          configured. Whatever went wrong is the orchestrator's sentence
+          (Orchestrator#codebaseLoc); it counts with `scc` inside the project's
+          container image, so a failure is about that image or podman, never a
+          missing host install. */}
       {statsError && (
         <div className="tree-stats-error" role="status">
-          No statistics: {statsError}. Install{' '}
-          <code>scc</code> (github.com/boyter/scc) and reopen this tab.
+          No statistics: {statsError}.
         </div>
       )}
       {tree.map((n) => (

@@ -19,14 +19,16 @@ import type { FileStats } from '../src/renderer/src/env';
 type Data = { files: string[]; stats: Record<string, FileStats> };
 const DATA: Data = (window as unknown as { __CODEBASE_STATS__: Data }).__CODEBASE_STATS__;
 
-// `?stats-error=1` captures the other state of the same sidebar: scc missing, so
-// no numbers at all and the tree's one explanatory line instead.
+// `?stats-error=1` captures the other state of the same sidebar: the count failed,
+// so no numbers at all and the tree's one explanatory line instead.
 const STATS_ERROR = new URLSearchParams(location.search).get('stats-error');
 
 (window as unknown as { api: Record<string, unknown> }).api = {
   listCodebaseFiles: async () => DATA.files,
   codebaseLoc: async () =>
-    STATS_ERROR ? { files: {}, error: 'scc not found on PATH' } : { files: DATA.stats },
+    STATS_ERROR
+      ? { files: {}, error: 'this image has no scc — rebuild the sandbox image' }
+      : { files: DATA.stats },
   // The revision picker and the search box are part of the real header being
   // captured, so they get the stubs they need to render quietly.
   listCodebaseRevisions: async () => [],

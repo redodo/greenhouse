@@ -370,9 +370,10 @@ export class Orchestrator extends EventEmitter {
     // Review-time language-server engine (design/lsp-review-spike.md): lazily
     // spins up a per-task server for "click an identifier → definition/usages".
     this.lsp = new LspManager(this, this.config);
-    // "<repoDir> <ref>" -> the image thunk lsp.js calls to learn which image that
-    // project's LSP container should run (lspImageFor), and the short-lived cache
-    // of that project's committed language→server registry (projectLspConfig).
+    // "<repoDir> <ref>" -> the image thunk that resolves which image a
+    // container for that project should run (projectImageFor — the peek's, and
+    // the Codebase tab's scc run), and the short-lived cache of that project's
+    // committed language→server registry (projectLspConfig).
     this._lspImageThunks = new Map();
     this._lspProjectServers = new Map();
     // Lazily set by mcpServerDir() the first time a container is started.
@@ -1040,20 +1041,51 @@ export class Orchestrator extends EventEmitter {
   // the file list and deliberately separate from it, so the tree paints
   // immediately and the numbers fill in when they arrive.
   //
-  // A missing `scc` is a first-class answer, not an exception: it comes back as
-  // `{ files: {}, error }` so the sidebar can say what to install instead of
-  // rendering countless rows with no explanation. scc walks the tree itself, so
-  // unlike the counter this replaced there's no file list to pass it.
+  // A failure to count is a first-class answer, not an exception: it comes back
+  // as `{ files: {}, error }` so the sidebar can say why instead of rendering
+  // countless rows with no explanation. scc walks the tree itself, so unlike the
+  // counter this replaced there's no file list to pass it.
+  //
+  // It runs in a container (scc.js), which makes this the same two preparations
+  // the peek does on the same tab: the tree the container will mount — the
+  // working tree, or the checkout materialized for a revision, *shared* with the
+  // peek's container rather than extracted a second time — and the project's
+  // derived image (codebaseImage). Both are memoized, so the second of the two
+  // features to ask pays nothing.
   async codebaseLoc(projectId, revision) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
-    const dir = resolveHostRepoDir(project.host_gitdir);
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
     const rev = this.resolveCodebaseRev(project, revision);
     try {
-      return { files: await countTree(dir, rev) };
+      // Which tree, first — a selected revision has to exist on disk for scc to
+      // walk it either way, so this is common to both modes (counting the working
+      // tree while `rev` names the cache entry would file the wrong numbers under
+      // that revision forever).
+      const dir = rev ? this.materializeCodebaseRevision(project, rev) : repoDir;
+      if (this.config.sccHost) return { files: await countTree(dir, { rev, host: true }) };
+      return { files: await countTree(dir, { rev, image: await this.codebaseImage(repoDir) }) };
     } catch (err) {
       return { files: {}, error: String(err?.message || err) };
     }
+  }
+
+  // The image a Codebase-tab container runs: the project's derived image where it
+  // has a `.greenhouse/Containerfile`, else the base one — resolved through the
+  // same memoized thunk the peek uses (projectImageFor), so the two features
+  // share one build rather than racing two.
+  //
+  // The base image is ensured first for the reason lsp.js gives at its own call:
+  // scc lives in that Containerfile, so an image built before it landed has no
+  // scc and every count would fail with 127. Skipped when imageDir isn't a real
+  // Containerfile (a packaged deployment that pre-builds the image).
+  async codebaseImage(repoDir) {
+    if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+      await ensureImage(this.config.image, this.config.imageDir, {
+        claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
+      });
+    }
+    return this.projectImageFor(repoDir, 'HEAD')();
   }
 
   // Raw file content for the Codebase tab's viewer. On the working tree it reads
@@ -1613,10 +1645,17 @@ export class Orchestrator extends EventEmitter {
       cached = { at: now(), servers: readProjectLspServers(repoDir, ref) };
       this._lspProjectServers.set(key, cached);
     }
-    return { image: this.lspImageFor(repoDir, ref), servers: cached.servers };
+    return { image: this.projectImageFor(repoDir, ref), servers: cached.servers };
   }
 
-  lspImageFor(repoDir, ref) {
+  // The project's derived image at `ref` (base image + its committed
+  // `.greenhouse/Containerfile`), as a thunk: resolving it means a `git show`
+  // plus a possible `podman build`, so callers ask only when they actually have
+  // to launch a container. One thunk per (repoDir, ref), so a build that
+  // outlived the lookup that started it is shared with — not restarted by — the
+  // next one, including across the two features that share it (the review peek
+  // and the Codebase tab's statistics).
+  projectImageFor(repoDir, ref) {
     // U+001F (unit separator), not a literal NUL: it has the same "can't appear
     // in a path or a git ref" property, but one raw NUL byte anywhere in a file
     // makes grep call the whole thing binary and print no matches at all — on

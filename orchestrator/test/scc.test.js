@@ -1,15 +1,30 @@
 // Per-file code statistics for the Codebase tab's per-row numbers (src/scc.js).
-// The parsing contract with `scc --by-file --format json` is what's pinned here:
-// the fixture below is real scc 3.7.0 output, trimmed to two files. The
-// integration test needs the binary and skips without it, so the suite still
-// runs on a host that hasn't installed it — which is also the case the
-// "not installed" test covers.
+// Two contracts are pinned here: the parse of `scc --by-file --format json` (the
+// fixture below is real scc 3.7.0 output, trimmed to two files), and the
+// `podman run` that produces it — the counter runs in the project's image over a
+// read-only mount, so the mount path is also what every returned path is relative
+// to. podman is mocked, so no image and no podman are needed.
+//
+// The host-spawn escape hatch (config.sccHost, `{ host: true }`) keeps its own two
+// tests; the one driving the real binary skips without it on PATH.
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { countTree, parseSccJson } from '../src/scc.js';
+
+// What the mocked podman answers with, and what it was asked.
+const podman = { calls: [], code: 0, out: '', err: '' };
+mock.module(new URL('../src/podman.js', import.meta.url).href, {
+  namedExports: {
+    run: async (args) => {
+      podman.calls.push(args);
+      return { code: podman.code, out: podman.out, err: podman.err };
+    },
+  },
+});
+
+const { countTree, parseSccJson } = await import('../src/scc.js');
 
 // Real `scc --by-file --format json --no-cocomo --uloc` output, two files kept.
 const SCC_JSON = JSON.stringify([
@@ -113,11 +128,56 @@ test('garbage in is an empty map, not a throw', () => {
   assert.deepEqual(parseSccJson('{"not":"an array"}', '/repo'), {});
 });
 
+test('the count runs in the given image, over the tree mounted read-only', async () => {
+  podman.calls = [];
+  podman.code = 0;
+  podman.out = JSON.stringify([{ Name: 'Go', Files: [{ Location: '/workspace/repo/cmd/main.go', Code: 12 }] }]);
+  const files = await countTree('/host/repo', { image: 'proj-image:abc' });
+  assert.deepEqual(podman.calls, [[
+    'run', '--rm', '--entrypoint', 'scc',
+    '-v', '/host/repo:/workspace/repo:ro',
+    '-w', '/workspace/repo',
+    'proj-image:abc',
+    '--by-file', '--format', 'json', '--no-cocomo', '--uloc', '/workspace/repo',
+  ]]);
+  // Keyed relative to the mount, not to the host path — the tree's rows are the
+  // same either way.
+  assert.equal(files['cmd/main.go'].code, 12);
+});
+
+test('an immutable revision is counted once; a working tree every time', async () => {
+  podman.calls = [];
+  podman.code = 0;
+  podman.out = JSON.stringify([{ Name: 'Go', Files: [{ Location: '/workspace/repo/a.go', Code: 1 }] }]);
+  await countTree('/host/tree', { rev: 'abc123', image: 'i' });
+  await countTree('/host/tree', { rev: 'abc123', image: 'i' });
+  assert.equal(podman.calls.length, 1, 'the second ask should be served from the memo');
+  await countTree('/host/repo', { image: 'i' });
+  await countTree('/host/repo', { image: 'i' });
+  assert.equal(podman.calls.length, 3, 'a working tree can change under us, so it is never cached');
+});
+
+test('an image built before scc joined it says so, not "not found"', async () => {
+  podman.calls = [];
+  podman.code = 127;
+  podman.err = 'crun: executable file `scc` not found in $PATH';
+  podman.out = '';
+  await assert.rejects(() => countTree('/host/repo', { image: 'stale:1' }), /rebuild the sandbox image/);
+});
+
+test('any other podman failure comes back with what podman said', async () => {
+  podman.calls = [];
+  podman.code = 125;
+  podman.err = 'Error: short-name resolution enforced but cannot prompt without a TTY';
+  podman.out = '';
+  await assert.rejects(() => countTree('/host/repo', { image: 'x' }), /short-name resolution/);
+});
+
 test('a host without scc reports that, rather than failing obscurely', async () => {
   const path = process.env.PATH;
   process.env.PATH = '/nonexistent';
   try {
-    await assert.rejects(() => countTree(process.cwd(), null), /scc is not installed on the host/);
+    await assert.rejects(() => countTree(process.cwd(), { host: true }), /scc is not installed on the host/);
   } finally {
     process.env.PATH = path;
   }
@@ -126,7 +186,7 @@ test('a host without scc reports that, rather than failing obscurely', async () 
 const hasScc = spawnSync('scc', ['--version']).status === 0;
 
 test('counting this repo through the real binary yields this file among the rest', { skip: !hasScc }, async () => {
-  const files = await countTree(process.cwd(), null);
+  const files = await countTree(process.cwd(), { host: true });
   const self = files['test/scc.test.js'] ?? files['orchestrator/test/scc.test.js'];
   assert.ok(self, 'expected the test file itself in the map');
   assert.equal(self.language, 'JavaScript');

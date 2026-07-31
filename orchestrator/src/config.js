@@ -104,4 +104,9 @@ export const config = {
   // trusted base-side code; used in dev/tests. Default off — production uses the
   // isolated per-review container.
   lspHost: process.env.ADOPTION_LSP_HOST === '1',
+  // The same escape hatch for the Codebase tab's code counter (scc.js): when set
+  // (ADOPTION_SCC_HOST=1) it is spawned from the host's PATH instead of run in
+  // the project's image. Default off — the binary lives in the base sandbox
+  // image, so nothing has to be installed on the host.
+  sccHost: process.env.ADOPTION_SCC_HOST === '1',
 };

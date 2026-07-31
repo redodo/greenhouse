@@ -10,7 +10,7 @@ import type { MetricId } from './codebase-metrics';
 // everything beneath them, the row shows whichever statistic the sidebar's
 // dropdown selected, and hovering reveals all of them at once. The tree must
 // also survive having no numbers at all — they arrive in a second request that
-// can fail, or find no scc installed.
+// can fail (the count runs scc in the project's container image).
 const FILES = ['app/src/a.ts', 'app/src/b.ts', 'app/logo.png', 'README.md'];
 const stat = (o: Partial<Record<string, number | string | boolean>>) => ({
   language: 'TypeScript',
@@ -181,12 +181,11 @@ describe('Codebase tree statistics', () => {
     expect(tip.textContent).toContain('highest here');
   });
 
-  it('names a missing scc instead of quietly showing no numbers', async () => {
-    installApi({ files: {}, error: 'scc is not installed on the host' });
+  it('names why the count failed instead of quietly showing no numbers', async () => {
+    installApi({ files: {}, error: 'this image has no scc — rebuild the sandbox image' });
     renderTree();
     expect(await screen.findByRole('status')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('scc is not installed on the host');
-    expect(screen.getByText('scc')).toBeTruthy(); // what to install
+    expect(screen.getByRole('status').textContent).toContain('rebuild the sandbox image');
     expect(document.querySelectorAll('.tree-loc').length).toBe(0);
     expect(screen.getByText('a.ts')).toBeTruthy(); // the tree itself still works
   });

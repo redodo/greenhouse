@@ -32,11 +32,14 @@ now the Codebase tab's only counter (`orchestrator/src/scc.js` — the hand-writ
 cloc reimplementation this doc kept citing is deleted), it reports code/comment/
 blank/complexity/ULOC per file, and the sidebar has a **statistic picker** under
 the search box that switches what the tree's rows show (`codebase-metrics.ts`,
-`CodebaseSearch.tsx`). It runs host-side, from PATH, like the `rg` the codebase
-search already needs — the container placement §4.6 argues for is still the right
-answer for the *engines that don't exist on a host yet* (`cccc`), and is not built.
+`CodebaseSearch.tsx`). It runs where §4.6 says it should — in a container from the project's derived
+image, over a read-only mount, with the binary baked into the base image — so the
+tab needs no host install (`rg`, for the codebase search, is still a host
+dependency, and `cccc`/`jscpd` are still not built).
 Rows are **shaded by percentile** for the selected statistic, per §9. Function-level
 statistics and the file-view gutter are not built.
+
+![One Codebase-tab statistics request as built: the orchestrator resolves the tree to count and the project's derived image, then runs scc in a throwaway container over a read-only mount and parses its per-file JSON; nothing walks the repo on the host](./codebase-statistics-flow.svg)
 
 ---
 
@@ -142,7 +145,7 @@ bad.
 
 | Piece | Where | What it means for metrics |
 |---|---|---|
-| A per-file walk of the tree, at working-tree **or** any revision | `orchestrator/src/scc.js` `countTree()` | One `scc` run per (project, revision); a revision is extracted with `git archive` first and its result memoized, since a commit's tree can't change. |
+| A per-file walk of the tree, at working-tree **or** any revision | `orchestrator/src/scc.js` `countTree()` | One `scc` run per (project, revision), in a container from the project's image (§4.6); a revision is materialized to a read-only checkout — the same one the peek's container mounts — and its result memoized, since a commit's tree can't change. |
 | Language attribution and comment/blank classification | `scc` itself, 358 languages | Was a hand-maintained per-extension table (`cloc.js`, deleted); now the tool's problem. |
 | A one-shot IPC returning `path → numbers` for the whole tree | `orchestrator.js` `codebaseLoc()` → `bin/server.js` → `preload/index.ts` | The delivery channel. A metrics call is the same shape with a wider value type. |
 | A right-aligned badge per row with a hover breakdown | `CodebaseTree.tsx` `LocBadge`, `sumLoc`, `fmtLoc` | The display surface, including directory roll-up and a portaled tooltip already rendering a 5-row `<dl>`. |
@@ -360,9 +363,11 @@ Where they *run* should be the same place the LSP already runs: a read-only
 container per `(repo, revision)` from the project's derived image, tree mounted
 at `/workspace/repo` (`lsp.js`). That keeps the host free of new dependencies —
 the counter this replaced avoided shelling out to `cloc` precisely because *that*
-isn't installed on most machines (`scc`, being one static binary, is a much
-smaller ask — and as built the tab asks for it by name when it's missing) — and it means a project that adds its own analyzer (§5) gets it
-run in the image it already controls, next to the defaults.
+isn't installed on most machines — and it means a project that adds its own
+analyzer (§5) gets it run in the image it already controls, next to the defaults.
+**Built for `scc` as of 2026-07-31**: it is in the base `Containerfile` (pinned,
+checksum-verified) and every count is a `podman run --rm --entrypoint scc` over the
+tree mounted read-only, so the tab needs nothing on the host.
 
 Both halves of that are checked rather than assumed. This layer builds on
 `node:22-slim` (the base image's own `FROM`) in **1.8 s**, and `docker history`
@@ -679,8 +684,10 @@ tab opens on the working tree):
 | `microsoft/TypeScript` (52k files, 3.4M lines) | 2.4 s | **7.5 s** | ~0 ms |
 
 The working tree is never memoized (it changes under us); a revision is memoized
-because a commit's tree can't. Cold-revision cost is almost entirely `git archive`
-+ `tar` materializing the tree for scc to walk — 7.5 s on a 3.4M-line monorepo is
+because a commit's tree can't. **As built these are now floored by the container
+launch** (§10.1): one `run --rm` costs ~1.4 s where the bare process cost 31 ms,
+so every uncached view pays that. Cold-revision cost above is almost entirely
+`git archive` + `tar` materializing the tree for scc to walk — 7.5 s on a 3.4M-line monorepo is
 the honest ceiling of the shortcut this took, and the thing §8's store would
 remove by indexing on `HEAD` moves instead of on tab opens.
 
@@ -823,7 +830,11 @@ this belongs in the Codebase tab.
 
 1. **Put `cccc`, `jscpd` and `scc` in the base image** — a measured 31 MB layer
    with no runtime, built and exercised in §4.6 — and run them in a read-only
-   container per `(repo, revision)`, exactly as `lsp.js` does.
+   container per `(repo, revision)`, exactly as `lsp.js` does. *(Done for `scc`
+   on 2026-07-31: base `Containerfile` + `podman run --rm` per count. The
+   container start dominates it — ~30 ms as a bare process against ~1.4 s as a
+   one-shot container — which is the argument for §8's store, and for running
+   several engines per launch rather than one launch per engine.)*
    Ship them as *the default manifest* under §5's contract from day one, so the
    contract is exercised by our own defaults rather than designed against a
    hypothetical project.

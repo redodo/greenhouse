@@ -11,32 +11,50 @@
 // `Generated`/`Minified` detection we'd never have written — see
 // design/complexity-metrics-spike.md §4.3.
 //
-// The host-binary dependency is the same shape the codebase *search* already
-// has on ripgrep (`searchWorkingTree` in git.js): spawned from PATH, and a
-// missing binary is reported as such rather than silently producing nothing.
+// Where it runs is the same answer the review's LSP peek gives: **in a
+// container**, not on the host. The binary is baked into the base sandbox image
+// (orchestrator/sandbox/Containerfile) — it belongs there rather than in a
+// project's own `.greenhouse/Containerfile` because it is one static binary with
+// no per-project toolchain to pin, so every project gets statistics with zero
+// configuration (design/complexity-metrics-spike.md §4.6) — and each count is a
+// short-lived `podman run --rm` in the *project's* derived image over a read-only
+// mount of the tree. So there is no host install to do, and walking a repo never
+// runs host-side. `config.sccHost` (ADOPTION_SCC_HOST=1) keeps the old direct
+// spawn for dev and for the tests that want the real binary without podman.
 import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { materializeRevision } from './git.js';
+import { run } from './podman.js';
 
 // scc's `--by-file --format json` shape, per file, keyed by the fields we keep.
 // `Uloc` needs `--uloc` (20ms extra over this repo, measured) — it's the only
 // intra-file repetition signal available for free, so it's worth the flag.
 const ARGS = ['--by-file', '--format', 'json', '--no-cocomo', '--uloc'];
 
+// Where the tree is mounted in the counting container, and what scc is therefore
+// pointed at — so its `Location`s come back prefixed with this and parse
+// relative to it, exactly as an absolute host root did.
+const MOUNT = '/workspace/repo';
+
+// How much of scc's stdout to keep. podman.js's run() defaults to an 8 MiB
+// *tail*, which for JSON is worse than useless (a truncated document parses as
+// nothing); this JSON is one object per file, so it scales with the repo — 123 KB
+// for this repo (~320 files, measured), so ~20 MB extrapolated to a 52k-file
+// monorepo. The cap has to be well past that, since exceeding it would silently
+// return no statistics at all.
+const MAX_OUTPUT = 512 * 1024 * 1024;
+
 // Bounded memo for *revisions* only. A commit's tree is immutable, so its
 // numbers can't go stale; the working tree's can and are never cached. Keyed by
 // `repoDir@rev` and small on purpose — the payload is one object per file.
 //
-// It's the extraction below that makes this worth caching, not scc. Measured over
-// this repo (316 files): working tree 35ms, a revision 92ms cold and 0.1ms warm.
-// Over a shallow clone of microsoft/TypeScript (52k files, 3.4M lines): working
-// tree 2.4s, a revision 7.5s cold — nearly all of it `git archive` + `tar` — and
-// ~0ms warm. So the first view of a revision on a big monorepo is slow and every
-// later view of it is free; if that first view ever needs to be fast, the fix is
-// to stop materializing (design/complexity-metrics-spike.md §8), not to cache
-// harder.
+// It's the container start that makes this worth caching now, not scc: counting
+// this repo takes 31–34ms as a bare process but 1.4s as one `run --rm`, measured
+// three times each over the same tree with the same output to the byte (the
+// numbers are docker's in a sandbox without podman, on a small image — so read
+// them as the shape of the cost, not podman's exact figure). The tab is built for
+// that: the tree paints from the file list and the numbers land in a second
+// request. A revision, being immutable, pays it once; a working tree can change
+// under us, so it pays it every time.
 const MAX_CACHED_REVISIONS = 8;
 const revisionCache = new Map();
 
@@ -81,35 +99,54 @@ export function parseSccJson(stdout, rootDir) {
   return out;
 }
 
-function runScc(dir) {
-  const r = spawnSync('scc', [...ARGS, dir], { maxBuffer: 512 * 1024 * 1024 });
+// One count in a throwaway container from `image`, over `dir` mounted read-only.
+// No `--userns keep-id`: rootless podman maps the container's root to the host
+// user, which is what makes the host user's files readable through the mount —
+// the same launch shape lsp.js's review container uses.
+async function runSccContainer(dir, image) {
+  if (!image) throw new Error('no container image to count in');
+  const { code, out, err } = await run(
+    ['run', '--rm', '--entrypoint', 'scc', '-v', `${dir}:${MOUNT}:ro`, '-w', MOUNT, image, ...ARGS, MOUNT],
+    { maxOut: MAX_OUTPUT },
+  );
+  if (code !== 0) {
+    const detail = (err || '').trim().slice(0, 400);
+    // 127 is the image, not the repo: an image built before scc joined the base
+    // Containerfile has no such binary. ensureImage() rebuilds on a changed
+    // Containerfile, so this is only reachable when that step was skipped (a
+    // pre-built/packaged image) — worth saying so rather than echoing a bare
+    // "executable file not found".
+    if (code === 127 || /executable file .*not found|scc.*not found/i.test(detail)) {
+      throw new Error('this image has no scc — rebuild the sandbox image (orchestrator/sandbox/Containerfile)');
+    }
+    throw new Error(`scc failed in the container: ${detail || `podman exited ${code}`}`);
+  }
+  return parseSccJson(out, MOUNT);
+}
+
+// The dev/test escape hatch (config.sccHost): scc straight off the host's PATH.
+function runSccHost(dir) {
+  const r = spawnSync('scc', [...ARGS, dir], { maxBuffer: MAX_OUTPUT });
   if (r.error?.code === 'ENOENT') throw new Error('scc is not installed on the host');
   if (r.status !== 0) throw new Error(`scc failed: ${(r.stderr || '').toString().trim().slice(0, 400)}`);
   return parseSccJson((r.stdout || '').toString(), dir);
 }
 
-// Per-file statistics for a whole tree, keyed by repo-relative path. The
-// working tree (rev == null) is counted in place, so uncommitted edits are
-// reflected — matching what the Codebase viewer shows. A revision has to exist
-// on disk for scc to walk it, so it's extracted to a temp dir first (`git
-// archive`, the same primitive the review's file reads use) and removed again.
+// Per-file statistics for a whole tree, keyed by repo-relative path. `dir` is
+// what gets counted: the project's working tree, so uncommitted edits are
+// reflected — matching what the Codebase viewer shows — or a read-only checkout
+// the caller materialized for a revision (Orchestrator#materializeCodebaseRevision,
+// shared with the peek's container rather than extracted again here).
 //
-// Async only to keep the signature that the orchestrator's IPC handler awaits:
-// scc itself is one short-lived child process, so there's no chunked walk to
-// yield between any more (the reason the old counter was incremental).
-export async function countTree(repoDir, rev) {
-  if (!rev) return runScc(repoDir);
-  const key = `${repoDir}@${rev}`;
-  const hit = revisionCache.get(key);
-  if (hit) return hit;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-scc-'));
-  try {
-    materializeRevision(repoDir, rev, dir);
-    const files = runScc(dir);
+// `rev` only names the cache entry: a commit's tree is immutable, a working tree
+// isn't, so pass it for the former and nothing for the latter.
+export async function countTree(dir, { rev = null, image = '', host = false } = {}) {
+  const key = rev ? `${dir}@${rev}` : null;
+  if (key && revisionCache.has(key)) return revisionCache.get(key);
+  const files = host ? runSccHost(dir) : await runSccContainer(dir, image);
+  if (key) {
     revisionCache.set(key, files);
     if (revisionCache.size > MAX_CACHED_REVISIONS) revisionCache.delete(revisionCache.keys().next().value);
-    return files;
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
   }
+  return files;
 }

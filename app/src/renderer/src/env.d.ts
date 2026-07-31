@@ -430,8 +430,9 @@ export type FileStats = {
 
 export type CodebaseLoc = {
   files: Record<string, FileStats>;
-  // Set instead of counts when scc couldn't run at all (not installed, or it
-  // failed) — the sidebar shows this rather than silently dropping every number.
+  // Set instead of counts when scc couldn't run at all — it runs in the project's
+  // container image, so: podman, that image, or scc itself failed. The sidebar
+  // shows this rather than silently dropping every number.
   error?: string;
 };
 

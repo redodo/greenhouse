@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <title>One Codebase-tab statistics request, as built</title>
+  <desc>Sequence diagram: the renderer asks the orchestrator for per-file statistics; the orchestrator resolves the tree to count and the project's derived image, then runs scc in a throwaway container over a read-only mount and parses its JSON. Nothing counts on the host.</desc>
+  <defs>
+    <marker id="call" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <marker id="ret" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6" fill="none" stroke="#5b6472" stroke-width="1.2"/>
+    </marker>
+    <style>
+      .title { font-size: 20px; font-weight: 700; fill: #1b2733; }
+      .sub   { font-size: 12px; fill: #5b6472; }
+      .who   { font-size: 12.5px; font-weight: 700; fill: #1b2733; }
+      .zone  { font-size: 10.5px; font-weight: 700; fill: #6b7480; letter-spacing: 0.04em; }
+      .edge  { font-size: 11.5px; fill: #24303d; }
+      .note  { font-size: 10.5px; fill: #6b7480; }
+      .where { font-size: 10.5px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect width="960" height="470" fill="#ffffff"/>
+  <text x="30" y="36" class="title">One Codebase-tab statistics request, as built</text>
+  <text x="30" y="55" class="sub">Solid arrowhead = call · open arrowhead = return · dashed border = container, destroyed when the count ends</text>
+
+  <text x="30" y="86" class="zone">HOST</text>
+  <text x="700" y="86" class="zone">CONTAINER</text>
+  <line x1="676" y1="72" x2="676" y2="430" stroke="#b6bec9" stroke-width="1.2"/>
+
+  <!-- participants -->
+  <g>
+    <rect x="30" y="94" width="150" height="36" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
+    <text x="105" y="117" class="who" text-anchor="middle">Codebase tab</text>
+
+    <rect x="228" y="94" width="152" height="36" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
+    <text x="304" y="117" class="who" text-anchor="middle">Orchestrator</text>
+
+    <rect x="424" y="94" width="152" height="36" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
+    <text x="500" y="117" class="who" text-anchor="middle">Tree + image</text>
+
+    <rect x="700" y="94" width="230" height="36" rx="8" fill="#ffffff" stroke="#5b6472" stroke-width="1.4" stroke-dasharray="6 4"/>
+    <text x="815" y="117" class="who" text-anchor="middle">scc, project's derived image</text>
+  </g>
+
+  <!-- lifelines -->
+  <g stroke="#b6bec9" stroke-dasharray="3 4">
+    <line x1="105" y1="130" x2="105" y2="430"/>
+    <line x1="304" y1="130" x2="304" y2="430"/>
+    <line x1="500" y1="130" x2="500" y2="430"/>
+    <line x1="815" y1="130" x2="815" y2="430"/>
+  </g>
+
+  <g stroke="#5b6472" stroke-width="1.4">
+    <line x1="105" y1="172" x2="297" y2="172" marker-end="url(#call)"/>
+    <line x1="304" y1="252" x2="493" y2="252" marker-end="url(#call)"/>
+    <line x1="500" y1="284" x2="311" y2="284" marker-end="url(#ret)"/>
+    <line x1="304" y1="330" x2="808" y2="330" marker-end="url(#call)"/>
+    <line x1="815" y1="368" x2="311" y2="368" marker-end="url(#ret)"/>
+    <line x1="304" y1="414" x2="112" y2="414" marker-end="url(#ret)"/>
+  </g>
+
+  <g>
+    <text x="110" y="166" class="where">codebaseLoc(project, revision)</text>
+
+    <text x="310" y="204" class="edge">resolve what to count and what to run it in:</text>
+    <text x="310" y="219" class="note">the working tree, or the revision's read-only checkout (shared with the review peek)</text>
+    <text x="310" y="233" class="note">and the base image, ensured, then base + .greenhouse/Containerfile</text>
+
+    <text x="330" y="278" class="edge">host path, image tag</text>
+
+    <text x="310" y="310" class="where">podman run --rm --entrypoint scc</text>
+    <text x="310" y="324" class="note">-v &lt;tree&gt;:/workspace/repo:ro  ·  --by-file --format json --uloc</text>
+
+    <text x="360" y="362" class="edge">per-file JSON, paths under the mount → parsed to repo-relative rows</text>
+
+    <text x="130" y="408" class="edge">{ files } — or { error }, which the tree shows in place of the numbers</text>
+  </g>
+
+  <g class="note">
+    <text x="700" y="392">container gone; the repo was never walked host-side</text>
+    <text x="30" y="450">A revision's numbers are memoized (its tree is immutable); a working tree is counted afresh every time.</text>
+  </g>
+</svg>

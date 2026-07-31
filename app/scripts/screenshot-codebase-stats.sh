@@ -7,8 +7,10 @@
 # The numbers are the real thing: the orchestrator's own scc wrapper
 # (orchestrator/src/scc.js) is run over THIS repo's working tree and handed to the
 # harness as the IPC calls the components make, so what the capture shows is what
-# the app shows for this project. Needs `scc` on PATH (github.com/boyter/scc) —
-# the same host dependency the Codebase tab itself now has.
+# the app shows for this project. The app runs that wrapper's scc inside the
+# project's container image; this capture has no project and no podman, so it uses
+# the wrapper's host escape hatch (`{ host: true }`, config.sccHost) and therefore
+# needs `scc` on PATH (github.com/boyter/scc).
 #
 # Writes six PNGs: <out> (the tree, showing code lines with the outliers shaded),
 # <out>-repeated.png (after switching the picker to "Repeated lines"),
@@ -35,7 +37,7 @@ import { listTrackedFiles } from '../orchestrator/src/git.js';
 import { countTree } from '../orchestrator/src/scc.js';
 const root = process.env.REPO_ROOT;
 const files = listTrackedFiles(root);
-const stats = await countTree(root, null);
+const stats = await countTree(root, { host: true });
 process.stdout.write(`window.__CODEBASE_STATS__ = ${JSON.stringify({ files, stats })};\n`);
 EOF
 

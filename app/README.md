@@ -333,7 +333,9 @@ run: the ramp is `color-mix`ed from `--accent`, so light mode is where it can go
 wrong.
 Its numbers aren't fixtures: the script runs the orchestrator's own `scc` wrapper
 (`orchestrator/src/scc.js`) over this repo and feeds the result in as the IPC
-calls the components make, so it needs `scc` on PATH like the app does. It also
+calls the components make — through that wrapper's host escape hatch (`{ host:
+true }`), since there's no project image to count in here, so it needs `scc` on
+PATH even though the app itself doesn't. It also
 scrolls a row into view before hovering it — the picker/search/revision header
 above the tree pushes deep rows past the viewport, and a mouse event dispatched
 outside the viewport hovers nothing. Its capture stays at `deviceScaleFactor: 1` — at 2 the

@@ -35,6 +35,34 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libgtk-3-0 libxss1 \
     && rm -rf /var/lib/apt/lists/*
 
+# scc (https://github.com/boyter/scc) — the code counter behind the Codebase
+# tab's per-row statistics (orchestrator/src/scc.js). Unlike the language servers
+# below, this one belongs in the *base* image: it is a single static Go binary
+# covering 358 languages with no per-project toolchain to pin and no runtime, so
+# every project gets statistics with zero configuration
+# (design/complexity-metrics-spike.md §4.6). The orchestrator runs it with
+# `podman run --rm --entrypoint scc` over a read-only mount of the tree, in the
+# project's derived image — so, like the LSP peek, nothing walks a repo on the
+# host and no host install is required.
+#
+# Pinned by version and verified against the release's own sha256, since this is
+# a binary fetched at build time rather than a distro package.
+ARG SCC_VERSION=3.7.0
+RUN arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+         amd64) asset="scc_Linux_x86_64.tar.gz" ;; \
+         arm64) asset="scc_Linux_arm64.tar.gz" ;; \
+         *) echo "no scc release for $arch" >&2; exit 1 ;; \
+       esac \
+    && cd /tmp \
+    && curl -fsSLO "https://github.com/boyter/scc/releases/download/v${SCC_VERSION}/${asset}" \
+    && curl -fsSL "https://github.com/boyter/scc/releases/download/v${SCC_VERSION}/checksums.txt" \
+         | grep " ${asset}\$" | sha256sum -c - \
+    && tar xzf "$asset" scc \
+    && install -m 0755 scc /usr/local/bin/scc \
+    && rm -f "$asset" scc \
+    && scc --version
+
 # NO language servers are installed here, on purpose. The review-view peek
 # ("click an identifier → definition/usages", design/lsp-review-spike.md) runs
 # its server inside a read-only LSP container built from the *project's* derived
