@@ -14,6 +14,7 @@ import { createRoot } from 'react-dom/client';
 import { MessageCard } from '../src/renderer/src/RequestDetail';
 import { threadCodeMap } from '../src/renderer/src/thread-code';
 import type { Comment, DiffFile, Message, Thread } from '../src/renderer/src/env';
+import { makeThread } from '../src/renderer/src/test-fixtures';
 
 // The card only reaches the orchestrator on reply/resolve/delete and (for a
 // range the diff doesn't carry) readTaskFile — none of which the capture drives.
@@ -38,21 +39,18 @@ const comment = (o: Partial<Comment>): Comment => ({
   ...o,
 });
 
-const thread = (o: Partial<Thread>): Thread => ({
-  id: 'th',
-  anchor_commit: 'abc1234',
-  anchor_file: 'orchestrator/src/proxy.js',
-  anchor_side: 'RIGHT',
-  anchor_line: 210,
-  anchor_start_line: 207,
-  display_line: 210,
-  status: 'open',
-  agent_action: null,
-  submitted: 1,
-  comments: [],
-  suggestions: [],
-  ...o,
-});
+// The shared fixture with this harness's anchor — one literal per thread column
+// lives in test-fixtures.ts, not here (see CLAUDE.md on fixture drift).
+const thread = (o: Partial<Thread>): Thread =>
+  makeThread({
+    id: 'th',
+    anchor_commit: 'abc1234',
+    anchor_file: 'orchestrator/src/proxy.js',
+    anchor_line: 210,
+    anchor_start_line: 207,
+    display_line: 210,
+    ...o,
+  });
 
 // A hunk of plausible JS the threads anchor into: two proxies templating the
 // same env var name (the case the comments are about) plus a multi-line template

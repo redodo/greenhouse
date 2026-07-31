@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MessageCard } from './RequestDetail';
 import { threadCodeFromDiff, threadCodeMap } from './thread-code';
 import type { DiffFile, Message, Thread } from './env';
+import { makeThread as threadFixture } from './test-fixtures';
 
 afterEach(cleanup);
 
@@ -35,24 +36,21 @@ function diffFile(): DiffFile {
   };
 }
 
+// The shared fixture plus this suite's own starting point: a submitted thread
+// on lines 9–10 with one comment. Built on makeThread rather than a second
+// literal so a new thread column fails in test-fixtures.ts once instead of
+// drifting across suites.
 function thread(overrides: Partial<Thread> = {}): Thread {
-  return {
-    id: 'th1',
+  return threadFixture({
     anchor_commit: 'abc1234',
-    anchor_file: 'src/foo.ts',
-    anchor_side: 'RIGHT',
     anchor_line: 10,
     anchor_start_line: 9,
     display_line: 10,
-    status: 'open',
-    agent_action: null,
-    submitted: 1,
     comments: [
       { id: 'c1', author: 'human', body: 'inline the fallback', linked_commits: null, created_at: 0 },
     ],
-    suggestions: [],
     ...overrides,
-  };
+  });
 }
 
 function reviewMsg(threadIds: string[]): Message {

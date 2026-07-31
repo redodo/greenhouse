@@ -230,8 +230,10 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'getConversation', { taskId }),
   addComment: (args: {
     taskId: string;
-    file: string;
-    line: number;
+    // Omitting `line` anchors the comment to the whole file; omitting `file`
+    // too anchors it to the whole commit (review-view.md §2).
+    file?: string;
+    line?: number;
     side: string;
     body: string;
     commit?: string;

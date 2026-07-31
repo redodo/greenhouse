@@ -37,7 +37,10 @@ const LEAD_IN = 12;
 // uses in its ALL view: a RIGHT-side anchor follows the migrated display_line,
 // a LEFT-side one stays on its immutable anchor (the base side never moves).
 // The range moves rigidly with the anchor, so its start is derived from the end.
-export function threadRange(t: Thread): { start: number; end: number } {
+// Null for an anchor coarser than a line (review-view.md §2): a whole file or a
+// whole commit has no range to cut, so there is no snippet to show either.
+export function threadRange(t: Thread): { start: number; end: number } | null {
+  if (t.anchor_file == null || t.anchor_line == null) return null;
   const end = t.anchor_side === 'RIGHT' ? (t.display_line ?? t.anchor_line) : t.anchor_line;
   const span = t.anchor_line - (t.anchor_start_line ?? t.anchor_line);
   return { start: end - span, end };
@@ -48,9 +51,11 @@ export function threadRange(t: Thread): { start: number; end: number } {
 // under the comment, which is worse than showing none of it (the caller falls
 // back to reading the clone).
 export function threadCodeFromDiff(files: DiffFile[], t: Thread): ThreadCode | null {
+  const range = threadRange(t);
+  if (!range || !t.anchor_file) return null;
   const file = files.find((f) => f.path === t.anchor_file);
   if (!file) return null;
-  const { start, end } = threadRange(t);
+  const { start, end } = range;
   const lang = langFor(t.anchor_file);
   const byLine = new Map<number, { text: string; html: string }>();
   for (const h of file.hunks) {
@@ -100,26 +105,29 @@ export function ThreadSnippet({
 }): React.ReactElement | null {
   const [fetched, setFetched] = useState<ThreadCode | null>(null);
   const [expanded, setExpanded] = useState(false);
+  // Empty for an anchor with no file at all (a whole-commit thread) — `need`
+  // below is false for those, so nothing ever reads a path from one.
+  const path = thread.anchor_file ?? '';
   // Fall back to the clone for a RIGHT-side range the diff doesn't have — its
   // lines are the head tree's, which is what display_line counts in. A LEFT
   // (base) range has no such source, and a read can fail outright (an adopted
   // task's clone is gone); either way the header alone remains.
-  const need = !code && thread.anchor_side === 'RIGHT';
+  const need = !code && thread.anchor_side === 'RIGHT' && threadRange(thread) != null;
   useEffect(() => {
     if (!need) {
       setFetched(null);
       return;
     }
     let alive = true;
-    const { start, end } = threadRange(thread);
+    const { start, end } = threadRange(thread)!;
     // Read from LEAD_IN lines above the range: those lines are never shown, they
     // only give the highlighter the grammar state the range starts in.
     const from = Math.max(1, start - LEAD_IN);
     window.api
-      .readTaskFile(taskId, thread.anchor_file, from, end - from + 1)
+      .readTaskFile(taskId, path, from, end - from + 1)
       .then((r: { fromLine?: number; lines?: string[] }) => {
         if (!alive || !r?.lines?.length) return;
-        const html = highlightAllLines(r.lines.join('\n'), langFor(thread.anchor_file));
+        const html = highlightAllLines(r.lines.join('\n'), langFor(path));
         const skip = start - (r.fromLine ?? from); // drop the lead-in again
         setFetched({ startLine: start, lines: r.lines.slice(skip), html: html.slice(skip) });
       })
@@ -127,7 +135,7 @@ export function ThreadSnippet({
     return () => {
       alive = false;
     };
-  }, [need, taskId, thread.anchor_file, thread.anchor_line, thread.anchor_start_line, thread.display_line]);
+  }, [need, taskId, path, thread.anchor_line, thread.anchor_start_line, thread.display_line]);
 
   const snippet = code ?? fetched;
   if (!snippet) return null;
@@ -138,7 +146,7 @@ export function ThreadSnippet({
       <CodeView
         lines={snippet.lines.slice(0, cut)}
         html={snippet.html.slice(0, cut)}
-        lang={langFor(thread.anchor_file)}
+        lang={langFor(path)}
         startLine={snippet.startLine}
         tableClassName="convo-snippet-view"
       />

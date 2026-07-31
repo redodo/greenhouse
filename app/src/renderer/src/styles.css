@@ -2704,24 +2704,36 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
 }
+/* One commit: the row itself plus any thread anchored to the whole commit
+   (review-view.md §2), which renders under it. */
+.commit-entry {
+  border-bottom: 1px solid var(--border);
+}
+.commit-entry:last-child {
+  border-bottom: none;
+}
 .commit-row {
+  display: flex;
+  align-items: center;
+  background: var(--panel);
+}
+/* The row's own click target (open this commit's diff) — everything but the
+   comment affordance beside it. */
+.cr-open {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
   text-align: left;
-  background: var(--panel);
+  background: none;
   border: none;
-  border-bottom: 1px solid var(--border);
   border-radius: 0;
   padding: 10px 12px;
   cursor: pointer;
 }
-.commit-row:last-child {
-  border-bottom: none;
-}
-.commit-row:hover:not(:disabled) {
+.cr-open:hover:not(:disabled) {
   background: var(--panel2);
-  border-color: var(--border);
 }
 .cr-main {
   flex: 1;
@@ -2741,6 +2753,39 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .cr-sha {
   color: var(--status-info);
   font-size: 12px;
+}
+/* Leave a comment on something coarser than a line: a whole commit (here) or a
+   whole file (.file-comment, in the file header). Quiet until hovered, like the
+   diff gutter's own "+" — an affordance, not a call to action. */
+.cr-comment,
+.file-comment {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.cr-comment {
+  margin-right: 8px;
+}
+.cr-comment:hover,
+.file-comment:hover {
+  background: var(--panel2);
+  color: var(--text);
+}
+/* Threads anchored to a whole commit / a whole file, stacked under the thing
+   they are about rather than inside the code. */
+.commit-threads,
+.file-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
 }
 
 /* Checks tab: GitHub-checks-style rows */

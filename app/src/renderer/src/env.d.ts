@@ -132,11 +132,15 @@ export type Comment = {
 export type Thread = {
   id: string;
   anchor_commit: string;
-  anchor_file: string;
+  // The anchor coarsens as its trailing fields go null (review-view.md §2):
+  // a line-level thread has both, a file-level one has anchor_line null, a
+  // commit-level one has anchor_file null too.
+  anchor_file: string | null;
   anchor_side: string;
-  anchor_line: number;
+  anchor_line: number | null;
   anchor_start_line: number | null; // range comments: first line (null = single-line)
   display_line: number | null;
+  display_file: string | null; // file-level threads follow a rename; null = anchor path still holds
   status: 'open' | 'resolved' | 'outdated';
   agent_action: string | null;
   submitted: number;
@@ -670,8 +674,9 @@ declare global {
       resolveRequestRefs(tokens: string[]): Promise<Record<string, RequestRef>>;
       addComment(a: {
         taskId: string;
-        file: string;
-        line: number;
+        // No `line` = the whole file; no `file` either = the whole commit.
+        file?: string;
+        line?: number;
         side: string;
         body: string;
         commit?: string;

@@ -14,6 +14,7 @@
 // than "a task".
 import type {
   AppSettings,
+  Comment,
   Commit,
   Config,
   DiffFile,
@@ -124,11 +125,23 @@ export function makeThread(overrides: Partial<Thread> = {}): Thread {
     anchor_line: 1,
     anchor_start_line: null,
     display_line: 1,
+    display_file: null,
     status: 'open',
     agent_action: null,
     submitted: 1,
     comments: [],
     suggestions: [],
+    ...overrides,
+  };
+}
+
+export function makeComment(overrides: Partial<Comment> = {}): Comment {
+  return {
+    id: 'c1',
+    author: 'human',
+    body: 'please rename this',
+    linked_commits: null,
+    created_at: 0,
     ...overrides,
   };
 }

@@ -4,6 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThreadCard } from './ReviewView';
 import type { Comment, Thread } from './env';
+import { makeThread as threadFixture } from './test-fixtures';
 
 function humanComment(overrides: Partial<Comment> = {}): Comment {
   return {
@@ -16,22 +17,19 @@ function humanComment(overrides: Partial<Comment> = {}): Comment {
   };
 }
 
+// The shared fixture plus this suite's own starting point: a pending thread
+// (never sent to the agent) that already carries the human's comment. Built on
+// makeThread rather than a second literal so a new thread column fails in
+// test-fixtures.ts once instead of drifting across suites.
 function makeThread(overrides: Partial<Thread> = {}): Thread {
-  return {
-    id: 'th1',
+  return threadFixture({
     anchor_commit: 'abc',
-    anchor_file: 'src/foo.ts',
-    anchor_side: 'RIGHT',
     anchor_line: 10,
-    anchor_start_line: null,
     display_line: 10,
-    status: 'open',
-    agent_action: null,
     submitted: 0,
     comments: [humanComment()],
-    suggestions: [],
     ...overrides,
-  };
+  });
 }
 
 function installApi() {

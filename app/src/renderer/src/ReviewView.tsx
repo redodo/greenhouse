@@ -11,7 +11,7 @@ import SheetStack from './sheet-stack';
 import { fileTargetFor, type LspSource, type SheetEntry } from './sheets';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
-import { DiffUnifiedIcon, DiffSplitIcon } from './icons';
+import { DiffUnifiedIcon, DiffSplitIcon, CommentIcon } from './icons';
 import ChecksTab from './ChecksTab';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { summarize } from './textPreview';
@@ -59,8 +59,10 @@ const slug = (s: string) =>
 
 // A comment being composed: on `side` of `file`, covering lines start..end
 // (start === end for a single-line comment). Anchored at the END line,
-// GitHub-style.
-export type Composing = { file: string; side: string; start: number; end: number };
+// GitHub-style. `level: 'file'` composes on the file as a whole instead —
+// start/end are then meaningless (0) and the anchor carries no line
+// (review-view.md §2).
+export type Composing = { file: string; side: string; start: number; end: number; level?: 'file' };
 
 // The commit rail and file headers stick just below the review action bar, so
 // their sticky `top` must equal the bar's real rendered height. Measure it and
@@ -545,6 +547,9 @@ export default function ReviewView({
   // doesn't re-render this component (and every file's diff table with it —
   // see the comment on CommentComposer).
   const [composing, setComposing] = useState<Composing | null>(null);
+  // Which commit's composer is open in the Commits tab (a commit-level comment
+  // has no file, so it can't ride along in `composing`, which is per-file).
+  const [composingCommit, setComposingCommit] = useState<string | null>(null);
   const barRef = useBarHeightRef();
   const [busy, setBusy] = useState('');
   // Which CI check's live-output side sheet (Checks tab) is open, by id
@@ -804,25 +809,43 @@ export default function ReviewView({
   // Memoized (keyed on review/view, not recomputed on every unrelated
   // re-render) so the Map/Set identity stays stable and memoized FileDiff
   // children below can actually bail out on it.
-  const { threadsByLine, rangeCovered } = useMemo(() => {
+  // Threads sort into three buckets by how coarse their anchor is
+  // (review-view.md §2): a line (the common case, keyed by file+side+line), a
+  // whole file (keyed by path — rendered under the file header), or a whole
+  // commit (keyed by sha — rendered in the Commits tab, the only surface that
+  // shows a commit as a thing in itself).
+  const { threadsByLine, threadsByFile, threadsByCommit, rangeCovered } = useMemo(() => {
     const threadsByLine = new Map<string, Thread[]>();
+    const threadsByFile = new Map<string, Thread[]>();
+    const threadsByCommit = new Map<string, Thread[]>();
     // Lines covered by a range thread's span (excluding its end line, where
     // the thread card itself renders) — highlighted with a marker in the
     // gutter.
     const rangeCovered = new Set<string>();
-    if (!review) return { threadsByLine, rangeCovered };
+    const push = (m: Map<string, Thread[]>, key: string, t: Thread) =>
+      (m.get(key) ?? m.set(key, []).get(key)!).push(t);
+    if (!review) return { threadsByLine, threadsByFile, threadsByCommit, rangeCovered };
     for (const t of review.threads) {
+      if (!t.anchor_file) {
+        push(threadsByCommit, t.anchor_commit, t);
+        continue;
+      }
       if (view !== 'ALL' && t.anchor_commit !== view) continue;
+      // A file-level thread has no line to migrate — only its path can move,
+      // which display_file follows across a rename.
+      if (t.anchor_line == null) {
+        push(threadsByFile, view === 'ALL' ? (t.display_file ?? t.anchor_file) : t.anchor_file, t);
+        continue;
+      }
       const line =
         t.anchor_side === 'RIGHT' && view === 'ALL' ? (t.display_line ?? t.anchor_line) : t.anchor_line;
-      const key = `${t.anchor_file}:${t.anchor_side}:${line}`;
-      (threadsByLine.get(key) ?? threadsByLine.set(key, []).get(key)!).push(t);
+      push(threadsByLine, `${t.anchor_file}:${t.anchor_side}:${line}`, t);
       if (t.anchor_start_line != null) {
         const start = line - (t.anchor_line - t.anchor_start_line); // range moves rigidly with the anchor
         for (let ln = start; ln < line; ln++) rangeCovered.add(`${t.anchor_file}:${t.anchor_side}:${ln}`);
       }
     }
-    return { threadsByLine, rangeCovered };
+    return { threadsByLine, threadsByFile, threadsByCommit, rangeCovered };
   }, [review, view]);
 
   // Stable identities so memoized FileDiff children only re-render for files
@@ -832,15 +855,17 @@ export default function ReviewView({
     async (body: string) => {
       if (!body.trim() || !composing) return;
       // Anchor to the viewed commit; 'ALL' → default (head). Range comments
-      // anchor at the END line with startLine marking the range start.
+      // anchor at the END line with startLine marking the range start; a
+      // file-level comment carries no line at all.
       await window.api.addComment({
         taskId,
         file: composing.file,
-        line: composing.end,
+        line: composing.level === 'file' ? undefined : composing.end,
         side: composing.side,
         body,
         commit: view === 'ALL' ? undefined : view,
-        startLine: composing.start < composing.end ? composing.start : undefined,
+        startLine:
+          composing.level !== 'file' && composing.start < composing.end ? composing.start : undefined,
       });
       setComposing(null);
       load();
@@ -1019,27 +1044,64 @@ export default function ReviewView({
   };
 
   // ---- Commits tab (GitHub-style commit list; click → that commit's diff) --
+  // Also the home of commit-level threads: a note about a commit as a whole
+  // ("this one is the mechanical half of the rename") has no file to sit under,
+  // and this is the one surface that shows a commit as a thing in itself.
   if (tab === 'commits') {
     return (
       <div className="review-panel">
         <div className="commits-list">
           {review.commits.length === 0 && <p className="empty">No commits yet.</p>}
-          {review.commits.map((c) => (
-            <button
-              key={c.sha}
-              className="commit-row"
-              onClick={() => onOpenCommit(c.sha)}
-              title="View this commit's changes"
-            >
-              <div className="cr-main">
-                <span className="cr-subject">{c.subject}</span>
-                <span className="cr-meta">
-                  {c.author} committed on {c.date}
-                </span>
+          {review.commits.map((c) => {
+            const threads = threadsByCommit.get(c.sha);
+            return (
+              <div key={c.sha} className="commit-entry">
+                <div className="commit-row">
+                  <button
+                    className="cr-open"
+                    onClick={() => onOpenCommit(c.sha)}
+                    title="View this commit's changes"
+                  >
+                    <div className="cr-main">
+                      <span className="cr-subject">{c.subject}</span>
+                      <span className="cr-meta">
+                        {c.author} committed on {c.date}
+                      </span>
+                    </div>
+                    <code className="cr-sha">{c.shortSha}</code>
+                  </button>
+                  {!readOnly && (
+                    <button
+                      className="cr-comment"
+                      title="Comment on this whole commit"
+                      onClick={() => setComposingCommit(composingCommit === c.sha ? null : c.sha)}
+                    >
+                      <CommentIcon />
+                    </button>
+                  )}
+                </div>
+                {(threads?.length || composingCommit === c.sha) && (
+                  <div className="commit-threads">
+                    {threads?.map((t) => (
+                      <ThreadCard key={t.id} thread={t} taskId={taskId} onReload={load} readOnly={readOnly} />
+                    ))}
+                    {composingCommit === c.sha && (
+                      <CommentComposer
+                        placeholder={`Comment on commit ${c.shortSha}…`}
+                        buttonLabel="Add comment"
+                        onAdd={async (body) => {
+                          await window.api.addComment({ taskId, side: 'RIGHT', body, commit: c.sha });
+                          setComposingCommit(null);
+                          load();
+                        }}
+                        onCancel={() => setComposingCommit(null)}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
-              <code className="cr-sha">{c.shortSha}</code>
-            </button>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -1200,6 +1262,7 @@ export default function ReviewView({
               viewed={review.viewedFiles[f.path] === fileHash(f)}
               onToggleCollapse={toggleCollapse}
               onToggleViewed={toggleViewed}
+              fileThreads={threadsByFile.get(f.path)}
               threadsByLine={threadsByLine}
               rangeCovered={rangeCovered}
               composing={composing}
@@ -1321,6 +1384,7 @@ const FileDiff = React.memo(function FileDiff({
   viewed,
   onToggleCollapse,
   onToggleViewed,
+  fileThreads,
   threadsByLine,
   rangeCovered,
   composing,
@@ -1339,6 +1403,7 @@ const FileDiff = React.memo(function FileDiff({
   viewed: boolean;
   onToggleCollapse: (path: string) => void;
   onToggleViewed: (file: DiffFile, viewed: boolean) => void;
+  fileThreads: Thread[] | undefined; // anchored to this file as a whole, no line
   threadsByLine: Map<string, Thread[]>;
   rangeCovered: Set<string>;
   composing: Composing | null;
@@ -1492,9 +1557,11 @@ const FileDiff = React.memo(function FileDiff({
   // "Suggest change" button pre-fills its block with. null when the diff doesn't
   // carry every line of the range (expanded context outside every hunk) — the
   // button then isn't offered rather than seeding a block missing lines.
+  // A file-level composer (`level`) has no range to seed a suggestion from, so
+  // it gets no button rather than a block over line 0.
   const composeText = useMemo(
     () =>
-      composing && composing.file === file.path
+      composing && !composing.level && composing.file === file.path
         ? rangeTextFromDiff(file, composing.side, composing.start, composing.end)
         : null,
     [file, composing],
@@ -1502,10 +1569,14 @@ const FileDiff = React.memo(function FileDiff({
 
   const inComposeRange = (side: string, line: number) =>
     composing &&
+    !composing.level &&
     composing.file === file.path &&
     composing.side === side &&
     line >= composing.start &&
     line <= composing.end;
+  // The one composer state is shared review-wide, so a file-level composer is
+  // simply the entry whose level says so — opening one closes any line composer.
+  const fileComposerOpen = composing?.level === 'file' && composing.file === file.path;
   const inDragRange = (side: string, line: number) =>
     drag && drag.side === side && line >= Math.min(drag.a, drag.b) && line <= Math.max(drag.a, drag.b);
 
@@ -1564,7 +1635,7 @@ const FileDiff = React.memo(function FileDiff({
     const selected = inDragRange(side, line) || inComposeRange(side, line);
     const covered = rangeCovered.has(tKey);
     const composerHere =
-      composing && composing.file === file.path && composing.side === side && composing.end === line;
+      composing && !composing.level && composing.file === file.path && composing.side === side && composing.end === line;
     return (
       <React.Fragment key={key}>
         <tr
@@ -1800,7 +1871,7 @@ const FileDiff = React.memo(function FileDiff({
   const renderSplitAnnotations = (side: 'LEFT' | 'RIGHT', line: number): React.ReactElement => {
     const threads = threadsByLine.get(`${file.path}:${side}:${line}`);
     const composerHere =
-      composing && composing.file === file.path && composing.side === side && composing.end === line;
+      composing && !composing.level && composing.file === file.path && composing.side === side && composing.end === line;
     return (
       <>
         {threads?.map((t) => (
@@ -1938,7 +2009,38 @@ const FileDiff = React.memo(function FileDiff({
           <input type="checkbox" checked={viewed} onChange={(e) => onToggleViewed(file, e.target.checked)} />
           Viewed
         </label>
+        {!readOnly && (
+          <button
+            className="file-comment"
+            title="Comment on this file as a whole"
+            onClick={() =>
+              setComposing(
+                fileComposerOpen ? null : { file: file.path, side: 'RIGHT', start: 0, end: 0, level: 'file' },
+              )
+            }
+          >
+            <CommentIcon />
+          </button>
+        )}
       </div>
+      {/* File-level threads sit between the header and the diff, and collapse
+          with the file like everything else below the header — a note about the
+          whole file is part of reading the file, not of reading a line. */}
+      {!collapsed && (fileThreads?.length || fileComposerOpen) && (
+        <div className="file-threads">
+          {fileThreads?.map((t) => (
+            <ThreadCard key={t.id} thread={t} taskId={taskId} onReload={onReload} readOnly={readOnly} />
+          ))}
+          {fileComposerOpen && (
+            <CommentComposer
+              placeholder={`Comment on ${file.path}…`}
+              buttonLabel="Comment on this file"
+              onAdd={onAdd}
+              onCancel={() => setComposing(null)}
+            />
+          )}
+        </div>
+      )}
       {!collapsed && !visible && <div className="file-placeholder" style={{ height: estHeight }} />}
       {!collapsed && visible && (
       <table className={`lines ${split ? 'split' : ''} ${drag ? 'dragging' : ''}`}>
@@ -2307,7 +2409,7 @@ export function ThreadCard({
   const suggestBase = useMemo(
     () =>
       code && thread.comments.some((c) => hasSuggestion(c.body))
-        ? { lines: code.lines, html: code.html, lang: langFor(thread.anchor_file) }
+        ? { lines: code.lines, html: code.html, lang: langFor(thread.anchor_file ?? '') }
         : undefined,
     [code, thread.comments, thread.anchor_file],
   );
@@ -2381,11 +2483,19 @@ export function ThreadCard({
           </button>
         ) : null}
         <span className={`tag ${thread.status}`}>{thread.status}</span>
-        {thread.anchor_start_line != null && (
+        {/* A coarse anchor says so on the card: it renders under the file header
+            or a commit row, but it also shows up in the conversation timeline,
+            where "whole file" is the only thing distinguishing it from a
+            line comment (review-view.md §2). */}
+        {!thread.anchor_file ? (
+          <span className="tag range">whole commit</span>
+        ) : thread.anchor_line == null ? (
+          <span className="tag range">whole file</span>
+        ) : thread.anchor_start_line != null ? (
           <span className="tag range">
             lines {thread.anchor_start_line}–{thread.anchor_line}
           </span>
-        )}
+        ) : null}
         {thread.submitted === 0 && <span className="tag pending">pending</span>}
         {/* Only a dispute is worth a badge — a plain reply speaks for itself
             below, and the agent never marks a thread as handled. */}

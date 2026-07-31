@@ -260,6 +260,28 @@ export function AddToRequestIcon(): React.ReactElement {
   );
 }
 
+// Review affordance for a comment on something coarser than a line — a whole
+// file, a whole commit (review-view.md §2). A speech bubble rather than the
+// line gutter's bare "+", since it sits among labelled controls (the file
+// header, a commit row) where a lone plus would read as "add a file".
+export function CommentIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 4H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3v4l4-4h9a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Z" />
+    </svg>
+  );
+}
+
 // Codebase-search field icon: a magnifying glass.
 export function SearchIcon(): React.ReactElement {
   return (

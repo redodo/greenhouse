@@ -13,6 +13,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThreadCard } from '../src/renderer/src/ReviewView';
 import type { Comment, Thread } from '../src/renderer/src/env';
+import { makeThread } from '../src/renderer/src/test-fixtures';
 
 // The renderer only ever reaches the orchestrator through window.api; the card
 // touches it on reply/resolve/delete, none of which the capture drives.
@@ -34,21 +35,17 @@ const comment = (o: Partial<Comment>): Comment => ({
   ...o,
 });
 
-const thread = (o: Partial<Thread>): Thread => ({
-  id: 'th',
-  anchor_commit: 'abc1234',
-  anchor_file: 'app/src/renderer/src/ReviewView.tsx',
-  anchor_side: 'RIGHT',
-  anchor_line: 2228,
-  anchor_start_line: null,
-  display_line: 2228,
-  status: 'open',
-  agent_action: null,
-  submitted: 1,
-  comments: [],
-  suggestions: [],
-  ...o,
-});
+// The shared fixture with this harness's anchor — one literal per thread column
+// lives in test-fixtures.ts, not here (see CLAUDE.md on fixture drift).
+const thread = (o: Partial<Thread>): Thread =>
+  makeThread({
+    id: 'th',
+    anchor_commit: 'abc1234',
+    anchor_file: 'app/src/renderer/src/ReviewView.tsx',
+    anchor_line: 2228,
+    display_line: 2228,
+    ...o,
+  });
 
 const CARDS: Thread[] = [
   thread({
