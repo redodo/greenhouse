@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="644" viewBox="0 0 1120 644" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <marker id="arrow-warn" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#a5563f"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; }
+      .msg    { font-size: 12px; fill: #24303d; }
+      .mono   { font-size: 11px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .warn   { font-size: 12px; fill: #a5563f; }
+      .warnm  { font-size: 11px; fill: #a5563f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .step   { font-size: 11px; font-weight: 700; fill: #6b7480; }
+      .note   { font-size: 11.5px; fill: #5b6472; }
+    </style>
+  </defs>
+
+  <text x="30" y="38" class="title">One request lookup, across a one-way channel</text>
+  <text x="30" y="58" class="sub">Every MCP tool only ever appends to the signal file the host tails, so a tool cannot ask the orchestrator anything. The answer is put where it can be read instead.</text>
+
+  <!-- ============ participants ============ -->
+  <rect x="26" y="104" width="196" height="42" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="42" y="123" class="who">Orchestrator</text>
+  <text x="42" y="138" class="where">host · writeRequestIndex</text>
+
+  <!-- the shared file straddles the sandbox boundary, so it gets its own box -->
+  <rect x="286" y="104" width="212" height="42" rx="8" fill="#fbf7ee" stroke="#8a7a4f" stroke-width="1.6"/>
+  <text x="302" y="123" class="who">.agent/requests.json</text>
+  <text x="302" y="138" class="where">host bind mount · both sides see it</text>
+
+  <!-- container-side pair inside a dashed enclosure: the sandbox boundary -->
+  <rect x="562" y="80" width="534" height="76" rx="10" fill="#f4f6f9" stroke="#5b6472" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="574" y="96" class="where">task container (sandbox) — no network path to the host, no database handle</text>
+
+  <rect x="576" y="104" width="212" height="42" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="592" y="123" class="who">MCP server</text>
+  <text x="592" y="138" class="where">mcp-server/server.js · findRequests</text>
+
+  <rect x="856" y="104" width="226" height="42" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="872" y="123" class="who">Agent</text>
+  <text x="872" y="138" class="where">claude -p (long-lived)</text>
+
+  <!-- ============ lifelines ============ -->
+  <line x1="124" y1="156" x2="124" y2="540" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="392" y1="156" x2="392" y2="540" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="682" y1="156" x2="682" y2="540" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="969" y1="156" x2="969" y2="540" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- ============ 1. build the snapshot, before the turn ============ -->
+  <text x="30" y="196" class="step">1</text>
+  <line x1="124" y1="200" x2="386" y2="200" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="132" y="192" class="msg">before each turn: this project's other requests</text>
+  <text x="132" y="220" class="mono">SQLite + one `git log --first-parent &lt;base&gt;` → which commits each one landed</text>
+  <text x="132" y="236" class="msg">excludes this very request and unsent drafts; screenshots stripped to a marker</text>
+
+  <!-- ============ 2. the turn starts ============ -->
+  <text x="30" y="278" class="step">2</text>
+  <line x1="124" y1="282" x2="963" y2="282" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="132" y="274" class="msg">thaw the container, write the turn's prompt to the warm session</text>
+
+  <!-- ============ 3. the tool call ============ -->
+  <text x="30" y="326" class="step">3</text>
+  <line x1="969" y1="330" x2="688" y2="330" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="700" y="322" class="msg">find_requests(query | id | commit)</text>
+
+  <!-- ============ 4. read + rank, in-container ============ -->
+  <text x="30" y="374" class="step">4</text>
+  <line x1="682" y1="378" x2="398" y2="378" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="410" y="370" class="msg">read, filter, rank — all in the container</text>
+  <text x="410" y="398" class="mono">every word must appear · a title hit ranks higher</text>
+
+  <!-- ============ 5. the answer, straight back out ============ -->
+  <text x="30" y="436" class="step">5</text>
+  <path d="M392,440 H676" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="682" y1="440" x2="963" y2="440" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="700" y="432" class="msg">matches, with the commits each one landed</text>
+  <text x="700" y="460" class="mono">no host round-trip · works while the host is busy</text>
+
+  <!-- ============ 6. the one thing that does go home ============ -->
+  <text x="30" y="498" class="step">6</text>
+  <line x1="676" y1="502" x2="130" y2="502" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="200" y="494" class="msg">one audit line, the same as every other tool call — but nothing to apply</text>
+  <text x="200" y="522" class="mono">.agent/signals.jsonl → signal(type='find_requests')</text>
+
+  <!-- ============ off branch ============ -->
+  <text x="30" y="570" class="step">1a</text>
+  <path d="M124,574 H386" fill="none" stroke="#a5563f" stroke-width="1.4" stroke-dasharray="7 4" marker-end="url(#arrow-warn)"/>
+  <text x="410" y="566" class="warn">✕ lookup off for this project: the file is REMOVED, not written empty</text>
+  <text x="410" y="592" class="warnm">a stale snapshot would keep answering · the tool then says "not enabled", not "no matches"</text>
+
+  <text x="30" y="628" class="note">The snapshot is as fresh as the turn: a request filed while this turn runs is not in it. That is the trade for a lookup that costs the agent nothing and the host no handler.</text>
+</svg>

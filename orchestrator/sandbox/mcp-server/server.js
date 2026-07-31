@@ -3,8 +3,8 @@
 /*
  * adoption-agent — stub MCP server (prototype).
  *
- * Dependency-free MCP stdio server implementing the six tools from
- * design/mcp-contract.md. Every tool call appends one JSON line to the signal
+ * Dependency-free MCP stdio server implementing the tools of
+ * design/mcp-contract.md §4. Every tool call appends one JSON line to the signal
  * channel (SIGNAL_FILE); terminal tools return { end_turn: true }. This stub
  * stands in for the real server so the sandbox mechanics can be exercised
  * without Claude Code. Protocol: newline-delimited JSON-RPC 2.0 over stdio.
@@ -305,6 +305,122 @@ function writeSignal(type, payload) {
 const PREVIEW_PORT_MIN = 30000;
 const PREVIEW_PORT_MAX = 30010;
 
+// --- request lookup (mcp-contract.md §4.7) ----------------------------------
+// The other requests filed against this project, as a snapshot the orchestrator
+// drops next to the signal channel before each turn (its request-index.js). The
+// signal channel is one-way, so a tool cannot ask the host anything — but
+// /workspace is a host bind mount, so the answer can be waiting there. Searching
+// it here rather than host-side is what makes a lookup free: no round-trip, and
+// no host handler to be up.
+//
+// No file = the project has this turned off (or an orchestrator too old to write
+// one). That's reported as a plain tool error, not an empty result — "there are
+// no other requests" and "you can't see them" are different answers.
+const REQUEST_INDEX_FILE = path.join(path.dirname(SIGNAL_FILE), 'requests.json');
+const FIND_LIMIT_DEFAULT = 10;
+const FIND_LIMIT_MAX = 50;
+// How much of a hit's request text / agent summary comes back. A single hit is
+// the "tell me about this one" case and gets the whole excerpt the snapshot
+// carries; a list is for picking which one to look at next.
+const FIND_EXCERPT_LIST = 400;
+const FIND_EXCERPT_SOLO = 4000;
+// Shorter than this, an abbreviated sha matches too much of any history to mean
+// anything (git's own default abbreviation is 7).
+const COMMIT_PREFIX_MIN = 4;
+
+function readRequestIndex() {
+  try {
+    const index = JSON.parse(fs.readFileSync(REQUEST_INDEX_FILE, 'utf8'));
+    return Array.isArray(index.requests) ? index : null;
+  } catch {
+    return null;
+  }
+}
+
+const day = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null);
+const cut = (s, max) =>
+  String(s || '').length > max ? String(s).slice(0, max).trimEnd() + '…' : String(s || '');
+
+// Every term must appear somewhere; a term in the title (or the id) counts for
+// more than one buried in the request text, so "scroll jank" ranks the request
+// that was about it over the ten that mention it in passing.
+function scoreQuery(r, terms) {
+  const strong = `${r.id} ${r.title}`.toLowerCase();
+  const all = `${r.id}\n${r.title}\n${r.request}\n${r.summary}`.toLowerCase();
+  let score = 0;
+  for (const t of terms) {
+    if (!all.includes(t)) return 0;
+    score += strong.includes(t) ? 3 : 1;
+  }
+  return score;
+}
+
+function shapeRequest(r, max) {
+  return {
+    id: r.id,
+    title: r.title,
+    status: r.status,
+    base: r.base,
+    branch: r.branch,
+    created: day(r.created),
+    updated: day(r.updated),
+    commits: r.commits || [],
+    request: cut(r.request, max),
+    summary: cut(r.summary, max),
+  };
+}
+
+function findRequests(args) {
+  const index = readRequestIndex();
+  if (!index) {
+    throw {
+      code: -32602,
+      message:
+        'find_requests is not available for this project: looking up other requests is a ' +
+        'per-project setting and it is switched off (Project settings → Requests). Work from ' +
+        'the request you were given, and the repository history, instead.',
+    };
+  }
+  const id = String((args && args.id) || '').trim().toLowerCase();
+  const commit = String((args && args.commit) || '').trim().toLowerCase();
+  const terms = String((args && args.query) || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (commit && commit.length < COMMIT_PREFIX_MIN) {
+    throw {
+      code: -32602,
+      message: `find_requests: \`commit\` needs at least ${COMMIT_PREFIX_MIN} characters of the sha`,
+    };
+  }
+  let hits = index.requests;
+  if (id) hits = hits.filter((r) => r.id.startsWith(id));
+  if (commit) hits = hits.filter((r) => (r.commits || []).some((sha) => sha.startsWith(commit)));
+  hits = terms.length
+    ? hits
+        .map((r) => ({ r, score: scoreQuery(r, terms) }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || b.r.updated - a.r.updated)
+        .map((x) => x.r)
+    // Nothing to rank by: most recently active first, which is also the useful
+    // order for a bare call ("what has been going on in this project?").
+    : hits.slice().sort((a, b) => b.updated - a.updated);
+  const asked = Number(args && args.limit);
+  const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, FIND_LIMIT_MAX) : FIND_LIMIT_DEFAULT;
+  const max = hits.length === 1 ? FIND_EXCERPT_SOLO : FIND_EXCERPT_LIST;
+  const out = {
+    total: hits.length,
+    searched: index.requests.length,
+    requests: hits.slice(0, limit).map((r) => shapeRequest(r, max)),
+  };
+  if (hits.length > limit) {
+    out.note =
+      `${hits.length - limit} more match — narrow the query, or raise \`limit\` (max ${FIND_LIMIT_MAX}).`;
+  } else if (!hits.length) {
+    out.note =
+      `No match among this project's ${index.requests.length} other requests (your own is never ` +
+      `in here). Try fewer or different words — matching is plain substring, not semantic.`;
+  }
+  return out;
+}
+
 // --- Tool definitions (schemas mirror design/mcp-contract.md §4) ------------
 const TERMINAL = new Set(['ask_human', 'submit_for_review', 'answer_side_question']);
 
@@ -483,6 +599,50 @@ const TOOLS = [
     },
   },
   {
+    name: 'find_requests',
+    description:
+      "Search the OTHER requests filed against this project — what was asked for before, what " +
+      'came of it, and which commits it landed as. Use it when the request you are working on ' +
+      'refers to earlier work ("like we did for X", "this regressed since Y"), when you want to ' +
+      'know whether something was already tried and why it looks the way it does, or to turn a ' +
+      'commit from `git log`/`git blame` into the request that produced it. Your own request is ' +
+      'never in the results, and neither are unsent drafts. Read-only and non-terminal: it ' +
+      "changes nothing, so call it as often as it's useful. Pass any combination of the three " +
+      'filters (they are ANDed) or none at all, which returns the most recently active requests.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description:
+            'Words to look for in the request title, its text, and the agent\'s reply on ' +
+            'submission. Plain case-insensitive substring matching, not semantic: every word must ' +
+            'appear somewhere, and a hit in the title ranks higher. Prefer two or three ' +
+            'distinctive words ("scroll jank", "sqlite migration") over a sentence.',
+        },
+        id: {
+          type: 'string',
+          description:
+            'A request id, or the start of one — the 8-character id shown on every result here ' +
+            '(also the `task/<id>` branch name). A single hit comes back with much more of its ' +
+            'text than a list does, so this is how you read one request properly.',
+        },
+        commit: {
+          type: 'string',
+          description:
+            'A commit sha (abbreviated is fine, 4+ chars) to trace back to the request that ' +
+            'produced it — the answer to "why is this line like this?" after a `git blame`. Only ' +
+            'commits that actually landed in the repository are attributable this way; a request ' +
+            'still in review has its commits in its own clone, so it reports none.',
+        },
+        limit: {
+          type: 'number',
+          description: `How many requests to return (default ${FIND_LIMIT_DEFAULT}, max ${FIND_LIMIT_MAX}).`,
+        },
+      },
+    },
+  },
+  {
     name: 'reply_to_comment',
     description:
       'Thread a reply to a review comment — including to say you changed the code it asked ' +
@@ -550,6 +710,13 @@ function callTool(name, args) {
   checkToolAllowedInTurn(name);
   if (name === 'serve_preview') validateServePreview(args);
   validateImages(args);
+  // A lookup transitions nothing, so its signal is purely the audit line every
+  // tool call leaves (§3) — the answer comes straight back from the snapshot.
+  if (name === 'find_requests') {
+    const found = findRequests(args || {});
+    writeSignal(name, args || {});
+    return { content: [{ type: 'text', text: JSON.stringify(found) }] };
+  }
   writeSignal(name, args || {});
   const result = TERMINAL.has(name)
     ? {

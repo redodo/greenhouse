@@ -122,9 +122,13 @@ the project title (mirroring the review view's files-changed gear) opens a
 **project settings** modal (`updateProject`) that renames the project and
 manages `context_dirs` — default extra context directories every new request
 in the project inherits (`createDraft` seeds the draft with them; the compose
-form can still drop any per-request). The repository path is shown there but
-not editable — moving a project's repo isn't supported yet. Otherwise kept
-minimal: per-project toolchain layering lives in the repo itself
+form can still drop any per-request) — plus the two capabilities that are the
+project's to grant rather than the request's: `memories_enabled` (Claude Code's
+persistent auto-memory, off by default — see [`configuration.md`](./configuration.md) §5) and
+`request_query_enabled` (its agents may look up its *other* requests,
+**on** by default — see [`mcp-contract.md`](./mcp-contract.md) §4.7). The repository path is shown
+there but not editable — moving a project's repo isn't supported yet.
+Otherwise kept minimal: per-project toolchain layering lives in the repo itself
 (`.greenhouse/Containerfile`, see [`container-sandbox.md`](./container-sandbox.md)'s "Per-project
 Containerfile extension"), not on the project row.
 

@@ -65,6 +65,7 @@ import {
 import { countTree } from './cloc.js';
 import { distillEvent, distillLog } from './activity.js';
 import { extractAttachments, extractPoster, mountEmbeddedAttachments } from './attachments.js';
+import { buildRequestIndex, excerpt } from './request-index.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -124,6 +125,12 @@ const BULK_TASK_FIELDS = ['request_text', 'pending_payload'];
 // human-authored text with attachments in it, so on a real install they are the
 // two biggest columns in the table — and every launch was sending all of both.
 const APP_ROW_LIFECYCLE = { request_text: 'DRAFT', pending_payload: 'CLARIFYING' };
+
+// Request references (resolveRequestRefs): how many candidate tokens one rendered
+// message may ask about — a bound on the work a pasted wall of shas can cost —
+// and how much of the referenced request's own text its hovercard carries.
+const REQUEST_REF_MAX = 32;
+const REQUEST_REF_EXCERPT_CHARS = 280;
 
 // How much of `claude setup-token` / `claude auth login`'s TUI output we keep
 // while scraping the login URL and the token out of it (beginTokenSetup/
@@ -619,13 +626,14 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Update a project's editable settings — its display name, the default
-  // extra context dirs new requests inherit (design/orchestrator.md §2a), and
+  // extra context dirs new requests inherit (design/orchestrator.md §2a),
   // whether Claude Code's persistent auto-memory is enabled for this project
-  // (design/configuration.md §5/§7 Phase 1). Only the keys present in the
+  // (design/configuration.md §5/§7 Phase 1), and whether its agents may look up
+  // its other requests (mcp-contract.md §4.7). Only the keys present in the
   // patch are touched. The repository path is intentionally not editable:
   // moving a project's repo isn't supported yet. Emits project:updated so the
   // sidebar title and open settings refresh live.
-  updateProject(id, { name, contextDirs, memoriesEnabled } = {}) {
+  updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled } = {}) {
     const project = this.getProject(id);
     if (!project) throw new Error('no such project');
     const fields = {};
@@ -642,6 +650,9 @@ export class Orchestrator extends EventEmitter {
     }
     if (memoriesEnabled !== undefined) {
       fields.memories_enabled = memoriesEnabled ? 1 : 0;
+    }
+    if (requestQueryEnabled !== undefined) {
+      fields.request_query_enabled = requestQueryEnabled ? 1 : 0;
     }
     if (Object.keys(fields).length) {
       const sets = Object.keys(fields).map((k) => `${k}=?`).join(', ');
@@ -1254,7 +1265,12 @@ export class Orchestrator extends EventEmitter {
   // code, ..." rule has nothing to say about answering a question.
   turnPrompt(reason, task, extra = {}) {
     const { additionalPrompt } = readSettings(this.config.settingsFile);
-    return buildPrompt(reason, task, { ...extra, additionalPrompt });
+    // Whether to tell the agent `find_requests` is there at all: read live off
+    // the project (same reasoning as the standing instructions above) so turning
+    // the setting off stops advertising a tool whose snapshot writeRequestIndex
+    // is no longer writing.
+    const canFindRequests = !!this.getProject(task.project_id)?.request_query_enabled;
+    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests });
   }
 
   // Persist Configuration-modal edits (base dir / model / effort defaults).
@@ -2985,6 +3001,7 @@ export class Orchestrator extends EventEmitter {
       const t = this.getTask(task.id);
       const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
       this.writeTurnMode(t, turn);
+      this.writeRequestIndex(t);
 
       // One long-lived `claude` process per task, driven turn-by-turn over
       // stdin in stream-json input mode (ClaudeSession) — so turns after the
@@ -3325,6 +3342,247 @@ export class Orchestrator extends EventEmitter {
     } catch {
       /* not fatal — see above */
     }
+  }
+
+  // Drop this project's request index next to the signal channel, so the
+  // in-container `find_requests` tool can search the project's *other* requests
+  // (mcp-contract.md §4.7, src/request-index.js). Written per turn for the same
+  // reason turn.json is: the MCP server is spawned once with the long-lived
+  // `claude` process, so anything it must read fresh has to arrive as a file on
+  // the bind mount rather than as env.
+  //
+  // Off for this project (`request_query_enabled = 0`) means *no file*, which is
+  // what the tool reports as "not enabled" — a stale snapshot from before the
+  // human turned it off would otherwise keep answering queries.
+  //
+  // Best-effort: an unwritable/unbuildable index costs the agent a lookup, never
+  // the turn.
+  writeRequestIndex(task) {
+    const file = path.join(task.workspace_dir, 'repo', '.agent', 'requests.json');
+    try {
+      const project = this.getProject(task.project_id);
+      if (!project || !project.request_query_enabled) {
+        fs.rmSync(file, { force: true });
+        return;
+      }
+      const tasks = this.db
+        .prepare(`SELECT * FROM task WHERE project_id=? ORDER BY created_at DESC`)
+        .all(task.project_id);
+      const lastSubmission = this.db.prepare(
+        `SELECT body FROM message WHERE task_id=? AND kind='submission' ORDER BY created_at DESC LIMIT 1`,
+      );
+      const index = buildRequestIndex({
+        tasks,
+        projectId: task.project_id,
+        selfId: task.id,
+        summaryFor: (id) => lastSubmission.get(id)?.body || '',
+        commitsInRange: this.baseCommitRanger(task),
+      });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(index) + '\n');
+    } catch {
+      /* not fatal — see above */
+    }
+  }
+
+  // The base branch's FIRST-PARENT commits, newest first, plus the positions to
+  // slice it by — from ONE `git log` of the host repo rather than a `rev-list`
+  // per request. Merge-to-base always fast-forwards (git.js's mergeToBase), so a
+  // request that landed that way *is* a contiguous slice of this line, between
+  // the base it was merged onto (adopted_base_sha) and the tip it left behind
+  // (adopted_sha) — which is what turns "which request produced this commit?"
+  // into an answerable question for the commits in between, not just for the two
+  // or three shas each request records.
+  //
+  // First-parent deliberately, rather than the whole DAG: it is the only walk
+  // where slicing between two points can't attribute someone else's commit to a
+  // request. The cost is that a request integrated as a real merge commit (Adopt,
+  // then a merge by hand) reports only its recorded tip, since its own commits
+  // sit off this line — a missing answer rather than a wrong one.
+  //
+  // Memoized per (repo, branch) and revalidated against the branch's current tip
+  // — one `rev-parse` per call, a fresh walk only when the branch has moved.
+  // `pos7` is the same order keyed by 7-char prefix, since an abbreviated sha is
+  // how a commit is written in prose (see resolveRequestRefs).
+  baseCommitIndex(hostRepo, base) {
+    const tip = git(hostRepo, ['rev-parse', '--verify', '--quiet', base]).out;
+    if (!tip) return null;
+    const key = `${hostRepo}\u001f${base}`;
+    if (!this.baseCommitIndexes) this.baseCommitIndexes = new Map();
+    const cached = this.baseCommitIndexes.get(key);
+    if (cached?.tip === tip) return cached;
+    const out = git(hostRepo, ['log', '--format=%H', '--first-parent', tip]).out || '';
+    const order = out.split('\n').filter(Boolean);
+    const index = {
+      tip,
+      order,
+      pos: new Map(order.map((s, i) => [s, i])),
+      pos7: new Map(order.map((s) => [s.slice(0, 7), s])),
+    };
+    this.baseCommitIndexes.set(key, index);
+    return index;
+  }
+
+  // `(baseSha, tipSha) -> [shas]` over that history, or null when either end
+  // isn't on the branch (a request adopted to a side branch, or merged back when
+  // the base was some other branch) — request-index.js then falls back to the
+  // recorded tip.
+  baseCommitRanger(task) {
+    const index = this.baseCommitIndex(this.hostRepoDir(task), task.base_branch);
+    if (!index) return null;
+    return (baseSha, tipSha) => {
+      const a = index.pos.get(tipSha);
+      const b = index.pos.get(baseSha);
+      return a === undefined || b === undefined || b < a ? null : index.order.slice(a, b);
+    };
+  }
+
+  // Resolve the request references in a message — the request ids and
+  // abbreviated commit shas an agent writes in prose once it can look other
+  // requests up (mcp-contract.md §4.7/§7) — into the card the renderer turns into
+  // a link with a hover peek (markdown.tsx). Batched: one call per rendered
+  // message, `{token: card}` for the tokens that resolve and nothing for the rest,
+  // which stay plain text.
+  //
+  // Deliberately NOT project-scoped: both kinds of token are unique across the
+  // install, so resolving globally means every surface that renders Markdown gets
+  // references without a project threaded through it.
+  //
+  // Three ways a token resolves, cheapest first:
+  //   1. a request id (by prefix) — what find_requests hands the agent;
+  //   2. a request's own recorded tip: its integrated sha, or its branch head;
+  //   3. any other commit on a base branch, by finding the request whose merged
+  //      range covers it — which is what makes a sha pasted out of `git log`
+  //      resolve, not just the one commit a request happened to end at.
+  resolveRequestRefs(tokens) {
+    const out = {};
+    const want = [
+      ...new Set(
+        (Array.isArray(tokens) ? tokens : [])
+          .map((t) => String(t || '').trim().toLowerCase())
+          .filter((t) => /^[0-9a-f]{4,40}$/.test(t)),
+      ),
+    ].slice(0, REQUEST_REF_MAX);
+    if (!want.length) return out;
+    // ONE narrow read of the three columns a token can match on, however many
+    // tokens there are, matched in memory from there. A `WHERE id LIKE ?` per
+    // token instead means re-scanning the table — whose widest column is the
+    // request text with the human's pasted screenshots inline — once per token:
+    // 50ms a token measured against a real 47 MB database, against ~2ms for this
+    // whole read. A DRAFT has never been sent to an agent and has no work behind
+    // it, so it is no more referenceable than it is findable (request-index.js).
+    const rows = this.db
+      .prepare(`SELECT id, adopted_sha, head_commit FROM task WHERE lifecycle<>'DRAFT'`)
+      .all();
+    const unresolved = [];
+    for (const token of want) {
+      const ids = rows.filter((r) => r.id.startsWith(token));
+      if (ids.length === 1) {
+        out[token] = this.requestRefCard(ids[0].id, { matched: 'id' });
+        continue;
+      }
+      // Below 7 chars a "sha" is too short to be one in prose (git's own default
+      // abbreviation is 7), and matching it would resolve half the history.
+      if (token.length < 7) continue;
+      const tips = rows.filter(
+        (r) => r.adopted_sha?.startsWith(token) || r.head_commit?.startsWith(token),
+      );
+      if (tips.length === 1) {
+        const tip = [tips[0].adopted_sha, tips[0].head_commit].find((s) => s?.startsWith(token));
+        out[token] = this.requestRefCard(tips[0].id, { matched: 'commit', commit: tip });
+        continue;
+      }
+      if (!tips.length) unresolved.push(token);
+    }
+    for (const [token, hit] of Object.entries(this.requestsForCommits(unresolved))) {
+      out[token] = this.requestRefCard(hit.taskId, { matched: 'commit', commit: hit.commit });
+    }
+    return out;
+  }
+
+  // Which request each of these commits belongs to, for commits that aren't any
+  // request's recorded tip: locate one on a base branch (baseCommitIndex) and
+  // take the request whose merged range covers that position. Returns
+  // `{prefix: {taskId, commit}}` for the ones that land somewhere.
+  //
+  // Batched over the whole set rather than called per commit, because every
+  // (repo, branch) pair costs a `git rev-parse` to revalidate its cached walk —
+  // per commit that turned a message full of shas into a subprocess per sha
+  // (measured 1.5s for 32 of them; this is one round of git for all of them).
+  requestsForCommits(prefixes) {
+    const found = {};
+    if (!prefixes.length) return found;
+    const branches = this.db
+      .prepare(
+        `SELECT DISTINCT host_gitdir, base_branch FROM task
+          WHERE adopted_sha IS NOT NULL AND adopted_base_sha IS NOT NULL`,
+      )
+      .all();
+    for (const b of branches) {
+      // A project whose repo has since been moved or removed can't be walked —
+      // resolveHostRepoDir throws for it. That's one project's references going
+      // unresolved (plain text), not every message in the app failing to render.
+      let index = null;
+      try {
+        index = this.baseCommitIndex(resolveHostRepoDir(b.host_gitdir), b.base_branch);
+      } catch {
+        continue;
+      }
+      if (!index) continue;
+      const candidates = this.db
+        .prepare(
+          `SELECT id, adopted_sha, adopted_base_sha FROM task
+            WHERE host_gitdir=? AND base_branch=?
+              AND adopted_sha IS NOT NULL AND adopted_base_sha IS NOT NULL`,
+        )
+        .all(b.host_gitdir, b.base_branch);
+      for (const prefix of prefixes) {
+        if (found[prefix]) continue;
+        const commit = index.pos7.get(prefix.slice(0, 7));
+        if (!commit || !commit.startsWith(prefix)) continue;
+        const at = index.pos.get(commit);
+        for (const row of candidates) {
+          const from = index.pos.get(row.adopted_sha);
+          const to = index.pos.get(row.adopted_base_sha);
+          if (from === undefined || to === undefined) continue;
+          if (at >= from && at < to) {
+            found[prefix] = { taskId: row.id, commit };
+            break;
+          }
+        }
+      }
+    }
+    return found;
+  }
+
+  // What a reference renders as: enough to identify the request at a glance
+  // (title, where it got to, when) plus a couple of lines of the ask itself, in
+  // the human's own words — the request text, screenshots stripped, since a
+  // hovercard is a reminder of which request this was, not a summary of it.
+  //
+  // Read by id, and by column: request_text is the widest column in the table,
+  // and this is the one row that actually needs it (see resolveRequestRefs).
+  requestRefCard(taskId, extra) {
+    const task = this.db
+      .prepare(
+        `SELECT id, title, lifecycle, base_branch, adopted_branch, project_id,
+                request_text, created_at, updated_at
+           FROM task WHERE id=?`,
+      )
+      .get(taskId);
+    if (!task) return null;
+    return {
+      id: task.id,
+      title: task.title,
+      status: task.lifecycle,
+      base: task.base_branch,
+      branch: task.adopted_branch || null,
+      project: task.project_id,
+      created: task.created_at,
+      updated: task.updated_at,
+      excerpt: excerpt(task.request_text, REQUEST_REF_EXCERPT_CHARS),
+      ...extra,
+    };
   }
 
   // The reason of the turn currently executing for this task, or null. Used to

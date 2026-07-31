@@ -95,8 +95,8 @@ const handlers = {
   listProjects: () => orch.listProjects(),
   getProject: ({ id }) => orch.getProject(id),
   createProject: (args) => orch.createProject(args),
-  updateProject: ({ id, name, contextDirs, memoriesEnabled }) =>
-    orch.updateProject(id, { name, contextDirs, memoriesEnabled }),
+  updateProject: ({ id, name, contextDirs, memoriesEnabled, requestQueryEnabled }) =>
+    orch.updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled }),
   moveProject: ({ id, direction }) => orch.moveProject(id, direction),
   deleteProject: ({ id }) => orch.deleteProject(id),
   listProjectMemories: ({ projectId }) => orch.listProjectMemories(projectId),
@@ -135,6 +135,7 @@ const handlers = {
   setFileViewed: (args) => orch.setFileViewed(args),
   getActivity: (args) => orch.getActivity(args),
   getConversation: ({ taskId }) => orch.getConversation(taskId),
+  resolveRequestRefs: ({ tokens }) => orch.resolveRequestRefs(tokens),
   addComment: (args) => orch.addComment(args),
   replyToThread: (args) => orch.replyToThread(args),
   setThreadStatus: (args) => orch.setThreadStatus(args),

@@ -236,6 +236,18 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   artifact under each task's workspace dir (not this repo's own root — if you
   see `.agent/signals.jsonl` untracked at the repo root, that's this very repo
   being worked on as a live task; don't add it to git).
+- Because that channel only goes **one way**, the one tool that *answers* —
+  `find_requests`, which searches the project's other requests
+  ([`mcp-contract.md`](./design/mcp-contract.md) §4.7) — is served from a file
+  instead: the orchestrator writes `<workspace>/repo/.agent/requests.json`
+  (`writeRequestIndex` → `orchestrator/src/request-index.js`) before each turn,
+  the same way it drops `turn.json`, and the in-container server searches that.
+  Per project, on by default (`project.request_query_enabled`); off means the file
+  isn't written at all. When an agent then cites a request in a reply it just
+  writes the id or an integrated commit sha bare — the *renderer* resolves which
+  of a message's hex tokens are really requests and links them
+  (`resolveRequestRefs` → `app/src/renderer/src/request-ref.tsx`), so old messages
+  get references too.
 - The only paths that write back into the host repo are **Adopt** and **Merge
   to base** (`orchestrator/src/git.js`'s `adopt`/`mergeToBase`, wired up as
   `Orchestrator#adoptTask`/`#mergeTask`); both destroy the container + workspace
@@ -345,7 +357,8 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `main` with `Merge branch '<topic>' into main`.
 - **Don't commit** `package-lock.json` (the app uses `bun.lock`; a stray
   `package-lock.json` has been accidentally committed and reverted before) or
-  anything under a task's `.agent/` (`signals.jsonl`, `turn.json`, attachments)
+  anything under a task's `.agent/` (`signals.jsonl`, `turn.json`,
+  `requests.json`, attachments)
   / other `~/.greenhouse`- or `~/.adoption`-style runtime state.
 - Design docs describe the target model and sometimes lead the implementation
   (e.g. `better-sqlite3` in [`orchestrator.md`](./design/orchestrator.md)'s schema vs. the actual

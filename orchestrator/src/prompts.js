@@ -81,6 +81,15 @@ export function buildPrompt(reason, task, extra = {}) {
       ? `Additional read-only reference material is mounted under /context/ (ls it) — ` +
         `use it for context but you cannot modify it. `
       : '') +
+    (extra.canFindRequests
+      ? `The other requests filed against this project are searchable with the ` +
+        `\`find_requests\` MCP tool (read-only, non-terminal, and your own request is never in ` +
+        `the results). Use it when this request leans on earlier work ("like we did for X", ` +
+        `"this regressed since Y"), before assuming something has never been tried, or to turn ` +
+        `a commit from \`git log\`/\`git blame\` into the request that produced it. When you cite ` +
+        `one in a reply, just write its id or an integrated commit sha as-is — the review links ` +
+        `it for the human automatically. `
+      : '') +
     `Docker is available: a dockerd is running in this sandbox, so you can use ` +
     `\`docker\` and \`docker compose\` to build/run/test the project — fall back to it if ` +
     `the repo's normal toolchain keeps failing to install/build rather than retrying the ` +

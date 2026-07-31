@@ -4,6 +4,10 @@
 // answer. The prompt asks for that; this is what enforces it, early enough that
 // the agent gets a normal tool error and can correct itself inside the turn.
 //
+// Plus `find_requests` (§4.7), the one tool that *answers* rather than signals:
+// it searches the request snapshot the host leaves on the bind mount, so its
+// behaviour lives entirely in here.
+//
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 //
 // Driven as a real subprocess over real stdio JSON-RPC, so what's tested is the
@@ -97,6 +101,84 @@ test('a work turn cannot answer a side question, and still ends normally', async
   const { result } = await callTool('submit_for_review', { base_branch: 'main', reason: 'addressed_comments' });
   assert.equal(result.end_turn, true);
   assert.deepEqual(signalTypes(), ['submit_for_review']);
+});
+
+// --- find_requests (§4.7) ---------------------------------------------------
+
+const indexFile = () => path.join(root, 'repo', '.agent', 'requests.json');
+
+const REQUESTS = [
+  {
+    id: 'bbbb2222', title: 'Add a sqlite migration for project settings', status: 'MERGED',
+    base: 'main', branch: 'main', created: 2000, updated: 2000,
+    request: 'store the toggle on the project row', summary: 'Added the column and the toggle.',
+    commits: ['b'.repeat(40), 'b5b5b5b' + 'c'.repeat(33)],
+  },
+  {
+    id: 'aaaa1111', title: 'Teach the scroll container to shrink its header', status: 'MERGED',
+    base: 'main', branch: 'main', created: 1000, updated: 1000,
+    request: 'the sticky header jitters while scrolling', summary: 'Measured it: 4ms of recalc.',
+    commits: ['a'.repeat(40)],
+  },
+  {
+    id: 'cccc3333', title: 'In review', status: 'AWAITING_REVIEW', base: 'main', branch: null,
+    created: 3000, updated: 3000, request: 'a passing mention of the header here', summary: '',
+    commits: [],
+  },
+];
+
+function setIndex(requests) {
+  if (requests === null) fs.rmSync(indexFile(), { force: true });
+  else fs.writeFileSync(indexFile(), JSON.stringify({ project: 'p1', self: 'task1', requests }));
+}
+
+test('find_requests searches the snapshot: words, id, and commit', async () => {
+  fs.rmSync(signalFile(), { force: true });
+  setTurn('initial');
+  setIndex(REQUESTS);
+
+  // Every word must appear, and a title hit outranks a passing mention.
+  const words = await callTool('find_requests', { query: 'header' });
+  assert.equal(words.result.total, 2);
+  assert.deepEqual(words.result.requests.map((r) => r.id), ['aaaa1111', 'cccc3333']);
+  assert.equal(words.result.searched, 3);
+  assert.equal((await callTool('find_requests', { query: 'header nonesuch' })).result.total, 0);
+
+  // A commit resolves to the request that landed it, abbreviated or not.
+  const byCommit = await callTool('find_requests', { commit: 'b5b5b5b' });
+  assert.deepEqual(byCommit.result.requests.map((r) => r.id), ['bbbb2222']);
+  assert.match((await callTool('find_requests', { commit: 'b5' })).error.message, /at least 4/);
+
+  // A single hit comes back with more of its text than a list does, and dates
+  // read as dates rather than epoch milliseconds.
+  const byId = await callTool('find_requests', { id: 'aaaa' });
+  assert.equal(byId.result.requests[0].summary, 'Measured it: 4ms of recalc.');
+  assert.equal(byId.result.requests[0].updated, '1970-01-01');
+
+  // No filters at all: the most recently active requests, newest first.
+  assert.deepEqual((await callTool('find_requests', {})).result.requests.map((r) => r.id),
+    ['cccc3333', 'bbbb2222', 'aaaa1111']);
+  // `limit` caps the answer and says what it dropped.
+  const capped = await callTool('find_requests', { limit: 1 });
+  assert.equal(capped.result.requests.length, 1);
+  assert.match(capped.result.note, /2 more match/);
+
+  // Read-only, but still audited like every other call (§3) — the six that ran,
+  // not the one rejected out of hand.
+  assert.deepEqual(signalTypes(), new Array(6).fill('find_requests'));
+});
+
+test('no snapshot means the project turned the lookup off, not that nothing matched', async () => {
+  fs.rmSync(signalFile(), { force: true });
+  setTurn('initial');
+  setIndex(null);
+
+  const { error } = await callTool('find_requests', { query: 'header' });
+  assert.match(error.message, /not available for this project/);
+  assert.match(error.message, /Project settings/);
+  assert.deepEqual(signalTypes(), []);
+
+  setIndex(REQUESTS);
 });
 
 test('non-terminal tools are never gated, and an unknown turn gates nothing', async () => {

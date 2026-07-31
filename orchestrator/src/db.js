@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS project (
   host_gitdir      TEXT NOT NULL,          -- absolute path to the repo (worktree, its .git, or bare)
   last_used_branch TEXT,                   -- base branch of the last request created for this project
   context_dirs     TEXT,                   -- JSON array of default extra context dirs new requests inherit
+  request_query_enabled INTEGER NOT NULL DEFAULT 1, -- agents may look up this project's other requests (find_requests)
   created_at       INTEGER NOT NULL,
   updated_at       INTEGER NOT NULL
 );
@@ -324,6 +325,12 @@ const MIGRATIONS = [
   // When on, ensureContainer mounts this project's memory dir (persistent,
   // outside any single task's workspace) into every new task's container.
   ['project', 'memories_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  // Let this project's agents look up its *other* requests (find_requests,
+  // design/mcp-contract.md §4.7). On by default — it only exposes requests filed
+  // against this same project to an agent already working on one of them, which
+  // is the context a human reviewer has and reads as prior art rather than as
+  // new reach. Off writes no snapshot into the container at all.
+  ['project', 'request_query_enabled', 'INTEGER NOT NULL DEFAULT 1'],
 ];
 
 function migrate(db) {

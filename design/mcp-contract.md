@@ -76,6 +76,7 @@ Tools split into two kinds:
 | `suggest_task`          | non-terminal |
 | `reply_to_comment`      | non-terminal |
 | `dispute_comment`       | non-terminal |
+| `find_requests`         | non-terminal |
 
 The resume tradeoff: answers/inputs from the human arrive as the **next turn's
 prompt text**, not as a tool return value.
@@ -123,6 +124,13 @@ prompt text**, not as a tool return value.
   ```
 - Every terminal tool's result includes `"end_turn": true` so behavior does not
   rely on the system prompt alone.
+- **Request channel:** `<repo>/.agent/requests.json`, written by the orchestrator
+  (`writeRequestIndex`) beside the signal channel before each turn: this project's
+  *other* requests, which `find_requests` (§4.7) searches in-container. The signal
+  channel only goes one way, so a tool cannot ask the host anything — but
+  `/workspace` is a host bind mount, so the answer can be waiting there. Absent
+  when the project has the lookup switched off, which is what the tool reports as
+  "not enabled".
 - **Turn channel:** `<repo>/.agent/turn.json`, written by the orchestrator
   (`writeTurnMode`) beside the signal channel before each turn:
   `{"turn_id": "…", "reason": "initial|clarify_answers|review_batch|rebase|side_question"}`.
@@ -363,6 +371,86 @@ arrives. The reverse holds too — `answer_side_question` can't end a work turn.
 
 ---
 
+### 4.7 `find_requests` — non-terminal
+
+Search the **other requests filed against this project** — what was asked for
+before, what came of it, and which commits it landed as. The agent gets the
+context a human reviewer has: that a thing was tried, that it was dropped, that
+this file looks the way it does because of a request from three weeks ago.
+
+Before this existed, the only way to give an agent that context was to mount
+Greenhouse's own runtime directory as an extra context dir (`context_dirs`) and
+let it read the SQLite file — which is how this repo developed itself, and is
+neither a contract nor something to ask another project to do.
+
+```jsonc
+// input — any combination (ANDed), or none at all
+{
+  "query": "string?",   // words in the title / request text / agent's submission reply;
+                        //   case-insensitive substring, every word must appear, a title
+                        //   hit ranks higher. NOT semantic.
+  "id": "string?",      // a request id or its start; a single hit comes back with much
+                        //   more of its text than a list does
+  "commit": "string?",  // a sha (4+ chars) → the request that produced it
+  "limit": 10           // default 10, max 50
+}
+// result
+{
+  "total": 2,           // matches before `limit`
+  "searched": 219,      // requests in scope at all
+  "requests": [
+    {
+      "id": "b2c2cea2",
+      "title": "string",
+      "status": "MERGED",          // lifecycle
+      "base": "main",
+      "branch": "main",            // where it was integrated, or null
+      "created": "2026-07-29",
+      "updated": "2026-07-30",
+      "commits": ["<40-char sha>"],// what it landed in the repo (newest first)
+      "request": "string",         // the ask, screenshots stripped
+      "summary": "string"          // its last submission reply
+    }
+  ],
+  "note": "string?"     // what was dropped / why nothing matched
+}
+```
+
+**Out of scope, deliberately:** the agent's **own** request (finding it would read
+as prior art), unsent **drafts** (no agent has seen them, and their text is
+mid-sentence as often as not), and every **other project** — nothing here reaches
+outside the project the task belongs to. Requests that were abandoned or failed
+*are* included: "we tried that and dropped it" is context, and `status` says so.
+
+**`commits`** are the shas in the *host repo*, so they're shas the agent can
+actually `git show` through its read-only `host` remote. A request integrated by
+**Merge to base** reports the whole range its fast-forward covered — which is
+what makes an arbitrary commit off `git log`/`git blame` resolvable, not just the
+one commit a request ended at. One integrated as a real merge commit (Adopt, then
+a merge by hand) reports only its recorded tip, and a request still in flight
+reports none: its commits live in its own clone, unreachable from the host repo
+and rewritten by every force-push.
+
+**Orchestrator:** nothing. This is the one tool that *answers* rather than
+signals. The signal channel is one-way (§3), so instead of a request/response
+path that doesn't exist, the host writes the whole searchable set to
+`<repo>/.agent/requests.json` before each turn (`writeRequestIndex` →
+`src/request-index.js`), the same way it drops `turn.json`, and the in-container
+server searches that. A lookup therefore costs no round-trip and works while the
+host is busy. The snapshot is per-turn, so it is as fresh as the turn: a request
+filed while this turn runs isn't in it. The tool call still appends its usual
+audit line to `signals.jsonl`; `applySignal` has nothing to apply.
+
+**Per project, on by default** (`project.request_query_enabled`, Project settings
+→ *Request lookup*). Off means **no snapshot file at all** — a stale one would
+keep answering after the human switched it off — and the tool then reports that
+it isn't enabled rather than that nothing matched. The turn prompt only mentions
+the tool when it's on.
+
+![How one find_requests call is answered without a host round-trip: the orchestrator writes the project's other requests to a file on the container's bind mount before each turn, the in-container MCP server searches that file and answers the agent directly, and the only thing that travels back to the host is the usual audit line](./request-lookup-flow.svg)
+
+---
+
 ## 5. State machine
 
 ```
@@ -591,6 +679,32 @@ read by) opens the same way instead of sitting there as an inert filename chip;
 the same way too, for messages stored before this changed.
 
 ![One doc reference's path: agent commits the .md in the repo, the in-container MCP server validates it, the orchestrator resolves and pins the commit in the host repo, and the app reads the file back live — at that commit or any other — when the human clicks the link](./doc-reference-flow.svg)
+
+**Request references.** An agent that can look other requests up (§4.7) cites
+them, and there is deliberately **no syntax for it**: it writes the request id or
+an integrated commit sha as it would anyway — bare, or inside backticks, as
+`` `218f64a` ``. Nothing in the message marks it, and nothing is rewritten at
+signal time (unlike an attachment or a doc reference). The *renderer* asks which
+of a message's hex-looking tokens are really requests
+(`resolveRequestRefs` → `request-ref.tsx`) and links the ones that are; a token
+that resolves to nothing stays the plain text it was, because prose is full of hex
+that isn't a request.
+
+Doing it at render time rather than on the wire buys two things: an agent has
+nothing to learn or get wrong, and **every message already stored** gets its
+references too — including the replies that cited a commit long before this
+existed. A reference renders as the same token it was, now accented and
+underlined with a branch glyph; hovering it opens a peek (GitHub's PR hovercard,
+for a request: lifecycle, id, date, title, the ask, and `base ← task/<id>`) and
+clicking it opens that request in its own window.
+
+A token resolves three ways, cheapest first: a **request id** by prefix; a
+request's own recorded **tip** (its integrated sha, or its branch head); or **any
+other commit** on a base branch, by finding the request whose merged range covers
+it — so a sha pasted out of `git log` resolves, not just the one commit a request
+happened to end at. Resolution is install-wide rather than project-scoped (both
+kinds of token are unique across it), cached per token for the window's lifetime,
+and batched per message.
 
 ---
 
