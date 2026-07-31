@@ -2503,6 +2503,18 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .abandon-menu {
   margin-left: auto;
 }
+/* Terminal (icon only) sits immediately left of the Abandon pair, so it takes
+   over the auto margin that pins the group right — two auto margins in one flex
+   row would split the free space and leave a gap between them. */
+.terminal-btn {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 4px 8px;
+  font-family: var(--font-mono);
+}
+.terminal-btn + .abandon-menu {
+  margin-left: 0;
+}
 .abandon-menu .abandon-btn {
   font-size: 12px;
   padding: 4px 10px;

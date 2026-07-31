@@ -593,6 +593,53 @@ export function AgentContextSize({ tokens }: { tokens: number }): React.ReactEle
 // for this branch-autocomplete input (same widget as the compose forms). Commit
 // on Enter / choosing a suggestion / blur; Escape cancels. A single-shot
 // `committed` guard keeps the trailing blur from re-firing after Enter/choose.
+// The lifecycles that still have a container behind them, i.e. what the Terminal
+// action needs (Orchestrator's LIVE_CONTAINER_LIFECYCLES). An integrated request
+// has none left.
+const HAS_CONTAINER = ['WORKING', 'AWAITING_REVIEW', 'REBASING'];
+
+export function hasLiveContainer(task: Task): boolean {
+  return !!task.container && HAS_CONTAINER.includes(task.lifecycle);
+}
+
+// Icon-only header action, left of Abandon: opens a shell in this request's
+// container, in the *human's own* terminal emulator (Configuration → Code review
+// → Terminal emulator). The reviewer's way to just run something themselves —
+// the container has the clone and the project's whole toolchain — instead of
+// spending a review comment and an agent turn on it.
+//
+// The container is `podman pause`d between turns, so the orchestrator thaws it
+// and holds it thawed for as long as the launched shell lives (beginTerminal /
+// endTerminal). Everything the shell does is the human's business: it inherits
+// the container's forced commit identity, so a commit made from it looks like
+// the agent's — fine on a throwaway clone whose only route into the host repo is
+// still Adopt/Merge.
+export function TerminalButton({ task }: { task: Task }): React.ReactElement | null {
+  const [busy, setBusy] = useState(false);
+  if (!hasLiveContainer(task)) return null;
+  const open = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await window.api.openTerminal(task.id);
+    } catch (e: any) {
+      alert('Terminal failed: ' + (e?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      className="terminal-btn"
+      disabled={busy}
+      aria-label="Terminal"
+      title="Open a terminal in this request's container, at /workspace/repo"
+      onClick={open}
+    >
+      <span aria-hidden="true">❯_</span>
+    </button>
+  );
+}
+
 // The request header's far-right control: Abandon as the default action, with
 // Delete tucked behind the caret. Abandon is the one you almost always want —
 // it gives up on the request without destroying anything (the container is
@@ -1485,6 +1532,7 @@ export default function RequestDetail({
           {task.effort && <span className="base">effort: {task.effort}</span>}
           {accountLabel && <span className="base">account: {accountLabel}</span>}
           {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
+          <TerminalButton task={task} />
           <AbandonMenu task={task} onDelete={() => setConfirmingDelete(true)} />
         </div>
       </div>

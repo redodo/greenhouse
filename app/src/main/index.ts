@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import icon from '../../resources/icon.png?asset';
 import { DIAGNOSTIC_DIR, OrchestratorClient, ServerExit } from './orchestrator-client';
 import { resolveHomeDir } from './home-dir';
+import { defaultTerminalCommand, launchTerminal } from './terminal';
 
 app.setName('Greenhouse');
 
@@ -599,6 +600,29 @@ app.whenReady().then(async () => {
     shell.showItemInFolder(resolved);
     return true;
   });
+  // Open a shell in a request's container in the human's own terminal emulator.
+  // Thawing and re-freezing are the orchestrator's (it owns the container's
+  // frozen state); the spawn is ours, the way show-in-folder above hands a path
+  // to the platform's file manager. The container stays thawed for as long as the
+  // launched shell lives — endTerminal is called from launchTerminal's exit
+  // handler, not here.
+  ipcMain.handle('open-terminal', async (_e, taskId: string) => {
+    const { argv } = (await client!.request('beginTerminal', { taskId })) as { argv: string[] };
+    const config = (await client!.request('getConfig', {})) as { settings: { terminalCommand?: string } };
+    const template = (config.settings.terminalCommand || '').trim() || defaultTerminalCommand();
+    try {
+      await launchTerminal(template, argv, () => {
+        client?.request('endTerminal', { taskId }).catch(() => {});
+      });
+    } catch (e) {
+      await client!.request('endTerminal', { taskId }).catch(() => {});
+      throw e;
+    }
+    return true;
+  });
+  // The emulator default this platform falls back to, for the Configuration
+  // field's placeholder — the renderer has no business knowing the platform.
+  ipcMain.handle('default-terminal-command', () => defaultTerminalCommand());
   ipcMain.handle('pick-directory', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
     const result = win

@@ -61,6 +61,8 @@ function ConfigForm({
   const [mode, setMode] = useState('light');
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
+  const [terminalCommand, setTerminalCommand] = useState('');
+  const [defaultTerminal, setDefaultTerminal] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
   const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
   const [devMode, setDevMode] = useState(false);
@@ -83,12 +85,18 @@ function ConfigForm({
       setMode(c.settings.mode === 'dark' ? 'dark' : 'light');
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
+      setTerminalCommand(c.settings.terminalCommand || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
       setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
       setDevMode(c.settings.devMode === true);
       setHeapSnapshotOnOom(c.settings.heapSnapshotOnOom === true);
     };
     window.api.getConfig().then(apply);
+    // Only the main process knows the platform, so the placeholder for an unset
+    // emulator comes from there (app/src/main/terminal.ts).
+    Promise.resolve(window.api.defaultTerminalCommand?.())
+      .then((d) => setDefaultTerminal(d || ''))
+      .catch(() => {});
     // Keep in sync if saved from another open window (modal + popout at once).
     return window.api.onEvent(({ name, data }) => {
       if (name === 'config:updated') apply(data as Config);
@@ -122,6 +130,13 @@ function ConfigForm({
   const chooseLoadingIndicator = async (v: string) => {
     setLoadingIndicator(v);
     const c = await window.api.saveSettings({ loadingIndicator: v });
+    setConfig(c);
+  };
+
+  // Applies to the next Terminal launch — nothing to re-render, so it saves on
+  // blur/Enter rather than needing this section's (absent) Save button.
+  const saveTerminalCommand = async (v: string) => {
+    const c = await window.api.saveSettings({ terminalCommand: v });
     setConfig(c);
   };
 
@@ -314,6 +329,34 @@ function ConfigForm({
                   </button>
                 ))}
               </div>
+
+              <label className="field-label">Terminal emulator</label>
+              <p className="hint">
+                Command the <strong>Terminal</strong> action on a request uses to open a shell in
+                its container — e.g. <code>alacritty -e</code>, <code>kitty -e</code>,{' '}
+                <code>wezterm start --</code>. The <code>podman exec</code> command is appended to
+                it, or substituted for <code>{'{}'}</code> if the template contains that. Leave
+                empty for this platform&apos;s default
+                {defaultTerminal ? (
+                  <>
+                    {' '}
+                    (<code>{defaultTerminal}</code>)
+                  </>
+                ) : null}
+                . The container stays thawed until the shell exits — as long as the command runs in
+                the foreground for that long, which a launcher that hands off to an
+                already-running app can&apos;t.
+              </p>
+              <input
+                type="text"
+                value={terminalCommand}
+                placeholder={defaultTerminal}
+                onChange={(e) => setTerminalCommand(e.target.value)}
+                onBlur={() => saveTerminalCommand(terminalCommand)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') saveTerminalCommand(terminalCommand);
+                }}
+              />
             </>
           )}
 

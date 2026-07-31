@@ -76,6 +76,10 @@ const api = {
   // OS file manager, so it can be dragged into DevTools without retyping a path
   // out of the crash banner. Restricted main-side to the diagnostics dir.
   showInFolder: (file: string) => ipcRenderer.invoke('show-in-folder', file) as Promise<boolean>,
+  // Open a shell in a request's container in the human's terminal emulator.
+  openTerminal: (taskId: string) => ipcRenderer.invoke('open-terminal', taskId) as Promise<boolean>,
+  // The emulator command this platform defaults to, for the Configuration hint.
+  defaultTerminalCommand: () => ipcRenderer.invoke('default-terminal-command') as Promise<string>,
   // How the orchestrator server died, if it did — for a window that opened (or
   // was reloaded) after the `server:exited` event had already been sent.
   serverExitInfo: () => ipcRenderer.invoke('server-exit-info'),

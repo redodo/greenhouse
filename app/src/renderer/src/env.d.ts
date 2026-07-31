@@ -351,6 +351,10 @@ export type Task = {
   current_turn_cache_creation_tokens: number | null;
   current_turn_cost_usd: number | null;
   head_commit: string | null;
+  // The task's podman container, while it has one — null before the first turn
+  // created it, and gone once the request is integrated (Adopt/Merge destroy it).
+  // What the header's Terminal action is gated on.
+  container: string | null;
   // Only present on a CLARIFYING task, where it's the legacy fallback for
   // questions asked before the conversation table existed (RequestDetail). Same
   // reasoning as request_text above — see appTaskRow in orchestrator.js.
@@ -509,6 +513,7 @@ export type AppSettings = {
   animateProjectIcon: boolean;
   mainFont: string;
   monoFont: string;
+  terminalCommand: string;
   monoLigatures: boolean;
   devMode: boolean;
   heapSnapshotOnOom: boolean;
@@ -550,6 +555,8 @@ declare global {
       saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
       readAttachmentText(url: string): Promise<string>;
       showInFolder(file: string): Promise<boolean>;
+      openTerminal(taskId: string): Promise<boolean>;
+      defaultTerminalCommand(): Promise<string>;
       serverExitInfo(): Promise<ServerExit | null>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
