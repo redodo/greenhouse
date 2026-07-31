@@ -86,7 +86,7 @@ Against the base this branch was first written on (23 scripts, 67 artifacts):
 
 The eight:
 
-- `codebase-stats*.png` (5) — this capture runs the orchestrator's own `scc`
+- `codebase-stats*.png` (5, now 6 with `-no-scc.png`) — this capture runs the orchestrator's own `scc`
   wrapper over *this repo*, so the numbers it renders move when the repo does:
   `app` 35k → 33k, `app/scripts` 8.1k → 6.5k. That is the change, drawn.
 - `error-boundary*.png` (3) — the only differing pixels are the wall-clock time

@@ -1692,7 +1692,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .codebase-metric {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 8px;
   min-width: 0;
 }
 .codebase-metric-label {
@@ -6454,6 +6454,17 @@ code {
   font-size: 13px;
   transform: scaleX(-1); /* scrollbar on the left, via the mirror trick — see .task-list above */
 }
+/* Mirror-undo for the tree's content, so only the scrollbar ends up flipped.
+   Every row is a direct child (TreeRow's fragments flatten), and so is anything
+   else the tree renders at top level — .tree-stats-error below — and a child
+   that misses this draws mirrored, i.e. backwards text. Keyed off the structure
+   rather than each class so a new top-level child can't reintroduce that.
+   .tree-row still sets the same transform itself: its entrance keyframes animate
+   `transform`, so they have to carry the scaleX(-1) too (see the comment there),
+   and this rule alone wouldn't survive the animation. */
+.tree > * {
+  transform: scaleX(-1);
+}
 .tree-row {
   display: flex;
   align-items: center;
@@ -6548,8 +6559,8 @@ code {
 /* No statistics at all (scc missing/failed) — one quiet line at the top of the
    tree naming the fix, not a modal and not a silent blank column. */
 .tree-stats-error {
-  margin: var(--sp-2);
-  padding: var(--sp-2);
+  margin: 8px;
+  padding: 8px;
   border: 1px dashed var(--border);
   border-radius: 6px;
   font-size: 11px;

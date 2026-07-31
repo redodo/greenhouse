@@ -10,11 +10,12 @@
 # the app shows for this project. Needs `scc` on PATH (github.com/boyter/scc) —
 # the same host dependency the Codebase tab itself now has.
 #
-# Writes five PNGs: <out> (the tree, showing code lines with the outliers shaded),
+# Writes six PNGs: <out> (the tree, showing code lines with the outliers shaded),
 # <out>-repeated.png (after switching the picker to "Repeated lines"),
 # <out>-unshaded.png (the same tree with the shading toggle off),
-# <out>-file-tip.png (hovering a file's number) and <out>-dir-tip.png (hovering a
-# directory's summed number).
+# <out>-file-tip.png (hovering a file's number), <out>-dir-tip.png (hovering a
+# directory's summed number) and <out>-no-scc.png (the tree's explanatory line
+# when there are no statistics at all).
 #
 # Usage: scripts/screenshot-codebase-stats.sh [output.png]   (needs `bun install`)
 #   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode.
@@ -41,9 +42,10 @@ EOF
 harness_setup screenshot-codebase-stats 1000x900
 harness_bundle scripts/harness-codebase-stats.tsx
 
-harness_start "$(pwd)/scripts/harness-codebase-stats.html"
+HTML="$(pwd)/scripts/harness-codebase-stats.html"
+harness_start "$HTML"
 
-CDP_PORT="$PORT" OUTBASE="$OUTBASE" OUT="$OUT" \
+CDP_PORT="$PORT" OUTBASE="$OUTBASE" OUT="$OUT" HTML="$HTML" \
   node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
@@ -148,6 +150,21 @@ await run(async (page) => {
   await page.wait(300);
   if (await shaded()) throw new Error('rows are still shaded with the toggle off');
   await shot(`${process.env.OUTBASE}-unshaded.png`);
-  console.log(`wrote ${process.env.OUT} (+ -file-tip.png / -dir-tip.png / -repeated.png / -unshaded.png)`);
+
+  // Finally the no-scc state, which is the same sidebar with its one explanatory
+  // line where the numbers would be. It's a top-level child of the mirrored
+  // .tree, so it needs the mirror-undo or it renders as backwards text — asserted
+  // here, because "mirrored" and "fine" are equally plausible-looking in a PNG.
+  await page.navigate(`file://${process.env.HTML}?stats-error=1`);
+  await page.wait(900);
+  await page.setTheme();
+  await page.waitFor('document.querySelectorAll(".tree-stats-error").length', { what: 'the no-scc line' });
+  await shot(`${process.env.OUTBASE}-no-scc.png`);
+  const flip = await page.evalJs(
+    `getComputedStyle(document.querySelector('.tree-stats-error')).transform`);
+  if (flip !== 'matrix(-1, 0, 0, 1, 0, 0)') {
+    throw new Error(`the no-scc line doesn't undo .tree's scrollbar mirror (transform: ${flip}) — it will draw mirrored`);
+  }
+  console.log(`wrote ${process.env.OUT} (+ -file-tip.png / -dir-tip.png / -repeated.png / -unshaded.png / -no-scc.png)`);
 });
 EOF

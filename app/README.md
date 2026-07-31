@@ -325,8 +325,12 @@ which is also the capture to check the percentile shading in, since the tint mov
 with the selected statistic — and `-unshaded.png` for the same tree with the
 shading toggle off (the script asserts rows really were tinted before the click and
 really aren't after, since "no tint" and "captured the wrong thing" look identical
-in a PNG). `HARNESS_MODE=light` is worth a second run: the ramp is `color-mix`ed
-from `--accent`, so light mode is where it can go wrong.
+in a PNG). Last it reloads the page as `?stats-error=1` for `-no-scc.png`, the
+same sidebar with no statistics at all: that explanatory line is a top-level child
+of the mirrored `.tree`, so the script also asserts it undoes the scrollbar mirror
+rather than rendering as backwards text. `HARNESS_MODE=light` is worth a second
+run: the ramp is `color-mix`ed from `--accent`, so light mode is where it can go
+wrong.
 Its numbers aren't fixtures: the script runs the orchestrator's own `scc` wrapper
 (`orchestrator/src/scc.js`) over this repo and feeds the result in as the IPC
 calls the components make, so it needs `scc` on PATH like the app does. It also
