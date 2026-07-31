@@ -59,7 +59,13 @@ next, and at what cost given the current engine), and
 [`github-integration-spike.md`](./github-integration-spike.md) (pushing a
 request's work to GitHub as a PR while keeping the request open, then mirroring
 the PR's comments/attachments/checks back into the app read-only — and why the
-"agent sees, human controls" boundary is already the sandbox's default).
+"agent sees, human controls" boundary is already the sandbox's default), and
+[`complexity-metrics-spike.md`](./complexity-metrics-spike.md) (complexity
+statistics for the Codebase tool as a deep-dive rather than a gate — which
+off-the-shelf multi-language engines could live in the base image, measured
+against this repo and the TypeScript compiler; the contract a project would need
+to bring its own analyzer without coupling us to it; and why duplication, not
+cyclomatic complexity, is what points at AI slop).
 
 ---
 

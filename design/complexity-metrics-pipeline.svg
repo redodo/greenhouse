@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="700" viewBox="0 0 1140 700" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <marker id="arrow-loop" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#2f6db0"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .group  { font-size: 11px; font-weight: 700; fill: #6b7480; letter-spacing: 0.04em; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .note   { font-size: 11.5px; fill: #5b6472; }
+      .where  { font-size: 10.5px; fill: #6b7480; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .tag    { font-size: 10.5px; font-weight: 700; fill: #24303d; }
+      .glyph  { font-size: 12px; font-weight: 700; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .edge   { font-size: 11px; fill: #24303d; }
+      .loop   { font-size: 11.5px; fill: #2f6db0; }
+      .loopb  { font-size: 11.5px; font-weight: 700; fill: #2f6db0; }
+    </style>
+  </defs>
+
+  <text x="30" y="38" class="title">How a metric reaches the tree — and what a new commit re-does</text>
+  <text x="30" y="58" class="sub">Greenhouse never learns what "cyclomatic" means: engines emit rows, the manifest says how to aggregate and shade them.</text>
+
+  <!-- ================= col 1: source ================= -->
+  <text x="30" y="104" class="group">SOURCE</text>
+  <rect x="30" y="116" width="188" height="112" rx="10" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
+  <text x="46" y="140" class="who">Host repo</text>
+  <text x="46" y="159" class="note">at one revision —</text>
+  <text x="46" y="175" class="note">a commit, or the</text>
+  <text x="46" y="191" class="note">dirty working tree</text>
+  <text x="46" y="213" class="where">mounted read-only</text>
+
+  <!-- ================= col 2: engines ================= -->
+  <text x="256" y="104" class="group">ENGINES — in a container from the project's image</text>
+
+  <!-- base image tools: thick solid -->
+  <rect x="256" y="116" width="352" height="150" rx="10" fill="#ffffff" stroke="#2c3a49" stroke-width="2.6"/>
+  <text x="272" y="140" class="glyph">[img]</text>
+  <text x="318" y="140" class="who">Tools baked into the base image</text>
+  <text x="272" y="159" class="tag">DEFAULT, ZERO CONFIG — thick border</text>
+  <text x="272" y="180" class="note">cccc — cognitive + cyclomatic per function,</text>
+  <text x="272" y="196" class="note">17 languages, real parsers (moznion/cccc)</text>
+  <text x="272" y="214" class="note">jscpd — clone spans, 224 formats</text>
+  <text x="272" y="232" class="note">scc — lines, uloc, per-file hash, 358 langs</text>
+  <text x="272" y="254" class="where">31 MB of static binaries, no runtime</text>
+
+  <!-- project declared: dashed -->
+  <rect x="256" y="284" width="352" height="126" rx="10" fill="#ffffff" stroke="#2c3a49" stroke-width="2" stroke-dasharray="7 4"/>
+  <text x="272" y="308" class="glyph">[cfg]</text>
+  <text x="318" y="308" class="who">A tool the project declares</text>
+  <text x="272" y="327" class="tag">THE CONTRACT — dashed border</text>
+  <text x="272" y="348" class="note">Any command in the project's own image, wrapped</text>
+  <text x="272" y="364" class="note">to emit the same rows. Overrides a default per id.</text>
+  <text x="272" y="386" class="where">eslint complexity · radon · gocyclo · …</text>
+  <text x="272" y="400" class="where">where the file lives is an open decision</text>
+
+  <!-- ours: thin solid -->
+  <rect x="256" y="428" width="352" height="104" rx="10" fill="#ffffff" stroke="#5b6472" stroke-width="1.2"/>
+  <text x="272" y="452" class="glyph">[own]</text>
+  <text x="318" y="452" class="who">The little that stays ours</text>
+  <text x="272" y="471" class="tag">NOT WORTH A TOOL — thin border</text>
+  <text x="272" y="492" class="note">churn from git log · function extent, which</text>
+  <text x="272" y="508" class="note">no shortlisted tool reports reliably</text>
+  <text x="272" y="526" class="where">orchestrator/src/cloc.js already walks the tree</text>
+
+  <!-- ================= col 3: normalize + store ================= -->
+  <text x="648" y="104" class="group">ONE SHAPE, ONE STORE</text>
+
+  <rect x="648" y="116" width="244" height="150" rx="10" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
+  <text x="664" y="140" class="who">Normalize to rows</text>
+  <text x="664" y="160" class="where">{ metric, path, line?,</text>
+  <text x="664" y="176" class="where">  value | error, with[] }</text>
+  <text x="664" y="199" class="note">plus the manifest that makes</text>
+  <text x="664" y="215" class="note">an unknown number renderable:</text>
+  <text x="664" y="235" class="where">direction · aggregate ·</text>
+  <text x="664" y="251" class="where">scope · unit · language</text>
+
+  <rect x="648" y="300" width="244" height="132" rx="10" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.4"/>
+  <text x="664" y="324" class="who">SQLite, already open</text>
+  <text x="664" y="344" class="where">key: repo + commit +</text>
+  <text x="664" y="360" class="where">     metric + path + span</text>
+  <text x="664" y="383" class="note">Built in the background, never</text>
+  <text x="664" y="399" class="note">on tab open. A non-working-tree</text>
+  <text x="664" y="415" class="note">revision is immutable: index once.</text>
+
+  <!-- ================= col 4: surfaces ================= -->
+  <text x="932" y="104" class="group">SURFACES</text>
+
+  <rect x="932" y="116" width="188" height="96" rx="10" fill="#ffffff" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="948" y="140" class="who">The same tree</text>
+  <text x="948" y="159" class="note">order unchanged; the</text>
+  <text x="948" y="175" class="note">badge shows the chosen</text>
+  <text x="948" y="191" class="note">statistic, tinted by</text>
+  <text x="948" y="207" class="note">percentile</text>
+
+  <rect x="932" y="230" width="188" height="80" rx="10" fill="#ffffff" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="948" y="254" class="who">File view</text>
+  <text x="948" y="273" class="note">per-function numbers in</text>
+  <text x="948" y="289" class="note">the line-number column</text>
+  <text x="948" y="305" class="where">CodeView grid</text>
+
+  <rect x="932" y="328" width="188" height="80" rx="10" fill="#ffffff" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="948" y="352" class="who">Clone sheet</text>
+  <text x="948" y="371" class="note">both spans, side by side</text>
+  <text x="948" y="387" class="note">on the existing stack</text>
+  <text x="948" y="403" class="where">sheet-stack.tsx</text>
+
+  <text x="932" y="438" class="note">Any of them can seed a</text>
+  <text x="932" y="454" class="note">pre-filled refactor request</text>
+  <text x="932" y="470" class="where">appendToDraft</text>
+
+  <!-- ================= edges ================= -->
+  <path d="M218 160 L 250 160" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M218 190 C 236 190, 236 340, 250 344" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M218 214 C 232 214, 232 476, 250 480" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+  <path d="M608 176 L 642 176" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M608 340 C 626 340, 626 200, 642 196" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M608 476 C 632 476, 630 220, 642 216" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+  <path d="M770 266 L 770 294" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+  <path d="M892 330 C 912 330, 908 170, 926 164" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M892 348 C 910 348, 910 272, 926 270" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M892 366 L 926 366" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+  <text x="222" y="150" class="edge">files</text>
+  <text x="612" y="166" class="edge">rows</text>
+  <text x="898" y="392" class="edge">read</text>
+
+  <!-- ================= the incremental loop ================= -->
+  <rect x="30" y="576" width="862" height="86" rx="10" fill="#f4f8fc" stroke="#2f6db0" stroke-width="1.6" stroke-dasharray="6 3"/>
+  <text x="48" y="600" class="loopb">On a new commit — the only work is the changed files</text>
+  <text x="48" y="622" class="loop">git diff --name-only &lt;old&gt; &lt;new&gt; → re-run the per-file engines on just those paths, replace their rows.</text>
+  <text x="48" y="640" class="loop">Median commit here touches 3 files. Clone detection is global, so it re-runs whole — 405 ms for 640k lines.</text>
+
+  <path d="M430 570 L 430 540" stroke="#2f6db0" stroke-width="1.6" fill="none" marker-end="url(#arrow-loop)"/>
+  <text x="440" y="560" class="loop">re-run engines</text>
+  <path d="M770 570 L 770 440" stroke="#2f6db0" stroke-width="1.6" fill="none" marker-end="url(#arrow-loop)"/>
+  <text x="780" y="470" class="loop">replace those rows</text>
+</svg>
