@@ -25,6 +25,12 @@ const DEFAULTS = {
   mode: 'light',
   mainFont: '',
   monoFont: '',
+  // Terminal emulator the app launches for a request's "Terminal" action, as a
+  // command template (`alacritty -e`, `kitty -e`, `wezterm start --`, or with a
+  // `{}` placeholder for the shell command). Empty means "this platform's
+  // default" — resolved in the app, which is the side that knows the platform
+  // and does the spawning (app/src/main/terminal.ts).
+  terminalCommand: '',
   monoLigatures: true,
   devMode: false,
   // Spawn the orchestrator server with --heapsnapshot-near-heap-limit=1, so a

@@ -158,6 +158,8 @@ const handlers = {
   refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),
   rebaseWithAgent: ({ taskId }) => orch.rebaseWithAgent(taskId),
   runChecks: ({ taskId }) => orch.runChecks({ taskId }),
+  beginTerminal: ({ taskId }) => orch.beginTerminal(taskId),
+  endTerminal: ({ taskId }) => orch.endTerminal(taskId),
   destroyTask: async ({ taskId }) => {
     await orch.destroyTask(taskId);
     return true;

@@ -644,6 +644,25 @@ APP STARTUP      → podman unpause task-<id>       # only containers the app it
   path.
 - **Abandon** keeps the workspace dir (and its `signals.jsonl` audit log) until
   the human manually prunes.
+- **A human's terminal is the one other thing that thaws a container.** The
+  request header's Terminal action opens `podman exec -it <container> bash -lc
+  'cd /workspace/repo && exec bash'` in the reviewer's own emulator (which one is
+  an app setting, `terminalCommand`; the app spawns it). It thaws through the same
+  `ensureContainer` a turn uses — rebuild-on-unthawable path included — and then
+  *holds* the thaw: both freeze paths (a turn ending, a checks run finishing) skip
+  a container with a shell attached, because pausing under a live shell suspends
+  the human's prompt mid-keystroke. The last shell out re-freezes it the way a
+  finished turn would (`Orchestrator#beginTerminal`/`endTerminal`). Offered only
+  where a container exists — `WORKING`/`AWAITING_REVIEW`/`REBASING`.
+
+  Nothing about the guarantees above changes: it's the same container, the host
+  `.git` is still mounted read-only (G1), and the only route back into the host
+  repo is still Adopt/Merge. It *is* outside G4/G5's intent, though — the shell
+  inherits the container's forced commit identity, so a commit made by hand from
+  it is indistinguishable from the agent's. Accepted deliberately rather than
+  unsetting `GIT_AUTHOR_*`/`GIT_COMMITTER_*`: it's a throwaway clone, and a
+  reviewer who wants to fix something in place and let the agent carry on should
+  be able to.
 
 ---
 

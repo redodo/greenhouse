@@ -77,6 +77,12 @@ const now = () => Date.now();
 // stdout+stderr we keep (the tail, where failures usually are), and how often
 // a running check's partial output is persisted/broadcast for live tailing
 // (§"CI check output side sheet" below).
+// The lifecycles a task still has a live container and clone behind it in: an
+// integrated (ADOPTED/MERGED) request has neither, so anything that wants to run
+// something in the container — a checks run, the reviewer's own terminal — is
+// confined to these.
+const LIVE_CONTAINER_LIFECYCLES = ['WORKING', 'AWAITING_REVIEW', 'REBASING'];
+
 const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 const CHECK_OUTPUT_MAX = 16 * 1024;
 const CHECK_STREAM_INTERVAL_MS = 200;
@@ -2014,7 +2020,7 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     if (!task) return { checks: [] };
     // Only meaningful while a live container + clone exist.
-    if (!task.container || !['WORKING', 'AWAITING_REVIEW', 'REBASING'].includes(task.lifecycle)) {
+    if (!task.container || !LIVE_CONTAINER_LIFECYCLES.includes(task.lifecycle)) {
       return { checks: this.getChecks(taskId) };
     }
     this._checksBusy ||= new Set();
@@ -2114,7 +2120,15 @@ export class Orchestrator extends EventEmitter {
         // turn (falling back to the most recently enqueued one, by design,
         // for message attribution) so it's never falsy once a task has had a
         // turn at all — useless as an "is a turn active" check.
-        if (t2 && t2.run_state !== 'running' && t2.lifecycle === 'AWAITING_REVIEW' && !t2.paused) {
+        // ...and not while a human's terminal is attached to it (beginTerminal
+        // holds the thaw for as long as their shell lives, and re-freezes itself).
+        if (
+          t2 &&
+          t2.run_state !== 'running' &&
+          t2.lifecycle === 'AWAITING_REVIEW' &&
+          !t2.paused &&
+          !this._terminals?.has(taskId)
+        ) {
           await pause(container).catch(() => {});
         }
       } catch {
@@ -2128,6 +2142,80 @@ export class Orchestrator extends EventEmitter {
   // Renderer-triggered manual (re-)run from the Checks tab's "Run checks" button.
   async runChecks({ taskId }) {
     return this.runTaskChecks(taskId, { trigger: 'manual' });
+  }
+
+  // ---- the reviewer's own terminal into a task container -------------------
+  //
+  // Thaw the container and hand the app the podman argv for an interactive shell
+  // in the clone, for it to hand to the human's terminal emulator (the spawning
+  // is the app's job — it's the side that knows the platform, see
+  // app/src/main/terminal.ts). The thaw is *held* until endTerminal: re-freezing
+  // under a live shell would suspend the human's prompt mid-keystroke, so while
+  // a terminal is attached both freeze paths (a turn ending, a checks run
+  // finishing) skip this container and leave it to us — the same "one owner of
+  // the frozen state at a time" arrangement runTaskChecks has with runTurn.
+  // Refcounted: two open terminals on one request hold it once each.
+  async beginTerminal(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such request');
+    if (!task.container || !LIVE_CONTAINER_LIFECYCLES.includes(task.lifecycle)) {
+      throw new Error('this request has no live container to open a terminal in');
+    }
+    this._terminals ||= new Map();
+    const held = this._terminals.get(taskId);
+    if (held) held.count += 1;
+    else {
+      this._terminals.set(taskId, { count: 1 });
+      // Thaw via ensureContainer rather than a bare unpause: it also covers the
+      // container that can no longer be thawed at all (paused when the host went
+      // down — see its comment), rebuilding it from the /workspace mount instead
+      // of handing the human a shell into something dead.
+      try {
+        await this.ensureContainer(this.getTask(taskId));
+      } catch (e) {
+        this._terminals.delete(taskId);
+        throw e;
+      }
+    }
+    const container = this.getTask(taskId).container;
+    return {
+      container,
+      // `exec -it`: the emulator gives it the tty. `exec bash` so the shell the
+      // human types into is the process the emulator waits on.
+      argv: ['exec', '-it', container, 'bash', '-lc', 'cd /workspace/repo && exec bash'],
+    };
+  }
+
+  // The launched shell is gone: drop our hold and put the container back into
+  // the frozen state a finished turn would have left it in (runTurn's finally —
+  // `pause` while the long-lived claude process is alive so the next turn reuses
+  // its warm session, `stop` otherwise). Leaves it running when someone else
+  // still needs it thawed: a checks run in flight, or a turn actually running.
+  async endTerminal(taskId) {
+    const held = this._terminals?.get(taskId);
+    if (!held) return { held: 0 };
+    held.count -= 1;
+    if (held.count > 0) return { held: held.count };
+    this._terminals.delete(taskId);
+    const task = this.getTask(taskId);
+    if (!task?.container) return { held: 0 };
+    if (this._checksBusy?.has(taskId)) return { held: 0 };
+    // A human-paused task is frozen whatever its run_state says — pauseTask
+    // freezes it mid-turn, so leaving it thawed here would silently un-pause the
+    // agent. Otherwise a running turn owns the container and we leave it alone.
+    if (task.paused) {
+      await pause(task.container).catch(() => {});
+      return { held: 0 };
+    }
+    if (task.run_state === 'running') return { held: 0 };
+    const freeze =
+      task.run_state === 'blocked' ||
+      ['AWAITING_REVIEW', 'CLARIFYING', 'FAILED'].includes(task.lifecycle);
+    if (!freeze) return { held: 0 };
+    const live = this.liveSessions.get(taskId);
+    if (live?.alive) await pause(task.container).catch(() => {});
+    else await stop(task.container).catch(() => {});
+    return { held: 0 };
   }
 
   // Mark/unmark a file as "viewed" in the review, keyed by a content hash the
@@ -3461,11 +3549,14 @@ export class Orchestrator extends EventEmitter {
         // for an in-flight CI run (submit_for_review kicks one off right
         // before this turn ends) — freezing mid-exec would hang the check
         // against a paused cgroup for the rest of its CHECK_TIMEOUT_MS. That
-        // run's own finally block re-freezes once it's done.
+        // run's own finally block re-freezes once it's done. Skipped for the same
+        // reason while a human has a terminal attached to this container
+        // (beginTerminal) — freezing under a live shell suspends their prompt.
         if (
           (['AWAITING_REVIEW', 'CLARIFYING', 'FAILED'].includes(t2.lifecycle) || t2.run_state === 'blocked') &&
           t2.container &&
-          !this._checksBusy?.has(task.id)
+          !this._checksBusy?.has(task.id) &&
+          !this._terminals?.has(task.id)
         ) {
           const live = this.liveSessions.get(task.id);
           if (live?.alive) await pause(t2.container).catch(() => {});
