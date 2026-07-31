@@ -2,7 +2,18 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronIcon, CodeIcon, FileIcon, FileImageIcon, FileTextIcon, FolderIcon, FolderOpenIcon } from './icons';
 import { langFor } from './highlight';
-import type { LocCounts } from './env';
+import type { FileStats } from './env';
+import {
+  addSums,
+  emptySums,
+  formatMetric,
+  heatFor,
+  metricById,
+  percentileLabel,
+  sumsForFile,
+  type MetricId,
+  type StatSums,
+} from './codebase-metrics';
 
 type TreeFile = { type: 'file'; name: string; path: string };
 type TreeDir = { type: 'dir'; name: string; path: string; children: TreeNode[] };
@@ -62,54 +73,61 @@ function FileTypeIcon({ path }: { path: string }): React.ReactElement {
   return <FileIcon />;
 }
 
-// A row's line counts: one file's, or a directory's summed over every file
-// beneath it (`files` = how many of those actually had a count, so the tooltip
-// can say what the sum is over — binary/oversized files carry none).
-type RowLoc = { code: number; comment: number; blank: number; files: number; language?: string };
+// A row's statistics: one file's, or a directory's summed over every file
+// beneath it (`files` = how many of those actually had numbers, so the hover
+// card can say what the sum is over — files scc doesn't count carry none).
+type RowStats = StatSums & { language?: string; dir: boolean };
 
-// Sum each directory's descendants once, bottom-up, into a path→counts map the
+// Sum each directory's descendants once, bottom-up, into a path→sums map the
 // rows then read by path — rather than having every directory row walk its own
 // subtree on each render (quadratic on a deep tree, and re-run on every expand).
-function sumLoc(nodes: TreeNode[], loc: Record<string, LocCounts>, out: Map<string, RowLoc>): RowLoc {
-  const total: RowLoc = { code: 0, comment: 0, blank: 0, files: 0 };
+// Summing the raw fields rather than the displayed metric is what lets the
+// dropdown switch statistic without re-walking the tree.
+function sumStats(nodes: TreeNode[], stats: Record<string, FileStats>, out: Map<string, RowStats>): StatSums {
+  const total = emptySums();
   for (const n of nodes) {
-    let own: RowLoc | null = null;
+    let own: RowStats | null = null;
     if (n.type === 'dir') {
-      const sum = sumLoc(n.children, loc, out);
-      // A directory with nothing countable under it (only images, say, or the
-      // counts haven't arrived) gets no badge rather than a bare "0".
-      own = sum.files ? sum : null;
+      const sum = sumStats(n.children, stats, out);
+      // A directory with nothing counted under it (only images, say, or the
+      // numbers haven't arrived) gets no badge rather than a bare "0".
+      own = sum.files ? { ...sum, dir: true } : null;
     } else {
-      const c = loc[n.path];
-      if (c) own = { code: c.code, comment: c.comment, blank: c.blank, files: 1, language: c.language };
+      const c = stats[n.path];
+      if (c) own = { ...sumsForFile(c), language: c.language, dir: false };
     }
     if (!own) continue;
     out.set(n.path, own);
-    total.code += own.code;
-    total.comment += own.comment;
-    total.blank += own.blank;
-    total.files += own.files;
+    addSums(total, own);
   }
   return total;
 }
 
-// Compact enough to sit in a narrow sidebar without ever wrapping the row:
-// exact under 1000, then 1 decimal of k/M below ten of that unit (1.2k, 12k,
-// 1.4M). The tooltip carries the exact figures.
-function fmtLoc(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1e6) return n < 10_000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`;
-  return n < 1e7 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e6)}M`;
-}
-
-// The right-aligned count on a row, with the full cloc breakdown on hover.
+// The right-aligned number on a row — the selected statistic — with *every*
+// statistic on hover, so switching the dropdown changes what you scan by
+// without changing what you can find out about a row.
 // Portaled to <body> like ActivityPane's token tooltip — the tree scrolls and
 // clips, so an in-flow tooltip would be cut off at the sidebar's edge — and
 // pointer-events:none so it never steals the row's own hover/click.
-function LocBadge({ loc, isDir }: { loc: RowLoc; isDir: boolean }): React.ReactElement {
+function StatBadge({
+  stats,
+  isDir,
+  metric,
+  rank,
+}: {
+  stats: RowStats;
+  isDir: boolean;
+  metric: MetricId;
+  // Where this row sits in its own population (files against files, directories
+  // against directories) for the selected statistic — the shading's input, and
+  // spelled out in words on the card so colour never carries it alone.
+  rank: string;
+}): React.ReactElement {
   const ref = useRef<HTMLSpanElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const total = loc.code + loc.comment + loc.blank;
+  const active = metricById(metric);
+  const repeated = Math.max(0, stats.code - stats.uloc);
+  const commentShare = stats.code + stats.comment ? (100 * stats.comment) / (stats.code + stats.comment) : 0;
   return (
     <span
       className="tree-loc"
@@ -117,14 +135,14 @@ function LocBadge({ loc, isDir }: { loc: RowLoc; isDir: boolean }): React.ReactE
       onMouseEnter={() => {
         const r = ref.current?.getBoundingClientRect();
         if (!r) return;
-        // Below the count, or above it for the last rows on screen — the card is
-        // ~130px tall (5 rows) and the tree runs to the bottom of the window.
+        // Below the number, or above it for the last rows on screen — the card is
+        // ~200px tall (8 rows) and the tree runs to the bottom of the window.
         const below = r.bottom + 6;
-        setPos({ top: below + 130 > window.innerHeight ? r.top - 136 : below, left: r.left });
+        setPos({ top: below + 200 > window.innerHeight ? r.top - 206 : below, left: r.left });
       }}
       onMouseLeave={() => setPos(null)}
     >
-      {fmtLoc(loc.code)}
+      {formatMetric(active.value(stats), active.format)}
       {pos &&
         createPortal(
           <div className="loc-tooltip" style={{ top: pos.top, left: pos.left }} role="tooltip">
@@ -132,22 +150,30 @@ function LocBadge({ loc, isDir }: { loc: RowLoc; isDir: boolean }): React.ReactE
               {isDir ? (
                 <>
                   <dt>Files</dt>
-                  <dd>{loc.files.toLocaleString()}</dd>
+                  <dd>{stats.files.toLocaleString()}</dd>
                 </>
               ) : (
                 <>
                   <dt>Language</dt>
-                  <dd>{loc.language}</dd>
+                  <dd>{stats.language}</dd>
                 </>
               )}
               <dt>Code</dt>
-              <dd>{loc.code.toLocaleString()}</dd>
+              <dd>{stats.code.toLocaleString()}</dd>
               <dt>Comment</dt>
-              <dd>{loc.comment.toLocaleString()}</dd>
+              <dd>{stats.comment.toLocaleString()}</dd>
               <dt>Blank</dt>
-              <dd>{loc.blank.toLocaleString()}</dd>
+              <dd>{stats.blank.toLocaleString()}</dd>
               <dt>Total lines</dt>
-              <dd>{total.toLocaleString()}</dd>
+              <dd>{stats.lines.toLocaleString()}</dd>
+              <dt>Comment share</dt>
+              <dd>{formatMetric(commentShare, 'percent')}</dd>
+              <dt>Complexity</dt>
+              <dd>{stats.complexity.toLocaleString()}</dd>
+              <dt>Repeated</dt>
+              <dd>{repeated.toLocaleString()}</dd>
+              <dt>{active.label}</dt>
+              <dd>{rank}</dd>
             </dl>
           </div>,
           document.body,
@@ -163,7 +189,10 @@ function TreeRow({
   onToggle,
   cursor,
   onSelectFile,
-  locByPath,
+  statsByPath,
+  metric,
+  heatByPath,
+  shading,
 }: {
   node: TreeNode;
   depth: number;
@@ -173,24 +202,34 @@ function TreeRow({
   // open file, carries the .active highlight so j/k is visible on folders too.
   cursor: string | null;
   onSelectFile: (path: string) => void;
-  // path → line counts (files and directories alike); a path is missing while
-  // the counts are still loading, or when nothing under it could be counted.
-  locByPath: Map<string, RowLoc>;
+  // path → summed statistics (files and directories alike); a path is missing
+  // while the numbers are still loading, or when nothing under it was counted.
+  statsByPath: Map<string, RowStats>;
+  metric: MetricId;
+  // path → how hot this row is (0 = plain) and how to say why, for the selected
+  // statistic. Computed once per (tree, statistic) by the component below.
+  heatByPath: Map<string, { heat: number; rank: string }>;
+  shading: boolean;
 }): React.ReactElement {
   const indent = { paddingLeft: 8 + depth * 14 };
-  const loc = locByPath.get(node.path);
+  const stats = statsByPath.get(node.path);
+  const hot = heatByPath.get(node.path);
+  // A CSS variable rather than a colour: styles.css owns the ramp, so it stays
+  // themeable and light-mode-correct without the component knowing any palette.
+  // With shading off the variable is simply absent and the ramp falls back to 0.
+  const rowStyle = shading && hot?.heat ? { ...indent, ['--stat-heat' as string]: String(hot.heat) } : indent;
   if (node.type === 'file') {
     return (
       <div
         className={`tree-row tree-file ${cursor === node.path ? 'active' : ''}`}
-        style={indent}
+        style={rowStyle}
         onClick={() => onSelectFile(node.path)}
       >
         <span className="tree-icon">
           <FileTypeIcon path={node.path} />
         </span>
         <span className="tree-label">{node.name}</span>
-        {loc && <LocBadge loc={loc} isDir={false} />}
+        {stats && <StatBadge stats={stats} isDir={false} metric={metric} rank={hot?.rank ?? '—'} />}
       </div>
     );
   }
@@ -199,13 +238,13 @@ function TreeRow({
     <>
       <div
         className={`tree-row tree-dir ${cursor === node.path ? 'active' : ''}`}
-        style={indent}
+        style={rowStyle}
         onClick={() => onToggle(node.path)}
       >
         <ChevronIcon className={`tree-chevron ${isOpen ? 'open' : ''}`} />
         <span className="tree-icon">{isOpen ? <FolderOpenIcon /> : <FolderIcon />}</span>
         <span className="tree-label">{node.name}</span>
-        {loc && <LocBadge loc={loc} isDir />}
+        {stats && <StatBadge stats={stats} isDir metric={metric} rank={hot?.rank ?? '—'} />}
       </div>
       {isOpen &&
         node.children.map((c) => (
@@ -217,7 +256,10 @@ function TreeRow({
             onToggle={onToggle}
             cursor={cursor}
             onSelectFile={onSelectFile}
-            locByPath={locByPath}
+            statsByPath={statsByPath}
+            metric={metric}
+            heatByPath={heatByPath}
+            shading={shading}
           />
         ))}
     </>
@@ -237,6 +279,8 @@ export default function CodebaseTree({
   onSelectFile,
   expanded,
   onToggle,
+  metric,
+  shading,
 }: {
   projectId: string | null;
   // The tab's selected revision (null = working tree); the file list is fetched
@@ -246,6 +290,14 @@ export default function CodebaseTree({
   onSelectFile: (path: string) => void;
   expanded: Set<string>;
   onToggle: (path: string) => void;
+  // Which statistic the rows show, picked in the sidebar's dropdown. Only the
+  // *display* depends on it — the raw sums behind it are metric-agnostic, so
+  // switching costs a re-render, not a re-fetch.
+  metric: MetricId;
+  // Whether to tint the rows at the far end of that statistic. Off still ranks
+  // every row (the hover card keeps naming the percentile) — it just stops
+  // painting, so the tree reads as a plain file list again.
+  shading: boolean;
 }): React.ReactElement {
   const [files, setFiles] = useState<string[] | null>(null);
 
@@ -263,29 +315,58 @@ export default function CodebaseTree({
     };
   }, [projectId, revision]);
 
-  // Line counts arrive in a second, independent request: counting every file in
-  // the tree is O(repo) work, so the tree paints from the (cheap) file list
-  // first and the counts appear when they land instead of holding the whole
-  // sidebar behind them. A failure leaves the rows countless, nothing more.
-  const [loc, setLoc] = useState<Record<string, LocCounts>>({});
+  // Statistics arrive in a second, independent request: one `scc` run over the
+  // tree, so the tree paints from the (cheap) file list first and the numbers
+  // appear when they land instead of holding the whole sidebar behind them.
+  // `statsError` is the one failure worth naming — scc not being installed —
+  // because otherwise every row is silently numberless with no way to tell why.
+  const [stats, setStats] = useState<Record<string, FileStats>>({});
+  const [statsError, setStatsError] = useState<string | null>(null);
   useEffect(() => {
-    setLoc({});
+    setStats({});
+    setStatsError(null);
     if (!projectId) return;
     let cancelled = false;
     window.api.codebaseLoc(projectId, revision).then((res) => {
-      if (!cancelled) setLoc(res?.files ?? {});
-    }).catch(() => {});
+      if (cancelled) return;
+      setStats(res?.files ?? {});
+      setStatsError(res?.error ?? null);
+    }).catch((err) => {
+      if (!cancelled) setStatsError(String(err?.message || err));
+    });
     return () => {
       cancelled = true;
     };
   }, [projectId, revision]);
 
   const tree = useMemo(() => buildTree(files ?? []), [files]);
-  const locByPath = useMemo(() => {
-    const out = new Map<string, RowLoc>();
-    sumLoc(tree, loc, out);
+  const statsByPath = useMemo(() => {
+    const out = new Map<string, RowStats>();
+    sumStats(tree, stats, out);
     return out;
-  }, [tree, loc]);
+  }, [tree, stats]);
+
+  // Shading, recomputed only when the tree or the selected statistic changes.
+  // Files are ranked against files and directories against directories: a
+  // directory's sum is always near the top of a mixed ranking, which would leave
+  // every folder hot and say nothing. Expanded/collapsed state deliberately
+  // doesn't enter into it — a row's colour shouldn't change because a sibling
+  // folder was opened.
+  const heatByPath = useMemo(() => {
+    const m = metricById(metric);
+    const fileValues: number[] = [];
+    const dirValues: number[] = [];
+    for (const s of statsByPath.values()) (s.dir ? dirValues : fileValues).push(m.value(s));
+    fileValues.sort((a, b) => a - b);
+    dirValues.sort((a, b) => a - b);
+    const out = new Map<string, { heat: number; rank: string }>();
+    for (const [path, s] of statsByPath) {
+      const scale = s.dir ? dirValues : fileValues;
+      const v = m.value(s);
+      out.set(path, { heat: heatFor(scale, v, m.direction), rank: percentileLabel(scale, v) });
+    }
+    return out;
+  }, [statsByPath, metric]);
   const rootRef = useRef<HTMLDivElement>(null);
   // Row (file or dir) under the keyboard cursor. Distinct from the open file
   // (`selectedFile`) because the cursor can sit on a folder; it follows the
@@ -356,6 +437,15 @@ export default function CodebaseTree({
 
   return (
     <div className="tree" ref={rootRef}>
+      {/* Named, not swallowed: without scc there are no numbers at all, and the
+          fix is one install away — the same courtesy the review's peek pays when
+          a project has no language server configured. */}
+      {statsError && (
+        <div className="tree-stats-error" role="status">
+          No statistics: {statsError}. Install{' '}
+          <code>scc</code> (github.com/boyter/scc) and reopen this tab.
+        </div>
+      )}
       {tree.map((n) => (
         <TreeRow
           key={n.path}
@@ -365,7 +455,10 @@ export default function CodebaseTree({
           onToggle={toggleDir}
           cursor={cursor}
           onSelectFile={selectFile}
-          locByPath={locByPath}
+          statsByPath={statsByPath}
+          metric={metric}
+          heatByPath={heatByPath}
+          shading={shading}
         />
       ))}
     </div>

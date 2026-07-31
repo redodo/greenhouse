@@ -53,6 +53,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseScroll', { projectId, scrollTop }),
   saveCodebaseRevision: (projectId: string, revision: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseRevision', { projectId, revision }),
+  saveCodebaseMetric: (projectId: string, metric: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseMetric', { projectId, metric }),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
   // `prefill` opens the compose form with its title/request text already filled
   // in (the review peek's "set this up for me" button).

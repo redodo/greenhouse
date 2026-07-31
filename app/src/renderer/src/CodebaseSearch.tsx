@@ -3,6 +3,7 @@ import type { CodebaseSearchResponse } from './env';
 import { SearchIcon } from './icons';
 import SearchResults, { fileMatchKey, hitKey } from './search-results';
 import CodebaseRevisionPicker from './CodebaseRevisionPicker';
+import { METRICS, metricById, type MetricId } from './codebase-metrics';
 
 // The Codebase tab's search header (a home for more scope/filter controls
 // later) plus the ripgrep results list it drives. Search is real-time: results
@@ -18,6 +19,10 @@ export default function CodebaseSearch({
   projectId,
   revision,
   onRevisionChange,
+  metric,
+  onMetricChange,
+  shading,
+  onShadingChange,
   onOpen,
   children,
 }: {
@@ -26,6 +31,16 @@ export default function CodebaseSearch({
   // so switching revision re-runs any active search over the new tree.
   revision: string | null;
   onRevisionChange: (revision: string | null) => void;
+  // Which statistic the file tree shows on its rows. Lives here rather than in
+  // the tree because it belongs with the other tree-wide scope controls (the
+  // revision picker, the search box) — all three answer "what am I looking at".
+  metric: MetricId;
+  onMetricChange: (metric: MetricId) => void;
+  // Whether the tree tints rows by where they sit in the distribution. A view
+  // preference, not project data, so App.tsx keeps it in localStorage next to
+  // the sidebar width rather than on the project row.
+  shading: boolean;
+  onShadingChange: (shading: boolean) => void;
   onOpen: (path: string, line: number) => void;
   children: React.ReactNode;
 }): React.ReactElement {
@@ -192,6 +207,35 @@ export default function CodebaseSearch({
             </button>
           )}
         </label>
+        {/* Under the search box, because these scope the tree the same way the
+            two controls above it do. Both hidden while a search is running: the
+            results list has no per-row statistic to switch or shade. */}
+        {!active && (
+          <>
+            <label className="codebase-metric">
+              <span className="codebase-metric-label">Show</span>
+              <select
+                className="codebase-metric-select"
+                value={metric}
+                title={metricById(metric).hint}
+                onChange={(e) => onMetricChange(e.target.value as MetricId)}
+              >
+                {METRICS.map((m) => (
+                  <option key={m.id} value={m.id} title={m.hint}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label
+              className="codebase-shade-toggle"
+              title="Tint the rows at the far end of the selected statistic. The number and the hover card say the same thing without colour."
+            >
+              <input type="checkbox" checked={shading} onChange={(e) => onShadingChange(e.target.checked)} />
+              Shade outliers
+            </label>
+          </>
+        )}
       </div>
 
       {!active && children}

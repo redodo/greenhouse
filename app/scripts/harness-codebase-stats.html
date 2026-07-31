@@ -1,0 +1,31 @@
+<!doctype html>
+<!--
+  Interactive harness for the Codebase sidebar's statistics (CodebaseSearch.tsx's
+  metric picker over CodebaseTree.tsx): the real components in the real .sidebar
+  chrome, driven by the real per-file numbers `scc` reports for this repo, so the
+  picker, the row numbers and the hover breakdown can be captured without a live
+  orchestrator or a project. ./harness-codebase-stats.data.js (the numbers) and
+  ./harness-codebase-stats.bundle.js are both generated on the fly by
+  scripts/screenshot-codebase-stats.sh (gitignored); neither is checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        display: flex;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-codebase-stats.data.js"></script>
+    <script src="./harness-codebase-stats.bundle.js"></script>
+  </body>
+</html>

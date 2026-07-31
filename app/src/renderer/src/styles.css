@@ -1671,6 +1671,53 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin: 2px 0 0;
   font-size: 12px;
 }
+/* Shading toggle — sits under the statistic picker it modifies. Compact 12px
+   label + native checkbox, like the review file header's "Viewed". */
+.codebase-shade-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.codebase-shade-toggle input {
+  width: auto;
+  margin: 0;
+}
+
+/* Statistic picker — under the search field, scoping the tree's row numbers the
+   way the two controls above it scope which tree. Same compact 12px scale as the
+   revision button, not the 14px .field select of the modals. */
+.codebase-metric {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.codebase-metric-label {
+  flex: 0 0 auto;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-tint);
+}
+.codebase-metric-select {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 4px 6px;
+  font-size: 12px;
+  font-family: inherit;
+}
+.codebase-metric-select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .codebase-search-field {
   display: flex;
   align-items: center;
@@ -6443,6 +6490,17 @@ code {
     animation: none;
   }
 }
+/* Percentile shading for the selected statistic (--stat-heat, 0..1, set inline
+   by CodebaseTree). An inset shadow rather than a background, so it composes
+   with the hover/active backgrounds below instead of being reset by them; and
+   mixed from --accent, so every theme and light mode get the tint for free.
+   Only the tail of the distribution is ever shaded (codebase-metrics.ts), so a
+   tinted row means something — and the number beside it, plus the percentile the
+   hover card names, carry the same information without colour. */
+.tree-row {
+  box-shadow: inset 0 0 0 999px
+    color-mix(in srgb, var(--accent) calc(var(--stat-heat, 0) * 20%), transparent);
+}
 .tree-row:hover {
   background: var(--panel2);
 }
@@ -6487,6 +6545,22 @@ code {
 .tree-row.active .tree-loc {
   color: var(--muted);
 }
+/* No statistics at all (scc missing/failed) — one quiet line at the top of the
+   tree naming the fix, not a modal and not a silent blank column. */
+.tree-stats-error {
+  margin: var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.tree-stats-error code {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
 /* Same portaled hover card as .token-tooltip, in the neutral panel palette
    (this sits over the sidebar, not the activity box's orange chrome). */
 .loc-tooltip {

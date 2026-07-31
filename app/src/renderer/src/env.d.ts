@@ -301,6 +301,7 @@ export type Project = {
   codebase_active_file: string | null; // last file selected in the Codebase tab
   codebase_scroll_top: number | null; // codebase file viewer scrollTop, restored across restarts
   codebase_revision: string | null; // Codebase tab's selected revision (branch/commit); null/@worktree = working tree
+  codebase_metric: string | null; // Codebase tab's selected tree statistic (codebase-metrics.ts MetricId); null = code lines
   sort_order: number; // nav-rail position, manually reorderable (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown)
   memories_enabled: number; // 0/1 — Claude Code auto-memory persisted across this project's tasks
   request_query_enabled: number; // 0/1 — agents may look up this project's other requests (find_requests)
@@ -410,18 +411,28 @@ export type CodebaseFile = {
   content: string;
 };
 
-// cloc-style counts for one file (orchestrator/src/cloc.js). Files with no
-// count at all (binary, oversized, unreadable) are absent from the map rather
-// than present with zeroes.
-export type LocCounts = {
+// One file's statistics as `scc` reports them (orchestrator/src/scc.js). Files
+// scc doesn't count are absent from the map rather than present with zeroes.
+// `complexity` is scc's own keyword-based estimate (no parser); `uloc` is unique
+// lines, so `code - uloc` is repetition within the file.
+export type FileStats = {
   language: string;
+  lines: number;
   code: number;
   comment: number;
   blank: number;
+  complexity: number;
+  uloc: number;
+  bytes: number;
+  generated: boolean;
+  minified: boolean;
 };
 
 export type CodebaseLoc = {
-  files: Record<string, LocCounts>;
+  files: Record<string, FileStats>;
+  // Set instead of counts when scc couldn't run at all (not installed, or it
+  // failed) — the sidebar shows this rather than silently dropping every number.
+  error?: string;
 };
 
 export type CodebaseSearchResult = {
@@ -522,6 +533,7 @@ declare global {
       saveCodebaseActiveFile(projectId: string, filePath: string): Promise<void>;
       saveCodebaseScroll(projectId: string, scrollTop: number): Promise<void>;
       saveCodebaseRevision(projectId: string, revision: string | null): Promise<void>;
+      saveCodebaseMetric(projectId: string, metric: string): Promise<void>;
       openTaskWindow(taskId: string): void;
       openNewRequest(projectId: string, prefill?: { title?: string; text?: string }): void;
       openConfigWindow(): void;

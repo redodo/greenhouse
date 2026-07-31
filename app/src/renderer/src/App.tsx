@@ -18,6 +18,7 @@ import { LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
+import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
 import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon } from './icons';
 
@@ -564,6 +565,19 @@ export default function App(): React.ReactElement {
   // The Codebase tab's selected revision (null = live working tree), per
   // project — drives the tree/search/file-view (and the LSP peek through them).
   const [codebaseRevision, setCodebaseRevision] = useState<string | null>(null);
+  // Which statistic the Codebase tree shows on its rows, per project and
+  // persisted like the revision beside it (project.codebase_metric).
+  const [codebaseMetric, setCodebaseMetric] = useState<MetricId>(DEFAULT_METRIC);
+  // Whether that statistic also tints the rows. Unlike the statistic itself this
+  // is a view preference rather than something about the project, so it lives in
+  // localStorage and applies across projects — same reasoning as sidebarW above.
+  const [codebaseShading, setCodebaseShading] = useState<boolean>(
+    () => localStorage.getItem('codebaseShading') !== 'off',
+  );
+  const changeCodebaseShading = useCallback((on: boolean) => {
+    setCodebaseShading(on);
+    localStorage.setItem('codebaseShading', on ? 'on' : 'off');
+  }, []);
   // Per-project scroll offset of the request list, restored below whenever
   // the Requests tab (re)mounts it — the list fully unmounts while the
   // Codebase tab is active, and is shared across projects, so without this
@@ -648,6 +662,7 @@ export default function App(): React.ReactElement {
     setCodebaseFile(projects[id]?.codebase_active_file ?? null);
     setCodebaseExpanded(parseExpandedDirs(projects[id]?.codebase_expanded_dirs));
     setCodebaseRevision(projects[id]?.codebase_revision ?? null);
+    setCodebaseMetric((projects[id]?.codebase_metric as MetricId) ?? DEFAULT_METRIC);
   };
 
   useEffect(() => {
@@ -703,6 +718,7 @@ export default function App(): React.ReactElement {
           setCodebaseFile(pmap[restoredProject].codebase_active_file ?? null);
           setCodebaseExpanded(parseExpandedDirs(pmap[restoredProject].codebase_expanded_dirs));
           setCodebaseRevision(pmap[restoredProject].codebase_revision ?? null);
+          setCodebaseMetric((pmap[restoredProject].codebase_metric as MetricId) ?? DEFAULT_METRIC);
         }
         settingsLoaded.current = true;
       },
@@ -1115,6 +1131,20 @@ export default function App(): React.ReactElement {
     [selectedProject],
   );
 
+  const changeCodebaseMetric = useCallback(
+    (metric: MetricId) => {
+      setCodebaseMetric(metric);
+      if (!selectedProject) return;
+      setProjects((prev) => {
+        const p = prev[selectedProject];
+        if (!p || (p.codebase_metric ?? null) === metric) return prev;
+        return { ...prev, [selectedProject]: { ...p, codebase_metric: metric } };
+      });
+      window.api.saveCodebaseMetric(selectedProject, metric);
+    },
+    [selectedProject],
+  );
+
   // Persist which project/tab is open — the one part of "the opened page"
   // that isn't any single task/project's own data (see settings.js) — gated
   // on settingsLoaded so this doesn't overwrite the persisted values with
@@ -1273,6 +1303,10 @@ export default function App(): React.ReactElement {
                 projectId={selectedProject}
                 revision={codebaseRevision}
                 onRevisionChange={changeCodebaseRevision}
+                metric={codebaseMetric}
+                onMetricChange={changeCodebaseMetric}
+                shading={codebaseShading}
+                onShadingChange={changeCodebaseShading}
                 onOpen={openCodebaseHit}
               >
                 <CodebaseTree
@@ -1282,6 +1316,8 @@ export default function App(): React.ReactElement {
                   onSelectFile={selectCodebaseFile}
                   expanded={codebaseExpanded}
                   onToggle={toggleCodebaseDir}
+                  metric={codebaseMetric}
+                  shading={codebaseShading}
                 />
               </CodebaseSearch>
             </Suspense>

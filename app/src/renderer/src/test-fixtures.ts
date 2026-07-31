@@ -186,6 +186,7 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     codebase_active_file: null,
     codebase_scroll_top: null,
     codebase_revision: null,
+    codebase_metric: null,
     sort_order: 0,
     memories_enabled: 0,
     request_query_enabled: 1,

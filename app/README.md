@@ -249,7 +249,7 @@ bash scripts/screenshot-snippet-request.sh out.gif                    # select c
 bash scripts/screenshot-sheet-close.sh out.gif                       # that stack closing, beside how it closed before the scrim tracked it
 bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
 bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules
-bash scripts/screenshot-codebase-loc.sh out.png                      # the Codebase tree's LOC counts + the cloc breakdown on hover
+bash scripts/screenshot-codebase-stats.sh out.png                    # the Codebase tree's statistic picker, its shading (on and off) and the hover breakdown
 bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root
 bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
@@ -317,12 +317,22 @@ revision selector on a task file (clone → the project's `main`) and the back
 control on the first sheet of a stack — writing `-open.png` / `-menu.png` /
 `-main.png`; its harness page (`scripts/harness-file-rev.html`) is also fine to
 serve as a live demo once its bundle is built.
-`screenshot-codebase-loc.sh` is stills-only too — the Codebase tree with its
-per-row line counts, plus `-file-tip.png` / `-dir-tip.png` for the cloc
-breakdown a hovered count reveals (a file's, and a directory's sum). Its numbers
-aren't fixtures: the script runs the orchestrator's own counter
-(`orchestrator/src/cloc.js`) over this repo and feeds the result in as the two
-IPC calls the tree makes. Its capture stays at `deviceScaleFactor: 1` — at 2 the
+`screenshot-codebase-stats.sh` is stills-only too — the Codebase sidebar's
+statistic picker over the tree, plus `-file-tip.png` / `-dir-tip.png` for the
+breakdown a hovered number reveals (a file's, and a directory's sum) and
+`-repeated.png` for the same tree after the picker switches to another statistic —
+which is also the capture to check the percentile shading in, since the tint moves
+with the selected statistic — and `-unshaded.png` for the same tree with the
+shading toggle off (the script asserts rows really were tinted before the click and
+really aren't after, since "no tint" and "captured the wrong thing" look identical
+in a PNG). `HARNESS_MODE=light` is worth a second run: the ramp is `color-mix`ed
+from `--accent`, so light mode is where it can go wrong.
+Its numbers aren't fixtures: the script runs the orchestrator's own `scc` wrapper
+(`orchestrator/src/scc.js`) over this repo and feeds the result in as the IPC
+calls the components make, so it needs `scc` on PATH like the app does. It also
+scrolls a row into view before hovering it — the picker/search/revision header
+above the tree pushes deep rows past the viewport, and a mouse event dispatched
+outside the viewport hovers nothing. Its capture stays at `deviceScaleFactor: 1` — at 2 the
 emulated viewport and the real surface disagree, so hovers land on the wrong row
 and the portaled tooltip misses the capture entirely.
 

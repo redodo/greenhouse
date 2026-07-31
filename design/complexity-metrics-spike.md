@@ -1,7 +1,7 @@
 # Spike: complexity metrics in the Codebase tool
 
-**Status:** exploration / decision-support. Not a committed design, and nothing
-in it is implemented. Written in response to the request: *"Let's write a spike
+**Status:** exploration / decision-support, now partly built (see **Partly
+built** below). Written in response to the request: *"Let's write a spike
 on what complexity metrics we could integrate into the Codebase tool. This needs
 to guide humans to find AI slop and overall badly written code."* Read
 [`code-rendering-spike.md`](./code-rendering-spike.md) (how the Codebase tab and
@@ -26,6 +26,17 @@ ones than I expected, and they change the plan.
 Numbers come from two rounds of measurement on **this repo at `ee0cb8c`** plus
 the TypeScript compiler as a large-repo control; §11 gives the algorithms, tool
 versions and commands.
+
+**Partly built.** Step 1 of §10 is done, in the direction review chose: `scc` is
+now the Codebase tab's only counter (`orchestrator/src/scc.js` — the hand-written
+cloc reimplementation this doc kept citing is deleted), it reports code/comment/
+blank/complexity/ULOC per file, and the sidebar has a **statistic picker** under
+the search box that switches what the tree's rows show (`codebase-metrics.ts`,
+`CodebaseSearch.tsx`). It runs host-side, from PATH, like the `rg` the codebase
+search already needs — the container placement §4.6 argues for is still the right
+answer for the *engines that don't exist on a host yet* (`cccc`), and is not built.
+Rows are **shaded by percentile** for the selected statistic, per §9. Function-level
+statistics and the file-view gutter are not built.
 
 ---
 
@@ -131,8 +142,8 @@ bad.
 
 | Piece | Where | What it means for metrics |
 |---|---|---|
-| A per-file walk of the tree, at working-tree **or** any revision | `orchestrator/src/cloc.js` `countTree()` | Already chunked (200 files) and yields to the event loop between chunks so it can't stall the turn scheduler. |
-| Comment/string-aware stripping, per language | `cloc.js` `stripComments()` / `LANGS` | ~60 extensions' comment syntax, already correct. |
+| A per-file walk of the tree, at working-tree **or** any revision | `orchestrator/src/scc.js` `countTree()` | One `scc` run per (project, revision); a revision is extracted with `git archive` first and its result memoized, since a commit's tree can't change. |
+| Language attribution and comment/blank classification | `scc` itself, 358 languages | Was a hand-maintained per-extension table (`cloc.js`, deleted); now the tool's problem. |
 | A one-shot IPC returning `path → numbers` for the whole tree | `orchestrator.js` `codebaseLoc()` → `bin/server.js` → `preload/index.ts` | The delivery channel. A metrics call is the same shape with a wider value type. |
 | A right-aligned badge per row with a hover breakdown | `CodebaseTree.tsx` `LocBadge`, `sumLoc`, `fmtLoc` | The display surface, including directory roll-up and a portaled tooltip already rendering a 5-row `<dl>`. |
 | A read-only container per `(repo, revision)` from the **project's** image | `orchestrator/src/lsp.js` `LspManager` | The pattern for running *anything* against a revision without trusting it near the host. §4.6 reuses it. |
@@ -287,8 +298,8 @@ But three of its other columns are worth having for nearly free:
 - **`Generated` / `Minified`** flags, and a per-file **`Hash`** — the first two
   keep generated files out of the gradient, the third is a ready-made cache key
   for §8.
-- Language attribution for 358 languages, which is strictly better than
-  `cloc.js`'s hand-maintained `LANGS` table.
+- Language attribution for 358 languages, which is strictly better than the
+  hand-maintained per-extension table it replaced.
 
 ### 4.4 The ones I'd not reach for first
 
@@ -348,8 +359,9 @@ discover and a feature people would have to opt into.
 Where they *run* should be the same place the LSP already runs: a read-only
 container per `(repo, revision)` from the project's derived image, tree mounted
 at `/workspace/repo` (`lsp.js`). That keeps the host free of new dependencies —
-`cloc.js` avoided shelling out to `cloc` precisely because it isn't installed on
-most machines — and it means a project that adds its own analyzer (§5) gets it
+the counter this replaced avoided shelling out to `cloc` precisely because *that*
+isn't installed on most machines (`scc`, being one static binary, is a much
+smaller ask — and as built the tab asks for it by name when it's missing) — and it means a project that adds its own analyzer (§5) gets it
 run in the image it already controls, next to the defaults.
 
 Both halves of that are checked rather than assumed. This layer builds on
@@ -657,6 +669,21 @@ The first draft said "compute duplication on demand". The review disagreed —
 disagreement is cheap to settle in the review's favor: there is no performance
 reason to be lazy about this.
 
+**What the built path costs, measured** (and the reason §8's proactive index is
+still the right shape — the numbers below are per *view*, recomputed each time the
+tab opens on the working tree):
+
+| Tree | Working tree | Revision, cold | Revision, warm |
+|---|---|---|---|
+| This repo (316 files, 70k lines) | 35 ms | 92 ms | 0.1 ms |
+| `microsoft/TypeScript` (52k files, 3.4M lines) | 2.4 s | **7.5 s** | ~0 ms |
+
+The working tree is never memoized (it changes under us); a revision is memoized
+because a commit's tree can't. Cold-revision cost is almost entirely `git archive`
++ `tar` materializing the tree for scc to walk — 7.5 s on a 3.4M-line monorepo is
+the honest ceiling of the shortcut this took, and the thing §8's store would
+remove by indexing on `HEAD` moves instead of on tab opens.
+
 **What a full index costs, measured:**
 
 | Tree | `cccc` | `jscpd` | `scc` | Total |
@@ -699,8 +726,9 @@ design follows:
    `HEAD` move is fine for a long time, and it avoids a stateful index that can
    drift from the tree. I'd start with the re-run and keep the patch in reserve.
 5. **Bound it and say so.** Skip files `scc` flags `Generated`/`Minified`, skip
-   binaries and >2 MB files as `cloc.js` already does, and record which files were
-   skipped so the UI can say "not counted" rather than "zero".
+   binaries, and record which files were skipped so the UI can say "not counted"
+   rather than "zero" — which is what the tree does today for any path `scc`
+   returns no row for.
 
 The one cost that isn't time is **storage**: ~4,100 function rows for this repo
 per indexed revision. Keeping every revision forever would grow without bound, so
@@ -735,6 +763,26 @@ the ramp work unchanged for a statistic whose "bad" end is low (`direction`
 handles which end is hot), and for the per-language differences §6.2 measured.
 Pair the color with the number itself so it never encodes anything alone, and
 keep the palette from `styles.css`'s tokens rather than raw red/green.
+
+*As built* (`codebase-metrics.ts`, `CodebaseTree.tsx`): a row's position is the
+count of rows strictly below it over `n - 1`, so the extremes are exactly 0 and 1
+however few rows there are — dividing by `n` would put the smallest of three
+files at 0.33 and no row would ever read as the lowest. Only the outer **quarter**
+of the distribution is tinted, so most rows stay plain and a tint means
+something; files are ranked against files and directories against directories,
+since a directory's sum otherwise sits at the top of every mixed ranking and
+leaves all of them hot. The tint is `color-mix(in srgb, var(--accent) …)` behind
+an inset shadow (so it composes with the hover/active backgrounds rather than
+being reset by them), and the hover card spells the position out in words
+("p56 here", "highest here") so color is never the only channel.
+
+The shading is also **switchable off** ("Shade outliers", under the picker). Two
+reasons it isn't just always on: a tint over every surface is a taste call, and —
+because the percentile is on the hover card and the number is on the row — turning
+it off loses no information, which is the test of whether an encoding was doing
+work on its own. It's a view preference rather than something about the project,
+so unlike the selected statistic it lives in `localStorage` and applies across
+projects, next to the sidebar width.
 
 **The hover card is where "as much useful information as we can" lives.** It's
 already a 5-row `<dl>`; it can carry every statistic we have for that path plus
@@ -828,8 +876,10 @@ were then run inside it with this repo bind-mounted read-only, which is where th
 31 MB layer size and the in-container timings come from.
 
 **Our own harness** was ~380 lines of scratch Node (not committed — it's
-throwaway measurement code) importing `countText`/`languageFor` from
-`orchestrator/src/cloc.js` with `stripComments` copied out of it.
+throwaway measurement code) importing `countText`/`languageFor` from the
+then-current `orchestrator/src/cloc.js`, with `stripComments` copied out of it.
+That module is gone as of the change above; the harness's numbers stand as
+measurements of what it did at `ee0cb8c`.
 
 **11.1 Structural metrics** were computed over `stripComments()` output, so
 keywords in comments and strings don't count. Cyclomatic =
