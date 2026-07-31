@@ -58,6 +58,7 @@ import {
   resolveCommitish,
   listFilesAtRevision,
   readFileAtRevision,
+  readBlobAtRevision,
   readFileLinesAtRevision,
   filterFilenames,
   searchAtRevision,
@@ -304,6 +305,22 @@ const TERMINAL_SIGNAL_GRACE_MS = 5000;
 // Codebase tab's file viewer refuses to load anything bigger than this —
 // keeps a stray binary/log file from freezing the renderer on hljs/DOM work.
 const MAX_CODEBASE_FILE_SIZE = 2 * 1024 * 1024;
+
+// An image a Markdown doc in the repo embeds (readCodebaseImage) travels to the
+// renderer base64-inlined in one stdio reply, so it gets its own, tighter cap
+// than a text file — a doc's diagram is kilobytes, and anything much larger is
+// not something to widen the event pipe for. Which extensions count as an image
+// mirrors attachments.js's EXT_MIME (the agent-attachment path) and main's
+// ATTACHMENT_MIME: same set, so a `.svg` diagram renders wherever it appears.
+const MAX_CODEBASE_IMAGE_SIZE = 4 * 1024 * 1024;
+const CODEBASE_IMAGE_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+};
 
 // Cap on ripgrep hits returned to the Codebase tab's search — enough to be
 // useful, small enough to keep the stdio reply and the rendered list bounded.
@@ -1111,6 +1128,35 @@ export class Orchestrator extends EventEmitter {
     const buf = fs.readFileSync(abs);
     const binary = buf.subarray(0, 8000).includes(0);
     return { path: rel, size: stat.size, truncated: false, binary, content: binary ? '' : buf.toString('utf8') };
+  }
+
+  // An image embedded by a Markdown doc read out of the repo — a design doc's
+  // `![alt](./flow.svg)` — handed back as a `data:` URI the renderer's img-src
+  // CSP already allows. Read the same two ways readCodebaseFile is (working tree
+  // off disk, or the blob at a revision) so the picture matches the prose the
+  // sheet is showing.
+  readCodebaseImage(projectId, filePath, revision) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const rel = String(filePath || '');
+    const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase()];
+    if (!mime) throw new Error('not an image');
+    const rev = this.resolveCodebaseRev(project, revision);
+    let buf;
+    if (rev) {
+      buf = readBlobAtRevision(dir, rev, rel, MAX_CODEBASE_IMAGE_SIZE);
+    } else {
+      const abs = path.resolve(dir, rel);
+      // Same confinement as readCodebaseFile: the path comes from a doc's own
+      // link text, which is no more trustworthy than any renderer string.
+      if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes repository');
+      const stat = fs.statSync(abs);
+      if (!stat.isFile()) throw new Error('not a file');
+      if (stat.size > MAX_CODEBASE_IMAGE_SIZE) throw new Error('file too large');
+      buf = fs.readFileSync(abs);
+    }
+    return { path: rel, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
   }
 
   // A window of a Codebase file's lines (the readTaskFile analog for the LSP

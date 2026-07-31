@@ -114,6 +114,7 @@ const handlers = {
   codebaseLoc: ({ projectId, revision }) => orch.codebaseLoc(projectId, revision),
   saveCodebaseMetric: ({ projectId, metric }) => orch.saveCodebaseMetric(projectId, metric),
   readCodebaseFile: ({ projectId, filePath, revision }) => orch.readCodebaseFile(projectId, filePath, revision),
+  readCodebaseImage: ({ projectId, filePath, revision }) => orch.readCodebaseImage(projectId, filePath, revision),
   readCodebaseFileLines: ({ projectId, revision, filePath, fromLine, count }) =>
     orch.readCodebaseFileLines(projectId, revision, filePath, fromLine, count),
   searchCodebase: ({ projectId, query, revision }) => orch.searchCodebase(projectId, query, revision),

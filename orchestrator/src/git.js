@@ -935,6 +935,21 @@ export function readFileAtRevision(repoDir, rev, filePath, maxSize) {
   return { path: filePath, size, truncated: false, binary, content: binary ? '' : buf.toString('utf8') };
 }
 
+// One file's raw *bytes* at a revision — for a blob the renderer needs whole
+// and undecoded (an image a Markdown doc embeds; see readCodebaseImage).
+// readFileAtRevision can't serve that: it decodes to utf8 and reports a binary
+// verdict instead of the bytes.
+export function readBlobAtRevision(repoDir, rev, filePath, maxSize) {
+  const spec = `${rev}:${filePath}`;
+  const sizeR = git(repoDir, ['cat-file', '-s', spec]);
+  if (sizeR.code !== 0) throw new Error(`not a file at ${rev}: ${filePath}`);
+  const size = Number(sizeR.out) || 0;
+  if (maxSize != null && size > maxSize) throw new Error(`file too large: ${filePath}`);
+  const blob = spawnSync('git', ['-C', repoDir, 'cat-file', 'blob', spec], { maxBuffer: 256 * 1024 * 1024 });
+  if (blob.status !== 0) throw new Error(`cannot read ${filePath} at ${rev}: ${(blob.stderr || '').toString().trim()}`);
+  return blob.stdout;
+}
+
 // A window of a file's lines at a revision (the readTaskFile analog for the LSP
 // peek snippets when a revision is selected). Whole file when `fromLine` is null.
 export function readFileLinesAtRevision(repoDir, rev, filePath, fromLine, count) {

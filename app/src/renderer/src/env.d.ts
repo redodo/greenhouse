@@ -556,6 +556,11 @@ declare global {
       listCodebaseFiles(projectId: string, revision?: string | null): Promise<string[]>;
       codebaseLoc(projectId: string, revision?: string | null): Promise<CodebaseLoc>;
       readCodebaseFile(projectId: string, filePath: string, revision?: string | null): Promise<CodebaseFile>;
+      readCodebaseImage(
+        projectId: string,
+        filePath: string,
+        revision?: string | null,
+      ): Promise<{ path: string; dataUrl: string }>;
       readCodebaseFileLines(
         projectId: string,
         revision: string | null,

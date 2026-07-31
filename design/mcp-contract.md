@@ -678,6 +678,21 @@ read by) opens the same way instead of sitting there as an inert filename chip;
 `attachment://doc/<uuid>.md` (this mechanism's pre-revision form) is still read
 the same way too, for messages stored before this changed.
 
+A doc's own body may also **embed an image** — `![the flow](./flow.svg)` next to
+the prose it illustrates, which is how every design doc in this repo carries its
+diagram. That is raw committed content, so nothing ever rewrote it (only the
+reply/comment text passes through `extractAttachments`) and there is nothing to
+copy out of a container: like a sibling link it resolves against the doc's own
+(project, revision, directory) and is read **live**, through
+`readCodebaseImage` — the image sibling of `readCodebaseFile`, which returns the
+blob as a `data:` URI (the renderer's `img-src` CSP allows no third form) for the
+same extensions an attachment may use, capped at 4 MB. `markdown.tsx`'s
+`docImage`/`useDocImages` then render it as a real `<img>`, enlargeable like any
+other image in the app; a file that can't be read leaves a short notice in its
+place rather than the raw `![…](…)` syntax. Only a doc *from a repo* has a
+context to resolve against, so an image path in ordinary reply text — where a
+host-side rewrite was supposed to have happened — still stays inert text.
+
 ![One doc reference's path: agent commits the .md in the repo, the in-container MCP server validates it, the orchestrator resolves and pins the commit in the host repo, and the app reads the file back live — at that commit or any other — when the human clicks the link](./doc-reference-flow.svg)
 
 **Request references.** An agent that can look other requests up (§4.7) cites

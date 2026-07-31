@@ -89,6 +89,11 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'codebaseLoc', { projectId, revision }),
   readCodebaseFile: (projectId: string, filePath: string, revision?: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFile', { projectId, filePath, revision }),
+  // An image a Markdown doc in the repo embeds, as a `data:` URI (markdown.tsx's
+  // useDocImages) — the doc's own `![alt](./flow.svg)`, read at the revision the
+  // sheet is showing.
+  readCodebaseImage: (projectId: string, filePath: string, revision?: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseImage', { projectId, filePath, revision }),
   readCodebaseFileLines: (
     projectId: string,
     revision: string | null,

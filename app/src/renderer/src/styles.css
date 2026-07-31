@@ -4917,6 +4917,18 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   max-height: 240px;
   flex: 0 0 auto;
 }
+/* A doc's own embedded image while its bytes are still being read out of the
+   repo (markdown.tsx's docImage) — same box as the failed-read notice, so
+   whichever it becomes nothing around it moves. */
+.md-img-pending {
+  display: inline-block;
+  margin: 6px 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-style: italic;
+}
 .md-broken-img {
   display: inline-block;
   margin: 6px 0;

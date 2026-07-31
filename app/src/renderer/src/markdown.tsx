@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ImageModal from './ImageModal';
 import { parseRepoFileUrl, resolveRepoPath, type RenderMarkdown } from './FileSheet';
 import SheetStack from './sheet-stack';
@@ -9,8 +9,13 @@ import { REQUEST_REF_TOKEN, useRequestPeek, useRequestRefs } from './request-ref
 
 // What the two rendering passes below take: `anyExt` widens which links are
 // openable (a doc's own body, see bareFileRef), `refs` are the resolved request
-// references to link (linkifyRequestRefs).
-type MdOptions = { anyExt?: boolean; refs?: Record<string, RequestRef> };
+// references to link (linkifyRequestRefs), `images` are the doc's own embedded
+// images, already read out of the repo (docImage/useDocImages).
+type MdOptions = {
+  anyExt?: boolean;
+  refs?: Record<string, RequestRef>;
+  images?: Record<string, string | null>;
+};
 
 // Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
 // summaries. The whole source is HTML-escaped FIRST, so the only tags in the
@@ -41,6 +46,45 @@ function unescapeHtml(s: string): string {
     .replace(/&amp;/g, '&');
 }
 
+// An image a Markdown *document* embeds in its own committed body — a design
+// doc's `![alt](./flow.svg)`. There is no host-side rewrite for these (unlike an
+// agent's attachment, which is copied out of the container at signal time): the
+// path is raw repo content, so it only means anything for a doc being read out
+// of a repo, and it's resolved live against that doc's own (project, revision,
+// directory) — the same `fileContext` a relative *link* in the body resolves
+// against (bareFileRef). The bytes come back from the orchestrator as a `data:`
+// URI (useDocImages below); `images` maps the src exactly as written to that
+// URI, or to `null` if the file couldn't be read. A src that isn't in the map
+// yet is still in flight, and renders as a placeholder of the same shape as the
+// notice, so a failed read doesn't reflow what's around it.
+//
+// Only the image extensions the rest of the pipeline accepts (attachments.js's
+// EXT_MIME) are matched, so an ordinary `![alt](something)` in reply text — no
+// doc, nothing to resolve against — is left exactly as it was.
+const DOC_IMAGE_RE =
+  /!\[([^\]]*)\]\((?!https?:|data:|attachment:|sandbox-file:)([^)\s]+\.(?:png|jpe?g|gif|webp|svg))[^)]*\)/gi;
+
+// The srcs a doc embeds, in the order written, deduplicated — what useDocImages
+// reads. Exported for the hook (and its test), which works on the raw source
+// while the render pass works on the HTML-escaped copy: a path has nothing in it
+// that escaping changes, so the two agree on the keys.
+export function docImageSrcs(source: string): string[] {
+  return [...new Set([...String(source || '').matchAll(DOC_IMAGE_RE)].map((m) => m[2]))];
+}
+
+function docImage(s: string, opts?: MdOptions): string {
+  if (!opts?.images) return s;
+  const images = opts.images;
+  return s.replace(DOC_IMAGE_RE, (m, alt: string, src: string) => {
+    if (!(src in images)) return `<span class="md-img-pending">${alt || src}</span>`;
+    const url = images[src];
+    if (url == null) return `<span class="md-broken-img">⚠ could not read ${src}</span>`;
+    // The URL is one the orchestrator built (`data:<mime>;base64,…`), but it
+    // arrives over IPC like anything else — escape it rather than trust that.
+    return `<img src="${escapeHtml(url)}" alt="${alt}" />`;
+  });
+}
+
 // Screenshots travel as Markdown images. An agent's attachment is an
 // `attachment://` URL (the orchestrator copied the file out of the container
 // into ~/.greenhouse/attachments and rewrote the Markdown — see mcp-contract.md
@@ -48,8 +92,8 @@ function unescapeHtml(s: string): string {
 // Both match the renderer's img-src CSP (`'self' data: attachment:`) — no remote
 // image loading. Matched before the link syntax below (which would otherwise
 // treat `![alt](url)` as a stray `!` plus a link).
-function image(s: string): string {
-  return s
+function image(s: string, opts?: MdOptions): string {
+  return docImage(s, opts)
     // An image opened but never closed — e.g. the agent got cut off mid-
     // base64 — has no ')' left to match, so it would otherwise fall through
     // to inline() and dump tens of KB of raw base64 as visible text. Catch it
@@ -227,8 +271,59 @@ function linkifyRequestRefs(html: string, refs: Record<string, RequestRef>): str
     .join('');
 }
 
+// --- a doc's own embedded images -------------------------------------------
+// Reading them is per (project, revision, path) and immutable — a blob at a
+// commit never changes, and the working tree's copy changing mid-sheet isn't
+// worth a re-read — so it's cached for the window's lifetime: reopening a design
+// doc, or stacking a second sheet on the same one, costs no round trip. A failed
+// read is cached as `null` too, so a doc that references a missing file doesn't
+// re-ask on every render.
+const docImageCache = new Map<string, string | null>();
+const docImageKey = (ctx: FileLinkContext, src: string): string =>
+  `${ctx.projectId} ${ctx.revision ?? ''} ${ctx.dir} ${src}`;
+
+function useDocImages(source: string, ctx?: FileLinkContext): Record<string, string | null> {
+  const srcs = ctx ? docImageSrcs(source) : [];
+  const key = srcs.join('\n');
+  const known = (): Record<string, string | null> => {
+    const out: Record<string, string | null> = {};
+    if (!ctx) return out;
+    for (const s of srcs) {
+      const k = docImageKey(ctx, s);
+      if (docImageCache.has(k)) out[s] = docImageCache.get(k) ?? null;
+    }
+    return out;
+  };
+  const [images, setImages] = useState<Record<string, string | null>>(known);
+  useEffect(() => {
+    if (!ctx || !srcs.length) return;
+    let live = true;
+    void Promise.all(
+      srcs.map(async (s) => {
+        const k = docImageKey(ctx, s);
+        if (docImageCache.has(k)) return;
+        try {
+          const r = await window.api.readCodebaseImage(ctx.projectId, resolveRepoPath(ctx.dir, s), ctx.revision);
+          docImageCache.set(k, r.dataUrl);
+        } catch {
+          // Missing file, too large, an older orchestrator without the command:
+          // all the same thing here — a notice in place of the picture.
+          docImageCache.set(k, null);
+        }
+      }),
+    ).then(() => {
+      if (live) setImages(known());
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, ctx?.projectId, ctx?.revision, ctx?.dir]);
+  return images;
+}
+
 function inline(s: string, opts?: MdOptions): string {
-  let out = fileAttachment(docRef(legacyDocRef(image(s))));
+  let out = fileAttachment(docRef(legacyDocRef(image(s, opts))));
   if (opts?.anyExt) out = bareFileRef(out);
   out = out
     .replace(
@@ -459,6 +554,9 @@ export function Markdown({
   // peek over the ones that are (request-ref.tsx).
   const refs = useRequestRefs(source);
   const peek = useRequestPeek(refs);
+  // The images this doc embeds by repo path, read out of the tree it came from
+  // (only a repo doc has one — see useDocImages).
+  const images = useDocImages(source, fileContext);
   // The images of this one rendered message, in document order — what ←/→ steps
   // through in the lightbox. Re-read from the DOM rather than remembered, so the
   // rects stay live (the message can scroll under the backdrop).
@@ -498,7 +596,13 @@ export function Markdown({
             });
           }
         }}
-        dangerouslySetInnerHTML={{ __html: mdToHtml(source, { anyExt: !!fileContext, refs }) }}
+        dangerouslySetInnerHTML={{
+          __html: mdToHtml(source, {
+            anyExt: !!fileContext,
+            refs,
+            ...(fileContext ? { images } : {}),
+          }),
+        }}
       />
       {peek.card}
       {enlarged && (

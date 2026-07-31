@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mdToHtml } from './markdown';
+import { docImageSrcs, mdToHtml } from './markdown';
 
 describe('mdToHtml blockquotes', () => {
   it('renders a `> ` line as a blockquote', () => {
@@ -79,6 +79,66 @@ describe('mdToHtml image handling', () => {
   it('does not merge an image paragraph followed by a text paragraph', () => {
     const html = mdToHtml('![x](attachment://img/a.png)\n\nsome text after');
     expect(html).not.toContain('md-img-row');
+  });
+});
+
+// An image a repo doc embeds in its own committed body (`![alt](./flow.svg)`).
+// There is no host-side rewrite for these, so the render pass takes the bytes as
+// an `images` map keyed by the src exactly as written (useDocImages fills it) —
+// and without that map (ordinary reply text) the syntax must stay untouched.
+describe('mdToHtml doc images', () => {
+  const images = { './flow.svg': 'data:image/svg+xml;base64,PHN2Zy8+' };
+
+  it('renders a resolved doc image as an <img> with the data it was read as', () => {
+    const html = mdToHtml('the shape:\n\n![the flow](./flow.svg)', { images });
+    expect(html).toContain('<img src="data:image/svg+xml;base64,PHN2Zy8+" alt="the flow" />');
+    expect(html).not.toContain('md-doc-ref');
+  });
+
+  it('does not leave a stray `!` and a file chip behind (the bug this fixes)', () => {
+    const html = mdToHtml('![the flow](./flow.svg)', { anyExt: true, images });
+    expect(html).not.toContain('md-doc-ref');
+    expect(html).not.toMatch(/!\s*<(button|span)/);
+  });
+
+  it('shows a placeholder while the read is still in flight', () => {
+    const html = mdToHtml('![the flow](./flow.svg)', { images: {} });
+    expect(html).toContain('md-img-pending');
+    expect(html).not.toContain('<img');
+  });
+
+  it('shows a notice when the file could not be read', () => {
+    const html = mdToHtml('![the flow](./flow.svg)', { images: { './flow.svg': null } });
+    expect(html).toContain('md-broken-img');
+    expect(html).not.toContain('<img');
+  });
+
+  it('keeps a relative image path inert in ordinary text (no doc to resolve it against)', () => {
+    const html = mdToHtml('![the flow](./flow.svg)');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('./flow.svg');
+  });
+
+  it('leaves an attachment:// image to the attachment pass even inside a doc', () => {
+    const html = mdToHtml('![shot](attachment://img/a.png)', { images });
+    expect(html).toContain('<img src="attachment://img/a.png" alt="shot" />');
+  });
+
+  it('tolerates a title after the src', () => {
+    const html = mdToHtml('![the flow](./flow.svg "How it flows")', { images });
+    expect(html).toContain('<img src="data:image/svg+xml;base64,PHN2Zy8+" alt="the flow" />');
+  });
+});
+
+describe('docImageSrcs', () => {
+  it('finds each embedded image once, and nothing else', () => {
+    expect(
+      docImageSrcs(
+        '![a](./one.svg)\n![b](../img/two.png)\n![a again](./one.svg)\n' +
+          '![remote](https://example.com/x.png)\n![shot](attachment://img/a.png)\n' +
+          'and [a doc](./notes.md)',
+      ),
+    ).toEqual(['./one.svg', '../img/two.png']);
   });
 });
 

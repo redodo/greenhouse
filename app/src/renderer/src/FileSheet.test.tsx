@@ -177,6 +177,48 @@ describe('repo-file doc reference (revision-aware)', () => {
   });
 });
 
+// A doc's own `![alt](./flow.svg)` — raw committed content, never rewritten
+// host-side — is read out of the same tree the prose came from and shown as a
+// real image, rather than as a stray `!` next to a file chip.
+describe('an image a repo doc embeds', () => {
+  it('reads it at the doc’s own revision, relative to the doc’s directory, and renders it', async () => {
+    const api = installRepoApi({
+      'design/notes.md': 'The shape of it:\n\n![the flow](./flow.svg)\n',
+    });
+    const dataUrl = 'data:image/svg+xml;base64,PHN2Zy8+';
+    (api as unknown as { readCodebaseImage: unknown }).readCodebaseImage = vi
+      .fn()
+      .mockResolvedValue({ path: 'design/flow.svg', dataUrl });
+    const url = repoFileUrl('proj1', 'deadbeef', 'design/notes.md');
+    render(<Markdown source={`See [Design notes](${url}).`} />);
+    await userEvent.click(screen.getByText('Design notes'));
+
+    const img = await waitFor(() => {
+      const el = document.querySelector('.sheet-panel.sheet-file img') as HTMLImageElement;
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(img.getAttribute('src')).toBe(dataUrl);
+    expect(img.alt).toBe('the flow');
+    expect(
+      (api as unknown as { readCodebaseImage: { mock: { calls: unknown[][] } } }).readCodebaseImage.mock.calls[0],
+    ).toEqual(['proj1', 'design/flow.svg', 'deadbeef']);
+  });
+
+  it('shows a notice instead of the picture when the file cannot be read', async () => {
+    const api = installRepoApi({ 'design/gone.md': '![missing](./nope.png)\n' });
+    (api as unknown as { readCodebaseImage: unknown }).readCodebaseImage = vi
+      .fn()
+      .mockRejectedValue(new Error('not a file'));
+    const url = repoFileUrl('proj1', 'cafe1234', 'design/gone.md');
+    render(<Markdown source={`See [Notes](${url}).`} />);
+    await userEvent.click(screen.getByText('Notes'));
+
+    await waitFor(() => expect(document.querySelector('.md-broken-img')).toBeTruthy());
+    expect(document.querySelector('.sheet-panel.sheet-file img')).toBeNull();
+  });
+});
+
 // The other direction of the multiplication: a file sheet's code is a code
 // surface, so it peeks like the diff does — a doc → source → symbol trail all on
 // one stack (design/side-sheets.md).
