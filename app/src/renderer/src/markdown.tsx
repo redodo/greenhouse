@@ -4,6 +4,13 @@ import { parseRepoFileUrl, resolveRepoPath, type RenderMarkdown } from './FileSh
 import SheetStack from './sheet-stack';
 import type { FileLinkContext, FileTarget, SheetApi } from './sheets';
 import { highlightFencedCode } from './highlight';
+import type { RequestRef } from './env';
+import { REQUEST_REF_TOKEN, useRequestPeek, useRequestRefs } from './request-ref';
+
+// What the two rendering passes below take: `anyExt` widens which links are
+// openable (a doc's own body, see bareFileRef), `refs` are the resolved request
+// references to link (linkifyRequestRefs).
+type MdOptions = { anyExt?: boolean; refs?: Record<string, RequestRef> };
 
 // Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
 // summaries. The whole source is HTML-escaped FIRST, so the only tags in the
@@ -177,10 +184,53 @@ function bareFileRef(s: string): string {
   return s.replace(BARE_LINK_RE, (_m, label, url) => docButton(url, label));
 }
 
-function inline(s: string, opts?: { anyExt?: boolean }): string {
+// --- request references ---------------------------------------------------
+// Once an agent can look up this project's other requests (mcp-contract.md §4.7)
+// it cites them, and it cites them the way anyone would: the bare 8-character
+// request id, or the abbreviated sha of a commit that landed. Neither is markup,
+// so nothing here asks the agent to write a link — the host resolves the tokens a
+// message contains (request-ref.tsx) and whichever ones turn out to *be* a
+// request are rendered as one, hover peek and all. Which also means every message
+// ever stored gets references, not just the ones written from now on.
+//
+// A token that resolves to nothing is left exactly as it was: prose is full of
+// hex that isn't a request, so a candidate has to earn its link.
+const REQUEST_REF_ICON =
+  '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M7 4.5v10" /><circle cx="7" cy="17.5" r="2.2" /><circle cx="7" cy="4.5" r="2.2" />' +
+  '<path d="M17 9.5v5" /><circle cx="17" cy="6.5" r="2.2" /><path d="M9.2 6.5H17" /></svg>';
+
+// Rewrite the resolved tokens in already-generated inline HTML. Only the text
+// between tags is touched: a `data:` URI's base64, an `attachment://` uuid and a
+// `repo-file://` path are all long runs of hex living inside attributes, and
+// linkifying one would corrupt the markup it sits in.
+function linkifyRequestRefs(html: string, refs: Record<string, RequestRef>): string {
+  // Nothing resolved (the common case — most messages cite nothing) means not
+  // paying the split/rejoin over every inline segment of every message.
+  if (!Object.keys(refs).length) return html;
+  return html
+    .split(/(<[^>]*>)/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part.replace(REQUEST_REF_TOKEN, (token) => {
+            const ref = refs[token];
+            if (!ref) return token;
+            return (
+              `<button type="button" class="md-request-ref" data-request="${ref.id}" ` +
+              `title="${escapeHtml(ref.title)}">${REQUEST_REF_ICON}` +
+              `<span class="md-request-token">${token}</span></button>`
+            );
+          }),
+    )
+    .join('');
+}
+
+function inline(s: string, opts?: MdOptions): string {
   let out = fileAttachment(docRef(legacyDocRef(image(s))));
   if (opts?.anyExt) out = bareFileRef(out);
-  return out
+  out = out
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       (_m, t, u) => `<a href="${u}" target="_blank" rel="noreferrer">${t}</a>`,
@@ -189,6 +239,7 @@ function inline(s: string, opts?: { anyExt?: boolean }): string {
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  return opts?.refs ? linkifyRequestRefs(out, opts.refs) : out;
 }
 
 // --- GFM tables -----------------------------------------------------------
@@ -247,7 +298,7 @@ function collapseImageRows(blocks: string[]): string[] {
   return out;
 }
 
-export function mdToHtml(src: string, opts?: { anyExt?: boolean }): string {
+export function mdToHtml(src: string, opts?: MdOptions): string {
   const lines = escapeHtml(src || '').split('\n');
   const out: string[] = [];
   let list: 'ul' | 'ol' | null = null;
@@ -404,6 +455,10 @@ export function Markdown({
   );
   const [doc, setDoc] = useState<FileTarget | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  // Which of this message's hex-looking tokens are really requests, and the hover
+  // peek over the ones that are (request-ref.tsx).
+  const refs = useRequestRefs(source);
+  const peek = useRequestPeek(refs);
   // The images of this one rendered message, in document order — what ←/→ steps
   // through in the lightbox. Re-read from the DOM rather than remembered, so the
   // rects stay live (the message can scroll under the backdrop).
@@ -414,8 +469,17 @@ export function Markdown({
       <div
         ref={bodyRef}
         className="md"
+        {...peek.handlers}
         onClick={(e) => {
           const target = e.target as HTMLElement;
+          // A request reference — open that request in its own window, the same
+          // thing a filed task suggestion's link does (TaskSuggestion.tsx).
+          const request = (target.closest?.('.md-request-ref') as HTMLElement | null)?.dataset
+            .request;
+          if (request) {
+            window.api.openTaskWindow(request);
+            return;
+          }
           // A doc reference (docRef/legacyDocRef above) — open the referenced
           // Markdown rendered in the side sheet. closest(), since the click
           // usually lands on its icon or label span.
@@ -434,8 +498,9 @@ export function Markdown({
             });
           }
         }}
-        dangerouslySetInnerHTML={{ __html: mdToHtml(source, { anyExt: !!fileContext }) }}
+        dangerouslySetInnerHTML={{ __html: mdToHtml(source, { anyExt: !!fileContext, refs }) }}
       />
+      {peek.card}
       {enlarged && (
         <ImageModal
           src={enlarged.src}
