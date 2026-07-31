@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="1016" viewBox="0 0 1140 1016" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <marker id="arrow-warn" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#a5563f"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; }
+      .msg    { font-size: 12px; fill: #24303d; }
+      .mono   { font-size: 11px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .warn   { font-size: 12px; fill: #a5563f; }
+      .warnb  { font-size: 12px; font-weight: 700; fill: #a5563f; }
+      .warnm  { font-size: 11px; fill: #a5563f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .step   { font-size: 11px; font-weight: 700; fill: #6b7480; }
+      .note   { font-size: 11.5px; fill: #5b6472; }
+      .gapn   { font-size: 11px; font-weight: 700; fill: #ffffff; }
+      .round  { font-size: 11px; font-weight: 700; fill: #6b7480; letter-spacing: 0.4px; }
+    </style>
+  </defs>
+
+  <text x="30" y="38" class="title">One review round — and where the evidence stops short of the reviewer</text>
+  <text x="30" y="58" class="sub">Everything marked ✕ already exists on the host: it is recorded, kept, and then not surfaced. The four gaps are read paths that were never built, not data we lack.</text>
+
+  <!-- ============ participants ============ -->
+  <rect x="30" y="104" width="212" height="46" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="46" y="124" class="who">Reviewer</text>
+  <text x="46" y="140" class="where">review view · diff · threads · activity</text>
+
+  <rect x="302" y="104" width="228" height="46" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="318" y="124" class="who">Orchestrator</text>
+  <text x="318" y="140" class="where">host · getReview / applySignal · SQLite</text>
+
+  <rect x="582" y="104" width="216" height="46" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="598" y="124" class="who">Task workspace</text>
+  <text x="598" y="140" class="where">host bind mount · clone + turn logs</text>
+
+  <rect x="846" y="80" width="264" height="70" rx="10" fill="#f4f6f9" stroke="#5b6472" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="858" y="96" class="where">task container (sandbox)</text>
+  <rect x="858" y="104" width="240" height="46" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
+  <text x="874" y="124" class="who">Agent</text>
+  <text x="874" y="140" class="where">claude -p · one warm session</text>
+
+  <!-- ============ lifelines ============ -->
+  <line x1="136" y1="150" x2="136" y2="824" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="416" y1="150" x2="416" y2="824" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="690" y1="150" x2="690" y2="824" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="978" y1="150" x2="978" y2="824" stroke="#b9c0c9" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- ============ round 1 band ============ -->
+  <text x="30" y="184" class="round">ROUND 1</text>
+
+  <!-- 1. open the review -->
+  <text x="30" y="212" class="step">1</text>
+  <line x1="136" y1="216" x2="410" y2="216" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="146" y="208" class="msg">open the review</text>
+  <text x="146" y="232" class="mono">getReview(taskId)</text>
+
+  <!-- 2. read the clone -->
+  <text x="30" y="256" class="step">2</text>
+  <line x1="416" y1="260" x2="684" y2="260" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="426" y="252" class="msg">diff the clone, base resolved from the live host branch</text>
+  <text x="426" y="276" class="mono">git diff -U3 base…head · commitList · merge-tree</text>
+
+  <!-- 3. back to the reviewer -->
+  <text x="30" y="300" class="step">3</text>
+  <line x1="410" y1="304" x2="142" y2="304" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="146" y="296" class="msg">files · hunks · threads · commits · checks · viewed marks</text>
+
+  <!-- 4. submit review -->
+  <text x="30" y="344" class="step">4</text>
+  <line x1="136" y1="348" x2="410" y2="348" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="146" y="340" class="msg">comment on lines, then Submit review (one batch)</text>
+  <text x="146" y="364" class="mono">addComment ×N → submitReview(note)</text>
+
+  <!-- gap 4 marker -->
+  <rect x="470" y="376" width="18" height="18" rx="4" fill="#a5563f"/>
+  <text x="476" y="389" class="gapn">4</text>
+  <text x="496" y="389" class="warn">the prompt quotes <tspan class="warnm">anchor_line</tspan>, not the <tspan class="warnm">display_line</tspan> the reviewer was shown</text>
+
+  <!-- 5. drive the turn -->
+  <text x="30" y="418" class="step">5</text>
+  <line x1="416" y1="422" x2="972" y2="422" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="426" y="414" class="msg">thaw the container, write the review batch to the warm session</text>
+  <text x="426" y="438" class="mono">reason='review_batch' · comment_id + file:line + the thread so far</text>
+
+  <!-- 6. agent works -->
+  <text x="30" y="462" class="step">6</text>
+  <path d="M978,466 H1042 V486 H984" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="962" y="470" class="msg" text-anchor="end">edit · run the tests · fold the fix into the commit it belongs in</text>
+  <text x="962" y="490" class="mono" text-anchor="end">bun run test · git commit --fixup → rebase --autosquash</text>
+
+  <!-- 7. stream home -->
+  <text x="30" y="522" class="step">7</text>
+  <line x1="972" y1="526" x2="422" y2="526" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="500" y="518" class="msg">stream-json events for every tool call and result</text>
+
+  <!-- 7b. write the logs -->
+  <line x1="416" y1="560" x2="684" y2="560" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="426" y="552" class="msg">append verbatim, then distil for the UI</text>
+  <text x="426" y="576" class="mono">turn-&lt;id&gt;.stream.jsonl (full) · activity.jsonl (truncated)</text>
+
+  <!-- gap 1: full output never reaches the reviewer -->
+  <rect x="212" y="596" width="18" height="18" rx="4" fill="#a5563f"/>
+  <text x="218" y="609" class="gapn">1</text>
+  <path d="M684,606 H248" fill="none" stroke="#a5563f" stroke-width="1.4" stroke-dasharray="7 4" marker-end="url(#arrow-warn)"/>
+  <text x="238" y="628" class="warn">✕ the full output stops at the workspace — the review shows a tool result truncated to <tspan class="warnm">240 chars</tspan>, last 400 items</text>
+
+  <!-- 8. terminal signal -->
+  <text x="30" y="656" class="step">8</text>
+  <line x1="972" y1="660" x2="422" y2="660" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="500" y="652" class="msg">reply_to_comment ×N → submit_for_review(reply)</text>
+
+  <!-- 9. host-side bookkeeping -->
+  <text x="30" y="690" class="step">9</text>
+  <path d="M416,694 H480 V714 H422" fill="none" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="492" y="698" class="msg">head advances · record how the branch moved · re-anchor threads · run the checks</text>
+  <text x="492" y="718" class="mono">commitChangelog(prevHead→head) · reanchorThreads · check_run.output</text>
+
+  <!-- gaps 2 and 3 -->
+  <rect x="212" y="732" width="18" height="18" rx="4" fill="#a5563f"/>
+  <text x="218" y="745" class="gapn">2</text>
+  <text x="238" y="745" class="warn">✕ <tspan class="warnm">prevHead</tspan> is stored on the timeline entry, but no view diffs <tspan class="warnm">prevHead…head</tspan> — round 2 re-reads the whole diff</text>
+
+  <rect x="212" y="758" width="18" height="18" rx="4" fill="#a5563f"/>
+  <text x="218" y="771" class="gapn">3</text>
+  <text x="238" y="771" class="warn">✕ a failing check is one text blob — nothing anchors <tspan class="warnm">path:line</tspan> from its output onto the diff</text>
+
+  <!-- ============ round 2 band ============ -->
+  <text x="30" y="818" class="round">ROUND 2</text>
+  <line x1="410" y1="816" x2="142" y2="816" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="146" y="808" class="msg">the review reloads — and offers the same <tspan class="mono">base…head</tspan> diff, re-shaped history and all</text>
+
+  <!-- ============ legend ============ -->
+  <rect x="30" y="844" width="1080" height="146" rx="10" fill="#fbf7f5" stroke="#a5563f" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="46" y="866" class="warnb">The four gaps — each one a read path, not missing data</text>
+
+  <rect x="46" y="878" width="16" height="16" rx="4" fill="#a5563f"/>
+  <text x="51" y="890" class="gapn">1</text>
+  <text x="72" y="891" class="note">The verification the reviewer most wants to see is kept in full and shown truncated. §4 B1 — read the turn log back on demand.</text>
+
+  <rect x="46" y="904" width="16" height="16" rx="4" fill="#a5563f"/>
+  <text x="51" y="916" class="gapn">2</text>
+  <text x="72" y="917" class="note">"What changed since I last looked" is computable from data already stored — and the agent rewrites history by instruction. §4 A1.</text>
+
+  <rect x="46" y="930" width="16" height="16" rx="4" fill="#a5563f"/>
+  <text x="51" y="942" class="gapn">3</text>
+  <text x="72" y="943" class="note">Every toolchain prints <tspan class="mono">path:line</tspan>; linkifying it turns a check log into navigation. §4 B2.</text>
+
+  <rect x="46" y="956" width="16" height="16" rx="4" fill="#a5563f"/>
+  <text x="51" y="968" class="gapn">4</text>
+  <text x="72" y="969" class="note">A defect, not a gap: a comment written while the agent works can point it at the wrong line. §4 D1.</text>
+</svg>

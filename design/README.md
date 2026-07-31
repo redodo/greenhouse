@@ -65,7 +65,12 @@ statistics for the Codebase tool as a deep-dive rather than a gate — which
 off-the-shelf multi-language engines could live in the base image, measured
 against this repo and the TypeScript compiler; the contract a project would need
 to bring its own analyzer without coupling us to it; and why duplication, not
-cyclomatic complexity, is what points at AI slop).
+cyclomatic complexity, is what points at AI slop), and
+[`review-gaps-spike.md`](./review-gaps-spike.md) (what the review experience is
+missing, measured against GitHub/GitLab/Gerrit and the AI reviewers — why being
+the industry's mirror image, a *human reviewing AI code*, changes which of their
+features are worth porting; the evidence the agent already records and the review
+throws away; and which proposals are contract decisions rather than work).
 
 ---
 
