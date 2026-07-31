@@ -28,6 +28,7 @@ import { fetchLatestClaudeVersion } from './claude-version.js';
 import { refreshLogin } from './oauth.js';
 import { readSettings, writeSettings } from './settings.js';
 import { readChecksConfig, hasChecksConfig } from './checks.js';
+import { modelDisplayName } from './model-name.js';
 import {
   git,
   structuredDiff,
@@ -3166,6 +3167,12 @@ export class Orchestrator extends EventEmitter {
             this.emitTask(task.id);
           }
         }
+        if (ev.type === 'system' && ev.subtype === 'init' && ev.model) {
+          // Which model Claude Code actually resolved this session to — the task
+          // only carries an alias ('opus'), and the exact version is what the
+          // commit trailer must name (recordModelInfo).
+          this.recordModelInfo(this.getTask(task.id), ev.model);
+        }
         if (ev.type === 'assistant' && ev.message?.id && !countedMsgs.has(ev.message.id)) {
           countedMsgs.add(ev.message.id);
           const u = ev.message.usage || {};
@@ -3390,6 +3397,42 @@ export class Orchestrator extends EventEmitter {
       fs.writeFileSync(
         path.join(dir, 'turn.json'),
         JSON.stringify({ turn_id: turn.id, reason: turn.reason }) + '\n',
+      );
+    } catch {
+      /* not fatal — see above */
+    }
+  }
+
+  // Record which model is driving this task, in two places:
+  //
+  //   - on the task row (`resolved_model`), because the row only carries the
+  //     *alias* the human picked ('opus'), which says nothing about the version
+  //     that actually ran and means something different six months later;
+  //   - in `<repo>/.agent/model.json` beside the signal channel, where the
+  //     sandbox's `prepare-commit-msg` hook reads it to credit the model as a
+  //     co-author with its exact name (`Co-Authored-By: Claude Opus 5 <…>`).
+  //
+  // The id comes from Claude Code's own `system`/`init` stream event — the only
+  // place the resolved version appears. That event fires when a `claude` process
+  // is spawned, not once per turn, so this is recorded whenever one is seen; the
+  // file is then read off the bind mount by every later turn of that process,
+  // which runs the same model.
+  //
+  // Best effort on the file: not writing it only costs the trailer (the hook
+  // leaves the message as the agent wrote it), never the turn.
+  recordModelInfo(task, modelId) {
+    const name = modelDisplayName(modelId);
+    if (!task || !name) return;
+    if (task.resolved_model !== modelId) {
+      this.updateTask(task.id, { resolved_model: modelId });
+      this.emitTask(task.id);
+    }
+    try {
+      const dir = path.join(task.workspace_dir, 'repo', '.agent');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'model.json'),
+        JSON.stringify({ id: modelId, name }) + '\n',
       );
     } catch {
       /* not fatal — see above */

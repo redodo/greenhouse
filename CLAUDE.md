@@ -215,7 +215,12 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   up by `pre-commit`/`pre-push` hooks that reject commits to protected branches
   (`master`/`main`/`trunk`) or non-agent identities. See `orchestrator/sandbox/hooks/` for
   the actual hook scripts and [`container-sandbox.md`](./design/container-sandbox.md) §6 for the guarantee
-  table (G1–G7).
+  table (G1–G7). A third hook there, `prepare-commit-msg`, credits the model as a
+  co-author (`Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`) when the
+  agent's message doesn't already, naming the model the orchestrator recorded in
+  `.agent/model.json` from Claude Code's `system`/`init` event (`recordModelInfo`,
+  which also stores it on the task as `resolved_model` — the `model` column holds
+  only the alias the human picked).
 - **One task = one long-lived Claude Code session AND (where possible) one
   long-lived `claude` process** (`ClaudeSession` in `orchestrator.js`), spawned
   once as `podman exec -i ... claude -p --input-format stream-json` and driven
@@ -366,7 +371,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 - **Don't commit** `package-lock.json` (the app uses `bun.lock`; a stray
   `package-lock.json` has been accidentally committed and reverted before) or
   anything under a task's `.agent/` (`signals.jsonl`, `turn.json`,
-  `requests.json`, attachments)
+  `requests.json`, `model.json`, attachments)
   / other `~/.greenhouse`- or `~/.adoption`-style runtime state.
 - Design docs describe the target model and sometimes lead the implementation
   (e.g. `better-sqlite3` in [`orchestrator.md`](./design/orchestrator.md)'s schema vs. the actual

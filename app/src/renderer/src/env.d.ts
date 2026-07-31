@@ -358,6 +358,10 @@ export type Task = {
   error: string | null;
   context_dirs: string | null;
   model: string | null;
+  // The exact model `model`'s alias resolved to for this task ('claude-opus-5'),
+  // as Claude Code reported it (recordModelInfo). Null until the first turn
+  // spawns a `claude` process, and on tasks that ran before it was recorded.
+  resolved_model: string | null;
   effort: string | null;
   account_id: string | null;
   draft_saved: number; // DRAFT lifecycle only: 1 = kept via "Save draft", 0 = freshly-composed

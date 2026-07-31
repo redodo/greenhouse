@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Always credit the model as a co-author. The agent is asked to end its commit
+# messages with a Co-Authored-By trailer, but only remembers some of the time —
+# so add it here instead of relying on the prompt.
+#
+# This is a prepare-commit-msg hook rather than the post-commit one the request
+# asked for: a post-commit hook can only reach the message by `commit --amend`,
+# which re-runs the hooks (and would fire mid-rebase and mid-merge too).
+# prepare-commit-msg edits the message git is about to commit, is idempotent by
+# construction, and — unlike commit-msg — still runs under `--no-verify`.
+#
+# The model comes from `.agent/model.json`, which the orchestrator writes from
+# the model Claude Code announces for the turn (writeModelInfo in
+# orchestrator.js), so the trailer names the exact model and version in use.
+set -euo pipefail
+
+msg_file="$1"
+source="${2:-}"
+
+# A merge or squash message is git's, not the agent's, to sign.
+case "$source" in
+  merge | squash) exit 0 ;;
+esac
+
+# Already credited — by the agent itself, or by a rebase replaying a commit that
+# carries the trailer. Comment lines are git's editor template, not the message.
+if grep -v '^#' "$msg_file" | grep -qi '^Co-Authored-By:'; then
+  exit 0
+fi
+
+toplevel="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+[ -n "$toplevel" ] || exit 0
+model_file="$toplevel/.agent/model.json"
+# No file means nothing to credit: a container predating this, or one of the
+# standalone sandbox scripts, which run without an orchestrator.
+[ -f "$model_file" ] || exit 0
+
+name="$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$model_file")"
+[ -n "$name" ] || exit 0
+
+# interpret-trailers places the trailer for us: it appends to an existing
+# trailer block, opens one after a blank line when there is none, and keeps
+# git's comment template below it.
+git interpret-trailers --in-place \
+  --trailer "Co-Authored-By: $name <noreply@anthropic.com>" "$msg_file"

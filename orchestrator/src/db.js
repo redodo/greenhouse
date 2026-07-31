@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS task (
   workspace_dir  TEXT NOT NULL,
   context_dirs   TEXT,                     -- JSON array of extra host dirs (RO context)
   model          TEXT,                     -- claude --model (null = default)
+  resolved_model TEXT,                     -- exact model that alias resolved to ('claude-opus-5'), as Claude Code reported it for this session (recordModelInfo)
   effort         TEXT,                     -- claude --effort (null = default)
   account_id     TEXT,                     -- chosen Claude subscription (accounts.js; null = default account)
   adopted_branch TEXT,                     -- set on Adopt (for read-only history)
@@ -332,6 +333,13 @@ const MIGRATIONS = [
   // is the context a human reviewer has and reads as prior art rather than as
   // new reach. Off writes no snapshot into the container at all.
   ['project', 'request_query_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+  // The exact model behind this task's `model` alias — 'opus' is a request for
+  // whatever Claude Code currently maps it to, and only Claude Code knows which
+  // version that was on the day the task ran. Recorded from its own
+  // `system`/`init` stream event (recordModelInfo), the same value the commit
+  // co-author trailer names. Null for tasks that ran before this existed, and
+  // until the task's first turn spawns a `claude` process.
+  ['task', 'resolved_model', 'TEXT'],
 ];
 
 function migrate(db) {

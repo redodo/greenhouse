@@ -506,6 +506,37 @@ done
 The blast radius is nil regardless — all commits land in a throwaway clone that
 only reaches the host repo via the explicit, host-side **Adopt** pull.
 
+**Model credit.** Commits also carry the model as a co-author, added by a third
+hook in the same directory:
+
+`prepare-commit-msg`:
+```sh
+#!/usr/bin/env bash
+grep -v '^#' "$1" | grep -qi '^Co-Authored-By:' && exit 0   # already credited
+name="$(… .agent/model.json …)"                             # e.g. "Claude Opus 5"
+git interpret-trailers --in-place \
+  --trailer "Co-Authored-By: $name <noreply@anthropic.com>" "$1"
+```
+
+The agent is *asked* to end its commit messages with that trailer and only
+remembers some of the time, so the hook adds it whenever it's absent rather than
+leaving the credit to the prompt. It names the **exact model and version**, read
+from `<repo>/.agent/model.json` — written by the orchestrator
+(`recordModelInfo`) from the model id Claude Code announces on its
+`system`/`init` stream event, which is the only place the resolved version
+appears: the task's `model` column holds an alias (`opus`) that says nothing about
+it, so the same call also stores the id on the task as `resolved_model` (which
+means the *app* can say which model ran a request, six months later). No file (a
+container predating this, or the standalone sandbox scripts, which run without an
+orchestrator) means no trailer, never a failed commit.
+
+It is `prepare-commit-msg` rather than the `post-commit` hook the request asked
+for: a post-commit hook can only reach the message by `commit --amend`, which
+re-enters the hooks. This one edits the message git is about to use, is
+idempotent by construction, and — unlike `commit-msg` — still runs under
+`--no-verify`. Merge and squash messages are skipped (they are git's, not the
+agent's, to sign), and a rebase replays messages that already carry the trailer.
+
 `pre-commit` also unconditionally refuses to commit inside a submodule
 (detected via `git rev-parse --show-superproject-working-tree`, git's own way
 to ask "am I a submodule checkout?"), regardless of branch — a submodule
