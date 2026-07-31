@@ -269,6 +269,7 @@ Applied as each line lands in `signals.jsonl` (envelope from [`mcp-contract.md`]
 | `submit_for_review`  | resolve `head_commit` from the clone; `lifecycle=AWAITING_REVIEW`; append the derived commit changelog to the timeline (committed / force-pushed vs. the prior head); **recompute mergeability** (§8); re-anchor open threads ([`review-view.md`](./review-view.md) §5); notify. |
 | `reply_to_comment`   | insert agent `comment`; `thread.agent_action='reply'`.                          |
 | `dispute_comment`    | insert agent `comment`; `thread.agent_action='dispute'`. Status untouched — the agent never marks a thread; only a human can resolve one, and the commits addressing a comment surface as the timeline changelog on the next `submit_for_review`. |
+| `add_comment`        | insert a `thread` of the agent's own with `submitted=1` (so it is never batched back to it), anchored to a file or a whole commit ([`review-view.md`](./review-view.md) §2). No lifecycle change. |
 | `answer_side_question` | insert agent `side_message` on that question; mark the task unread. **No lifecycle change** ([`review-view.md`](./review-view.md) §7). Turn ends on exit. |
 
 `reply/dispute` are non-terminal — several arrive within one

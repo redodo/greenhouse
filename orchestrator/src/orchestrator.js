@@ -40,6 +40,7 @@ import {
   preserveTaskRevision,
   MergeConflictError,
   migrateLine,
+  migrateFile,
   commitList,
   commitChangelog,
   commitDiff,
@@ -281,6 +282,7 @@ const ATTACHMENT_FIELDS = {
   reply_to_comment: 'text',
   dispute_comment: 'reasoning',
   answer_side_question: 'answer',
+  add_comment: 'body',
   serve_preview: 'poster', // a bare screenshot src (live-preview.md)
 };
 
@@ -2359,26 +2361,69 @@ export class Orchestrator extends EventEmitter {
   // commit (defaults to the current head). A range comment (GitHub-style
   // multi-line) passes startLine < line; the thread anchors at the LAST line,
   // with anchor_start_line marking the range start.
-  addComment({ taskId, file, line, side, body, commit, startLine }) {
+  //
+  // The anchor gets coarser as its trailing fields are omitted
+  // (review-view.md §2): no `line` anchors the whole file, no `file` either
+  // anchors the whole commit. Both are the shape a note about a file or a
+  // commit as a whole wants, human-written or agent-written (insertAgentNote).
+  addComment({ taskId, file, line, side, body, commit, startLine, author = 'human', submitted = 0 }) {
     const task = this.getTask(taskId);
     const tid = randomUUID().slice(0, 8);
     const t = now();
     const anchorCommit = commit || task.head_commit || '';
-    const start = Number.isInteger(startLine) && startLine < line ? startLine : null;
+    const anchorFile = file || null;
+    // A line without a file would anchor nowhere — drop it with the file.
+    const anchorLine = anchorFile && Number.isInteger(line) ? line : null;
+    const start =
+      anchorLine != null && Number.isInteger(startLine) && startLine < anchorLine ? startLine : null;
     this.db
       .prepare(
         `INSERT INTO thread (id,task_id,anchor_commit,anchor_file,anchor_side,anchor_line,
            anchor_start_line,display_line,status,submitted,created_at)
-         VALUES (?,?,?,?,?,?,?,?, 'open', 0, ?)`,
+         VALUES (?,?,?,?,?,?,?,?, 'open', ?, ?)`,
       )
-      .run(tid, taskId, anchorCommit, file, side || 'RIGHT', line, start, line, t);
+      .run(tid, taskId, anchorCommit, anchorFile, side || 'RIGHT', anchorLine, start, anchorLine, submitted, t);
     this.db
       .prepare(
         `INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`,
       )
-      .run(randomUUID().slice(0, 8), tid, 'human', body, t);
+      .run(randomUUID().slice(0, 8), tid, author, body, t);
     this.emit('thread:updated', { taskId });
     return tid;
+  }
+
+  // The agent annotates its own diff (`add_comment`, mcp-contract.md §4.8) —
+  // "this whole file is generated", "this commit is the mechanical half of the
+  // rename". Same threads the human's comments make, with two differences that
+  // fall out of it being the agent's own note rather than a review comment:
+  // it's created `submitted = 1`, so submitReview never hands it back to the
+  // agent as a comment to act on and the pending badge doesn't count it as an
+  // unsent draft; and it anchors by default at the task branch's current tip
+  // rather than task.head_commit, which only advances on submit_for_review and
+  // so doesn't yet name the commits the note is about.
+  insertAgentNote(taskId, payload) {
+    const task = this.getTask(taskId);
+    if (!task) return;
+    const repo = this.cloneRepoDir(task);
+    const resolve = (rev) => {
+      try {
+        return git(repo, ['rev-parse', rev]).out || null;
+      } catch {
+        return null;
+      }
+    };
+    const commit =
+      (payload.commit && resolve(payload.commit)) || resolve(`task/${task.id}`) || task.head_commit || '';
+    return this.addComment({
+      taskId,
+      file: (payload.file || '').trim() || null,
+      line: Number.isInteger(payload.line) ? payload.line : null,
+      side: 'RIGHT',
+      body: payload.body || '',
+      commit,
+      author: 'agent',
+      submitted: 1,
+    });
   }
 
   // Append a human reply to an existing thread. Marks the thread as having
@@ -2450,10 +2495,17 @@ export class Orchestrator extends EventEmitter {
         .all(th.id)
         .map((c) => `    ${c.author}: ${c.body}`)
         .join('\n');
-      const loc = th.anchor_start_line
-        ? `${th.anchor_file}:${th.anchor_start_line}-${th.anchor_line}`
-        : `${th.anchor_file}:${th.anchor_line}`;
-      return `- [comment_id ${th.id}] ${loc} (${th.anchor_side}, status ${th.status}):\n${convo}`;
+      // Coarser anchors read as what they are rather than as a bogus line 0
+      // (review-view.md §2): no file at all means the whole commit.
+      const loc = !th.anchor_file
+        ? `whole commit ${(th.anchor_commit || '').slice(0, 8)}`
+        : th.anchor_line == null
+          ? `${th.anchor_file} (whole file)`
+          : th.anchor_start_line
+            ? `${th.anchor_file}:${th.anchor_start_line}-${th.anchor_line}`
+            : `${th.anchor_file}:${th.anchor_line}`;
+      const where = th.anchor_file ? `${th.anchor_side}, ` : '';
+      return `- [comment_id ${th.id}] ${loc} (${where}status ${th.status}):\n${convo}`;
     });
     const comments =
       (note ? `Overall: ${note}\n` : '') +
@@ -2787,6 +2839,25 @@ export class Orchestrator extends EventEmitter {
       .all(taskId);
     for (const th of threads) {
       if (!th.anchor_commit || th.anchor_commit === task.head_commit) continue;
+      // A commit-level anchor has nothing to migrate: it names a commit, and a
+      // commit doesn't move. A file-level one has no line to invalidate, so it
+      // only goes outdated when its file is deleted — a rename it follows
+      // (display_file). Line anchors still lose their file to a rename, as
+      // they always have; migrateLine reports that as TOUCHED.
+      if (!th.anchor_file) continue;
+      if (th.anchor_line == null) {
+        let path;
+        try {
+          path = migrateFile(repo, th.anchor_file, th.anchor_commit, task.head_commit);
+        } catch {
+          continue;
+        }
+        if (path === 'GONE') this.db.prepare(`UPDATE thread SET status='outdated' WHERE id=?`).run(th.id);
+        else if (path !== th.display_file) {
+          this.db.prepare(`UPDATE thread SET display_file=? WHERE id=?`).run(path, th.id);
+        }
+        continue;
+      }
       let mapped;
       try {
         mapped = migrateLine(repo, th.anchor_file, th.anchor_commit, task.head_commit, th.anchor_line);
@@ -4359,6 +4430,12 @@ export class Orchestrator extends EventEmitter {
         break;
       case 'dispute_comment':
         this.recordAgentReply(taskId, payload.comment_id, 'dispute', payload.reasoning);
+        break;
+      case 'add_comment':
+        // Non-terminal: the agent's own note on its diff, anchored to a file or
+        // a whole commit (mcp-contract.md §4.8). A thread like any other, so
+        // the human replies to it and resolves it to dismiss it.
+        this.insertAgentNote(taskId, payload);
         break;
       case 'answer_side_question':
         // Terminal, but nothing about the task's own state changes: the agent

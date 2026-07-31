@@ -833,6 +833,17 @@ the reviewer answering a note as though the agent were asking for a change.
 ~1–2 days including the five readers, the agent tool ~a day on top, the Commits-tab
 comment surface another 1–2.
 
+> **Decided and built** — against this section's own recommendation, and rightly:
+> the anchor is **NULLable**, not sentinelled (`anchor_line` NULL is file-level,
+> `anchor_file` NULL too is commit-level), which cost `db.js` the table rebuild
+> argued away above. A sentinel would have every reader that forgets the check
+> render silently on a line that doesn't exist; a NULL makes the same omission a
+> visible blank. Agent notes are the same card as a human's with an author tag,
+> created `submitted = 1` exactly as reasoned here, and the capability is one
+> non-terminal tool (`add_comment`) rather than a list on `submit_for_review`.
+> See [`review-view.md`](./review-view.md) §2 and
+> [`mcp-contract.md`](./mcp-contract.md) §4.8.
+
 #### C3. The agent has no cheap way to ask one question mid-review ⚑
 
 An asymmetry worth naming. The human got a low-ceremony channel into the agent
@@ -976,9 +987,10 @@ they were agreed.
   the project brings the debug adapter, we speak one protocol, and a function
   breakpoint on the changed symbol catches the *indirect* inputs static analysis
   can't see. A second project-config surface next to `lsp.json`.
-- **C2's file-level and commit-level comments**, and the agent's capability to leave
-  one — including [`review-view.md`](./review-view.md) §8's long-open sentinel
-  convention, which this finally forces a decision on.
+- ~~**C2's file-level and commit-level comments**, and the agent's capability to
+  leave one~~ — **built**: NULLable anchors ([`review-view.md`](./review-view.md)
+  §2) and `add_comment` ([`mcp-contract.md`](./mcp-contract.md) §4.8), which
+  closed §8's long-open convention question.
 - **B6's richer form** — a side question that becomes work in place, without a
   review round.
 
@@ -1058,10 +1070,9 @@ B4 (values, not counts), C2 (commits already annotate) — so what's left is:
 5. **Two binaries in the base image** (`syft` ~40 MB, `gitleaks` ~10 MB) for B3, on
    the `scc` precedent. Fine, or is the base image somewhere you'd rather not keep
    adding tools?
-6. **The anchor convention for file/commit-level comments** (C2) — sentinels
-   (`anchor_line = 0`, `anchor_file = ''`) against the current `NOT NULL` columns, or
-   the first table rebuild `db.js` has ever done? And are agent notes the same card
-   with an author tag, or a visually distinct species?
+6. ~~**The anchor convention for file/commit-level comments** (C2)~~ — **answered:**
+   the table rebuild, NULLable columns, and agent notes as the same card with an
+   author tag (see the decision note under C2).
 
 ---
 

@@ -1052,6 +1052,27 @@ export function searchAtRevision(repoDir, rev, query, maxResults = 500, { signal
 // the hunks of the diff of `filePath` between A and B. Returns the new line, or
 // 'TOUCHED' if the anchored line was modified/deleted, or 'GONE' if the file
 // no longer exists.
+// The file-level counterpart of migrateLine (review-view.md §5): where a
+// *line* anchor is invalidated by the anchored line being rewritten, a file
+// anchor only cares that the file still exists — so a rename it can simply
+// follow. Returns the path at commitB (unchanged, or the rename target), or
+// 'GONE' if the file was deleted between A and B.
+export function migrateFile(repoDir, fileA, commitA, commitB) {
+  if (commitA === commitB) return fileA;
+  // Deliberately NO pathspec: git applies one *before* rename detection, so
+  // limiting the diff to the old path turns every rename into a bare deletion
+  // (`D <old>`) and loses the target. --diff-filter=RD keeps the scan small.
+  const names = git(repoDir, ['diff', '--name-status', '-M', '--diff-filter=RD', `${commitA}..${commitB}`]);
+  for (const l of names.out.split('\n')) {
+    const parts = l.split('\t');
+    if (parts[0] === 'D' && parts[1] === fileA) return 'GONE';
+    // R<score>\t<old>\t<new> — the pathspec matches either side, so a rename
+    // *into* fileA (parts[2]) must not be mistaken for one away from it.
+    if (parts[0]?.startsWith('R') && parts[1] === fileA && parts[2]) return parts[2];
+  }
+  return fileA;
+}
+
 export function migrateLine(repoDir, fileA, commitA, commitB, line) {
   if (commitA === commitB) return line;
   // follow renames A..B

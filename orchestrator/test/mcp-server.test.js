@@ -193,3 +193,37 @@ test('non-terminal tools are never gated, and an unknown turn gates nothing', as
   assert.equal(submit.result.end_turn, true);
   assert.deepEqual(signalTypes(), ['reply_to_comment', 'submit_for_review']);
 });
+
+// add_comment (§4.8) — the agent's own note on its diff. Its anchor has to be
+// expressed the way the review's own anchors are, so the server refuses a
+// malformed one up front rather than letting the host coarsen it silently.
+test('add_comment: a coarse anchor passes, a malformed one is refused', async () => {
+  fs.rmSync(signalFile(), { force: true });
+  setTurn('initial');
+
+  // Whole file, whole commit, and one line of a file — all fine, all
+  // non-terminal (the turn goes on).
+  for (const args of [
+    { file: 'orchestrator/src/git.js', body: 'this whole file is generated' },
+    { body: 'the mechanical half of the rename' },
+    { file: 'orchestrator/src/git.js', line: 12, body: 'this one is load-bearing' },
+  ]) {
+    const { result } = await callTool('add_comment', args);
+    assert.deepEqual(result, { ok: true });
+  }
+
+  const bad = [
+    [{ file: 'a.js', body: '' }, /body/],
+    [{ line: 4, body: 'x' }, /line.*needs a `file`/],
+    [{ file: '/workspace/repo/a.js', body: 'x' }, /relative to the repo root/],
+    [{ file: '../outside.js', body: 'x' }, /relative to the repo root/],
+    [{ file: 'a.js', line: 0, body: 'x' }, /1-based/],
+  ];
+  for (const [args, re] of bad) {
+    const { error } = await callTool('add_comment', args);
+    assert.ok(error, `${JSON.stringify(args)} must be refused`);
+    assert.match(error.message, re);
+  }
+  // Only the accepted calls left a signal — a refused one never reaches the host.
+  assert.deepEqual(signalTypes(), ['add_comment', 'add_comment', 'add_comment']);
+});

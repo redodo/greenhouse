@@ -148,6 +148,13 @@ export function buildPrompt(reason, task, extra = {}) {
     `editable) and decides whether to file it. Pass the review comment's \`comment_id\` when ` +
     `you are responding to one, so the suggestion renders inline with that reply instead of ` +
     `loose in the conversation. ` +
+    `When something a reviewer needs to know belongs at a *place* in the diff rather than in ` +
+    `your submission reply — "this whole file is generated, review the generator instead", ` +
+    `"this commit is the mechanical half of the rename" — leave it there with \`add_comment\` ` +
+    `(non-terminal): a comment of your own on a file (\`file\`, no \`line\`) or on a whole ` +
+    `commit (neither), which becomes a review thread the human replies to and resolves to ` +
+    `dismiss. Use it sparingly and specifically — a note per file is noise, and anything about ` +
+    `the change as a whole goes in the reply instead. ` +
     `This turn is one continuous session — nothing resumes you automatically. A background ` +
     `subagent you dispatch does not report back into some later turn, and there is no "I'll ` +
     `continue once it's done" — you only make progress while you keep working right now, so ` +

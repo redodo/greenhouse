@@ -96,6 +96,47 @@ An anchor pins a thread to an exact place in an exact commit's blob:
   ambiguous (e.g. duplicated lines, large insertions) — prefer a hunk-mapped
   line whose content hash matches.
 
+### Coarser than a line: file- and commit-level anchors
+
+Some notes aren't about a line — "this whole file is generated, review the
+generator instead", "this commit is the mechanical half of the rename". The
+anchor coarsens by dropping its **trailing fields to NULL**, not by a sentinel
+(the §8 open item, now closed — `start=end=0` would have every reader that
+forgets the check silently render on a line that doesn't exist, where a NULL
+makes the same omission a visible blank):
+
+| level  | `anchor_file` | `anchor_line` | renders                                    |
+|--------|---------------|---------------|--------------------------------------------|
+| line   | path          | line          | inline under its line in the diff          |
+| file   | path          | **NULL**      | under the file header, collapsing with it  |
+| commit | **NULL**      | **NULL**      | under its row in the Commits tab           |
+
+`anchor_commit` is never NULL: every thread names a commit, which is what makes
+a commit-level anchor the coarsest one and not an unanchored comment. A
+commit-level thread ignores `anchor_side` (there is no old/new side to a whole
+commit); a file-level one keeps it.
+
+Dropping the `NOT NULL` cost the schema its first **table rebuild**
+(`migrateThreadNullableAnchor` in `db.js` — SQLite can't relax a constraint with
+`ALTER TABLE`); every other migration there is still an added column.
+
+Migration (§5) follows the anchor's granularity:
+
+- a **commit** anchor migrates nothing — a commit doesn't move;
+- a **file** anchor has no line to invalidate, so it never goes `outdated` for an
+  edit; it follows a rename (`migrateFile` → `display_file`) and goes `outdated`
+  only when its file is deleted;
+- a **line** anchor is unchanged (and still loses its file to a rename).
+
+Both coarse levels are open to the human and to the agent: the file header and a
+commit row each carry a comment affordance, and `add_comment`
+([`mcp-contract.md`](./mcp-contract.md) §4.8) is the agent's way in. An agent
+note is created `submitted = 1`, which keeps it out of `submitReview`'s batch
+(so the agent is never handed its own note back as a review comment) and out of
+the pending-drafts count. It is otherwise an ordinary thread: the human replies
+to it, and **resolving it is the dismissal gesture** — §3's "only the human
+resolves" needs no exception.
+
 ---
 
 ## 3. Schema (SQLite)
@@ -128,12 +169,13 @@ CREATE TABLE thread (
   task_id            TEXT NOT NULL,
   review_id          TEXT NOT NULL,       -- review that created it
 
-  -- immutable anchor (§2)
+  -- immutable anchor (§2); the line/file columns go NULL for a file- or
+  -- commit-level anchor
   anchor_commit      TEXT NOT NULL,
-  anchor_file        TEXT NOT NULL,
+  anchor_file        TEXT,                -- NULL = the whole commit
   anchor_side        TEXT NOT NULL,       -- 'LEFT' | 'RIGHT'
-  anchor_start       INTEGER NOT NULL,
-  anchor_end         INTEGER NOT NULL,
+  anchor_start       INTEGER,             -- NULL = the whole file
+  anchor_end         INTEGER,             -- NULL = the whole file
   anchor_hash        TEXT NOT NULL,
 
   -- derived display position (recomputed on every head/base change; §4)
@@ -417,8 +459,6 @@ sites:
   reason (a fourth review-reply verb, or an `agent_action='defer'` variant), so
   "intentionally left open" reads differently from silence. Deferred — decide
   when building the review UI.
-- **Multi-line / whole-file comments.** Model handles line ranges; a file-level
-  comment can use `start=end=0` sentinel or a nullable range. Confirm convention.
 - **Content-hash granularity.** Hash per-line vs. whole-range — per-line is more
   robust for single-line anchors; range hash simpler. Lean per-line.
 - **Outdated → reactivation.** If a later commit reintroduces the anchored

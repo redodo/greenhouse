@@ -663,6 +663,50 @@ const TOOLS = [
     },
   },
   {
+    name: 'add_comment',
+    description:
+      'Leave a comment of your own on the diff you are handing over — the review-comment ' +
+      'equivalent of a note in the margin, for what a reviewer needs to know *at a place in the ' +
+      'code* rather than in your submission reply: "this whole file is generated, review the ' +
+      'generator instead", "this commit is the mechanical half of the rename". Anchor it as ' +
+      'coarsely as the note deserves: no `line` comments on the whole file, no `file` either ' +
+      'comments on a whole commit. It becomes a normal review thread — the human replies to it, ' +
+      'and resolves it to dismiss it — but it is NOT a review comment addressed to you, so it ' +
+      'never comes back at you in a later review batch. Prefer few and specific: a note per file ' +
+      'is noise, and anything about the change as a whole belongs in your submit_for_review ' +
+      'reply instead. Non-terminal.',
+    inputSchema: {
+      type: 'object',
+      required: ['body'],
+      properties: {
+        body: {
+          type: 'string',
+          description:
+            'Short Markdown note — a sentence or two, like a human author\'s inline comment. ' +
+            IMAGE_ATTACH_NOTE,
+        },
+        file: {
+          type: 'string',
+          description:
+            'Repo-relative path the note is about (e.g. `app/src/renderer/src/icons.tsx`). ' +
+            'Omit to comment on the whole commit instead.',
+        },
+        line: {
+          type: 'number',
+          description:
+            'A 1-based line number in `file`, as of the commit anchored to, if the note really is ' +
+            'about one line. Omit for the whole file, which is the usual case for a note of yours.',
+        },
+        commit: {
+          type: 'string',
+          description:
+            'Commit on your branch the note is about (sha, abbreviated is fine). Defaults to your ' +
+            'branch tip — pass an earlier commit when the note is about that commit specifically.',
+        },
+      },
+    },
+  },
+  {
     name: 'dispute_comment',
     description: 'Push back on a review comment. Non-terminal.',
     inputSchema: {
@@ -703,12 +747,48 @@ function validateServePreview(args) {
   }
 }
 
+// The anchor of an agent note has to be expressed the way the review's own
+// anchors are (repo-relative path, line only where there's a file to hold it),
+// or the note lands somewhere the review can't show it. Refused up front so the
+// agent fixes the call inside the turn, rather than the host quietly coarsening
+// the anchor on arrival.
+function validateAddComment(args) {
+  const a = args || {};
+  if (!a.body || typeof a.body !== 'string' || !a.body.trim()) {
+    throw { code: -32602, message: 'add_comment: `body` is required and must be a non-empty string' };
+  }
+  if (a.line != null && !a.file) {
+    throw {
+      code: -32602,
+      message: 'add_comment: `line` needs a `file` — omit both to comment on the whole commit',
+    };
+  }
+  if (a.file != null) {
+    if (typeof a.file !== 'string' || !a.file.trim()) {
+      throw { code: -32602, message: 'add_comment: `file` must be a non-empty repo-relative path' };
+    }
+    const rel = path.relative(REPO_ROOT, path.resolve(REPO_ROOT, a.file.trim()));
+    if (path.isAbsolute(a.file.trim()) || rel.startsWith('..')) {
+      throw {
+        code: -32602,
+        message:
+          `add_comment: \`file\` must be relative to the repo root (e.g. "orchestrator/src/git.js"), ` +
+          `not ${JSON.stringify(a.file)} — the review anchors comments by the path the diff shows`,
+      };
+    }
+  }
+  if (a.line != null && (!Number.isInteger(a.line) || a.line < 1)) {
+    throw { code: -32602, message: `add_comment: \`line\` must be a 1-based integer; got ${JSON.stringify(a.line)}` };
+  }
+}
+
 function callTool(name, args) {
   if (!TOOL_NAMES.has(name)) {
     throw { code: -32602, message: `unknown tool: ${name}` };
   }
   checkToolAllowedInTurn(name);
   if (name === 'serve_preview') validateServePreview(args);
+  if (name === 'add_comment') validateAddComment(args);
   validateImages(args);
   // A lookup transitions nothing, so its signal is purely the audit line every
   // tool call leaves (§3) — the answer comes straight back from the snapshot.

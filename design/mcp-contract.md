@@ -76,6 +76,7 @@ Tools split into two kinds:
 | `suggest_task`          | non-terminal |
 | `reply_to_comment`      | non-terminal |
 | `dispute_comment`       | non-terminal |
+| `add_comment`           | non-terminal |
 | `find_requests`         | non-terminal |
 
 The resume tradeoff: answers/inputs from the human arrive as the **next turn's
@@ -448,6 +449,45 @@ it isn't enabled rather than that nothing matched. The turn prompt only mentions
 the tool when it's on.
 
 ![How one find_requests call is answered without a host round-trip: the orchestrator writes the project's other requests to a file on the container's bind mount before each turn, the in-container MCP server searches that file and answers the agent directly, and the only thing that travels back to the host is the usual audit line](./request-lookup-flow.svg)
+
+### 4.8 `add_comment` — non-terminal
+
+The agent's own note **on its diff**, for what a reviewer needs to know at a
+place in the code rather than in the submission reply: "this whole file is
+generated, review the generator instead", "this commit is the mechanical half of
+the rename". A line-anchored comment is the wrong shape for that, so this is
+where the coarse anchors of [`review-view.md`](./review-view.md) §2 are reached
+from — the anchor coarsens by *omitting* fields:
+
+```jsonc
+{
+  "body":   "string",   // required; short Markdown, images per §7
+  "file":   "string",   // optional, repo-relative — omit to comment on a whole commit
+  "line":   0,          // optional, 1-based, needs `file` — omit for the whole file
+  "commit": "string"    // optional sha (abbreviated fine); defaults to the branch tip
+}
+// returns: { "ok": true }
+```
+
+A malformed anchor is **refused in-container** (an absolute `file`, one outside
+the repo, a `line` without a `file`, a non-positive `line`, an empty `body`) so
+the agent fixes the call inside the turn, rather than the host silently
+coarsening what it meant.
+
+**Orchestrator:** `insertAgentNote` → the same thread `addComment` makes for a
+human, with two differences that follow from it being a note rather than a review
+comment:
+
+- **`submitted = 1`.** `submitReview` batches `submitted = 0`, so the agent is
+  never handed its own note back as a comment to act on, and the pending badge
+  doesn't count it as one of the human's unsent drafts.
+- **anchored at the branch tip**, not `task.head_commit` — that only advances on
+  `submit_for_review`, so at `add_comment` time it doesn't yet name the commits
+  the note is about. `commit` overrides it (resolved in the clone).
+
+Otherwise it is an ordinary thread and looks like one: the human replies to it,
+and **resolving it is how they dismiss it**. `deleteThread` already refuses a
+thread carrying an agent comment, so the note can't be thrown away silently.
 
 ---
 

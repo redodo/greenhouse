@@ -99,13 +99,17 @@ CREATE TABLE IF NOT EXISTS signal (
 
 -- Review threads (review-view.md §3), simplified: immutable anchor +
 -- display position recomputed on head change; one thread per human comment.
+-- The anchor gets coarser as its trailing fields go NULL (review-view.md §2):
+-- line-level is all four columns, file-level is anchor_line NULL, commit-level
+-- is anchor_file NULL too. Pre-existing DBs declared the two as NOT NULL and
+-- are rebuilt by migrateThreadNullableAnchor() below.
 CREATE TABLE IF NOT EXISTS thread (
   id             TEXT PRIMARY KEY,
   task_id        TEXT NOT NULL,
   anchor_commit  TEXT NOT NULL,
-  anchor_file    TEXT NOT NULL,
+  anchor_file    TEXT,                 -- NULL = commit-level (the whole commit)
   anchor_side    TEXT NOT NULL,        -- LEFT | RIGHT
-  anchor_line    INTEGER NOT NULL,
+  anchor_line    INTEGER,              -- NULL = file-level (the whole file)
   display_line   INTEGER,              -- derived; null while pending
   status         TEXT NOT NULL,        -- open | resolved | outdated
   agent_action   TEXT,                 -- reply | dispute | NULL
@@ -264,6 +268,11 @@ const MIGRATIONS = [
   ['task', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['thread', 'anchor_start_line', 'INTEGER'], // range comments: first line (null = single-line)
+  // Derived display *path*, alongside display_line: a file-level thread
+  // (anchor_line NULL) follows its file across a rename rather than going
+  // outdated, since there is no line whose rewriting could invalidate it.
+  // Null = the anchor path still holds (reanchorThreads).
+  ['thread', 'display_file', 'TEXT'],
   ['turn', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
   ['turn', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['task', 'phase', 'TEXT'],
@@ -375,6 +384,53 @@ function migrateProjects(db) {
   db.prepare(`UPDATE task SET project_id=? WHERE project_id IS NULL OR project_id=''`).run(project.id);
 }
 
+// One-time schema migration, and the only *table rebuild* in this file: file-
+// and commit-level threads express their coarser anchor by leaving
+// anchor_line / anchor_file NULL (review-view.md §2), and SQLite has no ALTER
+// COLUMN at all — its whole ALTER TABLE grammar is RENAME TO / RENAME COLUMN /
+// ADD COLUMN / DROP COLUMN, so a constraint can only be changed by rewriting
+// the table. (The one alternative, editing the stored CREATE TABLE text under
+// `PRAGMA writable_schema`, is exactly the unsupported foot-gun the SQLite docs
+// warn corrupts databases — not something to point at live review data.) Every
+// DB that predates the nullable shape therefore goes through a new table — the
+// documented 12-step ALTER, minus the parts that don't apply (no indexes,
+// views, triggers or foreign keys on `thread`).
+// Column-list explicit on both sides so it copies by name, not by position.
+const THREAD_COLUMNS = [
+  'id', 'task_id', 'anchor_commit', 'anchor_file', 'anchor_side', 'anchor_line',
+  'anchor_start_line', 'display_line', 'display_file', 'status', 'agent_action',
+  'submitted', 'created_at',
+];
+
+function migrateThreadNullableAnchor(db) {
+  const cols = db.prepare(`PRAGMA table_info(thread)`).all();
+  const coarse = cols.filter((c) => c.name === 'anchor_file' || c.name === 'anchor_line');
+  if (!coarse.some((c) => c.notnull)) return; // already nullable (fresh schema, or rebuilt before)
+  const list = THREAD_COLUMNS.join(',');
+  db.exec(`
+    BEGIN;
+    CREATE TABLE thread_new (
+      id             TEXT PRIMARY KEY,
+      task_id        TEXT NOT NULL,
+      anchor_commit  TEXT NOT NULL,
+      anchor_file    TEXT,
+      anchor_side    TEXT NOT NULL,
+      anchor_line    INTEGER,
+      anchor_start_line INTEGER,
+      display_line   INTEGER,
+      display_file   TEXT,
+      status         TEXT NOT NULL,
+      agent_action   TEXT,
+      submitted      INTEGER NOT NULL DEFAULT 0,
+      created_at     INTEGER NOT NULL
+    );
+    INSERT INTO thread_new (${list}) SELECT ${list} FROM thread;
+    DROP TABLE thread;
+    ALTER TABLE thread_new RENAME TO thread;
+    COMMIT;
+  `);
+}
+
 // One-time data migration: backfill sort_order for rows that predate the
 // column, in their existing created_at order — so adding manual reordering
 // doesn't itself reorder anyone's nav rail.
@@ -390,6 +446,7 @@ export function openDb(dbPath) {
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
   migrate(db);
+  migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
   migrateProjects(db);
   migrateProjectOrder(db);
   // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
