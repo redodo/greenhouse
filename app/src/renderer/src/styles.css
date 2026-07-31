@@ -4929,6 +4929,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   max-height: 240px;
   flex: 0 0 auto;
 }
+/* An image *file* being shown as itself — the Codebase tab's file view, or a
+   file sheet (image-file.tsx). The picture is `.md img` (same cap, border and
+   click-to-enlarge as an embedded one); this only gives it the padding the code
+   view's own body would have had. */
+.image-file {
+  padding: 8px 10px;
+}
+.image-file img {
+  margin: 0;
+}
 /* A doc's own embedded image while its bytes are still being read out of the
    repo (markdown.tsx's docImage) — same box as the failed-read notice, so
    whichever it becomes nothing around it moves. */

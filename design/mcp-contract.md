@@ -693,6 +693,11 @@ place rather than the raw `![…](…)` syntax. Only a doc *from a repo* has a
 context to resolve against, so an image path in ordinary reply text — where a
 host-side rewrite was supposed to have happened — still stays inert text.
 
+The same two reads back an image **file opened directly** — in the Codebase tab
+or in a file sheet — which shows the picture rather than "Binary file — not
+shown"; a task's clone (what a diff's file header opens) is read by
+`readTaskImage`, `readTaskFile`'s image sibling, since that one utf8-decodes.
+
 ![One doc reference's path: agent commits the .md in the repo, the in-container MCP server validates it, the orchestrator resolves and pins the commit in the host repo, and the app reads the file back live — at that commit or any other — when the human clicks the link](./doc-reference-flow.svg)
 
 **Request references.** An agent that can look other requests up (§4.7) cites

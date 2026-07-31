@@ -124,6 +124,7 @@ const handlers = {
   searchTask: ({ taskId, query }) => orch.searchTask(taskId, query),
   readTaskFile: ({ taskId, filePath, fromLine, count }) =>
     orch.readTaskFile(taskId, filePath, fromLine, count),
+  readTaskImage: ({ taskId, filePath }) => orch.readTaskImage(taskId, filePath),
   renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
   changeBaseBranch: ({ taskId, baseBranch }) => orch.changeBaseBranch(taskId, baseBranch),
   markTaskRead: ({ taskId }) => orch.markTaskRead(taskId),

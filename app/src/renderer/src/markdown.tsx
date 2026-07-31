@@ -6,6 +6,7 @@ import type { FileLinkContext, FileTarget, SheetApi } from './sheets';
 import { highlightFencedCode } from './highlight';
 import type { RequestRef } from './env';
 import { REQUEST_REF_TOKEN, useRequestPeek, useRequestRefs } from './request-ref';
+import { IMAGE_EXT, peekImageFile, readImageFile, type ImageFileSource } from './image-file';
 
 // What the two rendering passes below take: `anyExt` widens which links are
 // openable (a doc's own body, see bareFileRef), `refs` are the resolved request
@@ -58,11 +59,14 @@ function unescapeHtml(s: string): string {
 // yet is still in flight, and renders as a placeholder of the same shape as the
 // notice, so a failed read doesn't reflow what's around it.
 //
-// Only the image extensions the rest of the pipeline accepts (attachments.js's
-// EXT_MIME) are matched, so an ordinary `![alt](something)` in reply text — no
-// doc, nothing to resolve against — is left exactly as it was.
-const DOC_IMAGE_RE =
-  /!\[([^\]]*)\]\((?!https?:|data:|attachment:|sandbox-file:)([^)\s]+\.(?:png|jpe?g|gif|webp|svg))[^)]*\)/gi;
+// Only the image extensions the rest of the pipeline accepts are matched (the
+// same IMAGE_EXT an image *file* is previewed for), so an ordinary
+// `![alt](something)` in reply text — no doc, nothing to resolve against — is
+// left exactly as it was.
+const DOC_IMAGE_RE = new RegExp(
+  String.raw`!\[([^\]]*)\]\((?!https?:|data:|attachment:|sandbox-file:)([^)\s]+\.(?:${IMAGE_EXT}))[^)]*\)`,
+  'gi',
+);
 
 // The srcs a doc embeds, in the order written, deduplicated — what useDocImages
 // reads. Exported for the hook (and its test), which works on the raw source
@@ -272,15 +276,16 @@ function linkifyRequestRefs(html: string, refs: Record<string, RequestRef>): str
 }
 
 // --- a doc's own embedded images -------------------------------------------
-// Reading them is per (project, revision, path) and immutable — a blob at a
-// commit never changes, and the working tree's copy changing mid-sheet isn't
-// worth a re-read — so it's cached for the window's lifetime: reopening a design
-// doc, or stacking a second sheet on the same one, costs no round trip. A failed
-// read is cached as `null` too, so a doc that references a missing file doesn't
-// re-ask on every render.
-const docImageCache = new Map<string, string | null>();
-const docImageKey = (ctx: FileLinkContext, src: string): string =>
-  `${ctx.projectId} ${ctx.revision ?? ''} ${ctx.dir} ${src}`;
+// The bytes, the caching and the "is this path an image" test all belong to
+// image-file.tsx now, shared with showing an image file *itself* — so a doc's
+// embedded `./flow.svg` and that same file opened in a sheet agree on both and
+// share the one read. What stays here is the part only a doc has: resolving each
+// src against the doc's own directory first.
+const docImageSource = (ctx: FileLinkContext): ImageFileSource => ({
+  kind: 'codebase',
+  projectId: ctx.projectId,
+  revision: ctx.revision,
+});
 
 function useDocImages(source: string, ctx?: FileLinkContext): Record<string, string | null> {
   const srcs = ctx ? docImageSrcs(source) : [];
@@ -289,8 +294,8 @@ function useDocImages(source: string, ctx?: FileLinkContext): Record<string, str
     const out: Record<string, string | null> = {};
     if (!ctx) return out;
     for (const s of srcs) {
-      const k = docImageKey(ctx, s);
-      if (docImageCache.has(k)) out[s] = docImageCache.get(k) ?? null;
+      const hit = peekImageFile(docImageSource(ctx), resolveRepoPath(ctx.dir, s));
+      if (hit) out[s] = hit.url ?? null;
     }
     return out;
   };
@@ -299,18 +304,7 @@ function useDocImages(source: string, ctx?: FileLinkContext): Record<string, str
     if (!ctx || !srcs.length) return;
     let live = true;
     void Promise.all(
-      srcs.map(async (s) => {
-        const k = docImageKey(ctx, s);
-        if (docImageCache.has(k)) return;
-        try {
-          const r = await window.api.readCodebaseImage(ctx.projectId, resolveRepoPath(ctx.dir, s), ctx.revision);
-          docImageCache.set(k, r.dataUrl);
-        } catch {
-          // Missing file, too large, an older orchestrator without the command:
-          // all the same thing here — a notice in place of the picture.
-          docImageCache.set(k, null);
-        }
-      }),
+      srcs.map((s) => readImageFile(docImageSource(ctx), resolveRepoPath(ctx.dir, s))),
     ).then(() => {
       if (live) setImages(known());
     });

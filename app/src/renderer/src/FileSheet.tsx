@@ -3,6 +3,7 @@ import CodebaseRevisionPicker from './CodebaseRevisionPicker';
 import CodeView from './CodeView';
 import { langFor } from './highlight';
 import { codeGestures, useSelectionActions } from './lsp-peek';
+import ImageFilePreview, { isImagePath, type ImageFileSource } from './image-file';
 import {
   SheetPanel,
   fileSheetSource,
@@ -135,8 +136,24 @@ export function FilePanel({
   // The project this sheet reads through when it isn't reading a task's clone.
   const projectId = target.kind === 'repo' ? target.projectId : target.kind === 'task' ? taskProject : null;
 
+  // An image file is shown as the picture rather than as content, read out of
+  // whichever tree this sheet is currently pointed at — the clone for a task file
+  // on it (readTaskImage), the project otherwise (readCodebaseImage). Without
+  // this a PNG opened from a diff's file header was "Binary file — not shown"
+  // and an `.svg` was its own XML in the code view.
+  const imagePath = target.kind !== 'attachment' && isImagePath(target.path) ? target.path : null;
+  const imageSource: ImageFileSource | null = ((): ImageFileSource | null => {
+    if (imagePath == null || target.kind === 'attachment') return null;
+    if (target.kind === 'repo') return { kind: 'codebase', projectId: target.projectId, revision };
+    if (revision == null) return { kind: 'task', taskId: target.taskId };
+    // A task file moved off its clone reads the project's tree, once the project
+    // behind the task is known (it's resolved above, lazily).
+    return taskProject ? { kind: 'codebase', projectId: taskProject, revision } : null;
+  })();
+
   const [state, setState] = useState<{ text?: string; data?: CodebaseFile; error?: string }>({});
   useEffect(() => {
+    if (imagePath != null) return;
     let live = true;
     setState({});
     const done = (data: CodebaseFile): void => {
@@ -175,7 +192,7 @@ export function FilePanel({
     return () => {
       live = false;
     };
-  }, [target, revision, projectId]);
+  }, [target, revision, projectId, imagePath]);
 
   const path = target.kind === 'attachment' ? null : target.path;
   const title = target.kind === 'attachment' ? target.title : target.path;
@@ -215,7 +232,13 @@ export function FilePanel({
   }, [line, state.data]);
 
   let body: React.ReactNode;
-  if (state.error != null) {
+  if (imagePath != null) {
+    body = imageSource ? (
+      <ImageFilePreview source={imageSource} path={imagePath} />
+    ) : (
+      <p className="doc-sheet-empty">Loading…</p>
+    );
+  } else if (state.error != null) {
     body = <p className="doc-sheet-empty">Could not read this document ({state.error}).</p>;
   } else if (target.kind === 'attachment') {
     body =

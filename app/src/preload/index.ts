@@ -145,6 +145,8 @@ const api = {
     }) as Promise<LspQueryResult>,
   readTaskFile: (taskId: string, filePath: string, fromLine?: number, count?: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'readTaskFile', { taskId, filePath, fromLine, count }),
+  readTaskImage: (taskId: string, filePath: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'readTaskImage', { taskId, filePath }),
   listProjects: () => ipcRenderer.invoke('orchestrator:cmd', 'listProjects', {}),
   getProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getProject', { id }),
   createProject: (args: { name: string; hostGitDir: string }) =>

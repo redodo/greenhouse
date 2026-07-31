@@ -20,7 +20,7 @@ Four, and they are kinds of *content*, not kinds of window:
 | **peek** | a language server's answer for one identifier: its definition and its other references, each expandable to a snippet | `lsp-peek.tsx`'s `PeekPanel` |
 | **deep dive** | a side question: the code being asked about, the chat with the agent under it | `DeepDiveSheet.tsx`'s `DeepDivePanel` |
 | **search** | every place a string appears in the tree the selection came from — the Codebase tab's own results list, grouped per file | `SearchSheet.tsx`'s `SearchPanel` |
-| **file** | one whole file, live from a tree — Markdown rendered, anything else through the shared code view | `FileSheet.tsx`'s `FilePanel` |
+| **file** | one whole file, live from a tree — Markdown rendered, an image shown as the picture, anything else through the shared code view | `FileSheet.tsx`'s `FilePanel` |
 
 The **search** is the answer to the question a peek structurally can't take: a
 peek needs a *symbol*, and plenty of what a reviewer wants to trace isn't one — a
@@ -41,6 +41,17 @@ re-run to try the next hit); stacking keeps it, and the way back out is the same
 Only a *single-line* selection offers it. The grep is literal and line-oriented,
 so a query spanning a newline can never match anything; a multi-line selection
 still offers the deep dive, which anchors to lines rather than to text.
+
+A file whose path is an **image** (`png/jpg/gif/webp/svg`) is the picture itself,
+not content: it renders as an `<img>` with the same cap, border and
+click-to-enlarge as an image embedded in any rendered Markdown
+(`image-file.tsx`, shared with the Codebase tab's file view). Otherwise a PNG
+opened from a diff's file header was "Binary file — not shown" and an `.svg` was
+its own XML. The bytes come from whichever tree the sheet is pointed at —
+`readTaskImage` for a task's clone, `readCodebaseImage` for a project revision —
+and one past the 4 MB cap is a one-line notice naming why, not a partial read.
+What a *diff* of two revisions of the same image should look like is a separate
+question (review-gaps-spike.md A3).
 
 A file sheet always carries a **revision selector**, whichever tree it was opened
 against. For a file in a project's repo that selector is the Codebase tab's, at

@@ -1878,6 +1878,26 @@ export class Orchestrator extends EventEmitter {
     return { path: filePath, fromLine: start, lines: all.slice(start - 1, end), totalLines: all.length };
   }
 
+  // An image file in the task's reviewed tree, as a `data:` URI — readTaskFile's
+  // image sibling, the way readCodebaseImage is readCodebaseFile's. Needed
+  // because a file sheet opened from a diff's file header reads the clone, and
+  // readTaskFile utf8-decodes: a PNG came back as mojibake flagged binary.
+  readTaskImage(taskId, filePath) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const dir = this.taskRepoDir(task);
+    const rel = String(filePath || '');
+    const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase()];
+    if (!mime) throw new Error('not an image');
+    // Same confinement as readTaskFile: an arbitrary renderer string.
+    const abs = path.resolve(dir, rel);
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes clone');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    if (stat.size > MAX_CODEBASE_IMAGE_SIZE) throw new Error('file too large');
+    return { path: rel, dataUrl: `data:${mime};base64,${fs.readFileSync(abs).toString('base64')}` };
+  }
+
   // Extra read-only context dirs → unique /context/<name> mount points.
   contextMounts(task) {
     let dirs = [];

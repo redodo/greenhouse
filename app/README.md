@@ -248,6 +248,7 @@ bash scripts/screenshot-search-sheet.sh out.gif                      # select a 
 bash scripts/screenshot-snippet-request.sh out.gif                    # select code in the diff → add it to a draft request, fenced
 bash scripts/screenshot-sheet-close.sh out.gif                       # that stack closing, beside how it closed before the scrim tracked it
 bash scripts/screenshot-file-rev.sh out.gif                          # a task file sheet → pick a project revision → back out
+bash scripts/screenshot-image-file.sh out.png                        # an image file opened: the Codebase view, the lightbox, a file sheet on a task's clone
 bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules
 bash scripts/screenshot-codebase-stats.sh out.png                    # the Codebase tree's statistic picker, its shading (on and off) and the hover breakdown
 bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root

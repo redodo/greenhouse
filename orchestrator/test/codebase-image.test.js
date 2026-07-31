@@ -92,3 +92,32 @@ test('reports a missing file rather than returning an empty image', () => {
   assert.throws(() => orch.readCodebaseImage(projectId, 'design/nope.png', null), /ENOENT|not a file/);
   assert.throws(() => orch.readCodebaseImage(projectId, 'design/nope.png', 'main'), /not a file at/);
 });
+
+// `readTaskImage` — the same read against a *task's* clone, which is where a file
+// sheet opened from a diff's file header looks. readTaskFile can't serve it: it
+// utf8-decodes, so a PNG came back as mojibake.
+function makeTaskWithImage(bytes, name) {
+  const { orch, projectId } = makeProject();
+  orch.tick = () => {}; // no scheduler, no podman
+  const taskId = orch.createTask({ title: 't', requestText: 'r', baseBranch: 'main', projectId });
+  const clone = path.join(orch.getTask(taskId).workspace_dir, 'repo', 'design');
+  fs.mkdirSync(clone, { recursive: true });
+  fs.writeFileSync(path.join(clone, name), bytes);
+  return { orch, taskId };
+}
+
+test('reads an image out of a task clone byte-for-byte', () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  const { orch, taskId } = makeTaskWithImage(png, 'added.png');
+  const res = orch.readTaskImage(taskId, 'design/added.png');
+  assert.equal(res.path, 'design/added.png');
+  const b64 = res.dataUrl.slice('data:image/png;base64,'.length);
+  assert.equal(Buffer.from(b64, 'base64').compare(png), 0);
+});
+
+test('a task image read refuses a non-image and a path escaping the clone', () => {
+  const { orch, taskId } = makeTaskWithImage(SVG, 'flow.svg');
+  assert.equal(decode(orch.readTaskImage(taskId, 'design/flow.svg').dataUrl).mime, 'image/svg+xml');
+  assert.throws(() => orch.readTaskImage(taskId, 'design/notes.md'), /not an image/);
+  assert.throws(() => orch.readTaskImage(taskId, '../../etc/evil.png'), /escapes clone/);
+});

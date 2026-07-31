@@ -4,6 +4,7 @@ import { langFor } from './highlight';
 import CodeView from './CodeView';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
 import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight } from './lsp-peek';
+import ImageFilePreview, { isImagePath } from './image-file';
 import SheetStack from './sheet-stack';
 import { renderSheetMarkdown } from './markdown';
 import type { LspSource, SheetEntry } from './sheets';
@@ -50,10 +51,15 @@ export default function CodebaseFileView({
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollMemory = useRef<Map<string, number>>(new Map());
 
+  // An image file is shown as the picture, not as content: nothing below this
+  // needs (or could use) the text read — for a PNG it comes back flagged binary
+  // with no content, and for an `.svg` it would come back as its XML source.
+  const isImage = !!filePath && isImagePath(filePath);
+
   useEffect(() => {
     setData(null);
     setError(null);
-    if (!projectId || !filePath) return;
+    if (!projectId || !filePath || isImage) return;
     let cancelled = false;
     window.api
       .readCodebaseFile(projectId, filePath, revision)
@@ -66,7 +72,7 @@ export default function CodebaseFileView({
     return () => {
       cancelled = true;
     };
-  }, [projectId, filePath, revision]);
+  }, [projectId, filePath, revision, isImage]);
 
   // Restore this file's scroll offset once its content has actually
   // rendered (before that, the pane is too short for scrollTop to take), and
@@ -238,6 +244,20 @@ export default function CodebaseFileView({
   };
 
   if (!filePath) return <div className="placeholder">Select a file to view its contents.</div>;
+  if (isImage && projectId) {
+    return (
+      <div className="codebase-file" ref={rootRef}>
+        <div className="codebase-file-head">
+          <span className="codebase-file-path" title={filePath}>
+            {filePath}
+          </span>
+        </div>
+        <div className="codebase-file-body">
+          <ImageFilePreview source={{ kind: 'codebase', projectId, revision }} path={filePath} />
+        </div>
+      </div>
+    );
+  }
   if (error) return <div className="placeholder">{error}</div>;
   if (!data) return <div className="placeholder">Loading…</div>;
   if (data.binary) return <div className="placeholder">Binary file — not shown.</div>;

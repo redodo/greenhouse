@@ -607,6 +607,7 @@ declare global {
         fromLine?: number,
         count?: number,
       ): Promise<{ path: string; fromLine?: number; lines?: string[]; content?: string; totalLines: number }>;
+      readTaskImage(taskId: string, filePath: string): Promise<{ path: string; dataUrl: string }>;
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
