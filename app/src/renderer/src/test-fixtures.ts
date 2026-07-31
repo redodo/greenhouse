@@ -188,6 +188,7 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     codebase_revision: null,
     sort_order: 0,
     memories_enabled: 0,
+    request_query_enabled: 1,
     created_at: 0,
     updated_at: 0,
     ...overrides,

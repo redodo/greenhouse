@@ -15,27 +15,10 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import { mergeTaskUpdate } from './task-merge';
 import type { Config, Project, Task, TaskUpdate } from './env';
-import { makeTask as fixtureTask } from './test-fixtures';
+import { makeProject as fixtureProject, makeTask as fixtureTask } from './test-fixtures';
 
-function makeProject(id: string): Project {
-  return {
-    id,
-    name: 'Project One',
-    host_gitdir: `/repo/${id}`,
-    last_used_branch: null,
-    context_dirs: null,
-    list_scroll: null,
-    last_selected_task_id: null,
-    codebase_expanded_dirs: null,
-    codebase_active_file: null,
-    codebase_scroll_top: null,
-    codebase_revision: null,
-    sort_order: 0,
-    memories_enabled: 0,
-    created_at: 0,
-    updated_at: 0,
-  };
-}
+const makeProject = (id: string): Project =>
+  fixtureProject({ id, name: 'Project One', host_gitdir: `/repo/${id}` });
 
 function makeTask(overrides: Partial<Task> & { id: string }): Task {
   return fixtureTask({ title: overrides.id, ...overrides });

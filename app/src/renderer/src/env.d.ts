@@ -271,6 +271,24 @@ export type TaskSuggestion = {
   created_at: number;
 };
 
+// One resolved request reference (mcp-contract.md §4.7): what a request id or an
+// integrated commit sha written in a message resolves to, and what its hover peek
+// shows. `commit` is the full sha when the token was one, `matched` says which of
+// the two it was.
+export type RequestRef = {
+  id: string;
+  title: string;
+  status: string; // lifecycle
+  base: string;
+  branch: string | null; // where it was integrated, or null
+  project: string;
+  created: number;
+  updated: number;
+  excerpt: string; // the ask itself, screenshots stripped
+  matched: 'id' | 'commit';
+  commit?: string;
+};
+
 export type Project = {
   id: string;
   name: string;
@@ -285,6 +303,7 @@ export type Project = {
   codebase_revision: string | null; // Codebase tab's selected revision (branch/commit); null/@worktree = working tree
   sort_order: number; // nav-rail position, manually reorderable (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown)
   memories_enabled: number; // 0/1 — Claude Code auto-memory persisted across this project's tasks
+  request_query_enabled: number; // 0/1 — agents may look up this project's other requests (find_requests)
   created_at: number;
   updated_at: number;
 };
@@ -562,7 +581,12 @@ declare global {
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
       updateProject(
         id: string,
-        patch: { name?: string; contextDirs?: string[]; memoriesEnabled?: boolean },
+        patch: {
+          name?: string;
+          contextDirs?: string[];
+          memoriesEnabled?: boolean;
+          requestQueryEnabled?: boolean;
+        },
       ): Promise<Project>;
       moveProject(id: string, direction: number): Promise<void>;
       deleteProject(id: string): Promise<boolean>;
@@ -611,6 +635,7 @@ declare global {
       getConversation(
         taskId: string,
       ): Promise<{ messages: Message[]; previews?: Preview[]; suggestions?: TaskSuggestion[] }>;
+      resolveRequestRefs(tokens: string[]): Promise<Record<string, RequestRef>>;
       addComment(a: {
         taskId: string;
         file: string;

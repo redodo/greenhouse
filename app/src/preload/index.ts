@@ -140,7 +140,12 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'createProject', args),
   updateProject: (
     id: string,
-    patch: { name?: string; contextDirs?: string[]; memoriesEnabled?: boolean },
+    patch: {
+      name?: string;
+      contextDirs?: string[];
+      memoriesEnabled?: boolean;
+      requestQueryEnabled?: boolean;
+    },
   ) => ipcRenderer.invoke('orchestrator:cmd', 'updateProject', { id, ...patch }),
   moveProject: (id: string, direction: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'moveProject', { id, direction }),
@@ -203,6 +208,11 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'setFileViewed', { taskId, file, hash }),
   getActivity: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getActivity', { taskId }),
+  // Which request ids / commit shas in a rendered message point at a real
+  // request (mcp-contract.md §4.7) — batched per message, absent for the tokens
+  // that resolve to nothing.
+  resolveRequestRefs: (tokens: string[]) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'resolveRequestRefs', { tokens }),
   getConversation: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getConversation', { taskId }),
   addComment: (args: {

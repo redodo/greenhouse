@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Config, Project, Task } from './env';
-import { makeTask as fixtureTask } from './test-fixtures';
+import { makeProject as fixtureProject, makeTask as fixtureTask } from './test-fixtures';
 
 // jsdom has no layout engine, so offsetTop/offsetLeft are normally always 0 —
 // useFlipMove (App.tsx) would then never see a position delta and the FLIP
@@ -45,25 +45,8 @@ function installDomStubs(): void {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
 }
 
-function makeProject(id: string, name: string, sortOrder: number): Project {
-  return {
-    id,
-    name,
-    host_gitdir: `/repo/${id}`,
-    last_used_branch: null,
-    context_dirs: null,
-    list_scroll: null,
-    last_selected_task_id: null,
-    codebase_expanded_dirs: null,
-    codebase_active_file: null,
-    codebase_scroll_top: null,
-    codebase_revision: null,
-    sort_order: sortOrder,
-    memories_enabled: 0,
-    created_at: 0,
-    updated_at: 0,
-  };
-}
+const makeProject = (id: string, name: string, sortOrder: number): Project =>
+  fixtureProject({ id, name, host_gitdir: `/repo/${id}`, sort_order: sortOrder });
 
 function makeTask(overrides: Partial<Task> & { id: string; project_id: string }): Task {
   return fixtureTask({ title: overrides.id, request_text: '', head_commit: null, ...overrides });

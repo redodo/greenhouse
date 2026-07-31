@@ -25,6 +25,7 @@ export default function ProjectSettingsModal({
   );
   const [ctxDraft, setCtxDraft] = useState('');
   const [memoriesEnabled, setMemoriesEnabled] = useState(!!project.memories_enabled);
+  const [requestQueryEnabled, setRequestQueryEnabled] = useState(!!project.request_query_enabled);
   const [showMemories, setShowMemories] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +74,12 @@ export default function ProjectSettingsModal({
     setSaving(true);
     setError(null);
     try {
-      await window.api.updateProject(project.id, { name: name.trim(), contextDirs, memoriesEnabled });
+      await window.api.updateProject(project.id, {
+        name: name.trim(),
+        contextDirs,
+        memoriesEnabled,
+        requestQueryEnabled,
+      });
       requestClose(); // the project:updated event refreshes the sidebar title
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -133,6 +139,23 @@ export default function ProjectSettingsModal({
             Add
           </button>
         </div>
+
+        <label className="field-label">Request lookup</label>
+        <label className="checkbox-field">
+          <input
+            type="checkbox"
+            checked={requestQueryEnabled}
+            onChange={(e) => setRequestQueryEnabled(e.target.checked)}
+          />
+          <span>
+            Let agents search this project’s other requests
+            <span className="hint">
+              An agent working on a request can look up what else has been asked for here, what came
+              of it, and which request a commit came from — never its own request, and never another
+              project’s. Off means it only ever sees the request it was given.
+            </span>
+          </span>
+        </label>
 
         <label className="field-label">Memories</label>
         <label className="checkbox-field">

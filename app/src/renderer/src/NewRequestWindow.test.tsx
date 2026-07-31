@@ -4,6 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import NewRequestWindow from './NewRequestWindow';
 import type { Config, Project } from './env';
+import { makeProject as fixtureProject } from './test-fixtures';
 
 // A config that prefills a non-empty default model and effort. This is the
 // shape that caused the regression: the form seeds those fields from config,
@@ -25,26 +26,8 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
 // A project whose remembered branch differs from the hardcoded 'origin/master'
 // initial value — the other half of the regression: the form seeds baseBranch
 // from last_used_branch, which likewise must count as a default, not a change.
-function makeProject(overrides: Partial<Project> = {}): Project {
-  return {
-    id: 'p1',
-    name: 'demo',
-    host_gitdir: '/repo/.git',
-    last_used_branch: 'origin/main',
-    context_dirs: null,
-    list_scroll: null,
-    last_selected_task_id: null,
-    codebase_expanded_dirs: null,
-    codebase_active_file: null,
-    codebase_scroll_top: null,
-    codebase_revision: null,
-    sort_order: 0,
-    memories_enabled: 0,
-    created_at: 0,
-    updated_at: 0,
-    ...overrides,
-  };
-}
+const makeProject = (overrides: Partial<Project> = {}): Project =>
+  fixtureProject({ name: 'demo', host_gitdir: '/repo/.git', last_used_branch: 'origin/main', ...overrides });
 
 function installApi(config: Config, project: Project) {
   const close = vi.fn();
