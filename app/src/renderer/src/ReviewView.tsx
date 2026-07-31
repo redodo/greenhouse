@@ -1087,11 +1087,6 @@ export default function ReviewView({
                 {review.task.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
               </span>
             ) : null}
-            {rendering && (
-              <span className="merge working" title="Rendering the diff…">
-                <span className="spinner" /> rendering…
-              </span>
-            )}
             <ReviewNoteBox pendingCount={pendingCount} busy={!!busy} busyLabel={busy} onSubmit={submit} />
             <MergeMenu
               base={base}

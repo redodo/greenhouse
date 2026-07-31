@@ -119,7 +119,6 @@ describe('review reloads while the agent works', () => {
       await emitTask({ tokens_used: i * 1000, cost_usd: i * 0.01, updated_at: i } as Partial<Task>);
     }
     expect(getReview).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTitle('Rendering the diff…')).toBeNull();
   });
 
   it('still reloads when the agent commits (head_commit moves)', async () => {
