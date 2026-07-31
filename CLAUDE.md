@@ -119,7 +119,11 @@ Requires: system `node` on PATH (the orchestrator server is spawned by the app
 under system Node, not Electron's bundled one, because it needs `node:sqlite`),
 rootless Podman configured, and the `adoption-agent:real` image built (see
 `orchestrator/sandbox/`) — or just let the orchestrator build it on first task
-creation via `ensureImage()`.
+creation via `ensureImage()`. Two host binaries are shelled out to and neither is
+bundled: **ripgrep** (`rg`) for the Codebase tab's content search
+(`searchWorkingTree` in `git.js`) and **[`scc`](https://github.com/boyter/scc)**
+for its per-file statistics (`scc.js`). Both report their own absence rather than
+failing obscurely — the tree says which one to install.
 
 ### Sandbox image (`orchestrator/sandbox/`) — container sandbox sources
 

@@ -62,7 +62,7 @@ import {
   searchAtRevision,
   baseRemote,
 } from './git.js';
-import { countTree } from './cloc.js';
+import { countTree } from './scc.js';
 import { distillEvent, distillLog } from './activity.js';
 import { extractAttachments, extractPoster, mountEmbeddedAttachments } from './attachments.js';
 import { buildRequestIndex, excerpt } from './request-index.js';
@@ -1032,22 +1032,28 @@ export class Orchestrator extends EventEmitter {
     return rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
   }
 
-  // cloc-style line counts for every file in the tree, keyed by repo-relative
-  // path: `{ 'src/a.ts': { language, code, comment, blank } }`. The tree shows
-  // each file's `code` on its row and sums directories client-side, so one call
-  // per (project, revision) covers the whole tab — it's fetched alongside the
-  // file list and deliberately separate from it, so the tree paints immediately
-  // and the counts fill in when they arrive. Binary/oversized files are absent
-  // from the map rather than zero, so they read as "no count" instead of "empty".
-  // Async because counting a big tree is seconds of work and yields between
-  // chunks rather than blocking the scheduler (see cloc.js's CHUNK).
+  // Per-file code statistics for every file in the tree, keyed by repo-relative
+  // path: `{ 'src/a.ts': { language, lines, code, comment, blank, complexity,
+  // uloc, … } }` — whatever `scc` reports (scc.js). The tree shows one of them
+  // per row (which one is the user's pick) and sums directories client-side, so
+  // one call per (project, revision) covers the whole tab — fetched alongside
+  // the file list and deliberately separate from it, so the tree paints
+  // immediately and the numbers fill in when they arrive.
+  //
+  // A missing `scc` is a first-class answer, not an exception: it comes back as
+  // `{ files: {}, error }` so the sidebar can say what to install instead of
+  // rendering countless rows with no explanation. scc walks the tree itself, so
+  // unlike the counter this replaced there's no file list to pass it.
   async codebaseLoc(projectId, revision) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
     const rev = this.resolveCodebaseRev(project, revision);
-    const files = rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
-    return { files: await countTree(dir, rev, files) };
+    try {
+      return { files: await countTree(dir, rev) };
+    } catch (err) {
+      return { files: {}, error: String(err?.message || err) };
+    }
   }
 
   // Raw file content for the Codebase tab's viewer. On the working tree it reads
@@ -1325,6 +1331,13 @@ export class Orchestrator extends EventEmitter {
   // state so reopening the tab lands on the same revision.
   saveCodebaseRevision(projectId, revision) {
     this.db.prepare(`UPDATE project SET codebase_revision=? WHERE id=?`).run(revision || null, projectId);
+  }
+
+  // Which statistic the Codebase tree shows on its rows. The id is the
+  // renderer's (codebase-metrics.ts) and is stored opaquely — an id we no longer
+  // know falls back to the default there rather than failing here.
+  saveCodebaseMetric(projectId, metric) {
+    this.db.prepare(`UPDATE project SET codebase_metric=? WHERE id=?`).run(metric || null, projectId);
   }
 
   answerClarification(taskId, answers) {

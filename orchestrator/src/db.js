@@ -283,6 +283,7 @@ const MIGRATIONS = [
   ['project', 'codebase_active_file', 'TEXT'], // last file selected in the Codebase tab
   ['project', 'codebase_scroll_top', 'INTEGER'], // codebase file viewer scrollTop, this project's active file
   ['project', 'codebase_revision', 'TEXT'], // Codebase tab's selected revision (branch/commit); null/@worktree = working tree
+  ['project', 'codebase_metric', 'TEXT'], // Codebase tab's selected tree statistic (app codebase-metrics.ts MetricId); null = code lines
   ['task', 'draft_saved', 'INTEGER NOT NULL DEFAULT 0'], // DRAFT-only: kept via "Create as draft" (1) vs freshly-composed (0)
   ['task', 'cache_read_tokens', 'INTEGER NOT NULL DEFAULT 0'], // cumulative cache_read_input_tokens across turns
   ['turn', 'cache_read_tokens', 'INTEGER NOT NULL DEFAULT 0'], // this turn's own cache_read_input_tokens
