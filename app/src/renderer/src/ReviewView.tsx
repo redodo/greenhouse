@@ -17,6 +17,7 @@ import { TaskSuggestionStrip } from './TaskSuggestion';
 import { summarize } from './textPreview';
 import CheckOutputSheet from './CheckOutputSheet';
 import { threadCodeMap, type ThreadCode } from './thread-code';
+import { SplitButton } from './split-button';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -1241,72 +1242,32 @@ function MergeMenu({
   onForceApply: () => void;
   onAdopt: () => void;
 }): React.ReactElement {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
   const busyAny = !!busy || working;
   const label = busy === 'merging' ? 'Merging…' : busy === 'force-applying' ? 'Applying…' : `Merge to ${base}`;
   return (
-    <div className="merge-menu" ref={ref}>
-      <button
-        className="adopt merge-primary"
-        onClick={onMerge}
-        disabled={busyAny || mergeConflicts}
-        title={
-          mergeConflicts ? `Resolve conflicts with ${base} first` : `Merge this work into ${base} in your repo`
-        }
-      >
-        {label}
-      </button>
-      <button
-        className="adopt merge-caret"
-        onClick={() => setOpen((o) => !o)}
-        disabled={busyAny}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="More apply options"
-      >
-        ▾
-      </button>
-      {open && (
-        <div className="merge-menu-pop" role="menu">
-          <button
-            className="mm-item"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onAdopt();
-            }}
-          >
-            <span className="mm-title">Adopt as branch…</span>
-            <span className="mm-desc">Import this work as a new branch in your repo</span>
-          </button>
-          <button
-            className="mm-item"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onForceApply();
-            }}
-          >
-            <span className="mm-title">Force apply to {base}</span>
-            <span className="mm-desc">Overwrite {base} with this work, discarding what&apos;s there</span>
-          </button>
-        </div>
-      )}
-    </div>
+    <SplitButton
+      label={label}
+      onClick={onMerge}
+      disabled={busyAny || mergeConflicts}
+      title={
+        mergeConflicts ? `Resolve conflicts with ${base} first` : `Merge this work into ${base} in your repo`
+      }
+      caretDisabled={busyAny}
+      caretTitle="More apply options"
+      buttonClassName="adopt"
+      items={[
+        {
+          title: 'Adopt as branch…',
+          desc: 'Import this work as a new branch in your repo',
+          onClick: onAdopt,
+        },
+        {
+          title: `Force apply to ${base}`,
+          desc: `Overwrite ${base} with this work, discarding what's there`,
+          onClick: onForceApply,
+        },
+      ]}
+    />
   );
 }
 

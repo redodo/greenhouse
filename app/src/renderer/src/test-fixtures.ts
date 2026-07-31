@@ -63,6 +63,7 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     paused: 0,
     unread: 0,
     adopted_branch: null,
+    abandoned_from: null,
     scroll_top: null,
     created_at: 0,
     updated_at: 0,

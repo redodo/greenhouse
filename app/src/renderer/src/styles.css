@@ -2496,6 +2496,20 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 4px 10px;
   color: var(--status-error);
 }
+/* Abandon/Unabandon + Delete as one split button (split-button.tsx). The pair
+   is what's pinned far-right now, so the margin moves to the wrapper — and
+   Abandon is reversible, so it's a plain button: only the menu's Delete item
+   (.mm-item.danger) keeps the error color. */
+.abandon-menu {
+  margin-left: auto;
+}
+.abandon-menu .abandon-btn {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.mm-item.danger .mm-title {
+  color: var(--status-error);
+}
 .delete-btn:hover {
   border-color: #a33;
   background: #3a1e1e;
@@ -4556,16 +4570,18 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .review-bar .adopt:disabled {
   opacity: 0.4;
 }
-/* Split button: primary "Merge to {base}" + caret for extra apply options. */
-.merge-menu {
+/* Split button (split-button.tsx): a primary action + a caret opening the
+   related rarer ones — the review bar's "Merge to {base}", the request header's
+   "Abandon". Shared shape; each caller themes the pair via buttonClassName. */
+.split-menu {
   position: relative;
   display: inline-flex;
 }
-.review-bar .merge-menu .merge-primary {
+.split-menu .split-primary {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
-.review-bar .merge-menu .merge-caret {
+.split-menu .split-caret {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4576,7 +4592,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-left-color: rgba(255, 255, 255, 0.25);
   font-size: 10px;
 }
-.merge-menu-pop {
+.split-menu-pop {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
@@ -4591,7 +4607,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   transform-origin: top right;
   animation: popover-in 120ms var(--m3-emphasized-decelerate);
 }
-.review-bar .merge-menu-pop .mm-item {
+.split-menu-pop .mm-item {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4603,7 +4619,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 6px;
   color: var(--text);
 }
-.review-bar .merge-menu-pop .mm-item:hover {
+.split-menu-pop .mm-item:hover {
   background: var(--panel2);
 }
 .mm-title {
@@ -7000,7 +7016,7 @@ code {
   /* every dropdown/popover reusing the popover-in keyframe */
   .context-popover,
   .codebase-rev-menu,
-  .merge-menu-pop,
+  .split-menu-pop,
   .path-suggestions {
     animation: none;
   }

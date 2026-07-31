@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Harness for Abandon/Unabandon: the REAL App (sidebar request list + the
+  request header's AbandonMenu) on a stubbed IPC layer whose abandonTask /
+  unabandonTask really do move the row, so the whole interaction can be driven
+  headlessly — see harness-abandon.tsx.
+  ./harness-abandon.bundle.js is built on the fly by
+  scripts/screenshot-abandon.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="purple" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-abandon.bundle.js"></script>
+  </body>
+</html>

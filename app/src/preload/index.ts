@@ -278,6 +278,9 @@ const api = {
   retryTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'retryTask', { taskId }),
   pauseTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'pauseTask', { taskId }),
   resumeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'resumeTask', { taskId }),
+  abandonTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'abandonTask', { taskId }),
+  unabandonTask: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'unabandonTask', { taskId }),
   tokenStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'tokenStatus', {}),
   saveToken: (token: string, label?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveToken', { token, label }),

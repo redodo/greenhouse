@@ -106,14 +106,26 @@ function initials(name: string): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
-// Active requests first, adopted/merged ones sink to the bottom; each group
-// stays newest-first by updated_at.
+// Active requests first, adopted/merged ones below them, given-up ones last of
+// all; each group stays newest-first by updated_at.
 function isResolved(t: Task): boolean {
   return t.lifecycle === 'ADOPTED' || t.lifecycle === 'MERGED';
 }
 
+// Abandoned: shelved rather than finished, and reversible (Unabandon in the
+// request header puts it back). Ranked below Done, and checked *before*
+// needsAttention everywhere below — a request abandoned while it was waiting on
+// the human keeps `waiting_for`, and "needs you" is exactly what it no longer does.
+function isAbandoned(t: Task): boolean {
+  return t.lifecycle === 'ABANDONED';
+}
+
+function inboxRank(t: Task): number {
+  return isAbandoned(t) ? 2 : isResolved(t) ? 1 : 0;
+}
+
 function byInboxOrder(a: Task, b: Task): number {
-  const r = Number(isResolved(a)) - Number(isResolved(b));
+  const r = inboxRank(a) - inboxRank(b);
   if (r !== 0) return r;
   return (b.updated_at ?? 0) - (a.updated_at ?? 0);
 }
@@ -126,9 +138,18 @@ function needsAttention(t: Task): boolean {
 
 const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
   { key: 'draft', label: 'Draft', filter: isDraft },
-  { key: 'attn', label: 'Needs you', filter: (t) => !isDraft(t) && needsAttention(t) },
-  { key: 'active', label: 'In progress', filter: (t) => !isDraft(t) && !needsAttention(t) && !isResolved(t) },
-  { key: 'done', label: 'Done', filter: (t) => !isDraft(t) && !needsAttention(t) && isResolved(t) },
+  { key: 'attn', label: 'Needs you', filter: (t) => !isDraft(t) && !isAbandoned(t) && needsAttention(t) },
+  {
+    key: 'active',
+    label: 'In progress',
+    filter: (t) => !isDraft(t) && !isAbandoned(t) && !needsAttention(t) && !isResolved(t),
+  },
+  {
+    key: 'done',
+    label: 'Done',
+    filter: (t) => !isDraft(t) && !isAbandoned(t) && !needsAttention(t) && isResolved(t),
+  },
+  { key: 'abandoned', label: 'Abandoned', filter: (t) => !isDraft(t) && isAbandoned(t) },
 ];
 
 // --- M3-style enter/move/exit animation for the request list -------------
@@ -447,7 +468,7 @@ const RequestRow = React.memo(function RequestRow({
     <li
       id={taskDomId(t.id)}
       data-flip-key={t.id}
-      className={`task-item ${isSelected ? 'active' : ''} ${isResolved(t) ? 'resolved' : ''} ${exiting ? 'exiting' : ''} ${noAnim ? 'no-anim' : ''}`}
+      className={`task-item ${isSelected ? 'active' : ''} ${isResolved(t) || isAbandoned(t) ? 'resolved' : ''} ${exiting ? 'exiting' : ''} ${noAnim ? 'no-anim' : ''}`}
       title="Ctrl/⌘-click or middle-click to open in a new window"
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) onOpenWindow(t.id);

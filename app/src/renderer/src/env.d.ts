@@ -368,6 +368,8 @@ export type Task = {
   paused: number;
   unread: number;
   adopted_branch: string | null;
+  // ABANDONED only: the lifecycle Abandon interrupted, which Unabandon restores.
+  abandoned_from: string | null;
   scroll_top: number | null; // review-pane scrollTop, restored across restarts
   created_at: number;
   updated_at: number;
@@ -695,6 +697,8 @@ declare global {
       retryTask(taskId: string): Promise<void>;
       pauseTask(taskId: string): Promise<void>;
       resumeTask(taskId: string): Promise<void>;
+      abandonTask(taskId: string): Promise<Task>;
+      unabandonTask(taskId: string): Promise<Task>;
       tokenStatus(): Promise<TokenStatus>;
       saveToken(token: string, label?: string): Promise<TokenStatus>;
       beginTokenSetup(label?: string): Promise<{ started: boolean; reason?: string }>;

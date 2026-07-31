@@ -14,6 +14,7 @@ import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { AttachmentStrip, useAttachments } from './attachments';
 import RichTextArea from './richtext';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
+import { SplitButton } from './split-button';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -592,6 +593,67 @@ export function AgentContextSize({ tokens }: { tokens: number }): React.ReactEle
 // for this branch-autocomplete input (same widget as the compose forms). Commit
 // on Enter / choosing a suggestion / blur; Escape cancels. A single-shot
 // `committed` guard keeps the trailing blur from re-firing after Enter/choose.
+// The request header's far-right control: Abandon as the default action, with
+// Delete tucked behind the caret. Abandon is the one you almost always want —
+// it gives up on the request without destroying anything (the container is
+// frozen, the workspace and the whole conversation stay) and the same button
+// unabandons it again, so neither direction asks for confirmation the way
+// Delete's dialog does. An already-integrated request has nothing left to
+// abandon, so it keeps the plain Delete button it always had — same for a draft,
+// which is discarded rather than abandoned (and is DraftDetail's pane anyway).
+export function AbandonMenu({
+  task,
+  onDelete,
+}: {
+  task: Task;
+  onDelete: () => void;
+}): React.ReactElement {
+  const [busy, setBusy] = useState(false);
+  const abandoned = task.lifecycle === 'ABANDONED';
+  const del = {
+    title: 'Delete request…',
+    desc: 'Erase the task, its container and its review — permanent',
+    danger: true,
+    onClick: onDelete,
+  };
+  if (['ADOPTED', 'MERGED', 'DRAFT'].includes(task.lifecycle)) {
+    return (
+      <button className="delete-btn" onClick={onDelete}>
+        Delete
+      </button>
+    );
+  }
+  const toggle = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      // The 'task:updated' event this triggers re-renders the pane in its new
+      // lifecycle — there's no local state to flip.
+      if (abandoned) await window.api.unabandonTask(task.id);
+      else await window.api.abandonTask(task.id);
+    } catch (e: any) {
+      alert(`${abandoned ? 'Unabandon' : 'Abandon'} failed: ` + (e?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SplitButton
+      className="abandon-menu"
+      buttonClassName="abandon-btn"
+      label={abandoned ? 'Unabandon' : 'Abandon'}
+      title={
+        abandoned
+          ? 'Put this request back where Abandon found it and thaw its agent'
+          : 'Give up on this request — reversible, and nothing is deleted'
+      }
+      disabled={busy}
+      onClick={toggle}
+      caretTitle="More request options"
+      items={[del]}
+    />
+  );
+}
+
 function BaseBranchEditor({
   initial,
   hostGitDir,
@@ -800,7 +862,8 @@ export default function RequestDetail({
     // FLIP endpoints for the subhead: it moves from its own row below the title
     // (expanded, First) up beside it on a single row (compact, Last) instead of
     // fading. We measure both layouts and interpolate its top-left each frame;
-    // its right edge is CSS-pinned (Delete stays far-right in both), so only
+    // its right edge is CSS-pinned (the Abandon/Delete split button stays
+    // far-right in both), so only
     // left/top move — and `left` is title-width- (not container-width-) derived,
     // so nothing goes stale on resize. The title just shrinks its font-size via
     // CSS. (offsetHeight is border-box — matching what we assign to style.height.)
@@ -1422,9 +1485,7 @@ export default function RequestDetail({
           {task.effort && <span className="base">effort: {task.effort}</span>}
           {accountLabel && <span className="base">account: {accountLabel}</span>}
           {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
-          <button className="delete-btn" onClick={() => setConfirmingDelete(true)}>
-            Delete
-          </button>
+          <AbandonMenu task={task} onDelete={() => setConfirmingDelete(true)} />
         </div>
       </div>
 
