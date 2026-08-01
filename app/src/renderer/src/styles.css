@@ -1243,6 +1243,18 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-weight: 600;
   font-size: 13px;
   margin-bottom: 10px;
+  /* A single-child head (UsageBars) reads exactly as it did; ClaudeCodeUpdate
+     puts its "Checked …" note in as a second child, pushed to the right edge. */
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.claude-update-checked {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 .usage-row {
   margin-bottom: 8px;

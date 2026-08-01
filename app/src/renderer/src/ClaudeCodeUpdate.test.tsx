@@ -56,7 +56,7 @@ describe('ClaudeCodeUpdate', () => {
     render(<ClaudeCodeUpdate />);
     await hoverWidget();
 
-    const btn = await screen.findByRole('button', { name: /update available/i });
+    const btn = await screen.findByRole('button', { name: /update and rebuild image/i });
     expect(railState()).toBe('state-update');
     await userEvent.click(btn);
 
@@ -64,6 +64,24 @@ describe('ClaudeCodeUpdate', () => {
     expect(await screen.findByText('Up to date')).toBeInTheDocument();
     // the rail glyph follows the new status, it isn't stuck on "upgrade"
     expect(railState()).toBe('state-current');
+  });
+
+  it('shows when the version check last ran, with the exact time on hover', async () => {
+    const fetchedAt = Date.now() - 90 * 60_000;
+    installApi({ installed: '2.1.212', latest: '2.1.212', updateAvailable: false, error: null, fetchedAt });
+    render(<ClaudeCodeUpdate />);
+    await hoverWidget();
+
+    const checked = await screen.findByText('Checked 2 hrs ago');
+    expect(checked).toHaveAttribute('title', new Date(fetchedAt).toLocaleString());
+  });
+
+  it('says the check never ran rather than showing a bogus time', async () => {
+    installApi({ installed: null, latest: null, updateAvailable: false, error: null, fetchedAt: null });
+    render(<ClaudeCodeUpdate />);
+    await hoverWidget();
+
+    expect(await screen.findByText('Checked never')).toBeInTheDocument();
   });
 
   it('does not claim "Up to date" when the image has never been built', async () => {

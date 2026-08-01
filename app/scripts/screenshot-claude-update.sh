@@ -5,8 +5,8 @@
 #
 # Writes three frames, one per rail state, each with the widget's hover popover
 # open so the glyph can be read against the words it's claiming:
-#   <out>-update.png   an available update: up arrow + blue dot (unchanged).
-#   <out>-current.png  installed == latest: the checkmark (this is the change).
+#   <out>-update.png   an available update: up arrow + blue dot.
+#   <out>-current.png  installed == latest: the checkmark.
 #   <out>-unknown.png  nothing to compare yet: the question mark.
 # <out> itself is a copy of the -current frame. All are 2x — the glyph is 18px.
 #

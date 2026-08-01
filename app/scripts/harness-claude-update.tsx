@@ -16,10 +16,14 @@ import { createRoot } from 'react-dom/client';
 import ClaudeCodeUpdate from '../src/renderer/src/ClaudeCodeUpdate';
 import type { ClaudeUpdateStatus } from '../src/renderer/src/env';
 
+// fetchedAt is deliberately in the past, and a different age per state, so the
+// popover's "Checked" row shows real relative phrasing rather than every frame
+// reading "less than a minute ago".
+const MIN = 60_000;
 const STATES: Record<string, ClaudeUpdateStatus> = {
-  update: { installed: '2.1.200', latest: '2.1.220', updateAvailable: true, error: null, fetchedAt: Date.now() },
-  current: { installed: '2.1.220', latest: '2.1.220', updateAvailable: false, error: null, fetchedAt: Date.now() },
-  unknown: { installed: null, latest: '2.1.220', updateAvailable: false, error: null, fetchedAt: Date.now() },
+  update: { installed: '2.1.200', latest: '2.1.220', updateAvailable: true, error: null, fetchedAt: Date.now() - 8 * MIN },
+  current: { installed: '2.1.220', latest: '2.1.220', updateAvailable: false, error: null, fetchedAt: Date.now() - 95 * MIN },
+  unknown: { installed: null, latest: '2.1.220', updateAvailable: false, error: null, fetchedAt: Date.now() - 40 * MIN },
 };
 
 const state = new URLSearchParams(location.search).get('state') ?? 'current';

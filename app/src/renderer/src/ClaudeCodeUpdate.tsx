@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UpdateIcon, VersionCurrentIcon, VersionUnknownIcon } from './icons';
 import type { ClaudeUpdateStatus } from './env';
+import { agoText, exactText } from './time-ago';
 
 // Sidebar nav-rail widget, sitting directly above UsageBars: shows whether the
 // sandbox image's baked-in Claude Code CLI is behind npm's published `latest`
@@ -76,7 +77,15 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
             onMouseEnter={() => setHover(true)}
             onMouseLeave={hidePopover}
           >
-            <div className="usage-popover-head">Claude Code</div>
+            <div className="usage-popover-head">
+              <span>Claude Code</span>
+              {/* When the last check succeeded — `fetchedAt` only moves on a
+                  successful compare, so alongside an error below this is the age
+                  of the last good answer, not of the failed attempt. */}
+              <span className="claude-update-checked" title={exactText(status?.fetchedAt ?? null)}>
+                Checked {agoText(status?.fetchedAt ?? null, Date.now())}
+              </span>
+            </div>
 
             <div className="claude-update-row">
               <span>Installed</span>
@@ -91,7 +100,7 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
 
             {updateAvailable ? (
               <button className="claude-update-btn" onClick={update} disabled={updating}>
-                {updating ? 'Rebuilding image…' : 'Update available — rebuild image'}
+                {updating ? 'Rebuilding image…' : 'Update and rebuild image'}
               </button>
             ) : (
               !status?.error && (

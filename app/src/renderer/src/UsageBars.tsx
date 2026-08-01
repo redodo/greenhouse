@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { UsageBucket, UsageStatus } from './env';
 import { isTypingTarget } from './typing-target';
+import { agoText } from './time-ago';
 
 // Sidebar usage widget: two thin progress bars (5h session / weekly) in the
 // nav rail, with a detail popover on hover or while `u` is held — mirrors claude.ai's
@@ -37,15 +38,6 @@ function formatResets(resetsAt: number | null, nowMs: number): string {
   const weekday = d.toLocaleDateString(undefined, { weekday: 'short' });
   const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return `resets ${weekday} ${time}`;
-}
-
-function agoText(fetchedAt: number | null, nowMs: number): string {
-  if (!fetchedAt) return 'never';
-  const diff = nowMs - fetchedAt;
-  if (diff < 60_000) return 'less than a minute ago';
-  const mins = Math.round(diff / 60000);
-  if (mins < 60) return `${mins} min ago`;
-  return `${Math.round(mins / 60)} hr ago`;
 }
 
 function UsageRow({ title, bucket }: { title: string; bucket: UsageBucket | null }): React.ReactElement {
