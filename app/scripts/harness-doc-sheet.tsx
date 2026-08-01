@@ -37,8 +37,8 @@ const DOC = `# Line-migration rewrite
 
 Anchors stay immutable at \`(commit, file, side, line)\`; only the *display*
 position is recomputed, so a bad migration can never lose a comment. See
-[the walking algorithm](./line-migration-walk.md) for how a single hunk is
-matched.
+[\`line-migration-walk.md\`](./line-migration-walk.md) for how a single hunk is
+matched — the way this repo's own docs write a sibling link.
 
 ![Where an anchor's display position comes from](./line-migration-map.svg)
 

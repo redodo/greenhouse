@@ -58,7 +58,10 @@ installStubApi({
 });
 
 // An agent's sign-off that cites earlier work the way one does once it can look
-// it up — the bare abbreviated sha, inside backticks, no link syntax anywhere.
+// it up — the abbreviated sha, no link syntax anywhere. Cited both ways it
+// really gets written: inside backticks (where the reference is rendered within
+// the code chip) and bare in running prose (where it sits between two ordinary
+// words, and its icon's spacing has to hold up against theirs).
 const REPLY: Message = {
   id: 'm1',
   task_id: 'demo-task',
@@ -69,7 +72,8 @@ const REPLY: Message = {
     'every number in it is measured on this repo rather than argued. I backtested it against two ' +
     `refactors you already commissioned: before \`${CITED}\` the detector ranked the capture ` +
     "scripts as the repo's densest clone cluster, and that dedupe cut their duplicated lines 70% " +
-    'against a 31% drop in code lines.',
+    `against a 31% drop in code lines. The same detector run over the tree ${CITED} left behind ` +
+    'now ranks the renderer components first instead.',
   payload: JSON.stringify({ reason: 'initial' }),
   turn_id: 't1',
   created_at: Date.parse('2026-07-31T10:02:00Z'),

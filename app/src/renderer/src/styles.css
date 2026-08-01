@@ -6147,6 +6147,18 @@ tr.hunk.gap-only td {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* A doc's own body links its siblings the way this repo's docs do — with the
+   filename set as code, `[`review-view.md`](./review-view.md)` — so the label is
+   an `.md code` chip, whose 5px of horizontal padding lands *between* the icon
+   and the first letter and reopens the gap the rule below closes (measured 9.25px
+   in a doc sheet vs 4.25px in a message). Keep the monospace face, drop the chip:
+   inside a doc reference the label is part of the link, not a code chip sitting
+   next to an icon — so both places now get their spacing from that one rule. */
+.md-doc-name code {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
 .md-doc-ref svg {
   vertical-align: -2px; /* onto the text baseline */
   /* The glyph doesn't fill its own box: the 24-unit viewBox leaves ~6 units
@@ -6173,7 +6185,12 @@ tr.hunk.gap-only td {
 }
 .md-request-ref svg {
   vertical-align: -2px; /* onto the text baseline, like .md-doc-ref's */
-  margin-right: 3px;
+  /* …and spaced like it, for the same reason: the branch glyph stops ~4.8 units
+     short of its 24-unit viewBox, another ~2.4px at the 12px it renders at, so a
+     3px margin measured 5.4px — 1.3 spaces of the body font, floating the icon
+     between the words around a bare citation. 2px puts the visible gap at 4.4px,
+     about one space, matching a doc reference's. */
+  margin-right: 2px;
 }
 /* The underline sits on the token, not the button, for the same reason as
    .md-doc-name: a line under the button would strike through the glyph too. */
