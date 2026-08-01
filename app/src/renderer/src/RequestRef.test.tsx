@@ -109,6 +109,23 @@ describe('request references', () => {
     expect(openTaskWindow).toHaveBeenCalledWith('b2c2cea2');
   });
 
+  it('hides the peek once the pointer leaves the link, not the whole message', async () => {
+    installApi();
+    const { container } = render(<Markdown source="backtested against 218f64a and shipped" />);
+    const link = await waitFor(() => {
+      const el = container.querySelector('.md-request-ref') as HTMLElement;
+      expect(el).not.toBe(null);
+      return el;
+    });
+
+    await userEvent.hover(link);
+    expect(await screen.findByRole('tooltip')).not.toBe(null);
+
+    // Still well inside the message container, just off the link itself.
+    await userEvent.hover(container.querySelector('.md') ?? container);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBe(null));
+  });
+
   it('never rewrites hex inside an attachment URL', () => {
     const refs = { '4b825dc': REF, abc1234: REF };
     // The uuid of an attachment and the commit in a repo-file:// URL are long runs

@@ -170,9 +170,12 @@ export function useRequestPeek(refs: Record<string, RequestRef>): {
         const el = (e.target as HTMLElement).closest?.('.md-request-ref') as HTMLElement | null;
         const id = el?.dataset.request;
         const ref = id ? Object.values(refs).find((r) => r.id === id) : undefined;
-        if (!el || !ref) return;
+        // Moving off the link but still inside the message is a leave too — the
+        // container's own mouseleave only fires at its outer edge, which would
+        // keep the card up over the rest of the message.
+        if (!el || !ref) return release();
         hold();
-        setPeek({ ref, rect: el.getBoundingClientRect() });
+        setPeek((cur) => (cur?.ref.id === ref.id ? cur : { ref, rect: el.getBoundingClientRect() }));
       },
       onMouseLeave: release,
     },
