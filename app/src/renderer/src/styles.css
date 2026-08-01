@@ -6149,7 +6149,12 @@ tr.hunk.gap-only td {
 }
 .md-doc-ref svg {
   vertical-align: -2px; /* onto the text baseline */
-  margin-right: 4px;
+  /* The glyph doesn't fill its own box: the 24-unit viewBox leaves ~6 units
+     empty to the right of the page shape, which is another ~3.2px of gap at the
+     13px it renders at. A 4px margin on top of that read as ~7px — nearly two
+     spaces of the body font (3.9px), so the icon looked detached from the label
+     it belongs to. 1px here puts the *visible* gap at about one space. */
+  margin-right: 1px;
 }
 /* A request reference in a message (markdown.tsx's linkifyRequestRefs): a
    request id or an integrated commit sha that turned out to name a real request.
