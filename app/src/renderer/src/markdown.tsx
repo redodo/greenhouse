@@ -28,7 +28,8 @@ type MdOptions = {
 // 'self') this is safe to inject. Supports: fenced code, #/##/### headings,
 // bold, italic, strikethrough, inline code, http(s) links, data:/attachment: images
 // (screenshots — see mcp-contract.md "Screenshots"), data:/attachment: file
-// attachments (rendered as filename chips), -/1. lists, and GFM tables. Fenced code is
+// attachments (rendered as filename chips), -/1. lists (multi-line items included),
+// --- thematic breaks, and GFM tables. Fenced code is
 // syntax-highlighted via the shared highlight.ts helper (same tokenizer/theme as
 // the diff and Codebase surfaces), keyed off the fence's info-string language.
 function escapeHtml(s: string): string {
@@ -361,6 +362,31 @@ function alignAttr(cell: string): string {
   return a ? ` style="text-align:${a}"` : '';
 }
 
+// --- block boundaries ------------------------------------------------------
+// A thematic break: a line of nothing but three or more -, * or _ (CommonMark
+// allows up to three leading spaces). Checked *after* isTableStart, so a
+// table's `---|---` delimiter row — which has pipes in it and never matches
+// this — is already consumed with its header.
+const HR_RE = /^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
+// A line that opens a new block, and therefore ends whatever paragraph or list
+// item was being accumulated. List markers are matched at *any* indent here:
+// an indented `  - nested` isn't a continuation of the item above it, even
+// though we don't render it as a nested list yet.
+const BLOCK_START_RE = /^(?: {0,3}(?:#{1,4}\s|```|&gt;)|\s*(?:[-*]\s|\d+\.\s))/;
+function startsBlock(lines: string[], i: number): boolean {
+  return BLOCK_START_RE.test(lines[i]) || HR_RE.test(lines[i]) || isTableStart(lines, i);
+}
+// CommonMark's lazy continuation: a paragraph or a list item runs on until a
+// blank line or the start of another block, however the source happened to be
+// wrapped. Gathering those lines *before* handing them to inline() is what lets
+// an inline span survive a line break — a `**bold**` opened on a list item's
+// first line and closed on its second used to render each line separately,
+// leaving both `**` visible as text.
+function takeContinuation(lines: string[], i: number, buf: string[]): number {
+  while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) buf.push(lines[i++].trim());
+  return i;
+}
+
 // A block is "image-only" if it's a paragraph made up of nothing but <img>
 // tags (and whitespace) — i.e. every line in it was a bare `![alt](url)`.
 const IMG_ONLY_P = /^<p>(?:\s*<img\b[^>]*>)+\s*<\/p>$/;
@@ -442,6 +468,12 @@ export function mdToHtml(src: string, opts?: MdOptions): string {
       );
       continue;
     }
+    if (HR_RE.test(line)) {
+      closeList();
+      out.push('<hr />');
+      i++;
+      continue;
+    }
     const h = line.match(/^(#{1,4})\s+(.*)$/);
     if (h) {
       closeList();
@@ -470,8 +502,9 @@ export function mdToHtml(src: string, opts?: MdOptions): string {
         out.push('<ul>');
         list = 'ul';
       }
-      out.push(`<li>${inline(ul[1], opts)}</li>`);
-      i++;
+      const buf = [ul[1]];
+      i = takeContinuation(lines, i + 1, buf);
+      out.push(`<li>${inline(buf.join(' '), opts)}</li>`);
       continue;
     }
     const ol = line.match(/^\d+\.\s+(.*)$/);
@@ -481,8 +514,9 @@ export function mdToHtml(src: string, opts?: MdOptions): string {
         out.push('<ol>');
         list = 'ol';
       }
-      out.push(`<li>${inline(ol[1], opts)}</li>`);
-      i++;
+      const buf = [ol[1]];
+      i = takeContinuation(lines, i + 1, buf);
+      out.push(`<li>${inline(buf.join(' '), opts)}</li>`);
       continue;
     }
     if (!line.trim()) {
@@ -492,15 +526,7 @@ export function mdToHtml(src: string, opts?: MdOptions): string {
     }
     closeList();
     const para = [line];
-    i++;
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !/^(#{1,4}\s|[-*]\s|\d+\.\s|```|&gt;)/.test(lines[i]) &&
-      !isTableStart(lines, i)
-    ) {
-      para.push(lines[i++]);
-    }
+    i = takeContinuation(lines, i + 1, para);
     out.push(`<p>${inline(para.join(' '), opts)}</p>`);
   }
   closeList();

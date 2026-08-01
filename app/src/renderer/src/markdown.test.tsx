@@ -23,6 +23,76 @@ describe('mdToHtml blockquotes', () => {
   });
 });
 
+describe('mdToHtml thematic breaks', () => {
+  it('renders a --- line as an <hr>', () => {
+    expect(mdToHtml('above\n\n---\n\nbelow')).toContain('<hr />');
+  });
+
+  it('accepts the *** and ___ forms, and longer runs', () => {
+    for (const rule of ['***', '___', '-----']) {
+      expect(mdToHtml(`a\n\n${rule}\n\nb`)).toContain('<hr />');
+    }
+  });
+
+  it('ends the paragraph above it instead of joining it', () => {
+    const html = mdToHtml('above\n---\nbelow');
+    expect(html).toContain('<p>above</p>');
+    expect(html).toContain('<hr />');
+    expect(html).toContain('<p>below</p>');
+  });
+
+  it('closes an open list', () => {
+    expect(mdToHtml('- one\n\n---\n\nafter')).toContain('</ul>\n<hr />');
+  });
+
+  it('does not mistake a table delimiter row for one', () => {
+    const html = mdToHtml('| a | b |\n| --- | --- |\n| 1 | 2 |');
+    expect(html).not.toContain('<hr />');
+    expect(html).toContain('<table');
+  });
+
+  it('leaves a --- inside a fenced block alone', () => {
+    expect(mdToHtml('```\n---\n```')).not.toContain('<hr />');
+  });
+});
+
+// A hard-wrapped list item or paragraph is one block, however the source split
+// it across lines — rendering each line separately used to break any inline
+// span that crossed the wrap (a `**bold**` opened on one line and closed on the
+// next showed its `**` as text).
+describe('mdToHtml lazy continuation', () => {
+  it('joins a wrapped list item into one <li>', () => {
+    const html = mdToHtml('- first line\n  second line\n- next item');
+    expect(html).toContain('<li>first line second line</li>');
+    expect(html).toContain('<li>next item</li>');
+  });
+
+  it('keeps bold spanning a line break inside a list item', () => {
+    const html = mdToHtml('- **bold over\ntwo lines** and the rest');
+    expect(html).toContain('<li><strong>bold over two lines</strong> and the rest</li>');
+  });
+
+  it('joins a wrapped numbered item too', () => {
+    expect(mdToHtml('1. wrapped\n   over lines')).toContain('<li>wrapped over lines</li>');
+  });
+
+  it('stops a list item at a blank line', () => {
+    const html = mdToHtml('- item\n\nnot the item');
+    expect(html).toContain('<li>item</li>');
+    expect(html).toContain('<p>not the item</p>');
+  });
+
+  it('stops a list item at the next block, not just the next item', () => {
+    const html = mdToHtml('- item\n## heading');
+    expect(html).toContain('<li>item</li>');
+    expect(html).toContain('<h2>heading</h2>');
+  });
+
+  it('still joins a wrapped paragraph', () => {
+    expect(mdToHtml('one line\ncontinued here')).toContain('<p>one line continued here</p>');
+  });
+});
+
 // Attachments reach the renderer as `attachment://img/<uuid>.<ext>` URLs (the
 // orchestrator copies the agent's file out of its container into
 // ~/.greenhouse/attachments and rewrites the Markdown before storage). The

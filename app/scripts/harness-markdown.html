@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  Harness for Markdown block rendering (thematic breaks + hard-wrapped list
+  items and paragraphs). Mounts the REAL Markdown component against the real
+  production stylesheet — the output below is the actual renderer, not a port —
+  so it can be screenshot without an orchestrator or a task. The referenced
+  ./harness-markdown.bundle.{js,css} are built on the fly by
+  scripts/screenshot-markdown.sh (gitignored output); neither is checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <!-- the CSS the renderer's own modules import (highlight.js's token palette
+         above all), built alongside the bundle by screenshot-markdown.sh -->
+    <link rel="stylesheet" href="./harness-markdown.bundle.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* A doc sheet's own reading column, so the text wraps where it really does. */
+      .harness {
+        max-width: 720px;
+        padding: 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-markdown.bundle.js"></script>
+  </body>
+</html>

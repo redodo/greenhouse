@@ -5004,6 +5004,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-left: 3px solid var(--border);
   color: var(--muted);
 }
+.md hr {
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
 .md img {
   max-width: 100%;
   max-height: 360px;
