@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <style>
+      .title { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub   { font-size: 12px; fill: #5b6472; }
+      .who   { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where { font-size: 10.5px; fill: #6b7480; }
+      .lane  { font-size: 11px; font-weight: 700; fill: #6b7480; letter-spacing: .04em; }
+      .msg   { font-size: 12px; fill: #24303d; }
+      .mono  { font-size: 11px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .monoh { font-size: 11px; font-weight: 700; fill: #1b2733; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .note  { font-size: 11.5px; fill: #5b6472; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="560" fill="#ffffff"/>
+
+  <text x="30" y="38" class="title">Where text stops being able to become markup</text>
+  <text x="30" y="58" class="sub">The parser is now a third-party one that passes HTML through by default, so the safety argument moved. It is no longer</text>
+  <text x="30" y="74" class="sub">“the source was escaped first”; it is “every token renders as text unless this file builds the tag itself”.</text>
+
+  <!-- ============ 1. source ============ -->
+  <text x="30" y="104" class="lane">1 · UNTRUSTED SOURCE</text>
+  <rect x="26" y="116" width="212" height="72" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="42" y="139" class="who">Reply / comment / doc</text>
+  <text x="42" y="156" class="where">agent-authored, or human-pasted</text>
+  <text x="42" y="176" class="mono">**bold** &lt;script&gt;… ![x](…)</text>
+
+  <!-- ============ 2. lexer ============ -->
+  <text x="286" y="104" class="lane">2 · MARKED</text>
+  <rect x="282" y="116" width="176" height="72" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="298" y="139" class="who">Lexer</text>
+  <text x="298" y="156" class="where">CommonMark + GFM</text>
+  <text x="298" y="176" class="mono">→ a list of tokens</text>
+
+  <path d="M240,152 L278,152" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ============ 3. renderer ============ -->
+  <text x="510" y="104" class="lane">3 · APPRENDERER — ONE RULE PER TOKEN KIND</text>
+  <rect x="506" y="116" width="386" height="332" rx="10" fill="#fbfcfd" stroke="#5b6472" stroke-width="1.6"/>
+
+  <path d="M462,152 L502,152" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- rows: solid border = marked already escapes it; dashed = would be live markup, this file escapes it -->
+  <rect x="524" y="136" width="350" height="46" rx="7" fill="#f2f5f8" stroke="#8b95a1" stroke-width="1.2"/>
+  <text x="538" y="154" class="monoh">text · escape</text>
+  <text x="538" y="171" class="note">marked escapes it — plain words, entities and \* escapes</text>
+
+  <rect x="524" y="190" width="350" height="46" rx="7" fill="#f2f5f8" stroke="#8b95a1" stroke-width="1.2"/>
+  <text x="538" y="208" class="monoh">codespan · code</text>
+  <text x="538" y="225" class="note">escaped, then hljs re-escapes its own highlighted output</text>
+
+  <rect x="524" y="244" width="350" height="60" rx="7" fill="#fdf6f2" stroke="#a5563f" stroke-width="2" stroke-dasharray="6 3"/>
+  <text x="538" y="262" class="monoh">html</text>
+  <text x="538" y="279" class="note">⚠ the only token that would render live markup.</text>
+  <text x="538" y="295" class="note">AppRenderer.html escapes it back to visible text.</text>
+
+  <rect x="524" y="312" width="350" height="60" rx="7" fill="#f2f5f8" stroke="#8b95a1" stroke-width="1.2"/>
+  <text x="538" y="330" class="monoh">link · image</text>
+  <text x="538" y="347" class="note">known schemes only (http(s), data:, attachment://,</text>
+  <text x="538" y="363" class="note">repo-file://). Anything else is re-emitted as its source.</text>
+
+  <rect x="524" y="380" width="350" height="46" rx="7" fill="#f2f5f8" stroke="#8b95a1" stroke-width="1.2"/>
+  <text x="538" y="398" class="monoh">everything else</text>
+  <text x="538" y="415" class="note">marked's own tags (p, ul, li, table…) plus the buttons built here</text>
+
+  <!-- ============ 4. dom ============ -->
+  <text x="936" y="104" class="lane">4 · DOM</text>
+  <rect x="932" y="116" width="162" height="90" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="948" y="139" class="who">.md</text>
+  <text x="948" y="156" class="where">dangerouslySetInnerHTML</text>
+  <text x="948" y="178" class="note">every tag in it was</text>
+  <text x="948" y="194" class="note">built by step 3</text>
+
+  <path d="M896,282 L914,282 L914,160 L928,160" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <rect x="932" y="222" width="162" height="76" rx="8" fill="#f7f9fb" stroke="#8b95a1" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="948" y="244" class="who">CSP</text>
+  <text x="948" y="261" class="note">script-src 'self'</text>
+  <text x="948" y="277" class="note">img-src 'self' data:</text>
+  <text x="948" y="290" class="note">attachment:</text>
+
+  <text x="932" y="322" class="note">the backstop, not</text>
+  <text x="932" y="337" class="note">the mechanism</text>
+
+  <!-- ============ legend ============ -->
+  <rect x="26" y="470" width="1068" height="60" rx="8" fill="#f7f9fb" stroke="#dfe4ea" stroke-width="1.2"/>
+  <rect x="44" y="488" width="26" height="16" rx="4" fill="#f2f5f8" stroke="#8b95a1" stroke-width="1.2"/>
+  <text x="80" y="500" class="msg">solid — inert already: marked escapes it, or the tag is one this file constructed</text>
+  <rect x="44" y="508" width="26" height="16" rx="4" fill="#fdf6f2" stroke="#a5563f" stroke-width="2" stroke-dasharray="6 3"/>
+  <text x="80" y="520" class="msg">⚠ dashed — would be live markup if left to the library's default; escaped here on purpose, and covered by its own tests</text>
+</svg>

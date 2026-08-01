@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Marked, Renderer, type Tokens } from 'marked';
 import ImageModal from './ImageModal';
 import { parseRepoFileUrl, resolveRepoPath, type RenderMarkdown } from './FileSheet';
 import SheetStack from './sheet-stack';
@@ -9,11 +10,11 @@ import { REQUEST_REF_TOKEN, useRequestPeek, useRequestRefs } from './request-ref
 import { IMAGE_EXT, peekImageFile, readImageFile, type ImageFileSource } from './image-file';
 import { isSuggestionFence, suggestionHtml, type SuggestionBase } from './suggestion';
 
-// What the two rendering passes below take: `anyExt` widens which links are
-// openable (a doc's own body, see bareFileRef), `refs` are the resolved request
+// What the render pass below takes: `anyExt` widens which links are openable (a
+// doc's own body, see AppRenderer.link), `refs` are the resolved request
 // references to link (linkifyRequestRefs), `images` are the doc's own embedded
-// images, already read out of the repo (docImage/useDocImages), `suggestBase` are
-// the lines a ```suggestion block in this text proposes to replace
+// images, already read out of the repo (docImageHtml/useDocImages), `suggestBase`
+// are the lines a ```suggestion block in this text proposes to replace
 // (suggestion.ts).
 type MdOptions = {
   anyExt?: boolean;
@@ -22,16 +23,17 @@ type MdOptions = {
   suggestBase?: SuggestionBase;
 };
 
-// Minimal, dependency-free, XSS-safe Markdown → HTML for agent-authored review
-// summaries. The whole source is HTML-escaped FIRST, so the only tags in the
-// output are the ones we insert; combined with the renderer CSP (script-src
-// 'self') this is safe to inject. Supports: fenced code, #/##/### headings,
-// bold, italic, strikethrough, inline code, http(s) links, data:/attachment: images
-// (screenshots — see mcp-contract.md "Screenshots"), data:/attachment: file
-// attachments (rendered as filename chips), -/1. lists (multi-line items included),
-// --- thematic breaks, and GFM tables. Fenced code is
-// syntax-highlighted via the shared highlight.ts helper (same tokenizer/theme as
-// the diff and Codebase surfaces), keyed off the fence's info-string language.
+// Markdown → HTML for agent- and human-authored review text. The parsing is
+// **marked**'s (CommonMark + GFM); what lives here is the app-specific half —
+// the link and image schemes this tool invents (attachment://, repo-file://,
+// data: file chips), ```suggestion blocks, request references, and syntax
+// highlighting. Why it isn't our own parser any more, and what changed when it
+// stopped being one: design/markdown-marked.md.
+//
+// The rule to keep in mind when editing this file, because the output is
+// injected with dangerouslySetInnerHTML: **no token may render as live HTML.**
+// Nothing is escaped up front, so every branch below either escapes what it
+// interpolates or emits a tag it built itself.
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
@@ -40,25 +42,13 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-// Inverse of escapeHtml. The whole source is escaped up front (below), but a
-// fenced code block's body must be handed to the syntax highlighter as RAW code
-// — hljs re-escapes its own output, so this stays XSS-safe. `&amp;` last, to
-// mirror escapeHtml doing `&` first.
-function unescapeHtml(s: string): string {
-  return s
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&');
-}
-
 // An image a Markdown *document* embeds in its own committed body — a design
 // doc's `![alt](./flow.svg)`. There is no host-side rewrite for these (unlike an
 // agent's attachment, which is copied out of the container at signal time): the
 // path is raw repo content, so it only means anything for a doc being read out
 // of a repo, and it's resolved live against that doc's own (project, revision,
 // directory) — the same `fileContext` a relative *link* in the body resolves
-// against (bareFileRef). The bytes come back from the orchestrator as a `data:`
+// against (AppRenderer.link). The bytes come back from the orchestrator as a `data:`
 // URI (useDocImages below); `images` maps the src exactly as written to that
 // URI, or to `null` if the file couldn't be read. A src that isn't in the map
 // yet is still in flight, and renders as a placeholder of the same shape as the
@@ -74,97 +64,52 @@ const DOC_IMAGE_RE = new RegExp(
 );
 
 // The srcs a doc embeds, in the order written, deduplicated — what useDocImages
-// reads. Exported for the hook (and its test), which works on the raw source
-// while the render pass works on the HTML-escaped copy: a path has nothing in it
-// that escaping changes, so the two agree on the keys.
+// reads. Exported for the hook (and its test). It works on the raw source while
+// the render pass works on marked's parsed `href`, so the two must agree on the
+// keys: both are the src exactly as written, with any title stripped.
 export function docImageSrcs(source: string): string[] {
   return [...new Set([...String(source || '').matchAll(DOC_IMAGE_RE)].map((m) => m[2]))];
 }
+// The same test as DOC_IMAGE_RE, applied to one parsed `href` — the schemes it
+// excludes are handled by the passes below (or, for http(s), deliberately not
+// at all: the review UI makes no network requests).
+const DOC_IMAGE_HREF = new RegExp(
+  String.raw`^(?!https?:|data:|attachment:|sandbox-file:).+\.(?:${IMAGE_EXT})$`,
+  'i',
+);
 
-function docImage(s: string, opts?: MdOptions): string {
-  if (!opts?.images) return s;
-  const images = opts.images;
-  return s.replace(DOC_IMAGE_RE, (m, alt: string, src: string) => {
-    if (!(src in images)) return `<span class="md-img-pending">${alt || src}</span>`;
-    const url = images[src];
-    if (url == null) return `<span class="md-broken-img">⚠ could not read ${src}</span>`;
-    // The URL is one the orchestrator built (`data:<mime>;base64,…`), but it
-    // arrives over IPC like anything else — escape it rather than trust that.
-    return `<img src="${escapeHtml(url)}" alt="${alt}" />`;
-  });
+function docImageHtml(src: string, alt: string, images: Record<string, string | null>): string {
+  if (!(src in images)) return `<span class="md-img-pending">${escapeHtml(alt || src)}</span>`;
+  const url = images[src];
+  if (url == null) return `<span class="md-broken-img">⚠ could not read ${escapeHtml(src)}</span>`;
+  // The URL is one the orchestrator built (`data:<mime>;base64,…`), but it
+  // arrives over IPC like anything else — escape it rather than trust that.
+  return `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" />`;
 }
 
-// Screenshots travel as Markdown images. An agent's attachment is an
-// `attachment://` URL (the orchestrator copied the file out of the container
-// into ~/.greenhouse/attachments and rewrote the Markdown — see mcp-contract.md
-// "Screenshots"); a human-pasted screenshot from the review UI is a data: URI.
-// Both match the renderer's img-src CSP (`'self' data: attachment:`) — no remote
-// image loading. Matched before the link syntax below (which would otherwise
-// treat `![alt](url)` as a stray `!` plus a link).
-function image(s: string, opts?: MdOptions): string {
-  return docImage(s, opts)
-    // An image opened but never closed — e.g. the agent got cut off mid-
-    // base64 — has no ')' left to match, so it would otherwise fall through
-    // to inline() and dump tens of KB of raw base64 as visible text. Catch it
-    // first and show a short notice instead.
-    .replace(
-      /!\[([^\]]*)\]\(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]*$/,
-      () => '<span class="md-broken-img">⚠ image was cut off and can’t be shown</span>',
-    )
-    .replace(
-      /!\[([^\]]*)\]\((data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/g,
-      // No `loading="lazy"`: these are data: URIs already fully inline in the
-      // DOM (no network fetch to defer), so lazy-loading only delays the
-      // decode until the element nears the viewport — which raced with
-      // scroll-position restoration in the conversation pane (the image's
-      // height was still unknown when we tried to restore scrollTop).
-      (_m, alt, u) => `<img src="${u}" alt="${alt}" />`,
-    )
-    // Agent attachments: the orchestrator copied the referenced file out of the
-    // container into ~/.greenhouse/attachments and rewrote the Markdown to this
-    // `attachment://img/<uuid>.<ext>` URL, served by the main process's
-    // `attachment:` protocol (see app/src/main/index.ts, matched by the img-src
-    // CSP). No `loading="lazy"` for the same scroll-restore reason as above.
-    .replace(
-      /!\[([^\]]*)\]\((attachment:\/\/[^\s)]+)\)/g,
-      (_m, alt, u) => `<img src="${u}" alt="${alt}" />`,
-    )
-    // A legacy `sandbox-file:` / bare-path reference from an older orchestrator
-    // build that isn't a resolvable image here (attachments are now copied out
-    // host-side into `attachment://` URLs before storage). Show a clear notice
-    // instead of the raw, meaningless markdown syntax.
-    .replace(
-      /!\[([^\]]*)\]\(sandbox-file:[^)\s]*\)/g,
-      () => '<span class="md-broken-img">⚠ screenshot reference could not be resolved</span>',
-    );
+// No `loading="lazy"` on any of these: a data: URI is already fully inline in
+// the DOM (no network fetch to defer), so lazy-loading only delays the decode
+// until the element nears the viewport — which raced with scroll-position
+// restoration in the conversation pane (the image's height was still unknown
+// when we tried to restore scrollTop).
+function imgHtml(src: string, alt: string): string {
+  return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" />`;
 }
+const brokenImg = (msg: string): string => `<span class="md-broken-img">⚠ ${msg}</span>`;
 
 // A regular-file attachment (mcp-contract.md §7): the human attached a
 // non-image file, serialized as a Markdown *link* (not an image) whose target is
 // an inline `data:` URI (or an `attachment://` URL). It has no preview — render
 // a chip showing just the filename+extension (the link text). The data: URI
 // itself never enters the DOM (it can be tens of MB of base64); only the name
-// does. Matched before the http(s) link rule in inline() below.
+// does. Claimed before the http(s) link rule in AppRenderer.link below.
 const FILE_CHIP_ICON =
   '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
   'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />' +
   '<path d="M14 2.5V7h4" /></svg>';
-function fileAttachment(s: string): string {
-  return (
-    s
-      // A file link cut off mid-base64 (no ')' to close) would otherwise dump
-      // raw base64 as visible text — show a short notice instead.
-      .replace(
-        /\[([^\]]*)\]\(data:[^);\s]+;base64,[A-Za-z0-9+/=]*$/,
-        () => '<span class="md-broken-img">⚠ file attachment was cut off</span>',
-      )
-      .replace(
-        /\[([^\]]+)\]\((?:data:[^)\s]+|attachment:\/\/[^)\s]+)\)/g,
-        (_m, name) =>
-          `<span class="md-file-chip">${FILE_CHIP_ICON}<span class="md-file-name">${name}</span></span>`,
-      )
-  );
+function fileChip(name: string): string {
+  return `<span class="md-file-chip">${FILE_CHIP_ICON}<span class="md-file-name">${escapeHtml(name)}</span></span>`;
 }
 
 // A Markdown *document* reference (mcp-contract.md §7): the agent linked a
@@ -183,8 +128,9 @@ function fileAttachment(s: string): string {
 // never rewritten — and resolves against that doc's own (project, revision,
 // directory), passed down as `fileContext`; only openable there; see
 // Markdown's resolveDocTarget. `attachment://doc/<uuid>.md "path"` is the
-// pre-revision form (kept readable for messages stored before this changed).
-// Matched before fileAttachment, which would otherwise claim these links.
+// pre-revision form (kept readable for messages stored before this changed) —
+// its repo path rides in the link *title*, which marked hands over as
+// `token.title`. Claimed before the file chip, which would otherwise take them.
 const DOC_CHIP_ICON =
   '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
   'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -192,19 +138,13 @@ const DOC_CHIP_ICON =
   '<path d="M14 2.5V7h4" /><path d="M8.5 12h7" /><path d="M8.5 15.5h7" /><path d="M8.5 19h4" /></svg>';
 
 function docButton(url: string, label: string, docPath?: string): string {
+  const e = escapeHtml;
   return (
-    `<button type="button" class="md-doc-ref" data-doc="${url}" data-doc-label="${label}"` +
-    (docPath ? ` data-doc-path="${docPath}"` : '') +
-    ` title="${docPath || label || 'Document'}">` +
-    `${DOC_CHIP_ICON}<span class="md-doc-name">${label || docPath || 'Document'}</span></button>`
+    `<button type="button" class="md-doc-ref" data-doc="${e(url)}" data-doc-label="${e(label)}"` +
+    (docPath ? ` data-doc-path="${e(docPath)}"` : '') +
+    ` title="${e(docPath || label || 'Document')}">` +
+    `${DOC_CHIP_ICON}<span class="md-doc-name">${e(label || docPath || 'Document')}</span></button>`
   );
-}
-const LEGACY_DOC_REF_RE =
-  /\[([^\]]*)\]\((attachment:\/\/doc\/[^)\s]*)(?:\s+&quot;(.*?)&quot;)?\)/gi;
-function legacyDocRef(s: string): string {
-  // The whole source was HTML-escaped up front (so the title's quotes arrive
-  // as `&quot;`) — label, URL and path are all safe to interpolate here.
-  return s.replace(LEGACY_DOC_REF_RE, (_m, label, url, docPath) => docButton(url, label, docPath));
 }
 // A repo-file:// URL carries its repo-relative path in itself — decode it
 // purely for display (the button's title/fallback label), without waiting for
@@ -218,10 +158,7 @@ function repoFilePath(url: string): string | undefined {
     return undefined;
   }
 }
-const DOC_REF_RE = /\[([^\]]*)\]\((?!https?:|data:)([^)\s]*\.(?:md|markdown))\)/gi;
-function docRef(s: string): string {
-  return s.replace(DOC_REF_RE, (_m, label, url) => docButton(url, label, repoFilePath(url)));
-}
+const DOC_REF_HREF = /^(?!https?:|data:).*\.(?:md|markdown)$/i;
 
 // A repo doc's own body may link a sibling file that *isn't* Markdown (a
 // design doc pointing at the source it describes) — the file-sheet popout
@@ -232,10 +169,7 @@ function docRef(s: string): string {
 // scheme to resolve against otherwise, so leaving this off by default avoids
 // turning an incidental `[label](some/path)` in ordinary reply/comment text
 // into a dead-looking, unclickable chip.
-const BARE_LINK_RE = /\[([^\]]*)\]\((?!https?:|data:|attachment:|repo-file:)([^)\s]+)\)/g;
-function bareFileRef(s: string): string {
-  return s.replace(BARE_LINK_RE, (_m, label, url) => docButton(url, label));
-}
+const BARE_LINK_HREF = /^(?!https?:|data:|attachment:|repo-file:|mailto:).+$/;
 
 // --- request references ---------------------------------------------------
 // Once an agent can look up this project's other requests (mcp-contract.md §4.7)
@@ -254,30 +188,24 @@ const REQUEST_REF_ICON =
   '<path d="M7 4.5v10" /><circle cx="7" cy="17.5" r="2.2" /><circle cx="7" cy="4.5" r="2.2" />' +
   '<path d="M17 9.5v5" /><circle cx="17" cy="6.5" r="2.2" /><path d="M9.2 6.5H17" /></svg>';
 
-// Rewrite the resolved tokens in already-generated inline HTML. Only the text
-// between tags is touched: a `data:` URI's base64, an `attachment://` uuid and a
-// `repo-file://` path are all long runs of hex living inside attributes, and
-// linkifying one would corrupt the markup it sits in.
-function linkifyRequestRefs(html: string, refs: Record<string, RequestRef>): string {
-  // Nothing resolved (the common case — most messages cite nothing) means not
-  // paying the split/rejoin over every inline segment of every message.
-  if (!Object.keys(refs).length) return html;
-  return html
-    .split(/(<[^>]*>)/)
-    .map((part, i) =>
-      i % 2 === 1
-        ? part
-        : part.replace(REQUEST_REF_TOKEN, (token) => {
-            const ref = refs[token];
-            if (!ref) return token;
-            return (
-              `<button type="button" class="md-request-ref" data-request="${ref.id}" ` +
-              `title="${escapeHtml(ref.title)}">${REQUEST_REF_ICON}` +
-              `<span class="md-request-token">${token}</span></button>`
-            );
-          }),
-    )
-    .join('');
+// One candidate token, rendered as the reference it resolved to — or as the
+// plain word it is, which is the common case: prose is full of hex that isn't a
+// request, so a candidate has to earn its link.
+function requestRefHtml(token: string, refs?: Record<string, RequestRef>): string {
+  const ref = refs?.[token];
+  if (!ref) return escapeHtml(token);
+  return (
+    `<button type="button" class="md-request-ref" data-request="${escapeHtml(ref.id)}" ` +
+    `title="${escapeHtml(ref.title)}">${REQUEST_REF_ICON}` +
+    `<span class="md-request-token">${escapeHtml(token)}</span></button>`
+  );
+}
+// The same, over an already-escaped run of text with no tags in it — what a
+// code span is. `\b` on both sides, so `x218f64a` is one word, not a citation.
+const REQUEST_REF_IN_TEXT = new RegExp(REQUEST_REF_TOKEN.source, 'g');
+function linkifyRequestRefs(escaped: string, refs?: Record<string, RequestRef>): string {
+  if (!refs || !Object.keys(refs).length) return escaped;
+  return escaped.replace(REQUEST_REF_IN_TEXT, (token) => requestRefHtml(token, refs));
 }
 
 // --- a doc's own embedded images -------------------------------------------
@@ -321,217 +249,216 @@ function useDocImages(source: string, ctx?: FileLinkContext): Record<string, str
   return images;
 }
 
-function inline(s: string, opts?: MdOptions): string {
-  let out = fileAttachment(docRef(legacyDocRef(image(s, opts))));
-  if (opts?.anyExt) out = bareFileRef(out);
-  out = out
-    .replace(
-      /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-      (_m, t, u) => `<a href="${u}" target="_blank" rel="noreferrer">${t}</a>`,
-    )
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
-    .replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  return opts?.refs ? linkifyRequestRefs(out, opts.refs) : out;
-}
+// --- what marked hands us, rendered this app's way --------------------------
+// Why each thing below is an override, an extension or a hook:
+// design/markdown-marked.md "Which extension point, and why".
+//
+// What isn't written down there, because it's local to this file: the branches
+// within an override run in the order the old string passes did, and the order
+// is the contract — an `attachment://doc/x.md` link is a doc reference before
+// it is a file chip, and `![…]` is an image before it is a link.
 
-// --- GFM tables -----------------------------------------------------------
-// Split a table row into trimmed cells, tolerating optional leading/trailing
-// pipes. (Escaped \| is rare in agent summaries; not handled.)
-function splitRow(s: string): string[] {
-  let t = s.trim();
-  if (t.startsWith('|')) t = t.slice(1);
-  if (t.endsWith('|')) t = t.slice(0, -1);
-  return t.split('|').map((c) => c.trim());
-}
-// A delimiter row is all cells like ---, :---, ---:, :---:.
-function isTableDelim(s: string): boolean {
-  if (!s || !s.includes('-')) return false;
-  const cells = splitRow(s);
-  return cells.length > 0 && cells.every((c) => /^:?-+:?$/.test(c));
-}
-// header line + following delimiter line = the start of a table.
-function isTableStart(lines: string[], i: number): boolean {
-  return i + 1 < lines.length && lines[i].includes('|') && isTableDelim(lines[i + 1]);
-}
-function alignAttr(cell: string): string {
-  const l = cell.startsWith(':');
-  const r = cell.endsWith(':');
-  const a = l && r ? 'center' : r ? 'right' : l ? 'left' : '';
-  return a ? ` style="text-align:${a}"` : '';
-}
-
-// --- block boundaries ------------------------------------------------------
-// A thematic break: a line of nothing but three or more -, * or _ (CommonMark
-// allows up to three leading spaces). Checked *after* isTableStart, so a
-// table's `---|---` delimiter row — which has pipes in it and never matches
-// this — is already consumed with its header.
-const HR_RE = /^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
-// A line that opens a new block, and therefore ends whatever paragraph or list
-// item was being accumulated. List markers are matched at *any* indent here:
-// an indented `  - nested` isn't a continuation of the item above it, even
-// though we don't render it as a nested list yet.
-const BLOCK_START_RE = /^(?: {0,3}(?:#{1,4}\s|```|&gt;)|\s*(?:[-*]\s|\d+\.\s))/;
-function startsBlock(lines: string[], i: number): boolean {
-  return BLOCK_START_RE.test(lines[i]) || HR_RE.test(lines[i]) || isTableStart(lines, i);
-}
-// CommonMark's lazy continuation: a paragraph or a list item runs on until a
-// blank line or the start of another block, however the source happened to be
-// wrapped. Gathering those lines *before* handing them to inline() is what lets
-// an inline span survive a line break — a `**bold**` opened on a list item's
-// first line and closed on its second used to render each line separately,
-// leaving both `**` visible as text.
-function takeContinuation(lines: string[], i: number, buf: string[]): number {
-  while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) buf.push(lines[i++].trim());
-  return i;
-}
-
-// A block is "image-only" if it's a paragraph made up of nothing but <img>
-// tags (and whitespace) — i.e. every line in it was a bare `![alt](url)`.
-const IMG_ONLY_P = /^<p>(?:\s*<img\b[^>]*>)+\s*<\/p>$/;
-const IMG_TAG = /<img\b[^>]*>/g;
-
-// Screenshots are commonly attached as a run of consecutive image-only
-// paragraphs (e.g. a before/after pair). Group each such run into one flex
-// row (`.md-img-row`, styles.css) so they lay out side by side when they fit
-// and wrap otherwise, instead of stacking full-width one per line. A run of
-// exactly one image is left as a plain paragraph — no row wrapper needed.
-function collapseImageRows(blocks: string[]): string[] {
-  const out: string[] = [];
-  let i = 0;
-  while (i < blocks.length) {
-    if (!IMG_ONLY_P.test(blocks[i])) {
-      out.push(blocks[i]);
-      i++;
-      continue;
-    }
-    const start = i;
-    const imgs: string[] = [];
-    while (i < blocks.length && IMG_ONLY_P.test(blocks[i])) {
-      imgs.push(...(blocks[i].match(IMG_TAG) || []));
-      i++;
-    }
-    out.push(imgs.length > 1 ? `<div class="md-img-row">${imgs.join('')}</div>` : blocks[start]);
+class AppRenderer extends Renderer {
+  private opts: MdOptions | undefined;
+  constructor(opts?: MdOptions) {
+    super();
+    this.opts = opts;
   }
-  return out;
+
+  // Raw HTML in the source is *text*, never markup. This is the one override
+  // the safety of injecting this output rests on: marked escapes text, code
+  // spans and code blocks itself, and an `html` token is the only way a live
+  // tag could otherwise reach the DOM. Covers both block-level HTML and an
+  // inline `<script>` — the tokenizer flags the latter `inRawBlock`, so what
+  // follows it arrives as text tokens and is escaped too.
+  override html({ text }: Tokens.HTML | Tokens.Tag): string {
+    return escapeHtml(text);
+  }
+
+  // Self-closing, the way the rest of the output writes void elements.
+  override hr(): string {
+    return '<hr />';
+  }
+
+  // A ```suggestion fence isn't code to read, it's a proposed replacement for
+  // the lines the comment is anchored to — rendered as a two-side diff against
+  // them (suggestion.ts) rather than as a plain block. Anything else goes to
+  // the shared highlighter (same tokenizer/theme as the diff and Codebase
+  // surfaces), keyed off the fence's info-string language; `text` is the raw
+  // code and hljs escapes its own output.
+  override code({ text, lang }: Tokens.Code): string {
+    const info = (lang || '').trim();
+    return isSuggestionFence(info)
+      ? suggestionHtml(text, this.opts?.suggestBase)
+      : `<pre><code>${highlightFencedCode(text, info)}</code></pre>`;
+  }
+
+  // marked's own table markup, plus the `md-table` class the stylesheet hangs
+  // off and the per-column alignment as an inline style.
+  override table(token: Tokens.Table): string {
+    const cell = (c: Tokens.TableCell, tag: 'th' | 'td'): string =>
+      `<${tag}${c.align ? ` style="text-align:${c.align}"` : ''}>` +
+      `${this.parser.parseInline(c.tokens)}</${tag}>`;
+    const head = token.header.map((c) => cell(c, 'th')).join('');
+    const body = token.rows.map((r) => `<tr>${r.map((c) => cell(c, 'td')).join('')}</tr>`).join('');
+    return `<table class="md-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  }
+
+  // Screenshots travel as Markdown images. An agent's attachment is an
+  // `attachment://` URL (the orchestrator copied the file out of the container
+  // into ~/.greenhouse/attachments and rewrote the Markdown — see
+  // mcp-contract.md "Screenshots"); a human-pasted screenshot from the review
+  // UI is a data: URI. Both match the renderer's img-src CSP (`'self' data:
+  // attachment:`) — no remote image loading, which is also why an http(s) image
+  // falls through to the inert branch at the bottom.
+  override image(token: Tokens.Image): string {
+    const { href, text } = token;
+    const images = this.opts?.images;
+    if (images && DOC_IMAGE_HREF.test(href)) return docImageHtml(href, text, images);
+    if (/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(href) || href.startsWith('attachment://'))
+      return imgHtml(href, text);
+    // A legacy `sandbox-file:` reference from an older orchestrator build, which
+    // isn't resolvable here (attachments are copied out host-side into
+    // `attachment://` URLs before storage now).
+    if (href.startsWith('sandbox-file:'))
+      return brokenImg('screenshot reference could not be resolved');
+    return escapeHtml(token.raw);
+  }
+
+  override link(token: Tokens.Link): string {
+    const { href, title } = token;
+    // The label of a chip or button is plain text (it goes through an escape),
+    // so it takes the raw link text; only a real <a> renders nested markup.
+    const label = token.text;
+    if (href.startsWith('attachment://doc/')) return docButton(href, label, title || undefined);
+    if (DOC_REF_HREF.test(href)) return docButton(href, label, repoFilePath(href));
+    if (href.startsWith('data:') || href.startsWith('attachment://')) return fileChip(label);
+    if (/^https?:\/\//i.test(href))
+      return (
+        `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">` +
+        `${this.parser.parseInline(token.tokens)}</a>`
+      );
+    if (this.opts?.anyExt && BARE_LINK_HREF.test(href)) return docButton(href, label);
+    // Nothing we can open, and nothing worth a dead <a>: an incidental
+    // `[label](some/path)` in reply text, or a bare email GFM autolinked into a
+    // `mailto:`, stays exactly as it was written.
+    return escapeHtml(token.raw);
+  }
+
+  // A reference in prose is a `requestRef` token by the time it gets here (the
+  // extension below), so nothing has to sweep the rendered HTML for one. A code
+  // span is the exception — its body is never inline-tokenized — and a sha in
+  // `backticks` mid-sentence is still a citation, so this one scans its own
+  // (already escaped, tag-free) text.
+  override codespan({ text }: Tokens.Codespan): string {
+    return `<code>${linkifyRequestRefs(escapeHtml(text), this.opts?.refs)}</code>`;
+  }
+  // Both reachable from the `requestRef` extension below, which is handed the
+  // lexer or the parser rather than the renderer, and so can't see `opts` any
+  // other way.
+  get hasRefs(): boolean {
+    return !!this.opts?.refs && Object.keys(this.opts.refs).length > 0;
+  }
+  refHtml(token: string): string {
+    return requestRefHtml(token, this.opts?.refs);
+  }
 }
+
+// An extension is handed the lexer (tokenizing) or the parser (rendering), not
+// the renderer — so this is how one reaches the per-call `opts`, which only the
+// renderer carries. Both hold the same options object we passed ours in.
+type ExtThis = { lexer?: { options?: { renderer?: unknown } }; parser?: { renderer?: unknown } };
+function appRenderer(ctx: ExtThis): AppRenderer | null {
+  const r = ctx.parser?.renderer ?? ctx.lexer?.options?.renderer;
+  return r instanceof AppRenderer ? r : null;
+}
+
+// --- extensions: syntax marked has no token for -----------------------------
+
+// A bare request id or commit sha cited in prose (mcp-contract.md §4.7).
+// Nothing in the text marks it — the host resolves which of a message's hex
+// tokens are really requests (request-ref.tsx) and each one that did becomes a
+// button, hover peek and all, which is also why every message ever stored gets
+// references and not just the ones written from now on.
+const REQUEST_REF_AT_START = /^[0-9a-f]{7,40}\b/;
+const REQUEST_REF_NEXT = /(?<![0-9a-zA-Z_])[0-9a-f]{7,40}\b/;
+// Both halves bail unless something actually resolved. That guard is doing real
+// work, not being tidy: `start` scans the rest of the source on every text
+// token, and most messages cite nothing at all — leaving it on measured 45 µs
+// against 38 µs on a typical reply, for a scan that could never find anything.
+const requestRef = {
+  name: 'requestRef',
+  level: 'inline' as const,
+  start(this: ExtThis, src: string) {
+    return appRenderer(this)?.hasRefs ? src.match(REQUEST_REF_NEXT)?.index : undefined;
+  },
+  tokenizer(this: ExtThis, src: string, tokens?: { raw?: string }[]) {
+    if (!appRenderer(this)?.hasRefs) return undefined;
+    // marked can offer us a position mid-word (right after a text token that
+    // ended in one), and `x218f64a` is a word, not a citation.
+    const prev = tokens?.[tokens.length - 1]?.raw;
+    if (prev && /[0-9a-zA-Z_]$/.test(prev)) return undefined;
+    const m = REQUEST_REF_AT_START.exec(src);
+    return m ? { type: 'requestRef', raw: m[0], text: m[0] } : undefined;
+  },
+  renderer(this: ExtThis, token: { text: string }) {
+    return appRenderer(this)?.refHtml(token.text) ?? escapeHtml(token.text);
+  },
+};
+
+// A screenshot cut off mid-base64 — the agent's reply was truncated, so there
+// is no `)` to close the image and marked would tokenize the whole thing as
+// text, dumping tens of KB of base64 into the message. An extension, so it runs
+// ahead of marked's own link/image tokenizers. Both forms are anchored to the
+// end of the inline source: a truncation is by definition the last thing in it.
+const TRUNCATED_IMAGE = /^!\[[^\]]*\]\(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]*$/;
+const TRUNCATED_FILE = /^\[[^\]]*\]\(data:[^);\s]+;base64,[A-Za-z0-9+/=]*$/;
+const truncatedAttachment = {
+  name: 'truncatedAttachment',
+  level: 'inline' as const,
+  start: (src: string) => src.match(/!?\[/)?.index,
+  tokenizer(src: string) {
+    const notice = TRUNCATED_IMAGE.test(src)
+      ? 'image was cut off and can’t be shown'
+      : TRUNCATED_FILE.test(src)
+        ? 'file attachment was cut off'
+        : null;
+    return notice ? { type: 'truncatedAttachment', raw: src, text: notice } : undefined;
+  },
+  renderer: (token: { text: string }) => brokenImg(token.text),
+};
+
+// --- hook: one pass over the finished document ------------------------------
+
+// A run of image-only paragraphs — the shape a before/after screenshot pair
+// takes, whether the two images are on consecutive lines (one paragraph) or
+// separated by a blank line (two). Group each run into one flex row
+// (`.md-img-row`, styles.css) so they lay out side by side when they fit and
+// wrap otherwise, instead of stacking full-width one per line. A run holding a
+// single image is left as the plain paragraph it is. A `postprocess` hook
+// because a *run* is only visible once the blocks around it exist.
+const IMG_ONLY_RUN = /<p>(?:\s*<img\b[^>]*>)+\s*<\/p>(?:\s*<p>(?:\s*<img\b[^>]*>)+\s*<\/p>)*/g;
+const IMG_TAG = /<img\b[^>]*>/g;
+function collapseImageRows(html: string): string {
+  return html.replace(IMG_ONLY_RUN, (run) => {
+    const imgs = run.match(IMG_TAG) ?? [];
+    return imgs.length > 1 ? `<div class="md-img-row">${imgs.join('')}</div>` : run;
+  });
+}
+
+// One parser for the process; only the renderer varies per call, since that's
+// where `opts` lands. `gfm` gives tables, strikethrough and autolinks; `breaks`
+// stays off so a hard-wrapped paragraph or list item reads as one flowed block
+// (`.md` sets `white-space: normal`, so the source newlines are just spaces).
+const parser = new Marked({ gfm: true, breaks: false, async: false }).use({
+  extensions: [requestRef, truncatedAttachment],
+  hooks: { postprocess: collapseImageRows },
+});
 
 export function mdToHtml(src: string, opts?: MdOptions): string {
-  const lines = escapeHtml(src || '').split('\n');
-  const out: string[] = [];
-  let list: 'ul' | 'ol' | null = null;
-  const closeList = () => {
-    if (list) {
-      out.push(`</${list}>`);
-      list = null;
-    }
-  };
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (/^```/.test(line)) {
-      closeList();
-      const info = line.slice(3).trim(); // fence info-string → language
-      const buf: string[] = [];
-      i++;
-      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
-      i++;
-      const code = unescapeHtml(buf.join('\n'));
-      // A ```suggestion fence isn't code to read, it's a proposed replacement
-      // for the lines the comment is anchored to — rendered as a two-side diff
-      // against them (suggestion.ts) rather than as a plain block.
-      out.push(
-        isSuggestionFence(info)
-          ? suggestionHtml(code, opts?.suggestBase)
-          : `<pre><code>${highlightFencedCode(code, info)}</code></pre>`,
-      );
-      continue;
-    }
-    if (isTableStart(lines, i)) {
-      closeList();
-      const header = splitRow(line);
-      const aligns = splitRow(lines[i + 1]);
-      i += 2;
-      const th = header.map((c, k) => `<th${alignAttr(aligns[k] ?? '')}>${inline(c, opts)}</th>`).join('');
-      const rows: string[] = [];
-      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
-        const cells = splitRow(lines[i]);
-        const tds = header
-          .map((_, k) => `<td${alignAttr(aligns[k] ?? '')}>${inline(cells[k] ?? '', opts)}</td>`)
-          .join('');
-        rows.push(`<tr>${tds}</tr>`);
-        i++;
-      }
-      out.push(
-        `<table class="md-table"><thead><tr>${th}</tr></thead><tbody>${rows.join('')}</tbody></table>`,
-      );
-      continue;
-    }
-    if (HR_RE.test(line)) {
-      closeList();
-      out.push('<hr />');
-      i++;
-      continue;
-    }
-    const h = line.match(/^(#{1,4})\s+(.*)$/);
-    if (h) {
-      closeList();
-      out.push(`<h${h[1].length}>${inline(h[2], opts)}</h${h[1].length}>`);
-      i++;
-      continue;
-    }
-    const bq = line.match(/^&gt;\s?(.*)$/);
-    if (bq) {
-      closeList();
-      const buf = [bq[1]];
-      i++;
-      while (i < lines.length) {
-        const next = lines[i].match(/^&gt;\s?(.*)$/);
-        if (!next) break;
-        buf.push(next[1]);
-        i++;
-      }
-      out.push(`<blockquote>${inline(buf.join(' '), opts)}</blockquote>`);
-      continue;
-    }
-    const ul = line.match(/^[-*]\s+(.*)$/);
-    if (ul) {
-      if (list !== 'ul') {
-        closeList();
-        out.push('<ul>');
-        list = 'ul';
-      }
-      const buf = [ul[1]];
-      i = takeContinuation(lines, i + 1, buf);
-      out.push(`<li>${inline(buf.join(' '), opts)}</li>`);
-      continue;
-    }
-    const ol = line.match(/^\d+\.\s+(.*)$/);
-    if (ol) {
-      if (list !== 'ol') {
-        closeList();
-        out.push('<ol>');
-        list = 'ol';
-      }
-      const buf = [ol[1]];
-      i = takeContinuation(lines, i + 1, buf);
-      out.push(`<li>${inline(buf.join(' '), opts)}</li>`);
-      continue;
-    }
-    if (!line.trim()) {
-      closeList();
-      i++;
-      continue;
-    }
-    closeList();
-    const para = [line];
-    i = takeContinuation(lines, i + 1, para);
-    out.push(`<p>${inline(para.join(' '), opts)}</p>`);
-  }
-  closeList();
-  return collapseImageRows(out).join('\n');
+  return parser.parse(String(src ?? ''), { renderer: new AppRenderer(opts) }) as string;
 }
+
 
 // Resolves one clicked `.md-doc-ref` button into what to open. `fileContext`
 // (only set for a doc rendered *inside* a DocSheet panel, via its own
@@ -615,7 +542,7 @@ export function Markdown({
             window.api.openTaskWindow(request);
             return;
           }
-          // A doc reference (docRef/legacyDocRef above) — open the referenced
+          // A doc reference (docButton, from AppRenderer.link) — open the referenced
           // Markdown rendered in the side sheet. closest(), since the click
           // usually lands on its icon or label span.
           const ref = target.closest?.('.md-doc-ref') as HTMLElement | null;

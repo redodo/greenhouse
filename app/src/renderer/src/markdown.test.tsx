@@ -1,25 +1,157 @@
 import { describe, expect, it } from 'vitest';
 import { docImageSrcs, mdToHtml } from './markdown';
 
+// Rendered Markdown is markup, so the whitespace *between* its tags carries no
+// meaning (`.md` sets `white-space: normal` precisely so it doesn't). Assert
+// through this wherever the only thing at stake is which block the content
+// landed in, not how the emitter happened to break its lines.
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
 describe('mdToHtml blockquotes', () => {
   it('renders a `> ` line as a blockquote', () => {
-    const html = mdToHtml('> quoted text');
-    expect(html).toContain('<blockquote>quoted text</blockquote>');
+    expect(flat(mdToHtml('> quoted text'))).toContain('<blockquote> <p>quoted text</p> </blockquote>');
   });
 
   it('merges consecutive quote lines into one blockquote', () => {
-    const html = mdToHtml('> line one\n> line two');
-    expect(html).toContain('<blockquote>line one line two</blockquote>');
+    expect(flat(mdToHtml('> line one\n> line two'))).toContain(
+      '<blockquote> <p>line one line two</p> </blockquote>',
+    );
   });
 
   it('supports inline formatting inside a blockquote', () => {
-    const html = mdToHtml('> some **bold** text');
-    expect(html).toContain('<blockquote>some <strong>bold</strong> text</blockquote>');
+    expect(flat(mdToHtml('> some **bold** text'))).toContain(
+      '<blockquote> <p>some <strong>bold</strong> text</p> </blockquote>',
+    );
   });
 
   it('does not treat a mid-word > as a blockquote', () => {
     const html = mdToHtml('a > b');
     expect(html).not.toContain('<blockquote>');
+  });
+});
+
+describe('mdToHtml emphasis', () => {
+  it('renders bold and italic spans', () => {
+    expect(mdToHtml('**bold** and *italic*')).toContain(
+      '<strong>bold</strong> and <em>italic</em>',
+    );
+  });
+
+  it('keeps two bold spans on one line separate', () => {
+    expect(mdToHtml('**a** in between **b**')).toContain(
+      '<strong>a</strong> in between <strong>b</strong>',
+    );
+  });
+
+  it('nests an italic span inside a bold one', () => {
+    expect(mdToHtml('**Capturing *every* variable, not just the clicked one**')).toContain(
+      '<strong>Capturing <em>every</em> variable, not just the clicked one</strong>',
+    );
+  });
+
+  it('does not read a stray ** as an italic delimiter', () => {
+    const html = mdToHtml('2 ** 3 and 4 * 5');
+    expect(html).not.toContain('<em>');
+    expect(html).toContain('2 ** 3 and 4 * 5');
+  });
+
+  it('nests an italic span that ends where the bold one does', () => {
+    expect(mdToHtml('**bold and *emphatic***')).toContain(
+      '<strong>bold and <em>emphatic</em></strong>',
+    );
+  });
+});
+
+// The output goes into the DOM through dangerouslySetInnerHTML, and the parser
+// is now a third-party one that passes HTML through by default. What makes this
+// safe is no longer "the source was escaped first" but "no token renders as
+// live markup" (AppRenderer.html) — so it gets its own tests.
+describe('mdToHtml is inert against HTML in the source', () => {
+  it('escapes a raw tag instead of rendering it', () => {
+    const html = mdToHtml('hi <script>alert(1)</script> there');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('<script');
+  });
+
+  it('escapes an inline event handler', () => {
+    const html = mdToHtml('<img src=x onerror=alert(1)>');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it('escapes a block-level HTML element', () => {
+    const html = mdToHtml('<div onclick="steal()">\n\ntext\n\n</div>');
+    expect(html).not.toContain('<div');
+    expect(html).toContain('&lt;div');
+  });
+
+  it('does not emit an <a> for a javascript: link', () => {
+    // eslint-disable-next-line no-script-url
+    const html = mdToHtml('[click](javascript:alert(1))');
+    expect(html).not.toContain('<a href');
+    expect(html).not.toContain('md-doc-ref');
+  });
+});
+
+// Everything the hand-rolled parser this replaced could not do. Each of these
+// used to render as visible syntax, or (worse) as broken markup.
+describe('mdToHtml CommonMark coverage', () => {
+  it('nests a sub-list inside its parent item', () => {
+    const html = flat(mdToHtml('- a\n  - b\n- c'));
+    expect(html).toContain('<li>a<ul> <li>b</li> </ul> </li>');
+    expect(html).not.toContain('<p>- b</p>');
+  });
+
+  it('honours a backslash escape', () => {
+    const html = mdToHtml('a \\*not italic\\* b');
+    expect(html).not.toContain('<em>');
+    expect(html).toContain('a *not italic* b');
+  });
+
+  it('keeps emphasis markers inside inline code literal', () => {
+    expect(mdToHtml('`a * b` and `**c**`')).toContain(
+      '<code>a * b</code> and <code>**c**</code>',
+    );
+  });
+
+  it('does not interleave an emphasis span with a code span', () => {
+    // The old parser emitted `x <code><em></code> y </em> z *` here — not just
+    // wrong, but invalid markup the browser then re-nested on its own.
+    const html = mdToHtml('x `*` y * z *');
+    expect(html).toContain('<code>*</code>');
+    expect(html).not.toContain('<em>');
+  });
+
+  it('renders underscore emphasis', () => {
+    expect(mdToHtml('this _is_ emphasis')).toContain('this <em>is</em> emphasis');
+  });
+
+  it('renders h5 and h6', () => {
+    expect(mdToHtml('##### five')).toContain('<h5>five</h5>');
+    expect(mdToHtml('###### six')).toContain('<h6>six</h6>');
+  });
+
+  it('renders a task list', () => {
+    const html = mdToHtml('- [ ] todo\n- [x] done');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('checked=""');
+    expect(html).not.toContain('[ ] todo');
+  });
+
+  it('resolves a reference-style link', () => {
+    const html = mdToHtml('[a][1]\n\n[1]: https://example.com');
+    expect(html).toContain('<a href="https://example.com"');
+    expect(html).not.toContain('[a][1]');
+  });
+
+  it('autolinks a bare URL but leaves a bare email as text', () => {
+    expect(mdToHtml('see https://example.com now')).toContain(
+      '<a href="https://example.com" target="_blank" rel="noreferrer">https://example.com</a>',
+    );
+    // A forced commit identity in prose is not a link anyone can follow.
+    const mail = mdToHtml('commits as agent@adoption.local here');
+    expect(mail).not.toContain('mailto:');
+    expect(mail).toContain('agent@adoption.local');
   });
 });
 
@@ -34,10 +166,12 @@ describe('mdToHtml thematic breaks', () => {
     }
   });
 
-  it('ends the paragraph above it instead of joining it', () => {
+  // `text` immediately followed by `---` is a setext heading in CommonMark, not
+  // a paragraph and a rule — the same thing GitHub renders. A `---` meant as a
+  // separator has a blank line above it (every other case here).
+  it('underlines the line above it as a heading when there is no blank line', () => {
     const html = mdToHtml('above\n---\nbelow');
-    expect(html).toContain('<p>above</p>');
-    expect(html).toContain('<hr />');
+    expect(html).toContain('<h2>above</h2>');
     expect(html).toContain('<p>below</p>');
   });
 
@@ -62,18 +196,18 @@ describe('mdToHtml thematic breaks', () => {
 // next showed its `**` as text).
 describe('mdToHtml lazy continuation', () => {
   it('joins a wrapped list item into one <li>', () => {
-    const html = mdToHtml('- first line\n  second line\n- next item');
+    const html = flat(mdToHtml('- first line\n  second line\n- next item'));
     expect(html).toContain('<li>first line second line</li>');
     expect(html).toContain('<li>next item</li>');
   });
 
   it('keeps bold spanning a line break inside a list item', () => {
-    const html = mdToHtml('- **bold over\ntwo lines** and the rest');
+    const html = flat(mdToHtml('- **bold over\ntwo lines** and the rest'));
     expect(html).toContain('<li><strong>bold over two lines</strong> and the rest</li>');
   });
 
   it('joins a wrapped numbered item too', () => {
-    expect(mdToHtml('1. wrapped\n   over lines')).toContain('<li>wrapped over lines</li>');
+    expect(flat(mdToHtml('1. wrapped\n   over lines'))).toContain('<li>wrapped over lines</li>');
   });
 
   it('stops a list item at a blank line', () => {
@@ -89,7 +223,7 @@ describe('mdToHtml lazy continuation', () => {
   });
 
   it('still joins a wrapped paragraph', () => {
-    expect(mdToHtml('one line\ncontinued here')).toContain('<p>one line continued here</p>');
+    expect(flat(mdToHtml('one line\ncontinued here'))).toContain('<p>one line continued here</p>');
   });
 });
 

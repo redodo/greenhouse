@@ -4926,7 +4926,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .md h1,
 .md h2,
 .md h3,
-.md h4 {
+.md h4,
+.md h5,
+.md h6 {
   font-size: 14px;
   margin: 10px 0 4px;
 }
@@ -4937,6 +4939,41 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .md ol {
   margin: 6px 0;
   padding-left: 20px;
+}
+/* A nested list is a continuation of the item it hangs off, not a block of its
+   own — its own 6px would double up with the parent item's line spacing. */
+.md li > ul,
+.md li > ol {
+  margin: 2px 0;
+}
+/* CommonMark wraps the content of a *loose* list item — and of every
+   blockquote — in a <p>, which would otherwise add its 6px on top of the
+   container's own padding and make one quoted line taller than a plain one. */
+.md blockquote > p:first-child,
+.md li > p:first-child {
+  margin-top: 0;
+}
+.md blockquote > p:last-child,
+.md li > p:last-child {
+  margin-bottom: 0;
+}
+/* A GFM task list: the checkbox replaces the bullet rather than sitting after
+   it, and is inert (marked renders it `disabled`) — the source is the state. */
+.md li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -16px;
+}
+/* Overriding the global `input` rule further down, which is written for form
+   fields and would give this one a full-width box, a border and a padding. */
+.md input[type='checkbox'] {
+  width: auto;
+  margin: 0 6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  vertical-align: -2px;
+  accent-color: var(--accent);
 }
 .md code {
   background: var(--panel2);

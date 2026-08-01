@@ -139,4 +139,17 @@ describe('request references', () => {
     const html = mdToHtml('```\ngit show 218f64a\n```', { refs: { '218f64a': REF } });
     expect(html).not.toContain('md-request-ref');
   });
+
+  // A candidate is a whole word or nothing. The tokenizer that finds them is
+  // offered positions mid-word too (right after a text token that ended in one),
+  // so it checks what came before it rather than trusting where it was called.
+  it('only links a token that stands as its own word', () => {
+    const refs = { '218f64a': REF };
+    for (const src of ['x218f64a', '218f64ax', 'v218f64a9z']) {
+      const html = mdToHtml(`before ${src} after`, { refs });
+      expect(html, src).not.toContain('md-request-ref');
+      expect(html, src).toContain(src);
+    }
+    expect(mdToHtml('(218f64a)', { refs })).toContain('md-request-ref');
+  });
 });

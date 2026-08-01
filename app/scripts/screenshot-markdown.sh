@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Headless capture of Markdown block rendering — a `---` thematic break and
-# hard-wrapped list items/paragraphs — the same Xvfb + Electron + CDP way
+# Headless capture of Markdown rendering — thematic breaks, hard-wrapped list
+# items, nested/task lists, escapes, tables, inert raw HTML — the same Xvfb +
+# Electron + CDP way
 # scripts/screenshot-request-ref.sh captures a reply: esbuild-bundle
 # harness-markdown.tsx (the REAL Markdown component + the production
 # stylesheet), open the static harness in Electron, shoot the rendered body.

@@ -37,6 +37,7 @@ Agents never touch `master` and never commit as the human.
 | [`observability.md`](./observability.md) | Proposed **Insights** project page: vendor-neutral usage-metric ingestion/storage and turning an anomaly into a pre-filled Request. |
 | [`heap-diagnostics.md`](./heap-diagnostics.md) | What the orchestrator server leaves behind when it dies of "JavaScript heap out of memory": the stderr memory ramp, the always-on fatal-error report, the in-app crash banner — and the measured reason the heap snapshot is a setting rather than a default. |
 | [`animations.md`](./animations.md) | The `app/` renderer's motion design system: the M3 "Emphasized" easing tokens, when to reach for a CSS keyframe vs. transition vs. JS FLIP, the "don't replay on mount/switch" contract, and the pitfalls each was earned from. |
+| [`markdown-marked.md`](./markdown-marked.md) | Why the renderer's hand-rolled Markdown parser was replaced with **marked**: the bug reports that were all the same missing construct, what stayed behind as renderer overrides, where the XSS argument moved now that nothing is escaped up front, and the bundle/parse-time it cost. |
 | [`asking-first.md`](./asking-first.md) | Where the line sits between a decision an agent takes and one it brings back: why a request phrased as a question wants an answer rather than a mechanism, why adding a project-config surface is architectural regardless of its diff size, and the `prompts.js` rule both are now encoded in. |
 
 Read them in that order for the first pass; [`orchestrator.md`](./orchestrator.md) ties the others
