@@ -47,6 +47,10 @@ the review answers today.
 | A    |    +1.8% | LCOV     |
 | B    |    +47 s | JSON     |
 
+Measured in [\`complexity-metrics-spike.md\`](design/complexity-metrics-spike.md) §12, and
+attached as [**raw**-counts.json](attachment://file/abc-123.json) — a reference's label
+carries markup like any other link text.
+
 Raw HTML in a reply is text, never markup: <script>alert(1)</script>.
 `;
 

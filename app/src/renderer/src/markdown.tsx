@@ -108,8 +108,25 @@ const FILE_CHIP_ICON =
   'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />' +
   '<path d="M14 2.5V7h4" /></svg>';
-function fileChip(name: string): string {
-  return `<span class="md-file-chip">${FILE_CHIP_ICON}<span class="md-file-name">${escapeHtml(name)}</span></span>`;
+function fileChip(label: ChipLabel): string {
+  return `<span class="md-file-chip">${FILE_CHIP_ICON}<span class="md-file-name">${label.html}</span></span>`;
+}
+
+// The label of one of the chips/buttons below, in the two forms it's needed in:
+// `html` for what's shown (a label carries inline markup like any other link
+// text — this repo's docs link each other with the filename set as code,
+// ``[`review-view.md`](./review-view.md)``, and `.md-doc-name code` is styled
+// for exactly that), `text` for the attributes it also rides in (a title, a
+// data-* the click handler reads), which are plain strings.
+type ChipLabel = { text: string; html: string };
+
+// That plain form is the label with its markup taken *off* rather than the raw
+// source — a tooltip (or a sheet header falling back to the label) reading
+// ``​`review-view.md`​`` would be showing the Markdown, not the name.
+function plainLabel(tokens: Tokens.Generic[] | undefined): string {
+  return (tokens ?? [])
+    .map((t) => (t.tokens?.length ? plainLabel(t.tokens) : (t.text ?? t.raw ?? '')))
+    .join('');
 }
 
 // A Markdown *document* reference (mcp-contract.md §7): the agent linked a
@@ -137,13 +154,14 @@ const DOC_CHIP_ICON =
   '<path d="M6 2.5h8l4 4V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" />' +
   '<path d="M14 2.5V7h4" /><path d="M8.5 12h7" /><path d="M8.5 15.5h7" /><path d="M8.5 19h4" /></svg>';
 
-function docButton(url: string, label: string, docPath?: string): string {
+function docButton(url: string, label: ChipLabel, docPath?: string): string {
   const e = escapeHtml;
   return (
-    `<button type="button" class="md-doc-ref" data-doc="${e(url)}" data-doc-label="${e(label)}"` +
+    `<button type="button" class="md-doc-ref" data-doc="${e(url)}" data-doc-label="${e(label.text)}"` +
     (docPath ? ` data-doc-path="${e(docPath)}"` : '') +
-    ` title="${e(docPath || label || 'Document')}">` +
-    `${DOC_CHIP_ICON}<span class="md-doc-name">${e(label || docPath || 'Document')}</span></button>`
+    ` title="${e(docPath || label.text || 'Document')}">` +
+    `${DOC_CHIP_ICON}<span class="md-doc-name">${label.html || e(docPath || 'Document')}</span>` +
+    `</button>`
   );
 }
 // A repo-file:// URL carries its repo-relative path in itself — decode it
@@ -327,17 +345,22 @@ class AppRenderer extends Renderer {
 
   override link(token: Tokens.Link): string {
     const { href, title } = token;
-    // The label of a chip or button is plain text (it goes through an escape),
-    // so it takes the raw link text; only a real <a> renders nested markup.
-    const label = token.text;
+    // A chip's or button's label renders its nested markup, the same way an <a>
+    // does — `[`spec.md`](./spec.md)` is a code span in the label, not two
+    // backticks in it. The attribute half of the label stays the plain link text
+    // (see ChipLabel). marked can't nest a link inside a link, so the only thing
+    // that can come back out of this with a <button> in it is a request
+    // reference (the extension below) — as it could from the string passes this
+    // replaced; a request id inside a doc label isn't a real shape.
+    const label: ChipLabel = {
+      text: plainLabel(token.tokens) || token.text,
+      html: this.parser.parseInline(token.tokens),
+    };
     if (href.startsWith('attachment://doc/')) return docButton(href, label, title || undefined);
     if (DOC_REF_HREF.test(href)) return docButton(href, label, repoFilePath(href));
     if (href.startsWith('data:') || href.startsWith('attachment://')) return fileChip(label);
     if (/^https?:\/\//i.test(href))
-      return (
-        `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">` +
-        `${this.parser.parseInline(token.tokens)}</a>`
-      );
+      return `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${label.html}</a>`;
     if (this.opts?.anyExt && BARE_LINK_HREF.test(href)) return docButton(href, label);
     // Nothing we can open, and nothing worth a dead <a>: an incidental
     // `[label](some/path)` in reply text, or a bare email GFM autolinked into a

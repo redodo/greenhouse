@@ -429,6 +429,29 @@ describe('mdToHtml doc references', () => {
     );
   });
 
+  // A label is link text like any other, so the markup in it renders: this repo's
+  // docs cite each other with the filename set as code, and a doc reference is
+  // styled for that (`.md-doc-name code`). The attribute half of the label stays
+  // plain text — it's a title and a data-* the click handler reads.
+  it("renders the markup in a reference's label, not its source", () => {
+    const html = mdToHtml('see [`review-view.md`](./review-view.md) §8');
+    expect(html).toContain('<span class="md-doc-name"><code>review-view.md</code></span>');
+    expect(html).toContain('data-doc-label="review-view.md"');
+    expect(html).not.toContain('`review-view.md`');
+  });
+
+  it('renders emphasis in a file chip label too', () => {
+    expect(mdToHtml('[**big**.bin](attachment://file/abc-123.bin)')).toContain(
+      '<span class="md-file-name"><strong>big</strong>.bin</span>',
+    );
+  });
+
+  it('keeps a label inert: raw HTML in it is text, not markup', () => {
+    const html = mdToHtml('[<img src=x onerror=alert(1)>](./notes.md)');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
   it('leaves a non-Markdown attachment link as a plain file chip', () => {
     const html = mdToHtml('[data.json](attachment://file/abc-123.json)');
     expect(html).not.toContain('md-doc-ref');

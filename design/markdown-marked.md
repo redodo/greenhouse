@@ -45,7 +45,7 @@ string passes:
 | `html` | escapes raw HTML back to visible text — see [Safety](#safety) |
 | `code` | a ```` ```suggestion ```` fence → two-side diff; anything else → `highlight.ts` |
 | `image` | `attachment://` and `data:` screenshots, a doc's own relative images, the `sandbox-file:` notice |
-| `link` | doc references, repo-file buttons, filename chips, http(s) links |
+| `link` | doc references, repo-file buttons, filename chips, http(s) links — each renders the label's own inline markup, so ``[`spec.md`](./spec.md)`` is a code span in the chip and not two backticks |
 | `codespan` | a request reference cited inside backticks — see below |
 | `table` / `hr` | the `md-table` class and the self-closing `<hr />` the stylesheet expects |
 
