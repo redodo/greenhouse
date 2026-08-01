@@ -242,6 +242,7 @@ of booting the app, so no orchestrator/task is needed:
 ```sh
 bash scripts/screenshot-image-flip.sh out.gif                        # click-to-enlarge FLIP + ←/→ between images
 bash scripts/screenshot-doc-sheet.sh out.gif                         # doc reference → side sheet
+bash scripts/screenshot-doc-toc.sh out.gif                           # a Markdown file sheet's contents: docked column → drag narrower → header button
 bash scripts/screenshot-deep-dive.sh out.gif                         # select code → ask the agent → answer
 bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider
 bash scripts/screenshot-search-sheet.sh out.gif                      # select a string in the diff → search sheet → open a hit

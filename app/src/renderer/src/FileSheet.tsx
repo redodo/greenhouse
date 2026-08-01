@@ -4,6 +4,7 @@ import CodeView from './CodeView';
 import { langFor } from './highlight';
 import { codeGestures, useSelectionActions } from './lsp-peek';
 import ImageFilePreview, { isImagePath, type ImageFileSource } from './image-file';
+import { useDocToc } from './markdown-toc';
 import {
   SheetPanel,
   fileSheetSource,
@@ -231,6 +232,10 @@ export function FilePanel({
     rootRef.current?.querySelector(`tr[data-ln="${line}"]`)?.scrollIntoView({ block: 'center' });
   }, [line, state.data]);
 
+  // The Markdown this sheet is showing, if it is showing Markdown — what the
+  // table of contents is built over (markdown-toc.tsx reads the headings back
+  // out of the rendered body, so this is only the "did it change" key).
+  let mdSource: string | null = null;
   let body: React.ReactNode;
   if (imagePath != null) {
     body = imageSource ? (
@@ -241,6 +246,7 @@ export function FilePanel({
   } else if (state.error != null) {
     body = <p className="doc-sheet-empty">Could not read this document ({state.error}).</p>;
   } else if (target.kind === 'attachment') {
+    if (state.text?.trim()) mdSource = state.text;
     body =
       state.text == null ? (
         <p className="doc-sheet-empty">Loading…</p>
@@ -258,6 +264,7 @@ export function FilePanel({
   } else if (!state.data.content.trim()) {
     body = <p className="doc-sheet-empty">This file is empty.</p>;
   } else if (isMarkdownPath(target.path)) {
+    mdSource = state.data.content;
     body = renderMarkdown(state.data.content, fileContext, sheets);
   } else {
     const content = state.data.content;
@@ -273,6 +280,10 @@ export function FilePanel({
     );
   }
 
+  // A Markdown body gets its own table of contents, docked right of the prose
+  // when the sheet is wide enough and behind a header button when it isn't.
+  const { button: tocButton, toc, docked: tocDocked } = useDocToc(rootRef, mdSource != null, mdSource);
+
   return (
     <SheetPanel
       kind="file"
@@ -283,27 +294,35 @@ export function FilePanel({
         </span>
       }
       extra={
-        // Every file read out of a repo carries the selector, a task's clone
-        // included — for it, `null` is that clone and the rest are the
-        // project's. An attachment is the one exception left: a frozen snapshot
-        // with no tree behind it to offer revisions of.
-        projectId ? (
-          <div className="doc-sheet-rev">
-            <CodebaseRevisionPicker
-              projectId={projectId}
-              revision={revision}
-              onChange={setRevision}
-              {...(target.kind === 'task'
-                ? { nullLabel: 'Task tree', nullNote: 'the agent’s clone' }
-                : {})}
-            />
-          </div>
-        ) : undefined
+        <>
+          {/* Every file read out of a repo carries the selector, a task's clone
+              included — for it, `null` is that clone and the rest are the
+              project's. An attachment is the one exception left: a frozen
+              snapshot with no tree behind it to offer revisions of. */}
+          {projectId ? (
+            <div className="doc-sheet-rev">
+              <CodebaseRevisionPicker
+                projectId={projectId}
+                revision={revision}
+                onChange={setRevision}
+                {...(target.kind === 'task'
+                  ? { nullLabel: 'Task tree', nullNote: 'the agent’s clone' }
+                  : {})}
+              />
+            </div>
+          ) : null}
+          {tocButton}
+        </>
       }
       {...frame}
     >
-      <div className="doc-sheet-content" ref={rootRef} onMouseUp={onMouseUp}>
-        {body}
+      <div
+        className={`doc-sheet-content${tocDocked ? ' with-toc' : ''}`}
+        ref={rootRef}
+        onMouseUp={onMouseUp}
+      >
+        {toc}
+        <div className="doc-sheet-main">{body}</div>
       </div>
       {selActions}
     </SheetPanel>

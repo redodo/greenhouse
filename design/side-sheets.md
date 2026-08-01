@@ -63,6 +63,18 @@ through `readCodebaseFile` from there on, which also moves the sheet's source of
 the task and so withholds the ask (see §2). The one sheet with no selector is a
 Markdown *attachment*: a frozen snapshot with no tree behind it.
 
+A **Markdown** file sheet also carries a **table of contents** of its own
+headings (`markdown-toc.tsx`), because the design docs this app opens in a sheet
+are long and a sheet is otherwise a scroll with no shape. It is read back out of
+the *rendered* body rather than out of the source — `mdToHtml` already turned
+`##` into an `<h2>`, so nothing in `markdown.tsx` grows an anchor scheme it has
+no other use for, and every flavour of file sheet (repo, task, attachment) gets
+it from one implementation. Which layout it takes is the width the reviewer
+dragged the sheet to: wide enough and it's a sticky column right of the prose,
+Wikipedia-style, marking the section being read; narrower and the same list
+moves behind a button in the sheet header, dropping over the content. A doc with
+fewer than two headings gets neither.
+
 A fifth, the **check output** (`CheckOutputSheet.tsx`), shares the frame but not
 the stack: nothing in a check's log names a file or a symbol, so there is nowhere
 further to go from it.
