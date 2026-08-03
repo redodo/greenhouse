@@ -81,15 +81,15 @@ function makeManager(hostDir, image, { lspImageWaitMs } = {}) {
   const orch = { getConfig: () => ({ settings: {} }), emit: (name, data) => events.push({ name, ...data }) };
   const manager = new LspManager(orch, {
     lspHost: false,
-    image: 'adoption-agent:real',
+    image: 'greenhouse-agent:real',
     imageDir: null, // no Containerfile to hash → ensureImage skipped, like a packaged deploy
     lspImageWaitMs,
   });
   const source = {
     key: 'task:t1',
     hostDir,
-    containerName: 'adoption-lsp-t1',
-    cacheVol: 'adoption-lsp-cache-t1',
+    containerName: 'greenhouse-lsp-t1',
+    cacheVol: 'greenhouse-lsp-cache-t1',
     image,
     // The project's committed `.greenhouse/lsp.json`, which is the whole registry.
     servers: { javascript: { command, extensions: ['.js', '.mjs', '.cjs'] } },
@@ -100,13 +100,13 @@ function makeManager(hostDir, image, { lspImageWaitMs } = {}) {
 test("the LSP container runs the project's derived image, not the base image", async () => {
   ctl.reset();
   const hostDir = makeTree();
-  const { manager, source } = makeManager(hostDir, async () => 'adoption-agent:real-project-abc123');
+  const { manager, source } = makeManager(hostDir, async () => 'greenhouse-agent:real-project-abc123');
 
   const res = await manager.query(source, QUERY);
   assert.equal(res.status, 'ok', res.reason);
   assert.equal(ctl.runs().length, 1);
   assert.ok(
-    ctl.runs()[0].includes('adoption-agent:real-project-abc123'),
+    ctl.runs()[0].includes('greenhouse-agent:real-project-abc123'),
     ctl.runs()[0].join(' '),
   );
   await manager.close(source);
@@ -118,18 +118,18 @@ test('a changed project image replaces the container instead of reusing it', asy
   // that predates the servers it just installed.
   ctl.reset();
   const hostDir = makeTree();
-  let image = 'adoption-agent:real-project-old';
+  let image = 'greenhouse-agent:real-project-old';
   const { manager, source } = makeManager(hostDir, async () => image);
 
   await manager.query(source, QUERY);
-  image = 'adoption-agent:real-project-new';
+  image = 'greenhouse-agent:real-project-new';
   manager._evictSession(source, 'javascript'); // next lookup relaunches the server
   const res = await manager.query(source, { ...QUERY, queryId: 'q2' });
 
   assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(
     ctl.runs().map((a) => a[a.length - 2]),
-    ['adoption-agent:real-project-old', 'adoption-agent:real-project-new'],
+    ['greenhouse-agent:real-project-old', 'greenhouse-agent:real-project-new'],
   );
   await manager.close(source);
 });
@@ -137,7 +137,7 @@ test('a changed project image replaces the container instead of reusing it', asy
 test('the same image reuses the running container', async () => {
   ctl.reset();
   const hostDir = makeTree();
-  const { manager, source } = makeManager(hostDir, async () => 'adoption-agent:real-project-abc123');
+  const { manager, source } = makeManager(hostDir, async () => 'greenhouse-agent:real-project-abc123');
 
   await manager.query(source, QUERY);
   manager._evictSession(source, 'javascript');
@@ -154,7 +154,7 @@ test('an image that is still building is reported, not substituted with the base
   // installed" about a project that installs one. Say what we're waiting on, once.
   ctl.reset();
   const hostDir = makeTree();
-  const building = new Promise((resolve) => setTimeout(() => resolve('adoption-agent:real-project-slow'), 2000));
+  const building = new Promise((resolve) => setTimeout(() => resolve('greenhouse-agent:real-project-slow'), 2000));
   const { manager, source, events } = makeManager(hostDir, () => building, { lspImageWaitMs: 50 });
 
   const res = await manager.query(source, QUERY);
@@ -190,7 +190,7 @@ test('concurrent lookups share one container launch', async () => {
   // _ensureContainer before either has a container.
   ctl.reset();
   const hostDir = makeTree();
-  const { manager, source } = makeManager(hostDir, async () => 'adoption-agent:real-project-abc123');
+  const { manager, source } = makeManager(hostDir, async () => 'greenhouse-agent:real-project-abc123');
 
   const [defs, refs] = await Promise.all([
     manager.query(source, { ...QUERY, kind: 'definition' }),

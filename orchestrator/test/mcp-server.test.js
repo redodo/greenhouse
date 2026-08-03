@@ -13,7 +13,7 @@
 // Driven as a real subprocess over real stdio JSON-RPC, so what's tested is the
 // server the container actually runs. It's copied to a temp dir first because
 // it's CommonJS while orchestrator/package.json declares "type": "module" —
-// in the container it sits at /opt/adoption-agent with no package.json above it.
+// in the container it sits at /opt/greenhouse-agent with no package.json above it.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -26,7 +26,7 @@ let root; // stands in for /workspace
 let serverJs;
 
 before(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-mcp-test-'));
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-mcp-test-'));
   serverJs = path.join(root, 'server.js');
   fs.copyFileSync(SRC, serverJs);
   fs.mkdirSync(path.join(root, 'repo', '.agent'), { recursive: true });

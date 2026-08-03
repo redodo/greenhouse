@@ -53,7 +53,7 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     current_turn_cache_creation_tokens: null,
     current_turn_cost_usd: null,
     head_commit: 'deadbeef',
-    container: 'adoption-t1',
+    container: 'greenhouse-t1',
     pending_payload: null,
     error: null,
     context_dirs: null,

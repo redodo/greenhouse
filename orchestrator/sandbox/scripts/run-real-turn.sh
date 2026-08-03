@@ -11,7 +11,7 @@
 # (container-sandbox.md §8) is a later hardening, out of scope for this test.
 set -euo pipefail
 
-IMG=adoption-agent:real
+IMG=greenhouse-agent:real
 CTR=task-real-$$
 TASK_ID=real
 BASE=main
@@ -22,10 +22,10 @@ GREENHOUSE_HOME="$HOME/.greenhouse"
 if [ ! -d "$GREENHOUSE_HOME" ] && [ -d "$HOME/.adoption" ]; then
   GREENHOUSE_HOME="$HOME/.adoption"
 fi
-TOKEN_FILE="${ADOPTION_TOKEN_FILE:-$GREENHOUSE_HOME/oauth-token}"
-WORK=$(mktemp -d /tmp/adoption-work.XXXXXX)
-HOSTREPO=$(mktemp -d /tmp/adoption-hostrepo.XXXXXX)
-ENVFILE=$(mktemp /tmp/adoption-env.XXXXXX)
+TOKEN_FILE="${GREENHOUSE_TOKEN_FILE:-$GREENHOUSE_HOME/oauth-token}"
+WORK=$(mktemp -d /tmp/greenhouse-work.XXXXXX)
+HOSTREPO=$(mktemp -d /tmp/greenhouse-hostrepo.XXXXXX)
+ENVFILE=$(mktemp /tmp/greenhouse-env.XXXXXX)
 PROTO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 [ -f "$TOKEN_FILE" ] || { echo "no token at $TOKEN_FILE — run 'claude setup-token' and save it there" >&2; exit 1; }
@@ -53,10 +53,10 @@ podman run -d --name "$CTR" \
   --userns keep-id \
   --env-file "$ENVFILE" \
   -e TASK_ID="$TASK_ID" -e BASE_BRANCH="$BASE" \
-  -e AGENT_NAME="Adoption Agent" -e AGENT_EMAIL="agent@adoption.local" \
+  -e AGENT_NAME="Greenhouse Agent" -e AGENT_EMAIL="agent@greenhouse.local" \
   -v "$WORK":/workspace:rw \
   -v "$HOSTREPO/.git":/origin.git:ro \
-  -v "$PROTO_DIR/mcp-server":/opt/adoption-agent:ro \
+  -v "$PROTO_DIR/mcp-server":/opt/greenhouse-agent:ro \
   "$IMG" >/dev/null
 for _ in $(seq 1 50); do
   podman exec "$CTR" test -d /workspace/repo/.git 2>/dev/null && break; sleep 0.2
@@ -66,7 +66,7 @@ echo "  container up; branch: $(podman exec "$CTR" bash -lc 'cd /workspace/repo 
 read -r -d '' PROMPT <<'EOF' || true
 You are working in the git repo at /workspace/repo, already on branch task/real.
 Do exactly this, then stop:
-1. Append a line "reviewed by the adoption agent" to app.txt.
+1. Append a line "reviewed by the greenhouse agent" to app.txt.
 2. Commit it with a clear message (you are on the task branch; do not touch main).
 3. Call the submit_for_review MCP tool with:
    - reply: one short sentence describing the change
@@ -86,7 +86,7 @@ podman exec \
     --session-id "$SESSION" \
     --output-format stream-json --verbose \
     --dangerously-skip-permissions \
-    --mcp-config /opt/adoption-agent/mcp.json \
+    --mcp-config /opt/greenhouse-agent/mcp.json \
   > "$WORK/turn.stream.jsonl" 2> "$WORK/turn.err"
 rc=$?
 set -e
@@ -102,7 +102,7 @@ bad(){ echo "  FAIL: $1"; fail=$((fail+1)); }
 n=$(podman exec "$CTR" bash -lc 'cd /workspace/repo && git rev-list --count main..HEAD')
 [ "$n" -ge 1 ] && ok "task branch has $n commit(s) ahead of main" || bad "no new commit on task branch"
 author=$(podman exec "$CTR" bash -lc 'cd /workspace/repo && git log -1 --format="%ae"')
-[ "$author" = "agent@adoption.local" ] && ok "commit authored by agent ($author)" || bad "author is '$author'"
+[ "$author" = "agent@greenhouse.local" ] && ok "commit authored by agent ($author)" || bad "author is '$author'"
 subj=$(podman exec "$CTR" bash -lc 'cd /workspace/repo && git log -1 --format="%s"')
 echo "        commit: $subj"
 

@@ -20,7 +20,7 @@ const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/
 // then the diagram edited in the working tree — so "at a revision" and "off
 // disk" are distinguishable.
 function makeProject() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-cbimage-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-cbimage-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),

@@ -5,7 +5,7 @@
 //
 // And it is stubbed with *recorded* answers, not invented ones: both cases below
 // are verbatim output of the real LspManager (orchestrator/src/lsp.js), run
-// host-side (ADOPTION_LSP_HOST=1) against this repo and asked for the definition
+// host-side (GREENHOUSE_LSP_HOST=1) against this repo and asked for the definition
 // of `useCallback` at app/src/renderer/src/App.tsx:1 — the exact click the
 // request's screenshot shows answering itself. The only difference between them
 // is whether `app/node_modules` was present in the tree:

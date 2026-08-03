@@ -118,8 +118,8 @@ test('the synthesized Containerfile is a FROM and the project body, nothing else
   // We add no COPY of our own: bringing files in from the context is the
   // project's line to write, wherever in its own layer stack it wants the cost.
   assert.equal(
-    renderProjectContainerfile('adoption-agent:real', 'COPY app/bun.lock ./\nRUN bun install\n'),
-    'FROM adoption-agent:real\nCOPY app/bun.lock ./\nRUN bun install\n\n',
+    renderProjectContainerfile('greenhouse-agent:real', 'COPY app/bun.lock ./\nRUN bun install\n'),
+    'FROM greenhouse-agent:real\nCOPY app/bun.lock ./\nRUN bun install\n\n',
   );
 });
 

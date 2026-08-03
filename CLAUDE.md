@@ -4,14 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**Adoption Agent** (desktop app title: **Greenhouse**) is a desktop tool where a
-human files a feature request, a sandboxed Claude Code agent works on it in an
-isolated container/clone, and the human reviews the result in a GitHub-PR-style
-view before explicitly integrating it into their real repo — either by
-**adopting** it as a new branch, or **merging it directly into the base branch**.
-Agents never touch the human's working tree directly and never commit as the
-human — the only write-back into the host repo is one of these two explicit,
-human-triggered actions.
+**Greenhouse** is a desktop tool where a human files a feature request, a
+sandboxed Claude Code agent works on it in an isolated container/clone, and the
+human reviews the result in a GitHub-PR-style view before explicitly integrating
+it into their real repo — either by **adopting** it as a new branch, or
+**merging it directly into the base branch**. Agents never touch the human's
+working tree directly and never commit as the human — the only write-back into
+the host repo is one of these two explicit, human-triggered actions.
 
 This repo is self-hosting: it uses its own tool to develop itself. Commits named
 `Merge branch '<topic>' into main` on `main` are branches produced by this same
@@ -94,14 +93,14 @@ and the orchestrator CLI demo.
 
 ```sh
 cd orchestrator
-node bin/demo.js                 # bin: adoption-demo; needs node >=22.5
+node bin/demo.js                 # bin: greenhouse-demo; needs node >=22.5
 # or: npm run demo
 npm test                         # node:test suite (test/*.test.js), no podman needed
 ```
 
 `bin/demo.js` is the closest thing to an integration test: it spins up a scratch
 git repo + a real `Orchestrator`, creates a task against the real
-`adoption-agent:real` container image, and asserts the task reaches
+`greenhouse-agent:real` container image, and asserts the task reaches
 `AWAITING_REVIEW` with the agent's commit landed under its own identity. On top
 of that there's a **`node:test` suite** under `orchestrator/test/` (`npm test`,
 which is `node --experimental-sqlite --experimental-test-module-mocks --test`) —
@@ -117,7 +116,7 @@ lint/format config** (no eslint/prettier).
 
 Requires: system `node` on PATH (the orchestrator server is spawned by the app
 under system Node, not Electron's bundled one, because it needs `node:sqlite`),
-rootless Podman configured, and the `adoption-agent:real` image built (see
+rootless Podman configured, and the `greenhouse-agent:real` image built (see
 `orchestrator/sandbox/`) — or just let the orchestrator build it on first task
 creation via `ensureImage()`. One host binary is shelled out to and isn't
 bundled: **ripgrep** (`rg`) for the Codebase tab's content search
@@ -126,14 +125,14 @@ obscurely — the tree says to install it. The same tab's per-file statistics co
 from **[`scc`](https://github.com/boyter/scc)** (`scc.js`), which needs no host
 install: it's baked into the base sandbox image and run per count as a
 `podman run --rm` in the project's derived image over a read-only mount of the
-tree, the same isolation the review's LSP peek uses (`ADOPTION_SCC_HOST=1` spawns
+tree, the same isolation the review's LSP peek uses (`GREENHOUSE_SCC_HOST=1` spawns
 it host-side instead, for dev).
 
 ### Sandbox image (`orchestrator/sandbox/`) — container sandbox sources
 
 ```sh
 cd orchestrator/sandbox
-bash scripts/build.sh              # build the adoption-agent image
+bash scripts/build.sh              # build the greenhouse-agent image
 bash scripts/demo.sh               # offline end-to-end sandbox-guarantee check (stub MCP, no network)
 bash scripts/test-mcp.sh           # drive the stub MCP server standalone
 bash scripts/run-real-turn.sh      # build w/ real Claude Code, drive ONE real turn (needs network + host OAuth cred)
@@ -211,7 +210,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `/workspace` itself is a **host bind mount** (not a named volume) so the
   orchestrator can tail the signal file and run git directly against the clone
   without entering the container.
-- The agent commits under a **forced identity** (`agent@adoption.local`), backed
+- The agent commits under a **forced identity** (`agent@greenhouse.local`), backed
   up by `pre-commit`/`pre-push` hooks that reject commits to protected branches
   (`master`/`main`/`trunk`) or non-agent identities. See `orchestrator/sandbox/hooks/` for
   the actual hook scripts and [`container-sandbox.md`](./design/container-sandbox.md) §6 for the guarantee

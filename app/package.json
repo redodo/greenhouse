@@ -1,8 +1,8 @@
 {
-  "name": "adoption-app",
+  "name": "greenhouse-app",
   "version": "0.0.1",
   "private": true,
-  "description": "Desktop UI for the adoption-agent tool (Electron + React + Vite).",
+  "description": "Desktop UI for the greenhouse-agent tool (Electron + React + Vite).",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev --watch",

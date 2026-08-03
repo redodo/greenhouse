@@ -24,7 +24,7 @@ if [ -n "$(git rev-parse --show-superproject-working-tree 2>/dev/null)" ]; then
   exit 1
 fi
 
-expected="${GIT_AUTHOR_EMAIL:-${AGENT_EMAIL:-agent@adoption.local}}"
+expected="${GIT_AUTHOR_EMAIL:-${AGENT_EMAIL:-agent@greenhouse.local}}"
 
 branch="$(git symbolic-ref --short HEAD 2>/dev/null || echo DETACHED)"
 case "$branch" in

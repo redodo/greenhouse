@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * adoption-agent — stub MCP server (prototype).
+ * greenhouse-agent — stub MCP server (prototype).
  *
  * Dependency-free MCP stdio server implementing the tools of
  * design/mcp-contract.md §4. Every tool call appends one JSON line to the signal
@@ -879,7 +879,7 @@ function handle(msg) {
       return reply(id, {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'adoption-agent', version: '0.0.1-stub' },
+        serverInfo: { name: 'greenhouse-agent', version: '0.0.1-stub' },
       });
     case 'notifications/initialized':
       return; // notification, no response

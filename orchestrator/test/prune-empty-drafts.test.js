@@ -24,7 +24,7 @@ mock.module(podmanUrl, { namedExports: { ...podman, rmWorkspace: async () => {} 
 const { Orchestrator } = await import('../src/orchestrator.js');
 
 function makeOrch() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-prunedrafts-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-prunedrafts-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),

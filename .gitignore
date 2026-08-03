@@ -20,5 +20,5 @@ dist/
 # Claude Code local (machine-specific) settings
 .claude/settings.local.json
 
-# runtime data lives in ~/.adoption (outside the repo), never here
+# runtime data lives in ~/.greenhouse (outside the repo), never here
 .agent/

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/index.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-demo-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-demo-'));
 const hostRepo = path.join(root, 'hostrepo');
 const git = (args) => execSync(`git ${args}`, { cwd: hostRepo, stdio: 'pipe' }).toString();
 
@@ -66,7 +66,7 @@ async function main() {
     title: 'Add a greeting file',
     requestText:
       'Add a new file GREETING.txt at the repo root containing exactly the line: ' +
-      'hello from the adoption agent',
+      'hello from the greenhouse agent',
     baseBranch: 'main',
     projectId: project.id,
   });

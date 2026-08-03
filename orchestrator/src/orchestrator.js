@@ -445,11 +445,11 @@ export class Orchestrator extends EventEmitter {
     if (!fs.existsSync(path.join(src, 'server.js'))) {
       throw new Error(
         `MCP server source not found at ${src} — it is bind-mounted into every ` +
-        `task container (no longer baked into the image); point ADOPTION_IMAGE_DIR ` +
+        `task container (no longer baked into the image); point GREENHOUSE_IMAGE_DIR ` +
         `at the sandbox sources`,
       );
     }
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-mcp-server-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-mcp-server-'));
     fs.cpSync(src, dir, { recursive: true });
     this._mcpServerSnapshotDir = dir;
     return dir;
@@ -1704,14 +1704,18 @@ export class Orchestrator extends EventEmitter {
   }
 
   // The LSP "source" (lsp.js) for a task's reviewed tree. Container/cache names
-  // are the historical `adoption-lsp-<id>` scheme so existing containers still
-  // match. hostDir is resolved lazily (may materialize a finished task's tree),
+  // are derived from the task id rather than stored, so renaming the scheme
+  // (`adoption-lsp-<id>` → `greenhouse-lsp-<id>`) leaves any container created
+  // under the old name unmatched: it is neither reused nor torn down, and has to
+  // be removed by hand once. Cheap by design — an LSP container is a rebuildable
+  // cache, not state — but it is the one place the rename orphans something.
+  // hostDir is resolved lazily (may materialize a finished task's tree),
   // so use taskLspNames — not this — where only the names are needed (teardown).
   taskLspNames(task) {
     return {
       key: `task:${task.id}`,
-      containerName: `adoption-lsp-${task.id}`,
-      cacheVol: `adoption-lsp-cache-${task.id}`,
+      containerName: `greenhouse-lsp-${task.id}`,
+      cacheVol: `greenhouse-lsp-cache-${task.id}`,
     };
   }
   taskLspSource(task) {
@@ -1806,8 +1810,8 @@ export class Orchestrator extends EventEmitter {
     return {
       key: `cb:${project.id}:${revKey}`,
       hostDir,
-      containerName: `adoption-lsp-cb-${safe}`,
-      cacheVol: `adoption-lsp-cache-cb-${safe}`,
+      containerName: `greenhouse-lsp-cb-${safe}`,
+      cacheVol: `greenhouse-lsp-cache-cb-${safe}`,
       // The Codebase tab indexes the human's own repo, so its `.greenhouse/`
       // config is read from whatever it has checked out (HEAD) rather than from a
       // task's base branch — there is no task, and no agent to gate against.
@@ -3376,7 +3380,7 @@ export class Orchestrator extends EventEmitter {
         '--input-format', 'stream-json',
         '--output-format', 'stream-json', '--verbose',
         '--dangerously-skip-permissions',
-        '--mcp-config', '/opt/adoption-agent/mcp.json',
+        '--mcp-config', '/opt/greenhouse-agent/mcp.json',
       ];
 
       // stream distilled activity to the UI as the agent works; host-stamp each
@@ -4088,7 +4092,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   async ensureContainer(task, { recreate = false } = {}) {
-    const name = task.container || `adoption-${task.id}`;
+    const name = task.container || `greenhouse-${task.id}`;
     if (recreate && task.container) {
       // Tear the existing (unstartable) container down so the create branch
       // below rebuilds it fresh under the SAME name and /workspace bind mount:
@@ -4222,7 +4226,7 @@ export class Orchestrator extends EventEmitter {
         previewPorts.push('-p', `127.0.0.1:${portBase + (p - this.config.previewPortMin)}:${p}`);
       }
       // Bind-mount the MCP-server source (server.js + mcp.json) read-only into the
-      // container at /opt/adoption-agent, rather than baking it into the image —
+      // container at /opt/greenhouse-agent, rather than baking it into the image —
       // an edited MCP contract reaches the next container with no image rebuild
       // and no image-cache to get wrong. (It used to be COPYd into the image, but
       // freshening that copy rode a two-level content-hash cache of our own —
@@ -4254,7 +4258,7 @@ export class Orchestrator extends EventEmitter {
         ...previewPorts,
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
-        '-v', `${mcpSrc}:/opt/adoption-agent:ro`,
+        '-v', `${mcpSrc}:/opt/greenhouse-agent:ro`,
         ...ctxMounts,
         ...memoryMounts,
         image,

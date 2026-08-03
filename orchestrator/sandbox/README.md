@@ -69,7 +69,7 @@ drives one `claude -p` turn asking the agent to edit a file, commit it, and call
 `submit_for_review`. Verifies the commit landed with the **agent identity** and
 the MCP signal is **host-visible**. Network is left on (Claude needs the API).
 
-Verified working: real Claude Code committed `agent@adoption.local` and emitted a
+Verified working: real Claude Code committed `agent@greenhouse.local` and emitted a
 `submit_for_review` signal read from the host bind mount — closing the last
 unproven sandbox assumption (credential injection + real agent + MCP tool call).
 

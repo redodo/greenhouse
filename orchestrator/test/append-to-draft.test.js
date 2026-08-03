@@ -14,7 +14,7 @@ import path from 'node:path';
 import { Orchestrator, appendToRequestText } from '../src/orchestrator.js';
 
 function makeOrch() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-appenddraft-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-appenddraft-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),

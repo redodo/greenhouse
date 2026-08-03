@@ -24,7 +24,7 @@
 # says so on stderr.
 #
 # Usage: scripts/screenshot-request-ref.sh [output.png]   (needs `bun install`)
-#   ADOPTION_DB=/path/to/orchestrator.db    read a database somewhere else
+#   GREENHOUSE_DB=/path/to/orchestrator.db    read a database somewhere else
 #   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode
 set -euo pipefail
 cd "$(dirname "$0")/.."

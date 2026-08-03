@@ -10,8 +10,8 @@ set -euo pipefail
 : "${TASK_ID:?TASK_ID required}"
 : "${BASE_BRANCH:?BASE_BRANCH required}"
 TIP="${TIP:-}"                              # optional fork point (see checkout below)
-AGENT_NAME="${AGENT_NAME:-Adoption Agent}"
-AGENT_EMAIL="${AGENT_EMAIL:-agent@adoption.local}"
+AGENT_NAME="${AGENT_NAME:-Greenhouse Agent}"
+AGENT_EMAIL="${AGENT_EMAIL:-agent@greenhouse.local}"
 # Commit identity: the host repo's own git user, injected by the orchestrator via
 # git's own GIT_AUTHOR_*/GIT_COMMITTER_* env vars so the agent authors/commits AS
 # THE USER from the start (github-integration-spike.md §1, relaxing G4) — which is

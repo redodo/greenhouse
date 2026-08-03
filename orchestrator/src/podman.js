@@ -174,7 +174,7 @@ export async function imageExists(image) {
 
 // The Claude Code version actually baked into `image` right now, read back by
 // asking the CLI itself rather than trusting a label — the pin
-// (adoption.claudeversion) says what the image was *asked* to install, which is
+// (greenhouse.claudeversion) says what the image was *asked* to install, which is
 // empty for an image built before/without a resolvable pin and stale for one
 // built elsewhere, so the binary stays the ground truth for "what's actually in
 // there". Null when there's nothing to compare against
@@ -311,7 +311,7 @@ export async function ensureProjectImage(baseImage, containerfileBody, deps = nu
   const name = crypto.createHash('sha256').update(tagKey).digest('hex').slice(0, 12);
   const projectImage = `${repo}:${tag}-project-${name}`;
 
-  const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-project-image-'));
+  const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-project-image-'));
   try {
     const contextDir = path.join(buildDir, 'context');
     fs.mkdirSync(contextDir);

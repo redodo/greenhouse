@@ -16,7 +16,7 @@ import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.js';
 
 function makeOrch() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-sideq-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-sideq-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),

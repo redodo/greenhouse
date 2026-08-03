@@ -149,9 +149,9 @@ describe('mdToHtml CommonMark coverage', () => {
       '<a href="https://example.com" target="_blank" rel="noreferrer">https://example.com</a>',
     );
     // A forced commit identity in prose is not a link anyone can follow.
-    const mail = mdToHtml('commits as agent@adoption.local here');
+    const mail = mdToHtml('commits as agent@greenhouse.local here');
     expect(mail).not.toContain('mailto:');
-    expect(mail).toContain('agent@adoption.local');
+    expect(mail).toContain('agent@greenhouse.local');
   });
 });
 

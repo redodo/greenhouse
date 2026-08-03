@@ -15,7 +15,7 @@ import { Orchestrator } from '../src/orchestrator.js';
 const RULE = 'Apply the Boy Scout Rule: leave the code better than you found it.';
 
 function makeOrch() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-addprompt-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-addprompt-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),

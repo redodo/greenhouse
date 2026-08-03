@@ -328,13 +328,13 @@ test("the project's entry is the one launched — there is nothing else to fall 
     {
       hostDir,
       servers: () => ({
-        javascript: { command: ['adoption-no-such-language-server'], extensions: ['.js'] },
+        javascript: { command: ['greenhouse-no-such-language-server'], extensions: ['.js'] },
       }),
     },
   );
   const res = await manager.query(source, QUERY);
   assert.equal(res.status, 'error');
-  assert.match(res.reason, /adoption-no-such-language-server/);
+  assert.match(res.reason, /greenhouse-no-such-language-server/);
   await manager.close(source);
 });
 

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "adoption-app",
+      "name": "greenhouse-app",
       "dependencies": {
         "@excalidraw/excalidraw": "0.18.1",
         "@fontsource/ibm-plex-mono": "^5.2.7",

@@ -29,7 +29,7 @@ const RECORDED: Record<Case, Record<string, unknown>> = {
   },
   "notInstalled": {
     "status": "error",
-    "reason": "adoption-no-such-lsp is not installed in this project's image — add it to .greenhouse/Containerfile (language \"typescript\")"
+    "reason": "greenhouse-no-such-lsp is not installed in this project's image — add it to .greenhouse/Containerfile (language \"typescript\")"
   }
 };
 

@@ -1,4 +1,4 @@
-# MCP Contract — `adoption-agent`
+# MCP Contract — `greenhouse-agent`
 
 The MCP server through which a sandboxed Claude Code agent signals the desktop
 orchestrator. It is the agent's **only** channel for changing task state or
@@ -86,10 +86,10 @@ prompt text**, not as a tool return value.
 
 ## 3. Server & signal channel
 
-- **Server name:** `adoption-agent`
+- **Server name:** `greenhouse-agent`
 - **Transport:** stdio MCP server, registered via the container's `.mcp.json` (or
   `--mcp-config`). Its sources (`mcp-server/`) are **not** baked into the image —
-  the orchestrator bind-mounts them read-only over `/opt/adoption-agent` at
+  the orchestrator bind-mounts them read-only over `/opt/greenhouse-agent` at
   container-create time, so an edited `server.js`/`mcp.json` reaches the next
   container with no image rebuild and no image-cache to invalidate. (Baking it in
   meant reaching a task with a *fresh* contract rode a two-level content-hash

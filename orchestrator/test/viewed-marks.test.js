@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { Orchestrator } from '../src/orchestrator.js';
 
 function makeOrch() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-viewed-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-viewed-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),

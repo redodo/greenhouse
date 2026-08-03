@@ -19,7 +19,7 @@
 // configuration (design/complexity-metrics-spike.md §4.6) — and each count is a
 // short-lived `podman run --rm` in the *project's* derived image over a read-only
 // mount of the tree. So there is no host install to do, and walking a repo never
-// runs host-side. `config.sccHost` (ADOPTION_SCC_HOST=1) keeps the old direct
+// runs host-side. `config.sccHost` (GREENHOUSE_SCC_HOST=1) keeps the old direct
 // spawn for dev and for the tests that want the real binary without podman.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';

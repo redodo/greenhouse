@@ -37,7 +37,7 @@ without pretending there's no network.
 
 ---
 
-## 3. Image (`adoption-agent:base`)
+## 3. Image (`greenhouse-agent:base`)
 
 ```dockerfile
 FROM node:22-slim
@@ -50,8 +50,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Claude Code CLI.
 RUN npm install -g @anthropic-ai/claude-code
 
-# The adoption-agent MCP server (stdio) is NOT baked in — the orchestrator
-# bind-mounts mcp-server/ read-only at /opt/adoption-agent when it runs a
+# The greenhouse-agent MCP server (stdio) is NOT baked in — the orchestrator
+# bind-mounts mcp-server/ read-only at /opt/greenhouse-agent when it runs a
 # container, so an edited MCP contract reaches the next container with no image
 # rebuild (see mcp-contract.md §3 and ensureContainer).
 
@@ -312,12 +312,12 @@ podman run -d \
   --userns keep-id \
   --read-only \                                  # root fs read-only…
   --tmpfs /tmp \                                  # …scratch space
-  --network adoption-egress \                     # egress-restricted net (§8)
+  --network greenhouse-egress \                     # egress-restricted net (§8)
   --cpus 2 --memory 4g \                          # per-task resource cap
   -v ~/.greenhouse/tasks/<id>:/workspace:rw,Z \     # G1: clone + session state (HOST BIND MOUNT)
   -v /abs/path/to/hostrepo/.git:/origin.git:ro,Z \  # G2: host .git, READ-ONLY
   --env-file /run/secrets/task-<id>.env \         # G7: OAuth token, identity, task id
-  adoption-agent:base
+  greenhouse-agent:base
 ```
 
 `/workspace` is a **host bind mount** (`~/.greenhouse/tasks/<id>/`), not a named
@@ -438,7 +438,7 @@ are the host's own repos, never something a task branch should commit into.
     .git/              # clone's own object store (writes land here)
     .agent/signals.jsonl   # MCP signal channel (mcp-contract.md §3)
   /workspace/.home     # HOME: Claude Code session + config (persists across restarts)
-/opt/adoption-agent    # MCP server — bind-mounted RO from the orchestrator's
+/opt/greenhouse-agent    # MCP server — bind-mounted RO from the orchestrator's
                        #   mcp-server/ sources (NOT baked into the image), so an
                        #   edited server.js reaches a new container without a rebuild
 /opt/git-hooks         # enforced hooks (from image)
@@ -467,8 +467,8 @@ GIT_AUTHOR_NAME="Ada Lovelace"        # the host repo's user.name / user.email,
 GIT_AUTHOR_EMAIL="ada@example.com"    # injected by the orchestrator as both the
 GIT_COMMITTER_NAME="Ada Lovelace"     # author and the committer
 GIT_COMMITTER_EMAIL="ada@example.com"
-AGENT_NAME="Adoption Agent"           # fallback identity when the host has none
-AGENT_EMAIL="agent@adoption.local"
+AGENT_NAME="Greenhouse Agent"           # fallback identity when the host has none
+AGENT_EMAIL="agent@greenhouse.local"
 ```
 
 These are git's own identity variables, so git honors them directly; the
@@ -486,7 +486,7 @@ branch="$(git symbolic-ref --short HEAD)"
 case "$branch" in
   master|main) echo "refusing to commit on $branch" >&2; exit 1 ;;   # G5
 esac
-expected="${GIT_AUTHOR_EMAIL:-${AGENT_EMAIL:-agent@adoption.local}}"
+expected="${GIT_AUTHOR_EMAIL:-${AGENT_EMAIL:-agent@greenhouse.local}}"
 email="$(git config user.email || true)"
 [ "$email" = "$expected" ] || {                                       # G4
   echo "refusing: commit identity is not $expected ($email)" >&2; exit 1; }
@@ -568,7 +568,7 @@ point, and the identity vars (§6).
 Claude Code needs the Anthropic API, nothing else. Model this on Anthropic's
 reference devcontainer firewall:
 
-- A dedicated podman network (`adoption-egress`) with an **allowlist**: outbound
+- A dedicated podman network (`greenhouse-egress`) with an **allowlist**: outbound
   443 to `api.anthropic.com` (+ any auth/telemetry hosts Claude Code requires),
   everything else dropped.
 - Enforced by an init firewall (iptables/nftables in a sidecar or the network's
@@ -595,7 +595,7 @@ its stdin; terminal tool calls end the turn (not the process):
 create task      → podman run (entrypoint clones, checks out task/<id>)
 spawn session    → podman exec -i task-<id> \
                      claude -p --input-format stream-json --output-format stream-json \
-                            --mcp-config /opt/adoption-agent/mcp.json \
+                            --mcp-config /opt/greenhouse-agent/mcp.json \
                             (--session-id <id> first time, else --resume <id>)
                    (spawned once, kept alive across turns; only respawned after
                     a restart or a dropped session)

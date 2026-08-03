@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { defaultTerminalCommand, launchTerminal, splitTemplate, terminalArgv } from './terminal';
 
-const EXEC = ['exec', '-it', 'adoption-t1', 'bash', '-lc', 'cd /workspace/repo && exec bash'];
+const EXEC = ['exec', '-it', 'greenhouse-t1', 'bash', '-lc', 'cd /workspace/repo && exec bash'];
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-terminal-test-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -26,7 +26,7 @@ describe('terminal command templates', () => {
     // next parser down.
     expect(argv).toHaveLength(3);
     expect(argv[2]).toBe(
-      "podman exec -it adoption-t1 bash -lc 'cd /workspace/repo && exec bash'",
+      "podman exec -it greenhouse-t1 bash -lc 'cd /workspace/repo && exec bash'",
     );
   });
 

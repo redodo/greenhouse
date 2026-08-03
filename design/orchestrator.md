@@ -233,7 +233,7 @@ start_turn(turn):
   if not session:                      #   podman exec -i <container> claude -p
       session = spawn(                 #     --input-format stream-json --output-format stream-json
         claude -p --input-format stream-json --output-format stream-json \
-               --mcp-config /opt/adoption-agent/mcp.json \
+               --mcp-config /opt/greenhouse-agent/mcp.json \
                (--resume <id> if session exists on disk, else --session-id <id>))
   prompt = mount_embedded_images(turn.prompt, clone_dir(task))  # inline data: URIs → real files; mcp-contract.md §7
   session.stdin.write({type:"user", message:{role:"user", content: prompt}})  # stdin stays OPEN

@@ -92,7 +92,7 @@ const singleInstanceLock: Promise<boolean> = new Promise((resolve) => {
 // that store over a privileged `attachment:` scheme so the renderer's <img> can
 // load an attachment straight from disk under the img-src CSP — no base64
 // inlined in the DB or the IPC payload. Must be registered before app-ready.
-const attachmentsDir = process.env.ADOPTION_ATTACHMENTS_DIR || path.join(resolveHomeDir(), 'attachments');
+const attachmentsDir = process.env.GREENHOUSE_ATTACHMENTS_DIR || path.join(resolveHomeDir(), 'attachments');
 const ATTACHMENT_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',

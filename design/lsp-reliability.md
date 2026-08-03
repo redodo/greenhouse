@@ -48,7 +48,7 @@ after:   +3773ms refs=19  +4284ms refs=19  … stable, no respawns
 
 **Fix:** send `processId: null` (the spec's "not started by another process")
 whenever the server runs in a container. The exec's stdin closing when the
-orchestrator goes away is what reaps it. Host-mode (`ADOPTION_LSP_HOST=1`) still
+orchestrator goes away is what reaps it. Host-mode (`GREENHOUSE_LSP_HOST=1`) still
 sends the real pid, where it means what it says.
 
 ## 2. A container that died stayed dead forever

@@ -42,7 +42,7 @@ following `resolveHomeDir`) — next to the DB and tasks the crash came from.
 `src/mem-log.js` keeps the heap ramp in the same stream the fatal dump lands in:
 
 A real ramp to death, from a server capped at `--max-old-space-size=64` with the
-heartbeat turned down to 15 s so it fits here (`ADOPTION_MEM_LOG_MS=15000`):
+heartbeat turned down to 15 s so it fits here (`GREENHOUSE_MEM_LOG_MS=15000`):
 
 ```
 [orchestrator-server] up pid=5698 node=v22.23.1 flags="--experimental-sqlite --report-on-fatalerror --report-directory=… --diagnostic-dir=… --max-old-space-size=64 --require /tmp/ramp5.js"
@@ -60,7 +60,7 @@ Writing Node.js report to file: report.20260726.193004.5698.0.001.json
 Two cadences, because a healthy week should be quiet but the last minute before a
 crash is where resolution matters:
 
-- `tick` — a heartbeat, `ADOPTION_MEM_LOG_MS` (default 60 s).
+- `tick` — a heartbeat, `GREENHOUSE_MEM_LOG_MS` (default 60 s).
 - `pressure` — an extra line each time the heap crosses a new 10%-of-limit band
   above 50%, checked every 5 s. Bands ratchet: one line per band, re-armed if the
   heap drops back below it.

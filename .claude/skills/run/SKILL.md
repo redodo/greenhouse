@@ -3,7 +3,7 @@ name: run
 description: Launch/build the Greenhouse Electron app (app/) and, if asked for a screenshot, capture one headlessly via app/scripts/screenshot.sh — don't reach for Playwright. Use for "run the app", "screenshot the app", "show me the current UI" requests against this repo.
 ---
 
-# Running the Adoption Agent / Greenhouse app
+# Running the Greenhouse app
 
 - **Dev, with a display:** `cd app && bun install && bun run dev`.
 - **Build only (no display needed):** `cd app && bun install && bun run build`

@@ -140,7 +140,7 @@ podman exec -i -e HOME=/workspace/.home -w /workspace/repo <container> \
     [--model <t.model>] [--effort <t.effort>] \
     --input-format stream-json --output-format stream-json --verbose \
     --dangerously-skip-permissions \
-    --mcp-config /opt/adoption-agent/mcp.json
+    --mcp-config /opt/greenhouse-agent/mcp.json
 ```
 
 | Mechanism | Global | Project | Request | Status |
@@ -148,7 +148,7 @@ podman exec -i -e HOME=/workspace/.home -w /workspace/repo <container> \
 | **model** | `settings.model` | — | `task.model` → `--model` | ✅ exposed (request wins → global → Claude host default) |
 | **effort** | `settings.effort` | — | `task.effort` → `--effort` | ✅ exposed |
 | **account** (credential) | `accounts.json` | — | `task.account_id` | ✅ exposed |
-| **MCP servers** | — | — | — | ⚙️ fixed: only `adoption-agent`, via `--mcp-config`; a repo's own `.mcp.json` is **not** passed |
+| **MCP servers** | — | — | — | ⚙️ fixed: only `greenhouse-agent`, via `--mcp-config`; a repo's own `.mcp.json` is **not** passed |
 | **Skills** | baked `generate-checks` → `~/.claude/skills` (`entrypoint.sh`) | a repo's own `.claude/skills` works (auto-discovery) | — | ◑ partial: one global skill hardcoded; no UI |
 | **Image extension** | — | `.greenhouse/Containerfile` (base tip, `RUN/ENV/ARG/LABEL` only) | — | ✅ exposed (project, base-gated) |
 | **CI checks** | — | `.greenhouse/checks.yaml` | — | ✅ exposed (project) |
@@ -202,7 +202,7 @@ is the same G4/G5 trust boundary the sandbox already documents
   (which additionally need the proxying/secrets story, §5).
 - **Fixed** — never user-overridable, because a sandbox guarantee depends on it:
   the read-only `.git` mount, the identity/protected-branch git hooks, the
-  always-present `adoption-agent` MCP server (it's the only channel back to the
+  always-present `greenhouse-agent` MCP server (it's the only channel back to the
   orchestrator), and `--dangerously-skip-permissions` (permissioning is replaced
   by the sandbox, not by prompts).
 
@@ -242,7 +242,7 @@ The single biggest capability lever — a repo declaring servers every task gets
 Postgres reader, a docs server, a design-system server), a request adding a
 one-off read-only one. But MCP is **not** a simple passthrough, so it earns its
 own phase (§7) rather than riding the initial config work. **Why it needs
-proxying/routing:** (1) the `adoption-agent` server must always be present and
+proxying/routing:** (1) the `greenhouse-agent` server must always be present and
 un-shadowable — we can't just hand user config to `--mcp-config` and hope; ours
 has to be merged in authoritatively. (2) Servers are arbitrary processes with
 network reach, so project-declared ones must be **base-gated** (read from base
@@ -427,7 +427,7 @@ request-level toggles in the new-request form (which skills to enable, extra
 `--add-dir`). Persisted on the `project`/`task` rows — no in-repo files.
 
 **Phase 4 — MCP integration (its own track) + secrets.** MCP isn't a file-drop:
-Greenhouse has to proxy/route servers (keep `adoption-agent` authoritative,
+Greenhouse has to proxy/route servers (keep `greenhouse-agent` authoritative,
 inject secrets, respect egress), so it gets its own phase. Unblocked by the
 **per-project secret store**, which also unblocks secret env and networked tools.
 Plugins (bundles) land here too, once their pieces exist.
@@ -441,7 +441,7 @@ Cross-cutting cleanup that helps all of the above: move the stable guardrails to
    can't be committed. Where does a per-project secret store live, how is it
    entered (Settings? per request?), and how is it injected — env at container
    start, or a fetch-at-use `apiKeyHelper`? This gates the highest-value MCP work.
-2. **`adoption-agent` server must stay authoritative.** With user-supplied MCP
+2. **`greenhouse-agent` server must stay authoritative.** With user-supplied MCP
    servers, guarantee ours is always present and un-shadowable (name collision,
    `--strict-mcp-config` interactions). Probably: one orchestrator-generated
    merged config, ours last.

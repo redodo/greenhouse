@@ -1,4 +1,4 @@
-# Prototype image for the adoption-agent sandbox.
+# Prototype image for the greenhouse-agent sandbox.
 # Focus: verify the sandbox mechanics (RO .git clone, commit-identity
 # enforcement, host-visible signal channel). Claude Code itself is NOT installed
 # here — the stub MCP server stands in for it so the mechanics can be tested
@@ -107,7 +107,7 @@ RUN arch="$(dpkg --print-architecture)" \
 # file, rather than failing obscurely.
 
 # Real runs install Claude Code (needs network at build):
-#   podman build --build-arg INSTALL_CLAUDE=true -t adoption-agent:real ...
+#   podman build --build-arg INSTALL_CLAUDE=true -t greenhouse-agent:real ...
 ARG INSTALL_CLAUDE=false
 # The exact CLI version to install — settings' `claudeCodeVersion`, threaded in
 # by the orchestrator (podman.js's ensureImage): resolved from npm's `latest`
@@ -145,7 +145,7 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
     fi
 
 # The stub MCP server (dependency-free) is NOT baked in — the orchestrator
-# bind-mounts orchestrator/sandbox/mcp-server/ read-only at /opt/adoption-agent
+# bind-mounts orchestrator/sandbox/mcp-server/ read-only at /opt/greenhouse-agent
 # when it runs a container (orchestrator.js's ensureContainer), so an edited MCP
 # contract reaches the next container with no image rebuild and no image-cache to
 # invalidate. Anything that `podman run`s this image directly (the standalone

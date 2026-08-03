@@ -72,7 +72,7 @@ mock.module(podmanUrl, {
 const { Orchestrator } = await import('../src/orchestrator.js');
 
 function makeOrch() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-terminal-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-terminal-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
@@ -99,7 +99,7 @@ function seedTask(orch, { lifecycle = 'AWAITING_REVIEW', container = true, pause
     )
     .run(
       id, 'terminal', 'req', 'main', '/tmp/host.git', 'proj', '00000000-0000-4000-8000-000000000000',
-      container ? `adoption-${id}` : null, path.join(orch.config.tasksRoot, id), lifecycle, paused, t, t,
+      container ? `greenhouse-${id}` : null, path.join(orch.config.tasksRoot, id), lifecycle, paused, t, t,
     );
   return orch.getTask(id);
 }

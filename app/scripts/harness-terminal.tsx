@@ -18,7 +18,7 @@ import type { Task } from '../src/renderer/src/env';
 
 const PROJECT_ID = 'p1';
 const SELECTED = 'e944c78c';
-const CONTAINER = `adoption-${SELECTED}`;
+const CONTAINER = `greenhouse-${SELECTED}`;
 const now = Date.now();
 
 const project = makeProject({
@@ -84,7 +84,7 @@ installStubApi({
   defaultTerminalCommand: async () => 'x-terminal-emulator -e',
   openTerminal: async (taskId: string) => {
     caption(
-      `launched: kitty -e podman exec -it adoption-${taskId} bash -lc 'cd /workspace/repo && exec bash'`,
+      `launched: kitty -e podman exec -it greenhouse-${taskId} bash -lc 'cd /workspace/repo && exec bash'`,
     );
     return true;
   },

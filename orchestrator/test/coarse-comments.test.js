@@ -21,7 +21,7 @@ import { openDb } from '../src/db.js';
 import { migrateFile } from '../src/git.js';
 
 function makeOrch() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-coarse-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-coarse-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
@@ -55,7 +55,7 @@ function seedClone(orch, task, { branch = `task/${task.id}` } = {}) {
   const repo = path.join(task.workspace_dir, 'repo');
   fs.mkdirSync(repo, { recursive: true });
   git(repo, ['init', '-q', '-b', branch]);
-  git(repo, ['config', 'user.email', 'agent@adoption.local']);
+  git(repo, ['config', 'user.email', 'agent@greenhouse.local']);
   git(repo, ['config', 'user.name', 'Agent']);
   fs.writeFileSync(path.join(repo, 'a.txt'), 'one\ntwo\n');
   git(repo, ['add', '-A']);
@@ -64,7 +64,7 @@ function seedClone(orch, task, { branch = `task/${task.id}` } = {}) {
 }
 
 test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-rebuild-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-rebuild-test-'));
   const dbPath = path.join(dir, 'db.sqlite');
   // The pre-rebuild schema, exactly as it shipped: anchor_file/anchor_line
   // NOT NULL, and anchor_start_line arriving later as an ALTER.
@@ -222,7 +222,7 @@ test('re-anchoring: a commit anchor migrates nothing, a file anchor follows a re
 });
 
 test('migrateFile: unchanged, renamed, deleted', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-migratefile-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-migratefile-test-'));
   git(dir, ['init', '-q', '-b', 'main']);
   git(dir, ['config', 'user.email', 'a@b.c']);
   git(dir, ['config', 'user.name', 'A']);

@@ -1,7 +1,7 @@
 # Animations — the motion design system
 
 How the `app/` renderer animates, and *why* each piece is done the way it is.
-Adoption Agent's UI leans on motion heavily — almost every appearance,
+Greenhouse's UI leans on motion heavily — almost every appearance,
 disappearance, reorder, and live value change is animated — while staying
 **snappy**: short durations, interruptible, and never a barrier to the next
 click. The vocabulary is **Material Design 3 (M3) "Emphasized" motion**, and the

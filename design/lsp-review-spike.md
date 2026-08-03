@@ -518,7 +518,7 @@ working tree by default, or any branch/commit). To serve both surfaces from one
 implementation, `LspManager` no longer takes a `task`: `query`/`close` take a
 neutral **source** `{ key, hostDir, containerName, cacheVol }` that the
 Orchestrator builds. A task source (`taskLspSource`) keeps the historical
-`adoption-lsp-<id>` names and resolves `hostDir` via `taskRepoDir`; a codebase
+`greenhouse-lsp-<id>` names and resolves `hostDir` via `taskRepoDir`; a codebase
 source (`codebaseLspSource`) keys per `(project, revision)` and resolves
 `hostDir` to either the working-tree top or a **materialized checkout of the
 revision** — the codebase analog of `materializeTaskRevision`

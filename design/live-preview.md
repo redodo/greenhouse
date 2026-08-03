@@ -124,7 +124,7 @@ localhost bind (the port never answers) and says so.
   human stops looking at it, not when it was launched — starts a per-task
   timer that calls `stopPreview` after `previewIdleTimeoutSec` (Configuration
   modal, default **60s** — `config.previewIdleTimeoutSec` /
-  `ADOPTION_PREVIEW_IDLE_TIMEOUT_SEC`). `launchPreview` clears that timer
+  `GREENHOUSE_PREVIEW_IDLE_TIMEOUT_SEC`). `launchPreview` clears that timer
   (opening/reopening the demo counts as looking at it again, not "still
   alive"), so a demo left open past the timeout is never yanked out from
   under an active interaction. The timer is also cleared by an explicit

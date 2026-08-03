@@ -106,7 +106,7 @@ host repo is a human-triggered Adopt/Merge* — and extends it one hop:
 ### One deliberate guarantee change (decided in review): the agent commits *as the user*
 
 Today G4 ([`container-sandbox.md`](./container-sandbox.md) §2) force-stamps every commit as
-`agent@adoption.local` and a `pre-commit` hook *rejects* any other identity, so
+`agent@greenhouse.local` and a `pre-commit` hook *rejects* any other identity, so
 Adopt/Merge have to **re-author** the whole range to the host user on the way in
 (`reauthorForHost`, `git.js:356`, which rewrites every SHA). The human decided to
 reverse that: **inject the host repo's configured `user.name`/`user.email` into

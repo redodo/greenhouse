@@ -134,7 +134,7 @@ The engine ([`lsp-review-spike.md`](./lsp-review-spike.md), `orchestrator/src/ls
 container** mounting the clone at `head_commit` (`lsp.js:296-337`), because it is
 indexing **agent-authored, untrusted** code (running a language server *is*
 arbitrary code execution — the whole reason for the container). A host mode
-exists but is gated behind `ADOPTION_LSP_HOST` for trusted use only. It even
+exists but is gated behind `GREENHOUSE_LSP_HOST` for trusted use only. It even
 traces definitions through import/re-export chains (`_followToSource`,
 `lsp.js:446`) and rides out the cold-`tsserver` "echoes your position" race
 (`_resolveInitialDefinition`, `lsp.js:487`). Registry: whatever a repo declares in

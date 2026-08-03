@@ -11,7 +11,7 @@
 // Where the server runs (the spike's crux): production launches a dedicated,
 // read-only-mounted LSP container per task and `podman exec`s the server into
 // it, so indexing agent-authored code never runs on the host. Setting
-// ADOPTION_LSP_HOST=1 spawns the server directly over the clone instead — safe
+// GREENHOUSE_LSP_HOST=1 spawns the server directly over the clone instead — safe
 // only for trusted (base-side / dev) code, and what the tests use to exercise
 // the real JSON-RPC client without podman.
 //

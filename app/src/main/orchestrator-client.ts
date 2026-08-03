@@ -14,8 +14,8 @@ const SERVER = join(process.cwd(), '..', 'orchestrator', 'bin', 'server.js');
 // the runtime state lives in, so a crash report is next to the DB and tasks it
 // came from rather than in whatever directory the app happened to be launched
 // from (which is where Node puts a report by default — and where nobody looks).
-export const DIAGNOSTIC_DIR = process.env.ADOPTION_DIAGNOSTIC_DIR || join(resolveHomeDir(), 'diagnostics');
-const SETTINGS_FILE = process.env.ADOPTION_SETTINGS_FILE || join(resolveHomeDir(), 'settings.json');
+export const DIAGNOSTIC_DIR = process.env.GREENHOUSE_DIAGNOSTIC_DIR || join(resolveHomeDir(), 'diagnostics');
+const SETTINGS_FILE = process.env.GREENHOUSE_SETTINGS_FILE || join(resolveHomeDir(), 'settings.json');
 
 // How much of the server's stderr to keep for the crash report. V8's fatal
 // "JavaScript heap out of memory" dump is ~25 lines (message, then the native

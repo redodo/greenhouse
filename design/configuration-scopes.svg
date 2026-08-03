@@ -100,7 +100,7 @@
   <text x="692" y="412" class="badge" fill="#8a2f2f">◆ fixed sandbox invariants</text>
   <text x="692" y="432" class="k">read-only host .git mount</text>
   <text x="692" y="450" class="k">identity + protected-branch hooks</text>
-  <text x="692" y="468" class="k">adoption-agent MCP server (always on)</text>
+  <text x="692" y="468" class="k">greenhouse-agent MCP server (always on)</text>
   <text x="692" y="486" class="k">--dangerously-skip-permissions</text>
 
   <!-- arrow orchestrator -> container -->

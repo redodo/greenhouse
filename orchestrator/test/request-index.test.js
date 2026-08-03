@@ -19,7 +19,7 @@ import { stripAttachments, excerpt } from '../src/request-index.js';
 // fast-forwards, so a request's commits are a contiguous slice of the base).
 // Returns the shas newest-first, like `git log`.
 function makeRepo() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-reqidx-repo-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-reqidx-repo-'));
   const run = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
   run('init', '-q', '-b', 'main');
   run('config', 'user.email', 'test@example.com');
@@ -33,7 +33,7 @@ function makeRepo() {
 }
 
 function makeOrch(repoDir) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-reqidx-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-reqidx-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),

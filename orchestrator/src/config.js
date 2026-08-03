@@ -19,54 +19,54 @@ function resolveHomeDir() {
 const homeDir = resolveHomeDir();
 
 // This monorepo's own sandbox image lives in ../sandbox relative to this
-// file; ADOPTION_IMAGE_DIR overrides it for deployments that vendor the
+// file; GREENHOUSE_IMAGE_DIR overrides it for deployments that vendor the
 // Containerfile elsewhere. When neither resolves to a real directory,
 // ensureImage() is skipped and the image is assumed to be pre-built.
 const defaultImageDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sandbox');
 
 export const config = {
-  image: process.env.ADOPTION_IMAGE || 'adoption-agent:real',
-  imageDir: process.env.ADOPTION_IMAGE_DIR || defaultImageDir,
-  tokenFile: process.env.ADOPTION_TOKEN_FILE || path.join(homeDir, 'oauth-token'),
-  accountsFile: process.env.ADOPTION_ACCOUNTS_FILE || path.join(homeDir, 'accounts.json'),
-  settingsFile: process.env.ADOPTION_SETTINGS_FILE || path.join(homeDir, 'settings.json'),
-  tasksRoot: process.env.ADOPTION_TASKS_ROOT || path.join(homeDir, 'tasks'),
+  image: process.env.GREENHOUSE_IMAGE || 'greenhouse-agent:real',
+  imageDir: process.env.GREENHOUSE_IMAGE_DIR || defaultImageDir,
+  tokenFile: process.env.GREENHOUSE_TOKEN_FILE || path.join(homeDir, 'oauth-token'),
+  accountsFile: process.env.GREENHOUSE_ACCOUNTS_FILE || path.join(homeDir, 'accounts.json'),
+  settingsFile: process.env.GREENHOUSE_SETTINGS_FILE || path.join(homeDir, 'settings.json'),
+  tasksRoot: process.env.GREENHOUSE_TASKS_ROOT || path.join(homeDir, 'tasks'),
   // Where a finished (adopted/merged) task's reviewed revision is materialized
   // for the review-view LSP once its workspace clone is gone — a read-only
   // checkout of adopted_sha, reconstructed from the host repo on demand and
   // mounted into the LSP container (design/lsp-review-spike.md). Kept out of
   // tasksRoot so it survives destroyTask's workspace wipe; removed when the task
   // is deleted.
-  lspTreesRoot: process.env.ADOPTION_LSP_TREES_ROOT || path.join(homeDir, 'lsp-trees'),
+  lspTreesRoot: process.env.GREENHOUSE_LSP_TREES_ROOT || path.join(homeDir, 'lsp-trees'),
   // Attachments the agent references in its messages are copied out of the
   // container into here as `{uuid}.{ext}` at signal time (attachments.js's
   // extractAttachments) and served to the renderer via the `attachment://`
   // protocol. Global (not per-task) so they outlive a task's workspace, which
   // Adopt/Merge destroy — the conversation that references them persists.
-  attachmentsDir: process.env.ADOPTION_ATTACHMENTS_DIR || path.join(homeDir, 'attachments'),
+  attachmentsDir: process.env.GREENHOUSE_ATTACHMENTS_DIR || path.join(homeDir, 'attachments'),
   // Per-project developer-local state that outlives any single task's
   // workspace (design/configuration.md §5 "Memory" / §7 Phase 1) — chiefly
   // each project's persistent Claude Code auto-memory store
   // (projectMemoryDir in orchestrator.js), mounted into a task's container
   // only when that project has memories enabled. Uncommitted, private to
   // this install — never touches the repo itself.
-  projectsDir: process.env.ADOPTION_PROJECTS_DIR || path.join(homeDir, 'projects'),
-  dbPath: process.env.ADOPTION_DB || path.join(homeDir, 'orchestrator.db'),
-  maxConcurrent: Number(process.env.ADOPTION_MAX_CONCURRENT || 2),
+  projectsDir: process.env.GREENHOUSE_PROJECTS_DIR || path.join(homeDir, 'projects'),
+  dbPath: process.env.GREENHOUSE_DB || path.join(homeDir, 'orchestrator.db'),
+  maxConcurrent: Number(process.env.GREENHOUSE_MAX_CONCURRENT || 2),
   // How often bin/server.js writes an rss/heapUsed line to stderr (src/mem-log.js
   // adds extra lines under heap pressure regardless). A heartbeat, not a metric:
   // its only job is to leave a visible ramp around a "JavaScript heap out of
   // memory" dump, so it's slow enough to stay readable in a scrolled-back
   // terminal.
-  memLogIntervalMs: Number(process.env.ADOPTION_MEM_LOG_MS || 60_000),
-  signalPollMs: Number(process.env.ADOPTION_SIGNAL_POLL_MS || 200),
+  memLogIntervalMs: Number(process.env.GREENHOUSE_MEM_LOG_MS || 60_000),
+  signalPollMs: Number(process.env.GREENHOUSE_SIGNAL_POLL_MS || 200),
   // Live previews (design/live-preview.md): the inclusive container port range
   // an agent may serve a demo on. Published to host loopback at container
   // creation (ensureContainer) so a thawed container's demo is reachable from
   // the app's iframe / any browser. Keep this in sync with the same bounds in
   // orchestrator/sandbox/mcp-server/server.js (validated in-container too).
-  previewPortMin: Number(process.env.ADOPTION_PREVIEW_PORT_MIN || 30000),
-  previewPortMax: Number(process.env.ADOPTION_PREVIEW_PORT_MAX || 30010),
+  previewPortMin: Number(process.env.GREENHOUSE_PREVIEW_PORT_MIN || 30000),
+  previewPortMax: Number(process.env.GREENHOUSE_PREVIEW_PORT_MAX || 30010),
   // Host-side base for the per-task preview-port block. Each task is assigned a
   // unique, persistent contiguous block of host ports here (ensureContainer's
   // allocateHostPortBase), published explicitly as 127.0.0.1:<host>:<container>
@@ -74,20 +74,20 @@ export const config = {
   // two live tasks ever share one. Kept below the kernel's ephemeral range
   // (typically 32768+) so podman's own ephemeral picks for unrelated containers
   // don't land on a block we've reserved.
-  hostPreviewPortBase: Number(process.env.ADOPTION_HOST_PREVIEW_PORT_BASE || 20000),
+  hostPreviewPortBase: Number(process.env.GREENHOUSE_HOST_PREVIEW_PORT_BASE || 20000),
   // How long a launched demo container stays thawed with no one watching it
   // before it's auto-stopped (re-frozen). Reset on every (re)launch, so
   // reopening the demo counts as "still interacting with it". Overridable
   // per-user via the Configuration modal (Orchestrator#previewIdleTimeoutMs).
-  previewIdleTimeoutSec: Number(process.env.ADOPTION_PREVIEW_IDLE_TIMEOUT_SEC || 60),
+  previewIdleTimeoutSec: Number(process.env.GREENHOUSE_PREVIEW_IDLE_TIMEOUT_SEC || 60),
   // Fallback commit identity. Since github-integration-spike.md §1 the agent
   // normally commits AS THE HOST USER (the host repo's own git user.name/email,
   // injected at container launch as git's GIT_AUTHOR_*/GIT_COMMITTER_* vars), so
   // no re-authoring is needed on the way back into the host repo. These are used
   // only when the host repo has no user configured — the container still gets a
   // valid, known identity.
-  agentName: 'Adoption Agent',
-  agentEmail: 'agent@adoption.local',
+  agentName: 'Greenhouse Agent',
+  agentEmail: 'agent@greenhouse.local',
   protectedBranches: ['master', 'main', 'trunk'],
   // Review-time peek (design/lsp-review-spike.md). Only *where* a language server
   // runs is ours to configure; *which* one is entirely the project's, declared in
@@ -98,15 +98,15 @@ export const config = {
   // it's still being built. Resolving means building the project's derived image
   // when nothing has built it yet, which takes minutes — the build continues in
   // the background and the next peek picks it up (LspManager#_resolveImage).
-  lspImageWaitMs: Number(process.env.ADOPTION_LSP_IMAGE_WAIT_MS || 10_000),
-  // When set (ADOPTION_LSP_HOST=1), language servers are spawned directly on the
+  lspImageWaitMs: Number(process.env.GREENHOUSE_LSP_IMAGE_WAIT_MS || 10_000),
+  // When set (GREENHOUSE_LSP_HOST=1), language servers are spawned directly on the
   // host over the clone instead of in a container. Safe only for the human's own
   // trusted base-side code; used in dev/tests. Default off — production uses the
   // isolated per-review container.
-  lspHost: process.env.ADOPTION_LSP_HOST === '1',
+  lspHost: process.env.GREENHOUSE_LSP_HOST === '1',
   // The same escape hatch for the Codebase tab's code counter (scc.js): when set
-  // (ADOPTION_SCC_HOST=1) it is spawned from the host's PATH instead of run in
+  // (GREENHOUSE_SCC_HOST=1) it is spawned from the host's PATH instead of run in
   // the project's image. Default off — the binary lives in the base sandbox
   // image, so nothing has to be installed on the host.
-  sccHost: process.env.ADOPTION_SCC_HOST === '1',
+  sccHost: process.env.GREENHOUSE_SCC_HOST === '1',
 };

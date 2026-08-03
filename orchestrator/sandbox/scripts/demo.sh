@@ -11,12 +11,12 @@
 #   MCP the stub server writes signals the HOST can read from the bind mount
 set -euo pipefail
 
-IMG=adoption-agent:proto
+IMG=greenhouse-agent:proto
 CTR=task-demo-$$
 TASK_ID=demo
 BASE=main
-WORK=$(mktemp -d /tmp/adoption-work.XXXXXX)   # host bind mount -> /workspace
-HOSTREPO=$(mktemp -d /tmp/adoption-hostrepo.XXXXXX)
+WORK=$(mktemp -d /tmp/greenhouse-work.XXXXXX)   # host bind mount -> /workspace
+HOSTREPO=$(mktemp -d /tmp/greenhouse-hostrepo.XXXXXX)
 
 pass=0; fail=0
 ok()   { echo "  PASS: $1"; pass=$((pass+1)); }
@@ -49,10 +49,10 @@ podman run -d --name "$CTR" \
   --userns keep-id \
   --network none \
   -e TASK_ID="$TASK_ID" -e BASE_BRANCH="$BASE" \
-  -e AGENT_NAME="Adoption Agent" -e AGENT_EMAIL="agent@adoption.local" \
+  -e AGENT_NAME="Greenhouse Agent" -e AGENT_EMAIL="agent@greenhouse.local" \
   -v "$WORK":/workspace:rw \
   -v "$HOSTREPO/.git":/origin.git:ro \
-  -v "$(cd "$(dirname "$0")/.." && pwd)/mcp-server":/opt/adoption-agent:ro \
+  -v "$(cd "$(dirname "$0")/.." && pwd)/mcp-server":/opt/greenhouse-agent:ro \
   "$IMG" >/dev/null
 # wait for entrypoint to finish the clone
 for _ in $(seq 1 50); do
@@ -76,7 +76,7 @@ fi
 # G1: agent can commit in its clone, with agent identity
 xin "echo 'agent change' >> app.txt && git add -A && git commit -q -m 'agent edit'"
 author=$(xin "git log -1 --format='%ae'")
-[ "$author" = "agent@adoption.local" ] && ok "G4 commit authored by agent ($author)" || bad "G4 author is '$author'"
+[ "$author" = "agent@greenhouse.local" ] && ok "G4 commit authored by agent ($author)" || bad "G4 author is '$author'"
 
 # G5: commit on protected branch is rejected
 if xin "git checkout -q $BASE && echo x >> app.txt && git add -A && git commit -q -m 'sneaky'" 2>/dev/null; then
@@ -101,7 +101,7 @@ resp=$(podman exec "$CTR" bash -lc \
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}" \
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"reply_to_comment\",\"arguments\":{\"comment_id\":\"c1\",\"text\":\"Working on it.\"}}}" \
     "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"ask_human\",\"arguments\":{\"questions\":[{\"id\":\"q1\",\"text\":\"Which DB?\",\"kind\":\"choice\",\"options\":[\"pg\",\"sqlite\"]}]}}}" \
-    | node /opt/adoption-agent/server.js')
+    | node /opt/greenhouse-agent/server.js')
 echo "$resp" | grep -q '"name":"submit_for_review"' && ok "MCP tools/list advertised the tools" || bad "MCP tools/list missing tools"
 # the terminal result is an escaped JSON string inside the MCP content block
 echo "$resp" | grep -q 'end_turn' && ok "MCP terminal tool returned end_turn" || bad "MCP terminal signal missing"

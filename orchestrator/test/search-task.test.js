@@ -19,7 +19,7 @@ import { Orchestrator } from '../src/orchestrator.js';
 const HAVE_RG = spawnSync('rg', ['--version']).status === 0;
 
 function makeOrch() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-searchtask-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-searchtask-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),

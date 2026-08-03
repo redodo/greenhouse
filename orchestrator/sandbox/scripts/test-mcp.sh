@@ -3,7 +3,7 @@
 # print its responses. Runnable standalone (host) or inside the container:
 #   node/bash test-mcp.sh [path-to-server.js]
 # Defaults to the source under mcp-server/ (the server isn't baked into the
-# image any more — the orchestrator bind-mounts it at /opt/adoption-agent — so
+# image any more — the orchestrator bind-mounts it at /opt/greenhouse-agent — so
 # pass that in-container path explicitly when running this inside a container).
 set -euo pipefail
 SERVER="${1:-$(cd "$(dirname "$0")/.." && pwd)/mcp-server/server.js}"

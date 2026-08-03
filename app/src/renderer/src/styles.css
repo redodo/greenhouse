@@ -2873,7 +2873,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 4px 10px;
 }
 
-/* CI checks (design/orchestrator.md §12): the repo's .adoption/checks.yaml
+/* CI checks (design/orchestrator.md §12): the repo's .greenhouse/checks.yaml
    commands, shown under the built-in Mergeability/Agent checks. */
 .ci-checks {
   display: flex;

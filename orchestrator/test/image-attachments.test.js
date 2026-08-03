@@ -26,7 +26,7 @@ let root;
 let serverJs;
 
 before(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-attach-test-'));
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-attach-test-'));
   serverJs = path.join(root, 'server.js');
   fs.copyFileSync(SRC, serverJs);
   fs.mkdirSync(path.join(root, 'repo', '.agent'), { recursive: true });

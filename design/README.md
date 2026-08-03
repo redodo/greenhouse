@@ -1,4 +1,4 @@
-# Adoption Agent — Design Overview
+# Greenhouse — Design Overview
 
 A desktop (Electron) tool where humans file feature requests, a sandboxed Claude
 Code agent asks clarifying questions or produces a git branch, and the human

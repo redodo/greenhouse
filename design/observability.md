@@ -20,7 +20,7 @@ it locks the feature to whichever vendor the human already runs (or forces one
 on them if they don't), and turns "inform a Request" into "call vendor X's
 API and hope its query language and auth model fit." Instead:
 
-- **Adoption Agent owns a minimal, open event stream and its storage.** Any
+- **Greenhouse owns a minimal, open event stream and its storage.** Any
   app can emit into it with a five-line HTTP POST, no vendor SDK required.
 - **Existing vendor tooling becomes an optional *export* target, not a
   dependency.** A human who already pays for Datadog can point an exporter at
