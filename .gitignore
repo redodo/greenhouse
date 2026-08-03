@@ -7,6 +7,9 @@ app/scripts/*.bundle.js
 app/scripts/*.bundle.css
 # capture-time fixtures a screenshot harness generates (screenshot-codebase-loc.sh)
 app/scripts/*.data.js
+# Excalidraw's own font files, staged out of node_modules at build time so the
+# drawing editor loads them offline (electron.vite.config.ts's excalidrawAssets)
+app/src/renderer/public/excalidraw-assets/
 dist/
 *.tsbuildinfo
 

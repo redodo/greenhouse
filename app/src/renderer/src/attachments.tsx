@@ -1,6 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import ImageModal from './ImageModal';
 import { FileIcon } from './icons';
+import {
+  DrawingIcon,
+  DrawingSinkProvider,
+  DrawingThumb,
+  isDrawingName,
+  nextDrawingName,
+  useDrawingModal,
+} from './drawing';
 
 // Downscale + re-encode a picked/pasted screenshot so it stays well under the
 // exec argv limit once base64-encoded and embedded in a comment (the text
@@ -124,6 +132,20 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
   };
   const remove = (id: number) => setAttachments((prev) => prev.filter((a) => a.id !== id));
   const clear = () => setAttachments([]);
+  // Attach a file that is already in the store — the drawing editor's "Copy to
+  // message" (drawing.tsx), which has done its own saveAttachment. `replaceId`
+  // updates an entry in place instead of adding a second one, so re-opening a
+  // drawing already on the composer and copying again keeps one attachment.
+  // useCallback because this one is handed down through a context (the drawing
+  // sink): a fresh identity every render would re-render the whole conversation
+  // timeline under it on every keystroke in the compose box.
+  const put = useCallback((name: string, url: string, replaceId?: number) => {
+    setAttachments((prev) =>
+      replaceId != null && prev.some((a) => a.id === replaceId)
+        ? prev.map((a) => (a.id === replaceId ? { ...a, url, name } : a))
+        : [...prev, { id: seq.current++, url, name }],
+    );
+  }, []);
   // The outgoing text: body first, attachments after it (below the comment).
   const withAttachments = (text: string) => {
     const t = text.trim();
@@ -133,36 +155,78 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
     );
     return `${t}${t ? '\n\n' : ''}${lines.join('\n')}\n`;
   };
-  return { attachments, isEmpty: attachments.length === 0, addFiles, remove, clear, withAttachments };
+  return {
+    attachments,
+    isEmpty: attachments.length === 0,
+    addFiles,
+    put,
+    remove,
+    clear,
+    withAttachments,
+  };
 }
 
 export type Attachments = ReturnType<typeof useAttachments>;
 
 // The Slack-style preview row under a comment box: an image shows as a
 // thumbnail (click to enlarge), a regular file as a filename chip (no preview);
-// each has a remove button.
+// each has a remove button. Plus the one thing here that isn't a preview of
+// something already attached — the **New drawing** button, which is how a human
+// starts an Excalidraw scene of their own rather than only editing one the
+// agent sent (drawing.tsx). It lives here rather than in each composer's own
+// action row because every compose box in the app already renders this strip:
+// a new request, a draft, a clarify answer, a review reply, a comment thread
+// and a deep-dive question all get it from one place.
 export function AttachmentStrip({ attach }: { attach: Attachments }): React.ReactElement | null {
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
   const stripRef = useRef<HTMLDivElement>(null);
+  // A `.excalidraw` chip on the strip reopens the editor on that drawing —
+  // "click it again to keep editing, until the message is sent". Copying again
+  // replaces this entry rather than adding another (useAttachments.put).
+  const drawing = useDrawingModal();
+  // A drawing opened *from this strip* belongs to this strip, whatever sink an
+  // enclosing surface provides for the chips in its message bodies — which is
+  // also what makes the composers with no provider at all (a new request, the
+  // review's own note box) work without one.
+  const sink = useMemo(() => ({ put: attach.put }), [attach.put]);
   // The strip's image thumbnails (file chips have no preview), in strip order —
   // what ←/→ steps through once one is enlarged.
   const thumbs = (): HTMLImageElement[] =>
     Array.from(stripRef.current?.querySelectorAll<HTMLImageElement>('.attach-thumb img') ?? []);
-  if (attach.isEmpty) return null;
   return (
     <div className="attach-strip" ref={stripRef}>
       {attach.attachments.map((a) =>
         a.name != null ? (
-          <div className="attach-file" key={a.id} title={a.name}>
+          <div
+            className={`attach-file${isDrawingName(a.name) ? ' attach-drawing' : ''}`}
+            key={a.id}
+            title={isDrawingName(a.name) ? `${a.name} — click to keep editing` : a.name}
+            onClick={
+              isDrawingName(a.name)
+                ? () => drawing.open({ url: a.url, name: a.name!, attachmentId: a.id })
+                : undefined
+            }
+          >
             <span className="attach-file-icon">
-              <FileIcon />
+              {isDrawingName(a.name) ? (
+                <DrawingThumb
+                  url={a.url}
+                  alt={`preview of ${a.name}`}
+                  fallback={<DrawingIcon size={15} />}
+                />
+              ) : (
+                <FileIcon />
+              )}
             </span>
             <span className="attach-file-name">{a.name}</span>
             <button
               type="button"
               className="attach-file-remove"
               title="Remove attachment"
-              onClick={() => attach.remove(a.id)}
+              onClick={(e) => {
+                e.stopPropagation();
+                attach.remove(a.id);
+              }}
             >
               ✕
             </button>
@@ -187,6 +251,18 @@ export function AttachmentStrip({ attach }: { attach: Attachments }): React.Reac
           </div>
         ),
       )}
+      <button
+        type="button"
+        className="attach-new-drawing"
+        title="Start an Excalidraw drawing and attach it to this message"
+        onClick={() =>
+          drawing.open({ url: null, name: nextDrawingName(attach.attachments.map((a) => a.name)) })
+        }
+      >
+        <DrawingIcon size={14} />
+        New drawing
+      </button>
+      <DrawingSinkProvider value={sink}>{drawing.modal}</DrawingSinkProvider>
       {enlarged && (
         <ImageModal
           src={enlarged.src}

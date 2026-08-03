@@ -9,6 +9,7 @@ import type { RequestRef } from './env';
 import { REQUEST_REF_TOKEN, useRequestPeek, useRequestRefs } from './request-ref';
 import { IMAGE_EXT, peekImageFile, readImageFile, type ImageFileSource } from './image-file';
 import { isSuggestionFence, suggestionHtml, type SuggestionBase } from './suggestion';
+import { drawingChipHtml, isDrawingUrl, useDrawingModal, useDrawingPreviews } from './drawing';
 
 // What the render pass below takes: `anyExt` widens which links are openable (a
 // doc's own body, see AppRenderer.link), `refs` are the resolved request
@@ -358,6 +359,10 @@ class AppRenderer extends Renderer {
     };
     if (href.startsWith('attachment://doc/')) return docButton(href, label, title || undefined);
     if (DOC_REF_HREF.test(href)) return docButton(href, label, repoFilePath(href));
+    // A `.excalidraw` attachment is an ordinary file attachment that happens to
+    // be openable — the chip becomes a button onto the drawing editor
+    // (drawing.tsx). Claimed before the inert file chip, which would take it.
+    if (isDrawingUrl(href)) return drawingChipHtml(href, label.html, label.text);
     if (href.startsWith('data:') || href.startsWith('attachment://')) return fileChip(label);
     if (/^https?:\/\//i.test(href))
       return `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${label.html}</a>`;
@@ -541,14 +546,30 @@ export function Markdown({
   // peek over the ones that are (request-ref.tsx).
   const refs = useRequestRefs(source);
   const peek = useRequestPeek(refs);
+  // The drawing editor a `.excalidraw` attachment chip opens (drawing.tsx).
+  const drawing = useDrawingModal();
   // The images this doc embeds by repo path, read out of the tree it came from
   // (only a repo doc has one — see useDocImages).
   const images = useDocImages(source, fileContext);
   // The images of this one rendered message, in document order — what ←/→ steps
   // through in the lightbox. Re-read from the DOM rather than remembered, so the
   // rects stay live (the message can scroll under the backdrop).
+  // A drawing chip's thumbnail is not one of them — it opens the editor, not
+  // the lightbox — so it's filtered out rather than stepped through.
   const imgs = (): HTMLImageElement[] =>
-    Array.from(bodyRef.current?.querySelectorAll('img') ?? []);
+    Array.from(bodyRef.current?.querySelectorAll('img') ?? []).filter(
+      (el) => !el.closest('.md-drawing-preview'),
+    );
+  // Hoisted out of the JSX below so the drawing-preview pass can key on it: it
+  // fills slots *in* this HTML, so it has to re-run whenever the HTML is
+  // replaced.
+  const html = mdToHtml(source, {
+    anyExt: !!fileContext,
+    refs,
+    suggestBase,
+    ...(fileContext ? { images } : {}),
+  });
+  useDrawingPreviews(bodyRef, html);
   return (
     <>
       <div
@@ -574,6 +595,17 @@ export function Markdown({
             if (resolved) (sheets ? sheets.file : setDoc)(resolved);
             return;
           }
+          // A drawing attachment — open it in the Excalidraw editor. Not a
+          // sheet: an editor wants the window, and it has to be reachable from
+          // the conversation as well as from inside a stack.
+          const draw = target.closest?.('.md-drawing-ref') as HTMLElement | null;
+          if (draw?.dataset.drawing) {
+            drawing.open({
+              url: draw.dataset.drawing,
+              name: draw.dataset.drawingName || 'drawing.excalidraw',
+            });
+            return;
+          }
           if (target.tagName === 'IMG') {
             const img = target as HTMLImageElement;
             setEnlarged({
@@ -583,16 +615,10 @@ export function Markdown({
             });
           }
         }}
-        dangerouslySetInnerHTML={{
-          __html: mdToHtml(source, {
-            anyExt: !!fileContext,
-            refs,
-            suggestBase,
-            ...(fileContext ? { images } : {}),
-          }),
-        }}
+        dangerouslySetInnerHTML={{ __html: html }}
       />
       {peek.card}
+      {drawing.modal}
       {enlarged && (
         <ImageModal
           src={enlarged.src}

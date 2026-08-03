@@ -61,15 +61,26 @@ harness_setup() {
 # .bundle.css instead, for a harness whose subject needs a stylesheet that isn't
 # styles.css (highlight.js's token palette, imported by highlight.ts: dropping it
 # flattens every keyword and string to the plain foreground).
+#
+# Anything after those two is passed straight to esbuild, for a harness that
+# needs a flag the rest don't.
+#
+# `--conditions=production` is on for all of them: @excalidraw/excalidraw's
+# "exports" names only development/production, so it resolves to nothing under
+# esbuild's defaults — and since the drawing editor hangs off attachments.tsx,
+# that's every harness rendering a compose box or a message body, not just the
+# drawing one. Vite's own build already resolves that condition, so this only
+# brings the harnesses in line with what the app does.
 harness_bundle() {
   local src="$1" css="${2:-}"
   local out="${src%.tsx}.bundle.js"
+  local common=(--bundle --format=iife --jsx=automatic --conditions=production)
   [ -x node_modules/.bin/esbuild ] || { echo "esbuild not installed; run 'bun install' first" >&2; exit 1; }
   if [ "$css" = --css ]; then
-    node_modules/.bin/esbuild "$src" --bundle --format=iife --jsx=automatic --outfile="$out"
+    node_modules/.bin/esbuild "$src" "${common[@]}" --outfile="$out" "${@:3}"
     harness_atexit "rm -f '${out%.js}.css'"
   else
-    node_modules/.bin/esbuild "$src" --bundle --format=iife --jsx=automatic --loader:.css=empty --outfile="$out"
+    node_modules/.bin/esbuild "$src" "${common[@]}" --loader:.css=empty --outfile="$out" "${@:3}"
   fi
   harness_atexit "rm -f '$out'"
 }

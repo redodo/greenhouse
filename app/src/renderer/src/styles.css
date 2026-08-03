@@ -6046,8 +6046,31 @@ tr.hunk.gap-only td {
 .attach-strip {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 0 0 10px;
+}
+/* "New drawing" (attachments.tsx): the one control on the strip that isn't a
+   preview of something already attached, so it reads as an action rather than a
+   tile. Deliberately the quietest thing on the compose box — it sits under
+   every one of them, including the inline review-comment replies where three
+   in a column would be all you saw, so it's a muted text action until hovered
+   rather than a bordered button. */
+.attach-new-drawing {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.attach-new-drawing:hover {
+  color: var(--accent);
+  background: var(--panel2);
 }
 .attach-thumb {
   position: relative;
@@ -8067,4 +8090,181 @@ code {
 .dd-actions button {
   font-size: 12px;
   padding: 4px 12px;
+}
+
+/* ---- Excalidraw drawings (drawing.tsx) ---------------------------------- */
+/* A `.excalidraw` file attachment is the one attachment that opens: in a
+   message it renders as a button rather than the inert `.md-file-chip` an
+   ordinary file gets, and on a compose box's strip its chip stays clickable
+   until the message is sent. Both wear the same shapes icon, so "this one you
+   can draw in" reads the same wherever it shows up. */
+.md-drawing-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: 2px 4px 2px 0;
+  padding: 3px 9px;
+  border: 1px solid var(--accent-border, var(--border));
+  border-radius: 6px;
+  background: var(--panel2);
+  color: var(--text);
+  font: inherit;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.md-drawing-ref:hover {
+  border-color: var(--accent);
+  background: var(--panel3, var(--panel2));
+}
+.md-drawing-ref svg {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+.md-drawing-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.md-drawing-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drawing-icon {
+  display: inline-flex;
+}
+/* Once the scene has been exported (drawing.tsx's useDrawingPreviews) the chip
+   grows into a card: the picture is the point, and a filename tells you nothing
+   about one. Until then — and for a drawing that's still empty or unreadable —
+   the slot is empty and the chip stays the plain icon-and-name row above, so
+   nothing jumps around except the one growth step. */
+.md-drawing-preview:empty {
+  display: none;
+}
+.md-drawing-ref.has-preview {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  max-width: min(340px, 100%);
+  padding: 6px;
+  text-align: left;
+}
+.md-drawing-preview img {
+  display: block;
+  width: 100%;
+  max-height: 190px;
+  object-fit: contain;
+  border-radius: 5px;
+  /* The export bakes in the scene's own canvas colour, but a scene saved with a
+     transparent background would otherwise be invisible on a dark panel. */
+  background: #fff;
+}
+.md-drawing-ref.has-preview .md-drawing-label {
+  padding: 0 3px 1px;
+}
+
+.attach-file.attach-drawing {
+  cursor: pointer;
+  border-color: var(--accent-border, var(--border));
+}
+.attach-file.attach-drawing:hover {
+  border-color: var(--accent);
+}
+.attach-file.attach-drawing .attach-file-icon {
+  color: var(--accent);
+}
+/* The strip's own version of the same thumbnail, sized to the 62px chip the
+   row is built on rather than given a shape of its own. A little more room than
+   a plain file chip gets, so the name still reads next to it. */
+.attach-file.attach-drawing {
+  max-width: 260px;
+  padding-left: 6px;
+}
+.attach-drawing .drawing-thumb {
+  display: block;
+  width: 80px;
+  height: 50px;
+  object-fit: contain;
+  border-radius: 5px;
+  background: #fff;
+}
+
+/* The editor overlay. Near-fullscreen rather than the 520px `.modal` card: a
+   canvas you draw a system diagram on wants the window, and Excalidraw's own
+   toolbars claim the top and left edges of whatever box they get. */
+.drawing-backdrop {
+  padding: 24px;
+}
+.drawing-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-width: 1600px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+  /* Fade only — deliberately NOT the `scale(0.92)` entrance every other modal
+     uses. Excalidraw sizes its canvas from its container's client rect once, at
+     mount, and a transform scales that rect: measured mid-animation it caches a
+     canvas ~8% too small and leaves a strip of the panel showing. Only visible
+     on the *second* open of a session, where its chunk is already cached and it
+     mounts inside the 200ms instead of after it. */
+  animation: drawing-modal-in 160ms linear;
+}
+@keyframes drawing-modal-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawing-modal {
+    animation: none;
+  }
+}
+.drawing-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.drawing-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.drawing-title .drawing-icon {
+  color: var(--accent);
+}
+.drawing-warn {
+  font-size: 12px;
+  color: var(--status-error);
+}
+.drawing-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.drawing-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+/* Excalidraw sizes itself to this box, so it needs a real one (it measures its
+   parent rather than filling it). */
+.drawing-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.drawing-canvas .excalidraw {
+  --zIndex-layerUI: 4;
 }

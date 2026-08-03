@@ -1,0 +1,71 @@
+<!doctype html>
+<!--
+  Harness for the Excalidraw drawing round trip (design/excalidraw-spike.md).
+  Mounts the REAL Markdown renderer, drawing editor and attachment strip against
+  the real production stylesheet, over an in-memory stand-in for the attachments
+  store — so the whole open → edit → "Copy to message" → re-edit → send loop can
+  be driven with no orchestrator, container or agent.
+
+  The referenced ./harness-drawing.bundle.js is built on the fly by
+  scripts/screenshot-drawing.sh (gitignored output); it is not checked in.
+-->
+<html data-theme="purple" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <!-- Excalidraw's own stylesheet, linked straight out of node_modules rather
+         than bundled: its `url(./fonts/…)` rules then resolve against the
+         package's own dist dir, so the editor's UI font is the real one here
+         too. -->
+    <link rel="stylesheet" href="../node_modules/@excalidraw/excalidraw/dist/prod/index.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        max-width: 760px;
+        padding: 24px;
+      }
+      .msg-card {
+        margin-bottom: 16px;
+        padding: 12px 14px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+      }
+      .msg-card .who {
+        margin-bottom: 6px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .convo-composer {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .convo-composer textarea {
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--panel2);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        resize: vertical;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-drawing.bundle.js"></script>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Account, ActivityItem, Message, Preview, Project, Task, TaskSuggestion, Thread } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
@@ -12,6 +12,7 @@ import { PreviewStrip } from './PreviewCard';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { AttachmentStrip, useAttachments } from './attachments';
+import { DrawingSinkProvider } from './drawing';
 import RichTextArea from './richtext';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
@@ -1417,6 +1418,16 @@ export default function RequestDetail({
       ? !!answer.trim() || pendingComments > 0 || !answerAttach.isEmpty
       : !!answer.trim() || !answerAttach.isEmpty;
 
+  // Where a drawing edited in this pane goes when the human hits "Copy to
+  // message" — this composer's own attachment strip (drawing.tsx). Null while
+  // the turn is the agent's and there is no compose box on screen: the editor
+  // still opens on an old drawing, it just says there's nowhere to copy to
+  // rather than dropping the copy into a strip nobody can see.
+  const answerSink = useMemo(
+    () => (composerMode ? { put: answerAttach.put } : null),
+    [composerMode, answerAttach.put],
+  );
+
   const sendMessage = async () => {
     if (!composerMode || !canSend) return;
     setSending(true);
@@ -1611,6 +1622,10 @@ export default function RequestDetail({
           // malformed attachment, a bad Markdown node) shouldn't cost the
           // reviewer the header and the diff as well.
           <ErrorBoundary label="conversation" resetKey={task.id}>
+            {/* A drawing the agent attached opens from anywhere in the
+                timeline, and "Copy to message" in that editor lands on this
+                pane's own compose box (drawing.tsx). */}
+            <DrawingSinkProvider value={answerSink}>
             <div className="convo-timeline">
               {conversationLoading && (
                 <section className="status-line convo-loading">
@@ -1770,6 +1785,7 @@ export default function RequestDetail({
                 </section>
               )}
             </div>
+            </DrawingSinkProvider>
           </ErrorBoundary>
         )}
 

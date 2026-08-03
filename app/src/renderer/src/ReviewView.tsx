@@ -10,6 +10,7 @@ import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight }
 import SheetStack from './sheet-stack';
 import { fileTargetFor, type LspSource, type SheetEntry } from './sheets';
 import { AttachmentStrip, useAttachments } from './attachments';
+import { DrawingSinkProvider } from './drawing';
 import RichTextArea from './richtext';
 import { DiffUnifiedIcon, DiffSplitIcon, CommentIcon } from './icons';
 import ChecksTab from './ChecksTab';
@@ -2394,6 +2395,13 @@ export function ThreadCard({
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
   const replyAttach = useAttachments();
+  // A drawing the agent left in this thread opens from its comment, and "Copy
+  // to message" in the editor lands on this thread's own reply box — unless
+  // the thread is read-only, where there is no reply box to land in.
+  const replySink = useMemo(
+    () => (readOnly ? null : { put: replyAttach.put }),
+    [readOnly, replyAttach.put],
+  );
   // Resolved threads collapse like GitHub's resolved review conversations —
   // collapsed by default, expandable, and re-collapsing whenever the human
   // resolves it again (even if it had been expanded in the meantime).
@@ -2475,6 +2483,7 @@ export function ThreadCard({
   }
 
   return (
+    <DrawingSinkProvider value={replySink}>
     <div className={`thread ${thread.status}`}>
       <div className="thread-tags">
         {thread.status === 'resolved' ? (
@@ -2550,5 +2559,6 @@ export function ThreadCard({
         </div>
       )}
     </div>
+    </DrawingSinkProvider>
   );
 }
