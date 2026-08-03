@@ -656,6 +656,42 @@ handed a dead `attachment://` URL it can't open). It never changes what's
 from workspace files each turn, so it's safe on retries, and a write failure
 leaves the original reference in place.
 
+**Drawings (Excalidraw).** The third thing a Markdown *link* in a free-text
+field can point at, and the one meant to come **back**: a `.excalidraw` scene
+the agent saved in its container, linked by its absolute container path —
+
+```
+Sketched the shape: [system.excalidraw](/tmp/system.excalidraw)
+```
+
+It travels like a *screenshot*, not like a doc: `extractLinkRefs` copies it out
+of the container with `podman cp` into the attachments store, as
+`attachment://file/{uuid}.excalidraw` — the **same bucket a human's own file
+attachment uses**, because the human is going to replace it. There is nothing to
+pin to a revision (the next version of the drawing is the reviewer's, and it is
+never a commit), so it isn't a `repo-file://` reference and the file doesn't have
+to be committed; `/tmp` is fine. Pre-validated in-container the way an image is
+(absolute path, real file, ≤ 15 MB).
+
+What makes it more than an opaque attachment is entirely renderer-side: the chip
+for a `.excalidraw` attachment shows a **thumbnail of the scene** (rendered in
+the browser by Excalidraw's own `exportToSvg` — nothing is rasterized host-side
+or in the container) and is a **button** rather than the inert filename chip,
+opening a real Excalidraw editor over the app
+(`app/src/renderer/src/drawing.tsx`). "Copy to message" there writes the edited
+scene back into the store and drops it on whatever compose box is in scope, where
+it stays re-openable until the message is sent (re-opened from *there*, the same
+button reads "Save" — it updates that attachment rather than adding another); on send, the existing
+`mountEmbeddedAttachments` leg materializes it in the clone and the agent reads
+the reviewer's version as an ordinary file. The human can also start one
+themselves ("New drawing", on every compose box), so a `.excalidraw` attachment
+can arrive on a turn's prompt — including the very first one — without the agent
+having sent anything. The whole point of the format is that
+neither end needs a library to read it — it is documented JSON. See
+[`excalidraw-spike.md`](./excalidraw-spike.md), including what the embedded
+editor costs and which part of this was a contract decision rather than a use of
+one.
+
 **Markdown doc references.** For the case where the reply itself is the wrong
 place for the detail (a design write-up, a migration plan, a table of benchmark
 numbers), an agent links a whole *document* instead. Unlike an image (which may
@@ -670,9 +706,10 @@ See [Design notes](design/notes.md) for the migration plan.
 ```
 
 Only a link whose target *looks like* a Markdown path (`.md`/`.markdown`) is
-treated this way; an `http(s)` link, or a link to any other kind of file, is left
-exactly as written. Unlike a screenshot, the file is never copied out —
-`extractDocRefs` (`attachments.js`, run from `extractAttachments` after the image
+treated this way; a `.excalidraw` link is a **drawing** (below), and an `http(s)`
+link, or a link to any other kind of file, is left exactly as written. Unlike a
+screenshot, the file is never copied out —
+`extractLinkRefs` (`attachments.js`, run from `extractAttachments` after the image
 pass) resolves the clone's current tip commit and rewrites the link to
 
 ```
@@ -688,7 +725,7 @@ that commit, is an error, not a silent rewrite. Pre-validated in-container
 reference comes back as a tool error the agent can still fix inside the turn —
 though only the working-tree half of that check runs in-container; a reference to
 a file that exists but isn't yet committed still comes back as a doc reference
-error once `extractDocRefs` looks for it at the resolved commit. The commit
+error once `extractLinkRefs` looks for it at the resolved commit. The commit
 itself is pulled into the host repo under a namespaced ref
 (`refs/greenhouse/tasks/{taskId}`, `preserveTaskRevision` in `git.js`) the first
 time it's actually referenced — invisible to `git branch`, but enough to keep the
@@ -708,7 +745,7 @@ so switching revisions is just a re-fetch; a non-Markdown file (the popout isn't
 Markdown-only) falls back to the shared `CodeView` instead of the Markdown
 renderer. A doc's own body may link a *sibling* doc — a plain relative link,
 never rewritten (only the top-level reply/comment text passes through
-`extractDocRefs`) — which resolves against that doc's own (project, revision,
+`extractLinkRefs`) — which resolves against that doc’s own (project, revision,
 directory) and **pushes a deeper sheet onto the same stack**, at the same
 revision, exactly like the LSP peek's own stack of sheets
 (`lsp-peek.tsx`'s `LspSheet`); a link to a non-Markdown sibling works the same

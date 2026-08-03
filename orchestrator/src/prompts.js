@@ -141,6 +141,13 @@ export function buildPrompt(reason, task, extra = {}) {
     `icon, a label). Write regular SVGs for anything architecture related, and attach that ` +
     `\`.svg\` file directly as the Markdown image. Skip the diagram ` +
     `entirely for changes too small to have a shape worth drawing. ` +
+    `An SVG is the right answer when the diagram is your explanation of something already ` +
+    `decided. When you instead want the human to *change* the picture — a system design you ` +
+    `are working out together, where their answer is "no, this box goes here" — save an ` +
+    `Excalidraw scene (\`.excalidraw\`, plain JSON you write with your ordinary file tools) ` +
+    `and link it as a plain Markdown link at its absolute container path, ` +
+    `\`[system.excalidraw](/tmp/system.excalidraw)\`. It opens in a real editor in the review, ` +
+    `and whatever they redraw comes back to you as a file attachment on their next message. ` +
     `If part of the request (or of a review comment) is really its own separate piece of work ` +
     `— too big to fold into this one, or a tangent worth its own review — don't silently drop ` +
     `it or cram it in: call \`suggest_task\` (non-terminal) with a title and description for it. ` +

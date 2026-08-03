@@ -16,7 +16,7 @@ import { git } from './git.js';
 // via podman keeps it inside the container's mount namespace, so nothing on the
 // host is reachable no matter what path (or symlink) the agent references.
 //
-// A Markdown *document* rides along differently (see extractDocRefs below): a
+// A Markdown *document* rides along differently (see extractLinkRefs below): a
 // plain Markdown link to a `.md` file in the repo is never copied out — it's
 // rewritten to a `repo-file://` URL keyed by (project, commit, path) that the
 // renderer resolves live, so the human's side sheet can offer a revision
@@ -55,6 +55,25 @@ export const REPO_FILE_SCHEME = 'repo-file';
 // first time it's actually referenced, so the reference outlives the clone.
 const DOC_SRC_RE = /\.(md|markdown)$/i;
 
+// A **drawing** (design/excalidraw-spike.md): an Excalidraw scene — plain JSON
+// — that the agent saved in its container, written as a Markdown link the same
+// way a doc is: `[system.excalidraw](/tmp/system.excalidraw)`.
+//
+// Of the two mechanisms above it takes the *screenshot* one, not the doc one:
+// the file itself is copied out of the container verbatim (storeContainerFile,
+// exactly as a `.png` is) rather than left in the repo and read live at a
+// commit. Nothing is rendered or rasterized on this side — the bytes copied out
+// are the scene JSON the agent wrote, and the review renders it in the browser.
+// It goes that way because the human is about to *replace* it: they open the
+// scene, redraw it, and send a new file back, and neither end of that round
+// trip is a commit on the branch, so there is no revision to pin it to.
+//
+// It lands under the same `attachment://file/` bucket a human's own file
+// attachment uses, so the renderer, the message text and the way back to the
+// agent (mountEmbeddedAttachments) are all the existing ones — the only thing
+// that makes it a drawing is the extension.
+const DRAWING_SRC_RE = /\.excalidraw$/i;
+
 // A Markdown image `![alt](src ...)` split into (prefix, src, suffix) so the src
 // can be swapped while the alt text and any "title" are preserved verbatim.
 const MD_IMAGE_RE = /(!\[[^\]]*\]\(\s*)(<[^>]+>|[^)\s]+)([^)]*\))/g;
@@ -82,13 +101,17 @@ function podmanCopyOut(container, containerPath, destPath) {
   });
 }
 
-// Copy one referenced container image into the store, returning either
-// { url } (an `attachment://img/…` URL) or { error } (a short reason).
+// Copy one referenced container file into the store, returning either
+// { url } (an `attachment://<bucket>/…` URL) or { error } (a short reason).
 // Relative refs resolve against the checkout root the agent works in; an
-// absolute container path (e.g. /tmp/shot.png) is used as-is.
-function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCopyOut }) {
+// absolute container path (e.g. /tmp/shot.png) is used as-is. `bucket` is
+// `img` for a screenshot (the type check is the image-MIME table) and `file`
+// for a drawing, which lands beside a human's own file attachments; `kind`
+// only names the thing in an error.
+function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCopyOut }, opts = {}) {
+  const { bucket = 'img', kind = 'image' } = opts;
   const ext = path.extname(src).toLowerCase();
-  if (!EXT_MIME[ext]) return { error: `unsupported image type "${src}"` };
+  if (bucket === 'img' && !EXT_MIME[ext]) return { error: `unsupported image type "${src}"` };
   const containerPath = path.posix.isAbsolute(src)
     ? src
     : path.posix.join(CONTAINER_REPO_ROOT, src);
@@ -98,7 +121,7 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
     fs.mkdirSync(attachmentsDir, { recursive: true });
     copyOut(container, containerPath, dest);
   } catch {
-    return { error: `could not read "${src}" from the container` };
+    return { error: `could not read the ${kind} "${src}" from the container` };
   }
   try {
     if (fs.statSync(dest).size > MAX_BYTES) {
@@ -108,7 +131,7 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
   } catch {
     /* stat failure is non-fatal — the file was written, keep the reference */
   }
-  return { url: `${ATTACHMENT_SCHEME}://img/${name}` };
+  return { url: `${ATTACHMENT_SCHEME}://${bucket}/${name}` };
 }
 
 // Rewrite every Markdown image in `text` that points at a container file: copy
@@ -125,27 +148,39 @@ export function extractAttachments(text, ctx) {
       return r.url ? `${prefix}${r.url}${suffix}` : `(attachment error: ${r.error})`;
     });
   }
-  return extractDocRefs(text, ctx);
+  return extractLinkRefs(text, ctx);
 }
 
-// The doc half of the same mechanism (see the REPO_FILE_SCHEME comment above):
+// The link half of the same mechanism — two kinds of Markdown *link* the agent
+// can write, told apart by the target's extension and handled quite differently
+// (a `.excalidraw` drawing is copied out like a screenshot; everything about
+// the doc case below is unchanged). Any other link — `http(s)`, or a target
+// that is neither — is left exactly as written.
+//
+// The doc case (see the REPO_FILE_SCHEME comment above):
 // a plain Markdown link pointing at a Markdown file in the repo — written
 // either repo-relative (`[Design notes](design/notes.md)`) or as the absolute
 // container path under /workspace/repo — becomes
 // `[Design notes](repo-file://<project>/<commit>/<url-encoded/repo/path.md>)`.
-// Only links whose target *looks like* a Markdown path are touched — an
-// `http(s)`/`data:` link, or a link to anything that isn't `.md`/`.markdown`,
-// is left exactly as written. A path outside the repo, or one that isn't
+// A path outside the repo, or one that isn't
 // actually committed at `ctx.commit`, is an error, not a silent rewrite: the
 // whole point is that the human can find the same file in the diff, and a
 // revision-selector needs a real commit to read the file from. Runs after the
 // image pass so an image's own `![alt](…)` is already rewritten (and can't
 // match here anyway — MD_LINK_RE excludes a `[` preceded by `!`).
-function extractDocRefs(text, ctx) {
-  if (!text.includes('](') || !ctx.commit) return text;
+function extractLinkRefs(text, ctx) {
+  if (!text.includes('](')) return text;
   return text.replace(MD_LINK_RE, (match, prefix, rawSrc) => {
     const src = rawSrc.replace(/^<|>$/g, '').trim();
-    if (!src || isPassthroughSrc(src) || !DOC_SRC_RE.test(src)) return match;
+    if (!src || isPassthroughSrc(src)) return match;
+    // A drawing: copy the scene file out of the container verbatim, the way the
+    // image pass above copies a screenshot out (see DRAWING_SRC_RE) — rather
+    // than leaving it in the repo to be read live at a commit, the way a doc is.
+    if (DRAWING_SRC_RE.test(src)) {
+      const r = storeContainerFile(src, ctx, { bucket: 'file', kind: 'drawing' });
+      return r.url ? `${prefix}${r.url})` : `(drawing error: ${r.error})`;
+    }
+    if (!DOC_SRC_RE.test(src) || !ctx.commit) return match;
     const abs = path.posix.isAbsolute(src)
       ? path.posix.normalize(src)
       : path.posix.join(CONTAINER_REPO_ROOT, src);

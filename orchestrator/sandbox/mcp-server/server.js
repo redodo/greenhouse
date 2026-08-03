@@ -108,11 +108,14 @@ const IMAGE_ATTACH_NOTE =
   'the orchestrator copies it out as an attachment. `png`, `jpg`, `gif` (animated gifs play), ' +
   '`webp` and `svg` are all supported: attach a diagram or other vector artwork as the `.svg` ' +
   'file itself — do NOT rasterize it to PNG, the SVG renders directly in the review and stays ' +
-  'sharp when the human zooms in.';
+  'sharp when the human zooms in. To hand the human a diagram they can *edit and send back* ' +
+  '(a system design you are working out together), save an Excalidraw scene instead and link ' +
+  'it as a plain Markdown link at its absolute container path — ' +
+  '`[system.excalidraw](/tmp/system.excalidraw)`; it opens in a real editor in the review.';
 
 // A Markdown *document* reference travels differently from an image: the host
 // never copies it out — it reads the file live from the commit the agent's
-// clone is at when the signal lands (attachments.js's extractDocRefs), which
+// clone is at when the signal lands (attachments.js's extractLinkRefs), which
 // is what lets the human's side sheet offer a revision selector. So the link
 // must be a plain Markdown link to a `.md` file **in the repo** —
 // `[Design notes](design/notes.md)`, normally a doc just committed on the
@@ -122,9 +125,16 @@ const IMAGE_ATTACH_NOTE =
 // images are, though the file still needs to actually be *committed* by the
 // time the signal is processed — a reference to an uncommitted file passes
 // this check (which only looks at the working tree) but comes back as a doc
-// reference error from extractDocRefs.
+// reference error from extractLinkRefs.
 const DOC_MAX_BYTES = 2 * 1024 * 1024;
 const DOC_SRC_RE = /\.(md|markdown)$/i;
+
+// An Excalidraw **drawing** (design/excalidraw-spike.md) is the third thing a
+// Markdown link in a free-text field can point at, and it behaves like a
+// screenshot rather than like a doc: the host copies the file out of the
+// container, so it may sit anywhere (`/tmp` included) and needs no commit —
+// the human opens it in an editor, changes it and sends a new version back.
+const DRAWING_SRC_RE = /\.excalidraw$/i;
 
 // A Markdown image `![alt](src ...)` — captures the src (the first token, or a
 // `<...>`-wrapped one), tolerating an optional title after it.
@@ -210,6 +220,46 @@ function checkContainerImageFile(src) {
   }
 }
 
+// Validate one referenced drawing inside the container — the image rules
+// (absolute path, real file, size ceiling) with the extension already checked
+// by the caller. Deliberately NOT the doc rules: a drawing is copied out, so
+// `/tmp` is fine and it does not have to be committed.
+function checkContainerDrawingFile(src) {
+  if (/^(data|sandbox-file|attachment):/i.test(src)) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${src}" is not a drawing reference — save the .excalidraw file in your ` +
+        'container and link it by its absolute path, e.g. [system.excalidraw](/tmp/system.excalidraw)',
+    };
+  }
+  if (!path.isAbsolute(src)) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: drawing path "${src}" must be absolute — give the full path to the ` +
+        'file in your container, e.g. /workspace/repo/.agent/system.excalidraw',
+    };
+  }
+  let stat;
+  try {
+    stat = fs.statSync(src);
+  } catch {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: drawing not found "${src}" — write the .excalidraw JSON to that ` +
+        'absolute path first, then link it',
+    };
+  }
+  if (!stat.isFile()) {
+    throw { code: -32602, message: `attachment error: "${src}" is not a file` };
+  }
+  if (stat.size > ATTACHMENT_MAX_BYTES) {
+    throw { code: -32602, message: `attachment error: file too large "${src}"` };
+  }
+}
+
 // Validate one referenced Markdown doc inside the container — like an image
 // (real file, size ceiling), but it MUST resolve inside the repo checkout, so
 // both a repo-relative path and the equivalent absolute one are accepted and
@@ -261,8 +311,9 @@ function checkContainerDocFile(src) {
 
 // Every Markdown image in every free-text field must point at a real container
 // file (see checkContainerImageFile), and so must every Markdown *link* to a
-// `.md` doc (checkContainerDocFile). Any other link (http(s), or a target that
-// isn't Markdown) is left alone. serve_preview's bare `poster` src is validated
+// `.md` doc (checkContainerDocFile) or a `.excalidraw` drawing
+// (checkContainerDrawingFile). Any other link (http(s), or a target that is
+// none of those) is left alone. serve_preview's bare `poster` src is validated
 // separately in validateServePreview.
 function validateImages(args) {
   if (!args) return;
@@ -279,8 +330,9 @@ function validateImages(args) {
     if (value.includes('](')) {
       for (const [, rawSrc] of value.matchAll(MD_LINK_RE)) {
         const src = rawSrc.replace(/^<|>$/g, '').trim();
-        if (!src || PASSTHROUGH_SRC_RE.test(src) || !DOC_SRC_RE.test(src)) continue;
-        checkContainerDocFile(src);
+        if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
+        if (DRAWING_SRC_RE.test(src)) checkContainerDrawingFile(src);
+        else if (DOC_SRC_RE.test(src)) checkContainerDocFile(src);
       }
     }
   }
