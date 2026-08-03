@@ -27,11 +27,13 @@ ships). Main ↔ orchestrator speak newline-JSON over stdio
 - **Bun** installed — package manager + tooling runtime (see toolchain note).
 - System `node` on PATH — runs the orchestrator server (`node:sqlite`; spawned
   with `--experimental-sqlite`, so Node 22.5+ or newer works).
-- `greenhouse-agent:real` image built (see `../orchestrator/sandbox`).
 - A Claude subscription token — set it **in-app** under Configuration →
   **Claude login** (see below), or drop it at `~/.greenhouse/oauth-token`
   (`~/.adoption/oauth-token` still works if that's where your data already lives).
-- Rootless Podman configured (see project memory / [`../orchestrator/sandbox/README.md`](../orchestrator/sandbox/README.md)).
+- Rootless Podman configured — the subuid/subgid setup is in
+  [`../README.md`](../README.md#1-configure-rootless-podman-one-time-per-machine).
+  The `greenhouse-agent:real` image is **not** something you build: the
+  orchestrator builds it on first task creation (`ensureImage()`).
 
 ## Run (dev)
 
@@ -85,7 +87,7 @@ shortcuts, so:
 
 | what happens                                    | where it is                     | what to do                                       |
 | ----------------------------------------------- | ------------------------------- | ------------------------------------------------ |
-| `j`/`k`/`r` do nothing either, while Ctrl+V and Ctrl+R still work | **below the page** — the window's text-input client / your Linux input method | Ctrl+R (see below) |
+| `j`/`k`/`r` do nothing either, while Ctrl+V and Ctrl+R still work | **below the page** — the window's text-input client / your Linux input method | restart the app (see below) |
 | `j`/`k`/`r` work, but fields still won't take characters | **in the renderer** — our bug   | report it: the keys arrive, so it's ours to find |
 
 "I can paste but I can't type" is the first row, and it's the confusing one: a
@@ -93,13 +95,18 @@ paste is a *shortcut*, so it rides the same path as Ctrl+R while every
 text-producing key goes through the input method (ibus/fcitx via the GTK IM
 module) instead. When that handshake goes stale, the keys are swallowed before
 Chromium ever sees them — which is why **reloading the page doesn't fix it** and
-why clicking to another window and back sometimes does. What actually re-does the
-handshake is blurring and re-focusing the web view: `resetInputFocus()` in
-`src/main/index.ts`, which Ctrl+R's force-reload runs once the reloaded page has
-landed. Ctrl+R is a *shortcut*, so it's still getting through in exactly the state
-that needs it — which is why it's the only recovery here.
+why clicking to another window and back sometimes does.
 
-If a wedged input method survives even that, the standard Electron-on-Linux
+**Restarting the app is the only reliable recovery.** Ctrl+R is not, despite
+being the one thing still getting through: its force-reload runs
+`resetInputFocus()` in `src/main/index.ts`, which blurs and re-focuses the web
+view precisely to re-do that handshake, and that was believed to be enough —
+observed in practice, the input method stays wedged and the fields stay dead.
+Where this bites is developing Greenhouse itself: `--watch` reloads the window
+for you all day, and something about those automatic reloads is what provokes it
+in the first place.
+
+If a wedged input method survives even a restart, the standard Electron-on-Linux
 escape hatch is to take ibus out of the path for the app:
 `GTK_IM_MODULE=xim bun run dev` (at the cost of ibus-composed input, so it's a
 diagnosis, not a setting to keep). See
@@ -135,7 +142,7 @@ orchestrator CLI demo.
 ## Build (no display needed — bundles main/preload/renderer)
 
 ```sh
-npm run build
+bun run build
 ```
 
 ## Tests (renderer, headless)

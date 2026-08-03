@@ -18,6 +18,9 @@ agent/orchestrator flow and adopted back in.
 
 ## Layout
 
+- **[`README.md`](./README.md)** — the repo's front door for a *human installing
+  this*: host prerequisites, the one-time rootless-Podman setup, the launch
+  sequence and first-run configuration. Keep it in step with the commands below.
 - **`design/`** — the spec, read this first. [`README.md`](./design/README.md) is the overview
   and lifecycle diagram; [`mcp-contract.md`](./design/mcp-contract.md) (agent↔orchestrator protocol),
   [`container-sandbox.md`](./design/container-sandbox.md) (isolation mechanics), [`orchestrator.md`](./design/orchestrator.md) (task schema +

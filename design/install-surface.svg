@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="470" viewBox="0 0 1040 470" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .panel  { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .paneln { font-size: 10.5px; fill: #6b7480; }
+      .grp    { font-size: 11.5px; font-weight: 700; fill: #24303d; }
+      .name   { font-size: 11.5px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .desc   { font-size: 11px; fill: #5b6472; }
+      .arrowl { font-size: 11px; font-weight: 700; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .leg    { font-size: 11px; fill: #5b6472; }
+    </style>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="7.5" refY="3.2" orient="auto">
+      <path d="M0,0 L7.5,3.2 L0,6.4 z" fill="#5b6472"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1040" height="470" fill="#ffffff"/>
+
+  <text x="26" y="36" class="title">What you install, and what is automatically built for you</text>
+  <text x="26" y="56" class="sub">Only the left column is a host install. Everything on the right is built by podman the first time you create a request.</text>
+
+  <!-- ============ left: host installs (solid border) ============ -->
+  <rect x="26" y="82" width="410" height="326" rx="8" fill="#eef2f6" stroke="#8b939e" stroke-width="2"/>
+  <text x="48" y="110" class="panel">Your machine</text>
+  <text x="48" y="127" class="paneln">installed by you, see README.md “Prerequisites”</text>
+
+  <g>
+    <text x="48" y="162" class="name">podman</text>
+    <text x="182" y="162" class="desc">rootless; one sandbox container per request</text>
+
+    <text x="48" y="200" class="name">node</text>
+    <text x="86" y="200" class="desc">≥ 22.5</text>
+    <text x="182" y="200" class="desc">runs the orchestrator server (node:sqlite)</text>
+
+    <text x="48" y="238" class="name">bun</text>
+    <text x="182" y="238" class="desc">installs and builds the Electron app</text>
+
+    <text x="48" y="276" class="name">git</text>
+    <text x="182" y="276" class="desc">host-side diff, mergeability, adopt / merge</text>
+
+    <text x="48" y="314" class="name">claude</text>
+    <text x="182" y="314" class="desc">once, to mint the subscription token</text>
+
+    <text x="48" y="352" class="name">rg</text>
+    <text x="182" y="352" class="desc">optional - for string search in the Codebase tab</text>
+  </g>
+
+  <!-- ============ arrow ============ -->
+  <line x1="446" y1="245" x2="586" y2="245" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="516" y="234" class="arrowl" text-anchor="middle">podman build</text>
+
+  <!-- ============ right: built for you (dashed border) ============ -->
+  <rect x="596" y="82" width="418" height="326" rx="8" fill="#e2efe4" stroke="#6b7480" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="618" y="110" class="panel">One container per request</text>
+  <text x="618" y="127" class="paneln">built for you; rebuilt when its sources change</text>
+
+  <rect x="616" y="142" width="378" height="118" rx="6" fill="#f7f9fb" stroke="#c9d1d9" stroke-width="1"/>
+  <text x="632" y="163" class="grp">greenhouse-agent:real — shared base image</text>
+  <text x="632" y="185" class="desc">Claude Code CLI, pinned to a recorded version</text>
+  <text x="632" y="205" class="desc">the MCP server + the enforced git hooks</text>
+  <text x="632" y="225" class="desc">scc, uv, Playwright + Chromium</text>
+  <text x="632" y="245" class="desc">docker + compose (each request gets its own daemon)</text>
+
+  <rect x="616" y="274" width="378" height="98" rx="6" fill="#f7f9fb" stroke="#c9d1d9" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="632" y="295" class="grp">+ .greenhouse/Containerfile — your project’s layer</text>
+  <text x="632" y="317" class="desc">the language servers its review peek should use</text>
+  <text x="632" y="337" class="desc">its own toolchain and a warmed dependency cache</text>
+  <text x="632" y="359" class="paneln">Optional. Committed in the repo you point Greenhouse at.</text>
+
+  <!-- ============ legend ============ -->
+  <rect x="26" y="428" width="22" height="13" rx="3" fill="#eef2f6" stroke="#8b939e" stroke-width="2"/>
+  <text x="56" y="439" class="leg">solid border — you install it</text>
+  <rect x="254" y="428" width="22" height="13" rx="3" fill="#e2efe4" stroke="#6b7480" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="284" y="439" class="leg">dashed border — built for you</text>
+</svg>
