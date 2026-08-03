@@ -71,7 +71,11 @@ cyclomatic complexity, is what points at AI slop), and
 missing, measured against GitHub/GitLab/Gerrit and the AI reviewers — why being
 the industry's mirror image, a *human reviewing AI code*, changes which of their
 features are worth porting; the evidence the agent already records and the review
-throws away; and which proposals are contract decisions rather than work).
+throws away; and which proposals are contract decisions rather than work), and
+[`excalidraw-spike.md`](./excalidraw-spike.md) (an Excalidraw drawing the agent
+and the human edit in turn — feasible mostly because a drawing is just a file
+attachment, what the embedded editor costs in bundle size, and the one piece of
+it that widens the attachment contract rather than using it).
 
 ---
 
