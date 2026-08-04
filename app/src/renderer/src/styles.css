@@ -5063,6 +5063,61 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--text);
   border-color: var(--accent);
 }
+/* Narration sits under the three sound rows — same row shape, but a spoken line
+   has nothing to pick, so the picker's place holds its state instead: which
+   voice, or what it's still downloading. Set off by a heavier rule above it,
+   since it's about a different thing than the sounds it follows. */
+.narration-row {
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+/* One rule between the sounds and the narration, not two: the last sound row
+   still has its own bottom border, 6px above this row's top one. */
+.sound-row:has(+ .narration-row) {
+  border-bottom: none;
+}
+.narration-state {
+  display: block;
+  margin-top: 4px;
+}
+.narration-state.is-error {
+  color: #f0a0a0; /* the app's failure red, as on .check-status.fail */
+}
+[data-mode='light'] .narration-state.is-error {
+  color: #a3352c; /* that red is pitched at dark surfaces; on a pale panel it reads as pink */
+}
+.narration-state.is-ready {
+  color: var(--muted);
+}
+/* Progress of the voice download. Sits under its own line rather than beside it
+   so the numbers stay readable while the bar moves. */
+.narration-bar {
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.narration-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+.narration-retry {
+  flex: none;
+  align-self: flex-start;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+}
 .merge.working {
   background: #223a5e;
   color: #9cc2f0;

@@ -1,0 +1,98 @@
+<!doctype html>
+<!--
+  Harness for Configuration → Sounds' narration row: the REAL Configuration
+  popout (ConfigSettings.tsx's ConfigWindow) on a stubbed IPC layer, opened on
+  the Sounds section — see harness-narration.tsx. `?demo=1` adds a button per
+  narrated moment, for scripts/serve-narration-demo.sh, which answers those
+  buttons with real Piper speech (a voice is the one thing a screenshot can't
+  carry).
+  ./harness-narration.bundle.js is built on the fly by
+  scripts/screenshot-narration.sh and scripts/serve-narration-demo.sh (esbuild,
+  gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* Same furniture as harness-sounds.html: the config window at its real
+         popout size, with room beside it for the ?demo=1 trigger column. Nothing
+         here styles anything the app ships. */
+      .harness-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 20px;
+        padding: 16px;
+        height: 100%;
+        box-sizing: border-box;
+      }
+      .harness-row > .config-window {
+        width: 600px;
+        height: 520px;
+        flex: none;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .harness-triggers {
+        width: 280px;
+        flex: none;
+        font-size: 13px;
+        color: var(--text);
+      }
+      .harness-triggers h3 {
+        margin: 0 0 6px;
+        font-size: 13px;
+      }
+      .harness-triggers p {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .harness-triggers button {
+        display: block;
+        width: 100%;
+        margin-bottom: 8px;
+        padding: 8px 10px;
+        text-align: left;
+        background: var(--panel2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+      }
+      .harness-triggers button:hover {
+        border-color: var(--accent);
+      }
+      .harness-triggers button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .harness-triggers .harness-said {
+        display: block;
+        margin: 10px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+        font-style: italic;
+        min-height: 2.4em;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-narration.bundle.js"></script>
+  </body>
+</html>

@@ -8,6 +8,7 @@ import icon from '../../resources/icon.png?asset';
 import { DIAGNOSTIC_DIR, OrchestratorClient, ServerExit } from './orchestrator-client';
 import { resolveHomeDir } from './home-dir';
 import { defaultTerminalCommand, launchTerminal } from './terminal';
+import { installNarration, narrationStatus, speak, type NarrationStatus } from './narrate';
 
 app.setName('Greenhouse');
 
@@ -440,6 +441,21 @@ async function notifyReadyForReview(taskId: string): Promise<void> {
   n.show();
 }
 
+// Push a narration install's progress to every window, down the same channel as
+// orchestrator events (under a `narration:` name, since it's ours rather than
+// from the server — as `server:exited` is). Throttled: the download reports every
+// chunk, which is some 1400 events for 90 MB, and nobody can read that.
+const NARRATION_STATUS_INTERVAL_MS = 250;
+let lastNarrationStatusAt = 0;
+function broadcastNarrationStatus(status: NarrationStatus): void {
+  const now = Date.now();
+  if (status.state === 'installing' && now - lastNarrationStatusAt < NARRATION_STATUS_INTERVAL_MS) return;
+  lastNarrationStatusAt = now;
+  for (const w of BrowserWindow.getAllWindows()) {
+    w.webContents.send('orchestrator:event', { name: 'narration:status', data: status });
+  }
+}
+
 app.on('second-instance', () => {
   if (mainWin) {
     if (mainWin.isMinimized()) mainWin.restore();
@@ -631,6 +647,12 @@ app.whenReady().then(async () => {
   // The emulator default this platform falls back to, for the Configuration
   // field's placeholder — the renderer has no business knowing the platform.
   ipcMain.handle('default-terminal-command', () => defaultTerminalCommand());
+  // Spoken narration (narrate.ts): the host half — is Piper installed, install
+  // it, and synthesize one line. The renderer decides what is said and plays it,
+  // since the audio output is a window's, not ours.
+  ipcMain.handle('narration-status', () => narrationStatus());
+  ipcMain.handle('narration-install', () => installNarration(broadcastNarrationStatus));
+  ipcMain.handle('narrate', (_e, text: string) => speak(text));
   ipcMain.handle('pick-directory', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
     const result = win

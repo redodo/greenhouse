@@ -21,6 +21,7 @@ import { isDraft, isEmptyDraft } from './drafts';
 import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
 import { playActionSound } from './sounds';
+import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
 import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon } from './icons';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
@@ -667,6 +668,33 @@ export default function App(): React.ReactElement {
       return { ...prev, [patch.id]: merged };
     });
   };
+  // Narration (narration.ts) says which request a moment was about, so it needs
+  // the title — and these events carry only a taskId, into a handler installed
+  // once with no view of later state. So ask for the row, the same lookup the
+  // main process's desktop notification does for the same reason. A slow answer
+  // only pushes the line further past the sound it follows, which is the safe
+  // direction, so `soundMs` is left as it was.
+  const narrateTask = (kind: NarrationKind, taskId: string, soundMs: number) => {
+    if (!narrationEnabled()) return; // don't ask for a title nothing will say
+    window.api
+      .getTask(taskId)
+      .then((t) => narrate(kind, t?.title ?? '', soundMs))
+      .catch(() => {});
+  };
+  // Lifecycle per task as last seen, so a request *becoming* FAILED can be told
+  // from any later update to one that already was (marking it read re-emits the
+  // row). Unlike the two events above, failure has no event of its own — it's a
+  // lifecycle column. A task we have no previous lifecycle for is never
+  // narrated, which is the conservative direction.
+  const lifecycles = useRef(new Map<string, string>());
+  const noteLifecycle = (patch: TaskUpdate) => {
+    if (!patch.lifecycle) return;
+    const before = lifecycles.current.get(patch.id);
+    lifecycles.current.set(patch.id, patch.lifecycle);
+    if (before && before !== 'FAILED' && patch.lifecycle === 'FAILED') {
+      narrateTask('failed', patch.id, 0);
+    }
+  };
   // A running turn's counters, patched onto the row we already have (withUsage).
   const mergeUsage = (usage: TaskUsage) =>
     setTasks((prev) =>
@@ -713,6 +741,9 @@ export default function App(): React.ReactElement {
         const tmap: Record<string, Task> = {};
         for (const t of taskList) tmap[t.id] = t;
         setTasks(tmap);
+        // Seeded so a request that was already FAILED before we started isn't
+        // narrated as one that just failed — see the 'task:updated' handler.
+        for (const t of taskList) lifecycles.current.set(t.id, t.lifecycle);
         tasksLoaded = true;
         const pmap: Record<string, Project> = {};
         for (const p of projectList) pmap[p.id] = p;
@@ -722,6 +753,7 @@ export default function App(): React.ReactElement {
         // since a second round trip for it would only ever answer the same thing.
         applyLoadingIndicator(cfg);
         applyProjectIconAnim(cfg);
+        applyNarrationSettings(cfg.settings);
 
         const { lastProjectId, lastProjectPage } = cfg.settings;
         const restoredProject = lastProjectId && pmap[lastProjectId] ? lastProjectId : (projectList[0]?.id ?? null);
@@ -753,18 +785,24 @@ export default function App(): React.ReactElement {
         // nothing to lose: its snapshot is newer than any event that can still
         // arrive ahead of it.
         if (tasksLoaded) applyTaskUpdate(data as TaskUpdate);
+        noteLifecycle(data as TaskUpdate);
       } else if (name === 'task:ready_for_review') {
         // The main window is the one place this can sound: the event is
         // broadcast to every open window (see the main process's client.on
         // 'event'), and popouts only exist alongside this one — closing it
         // closes them — so playing it here is exactly once per submission,
         // whichever window the human is actually looking at.
-        playActionSound('readyForReview');
+        narrateTask('readyForReview', data.taskId, playActionSound('readyForReview'));
+      } else if (name === 'task:needs_clarification') {
+        // The other way a turn comes back (ask_human). No sound of its own, so
+        // the line plays straight away.
+        narrateTask('question', data.taskId, 0);
       } else if (name === 'task:usage') mergeUsage(data as TaskUsage);
       else if (name === 'token:updated') setToken(data as TokenStatus);
       else if (name === 'config:updated') {
         applyLoadingIndicator(data as Config);
         applyProjectIconAnim(data as Config);
+        applyNarrationSettings((data as Config).settings);
       }
       else if (name === 'task:deleted') {
         setTasks((prev) => {

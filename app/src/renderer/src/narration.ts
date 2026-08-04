@@ -1,0 +1,117 @@
+import { audioContext } from './sounds';
+import type { AppSettings } from './env';
+
+// Spoken narration of the three moments an agent hands a turn back: it submitted
+// for review, it asked a question, or it failed. Each is said after that
+// moment's sound (sounds.ts) rather than instead of it — the sound is what makes
+// you look up, the line is which request it was about.
+//
+// This half decides what is said and plays it. The voice itself is synthesized
+// host-side by Piper TTS (app/src/main/narrate.ts), which answers a WAV over
+// `window.api.narrate`; a renderer is the only part of the app with an audio
+// output, so playback lands here, through the same AudioContext (and the same
+// one-time unlock) the UI sounds use.
+
+export type NarrationKind = 'readyForReview' | 'question' | 'failed';
+
+// What each moment says. `name` is the request's title, and reads as part of the
+// sentence — an untitled request falls back to "A", so the line degrades into
+// the same "A request is ready for review" the desktop notification says.
+const LINES: Record<NarrationKind, (name: string) => string> = {
+  readyForReview: (name) => `${name} request is ready for review.`,
+  question: (name) => `${name} request has a question for you.`,
+  failed: (name) => `${name} request has failed.`,
+};
+
+export function narrationLine(kind: NarrationKind, title: string): string {
+  const name = String(title ?? '').replace(/\s+/g, ' ').trim() || 'A';
+  return LINES[kind](name);
+}
+
+// The sample the Configuration section's play button speaks, so pressing it is
+// the same thing you will hear when work comes back.
+export const NARRATION_SAMPLE = narrationLine('readyForReview', 'Narrator support');
+
+// Speech is a lot louder than a two-oscillator chime at the same gain, but it
+// still shouldn't arrive at full scale. Its own node rather than sounds.ts's
+// master gain: these are set by ear against each other, not derived.
+const NARRATION_GAIN = 0.8;
+// A beat between the sound ending and the voice starting — back to back, the
+// jingle's tail sounds like the first syllable.
+const SOUND_GAP_MS = 120;
+
+let enabled = false;
+// Narrations play one after another: two requests coming back at once would
+// otherwise talk over each other. Synthesis still overlaps (it's a subprocess
+// each, ~0.1s) — only playback is serialized.
+let queue: Promise<void> = Promise.resolve();
+
+export function setNarrationEnabled(on: boolean): void {
+  enabled = on;
+}
+
+// Called wherever config lands, the same way the sound prefs are cached: this is
+// what lets a call site narrate without an IPC round trip to ask whether it may.
+export function applyNarrationSettings(settings: Partial<AppSettings> | undefined): void {
+  setNarrationEnabled(settings?.narrationEnabled === true);
+}
+
+export function narrationEnabled(): boolean {
+  return enabled;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+async function play(bytes: Uint8Array): Promise<void> {
+  const ctx = audioContext();
+  if (!ctx) return; // no Web Audio here (jsdom, no audio device) — silent, not broken
+  if (ctx.state === 'suspended') {
+    try {
+      await ctx.resume();
+    } catch {
+      /* still suspended: the buffer below just won't be heard */
+    }
+  }
+  // decodeAudioData detaches the buffer it's given, so hand it a copy of our own
+  // bytes rather than the view IPC delivered.
+  const wav = bytes.slice().buffer as ArrayBuffer;
+  const buffer = await ctx.decodeAudioData(wav);
+  const src = ctx.createBufferSource();
+  const gain = ctx.createGain();
+  gain.gain.value = NARRATION_GAIN;
+  src.buffer = buffer;
+  src.connect(gain).connect(ctx.destination);
+  await new Promise<void>((resolve) => {
+    src.onended = () => resolve();
+    src.start();
+  });
+}
+
+// Say `text`, no more than once at a time, starting no sooner than `afterMs`
+// from now (which is how it lands after a sound that is still playing).
+// Synthesis starts immediately, in parallel with that sound, so the wait is
+// usually already over by the time the WAV is here. Resolves when it has been
+// said — nothing awaits it in the app, but the tests do.
+export function speakNarration(text: string, afterMs = 0): Promise<void> {
+  const wav = Promise.resolve(window.api.narrate?.(text) ?? null).catch(() => null);
+  const notBefore = Date.now() + afterMs;
+  queue = queue.then(async () => {
+    const bytes = await wav;
+    if (!bytes || !bytes.length) return; // nothing to say: not installed, or piper failed
+    const wait = notBefore - Date.now();
+    if (wait > 0) await sleep(wait);
+    await play(bytes);
+  });
+  // Keep the chain alive: one narration that throws (a WAV Chromium won't
+  // decode) must not silence every later one.
+  queue = queue.catch(() => {});
+  return queue;
+}
+
+// What the call sites use: the moment and the request, not a sentence. `soundMs`
+// is what that moment's sound reported (0 when it is switched off), so the voice
+// waits it out.
+export function narrate(kind: NarrationKind, title: string, soundMs = 0): void {
+  if (!enabled) return;
+  void speakNarration(narrationLine(kind, title), soundMs > 0 ? soundMs + SOUND_GAP_MS : 0);
+}

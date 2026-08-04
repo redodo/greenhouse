@@ -271,6 +271,7 @@ bash scripts/screenshot-claude-update.sh out.png                      # the side
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
 bash scripts/screenshot-sounds.sh out.png                            # Configuration → Sounds: the three per-action switches, one switched off, and the live demo's poster
+bash scripts/screenshot-narration.sh out.png                         # the narration row in each state of its voice download (ready / missing / downloading / failed), and the live demo's poster
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 
@@ -282,6 +283,20 @@ app's own call sites do, so the sounds can be *heard* and switched off. The
 sounds are synthesized in `sounds.ts` (oscillators + envelopes, no audio files);
 rendering each through an `OfflineAudioContext` is how you check one is audible
 and not clipping without listening.
+
+`screenshot-narration.sh` / `serve-narration-demo.sh` are the same pair for the
+narration row under those switches, and for the same reason — a voice is even
+less capturable than a chime. The stills come from `?fixture=` so the states a
+machine with the voice installed can't show (nothing downloaded, mid-download, a
+failed download) are still in the set. The demo server is the one harness that
+isn't fully stubbed: it imports the app's own `src/main/narrate.ts` and answers
+`/narrate` with real Piper speech, so what it plays is what the app says. It
+installs the voice into `~/.greenhouse/piper` on first run (~90 MB, the same
+place and code the checkbox uses), and without it the page still renders — it
+just can't say anything. `speak()`'s output is a plain 22.05 kHz WAV, so
+`python3 -c "import wave; …"` over its RMS envelope is how you check a line is
+speech-shaped (syllable-count-many bursts of energy, silence at both ends)
+without listening to it.
 
 `screenshot-deep-dive.sh` drives the selection as real CDP mouse
 press/move/release rather than a scripted `Selection` call, so the gesture it

@@ -166,6 +166,14 @@ function audio(): AudioContext | null {
   return ctx;
 }
 
+// The window's one AudioContext, for narration.ts — which plays Piper's WAV
+// through it rather than opening a second one, so both share this file's lazy
+// construction and the gesture unlock installSounds sets up. Null means no Web
+// Audio here at all, which every caller treats as "no sound".
+export function audioContext(): AudioContext | null {
+  return audio();
+}
+
 // Returns how long the sound will take, in ms — 0 when nothing is going to play
 // (no Web Audio here at all), which is what a caller about to tear its window
 // down waits on before doing it. Never throws: a sound that can't play is not a

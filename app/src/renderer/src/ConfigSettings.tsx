@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { Config } from './env';
+import type { Config, NarrationStatus } from './env';
 import ClaudeLogin from './ClaudeLogin';
 import PathAutocomplete from './PathAutocomplete';
 import { useClosing } from './exit-anim';
@@ -15,7 +15,36 @@ import {
   type SoundId,
   type SoundPrefs,
 } from './sounds';
+import { NARRATION_SAMPLE, speakNarration } from './narration';
 import { SpeakerIcon } from './icons';
+
+// Before the main process has answered — the pessimistic guess, so the row
+// doesn't flash "ready" at a machine that has nothing downloaded.
+const UNKNOWN_NARRATION: NarrationStatus = {
+  state: 'missing',
+  voice: 'Alba (en_GB, medium)',
+  downloadMb: 90,
+  received: 0,
+  total: 0,
+};
+
+// The one line under the narration toggle: what it can say right now, or what
+// stands between it and saying anything.
+function narrationHint(s: NarrationStatus): string {
+  const mb = (bytes: number): number => Math.round(bytes / 1e6);
+  switch (s.state) {
+    case 'ready':
+      return `${s.voice}, synthesized on this machine by Piper.`;
+    case 'installing':
+      return `Downloading ${s.voice} — ${mb(s.received)} of ${s.downloadMb} MB…`;
+    case 'error':
+      return `Download failed: ${s.error ?? 'unknown error'}`;
+    case 'unsupported':
+      return `No prebuilt Piper for this platform (${s.error ?? 'unsupported'}).`;
+    default:
+      return `${s.voice} — a one-time ${s.downloadMb} MB download, then it runs offline.`;
+  }
+}
 
 const MODE_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'dark', label: 'Dark', hint: 'Dark surfaces' },
@@ -77,6 +106,10 @@ function ConfigForm({
   const [monoLigatures, setMonoLigatures] = useState(true);
   const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
   const [sounds, setSounds] = useState<SoundPrefs>(DEFAULT_SOUND_PREFS);
+  const [narration, setNarration] = useState(false);
+  // What the host can currently say, straight from the main process — the voice
+  // download's state, not a setting. 'missing' until it answers.
+  const [narrationStatus, setNarrationStatus] = useState<NarrationStatus>(UNKNOWN_NARRATION);
   const [devMode, setDevMode] = useState(false);
   const [heapSnapshotOnOom, setHeapSnapshotOnOom] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -100,6 +133,7 @@ function ConfigForm({
       setTerminalCommand(c.settings.terminalCommand || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
       setSounds(readSoundPrefs(c.settings));
+      setNarration(c.settings.narrationEnabled === true);
       setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
       setDevMode(c.settings.devMode === true);
       setHeapSnapshotOnOom(c.settings.heapSnapshotOnOom === true);
@@ -110,9 +144,16 @@ function ConfigForm({
     Promise.resolve(window.api.defaultTerminalCommand?.())
       .then((d) => setDefaultTerminal(d || ''))
       .catch(() => {});
+    // Likewise the narration voice: whether it's downloaded is the host's
+    // business, not a setting (app/src/main/narrate.ts).
+    Promise.resolve(window.api.narrationStatus?.())
+      .then((s) => s && setNarrationStatus(s))
+      .catch(() => {});
     // Keep in sync if saved from another open window (modal + popout at once).
     return window.api.onEvent(({ name, data }) => {
       if (name === 'config:updated') apply(data as Config);
+      // Progress of a download this window (or another one) started.
+      else if (name === 'narration:status') setNarrationStatus(data as NarrationStatus);
     });
   }, []);
 
@@ -209,6 +250,32 @@ function ConfigForm({
     if (preview) playSound(preview);
     const c = await window.api.saveSettings(patch);
     setConfig(c);
+  };
+
+  // Download whatever Piper half is missing. Progress arrives as
+  // `narration:status` events the effect above is already listening for (see the
+  // main process's broadcastNarrationStatus); this only sets the optimistic
+  // 'installing' state up front and the final one at the end.
+  const installNarration = async () => {
+    if (!window.api.installNarration) return;
+    // Nothing to install if it's already there — checking the box on a machine
+    // that has the voice shouldn't flash a download at it.
+    setNarrationStatus((prev) =>
+      prev.state === 'ready' ? prev : { ...prev, state: 'installing', received: 0 },
+    );
+    setNarrationStatus(await window.api.installNarration());
+  };
+
+  // Checking the box is what asks for that ~90 MB (nothing is fetched before
+  // it), so it both saves the setting and starts the install if it isn't already
+  // there. The setting and the download stay independent: a failed download
+  // leaves narration switched on and retryable rather than silently unchecking
+  // itself.
+  const chooseNarration = async (enabled: boolean) => {
+    setNarration(enabled);
+    const c = await window.api.saveSettings({ narrationEnabled: enabled });
+    setConfig(c);
+    if (enabled) void installNarration();
   };
 
   // Apply-immediately: main process reads this on every window's key/context-menu
@@ -575,6 +642,54 @@ function ConfigForm({
                   </div>
                 );
               })}
+
+              <div className="sound-row narration-row">
+                <label className="sound-toggle">
+                  <input
+                    type="checkbox"
+                    checked={narration}
+                    disabled={narrationStatus.state === 'unsupported'}
+                    onChange={(e) => chooseNarration(e.target.checked)}
+                  />
+                  <span>
+                    Say which request it was
+                    <span className="hint">
+                      A voice after the sound, whenever an agent hands a turn back — “{'{'}name{'}'}{' '}
+                      request is ready for review”, or that it has a question, or that it failed.
+                    </span>
+                    <span className={`hint narration-state is-${narrationStatus.state}`}>
+                      {narrationHint(narrationStatus)}
+                      {narrationStatus.state === 'installing' && (
+                        <span className="narration-bar" aria-hidden="true">
+                          <span
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.round((narrationStatus.received / (narrationStatus.total || 1)) * 100),
+                              )}%`,
+                            }}
+                          />
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </label>
+                {narrationStatus.state === 'error' && (
+                  <button type="button" className="narration-retry" onClick={() => installNarration()}>
+                    Retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="sound-play"
+                  disabled={narrationStatus.state !== 'ready'}
+                  title="Play"
+                  aria-label="Play a sample narration"
+                  onClick={() => void speakNarration(NARRATION_SAMPLE)}
+                >
+                  <SpeakerIcon />
+                </button>
+              </div>
             </>
           )}
 

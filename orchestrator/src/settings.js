@@ -42,6 +42,13 @@ const DEFAULTS = {
   soundReadyForReviewEnabled: true,
   soundNewComment: 'ping',
   soundNewCommentEnabled: true,
+  // Spoken narration of the moments an agent hands a turn back ("<request> is
+  // ready for review"), played after that moment's sound — see
+  // app/src/renderer/src/narration.ts. Synthesized on the host by Piper TTS,
+  // which the app downloads on demand (app/src/main/narrate.ts); off by default
+  // because switching it on is what asks for that ~90 MB. Nothing here speaks
+  // or downloads anything — this is only the human's answer to "should it".
+  narrationEnabled: false,
   devMode: false,
   // Spawn the orchestrator server with --heapsnapshot-near-heap-limit=1, so a
   // "JavaScript heap out of memory" death leaves a .heapsnapshot naming what held

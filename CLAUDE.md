@@ -129,7 +129,13 @@ from **[`scc`](https://github.com/boyter/scc)** (`scc.js`), which needs no host
 install: it's baked into the base sandbox image and run per count as a
 `podman run --rm` in the project's derived image over a read-only mount of the
 tree, the same isolation the review's LSP peek uses (`GREENHOUSE_SCC_HOST=1` spawns
-it host-side instead, for dev).
+it host-side instead, for dev). A third external tool needs neither an install nor
+a container: **[Piper TTS](https://github.com/rhasspy/piper)**, which speaks the
+moments an agent hands a turn back (Configuration → Sounds → "Say which request it
+was"). `app/src/main/narrate.ts` downloads it and one voice into
+`~/.greenhouse/piper` — ~90 MB, fetched only when that box is checked, never
+implicitly — and the renderer plays the WAV it answers with through the same
+AudioContext the UI sounds use (`app/src/renderer/src/narration.ts`).
 
 ### Sandbox image (`orchestrator/sandbox/`) — container sandbox sources
 
