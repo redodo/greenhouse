@@ -40,7 +40,7 @@ function installLinuxDesktopEntry(iconPath: string): void {
   const entry = `[Desktop Entry]
 Type=Application
 Name=Greenhouse
-Comment=Adoption Agent desktop UI (dev)
+Comment=Greenhouse desktop UI
 Exec=${exec}
 Icon=${iconPath}
 Terminal=false
