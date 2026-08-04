@@ -322,7 +322,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   image** the agent works in, and the shared base image installs **no** server —
   a repo installs what its stack needs in its own `.greenhouse/Containerfile`
   (this repo: `typescript@5 typescript-language-server bash-language-server@5
-  vscode-langservers-extracted@4`)
+  vscode-langservers-extracted@4 pyright@1`)
   and maps each language to its launch command in a committed
   `.greenhouse/lsp.json` — there is no built-in mapping either, since a command
   we guessed would only be right by luck about an image that's the project's. See

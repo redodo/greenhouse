@@ -294,9 +294,10 @@ briefly kept (`typescript-language-server`, `pyright`) went the same way as
 rule has no exceptions to remember, and even a TS repo declares its server. This
 repo's own [`.greenhouse/Containerfile`](../.greenhouse/Containerfile) is the
 worked example (`npm install -g typescript@5 typescript-language-server
-bash-language-server@5 vscode-langservers-extracted@4` —
-TypeScript/JavaScript, the shell scripts it drives itself with, and the
-renderer's stylesheet; no pyright, there's no Python here).
+bash-language-server@5 vscode-langservers-extracted@4 pyright@1` —
+TypeScript/JavaScript, the shell scripts it drives itself with, the renderer's
+stylesheet, and — though no Python is tracked here — the `.py` scripts that turn
+up untracked in a task's own clone).
 
 The **mapping** followed the binaries out for the same reason, on review: a
 default command we guessed is only ever right by luck when we ship no server to

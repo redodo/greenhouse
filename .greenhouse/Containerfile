@@ -45,8 +45,12 @@ RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null 
 # built"), so each project installs the servers its own stack needs — this one is
 # TypeScript/JavaScript plus the shell scripts under app/scripts,
 # orchestrator/sandbox and the sandbox hooks, plus the renderer's one (large)
-# stylesheet, and has no Python, so it takes typescript-language-server,
-# bash-language-server and the CSS server, and skips pyright.
+# stylesheet, so it takes typescript-language-server, bash-language-server and
+# the CSS server — plus pyright, so a `.py` file gets a peek too. No Python is
+# *tracked* here, but a peek on one still reported "no language server": the
+# tree a peek reads is a task's live clone (or a Codebase revision), which also
+# holds whatever untracked scripts a turn wrote, and `uv`/python3 are in the
+# base image precisely so agents can write them.
 #
 # typescript is pinned to 5.x on purpose: typescript-language-server drives the
 # classic `tsserver.js`, which the TypeScript 7 native preview (npm `latest`) no
@@ -83,11 +87,28 @@ RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null 
 # above (verified: npm keeps it under the package, and `tsc`/`tsserver` stay
 # linked to 5.x).
 #
+# Python is `pyright-langserver --stdio` (npm `pyright`, ~38MB), the same server
+# the base image's comment already suggested as the example — it ships as a
+# self-contained node bundle with its own typeshed, so it needs no pip/uv install
+# and no virtualenv to answer about a standalone script, and it is the one
+# maintained option that doesn't (python-lsp-server and jedi-language-server both
+# want a Python environment installed *and* to import the code they analyze,
+# which is a worse thing to do to agent-authored code even inside the LSP
+# container). Like bash-language-server it wants no `preopenFiles`: it walks the
+# workspace itself on initialize (skipping node_modules and dotted dirs by
+# default) and reports that walk as workDoneProgress, which is exactly the
+# "indexing" phase LspManager already waits out before trusting a references
+# answer. Measured host-side against a three-file package: cold hover 0.4s,
+# cross-file references from the declaration returned all 4 use sites plus the
+# declaration, and a definition query from an importing file jumped into the
+# defining one. Pinned to 1.x, the only major there has ever been, for the same
+# reason as the servers above — the `--stdio` CLI is the contract.
+#
 # The command to launch each is named in `.greenhouse/lsp.json` beside this file:
 # Greenhouse ships no built-in mapping, since it ships no servers either, so every
 # project declares both halves — the install here, the command there.
 RUN npm install -g typescript@5 typescript-language-server bash-language-server@5 \
-    vscode-langservers-extracted@4
+    vscode-langservers-extracted@4 pyright@1
 
 # ffmpeg, for turning screenshot.sh-style CDP screen-capture frames into demo
 # GIFs to attach to reviews (design/mcp-contract.md's image-attachment guidance

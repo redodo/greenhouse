@@ -25,5 +25,9 @@
       "extensions": [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
       "skipIfProjectFile": ["tsconfig.json", "jsconfig.json"]
     }
+  },
+  "python": {
+    "command": ["pyright-langserver", "--stdio"],
+    "extensions": [".py", ".pyi"]
   }
 }

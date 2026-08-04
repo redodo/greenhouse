@@ -91,8 +91,10 @@ RUN arch="$(dpkg --print-architecture)" \
 #   RUN go install golang.org/x/tools/gopls@latest               # go
 #
 # (see this repo's own .greenhouse/Containerfile — including why typescript is
-# pinned to 5.x). config.lspServers already names the command for the common
-# languages; `.greenhouse/lsp.json` maps anything it doesn't. Until a project
+# pinned to 5.x, and what each server does and doesn't answer). The project's
+# `.greenhouse/lsp.json` maps each language to the command that launches the
+# server it installed here — there is no built-in mapping either, for the same
+# reason there are no built-in servers. Until a project
 # installs one, a peek there reports the server as not installed and names that
 # file, rather than failing obscurely.
 
