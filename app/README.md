@@ -248,6 +248,7 @@ bash scripts/screenshot-doc-toc.sh out.gif                           # a Markdow
 bash scripts/screenshot-deep-dive.sh out.gif                         # select code → ask the agent → answer
 bash scripts/screenshot-sheet-stack.sh out.gif                       # peek → file → peek, then drag the sheets wider
 bash scripts/screenshot-search-sheet.sh out.gif                      # select a string in the diff → search sheet → open a hit
+bash scripts/screenshot-diff-search.sh out.png                        # Ctrl-F in the diff, on a query spanning several syntax tokens
 bash scripts/screenshot-snippet-request.sh out.gif                    # select code in the diff → add it to a draft request, fenced
 bash scripts/screenshot-suggestion.sh out.gif                        # comment on a range → Suggest change → edit it → posted as a two-side diff
 bash scripts/screenshot-sheet-close.sh out.gif                       # that stack closing, beside how it closed before the scrim tracked it
@@ -299,8 +300,9 @@ one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
 button and captures what it opens (`<out>-request.png`) — the real
 `NewRequestWindow`, pre-filled, since spawning a window is the main process's job
 and a harness page has none.
-The seven that mount `ReviewView` — `screenshot-review-state.sh`,
+The eight that mount `ReviewView` — `screenshot-review-state.sh`,
 `screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
+`screenshot-diff-search.sh`,
 `screenshot-snippet-request.sh`, `screenshot-suggestion.sh`,
 `screenshot-coarse-comments.sh` and `screenshot-review-submit.sh` — share one
 harness, `scripts/harness-review.tsx`, whose fixture is a query parameter

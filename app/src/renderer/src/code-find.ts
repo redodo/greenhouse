@@ -11,9 +11,18 @@ export const codeFindSupported = (): boolean =>
 
 // Every case-insensitive occurrence of `query` inside `root`'s code cells, in
 // document order, as live Ranges. `cellSelector` picks the code containers to
-// scan (the diff's `.cell`, a CodeView's `.code`). Text under a <button> or a
-// `.sign` glyph is skipped so gutter +/− signs and the add-comment button never
-// match. Only mounted DOM is scanned — off-screen/virtualized rows aren't.
+// scan (the diff's `.cell`, a CodeView's `.code`) — one per rendered line, so a
+// match can never straddle two lines. Text under a <button> or a `.sign` glyph is
+// skipped so gutter +/− signs and the add-comment button never match. Only
+// mounted DOM is scanned — off-screen/virtualized rows aren't.
+//
+// A line's text is *not* one text node: hljs (plus our own PascalCase
+// `hljs-type-ref` pass) splits it into a span per token. So each cell is
+// searched as its concatenated text and the hits mapped back onto (node, offset)
+// pairs — a Range may start in one token's node and end in another's. Matching
+// per node instead would silently miss anything crossing a token edge, which is
+// most multi-word queries containing a capitalized word (`markTypeRefs` gives
+// every one of those its own span).
 export function collectMatches(root: HTMLElement, query: string, cellSelector = '.cell'): Range[] {
   const ranges: Range[] = [];
   if (!query) return ranges;
@@ -26,18 +35,33 @@ export function collectMatches(root: HTMLElement, query: string, cellSelector = 
         return NodeFilter.FILTER_ACCEPT;
       },
     });
+    // The cell's searchable text, plus where each node starts within it.
+    const nodes: Node[] = [];
+    const starts: number[] = [];
+    let text = '';
     let node: Node | null;
     while ((node = walker.nextNode())) {
-      const text = (node.nodeValue ?? '').toLowerCase();
-      let from = 0;
-      let idx: number;
-      while ((idx = text.indexOf(q, from)) !== -1) {
-        const r = document.createRange();
-        r.setStart(node, idx);
-        r.setEnd(node, idx + q.length);
-        ranges.push(r);
-        from = idx + q.length;
-      }
+      nodes.push(node);
+      starts.push(text.length);
+      text += node.nodeValue ?? '';
+    }
+    const haystack = text.toLowerCase();
+    // (node, offset) for a char offset into the cell's text. Nodes are in
+    // document order, so a linear scan from the last hit's node would do; cells
+    // are one line, so the scan is short either way.
+    const locate = (offset: number): [Node, number] => {
+      let k = nodes.length - 1;
+      while (k > 0 && starts[k] > offset) k--;
+      return [nodes[k], offset - starts[k]];
+    };
+    let from = 0;
+    let idx: number;
+    while ((idx = haystack.indexOf(q, from)) !== -1) {
+      const r = document.createRange();
+      r.setStart(...locate(idx));
+      r.setEnd(...locate(idx + q.length));
+      ranges.push(r);
+      from = idx + q.length;
     }
   });
   return ranges;

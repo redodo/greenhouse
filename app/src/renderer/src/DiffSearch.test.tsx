@@ -25,6 +25,10 @@ function makeFile(): DiffFile {
           { type: 'add', oldNo: null, newNo: 2, text: 'const needle = 2;' },
           { type: 'del', oldNo: 3, newNo: null, text: 'const haystack = 3;' },
           { type: 'add', oldNo: null, newNo: 3, text: 'return needle;' },
+          // PascalCase names get their own <span> (hljs-type-ref), as do
+          // keywords — so a query spanning one of those edges is the case that
+          // exercises cross-token matching.
+          { type: 'context', oldNo: 4, newNo: 4, text: 'const Widget = makeWidget();' },
         ],
       },
     ],
@@ -116,6 +120,28 @@ describe('in-diff search (Ctrl-F)', () => {
     expect(screen.getByText('1/3')).toBeTruthy(); // wrapped 3 → 1
     await user.keyboard('{Shift>}{Enter}{/Shift}');
     expect(screen.getByText('3/3')).toBeTruthy(); // wrapped back 1 → 3
+  });
+
+  it('matches a query spanning syntax-token boundaries', async () => {
+    const user = userEvent.setup();
+    await renderFilesTab();
+    await user.keyboard('{Control>}f{/Control}');
+    const input = await screen.findByPlaceholderText('Search in diff…');
+
+    // The rendered line really is split into several text nodes — otherwise this
+    // test would pass even with per-node matching.
+    const line = screen.getByText('makeWidget', { selector: '.linetext *' }).closest('.linetext')!;
+    expect(line.childNodes.length).toBeGreaterThan(1);
+
+    // `Widget` is its own hljs-type-ref span; `const` its own keyword span.
+    await user.type(input, 'const Widget = makeWidget');
+    await waitFor(() => expect(screen.getByText('1/1')).toBeTruthy());
+    expect((highlights.get('diff-search') as any).ranges.length).toBe(1);
+
+    // Case-insensitive across the boundary too.
+    await user.clear(input);
+    await user.type(input, 'CONST widget');
+    await waitFor(() => expect(screen.getByText('1/1')).toBeTruthy());
   });
 
   it('reports no results and closes on Escape', async () => {
