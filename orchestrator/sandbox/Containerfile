@@ -14,6 +14,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # installer's default $HOME/.local/bin, since the entrypoint rewrites HOME to
 # the workspace bind mount at runtime (same reasoning as the Playwright browser
 # path below).
+#
+# What uv is deliberately NOT used for here is `python3` itself, which stays the
+# distro's (Debian bookworm: 3.11). uv can install a newer CPython and put it
+# first on PATH, but that shadows the interpreter apt-installed software is
+# linked against, so anything in the image depending on the distro Python would
+# get one it wasn't built for. A script that needs a specific version asks for
+# one per-script (`# requires-python` + `uv run --script`), which leaves the
+# image's own Python alone.
 ENV UV_INSTALL_DIR=/usr/local/bin
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 
@@ -146,8 +154,20 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
 # Global agent skills, available to EVERY project's agent (not just repos that
 # ship their own .claude/skills). Baked in here and seeded into the agent's
 # persistent HOME by the entrypoint so Claude Code discovers them regardless of
-# which repo the task is working on — e.g. `generate-checks`, which writes a
-# `.adoption/checks.yaml` from a repo's existing cloudbuild.yaml.
+# which repo the task is working on:
+#   generate-checks — writes a `.greenhouse/checks.yaml` from a repo's existing
+#                     cloudbuild.yaml.
+#   excalidraw      — the `.excalidraw` scene schema (element types, fields,
+#                     colors, bindings) plus a dependency-free validator. Base
+#                     image, not a project's `.greenhouse/Containerfile`,
+#                     because the drawing nudge in prompts.js goes to every
+#                     project's agent. Without it a turn asked for a drawing
+#                     reverse-engineers the format — and gets it wrong quietly:
+#                     Excalidraw's importer has no `default:` case, so an
+#                     element typed `rect` instead of `rectangle` is dropped
+#                     with no error (measured in an earlier request, which found
+#                     that out by npm-installing puppeteer and rendering the
+#                     scene against a CDN copy of the library).
 COPY skills/ /opt/agent-skills/
 
 # Enforced git hooks (identity + protected-branch guards).

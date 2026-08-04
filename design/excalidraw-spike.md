@@ -287,6 +287,18 @@ Three sub-decisions inside it, if it is kept:
   (§3.3). Shipping a small `excalidraw-new` helper in the sandbox image — the
   `convertToExcalidrawElements` skeleton shape, from the command line — would
   make agent-authored diagrams markedly better, and is a separate piece of work.
+
+  *Since amended, halfway:* the base sandbox image now carries an **`excalidraw`
+  agent skill** (`orchestrator/sandbox/skills/excalidraw/`) — the schema an
+  agent was otherwise reverse-engineering (element types, per-element fields and
+  their defaults, the Excalidraw palette, container/label and arrow bindings),
+  plus a dependency-free `validate.py` that catches what the format fails
+  silently on. `restore()` has no `default:` case, so an element typed `rect`
+  rather than `rectangle` is dropped from the scene with no error anywhere —
+  which is exactly what happened in an earlier request, and cost that turn an
+  `npm install puppeteer` and a CDN render to notice. The skill is knowledge,
+  not a generator: `convertToExcalidrawElements` still lives in the library, so
+  hand-authored elements remain hand-authored.
 - **No live co-editing.** The drawing is exchanged as files, one version per
   message; there is no shared cursor and no merge. That fits the turn-based
   model, and anything else would need a transport that doesn't exist here.
