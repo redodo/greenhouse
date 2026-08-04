@@ -46,24 +46,25 @@ export function threadRange(t: Thread): { start: number; end: number } | null {
   return { start: end - span, end };
 }
 
-// Pull a thread's lines out of the review diff. Returns null unless *every*
-// line of the range is present: a half-shown range would misnumber the code
-// under the comment, which is worse than showing none of it (the caller falls
-// back to reading the clone).
-export function threadCodeFromDiff(files: DiffFile[], t: Thread): ThreadCode | null {
-  const range = threadRange(t);
-  if (!range || !t.anchor_file) return null;
-  const file = files.find((f) => f.path === t.anchor_file);
-  if (!file) return null;
-  const { start, end } = range;
-  const lang = langFor(t.anchor_file);
+// Pull lines [start, end] of one side of a diffed file out, with their HTML.
+// Returns null unless *every* line of the range is present: a half-shown range
+// would misnumber the code under a comment (and would seed a suggestion that
+// silently drops lines), which is worse than showing none of it — the callers
+// fall back to reading the clone, or to offering no suggestion at all.
+export function rangeCodeFromDiff(
+  file: DiffFile,
+  side: string,
+  start: number,
+  end: number,
+): { lines: string[]; html: string[] } | null {
+  const lang = langFor(file.path);
   const byLine = new Map<number, { text: string; html: string }>();
   for (const h of file.hunks) {
     // The hunk is the highlighting unit, not the range: `highlightHunk` rebuilds
     // each side of it as contiguous source and highlights that in one pass.
     const hunkHtml = highlightHunk(h.lines, lang);
     h.lines.forEach((l, i) => {
-      const no = t.anchor_side === 'RIGHT' ? l.newNo : l.oldNo;
+      const no = side === 'RIGHT' ? l.newNo : l.oldNo;
       if (no != null && no >= start && no <= end) byLine.set(no, { text: l.text, html: hunkHtml[i] });
     });
   }
@@ -75,7 +76,17 @@ export function threadCodeFromDiff(files: DiffFile[], t: Thread): ThreadCode | n
     lines.push(cell.text);
     html.push(cell.html);
   }
-  return { startLine: start, lines, html };
+  return { lines, html };
+}
+
+// The same, for the range a thread is anchored to.
+export function threadCodeFromDiff(files: DiffFile[], t: Thread): ThreadCode | null {
+  const range = threadRange(t);
+  if (!range || !t.anchor_file) return null;
+  const file = files.find((f) => f.path === t.anchor_file);
+  if (!file) return null;
+  const code = rangeCodeFromDiff(file, t.anchor_side, range.start, range.end);
+  return code && { startLine: range.start, ...code };
 }
 
 // Every thread's snippet, keyed by thread id — computed once per review load

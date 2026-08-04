@@ -5,7 +5,7 @@ import { AttachmentStrip, useComposerDrawing } from './attachments';
 import type { Attachments } from './attachments';
 import { Markdown } from './markdown';
 import { DrawingIcon } from './drawing';
-import { appendSuggestion } from './suggestion';
+import { appendSuggestion, type SuggestionBase } from './suggestion';
 import { chordLabel } from './shortkey-list';
 import {
   BoldIcon,
@@ -34,9 +34,11 @@ import {
 // button and the chord are never two implementations of one format. Write shows
 // that source as typed, markers and all; Preview is the half that renders it.
 //
-// Preview uses the same renderer a posted comment does, so what it shows is
-// literally what will be shown. The editor stays mounted behind it (hidden, not
-// unmounted) — switching tabs is a glance, and an unmount would throw away the
+// Preview uses the same renderer a posted comment does, *with the same options*,
+// so what it shows is literally what will be shown — including the commented
+// lines a ```suggestion block is diffed against (`suggestBase` below), without
+// which the preview drops the replaced side the posted comment then grows back.
+// The editor stays mounted behind it (hidden, not unmounted) — switching tabs is a glance, and an unmount would throw away the
 // caret and the undo history.
 
 type Tool =
@@ -59,7 +61,7 @@ export default function CommentBox({
   autoFocus,
   minRows = 1,
   onSubmit,
-  suggestion,
+  suggestBase,
 }: {
   value: string;
   onChange: (md: string) => void;
@@ -71,24 +73,26 @@ export default function CommentBox({
   autoFocus?: boolean;
   minRows?: number;
   onSubmit?: () => void;
-  // The commented range's current text, when the caller has it (a review comment
-  // on code) — the leftmost button then offers a ```suggestion block pre-filled
-  // with those lines, so the human edits them instead of retyping (suggestion.ts).
-  // Absent or empty hides that button, which is every box that isn't on a range.
-  suggestion?: string[] | null;
+  // The commented range, when the caller has it (a review comment on code): its
+  // current lines and the HTML they're highlighted as. The leftmost button then
+  // offers a ```suggestion block pre-filled with those lines, so the human edits
+  // them instead of retyping, and Preview renders such a block the way a posted
+  // comment will — as a diff *against* these lines (suggestion.ts). Absent or
+  // empty hides the button, which is every box that isn't on a range.
+  suggestBase?: SuggestionBase | null;
 }): React.ReactElement {
   const [tab, setTab] = useState<'write' | 'preview'>('write');
   const editor = useRef<RichTextCommands | null>(null);
   const drawing = useComposerDrawing(attach);
 
   const tools: Tool[] = [
-    ...(suggestion?.length
+    ...(suggestBase?.lines.length
       ? ([
           {
             id: 'suggestion',
             title: 'Suggest a change to these lines — the agent applies it verbatim',
             icon: <SuggestChangeIcon />,
-            run: () => onChange(appendSuggestion(value, suggestion)),
+            run: () => onChange(appendSuggestion(value, suggestBase.lines)),
           },
           { sep: true },
         ] as Tool[])
@@ -222,7 +226,11 @@ export default function CommentBox({
         />
         {tab === 'preview' && (
           <div className="cb-preview msg-md" style={{ minHeight: `calc(${minRows} * 1.45em)` }}>
-            {value.trim() ? <Markdown source={value} /> : <p className="empty">Nothing to preview</p>}
+            {value.trim() ? (
+              <Markdown source={value} suggestBase={suggestBase ?? undefined} />
+            ) : (
+              <p className="empty">Nothing to preview</p>
+            )}
           </div>
         )}
       </div>

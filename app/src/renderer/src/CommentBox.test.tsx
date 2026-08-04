@@ -19,7 +19,11 @@ function Box(props: { initial?: string; suggestion?: string[] }): React.ReactEle
       value={value}
       onChange={setValue}
       attach={useAttachments()}
-      suggestion={props.suggestion}
+      suggestBase={
+        props.suggestion
+          ? { lines: props.suggestion, html: props.suggestion, lang: 'typescript' }
+          : null
+      }
       placeholder="Leave a comment"
     />
   );
@@ -166,6 +170,23 @@ describe('the Write / Preview split', () => {
     expect(preview.querySelector('strong')?.textContent).toBe('bold');
     expect(preview.querySelector('code')?.textContent).toBe('code');
     expect(preview.querySelectorAll('li')).toHaveLength(2);
+  });
+
+  it('previews a suggestion against the commented lines, dropping none of them', async () => {
+    const user = userEvent.setup();
+    render(
+      <Box
+        initial={'```suggestion\nconst a = 1;\n```'}
+        suggestion={['const a = 1;', 'const b = 2;']}
+      />,
+    );
+    await user.click(tab('Preview'));
+    const preview = document.querySelector('.cb-preview') as HTMLElement;
+    expect(preview.querySelector('.md-suggestion')).not.toBeNull();
+    // Both replaced lines on the removed side — the whole point of a preview is
+    // that it isn't a different render from the posted comment's.
+    expect(preview.querySelectorAll('tr.del')).toHaveLength(2);
+    expect(preview.querySelectorAll('tr.add')).toHaveLength(1);
   });
 
   it('keeps the editor mounted behind the preview, so the caret and undo survive', async () => {

@@ -14,7 +14,8 @@
 # Output ending in .gif is the whole comment → suggest → edit → posted sequence
 # (needs ffmpeg); otherwise a single PNG of the result. Always also writes
 # <out>-prefilled.png (the block as the button inserts it), <out>-edited.png (one
-# line changed) and <out>-posted.png (the rendered two-side diff).
+# line changed), <out>-preview.png (the composer's own Preview tab, which renders
+# the block the same way) and <out>-posted.png (the rendered two-side diff).
 #
 # Usage: scripts/screenshot-suggestion.sh [output.gif|output.png]  (needs `bun install`)
 #   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode (the
@@ -123,8 +124,27 @@ await run(async (page) => {
   await still('edited');
   await page.wait(600);
 
-  // 4. posted: the comment renders as a two-side diff, not a code block
-  await caption('4 · Posted — a proposed replacement the agent applies verbatim');
+  // 4. the composer's own Preview renders it exactly as the posted comment will
+  //    — a diff against the commented lines, not the proposed side alone.
+  await caption('4 · Preview — the same two-side diff, before posting');
+  await page.evalJs(
+    `[...document.querySelectorAll('.composer .cb-tabs button')]` +
+      `.find(b => b.textContent.trim() === 'Preview').click()`,
+  );
+  await page.waitFor(`!!document.querySelector('.composer .cb-preview .md-suggestion')`, {
+    what: 'the previewed suggestion',
+  });
+  await page.wait(1200);
+  await still('preview');
+  await page.wait(600);
+  await page.evalJs(
+    `[...document.querySelectorAll('.composer .cb-tabs button')]` +
+      `.find(b => b.textContent.trim() === 'Write').click()`,
+  );
+  await page.wait(400);
+
+  // 5. posted: the comment renders as a two-side diff, not a code block
+  await caption('5 · Posted — a proposed replacement the agent applies verbatim');
   await page.clickSel('.composer-add');
   await page.waitFor(`!!document.querySelector('.md-suggestion')`, { what: 'the rendered suggestion' });
   await page.wait(1400);
@@ -139,8 +159,8 @@ EOF
 
 if [ "$MODE" = "gif" ]; then
   harness_gif "$FRAMEDIR" "$OUT" 8 1060
-  echo "wrote $OUT (+ ${OUTBASE}-prefilled.png / -edited.png / -posted.png)"
+  echo "wrote $OUT (+ ${OUTBASE}-prefilled.png / -edited.png / -preview.png / -posted.png)"
 else
   cp "${OUTBASE}-posted.png" "$OUT"
-  echo "wrote $OUT (+ ${OUTBASE}-prefilled.png / -edited.png)"
+  echo "wrote $OUT (+ ${OUTBASE}-prefilled.png / -edited.png / -preview.png)"
 fi

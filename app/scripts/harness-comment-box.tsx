@@ -13,6 +13,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import CommentBox from '../src/renderer/src/comment-box';
 import { useAttachments } from '../src/renderer/src/attachments';
+import { highlightAllLines } from '../src/renderer/src/highlight';
 import { installStubApi } from './lib/stub-api';
 
 installStubApi({
@@ -21,11 +22,15 @@ installStubApi({
   saveAttachment: async (name: string) => `attachment://file/stub.${name.split('.').pop()}`,
 });
 
-// The lines a review comment on a range pre-fills its ```suggestion block with.
-const RANGE = [
-  '  const md = editorToMarkdown(el);',
-  '  last.current = md;',
-];
+// The lines a review comment on a range pre-fills its ```suggestion block with —
+// in the app they come highlighted out of the diff (thread-code.tsx's
+// rangeCodeFromDiff); here the highlighter is called directly.
+const RANGE = ['  const md = editorToMarkdown(el);', '  last.current = md;'];
+const RANGE_BASE = {
+  lines: RANGE,
+  html: highlightAllLines(RANGE.join('\n'), 'typescript'),
+  lang: 'typescript',
+};
 
 function Box({
   caption,
@@ -36,7 +41,7 @@ function Box({
   initial?: string;
   minRows?: number;
   placeholder?: string;
-  suggestion?: string[];
+  suggestBase?: typeof RANGE_BASE;
 }): React.ReactElement {
   const attach = useAttachments();
   const [value, setValue] = useState(initial);
@@ -77,7 +82,7 @@ function Harness(): React.ReactElement {
             caption="A review comment on two lines — with Suggest change"
             minRows={2}
             placeholder="Leave a comment"
-            suggestion={RANGE}
+            suggestBase={RANGE_BASE}
           />
           <div>
             <button>Add comment</button>

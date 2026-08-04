@@ -440,7 +440,10 @@ sites:
   pre-filled with that range's **current** text (read out of
   the diff the app already holds), so the human edits lines instead of retyping
   them. A range the diff doesn't carry every line of (expanded context outside
-  every hunk) gets no button rather than a block silently missing lines.
+  every hunk) gets no button rather than a block silently missing lines. The
+  composer's **Preview** tab is handed those same lines, so it renders the block
+  the way the posted comment will — a preview that showed only the proposed side
+  would be a different render from the one it is previewing.
 - **Reading one.** `markdown.tsx` renders the fence as a miniature two-side diff
   — the commented lines over the proposed ones, with `word-diff.ts`'s intra-line
   emphasis — instead of a plain code block. The lines it diffs against are the

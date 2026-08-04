@@ -17,8 +17,8 @@ import ChecksTab from './ChecksTab';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { summarize } from './textPreview';
 import CheckOutputSheet from './CheckOutputSheet';
-import { threadCodeMap, threadCodeFromDiff, type ThreadCode } from './thread-code';
-import { hasSuggestion, rangeTextFromDiff } from './suggestion';
+import { threadCodeMap, threadCodeFromDiff, rangeCodeFromDiff, type ThreadCode } from './thread-code';
+import { hasSuggestion, type SuggestionBase } from './suggestion';
 import { SplitButton } from './split-button';
 
 export type DiffLayout = 'unified' | 'split';
@@ -1603,19 +1603,18 @@ const FileDiff = React.memo(function FileDiff({
     return out;
   }, [file, threadsByLine]);
 
-  // The current text of the range being commented on here, which the composer's
-  // "Suggest change" button pre-fills its block with. null when the diff doesn't
-  // carry every line of the range (expanded context outside every hunk) — the
-  // button then isn't offered rather than seeding a block missing lines.
-  // A file-level composer (`level`) has no range to seed a suggestion from, so
-  // it gets no button rather than a block over line 0.
-  const composeText = useMemo(
-    () =>
-      composing && !composing.level && composing.file === file.path
-        ? rangeTextFromDiff(file, composing.side, composing.start, composing.end)
-        : null,
-    [file, composing],
-  );
+  // The range being commented on here: what the composer's "Suggest change"
+  // button pre-fills its block with, and what its Preview diffs that block
+  // against. null when the diff doesn't carry every line of the range (expanded
+  // context outside every hunk) — the button then isn't offered rather than
+  // seeding a block missing lines. A file-level composer (`level`) has no range
+  // to seed a suggestion from, so it gets no button rather than a block over
+  // line 0.
+  const composeBase = useMemo(() => {
+    if (!composing || composing.level || composing.file !== file.path) return null;
+    const code = rangeCodeFromDiff(file, composing.side, composing.start, composing.end);
+    return code && { ...code, lang };
+  }, [file, composing, lang]);
 
   const inComposeRange = (side: string, line: number) =>
     composing &&
@@ -1732,7 +1731,7 @@ const FileDiff = React.memo(function FileDiff({
             <td className="ln" colSpan={2} />
             <td className="code">
               <CommentComposer
-                suggestion={composeText}
+                suggestBase={composeBase}
                 placeholder={
                   composing!.start < composing!.end
                     ? `Comment on lines ${composing!.start}–${composing!.end}…`
@@ -1941,7 +1940,7 @@ const FileDiff = React.memo(function FileDiff({
           <tr className="thread-row">
             <td className="code" colSpan={4}>
               <CommentComposer
-                suggestion={composeText}
+                suggestBase={composeBase}
                 placeholder={
                   composing!.start < composing!.end
                     ? `Comment on lines ${composing!.start}–${composing!.end}…`
@@ -2366,16 +2365,16 @@ function DiffSearch({
 function CommentComposer({
   placeholder,
   buttonLabel,
-  suggestion,
+  suggestBase,
   onAdd,
   onCancel,
 }: {
   placeholder: string;
   buttonLabel: string;
-  // The commented range's current text, when the diff carries it — seeds the
-  // "Suggest change" block so the human edits the lines instead of retyping
-  // them (suggestion.ts). null hides the button.
-  suggestion?: string[] | null;
+  // The commented range, when the diff carries it — seeds the "Suggest change"
+  // block so the human edits the lines instead of retyping them, and is what
+  // Preview diffs the block against (suggestion.ts). null hides the button.
+  suggestBase?: SuggestionBase | null;
   onAdd: (body: string) => void;
   onCancel: () => void;
 }): React.ReactElement {
@@ -2394,7 +2393,7 @@ function CommentComposer({
         value={draft}
         attach={draftAttach}
         placeholder={placeholder}
-        suggestion={suggestion}
+        suggestBase={suggestBase}
         onChange={setDraft}
         onSubmit={send}
       />

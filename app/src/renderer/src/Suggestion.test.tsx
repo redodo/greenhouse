@@ -5,8 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { mdToHtml } from './markdown';
 import ReviewView, { ThreadCard } from './ReviewView';
 import { makeComment, makeReviewOf, makeThread as threadFixture } from './test-fixtures';
-import { threadCodeFromDiff } from './thread-code';
-import { appendSuggestion, hasSuggestion, rangeTextFromDiff } from './suggestion';
+import { threadCodeFromDiff, rangeCodeFromDiff } from './thread-code';
+import { appendSuggestion, hasSuggestion } from './suggestion';
 import type { DiffFile, Thread } from './env';
 
 afterEach(cleanup);
@@ -55,17 +55,20 @@ function thread(overrides: Partial<Thread> = {}): Thread {
 
 describe('suggestion blocks (the convention)', () => {
   it('pre-fills a fenced block with the commented range, appended to the note', () => {
-    const lines = rangeTextFromDiff(diffFile(), 'RIGHT', 9, 10);
-    expect(lines).toEqual(["  const who = name || 'world';", '  return `hello ${who}`;']);
-    expect(appendSuggestion('use the fallback', lines!)).toBe(
+    const base = rangeCodeFromDiff(diffFile(), 'RIGHT', 9, 10)!;
+    expect(base.lines).toEqual(["  const who = name || 'world';", '  return `hello ${who}`;']);
+    // Highlighted in hunk context, so the same lines carry the same colours the
+    // diff gave them (thread-code.tsx) — that HTML is the diff's `del` side.
+    expect(base.html[0]).toContain('hljs-');
+    expect(appendSuggestion('use the fallback', base.lines)).toBe(
       'use the fallback\n\n```suggestion\n' +
         "  const who = name || 'world';\n  return `hello ${who}`;\n```\n",
     );
   });
 
   it('offers no pre-fill for a range the diff does not carry every line of', () => {
-    expect(rangeTextFromDiff(diffFile(), 'RIGHT', 9, 20)).toBeNull();
-    expect(rangeTextFromDiff(diffFile(), 'LEFT', 9, 9)).toEqual(['  return "hello";']);
+    expect(rangeCodeFromDiff(diffFile(), 'RIGHT', 9, 20)).toBeNull();
+    expect(rangeCodeFromDiff(diffFile(), 'LEFT', 9, 9)!.lines).toEqual(['  return "hello";']);
   });
 
   it('only recognizes a fence whose info-string is exactly `suggestion`', () => {
@@ -182,5 +185,13 @@ describe('the composer button', () => {
     expect((document.querySelector('.composer .rich-input') as HTMLElement).textContent).toContain(
       'function greet(name) {',
     );
+
+    // Preview renders it the way the posted comment will: a two-side diff
+    // against the commented line, not the proposed side alone.
+    await user.click(screen.getByRole('tab', { name: 'Preview' }));
+    const block = document.querySelector('.composer .cb-preview .md-suggestion') as HTMLElement;
+    expect(block).not.toBeNull();
+    expect(block.querySelectorAll('tr.del').length).toBe(1);
+    expect(block.querySelectorAll('tr.add').length).toBe(1);
   });
 });
