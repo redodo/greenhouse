@@ -169,7 +169,12 @@ describe('diff view state', () => {
     await screen.findByText('src/foo.ts');
 
     expect(fileEl('src/foo.ts').classList.contains('viewed'), 'foo.ts still viewed').toBe(true);
-    expect(collapseToggle('src/foo.ts').textContent, 'viewed ⇒ folded').toBe('▸');
+    // Folds are seeded by an effect once the review lands (ReviewView's
+    // seededCollapse), so they arrive a tick after the file headers this waited
+    // on — assert them once that has run, not in the same commit.
+    await vi.waitFor(() =>
+      expect(collapseToggle('src/foo.ts').textContent, 'viewed ⇒ folded').toBe('▸'),
+    );
     expect(collapseToggle('src/bar.ts').textContent, 'bar.ts still collapsed').toBe('▸');
     // Expansions are explicitly session-scoped, so they're gone.
     expect(fileEl('src/foo.ts').textContent).not.toContain('ctx line 0');
