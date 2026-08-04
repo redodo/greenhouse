@@ -13,6 +13,20 @@ describe('wrapRanges', () => {
     expect(wrapRanges('a&lt;b', [[1, 2]])).toBe('a<mark>&lt;</mark>b');
   });
 
+  it('stays well-nested when a range ends outside the token it starts in', () => {
+    // 'You must run once' with only 'You' tokenised: the wrap must not be left
+    // open across the hljs </span> (the browser would close it there, cutting
+    // the emphasis short at 'You').
+    const out = wrapRanges('<span class="hljs-type-ref">You</span> must run once', [[0, 14]], {
+      tag: 'span',
+      className: 'diff-word-add',
+    });
+    expect(out).toBe(
+      '<span class="hljs-type-ref"><span class="diff-word-add wrap-join-next">You</span></span>' +
+        '<span class="diff-word-add wrap-join-prev"> must run o</span>nce',
+    );
+  });
+
   it('supports a classed element tag (word-diff)', () => {
     expect(wrapRanges('abc', [[0, 1]], { tag: 'span', className: 'diff-word-add' })).toBe(
       '<span class="diff-word-add">a</span>bc',

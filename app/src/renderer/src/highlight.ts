@@ -252,10 +252,19 @@ export function parseMarkdownSegments(md: string): MarkdownSegment[] {
 // <mark> (or a classed element). Walks the HTML tracking a plaintext offset —
 // tags pass through untouched, HTML entities count as one plaintext char each —
 // so wraps land on the right characters regardless of the hljs <span>s
-// straddling them; nesting an inline element inside/around those spans is valid
-// HTML, so unlike per-line splitting this needs no tag-balancing. Ranges must be
-// sorted ascending and non-overlapping. Shared by codebase search hits
-// (<mark>) and intra-line word-diff (<span class="diff-word-*">).
+// straddling them. Nesting the wrap inside/around those spans is valid as long
+// as it stays balanced with them — but a range that *starts* inside an hljs
+// token and *ends* outside it isn't: leaving the wrap open across that token's
+// `</span>` lets the browser close the wrap there instead (the innermost open
+// element wins), silently truncating the emphasis at the token edge. That was
+// the bug behind a word-diff emphasising only `You` of `You must run o` (the
+// PascalCase `You` being its own hljs-type-ref token). Where the wrap can't
+// span a boundary it is closed and reopened around it, splitting into one
+// element per run and covering the same characters, well-nested — the pieces
+// carrying `wrap-join-prev`/`-next` so styles.css can square the edges where
+// they meet and the run still reads as one highlight. Ranges must be sorted
+// ascending and non-overlapping. Shared by codebase search hits (<mark>) and
+// intra-line word-diff (<span class="diff-word-*">).
 export function wrapRanges(
   html: string,
   ranges: [number, number][],
@@ -263,18 +272,47 @@ export function wrapRanges(
 ): string {
   if (!ranges.length) return html;
   const tag = opts?.tag ?? 'mark';
-  const open = `<${tag}${opts?.className ? ` class="${opts.className}"` : ''}>`;
   const close = `</${tag}>`;
+  const openTag = (joinPrev: boolean, joinNext: boolean): string => {
+    const classes = [opts?.className, joinPrev && 'wrap-join-prev', joinNext && 'wrap-join-next'].filter(Boolean);
+    return `<${tag}${classes.length ? ` class="${classes.join(' ')}"` : ''}>`;
+  };
   let out = '';
   let pos = 0;
   let ri = 0;
-  let inWrap = false;
   let i = 0;
+  const openTags: string[] = []; // source tags in effect, innermost last
+  let wrapDepth = -1; // openTags.length when the wrap opened; -1 while closed
+  let wrapAt = -1; // where in `out` the current wrap's open tag starts
+  let pieces = 0; // pieces of the current range emitted so far
+  // Close the wrap, re-balancing any source tags opened inside it: those are
+  // closed before and reopened after, so the wrap never crosses their edges.
+  // `done` is false when the range continues past the tag that forced this
+  // close, so the piece can be styled as joining the next one.
+  const closeWrap = (done: boolean): void => {
+    const inner = openTags.slice(wrapDepth);
+    for (let k = inner.length - 1; k >= 0; k--) out += `</${tagName(inner[k])}>`;
+    out += close;
+    for (const t of inner) out += t;
+    // Patch the piece's own open tag now that both its edges are known.
+    const placeholder = openTag(false, false);
+    out = out.slice(0, wrapAt) + openTag(pieces > 0, !done) + out.slice(wrapAt + placeholder.length);
+    pieces = done ? 0 : pieces + 1;
+    wrapDepth = -1;
+  };
   while (i < html.length) {
     const ch = html[i];
     if (ch === '<') {
       const end = html.indexOf('>', i);
-      out += html.slice(i, end + 1);
+      const t = html.slice(i, end + 1);
+      if (t.startsWith('</')) {
+        // Closing a tag the wrap is nested *inside*: it has to close first.
+        if (wrapDepth === openTags.length) closeWrap(false);
+        openTags.pop();
+      } else if (!t.endsWith('/>')) {
+        openTags.push(t);
+      }
+      out += t;
       i = end + 1;
       continue;
     }
@@ -283,21 +321,26 @@ export function wrapRanges(
       const end = html.indexOf(';', i);
       if (end !== -1) charLen = end - i + 1;
     }
-    if (!inWrap && ri < ranges.length && pos === ranges[ri][0]) {
-      out += open;
-      inWrap = true;
+    // Inside a range (possibly resuming one interrupted by a tag) but unwrapped.
+    if (wrapDepth === -1 && ri < ranges.length && pos >= ranges[ri][0] && pos < ranges[ri][1]) {
+      wrapAt = out.length;
+      out += openTag(false, false); // patched with its real edges in closeWrap
+      wrapDepth = openTags.length;
     }
     out += html.slice(i, i + charLen);
     pos++;
     i += charLen;
-    if (inWrap && ri < ranges.length && pos === ranges[ri][1]) {
-      out += close;
-      inWrap = false;
+    if (ri < ranges.length && pos >= ranges[ri][1]) {
+      if (wrapDepth !== -1) closeWrap(true);
       ri++;
     }
   }
-  if (inWrap) out += close;
+  if (wrapDepth !== -1) closeWrap(true);
   return out;
+}
+
+function tagName(openTag: string): string {
+  return /^<([^\s/>]+)/.exec(openTag)?.[1] ?? 'span';
 }
 
 // Split hljs output (which may contain <span> runs crossing '\n') into one

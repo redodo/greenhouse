@@ -6,6 +6,7 @@ import { mdToHtml } from './markdown';
 import ReviewView, { ThreadCard } from './ReviewView';
 import { makeComment, makeReviewOf, makeThread as threadFixture } from './test-fixtures';
 import { threadCodeFromDiff, rangeCodeFromDiff } from './thread-code';
+import { highlightAllLines } from './highlight';
 import { appendSuggestion, hasSuggestion } from './suggestion';
 import type { DiffFile, Thread } from './env';
 
@@ -92,6 +93,22 @@ describe('suggestion blocks (the convention)', () => {
     // …and only the characters that changed carry word-diff emphasis
     expect(html).toContain('<span class="diff-word-del">|| <span class="hljs-string">');
     expect(html).toContain('<span class="diff-word-add">?? <span class="hljs-string">');
+  });
+
+  it('emphasises every changed character, not just the first token of the run', () => {
+    // Prose whose replacement starts on a word hljs happens to tokenise ('You'
+    // reads as a type reference): the emphasis has to run to the end of the
+    // changed characters even though it leaves that token.
+    const lines = ['reports `Electron uninstall`. Once, after'];
+    const html = mdToHtml('```suggestion\nreports `Electron uninstall`. You must run once, after\n```', {
+      suggestBase: { lines, html: highlightAllLines(lines.join('\n'), 'markdown'), lang: 'markdown' },
+    });
+    const emphasised = (cls: string) =>
+      [...html.matchAll(new RegExp(`<span class="${cls}[^"]*">(.*?)</span>`, 'g'))]
+        .map((m) => m[1].replace(/<[^>]*>/g, ''))
+        .join('');
+    expect(emphasised('diff-word-del')).toBe('O');
+    expect(emphasised('diff-word-add')).toBe('You must run o');
   });
 
   it('still renders the proposed side when the commented lines are unavailable', () => {

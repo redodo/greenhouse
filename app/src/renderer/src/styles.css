@@ -5680,6 +5680,18 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--diff-word-add-bg);
   border-radius: 2px;
 }
+/* One emphasised run that had to be split into several elements to stay
+   well-nested inside the hljs token spans it crosses (highlight.ts's
+   wrapRanges): square the edges where the pieces meet so they read as the one
+   continuous highlight they are, instead of showing a rounded seam mid-word. */
+.wrap-join-next {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.wrap-join-prev {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
 .row.hunk td,
 tr.hunk td.code {
   background: var(--code-bg);
