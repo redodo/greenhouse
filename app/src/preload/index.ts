@@ -219,6 +219,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'getDiffContext', { taskId, ref, filePath, fromLine, count }),
   setFileViewed: (taskId: string, file: string, hash: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'setFileViewed', { taskId, file, hash }),
+  setHunkViewed: (taskId: string, file: string, hash: string, viewed: boolean) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'setHunkViewed', { taskId, file, hash, viewed }),
   getActivity: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getActivity', { taskId }),
   // Which request ids / commit shas in a rendered message point at a real

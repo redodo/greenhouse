@@ -186,6 +186,106 @@ function reviewStateApi(): StubApi {
 }
 
 // ---------------------------------------------------------------------------
+// hunk-expansion — one file whose three hunks are each in a different
+// expand-context state, so a capture can show in one frame what expanding does
+// to a `@@` header: untouched (header present, arrows in its gutter), partly
+// expanded (header dropped, arrows on their own row) and fully expanded (header
+// and arrows both gone, the two hunks now one continuous run of lines).
+// ---------------------------------------------------------------------------
+
+const HUNK_EXPANSION_FILES: DiffFile[] = [
+  makeFile({
+    path: 'orchestrator/src/signals.js',
+    hunks: [
+      // Starts at 14, so there is a top gap with an "Expand up" arrow.
+      {
+        oldStart: 14,
+        oldCount: 4,
+        newStart: 14,
+        newCount: 5,
+        header: 'class SignalWatcher',
+        lines: [
+          { type: 'context', oldNo: 14, newNo: 14, text: 'export class SignalWatcher {' },
+          { type: 'context', oldNo: 15, newNo: 15, text: '  constructor(path, onSignal) {' },
+          { type: 'del', oldNo: 16, newNo: null, text: '    this.offset = 0;' },
+          { type: 'add', oldNo: null, newNo: 16, text: '    this.offset = 0;' },
+          { type: 'add', oldNo: null, newNo: 17, text: '    this.partial = "";' },
+          { type: 'context', oldNo: 17, newNo: 18, text: '    this.onSignal = onSignal;' },
+        ],
+      },
+      // 6 hidden lines (19–24) before this one: one click closes the gap
+      // completely, and this header vanishes into the hunk above it.
+      {
+        oldStart: 24,
+        oldCount: 3,
+        newStart: 25,
+        newCount: 3,
+        header: '  read()',
+        lines: [
+          { type: 'context', oldNo: 24, newNo: 25, text: '  read() {' },
+          { type: 'del', oldNo: 25, newNo: null, text: '    const buf = readFileSync(this.path);' },
+          { type: 'add', oldNo: null, newNo: 26, text: '    const buf = readFileSync(this.path, { encoding: "utf8" });' },
+          { type: 'context', oldNo: 26, newNo: 27, text: '    if (!buf.length) return;' },
+        ],
+      },
+      // 40 hidden lines (28–67) before this one: one 20-line click leaves half
+      // of it hidden, so the arrows survive on a row of their own.
+      {
+        oldStart: 67,
+        oldCount: 2,
+        newStart: 68,
+        newCount: 3,
+        header: '  stop()',
+        lines: [
+          { type: 'context', oldNo: 67, newNo: 68, text: '  stop() {' },
+          { type: 'add', oldNo: null, newNo: 69, text: '    this.watcher?.close();' },
+          { type: 'context', oldNo: 68, newNo: 70, text: '  }' },
+        ],
+      },
+    ],
+  }),
+];
+
+// Hunk marks really persist here (localStorage is this harness's task row, the
+// way `viewed_files` is the real one's) and really broadcast, so a capture of
+// ticking one off goes through the same reload the orchestrator triggers rather
+// than a local state flip.
+function hunkExpansionApi(): StubApi {
+  const STORE = 'harnessViewedHunks';
+  const viewedHunks: Record<string, string[]> = JSON.parse(localStorage.getItem(STORE) || '{}');
+  let listener: ((evt: { name: string; data: unknown }) => void) | null = null;
+  return {
+    getReview: async () =>
+      makeReview({
+        task: makeTask({ project_id: PROJECT_ID, head_commit: HEAD, ...FIXTURES['hunk-expansion'].task }),
+        diff: { files: JSON.parse(JSON.stringify(HUNK_EXPANSION_FILES)) },
+        commits: [makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: FIXTURES['hunk-expansion'].subject })],
+        headCommit: HEAD,
+        viewedHunks: JSON.parse(JSON.stringify(viewedHunks)),
+      }),
+    onEvent: (cb) => {
+      listener = cb as typeof listener;
+      return () => {
+        listener = null;
+      };
+    },
+    setHunkViewed: async (_taskId, file, hash, viewed) => {
+      const marks = new Set(viewedHunks[file] ?? []);
+      viewed ? marks.add(hash) : marks.delete(hash);
+      if (marks.size) viewedHunks[file] = [...marks];
+      else delete viewedHunks[file];
+      localStorage.setItem(STORE, JSON.stringify(viewedHunks));
+      listener?.({ name: 'thread:updated', data: { taskId: TASK_ID } });
+    },
+    getDiffContext: async (_t, _ref, _file, fromLine, count) => ({
+      lines: Array.from({ length: count }, (_, i) => `    // unchanged line ${fromLine + i}, revealed on demand`),
+    }),
+    lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // search / search-codebase — select a string, search it, open a hit.
 // ---------------------------------------------------------------------------
 
@@ -743,6 +843,13 @@ const FIXTURES: Record<string, Fixture> = {
     subject: 'app: remember per-file review state',
     files: REVIEW_STATE_FILES,
     api: reviewStateApi,
+  },
+  'hunk-expansion': {
+    task: { id: TASK_ID, title: 'mark hunks as viewed' },
+    subject: 'orchestrator: keep the signal reader on one buffer',
+    files: HUNK_EXPANSION_FILES,
+    caption: 'Files changed',
+    api: hunkExpansionApi,
   },
   search: {
     task: { id: TASK_ID, title: 'orchestrator: park a submitted task idle' },

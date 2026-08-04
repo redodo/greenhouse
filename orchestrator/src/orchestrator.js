@@ -1996,6 +1996,7 @@ export class Orchestrator extends EventEmitter {
       adopted: refs.adopted,
       adoptedBranch: task.adopted_branch,
       viewedFiles: JSON.parse(task.viewed_files || '{}'),
+      viewedHunks: JSON.parse(task.viewed_hunks || '{}'),
       checks: this.getChecks(taskId),
       checksConfigured: this.hasChecks(task),
       // null when the base is a local branch — the Checks tab uses this to say
@@ -2255,6 +2256,29 @@ export class Orchestrator extends EventEmitter {
     else delete map[file];
     this.updateTask(taskId, { viewed_files: JSON.stringify(map) });
     this.emit('thread:updated', { taskId }); // ReviewView reloads on this
+  }
+
+  // The same mark one level down: a single hunk within a file, keyed by a hash
+  // of that hunk's own lines (so it survives the hunk moving as the file grows
+  // above it, and clears when the hunk itself is rewritten). Deliberately a
+  // separate column from `viewed_files` — the two marks don't imply each other
+  // in either direction (design/review-view.md §9).
+  setHunkViewed({ taskId, file, hash, viewed }) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    let map = {};
+    try {
+      map = JSON.parse(task.viewed_hunks || '{}');
+    } catch {
+      map = {};
+    }
+    const marks = new Set(Array.isArray(map[file]) ? map[file] : []);
+    if (viewed) marks.add(hash);
+    else marks.delete(hash);
+    if (marks.size) map[file] = [...marks];
+    else delete map[file]; // don't accumulate empty arrays for every file ever touched
+    this.updateTask(taskId, { viewed_hunks: JSON.stringify(map) });
+    this.emit('thread:updated', { taskId });
   }
 
   // Diff for the review screen: the complete branch diff (ref 'ALL') or a

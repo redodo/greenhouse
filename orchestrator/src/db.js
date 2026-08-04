@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS task (
   system_paused  INTEGER NOT NULL DEFAULT 0, -- container frozen by app shutdown, not the human — resume() on next boot, and only these
   unread         INTEGER NOT NULL DEFAULT 0, -- set on ai->human turn-take, cleared by markTaskRead
   viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
+  viewed_hunks   TEXT,                     -- JSON {path: [hunkHash]} of individual hunks marked viewed; independent of viewed_files
   draft_saved    INTEGER NOT NULL DEFAULT 0, -- DRAFT lifecycle only: 0 = freshly-composed (Cancel discards), 1 = kept via "Create as draft"
   lifecycle      TEXT NOT NULL,            -- DRAFT|QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
   abandoned_from TEXT,                     -- ABANDONED only: the lifecycle Abandon interrupted, so Unabandon can put it back
@@ -265,6 +266,7 @@ const MIGRATIONS = [
   ['task', 'docker_enabled', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'paused', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'viewed_files', 'TEXT'],
+  ['task', 'viewed_hunks', 'TEXT'],
   ['task', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
   ['task', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
   ['thread', 'anchor_start_line', 'INTEGER'], // range comments: first line (null = single-line)

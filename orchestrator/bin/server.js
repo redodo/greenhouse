@@ -138,6 +138,7 @@ const handlers = {
   getDiff: (args) => orch.getDiff(args),
   getDiffContext: (args) => orch.getDiffContext(args),
   setFileViewed: (args) => orch.setFileViewed(args),
+  setHunkViewed: (args) => orch.setHunkViewed(args),
   getActivity: (args) => orch.getActivity(args),
   getConversation: ({ taskId }) => orch.getConversation(taskId),
   resolveRequestRefs: ({ tokens }) => orch.resolveRequestRefs(tokens),

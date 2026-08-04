@@ -85,6 +85,7 @@ export function makeReview(overrides: Partial<Review> = {}): Review {
     adopted: false,
     adoptedBranch: null,
     viewedFiles: {},
+    viewedHunks: {},
     checks: [],
     checksConfigured: false,
     baseRemote: null,

@@ -205,6 +205,9 @@ export type Review = {
   adopted: boolean;
   adoptedBranch: string | null;
   viewedFiles: Record<string, string>;
+  // Hunks marked viewed, per file: a hash of each hunk's own lines
+  // (ReviewView's `hunkHashes`). Independent of viewedFiles.
+  viewedHunks: Record<string, string[]>;
   checks: CheckRun[];
   checksConfigured: boolean;
   // Remote the base branch lives on (`origin` for a base like `origin/main`),
@@ -667,6 +670,7 @@ declare global {
         count: number,
       ): Promise<{ lines: string[] }>;
       setFileViewed(taskId: string, file: string, hash: string | null): Promise<void>;
+      setHunkViewed(taskId: string, file: string, hash: string, viewed: boolean): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
       getConversation(
         taskId: string,

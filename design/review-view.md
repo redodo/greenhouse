@@ -56,7 +56,8 @@ agent responds to. This document defines the persistent data model and the
   toggle and agent message triggers) must not undo any of them:
   - *viewed* — a review **mark**, so it lives on the task row
     (`viewed_files`, keyed by a content hash so it auto-clears when that file's
-    diff changes) and survives an app restart.
+    diff changes) and survives an app restart. Individual **hunks** carry the
+    same mark independently (`viewed_hunks`) — see §9.
   - *collapsed* — pure view state, remembered per task in the renderer's
     `localStorage` (`reviewCollapsed:<taskId>`, pruned to the paths still in the
     diff). Seeded once per task from the stored folds plus whatever is currently
@@ -451,7 +452,61 @@ sites:
 
 ---
 
-## 9. Open items
+## 9. Viewed marks: files and hunks
+
+Two independent marks, one per granularity. Both are review **marks** on the
+task row (§1), keyed by a content hash so they auto-clear when the thing they
+were placed on changes; neither is derived from the other.
+
+| | column | key | ticking it |
+| --- | --- | --- | --- |
+| a whole file | `viewed_files` | `{path: fileHash}` | folds the file away behind its header |
+| one hunk | `viewed_hunks` | `{path: [hunkHash]}` | folds that hunk's lines away behind its boundary row |
+
+`hunkHash` is a hash of the hunk's own lines and nothing else
+(`hunkHashes` in `ReviewView.tsx`), so a hunk keeps its mark when the file
+grows above it — line numbers shift on almost every agent commit — and loses it
+the moment the hunk itself is rewritten. Two byte-identical hunks in one file
+get an occurrence suffix so ticking the first doesn't tick the second.
+
+**The two never imply each other.** Marking every hunk viewed does not mark the
+file viewed and does not fold it; unmarking the file does not unmark its hunks.
+A file's mark is "I'm done with this file", a hunk's is "I'm done with this
+change" — a reviewer working through a file with many separate changes uses the
+second without ever reaching for the first.
+
+Hunk marks exist only where there is more than one hunk to tell apart. A
+single-hunk file (a new file, a one-line fix) renders no hunk checkbox: the
+file-level mark already covers exactly the same lines.
+
+### The boundary row
+
+A hunk's checkbox lives in its `@@` header — but that header is not a fixed
+thing, because expand-context (§1) rewrites the rows around it. So the rule is
+stated in terms of the hunk instead: **every hunk of a multi-hunk file renders
+exactly one boundary row, and that row carries its checkbox.** What the row
+*shows* degrades as the gap above it is expanded:
+
+| gap above the hunk | boundary row | gap arrows |
+| --- | --- | --- |
+| untouched | `@@ -24 +25 @@ read()` | in the row's own gutter |
+| partly expanded | `read()` (`tr.hunk.merged`) | on their own row, at whatever is still hidden |
+| fully expanded | `read()` (`tr.hunk.merged`) | gone with the gap |
+
+The line numbers are dropped once anything has been revealed because expanding
+makes them continuous — a `@@` jump marker would then be a lie. In the last row
+of that table the boundary row is the *only* thing left saying that two hunks
+are still two hunks; before this it rendered nothing there at all, and one hunk
+ran into the next invisibly.
+
+The gap's arrow row is deliberately not the checkbox's home even though it
+sometimes survives: it tracks the **hidden lines**, sitting at whatever is left
+of the gap, so it drifts away from the hunk boundary as the gap is eaten from
+one end — and vanishes when the gap closes.
+
+---
+
+## 10. Open items
 
 - **Explicit `defer` state.** The agent may leave a comment untouched by design
   (`agent_action = NULL`). Today that's indistinguishable in the UI from "not yet

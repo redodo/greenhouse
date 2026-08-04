@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { flushSync } from 'react-dom';
-import type { Review, Task, Thread, DiffFile, DiffLine, Commit, CheckRun } from './env';
+import type { Review, Task, Thread, DiffFile, DiffHunk, DiffLine, Commit, CheckRun } from './env';
 import { Markdown, renderSheetMarkdown } from './markdown';
 import { langFor, highlightHunk } from './highlight';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
@@ -25,12 +25,32 @@ export type DiffLayout = 'unified' | 'split';
 
 const EMPTY_FILES: DiffFile[] = [];
 
-// Stable hash of a file's diff content, so "viewed" auto-clears when it changes.
-function fileHash(file: DiffFile): string {
+function djb2(s: string): string {
   let h = 5381;
-  const s = file.status + '\0' + file.path + '\0' + file.hunks.map((k) => k.lines.map((l) => l.type + l.text).join('\n')).join('\n');
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return String(h >>> 0);
+}
+const hunkText = (h: DiffHunk): string => h.lines.map((l) => l.type + l.text).join('\n');
+
+// Stable hash of a file's diff content, so "viewed" auto-clears when it changes.
+function fileHash(file: DiffFile): string {
+  return djb2(file.status + '\0' + file.path + '\0' + file.hunks.map(hunkText).join('\n'));
+}
+
+// The same thing one level down, one hash per hunk in file order. Keyed on the
+// hunk's own lines and nothing else, so a hunk keeps its mark when the file
+// grows above it (line numbers shift on every agent commit) and loses it the
+// moment the hunk itself is rewritten — the per-file rule, per hunk. Two
+// byte-identical hunks in one file would otherwise be one mark; repeats get an
+// occurrence suffix so ticking the first doesn't tick the second.
+function hunkHashes(file: DiffFile): string[] {
+  const seen = new Map<string, number>();
+  return file.hunks.map((h) => {
+    const base = djb2(hunkText(h));
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return n ? `${base}:${n}` : base;
+  });
 }
 
 // Which files the human has folded away, remembered per task across reloads.
@@ -147,6 +167,7 @@ const REVIEW_TASK_FIELDS = [
   'mergeability',
   'adopted_branch',
   'viewed_files',
+  'viewed_hunks',
   'title',
   'project_id',
   'error',
@@ -905,6 +926,24 @@ export default function ReviewView({
       }
     }
   }, [taskId]);
+  // Marking one hunk viewed touches neither the file's own mark nor its fold —
+  // the two are independent (design/review-view.md §9). No scroll re-anchoring
+  // either: the checkbox lives in the hunk's boundary row and only the rows
+  // *below* it collapse away, so the thing just clicked doesn't move.
+  const toggleHunkViewed = useCallback(
+    (file: DiffFile, hash: string, viewed: boolean) => {
+      window.api.setHunkViewed(taskId, file.path, hash, viewed);
+    },
+    [taskId],
+  );
+
+  // Viewed hunk marks as a Set per path, memoized so a FileDiff that isn't
+  // affected still bails out of re-rendering on unrelated ReviewView state.
+  const viewedHunks = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const [path, hashes] of Object.entries(review?.viewedHunks ?? {})) m.set(path, new Set(hashes));
+    return m;
+  }, [review]);
 
   // Computed before the early returns below (and the eager-paths useMemo
   // right after) so hook order stays identical across tabs/loading states —
@@ -1261,8 +1300,10 @@ export default function ReviewView({
               readOnly={readOnly}
               collapsed={collapsed.has(f.path)}
               viewed={review.viewedFiles[f.path] === fileHash(f)}
+              viewedHunks={viewedHunks.get(f.path)}
               onToggleCollapse={toggleCollapse}
               onToggleViewed={toggleViewed}
+              onToggleHunkViewed={toggleHunkViewed}
               fileThreads={threadsByFile.get(f.path)}
               threadsByLine={threadsByLine}
               rangeCovered={rangeCovered}
@@ -1383,8 +1424,10 @@ const FileDiff = React.memo(function FileDiff({
   readOnly,
   collapsed,
   viewed,
+  viewedHunks,
   onToggleCollapse,
   onToggleViewed,
+  onToggleHunkViewed,
   fileThreads,
   threadsByLine,
   rangeCovered,
@@ -1402,8 +1445,10 @@ const FileDiff = React.memo(function FileDiff({
   readOnly: boolean;
   collapsed: boolean;
   viewed: boolean;
+  viewedHunks: Set<string> | undefined; // hashes (hunkHashes) of this file's hunks marked viewed
   onToggleCollapse: (path: string) => void;
   onToggleViewed: (file: DiffFile, viewed: boolean) => void;
+  onToggleHunkViewed: (file: DiffFile, hash: string, viewed: boolean) => void;
   fileThreads: Thread[] | undefined; // anchored to this file as a whole, no line
   threadsByLine: Map<string, Thread[]>;
   rangeCovered: Set<string>;
@@ -1453,6 +1498,10 @@ const FileDiff = React.memo(function FileDiff({
   );
   const stat = useMemo(() => fileStat(file), [file]);
   const estHeight = useMemo(() => estimateFileHeight(file), [file]);
+  // Per-hunk viewed marks only exist where there's more than one hunk to tell
+  // apart: a single-hunk file (a new file, a one-line fix) is already exactly
+  // what the file-level checkbox covers.
+  const hunkMarks = useMemo(() => (file.hunks.length > 1 ? hunkHashes(file) : null), [file]);
   const renamed = file.oldPath && file.oldPath !== file.path;
 
   // GitHub-style range selection: press on a line's + and drag over further
@@ -2061,29 +2110,70 @@ const FileDiff = React.memo(function FileDiff({
             const gap = gapBefore.get(hi);
             const gapState_ = gap ? gapState[gap.id] : undefined;
             // A gap is "revealed" once any context around it has been shown.
-            // Until then its arrows live in this hunk's `@@` header gutter and
-            // the header stays put. After the first expansion the header — a
-            // line-number "jump" marker that no longer reflects the now-
-            // continuous numbers — is dropped, and the arrows move to their own
-            // row at whatever gap still remains (renderGap), matching GitHub.
+            // Until then its arrows live in this hunk's `@@` header gutter.
             const revealed = !!gapState_ && (gapState_.headLines.length > 0 || gapState_.tailLines.length > 0);
-            const hunkHeader = `@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`;
+            // Every hunk of a multi-hunk file renders exactly one **boundary
+            // row**, because that row is where its Viewed checkbox lives and
+            // the checkbox has to stay reachable however the human expanded
+            // around it. What the row *carries* degrades:
+            //
+            //   gap untouched  →  `@@ -24 +25 @@ read()` + the gap's arrows
+            //   gap expanded   →  just `read()` — after revealing context the
+            //                     line numbers are continuous, so the `@@`
+            //                     jump marker would be a lie (and once the gap
+            //                     closes entirely there are no arrows either,
+            //                     leaving this row the only thing saying the
+            //                     two hunks are still two hunks).
+            //
+            // The gap's own arrow row is untouched by any of this: it tracks
+            // the *hidden lines*, sitting at whatever is left of the gap
+            // (renderGap), which is exactly why it can't host the checkbox.
+            // A single-hunk file keeps the old behaviour — `@@` row while the
+            // gap is untouched, nothing once it isn't, and no checkbox.
+            const hash = hunkMarks?.[hi];
+            const hunkViewed = !!hash && !!viewedHunks?.has(hash);
+            const boundary = !revealed || !!hunkMarks;
+            const label = revealed ? h.header : `@@ -${h.oldStart} +${h.newStart} @@ ${h.header}`;
+            // Viewing a hunk folds its lines away behind this row, the way
+            // viewing a file folds the file away behind its header. The file's
+            // own mark and fold are untouched.
+            // The flex row goes *inside* the cell, not on it: `display: flex`
+            // on a <td> takes it out of table layout, and split view's boundary
+            // cell spans three columns — it would size itself to the first one
+            // and strand the checkbox mid-table.
+            const cell = (
+              <div className="hunk-row">
+                <span className="hunk-label">{label}</span>
+                {hash && (
+                  <label className="hunk-viewed-toggle" title="Mark hunk as viewed">
+                    <input
+                      type="checkbox"
+                      checked={hunkViewed}
+                      onChange={(e) => onToggleHunkViewed(file, hash, e.target.checked)}
+                    />
+                    Viewed
+                  </label>
+                )}
+              </div>
+            );
+            const cls = `hunk${revealed ? ' merged' : ''}${hunkViewed ? ' viewed' : ''}`;
             if (split) {
               const gutter = gap && !revealed ? renderSplitGapGutter(gap, gapState_) : null;
               return (
                 <React.Fragment key={hi}>
                   {gap && revealed && renderSplitGap(gap)}
-                  {!revealed && (
-                    <tr className="hunk">
+                  {boundary && (
+                    <tr className={cls}>
                       {gutter ?? <td className="ln" />}
                       <td className="code" colSpan={3}>
-                        {hunkHeader}
+                        {cell}
                       </td>
                     </tr>
                   )}
-                  {pairSplit(h.lines.map((l, li) => ({ l, html: html![hi][li] }))).map((p, pi) =>
-                    renderSplitRow(p, String(pi)),
-                  )}
+                  {!hunkViewed &&
+                    pairSplit(h.lines.map((l, li) => ({ l, html: html![hi][li] }))).map((p, pi) =>
+                      renderSplitRow(p, String(pi)),
+                    )}
                 </React.Fragment>
               );
             }
@@ -2091,18 +2181,18 @@ const FileDiff = React.memo(function FileDiff({
             return (
               <React.Fragment key={hi}>
                 {gap && revealed && renderGap(gap)}
-                {!revealed && (
-                  <tr className="hunk">
+                {boundary && (
+                  <tr className={cls}>
                     {headerCells ?? (
                       <>
                         <td className="ln" />
                         <td className="ln" />
                       </>
                     )}
-                    <td className="code">{hunkHeader}</td>
+                    <td className="code">{cell}</td>
                   </tr>
                 )}
-                {h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
+                {!hunkViewed && h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
               </React.Fragment>
             );
           })}

@@ -5642,11 +5642,58 @@ tr.hunk td.code {
   background: var(--code-bg);
   color: var(--diff-hunk);
 }
+/* A hunk's boundary row carries its "Viewed" checkbox on the right, so its
+   contents are a flex row: label left, control right. Flex on a wrapper div
+   rather than on the <td> itself — `display: flex` would take the cell out of
+   table layout, and split view's boundary cell spans three columns. The label
+   ellipsises rather than wrapping: a long `@@ … @@` section header would
+   otherwise make this row several lines tall. */
+.hunk-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* keeps a row whose label is empty (see .merged) a full code line tall */
+  min-height: calc(var(--code-font-size) * var(--code-line-height));
+}
+.hunk-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+/* Deliberately not a `.viewed-toggle` variant: the file-level one is addressed
+   by that class from tests and capture scripts, and two of them inside one
+   `.file` would make every such selector ambiguous. */
+.hunk-viewed-toggle {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.hunk-viewed-toggle input {
+  width: 11px;
+  height: 11px;
+  margin: 0;
+}
+/* Viewed folds the hunk's lines away behind this row — same idea as a viewed
+   file folding behind its header, and marked the same way. */
+tr.hunk.viewed .hunk-label {
+  text-decoration: line-through;
+  opacity: 0.75;
+}
 /* expand-context (GitHub-style arrows to reveal hidden diff context): before a
    gap is touched the arrows sit in the following hunk's `@@` header gutter; once
-   context has been revealed that header is dropped and the arrows move to their
-   own row, positioned at the still-hidden middle of the gap (between the
-   already-revealed head/tail lines) so the control tracks the gap as it shrinks. */
+   context has been revealed the arrows move to their own row, positioned at the
+   still-hidden middle of the gap (between the already-revealed head/tail lines)
+   so the control tracks the gap as it shrinks. The `@@` header itself stays put
+   as the hunk's boundary row, but drops down to `.merged` — section header only,
+   no line numbers, since revealing context makes them continuous and the jump
+   marker a lie. It's what still says "a hunk starts here" once the gap between
+   two hunks is closed completely and the arrows are gone too. */
 tr.hunk.gap-only td {
   background: var(--code-bg);
 }
