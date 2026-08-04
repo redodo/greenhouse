@@ -6,7 +6,7 @@
 //
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
-// `?fixture=snippet`, `?fixture=coarse-comments`. This used
+// `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=submit-review`. This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
 // differed only in their fixture data — every one of them re-declaring the same
 // Task, the same Review wrapper and the same api Proxy. Adding a capture is now
@@ -565,6 +565,112 @@ function coarseApi(): StubApi {
 }
 
 // ---------------------------------------------------------------------------
+// submit-review — finishing a review: a pending comment sitting in the diff
+// (whose card has to stay inside the file's own width however wide its Markdown
+// is — the file box doesn't scroll, so anything wider than it is unreachable),
+// and the note form the "Submit review" button opens over the bar.
+// ---------------------------------------------------------------------------
+
+const SUBMIT_FILES: DiffFile[] = [
+  makeFile({
+    path: 'scripts/check-drawing.py',
+    status: 'added',
+    hunks: [
+      {
+        oldStart: 0,
+        oldCount: 0,
+        newStart: 1,
+        newCount: 8,
+        header: '',
+        lines: [
+          { type: 'add', oldNo: null, newNo: 1, text: '#!/usr/bin/env python3' },
+          { type: 'add', oldNo: null, newNo: 2, text: '"""Validate, summarise or diff a .excalidraw scene."""' },
+          { type: 'add', oldNo: null, newNo: 3, text: '' },
+          { type: 'add', oldNo: null, newNo: 4, text: 'import json' },
+          { type: 'add', oldNo: null, newNo: 5, text: 'import sys' },
+          { type: 'add', oldNo: null, newNo: 6, text: 'from collections.abc import Iterable' },
+          { type: 'add', oldNo: null, newNo: 7, text: '' },
+          { type: 'add', oldNo: null, newNo: 8, text: 'ELEMENT_TYPES = frozenset({"rectangle", "ellipse", "diamond", "arrow", "line", "text"})' },
+        ],
+      },
+    ],
+  }),
+];
+
+// One unsent comment, with the kind of body a human really writes: prose that
+// has to wrap, a link, and a fenced block whose lines are far wider than the
+// file box it renders in.
+const SUBMIT_THREADS = [
+  makeThread({
+    id: 'thWide',
+    anchor_commit: HEAD,
+    anchor_file: 'scripts/check-drawing.py',
+    anchor_side: 'RIGHT',
+    anchor_line: 1,
+    display_line: 1,
+    submitted: 0,
+    comments: [
+      {
+        id: 'cWide',
+        author: 'human',
+        body: [
+          "I *feel like* (but feel free to challenge me) that using Pydantic would greatly simplify *and* clarify the validation we're doing here.",
+          '',
+          "If you agree, let's make this a UV script with [inline deps](https://docs.astral.sh/uv/guides/scripts/) — I'm hoping we can 'warm' the deps install by doing a no-run install in the image build.",
+          '',
+          'See example for a personal project i did:',
+          '',
+          '```python',
+          '#!/usr/bin/env -S uv run --script --with "pydantic>=2.9,<3" --with "typer>=0.12" --quiet',
+          '# /// script',
+          '# requires-python = "==3.14"',
+          '# dependencies = ["ipython", "watchfiles", "tqdm"]',
+          '# ///',
+          '```',
+        ].join('\n'),
+        linked_commits: null,
+        created_at: Date.now(),
+      },
+    ],
+  }),
+];
+
+// The submit really submits: the pending comment flips to submitted and the
+// count on the button follows, so the capture can't imply a form that does
+// nothing.
+function submitReviewApi(): StubApi {
+  const threads = JSON.parse(JSON.stringify(SUBMIT_THREADS)) as typeof SUBMIT_THREADS;
+  let listener: ((evt: { name: string; data: unknown }) => void) | null = null;
+  return {
+    getReview: async () =>
+      makeReview({
+        task: makeTask({ project_id: PROJECT_ID, head_commit: HEAD, ...FIXTURES['submit-review'].task }),
+        diff: { files: JSON.parse(JSON.stringify(SUBMIT_FILES)) },
+        commits: [makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: FIXTURES['submit-review'].subject })],
+        headCommit: HEAD,
+        threads: JSON.parse(JSON.stringify(threads)),
+      }),
+    onEvent: (cb) => {
+      listener = cb as typeof listener;
+      return () => {
+        listener = null;
+      };
+    },
+    getDiffContext: async (_t, _ref, _file, fromLine, count) => ({
+      lines: Array.from({ length: count }, (_, i) => `# context line ${fromLine + i}`),
+    }),
+    lspQuery: async () => ({ status: 'no-server', ext: '.py' }),
+    listSideQuestions: async () => [],
+    submitReview: async () => {
+      threads.forEach((t) => {
+        t.submitted = 1;
+      });
+      listener?.({ name: 'thread:updated', data: { taskId: TASK_ID } });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // suggestion — comment on a range, insert a ```suggestion block pre-filled with
 // its current lines, edit one of them, and watch the posted comment render as a
 // two-side diff (design/review-view.md §8).
@@ -654,6 +760,12 @@ const FIXTURES: Record<string, Fixture> = {
     // App.tsx mounts it — where the selection offers the search alone (a project
     // has no agent to deep-dive with).
     pane: () => <CodebaseFileView projectId={PROJECT_ID} filePath="app/src/renderer/src/lifecycle.ts" revision={null} />,
+  },
+  'submit-review': {
+    task: { id: TASK_ID, title: 'excalidraw skill' },
+    subject: 'sandbox: add an excalidraw skill to the base image',
+    files: SUBMIT_FILES,
+    api: submitReviewApi,
   },
   suggestion: {
     task: { id: TASK_ID, title: 'orchestrator: read a comment’s anchored lines' },

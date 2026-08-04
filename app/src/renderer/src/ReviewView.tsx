@@ -1152,7 +1152,7 @@ export default function ReviewView({
                 {review.task.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
               </span>
             ) : null}
-            <ReviewNoteBox pendingCount={pendingCount} busy={!!busy} busyLabel={busy} onSubmit={submit} />
+            <ReviewSubmitMenu pendingCount={pendingCount} busy={!!busy} busyLabel={busy} onSubmit={submit} />
             <MergeMenu
               base={base}
               busy={busy}
@@ -2325,10 +2325,26 @@ function CommentComposer({
   );
 }
 
-// The overall review-note textarea + submit button. Same reasoning as
-// CommentComposer: the note text is local state so typing it doesn't re-render
-// ReviewView (and with it every file's diff table).
-function ReviewNoteBox({
+// Is one of the app's portal-mounted overlays up? The submit form below closes
+// on an outside click, and both things its own attachment strip can open (the
+// drawing editor, an enlarged thumbnail) render at body level — outside the
+// popover's DOM, so without this check clicking in them would close the form
+// they were opened from.
+const overlayOpen = (el?: Element | null): boolean =>
+  !!(el?.closest?.('.modal-backdrop, .img-modal-backdrop') ??
+    document.querySelector('.modal-backdrop, .img-modal-backdrop'));
+
+// Finishing the review: the button, and the note form it drops open under itself
+// (GitHub's "Finish your review" dialog, in this bar's own idiom). The note used
+// to be a textarea parked in the bar permanently — which put a compose box, and
+// with it the attachment strip's "New drawing" button, in front of the human on
+// every review whether or not they had anything to write. Nothing about a review
+// is typed until they decide to finish it, so the bar stays chrome and the input
+// lives here.
+//
+// Note text is local state, same reasoning as CommentComposer: typing it doesn't
+// re-render ReviewView (and with it every file's diff table).
+function ReviewSubmitMenu({
   pendingCount,
   busy,
   busyLabel,
@@ -2339,34 +2355,77 @@ function ReviewNoteBox({
   busyLabel: string;
   onSubmit: (note: string | undefined) => void;
 }): React.ReactElement {
+  const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const noteAttach = useAttachments();
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (ref.current && !ref.current.contains(t) && !overlayOpen(t)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !overlayOpen()) setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  // Nothing to submit: no comments waiting to go to the agent and no note of
+  // their own — submitting would hand it an empty turn.
+  const empty = pendingCount === 0 && !note && noteAttach.isEmpty;
   const send = () => {
+    if (busy || empty) return;
     onSubmit(noteAttach.withAttachments(note) || undefined);
     setNote('');
     noteAttach.clear();
+    setOpen(false);
   };
   return (
-    <>
-      <div className="note-wrap">
-        <RichTextArea
-          className="note"
-          placeholder="Optional review note"
-          value={note}
-          onChange={setNote}
-          onFiles={noteAttach.addFiles}
-          onSubmit={() => {
-            if (!busy && (pendingCount > 0 || note || !noteAttach.isEmpty)) send();
-          }}
-        />
-        <AttachmentStrip attach={noteAttach} />
-      </div>
-      <button onClick={send} disabled={busy || (pendingCount === 0 && !note && noteAttach.isEmpty)}>
+    <div className="review-submit" ref={ref}>
+      <button
+        className="review-submit-open"
+        onClick={() => setOpen((o) => !o)}
+        disabled={busy}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title="Finish your review — send the pending comments, with an optional note"
+      >
         {busyLabel === 'submitting'
           ? 'Submitting…'
           : `Submit review${pendingCount ? ` (${pendingCount})` : ''}`}
       </button>
-    </>
+      {open && (
+        <div className="review-submit-pop" role="dialog" aria-label="Finish your review">
+          <div className="rsp-head">Finish your review</div>
+          <RichTextArea
+            autoFocus
+            className="note"
+            minRows={3}
+            placeholder="Optional review note"
+            value={note}
+            onChange={setNote}
+            onFiles={noteAttach.addFiles}
+            onSubmit={send}
+          />
+          <AttachmentStrip attach={noteAttach} />
+          <div className="rsp-foot">
+            <span className="rsp-pending">
+              {pendingCount
+                ? `${pendingCount} pending comment${pendingCount === 1 ? '' : 's'}`
+                : 'No pending comments'}
+            </span>
+            <button className="rsp-submit" onClick={send} disabled={busy || empty}>
+              Submit review
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

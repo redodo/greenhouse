@@ -256,6 +256,7 @@ bash scripts/screenshot-dep-peek.sh out.png                          # peek on a
 bash scripts/screenshot-codebase-stats.sh out.png                    # the Codebase tree's statistic picker, its shading (on and off) and the hover breakdown
 bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root
 bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
+bash scripts/screenshot-review-submit.sh out.gif                     # "Submit review" → the note form it opens → submit (+ a comment card at 620px)
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
 bash scripts/screenshot-claude-update.sh out.png                      # the sidebar's Claude Code version rail glyph in each of its three states
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
@@ -297,11 +298,12 @@ one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
 button and captures what it opens (`<out>-request.png`) — the real
 `NewRequestWindow`, pre-filled, since spawning a window is the main process's job
 and a harness page has none.
-The five that mount `ReviewView` — `screenshot-review-state.sh`,
+The seven that mount `ReviewView` — `screenshot-review-state.sh`,
 `screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
-`screenshot-snippet-request.sh` and `screenshot-suggestion.sh` — share one
+`screenshot-snippet-request.sh`, `screenshot-suggestion.sh`,
+`screenshot-coarse-comments.sh` and `screenshot-review-submit.sh` — share one
 harness, `scripts/harness-review.tsx`, whose fixture is a query parameter
-(`harness-review.html?fixture=review-state|search|search-codebase|snippet|suggestion`).
+(`harness-review.html?fixture=review-state|search|search-codebase|snippet|suggestion|coarse-comments|submit-review`).
 Each fixture is a diff, a task and the `window.api` answers that flow needs; a
 new review capture is an entry in its `FIXTURES` map, not another
 `.tsx`/`.html`/`.sh` trio.

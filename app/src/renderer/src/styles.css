@@ -4522,11 +4522,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   top: var(--head-h, 0px); /* below the sticky request header */
   z-index: 30;
 }
-.review-bar .note-wrap {
-  flex: 1;
-  min-width: 140px;
-  display: flex;
-  flex-direction: column;
+/* The review's actions sit at the right end of the bar (the layout switch last).
+   They used to be pushed there by the note box that filled the middle; with the
+   note moved into the submit popover, this is what holds them there — and when
+   there is no submit menu (an adopted, read-only review) the switch's own
+   margin-left:auto still does. */
+.review-bar:has(.review-submit) .review-submit {
+  margin-left: auto;
+}
+.review-bar:has(.review-submit) .layout-switch {
+  margin-left: 0;
 }
 /* In-diff search bar (Ctrl-F): it belongs to the diff column (that's the scope
    it searches), so it lives inside .diff and bleeds to that column's edges via
@@ -4614,16 +4619,60 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--code-match-current-bg);
   color: var(--code-match-current-fg);
 }
-.review-bar .rich-input.note {
-  margin: 0;
-  /* match the small header buttons' height so the box isn't taller than them */
-  min-height: 0 !important;
-  padding: 4px 10px;
-  font-size: 12px;
-  max-height: 20vh;
+/* "Finish your review": the form the Submit-review button drops open under
+   itself, holding the optional note (and whatever it carries) plus the submit
+   that sends it. Same popover shape as the split button's menu next to it. */
+.review-submit {
+  position: relative;
+  display: inline-flex;
 }
-.review-bar .note-wrap .attach-strip {
+.review-submit-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 380px;
+  max-width: 80vw;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  transform-origin: top right; /* anchored under the button that opened it */
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
+}
+.rsp-head {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.review-submit-pop .rich-input.note {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  max-height: 30vh;
+}
+.review-submit-pop .attach-strip {
   margin: 6px 0 0;
+}
+.rsp-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.rsp-pending {
+  font-size: 11px;
+  color: var(--muted);
+}
+.review-bar .rsp-submit {
+  margin-left: auto;
+  background: #2f7d4f;
+  border-color: #2f7d4f;
+  color: #fff;
+}
+.review-bar .rsp-submit:disabled {
+  opacity: 0.4;
 }
 /* compact the header action buttons (Submit, Adopt, Merge) */
 .review-bar button {
