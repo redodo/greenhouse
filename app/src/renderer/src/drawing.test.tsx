@@ -3,7 +3,8 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { mdToHtml } from './markdown';
-import { AttachmentStrip, useAttachments } from './attachments';
+import { useAttachments } from './attachments';
+import CommentBox from './comment-box';
 import { commitLabel, isDrawingUrl, nextDrawingName } from './drawing';
 
 // An Excalidraw drawing is nothing but a file attachment with a known extension
@@ -71,9 +72,11 @@ describe('the editor’s commit button', () => {
 
 // The composer strip: a drawing stays clickable there ("click it again to keep
 // editing, until the message is sent"), and copying an edit back replaces the
-// entry in place rather than stacking a second copy of the same drawing.
-function EmptyStrip() {
-  return <AttachmentStrip attach={useAttachments()} />;
+// entry in place rather than stacking a second copy of the same drawing. Driven
+// through the real CommentBox, which is what owns the editor the strip's chips
+// and the toolbar's drawing button both open (comment-box.tsx).
+function EmptyBox() {
+  return <CommentBox value="" onChange={() => {}} attach={useAttachments()} />;
 }
 
 function Strip({ onReady }: { onReady: (a: ReturnType<typeof useAttachments>) => void }) {
@@ -82,13 +85,15 @@ function Strip({ onReady }: { onReady: (a: ReturnType<typeof useAttachments>) =>
     { url: 'attachment://file/bbb.json', name: 'data.json' },
   ]);
   onReady(attach);
-  return <AttachmentStrip attach={attach} />;
+  return <CommentBox value="" onChange={() => {}} attach={attach} />;
 }
 
 describe('starting a drawing from a compose box', () => {
-  it('offers the button on every strip, including an empty one', () => {
-    const { container } = render(<EmptyStrip />);
-    expect(container.querySelector('.attach-new-drawing')).not.toBeNull();
+  it('offers the button on every box, including one with nothing attached', () => {
+    const { container } = render(<EmptyBox />);
+    expect(container.querySelector('.cb-tool[data-tool="drawing"]')).not.toBeNull();
+    // …and with nothing attached there is no strip at all under it.
+    expect(container.querySelector('.attach-strip')).toBeNull();
   });
 
   it('names each new drawing after the ones already attached', () => {

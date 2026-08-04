@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Config, Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
-import RichTextArea from './richtext';
-import { AttachmentStrip, useAttachments } from './attachments';
+import CommentBox from './comment-box';
+import { useAttachments } from './attachments';
 
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
@@ -277,15 +277,14 @@ export default function NewRequestWindow({
       </label>
 
       <label className="field-label">Description</label>
-      <RichTextArea
+      <CommentBox
         placeholder="Describe the feature to implement… (drop a file or paste a screenshot to attach)"
         value={requestText}
         minRows={5}
+        attach={requestAttach}
         onChange={setRequestText}
-        onFiles={requestAttach.addFiles}
         onSubmit={create}
       />
-      <AttachmentStrip attach={requestAttach} />
 
       <label className="field-label">Extra context directories (read-only)</label>
       {contextDirs.map((d) => (

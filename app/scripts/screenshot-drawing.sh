@@ -84,7 +84,7 @@ await run(async (page) => {
 
   // …and the other way in: a drawing the human starts themselves, with no
   // agent drawing involved at all.
-  await page.clickSel('.attach-new-drawing');
+  await page.clickSel('.cb-tool[data-tool="drawing"]');
   await page.waitFor('document.querySelector(".excalidraw canvas") !== null', {
     what: 'the editor on a blank canvas',
     tries: 80,

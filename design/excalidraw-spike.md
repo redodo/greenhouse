@@ -95,11 +95,13 @@ opens it with `Read` and gets the reviewer's scene as JSON.
   the strip's chip for a drawing is clickable. `replaceId` is what makes
   re-opening a drawing already on the composer *update* it rather than stack a
   second copy: the request's "click on it again to continue editing (until the
-  message is sent)". The strip also carries the **New drawing** button and
-  provides *itself* as the sink for anything opened from it — which is what puts
-  a blank canvas on every compose box in the app (a new request, a draft, a
-  clarify answer, a review reply, a comment thread, a deep-dive question) from
-  one place, with no per-composer wiring. The editor's button says which of the
+  message is sent)". The **New drawing** button that starts a blank canvas is
+  one of the compose box's format buttons (`comment-box.tsx`), which owns the
+  editor for both it and the strip's chips and provides that box's own
+  attachments as the sink — which is what puts a blank canvas on every compose
+  box in the app (a new request, a draft, a clarify answer, a review reply, a
+  comment thread, a deep-dive question) from one place, with no per-composer
+  wiring. The editor's button says which of the
   three things it is doing: "Copy to message" from a message, "Add to message"
   for one drawn from scratch, "Save" for one already on the composer.
 - `RequestDetail.tsx` / `ReviewView.tsx` — each provides its own composer as the

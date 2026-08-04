@@ -174,7 +174,8 @@ describe('the composer button', () => {
     await act(async () => {
       fireEvent.mouseUp(window);
     });
-    await user.click(await screen.findByText('Suggest change'));
+    // Icon-only on the format toolbar now, so the tooltip is its whole label.
+    await user.click(await screen.findByRole('button', { name: /Suggest a change/ }));
     expect((document.querySelector('.composer .rich-input') as HTMLElement).textContent).toContain(
       '```suggestion',
     );

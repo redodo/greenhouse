@@ -9,16 +9,16 @@ import { CodeCell } from './CodeView';
 import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight } from './lsp-peek';
 import SheetStack from './sheet-stack';
 import { fileTargetFor, type LspSource, type SheetEntry } from './sheets';
-import { AttachmentStrip, useAttachments } from './attachments';
+import { useAttachments } from './attachments';
 import { DrawingSinkProvider } from './drawing';
-import RichTextArea from './richtext';
+import CommentBox from './comment-box';
 import { DiffUnifiedIcon, DiffSplitIcon, CommentIcon } from './icons';
 import ChecksTab from './ChecksTab';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { summarize } from './textPreview';
 import CheckOutputSheet from './CheckOutputSheet';
 import { threadCodeMap, threadCodeFromDiff, type ThreadCode } from './thread-code';
-import { appendSuggestion, hasSuggestion, rangeTextFromDiff } from './suggestion';
+import { hasSuggestion, rangeTextFromDiff } from './suggestion';
 import { SplitButton } from './split-button';
 
 export type DiffLayout = 'unified' | 'split';
@@ -2388,27 +2388,22 @@ function CommentComposer({
   };
   return (
     <div className="composer">
-      <RichTextArea
+      <CommentBox
         autoFocus
         minRows={2}
         value={draft}
+        attach={draftAttach}
         placeholder={placeholder}
+        suggestion={suggestion}
         onChange={setDraft}
-        onFiles={draftAttach.addFiles}
         onSubmit={send}
       />
-      <AttachmentStrip attach={draftAttach} />
       <div>
-        <button onClick={send}>{buttonLabel}</button>
-        {suggestion?.length ? (
-          <button
-            className="suggest-btn"
-            title="Insert a suggestion block with these lines — the agent applies it verbatim"
-            onClick={() => setDraft((d) => appendSuggestion(d, suggestion))}
-          >
-            Suggest change
-          </button>
-        ) : null}
+        {/* The label says which lines it covers, so it's no handle for a test or
+            a capture to aim at — the class is. */}
+        <button className="composer-add" onClick={send}>
+          {buttonLabel}
+        </button>
         <button onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -2492,17 +2487,16 @@ function ReviewSubmitMenu({
       {open && (
         <div className="review-submit-pop" role="dialog" aria-label="Finish your review">
           <div className="rsp-head">Finish your review</div>
-          <RichTextArea
+          <CommentBox
             autoFocus
             className="note"
             minRows={3}
             placeholder="Optional review note"
             value={note}
+            attach={noteAttach}
             onChange={setNote}
-            onFiles={noteAttach.addFiles}
             onSubmit={send}
           />
-          <AttachmentStrip attach={noteAttach} />
           <div className="rsp-foot">
             <span className="rsp-pending">
               {pendingCount
@@ -2679,17 +2673,16 @@ export function ThreadCard({
 
       {!readOnly && (
         <div className="thread-reply">
-          <RichTextArea
+          <CommentBox
             minRows={1}
             placeholder="Reply… (drop a file or paste a screenshot to attach)"
             value={reply}
+            attach={replyAttach}
             onChange={setReply}
-            onFiles={replyAttach.addFiles}
             onSubmit={() => {
               if (!replying && (reply.trim() || !replyAttach.isEmpty)) sendReply();
             }}
           />
-          <AttachmentStrip attach={replyAttach} />
           <div className="thread-actions">
             <button onClick={sendReply} disabled={replying || (!reply.trim() && replyAttach.isEmpty)}>
               {replying ? 'Replying…' : 'Reply'}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Headless capture of a **suggested change** (design/review-view.md §8): comment
-# on a range in the review diff, let the composer's "Suggest change" button
+# on a range in the review diff, let the composer toolbar's "Suggest change" button
 # pre-fill a ```suggestion block with that range's current lines, edit one of
 # them, and post it — the comment renders as a two-side diff instead of a code
 # block. Same Xvfb + Electron + CDP mechanism as
@@ -107,7 +107,7 @@ await run(async (page) => {
 
   // 2. the button fills a fenced block with the range's CURRENT lines
   await caption('2 · Suggest change — pre-filled with those lines');
-  await page.clickSel('.suggest-btn');
+  await page.clickSel('.cb-tool[data-tool="suggestion"]');
   await page.wait(1000);
   await still('prefilled');
   await page.wait(700);
@@ -125,7 +125,7 @@ await run(async (page) => {
 
   // 4. posted: the comment renders as a two-side diff, not a code block
   await caption('4 · Posted — a proposed replacement the agent applies verbatim');
-  await page.clickSel('.composer button');
+  await page.clickSel('.composer-add');
   await page.waitFor(`!!document.querySelector('.md-suggestion')`, { what: 'the rendered suggestion' });
   await page.wait(1400);
   await still('posted');

@@ -435,8 +435,9 @@ out: it would be a protocol change to buy what the convention already gets.
 Three small pieces, all in `app/src/renderer/src/suggestion.ts` plus its two call
 sites:
 
-- **Writing one.** With a range selected, the composer's *Suggest change* button
-  inserts the block pre-filled with that range's **current** text (read out of
+- **Writing one.** With a range selected, the leftmost button on the composer's
+  format toolbar (*Suggest change*, `comment-box.tsx`) inserts the block
+  pre-filled with that range's **current** text (read out of
   the diff the app already holds), so the human edits lines instead of retyping
   them. A range the diff doesn't carry every line of (expanded context outside
   every hunk) gets no button rather than a block silently missing lines.

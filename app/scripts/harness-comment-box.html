@@ -1,0 +1,61 @@
+<!doctype html>
+<!--
+  Harness for the compose box (CommentBox in src/renderer/src/comment-box.tsx).
+  Like harness-thread-card.html it mounts the REAL component and loads the real
+  production stylesheet (src/renderer/src/styles.css) — the Write/Preview tabs,
+  the format toolbar, the editor and the attachment strip are the actual
+  production code, not a port. The referenced ./harness-comment-box.bundle.js is
+  built on the fly by scripts/screenshot-comment-box.sh (esbuild, gitignored
+  output); it is not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <!--
+      The same faces main.tsx loads, and only those: this harness is about text
+      formatting, and without them a **bold** run renders at the fallback's only
+      weight — indistinguishable from plain, which would make the capture lie
+      about the toolbar. (700 is deliberately absent here too, so <b> lands on
+      the 600 face exactly as it does in the app.)
+    -->
+    <link rel="stylesheet" href="../node_modules/@fontsource/ibm-plex-sans/400.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/ibm-plex-sans/500.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/ibm-plex-sans/600.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/ibm-plex-mono/400.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        width: 720px;
+        padding: 20px 24px 24px;
+      }
+      /* The step the capture is on (see harness-comment-box.tsx's Harness) —
+         a screencast doesn't render the cursor, so the gif has to say which
+         button was pressed. */
+      .harness-caption {
+        padding: 10px 24px;
+        font-size: 13px;
+        font-weight: 600;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+      }
+      .cap {
+        margin: 0 0 6px;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-comment-box.bundle.js"></script>
+  </body>
+</html>

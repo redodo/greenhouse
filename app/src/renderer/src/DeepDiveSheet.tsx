@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AttachmentStrip, useAttachments } from './attachments';
-import RichTextArea from './richtext';
+import { useAttachments } from './attachments';
+import CommentBox from './comment-box';
 import { SheetPanel, useSheets, type AskTarget, type SheetFrameProps } from './sheets';
 import type { RenderMarkdown } from './FileSheet';
 import type { SideQuestion } from './env';
@@ -171,18 +171,17 @@ export function DeepDivePanel({
       {error && <p className="dd-error">{error}</p>}
 
       <div className="dd-compose">
-        <RichTextArea
+        <CommentBox
           autoFocus
           minRows={2}
           value={draft}
+          attach={attach}
           placeholder={
             messages.length ? 'Reply… (drop a file or paste a screenshot to attach)' : 'Ask the agent about this…'
           }
           onChange={setDraft}
-          onFiles={attach.addFiles}
           onSubmit={send}
         />
-        <AttachmentStrip attach={attach} />
         <div className="dd-actions">
           <button onClick={send} disabled={sending || (!draft.trim() && attach.isEmpty)}>
             {sending ? 'Sending…' : 'Send'}

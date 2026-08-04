@@ -9,6 +9,7 @@ import {
   nextDrawingName,
   useDrawingModal,
 } from './drawing';
+import type { DrawingTarget } from './drawing';
 
 // Downscale + re-encode a picked/pasted screenshot so it stays well under the
 // exec argv limit once base64-encoded and embedded in a comment (the text
@@ -168,31 +169,53 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
 
 export type Attachments = ReturnType<typeof useAttachments>;
 
+// The drawing editor a compose box can open, for the two places one opens *from*
+// a compose box: the toolbar's drawing button (a new scene) and a `.excalidraw`
+// chip already on the strip (keep editing that one). One modal shared between
+// them, whose sink is this box's own attachment list — whatever sink an enclosing
+// surface provides for the chips in its message bodies, a drawing opened here
+// belongs here (which is also what makes a composer with no provider at all — a
+// new request, the review's own note box — work without one).
+export function useComposerDrawing(attach: Attachments): {
+  open: (target: DrawingTarget) => void;
+  openNew: () => void;
+  modal: React.ReactElement;
+} {
+  const drawing = useDrawingModal();
+  const sink = useMemo(() => ({ put: attach.put }), [attach.put]);
+  const names = attach.attachments.map((a) => a.name);
+  return {
+    open: drawing.open,
+    openNew: () => drawing.open({ url: null, name: nextDrawingName(names) }),
+    modal: <DrawingSinkProvider value={sink}>{drawing.modal}</DrawingSinkProvider>,
+  };
+}
+
 // The Slack-style preview row under a comment box: an image shows as a
 // thumbnail (click to enlarge), a regular file as a filename chip (no preview);
-// each has a remove button. Plus the one thing here that isn't a preview of
-// something already attached — the **New drawing** button, which is how a human
-// starts an Excalidraw scene of their own rather than only editing one the
-// agent sent (drawing.tsx). It lives here rather than in each composer's own
-// action row because every compose box in the app already renders this strip:
-// a new request, a draft, a clarify answer, a review reply, a comment thread
-// and a deep-dive question all get it from one place.
-export function AttachmentStrip({ attach }: { attach: Attachments }): React.ReactElement | null {
-  const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
-  const stripRef = useRef<HTMLDivElement>(null);
+// each has a remove button. Nothing here is an action of its own — starting a
+// drawing is a button on the box's own toolbar (comment-box.tsx), which is what
+// hands `onOpenDrawing` down for the one chip that *is* clickable.
+export function AttachmentStrip({
+  attach,
   // A `.excalidraw` chip on the strip reopens the editor on that drawing —
   // "click it again to keep editing, until the message is sent". Copying again
   // replaces this entry rather than adding another (useAttachments.put).
-  const drawing = useDrawingModal();
-  // A drawing opened *from this strip* belongs to this strip, whatever sink an
-  // enclosing surface provides for the chips in its message bodies — which is
-  // also what makes the composers with no provider at all (a new request, the
-  // review's own note box) work without one.
-  const sink = useMemo(() => ({ put: attach.put }), [attach.put]);
+  onOpenDrawing,
+}: {
+  attach: Attachments;
+  onOpenDrawing: (target: DrawingTarget) => void;
+}): React.ReactElement | null {
+  const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
   // The strip's image thumbnails (file chips have no preview), in strip order —
   // what ←/→ steps through once one is enlarged.
   const thumbs = (): HTMLImageElement[] =>
     Array.from(stripRef.current?.querySelectorAll<HTMLImageElement>('.attach-thumb img') ?? []);
+  // Nothing attached, nothing to preview: the strip used to always hold the
+  // "New drawing" button, so it was never empty — now that that lives on the
+  // toolbar, an empty strip is just a gap under the box.
+  if (attach.isEmpty) return null;
   return (
     <div className="attach-strip" ref={stripRef}>
       {attach.attachments.map((a) =>
@@ -203,7 +226,7 @@ export function AttachmentStrip({ attach }: { attach: Attachments }): React.Reac
             title={isDrawingName(a.name) ? `${a.name} — click to keep editing` : a.name}
             onClick={
               isDrawingName(a.name)
-                ? () => drawing.open({ url: a.url, name: a.name!, attachmentId: a.id })
+                ? () => onOpenDrawing({ url: a.url, name: a.name!, attachmentId: a.id })
                 : undefined
             }
           >
@@ -251,18 +274,6 @@ export function AttachmentStrip({ attach }: { attach: Attachments }): React.Reac
           </div>
         ),
       )}
-      <button
-        type="button"
-        className="attach-new-drawing"
-        title="Start an Excalidraw drawing and attach it to this message"
-        onClick={() =>
-          drawing.open({ url: null, name: nextDrawingName(attach.attachments.map((a) => a.name)) })
-        }
-      >
-        <DrawingIcon size={14} />
-        New drawing
-      </button>
-      <DrawingSinkProvider value={sink}>{drawing.modal}</DrawingSinkProvider>
       {enlarged && (
         <ImageModal
           src={enlarged.src}

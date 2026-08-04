@@ -541,6 +541,133 @@ export function DiffSplitIcon(): React.ReactElement {
   );
 }
 
+// --- comment-box format toolbar --------------------------------------------
+// The glyphs on the compose box's toolbar (comment-box.tsx). Every button there
+// is icon-only, so these carry the whole meaning of the action — the tooltip is
+// the only text. Drawn in the same stroked language as the rest of this file,
+// via one shared <svg> wrapper since there are a dozen of them at one size.
+function ToolIcon({ children }: { children: React.ReactNode }): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+// Insert a ```suggestion block (suggestion.ts) — GitHub's own "± in a box".
+export function SuggestChangeIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+      <path d="M12 7.4v5M9.5 9.9h5M9.5 16.6h5" />
+    </ToolIcon>
+  );
+}
+
+export function HeadingIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      <path d="M6.5 5v14M17.5 5v14M6.5 12h11" />
+    </ToolIcon>
+  );
+}
+
+// B, I and S are letterforms rather than pictures — outlined here rather than
+// set as SVG <text>, so they inherit the stroke weight of every other glyph in
+// the bar instead of the page's font.
+export function BoldIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      <path d="M8 5h4.6a3.4 3.4 0 0 1 0 6.8H8z" />
+      <path d="M8 11.8h5.4a3.6 3.6 0 0 1 0 7.2H8z" />
+    </ToolIcon>
+  );
+}
+
+export function ItalicIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      {/* Each serif is centred on its end of the slanted stem. Hung off-centre
+          instead — the top one left of the stem, the bottom one right — the three
+          strokes read as a zigzag rather than as one letter. */}
+      <path d="M11.8 5h6M6.2 19h6M14.8 5 9.2 19" />
+    </ToolIcon>
+  );
+}
+
+export function StrikethroughIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      {/* A whole S with the rule through it, not an S broken around the rule:
+          two half-bowls that have to meet where the line hides them never quite
+          look like they would have met. */}
+      <path d="M16 7.5C16 5.6 14.2 4 12 4S8 5.6 8 7.5c0 1.6 1.3 2.6 4 4.5 2.7 1.9 4 2.9 4 4.5 0 1.9-1.8 3.5-4 3.5s-4-1.6-4-3.5" />
+      <path d="M4 12h16" />
+    </ToolIcon>
+  );
+}
+
+export function QuoteIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      <path d="M5 5.5v13M10 8.5h9M10 12h9M10 15.5h5" />
+    </ToolIcon>
+  );
+}
+
+export function LinkIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      <path d="M9.6 14.4 14.4 9.6" />
+      <path d="M12.7 7.3 14.6 5.4a3.8 3.8 0 0 1 5.4 5.4l-1.9 1.9" />
+      <path d="M11.3 16.7 9.4 18.6a3.8 3.8 0 0 1-5.4-5.4l1.9-1.9" />
+    </ToolIcon>
+  );
+}
+
+export function BulletListIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      <path d="M9 6.5h11M9 12h11M9 17.5h11" />
+      {/* the bullets: zero-length strokes, rendered as dots by the round cap */}
+      <path d="M4.6 6.5h.01M4.6 12h.01M4.6 17.5h.01" />
+    </ToolIcon>
+  );
+}
+
+export function NumberListIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      <path d="M10 6.5h10M10 12h10M10 17.5h10" />
+      {/* 1 and 2 against the first and last row — a third numeral at this size
+          is a smudge, and two of them already say "ordered" */}
+      <path d="M3.1 5 4.5 4.1v4.8" />
+      <path d="M3 8.9h3" />
+      <path d="M2.9 15.4a1.45 1.45 0 0 1 2.6 1c0 1.1-2.6 1.8-2.6 2.8h3" />
+    </ToolIcon>
+  );
+}
+
+export function TaskListIcon(): React.ReactElement {
+  return (
+    <ToolIcon>
+      <path d="m3 7 2 2 4-4" />
+      <path d="m3 17 2 2 4-4" />
+      <path d="M13 6h8M13 12h8M13 18h8" />
+    </ToolIcon>
+  );
+}
+
 // Activity icons below are filled (not stroked, unlike the rest of this
 // file) — at the 14px they render in, a hairline outline all but disappears,
 // where a solid shape stays legible. Paths are Heroicons' MIT-licensed solid

@@ -6,8 +6,9 @@
 // Everything below the stub is production code: the REAL Markdown renderer
 // (which turns the agent message's `.excalidraw` attachment link into the chip
 // that opens), the REAL drawing editor (src/renderer/src/drawing.tsx →
-// DrawingCanvas.tsx), the REAL useAttachments/AttachmentStrip composer strip,
-// and the REAL DrawingSinkProvider tying "Copy to message" to this page's
+// DrawingCanvas.tsx), the REAL CommentBox compose box (its toolbar's drawing
+// button and its attachment strip), and the REAL DrawingSinkProvider tying
+// "Copy to message" to this page's
 // compose box. Only `window.api` is played by a stand-in: an in-memory
 // attachments store answering `readAttachmentText`/`saveAttachment` exactly as
 // the main process's handlers do.
@@ -18,7 +19,8 @@
 import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Markdown } from '../src/renderer/src/markdown';
-import { AttachmentStrip, useAttachments } from '../src/renderer/src/attachments';
+import { useAttachments } from '../src/renderer/src/attachments';
+import CommentBox from '../src/renderer/src/comment-box';
 import { DrawingSinkProvider } from '../src/renderer/src/drawing';
 import { installStubApi } from './lib/stub-api';
 
@@ -134,14 +136,13 @@ function Harness(): React.ReactElement {
         )}
 
         <section className="convo-composer">
-          <textarea
-            className="rich-input"
-            rows={3}
+          <CommentBox
+            minRows={3}
             placeholder="Reply to the agent…"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            attach={attach}
+            onChange={setText}
           />
-          <AttachmentStrip attach={attach} />
           <div className="clarify-actions">
             <button
               className="primary"

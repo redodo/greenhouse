@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Config, DraftPatch, Project, Task } from './env';
 import PathAutocomplete from './PathAutocomplete';
-import RichTextArea from './richtext';
-import { AttachmentStrip, splitAttachments, useAttachments } from './attachments';
+import CommentBox from './comment-box';
+import { splitAttachments, useAttachments } from './attachments';
 import { parseContextDirs } from './drafts';
 
 // Base-branch input with branch autocomplete against the project's repo. Same
@@ -403,18 +403,17 @@ export default function DraftDetail({
       </label>
 
       <label className="field-label">Description</label>
-      <RichTextArea
+      <CommentBox
         placeholder="Describe the feature to implement… (drop a file or paste a screenshot to attach)"
         value={requestText}
         minRows={5}
+        attach={requestAttach}
         onChange={(v) => {
           setRequestText(v);
           queueSave({ requestText: requestAttach.withAttachments(v) });
         }}
-        onFiles={requestAttach.addFiles}
         onSubmit={create}
       />
-      <AttachmentStrip attach={requestAttach} />
 
       <label className="field-label">Extra context directories (read-only)</label>
       {contextDirs.map((d) => (

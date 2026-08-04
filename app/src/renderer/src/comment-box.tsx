@@ -1,0 +1,233 @@
+import React, { useRef, useState } from 'react';
+import RichTextArea from './richtext';
+import type { RichTextCommands } from './richtext';
+import { AttachmentStrip, useComposerDrawing } from './attachments';
+import type { Attachments } from './attachments';
+import { Markdown } from './markdown';
+import { DrawingIcon } from './drawing';
+import { appendSuggestion } from './suggestion';
+import { chordLabel } from './shortkey-list';
+import {
+  BoldIcon,
+  BulletListIcon,
+  CodeIcon,
+  HeadingIcon,
+  ItalicIcon,
+  LinkIcon,
+  NumberListIcon,
+  QuoteIcon,
+  StrikethroughIcon,
+  SuggestChangeIcon,
+  TaskListIcon,
+} from './icons';
+
+// The compose box every free-text field in the app is: the rich editor
+// (richtext.tsx) with GitHub's chrome around it — a **Write / Preview** split and
+// a row of icon-only format buttons — plus the attachment strip below it. One
+// component so a new request, a draft, a clarify answer, a review comment, a
+// thread reply, the review note and a deep-dive question are all the same box
+// rather than seven arrangements of two.
+//
+// Every button writes **Markdown**, as the literal characters that go on the
+// wire (mcp-contract.md §4/§7): `**` around the selection, `### ` at the start of
+// the caret's line. So does each keyboard chord, through the same command — the
+// button and the chord are never two implementations of one format. Write shows
+// that source as typed, markers and all; Preview is the half that renders it.
+//
+// Preview uses the same renderer a posted comment does, so what it shows is
+// literally what will be shown. The editor stays mounted behind it (hidden, not
+// unmounted) — switching tabs is a glance, and an unmount would throw away the
+// caret and the undo history.
+
+type Tool =
+  | { sep: true }
+  | {
+      sep?: false;
+      /** Stable hook for a capture script or test to aim at (`data-tool`). */
+      id: string;
+      title: string;
+      icon: React.ReactElement;
+      run: () => void;
+    };
+
+export default function CommentBox({
+  value,
+  onChange,
+  attach,
+  placeholder,
+  className,
+  autoFocus,
+  minRows = 1,
+  onSubmit,
+  suggestion,
+}: {
+  value: string;
+  onChange: (md: string) => void;
+  /** This box's attachments — the strip below it, and where a drawing lands. */
+  attach: Attachments;
+  placeholder?: string;
+  /** Extra class for the editor itself (e.g. the review note's `note`). */
+  className?: string;
+  autoFocus?: boolean;
+  minRows?: number;
+  onSubmit?: () => void;
+  // The commented range's current text, when the caller has it (a review comment
+  // on code) — the leftmost button then offers a ```suggestion block pre-filled
+  // with those lines, so the human edits them instead of retyping (suggestion.ts).
+  // Absent or empty hides that button, which is every box that isn't on a range.
+  suggestion?: string[] | null;
+}): React.ReactElement {
+  const [tab, setTab] = useState<'write' | 'preview'>('write');
+  const editor = useRef<RichTextCommands | null>(null);
+  const drawing = useComposerDrawing(attach);
+
+  const tools: Tool[] = [
+    ...(suggestion?.length
+      ? ([
+          {
+            id: 'suggestion',
+            title: 'Suggest a change to these lines — the agent applies it verbatim',
+            icon: <SuggestChangeIcon />,
+            run: () => onChange(appendSuggestion(value, suggestion)),
+          },
+          { sep: true },
+        ] as Tool[])
+      : []),
+    {
+      id: 'heading',
+      title: 'Heading',
+      icon: <HeadingIcon />,
+      run: () => editor.current?.linePrefix('### '),
+    },
+    {
+      id: 'bold',
+      title: `Bold (${chordLabel('Mod+B')})`,
+      icon: <BoldIcon />,
+      run: () => editor.current?.inline('bold'),
+    },
+    {
+      id: 'italic',
+      title: `Italic (${chordLabel('Mod+I')})`,
+      icon: <ItalicIcon />,
+      run: () => editor.current?.inline('italic'),
+    },
+    {
+      id: 'strikethrough',
+      title: `Strikethrough (${chordLabel('Mod+Shift+X')})`,
+      icon: <StrikethroughIcon />,
+      run: () => editor.current?.inline('strike'),
+    },
+    {
+      id: 'quote',
+      title: 'Quote',
+      icon: <QuoteIcon />,
+      run: () => editor.current?.linePrefix('> '),
+    },
+    {
+      id: 'code',
+      title: `Code (${chordLabel('Mod+Shift+C')})`,
+      icon: <CodeIcon />,
+      run: () => editor.current?.inline('code'),
+    },
+    { id: 'link', title: 'Link', icon: <LinkIcon />, run: () => editor.current?.link() },
+    { sep: true },
+    {
+      id: 'bulleted-list',
+      title: 'Bulleted list',
+      icon: <BulletListIcon />,
+      run: () => editor.current?.linePrefix('- '),
+    },
+    {
+      id: 'numbered-list',
+      title: 'Numbered list',
+      icon: <NumberListIcon />,
+      run: () => editor.current?.linePrefix('1. '),
+    },
+    {
+      id: 'task-list',
+      title: 'Task list',
+      icon: <TaskListIcon />,
+      run: () => editor.current?.linePrefix('- [ ] '),
+    },
+    { sep: true },
+    {
+      id: 'drawing',
+      title: 'Add a drawing — an Excalidraw scene attached to this message',
+      icon: <DrawingIcon size={15} />,
+      run: drawing.openNew,
+    },
+  ];
+
+  return (
+    <>
+      <div className="comment-box">
+        <div className="cb-bar">
+          <div className="cb-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              className={tab === 'write' ? 'active' : ''}
+              aria-selected={tab === 'write'}
+              onClick={() => {
+                setTab('write');
+                editor.current?.focus();
+              }}
+            >
+              Write
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={tab === 'preview' ? 'active' : ''}
+              aria-selected={tab === 'preview'}
+              onClick={() => setTab('preview')}
+            >
+              Preview
+            </button>
+          </div>
+          <div className="cb-tools">
+            {tools.map((t, i) =>
+              t.sep ? (
+                <span className="cb-sep" key={`sep${i}`} aria-hidden="true" />
+              ) : (
+                <button
+                  type="button"
+                  key={t.id}
+                  className="cb-tool"
+                  data-tool={t.id}
+                  title={t.title}
+                  aria-label={t.title}
+                  // Nothing to format if the click takes the selection with it:
+                  // suppressing mousedown leaves the caret where it was.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={t.run}
+                  disabled={tab === 'preview'}
+                >
+                  {t.icon}
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+        <RichTextArea
+          ref={editor}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          className={`${className ?? ''}${tab === 'preview' ? ' cb-hidden' : ''}`}
+          autoFocus={autoFocus}
+          minRows={minRows}
+          onFiles={attach.addFiles}
+          onSubmit={onSubmit}
+        />
+        {tab === 'preview' && (
+          <div className="cb-preview msg-md" style={{ minHeight: `calc(${minRows} * 1.45em)` }}>
+            {value.trim() ? <Markdown source={value} /> : <p className="empty">Nothing to preview</p>}
+          </div>
+        )}
+      </div>
+      <AttachmentStrip attach={attach} onOpenDrawing={drawing.open} />
+      {drawing.modal}
+    </>
+  );
+}

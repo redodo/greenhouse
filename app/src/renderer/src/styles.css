@@ -4670,7 +4670,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   top: calc(100% + 6px);
   right: 0;
   z-index: 40;
-  width: 380px;
+  /* wide enough for the note box's format toolbar to sit on the tab row rather
+     than wrap under it (comment-box.tsx) */
+  width: 480px;
   max-width: 80vw;
   padding: 10px;
   background: var(--panel);
@@ -4685,10 +4687,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-weight: 600;
   margin-bottom: 8px;
 }
-.review-submit-pop .rich-input.note {
+.review-submit-pop .comment-box {
   margin: 0;
-  padding: 6px 8px;
   font-size: 12px;
+}
+.review-submit-pop .rich-input.note {
+  padding: 6px 8px;
   max-height: 30vh;
 }
 .review-submit-pop .attach-strip {
@@ -6127,6 +6131,117 @@ tr.hunk.gap-only td {
   margin-right: 6px;
 }
 
+/* The compose box (comment-box.tsx): the Write/Preview bar, the icon-only
+   format toolbar and the rich editor as one bordered field, so the tabs read as
+   two faces of the same box rather than chrome floating above it. Takes over the
+   border and the bottom margin the editor used to carry on its own. */
+.comment-box {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.comment-box:focus-within {
+  border-color: var(--accent);
+}
+/* The box shows the focus, so the editor inside it doesn't need the UA's ring
+   too — same split as the codebase search field above. */
+.comment-box .rich-input:focus {
+  outline: none;
+}
+.cb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 10px;
+  padding: 0 6px 0 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.cb-tabs {
+  display: flex;
+  gap: 2px;
+}
+/* Tabs, not buttons: no border of their own, and the active one is joined to the
+   field below it by carrying the field's background up over the bar's edge. */
+.cb-tabs button {
+  border: none;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  padding: 7px 13px;
+  font-size: 12px;
+}
+.cb-tabs button:hover:not(.active) {
+  color: var(--text);
+}
+.cb-tabs button.active {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--panel2);
+  border-bottom-color: var(--panel2);
+  margin-bottom: -1px;
+  box-shadow: inset -1px 0 0 var(--border);
+}
+/* the first tab is flush with the box's own left border — a side of its own
+   there would just double it */
+.cb-tabs button.active:not(:first-child) {
+  box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border);
+}
+/* The format buttons, right-aligned like GitHub's. Icon-only, so the tooltip is
+   the whole label — every one of them sets `title` and `aria-label`. */
+.cb-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+  padding: 3px 0;
+}
+.cb-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+.cb-tool:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel2);
+}
+.cb-tool:disabled {
+  opacity: 0.35;
+}
+.cb-sep {
+  width: 1px;
+  height: 15px;
+  margin: 0 4px;
+  background: var(--border);
+}
+/* Preview: the same renderer a posted comment uses, so it isn't an
+   approximation of the result — it is the result. */
+.cb-preview {
+  padding: 9px 11px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.cb-preview > :first-child {
+  margin-top: 0;
+}
+.cb-preview > :last-child {
+  margin-bottom: 0;
+}
+.rich-input.cb-hidden {
+  display: none;
+}
+
 /* Slack-style rich comment box (contentEditable; Markdown on the wire).
    Mirrors the shared input/textarea look below. */
 .rich-input {
@@ -6144,36 +6259,34 @@ tr.hunk.gap-only td {
   overflow-wrap: anywhere;
   cursor: text;
 }
+/* …minus the parts the box around it now owns. */
+.comment-box .rich-input {
+  border: none;
+  border-radius: 0;
+  margin: 0;
+}
 .rich-input:empty::before {
   content: attr(data-placeholder);
   color: var(--muted);
   opacity: 0.7;
   pointer-events: none;
 }
-/* the box shares --panel2 with the global code background — outline the chip */
-.rich-input code {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  padding: 0 4px;
-  border-radius: 5px;
-  font-size: 0.92em;
-}
 /* diff composer + thread replies live inside the mono diff table */
-.composer .rich-input,
-.thread-reply .rich-input {
+.composer .comment-box,
+.thread-reply .comment-box {
   font-family: var(--font-sans);
   font-size: 13px;
 }
-.composer .rich-input {
+.composer .comment-box {
   margin-bottom: 6px;
 }
-.thread-reply .rich-input {
+.thread-reply .comment-box {
   margin: 0;
 }
 .thread-reply .attach-strip {
-  margin: 0;
+  margin: 6px 0 0;
 }
-.convo-composer .rich-input {
+.convo-composer .comment-box {
   margin-bottom: 0;
 }
 .convo-composer .attach-strip {
@@ -6195,28 +6308,6 @@ tr.hunk.gap-only td {
   align-items: center;
   gap: 8px;
   margin: 0 0 10px;
-}
-/* "New drawing" (attachments.tsx): the one control on the strip that isn't a
-   preview of something already attached, so it reads as an action rather than a
-   tile. Deliberately the quietest thing on the compose box — it sits under
-   every one of them, including the inline review-comment replies where three
-   in a column would be all you saw, so it's a muted text action until hovered
-   rather than a bordered button. */
-.attach-new-drawing {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 4px;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  color: var(--muted);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-.attach-new-drawing:hover {
-  color: var(--accent);
-  background: var(--panel2);
 }
 .attach-thumb {
   position: relative;

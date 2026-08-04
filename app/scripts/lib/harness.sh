@@ -137,10 +137,16 @@ harness_start() {
 
 # Encode the frames a screencast left in $1 into the gif at $2, at $3 fps and $4
 # pixels wide (a generated palette, or the gradients band badly).
+#
+# $5 is paletteuse's dither mode, ffmpeg's own default when unset. Pass `none`
+# for a capture whose subject is flat panels rather than gradients — the default
+# error diffusion speckles a large flat dark background, which reads as noise
+# over a compose box or a sheet where there is no gradient for it to smooth.
 harness_gif() {
-  local framedir="$1" out="$2" fps="${3:-24}" width="${4:-900}"
+  local framedir="$1" out="$2" fps="${3:-24}" width="${4:-900}" dither="${5:-}"
   command -v ffmpeg >/dev/null || { echo "ffmpeg required for .gif output" >&2; exit 1; }
   ffmpeg -y -framerate "$fps" -i "$framedir/%05d.png" \
-    -vf "scale=$width:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" -loop 0 "$out" \
+    -vf "scale=$width:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse${dither:+=dither=$dither}" \
+    -loop 0 "$out" \
     >"/tmp/${HARNESS_NAME}-ffmpeg.log" 2>&1
 }

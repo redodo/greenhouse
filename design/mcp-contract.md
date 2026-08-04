@@ -694,7 +694,7 @@ it stays re-openable until the message is sent (re-opened from *there*, the same
 button reads "Save" — it updates that attachment rather than adding another); on send, the existing
 `mountEmbeddedAttachments` leg materializes it in the clone and the agent reads
 the reviewer's version as an ordinary file. The human can also start one
-themselves ("New drawing", on every compose box), so a `.excalidraw` attachment
+themselves (the drawing button on every compose box's format toolbar), so a `.excalidraw` attachment
 can arrive on a turn's prompt — including the very first one — without the agent
 having sent anything. The whole point of the format is that
 neither end needs a library to read it — it is documented JSON. See

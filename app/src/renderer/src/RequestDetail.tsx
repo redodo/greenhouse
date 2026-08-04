@@ -11,9 +11,9 @@ import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
-import { AttachmentStrip, useAttachments } from './attachments';
+import { useAttachments } from './attachments';
 import { DrawingSinkProvider } from './drawing';
-import RichTextArea from './richtext';
+import CommentBox from './comment-box';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
 
@@ -1758,7 +1758,7 @@ export default function RequestDetail({
               {/* replying hands the turn back to the agent */}
               {!conversationLoading && composerMode && (
                 <section className="convo-composer">
-                  <RichTextArea
+                  <CommentBox
                     minRows={3}
                     placeholder={
                       composerMode === 'answer'
@@ -1766,10 +1766,9 @@ export default function RequestDetail({
                         : 'Reply to the agent… sends any pending review comments and hands it the turn'
                     }
                     value={answer}
+                    attach={answerAttach}
                     onChange={setAnswer}
-                    onFiles={answerAttach.addFiles}
                   />
-                  <AttachmentStrip attach={answerAttach} />
                   <div className="clarify-actions">
                     <button className="primary" onClick={sendMessage} disabled={sending || !canSend}>
                       {sending

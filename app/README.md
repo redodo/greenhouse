@@ -321,12 +321,25 @@ column 2 of a line rather than column 0: the code cell's own "+" (add a comment)
 button overlays the first few pixels of every line, and a press there hits the
 button instead of placing a caret.
 `screenshot-suggestion.sh` captures a **suggested change** end to end
-(design/review-view.md §8): a gutter drag over two diff lines, the composer's
-"Suggest change" button filling a fenced block with those lines' current text, a
-real click-and-type edit inside the block, and the posted comment rendering as a
-two-side diff (`-prefilled.png` / `-edited.png` / `-posted.png` beside the gif).
+(design/review-view.md §8): a gutter drag over two diff lines, the composer
+toolbar's "Suggest change" button filling a fenced block with those lines' current
+text, a real click-and-type edit inside the block, and the posted comment
+rendering as a two-side diff (`-prefilled.png` / `-edited.png` / `-posted.png`
+beside the gif).
 The edit is aimed with a caret measured off the draft's own text — the composer is
 a contenteditable, so its lines have no selectors for `caretAt()` to aim at.
+`screenshot-comment-box.sh` captures the **compose box** itself
+(`comment-box.tsx`) — the Write/Preview split and the icon-only format toolbar —
+in the three shapes it takes (`-gallery.png`: a request description, the same
+text previewing, a review comment on a range with its extra *Suggest change*
+button), plus the driven sequence as `-write.png` / `-preview.png` or a gif:
+typing, a double-click on a word, Bold from the toolbar (which writes the `**`
+markers into the source), a second line marked as a bullet, then Preview. Two
+things its harness needs that a static one doesn't: Enter has to be dispatched
+**with `text: '\r'`** or Chromium treats it as a bare key event and never breaks
+the line, and its page links the same `@fontsource` faces `main.tsx` does —
+without them the emphasis the Preview half renders comes out at the fallback's
+only weight, so the capture couldn't show the two halves differing at all.
 `screenshot-file-rev.sh` drives one file sheet's own header — the
 revision selector on a task file (clone → the project's `main`) and the back
 control on the first sheet of a stack — writing `-open.png` / `-menu.png` /

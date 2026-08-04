@@ -74,13 +74,13 @@ describe('finishing a review', () => {
 
     expect(openButton().textContent, 'the pending comment is counted').toContain('Submit review (1)');
     expect(bar().querySelector('.rich-input'), 'no compose box in the bar').toBeNull();
-    expect(bar().querySelector('.attach-new-drawing'), 'and so no drawing button').toBeNull();
+    expect(bar().querySelector('.cb-tool'), 'and so no format toolbar').toBeNull();
 
     await user.click(openButton());
     const pop = document.querySelector('.review-submit-pop') as HTMLElement;
     expect(pop).not.toBeNull();
     expect(pop.querySelector('.rich-input'), 'the note lives in the form').not.toBeNull();
-    expect(pop.querySelector('.attach-new-drawing'), 'with its drawing button').not.toBeNull();
+    expect(pop.querySelector('.cb-tool[data-tool="drawing"]'), 'with its drawing button').not.toBeNull();
     expect(pop.textContent).toContain('1 pending comment');
 
     // Escape closes it again without submitting.
