@@ -4670,10 +4670,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   top: calc(100% + 6px);
   right: 0;
   z-index: 40;
-  /* wide enough for the note box's format toolbar to sit on the tab row rather
-     than wrap under it (comment-box.tsx) */
-  width: 480px;
-  max-width: 80vw;
+  /* Wide enough for the note box's format toolbar to sit on the tab row rather
+     than wrap under it (comment-box.tsx) — and wide enough with room to spare:
+     the bar needs ~452px (tabs 120 + gap 10 + eleven 26px tools with their
+     separators 316 + 6 padding), so 480px left 4px of slack and the 80vw cap
+     took even that away on a narrow or zoomed window, dropping the toolbar onto
+     a second row. The cap is the window itself for the same reason: at any width
+     the popover can have, it should be the toolbar's. */
+  width: 540px;
+  max-width: calc(100vw - 24px);
   padding: 10px;
   background: var(--panel);
   border: 1px solid var(--border);
