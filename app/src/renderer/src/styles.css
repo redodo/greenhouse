@@ -5685,6 +5685,17 @@ tr.hunk.gap-only td {
   background: var(--panel);
   padding: 8px 10px;
 }
+/* A comment card must not widen the diff table. The unified table is auto-layout,
+   so anything inside a cell that refuses to wrap — a fenced code block in the
+   comment's Markdown is the usual one — raises the column's min-content and
+   stretches the table past `.file`, which clips (never scrolls): the right-hand
+   part of the comment then simply can't be reached. Inline-size containment makes
+   the card size from the cell instead of the other way round; its own wide bits
+   scroll (`.md pre`) or break (`word-break` off the cell) inside it. The split
+   table has `table-layout: fixed` and never had the problem. */
+.thread-row td.code > * {
+  contain: inline-size;
+}
 
 /* ---- Review-bar diff-layout switch --------------------------------------- */
 /* A joined two-way button group (Unified | Split) — one click switches
