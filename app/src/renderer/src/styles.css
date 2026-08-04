@@ -4998,6 +4998,71 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .checkbox-field code {
   font-size: 11px;
 }
+/* One row of Configuration → Sounds: the action's switch on the left, its sound
+   picker and a play button right-aligned. The picker keeps a fixed width so the
+   three rows' controls line up however long the action's name is. */
+.sound-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.sound-row:last-of-type {
+  border-bottom: none;
+}
+.sound-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.sound-toggle input {
+  width: auto;
+  margin: 3px 0 0;
+}
+.sound-toggle .hint {
+  display: block;
+  margin: 2px 0 0;
+}
+.sound-row select {
+  width: 110px;
+  flex: none;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-family: inherit;
+}
+.sound-row select:disabled,
+.sound-play:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.sound-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sound-play:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent);
+}
 .merge.working {
   background: #223a5e;
   color: #9cc2f0;

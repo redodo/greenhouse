@@ -4,6 +4,7 @@ import PathAutocomplete from './PathAutocomplete';
 import CommentBox from './comment-box';
 import { splitAttachments, useAttachments } from './attachments';
 import { parseContextDirs } from './drafts';
+import { playActionSound } from './sounds';
 
 // Base-branch input with branch autocomplete against the project's repo. Same
 // widget as NewRequestWindow's, kept local to each compose surface (the two
@@ -342,6 +343,7 @@ export default function DraftDetail({
         effort,
         accountId,
       });
+      playActionSound('newRequest');
       // The task flips to QUEUED; the caller re-renders it as a normal task.
     } catch (e) {
       setStartError(e instanceof Error ? e.message : String(e));

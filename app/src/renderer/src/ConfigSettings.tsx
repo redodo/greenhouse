@@ -6,6 +6,16 @@ import { useClosing } from './exit-anim';
 import { MONO_FONTS, resolveMonoFont } from './monoFonts';
 import { MAIN_FONTS, resolveMainFont } from './mainFonts';
 import { THEME_OPTIONS, themeSwatch } from './themes';
+import {
+  DEFAULT_SOUND_PREFS,
+  playSound,
+  readSoundPrefs,
+  SOUND_ACTIONS,
+  SOUND_OPTIONS,
+  type SoundId,
+  type SoundPrefs,
+} from './sounds';
+import { SpeakerIcon } from './icons';
 
 const MODE_OPTIONS: { key: string; label: string; hint: string }[] = [
   { key: 'dark', label: 'Dark', hint: 'Dark surfaces' },
@@ -31,6 +41,7 @@ const SECTIONS: { key: string; label: string }[] = [
   { key: 'agent', label: 'Agent settings' },
   { key: 'review', label: 'Code review' },
   { key: 'fonts', label: 'Fonts and theme' },
+  { key: 'sounds', label: 'Sounds' },
   { key: 'development', label: 'Development' },
 ];
 
@@ -65,6 +76,7 @@ function ConfigForm({
   const [defaultTerminal, setDefaultTerminal] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
   const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
+  const [sounds, setSounds] = useState<SoundPrefs>(DEFAULT_SOUND_PREFS);
   const [devMode, setDevMode] = useState(false);
   const [heapSnapshotOnOom, setHeapSnapshotOnOom] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -87,6 +99,7 @@ function ConfigForm({
       setMonoFont(c.settings.monoFont || '');
       setTerminalCommand(c.settings.terminalCommand || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
+      setSounds(readSoundPrefs(c.settings));
       setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
       setDevMode(c.settings.devMode === true);
       setHeapSnapshotOnOom(c.settings.heapSnapshotOnOom === true);
@@ -184,6 +197,17 @@ function ConfigForm({
   const chooseMainFont = async (f: string) => {
     setMainFont(f);
     const c = await window.api.saveSettings({ mainFont: f });
+    setConfig(c);
+  };
+
+  // Apply-immediately: every window caches these on config:updated (sounds.ts's
+  // installSounds), so the next request/comment/submission already sounds like
+  // this. `preview` plays what was just picked — the only way to know what a
+  // name means is to hear it.
+  const chooseSound = async (patch: Partial<SoundPrefs>, preview?: SoundId) => {
+    setSounds((prev) => ({ ...prev, ...patch }));
+    if (preview) playSound(preview);
+    const c = await window.api.saveSettings(patch);
     setConfig(c);
   };
 
@@ -490,6 +514,67 @@ function ConfigForm({
                   </span>
                 </span>
               </label>
+            </>
+          )}
+
+          {section === 'sounds' && (
+            <>
+              <p className="hint">
+                A short sound at the moments worth hearing about — uncheck one to silence just
+                that action, or pick a different sound for it. Applies immediately; choosing a
+                sound plays it.
+              </p>
+              {SOUND_ACTIONS.map((a) => {
+                const enabled = sounds[a.enabledKey];
+                const id = sounds[a.soundKey];
+                return (
+                  <div className="sound-row" key={a.key}>
+                    <label className="sound-toggle">
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        onChange={(e) =>
+                          chooseSound(
+                            { [a.enabledKey]: e.target.checked } as Partial<SoundPrefs>,
+                            e.target.checked ? id : undefined,
+                          )
+                        }
+                      />
+                      <span>
+                        {a.label}
+                        <span className="hint">{a.hint}</span>
+                      </span>
+                    </label>
+                    <select
+                      value={id}
+                      disabled={!enabled}
+                      aria-label={`Sound for ${a.label.toLowerCase()}`}
+                      onChange={(e) =>
+                        chooseSound(
+                          { [a.soundKey]: e.target.value as SoundId } as Partial<SoundPrefs>,
+                          e.target.value as SoundId,
+                        )
+                      }
+                    >
+                      {SOUND_OPTIONS.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="sound-play"
+                      disabled={!enabled}
+                      title="Play"
+                      aria-label={`Play ${a.label.toLowerCase()} sound`}
+                      onClick={() => playSound(id)}
+                    >
+                      <SpeakerIcon />
+                    </button>
+                  </div>
+                );
+              })}
             </>
           )}
 

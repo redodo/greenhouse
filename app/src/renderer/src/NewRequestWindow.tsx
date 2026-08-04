@@ -3,6 +3,7 @@ import type { Config, Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import CommentBox from './comment-box';
 import { useAttachments } from './attachments';
+import { playActionSound } from './sounds';
 
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
@@ -218,7 +219,13 @@ export default function NewRequestWindow({
         effort: effort || undefined,
         accountId: accountId || undefined,
       });
-      window.close(); // task shows up in the main inbox via the broadcast
+      // Closing tears this window's AudioContext down with it, so give the sound
+      // the ~150ms it needs first. 0 = nothing is playing (switched off, or no
+      // audio at all) and the window closes as immediately as it always did.
+      const sounding = playActionSound('newRequest');
+      // task shows up in the main inbox via the broadcast either way
+      if (sounding) setTimeout(() => window.close(), sounding);
+      else window.close();
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : String(e));
     } finally {

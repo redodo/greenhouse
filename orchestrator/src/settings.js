@@ -32,6 +32,16 @@ const DEFAULTS = {
   // and does the spawning (app/src/main/terminal.ts).
   terminalCommand: '',
   monoLigatures: true,
+  // UI sounds, one pair per action (app/src/renderer/src/sounds.ts): whether it
+  // makes a sound, and which of the synthesized set it plays. Two keys rather
+  // than "'' means off" so switching one off keeps the sound it was set to. The
+  // sounds themselves are the renderer's business — nothing here plays them.
+  soundNewRequest: 'bubble',
+  soundNewRequestEnabled: true,
+  soundReadyForReview: 'jingle',
+  soundReadyForReviewEnabled: true,
+  soundNewComment: 'ping',
+  soundNewCommentEnabled: true,
   devMode: false,
   // Spawn the orchestrator server with --heapsnapshot-near-heap-limit=1, so a
   // "JavaScript heap out of memory" death leaves a .heapsnapshot naming what held

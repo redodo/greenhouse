@@ -20,6 +20,7 @@ import CheckOutputSheet from './CheckOutputSheet';
 import { threadCodeMap, threadCodeFromDiff, rangeCodeFromDiff, type ThreadCode } from './thread-code';
 import { hasSuggestion, type SuggestionBase } from './suggestion';
 import { SplitButton } from './split-button';
+import { playActionSound } from './sounds';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -889,6 +890,7 @@ export default function ReviewView({
         startLine:
           composing.level !== 'file' && composing.start < composing.end ? composing.start : undefined,
       });
+      playActionSound('newComment');
       setComposing(null);
       load();
     },
@@ -985,6 +987,7 @@ export default function ReviewView({
     setBusy('submitting');
     try {
       await window.api.submitReview(taskId, note);
+      playActionSound('newComment');
     } finally {
       setBusy('');
       load();
@@ -1131,6 +1134,7 @@ export default function ReviewView({
                         buttonLabel="Add comment"
                         onAdd={async (body) => {
                           await window.api.addComment({ taskId, side: 'RIGHT', body, commit: c.sha });
+                          playActionSound('newComment');
                           setComposingCommit(null);
                           load();
                         }}
@@ -2573,6 +2577,7 @@ export function ThreadCard({
     setReplying(true);
     try {
       await window.api.replyToThread(taskId, thread.id, body);
+      playActionSound('newComment');
       setReply('');
       replyAttach.clear();
     } finally {

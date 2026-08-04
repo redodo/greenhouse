@@ -522,6 +522,14 @@ export type AppSettings = {
   monoFont: string;
   terminalCommand: string;
   monoLigatures: boolean;
+  // Per-action UI sounds — see sounds.ts's SOUND_ACTIONS, which names these
+  // keys; the ids are SoundId values ('bubble', 'ping', …).
+  soundNewRequest: string;
+  soundNewRequestEnabled: boolean;
+  soundReadyForReview: string;
+  soundReadyForReviewEnabled: boolean;
+  soundNewComment: string;
+  soundNewCommentEnabled: boolean;
   devMode: boolean;
   heapSnapshotOnOom: boolean;
   lastProjectId: string;

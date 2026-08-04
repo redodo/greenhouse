@@ -4,6 +4,7 @@ import CommentBox from './comment-box';
 import { SheetPanel, useSheets, type AskTarget, type SheetFrameProps } from './sheets';
 import type { RenderMarkdown } from './FileSheet';
 import type { SideQuestion } from './env';
+import { playActionSound } from './sounds';
 
 // "Deep dive: ask the agent about this" — the chat half of a side question
 // (design/review-view.md §7). The reviewer selects a span of code anywhere code
@@ -115,6 +116,7 @@ export function DeepDivePanel({
         snippet: target.text,
         body,
       });
+      playActionSound('newComment');
       setDraft('');
       attach.clear();
       await load();

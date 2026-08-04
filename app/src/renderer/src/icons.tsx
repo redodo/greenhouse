@@ -541,6 +541,27 @@ export function DiffSplitIcon(): React.ReactElement {
   );
 }
 
+// Play button beside each sound picker in Configuration → Sounds: a speaker
+// with two waves, so "hear this one" reads without a label.
+export function SpeakerIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M11 5 6.5 9H3.5v6h3L11 19V5Z" />
+      <path d="M15 9.5a3.5 3.5 0 0 1 0 5M17.8 6.8a7 7 0 0 1 0 10.4" />
+    </svg>
+  );
+}
+
 // --- comment-box format toolbar --------------------------------------------
 // The glyphs on the compose box's toolbar (comment-box.tsx). Every button there
 // is icon-only, so these carry the whole meaning of the action — the tooltip is

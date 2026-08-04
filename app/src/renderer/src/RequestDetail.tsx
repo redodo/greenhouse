@@ -16,6 +16,7 @@ import { DrawingSinkProvider } from './drawing';
 import CommentBox from './comment-box';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
+import { playActionSound } from './sounds';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -1435,6 +1436,7 @@ export default function RequestDetail({
       const body = answerAttach.withAttachments(answer);
       if (composerMode === 'answer') await window.api.answerClarification(task.id, body);
       else await window.api.submitReview(task.id, body || undefined);
+      playActionSound('newComment');
       setAnswer('');
       answerAttach.clear();
     } finally {

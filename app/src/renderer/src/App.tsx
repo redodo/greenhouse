@@ -20,6 +20,7 @@ import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
 import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
+import { playActionSound } from './sounds';
 import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon } from './icons';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
@@ -752,6 +753,13 @@ export default function App(): React.ReactElement {
         // nothing to lose: its snapshot is newer than any event that can still
         // arrive ahead of it.
         if (tasksLoaded) applyTaskUpdate(data as TaskUpdate);
+      } else if (name === 'task:ready_for_review') {
+        // The main window is the one place this can sound: the event is
+        // broadcast to every open window (see the main process's client.on
+        // 'event'), and popouts only exist alongside this one — closing it
+        // closes them — so playing it here is exactly once per submission,
+        // whichever window the human is actually looking at.
+        playActionSound('readyForReview');
       } else if (name === 'task:usage') mergeUsage(data as TaskUsage);
       else if (name === 'token:updated') setToken(data as TokenStatus);
       else if (name === 'config:updated') {

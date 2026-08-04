@@ -270,8 +270,18 @@ bash scripts/screenshot-lsp-setup.sh out.png                         # the peek'
 bash scripts/screenshot-claude-update.sh out.png                      # the sidebar's Claude Code version rail glyph in each of its three states
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
+bash scripts/screenshot-sounds.sh out.png                            # Configuration → Sounds: the three per-action switches, one switched off, and the live demo's poster
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
+
+`screenshot-sounds.sh`'s subject is the one thing a still can't carry, so its
+harness is also served live — `bash scripts/serve-sounds-demo.sh 30000` (the
+`serve_preview` shape, bound `0.0.0.0`) puts the same real Configuration section
+on a page with a button per action, each firing the very `playActionSound()` the
+app's own call sites do, so the sounds can be *heard* and switched off. The
+sounds are synthesized in `sounds.ts` (oscillators + envelopes, no audio files);
+rendering each through an `OfflineAudioContext` is how you check one is audible
+and not clipping without listening.
 
 `screenshot-deep-dive.sh` drives the selection as real CDP mouse
 press/move/release rather than a scripted `Selection` call, so the gesture it
