@@ -577,6 +577,16 @@ nothing to steer agents at (installing one on demand is still fine for a task th
 needs it, same "most tasks never need this" call already made for gopls/rust-analyzer); don't
 write nudges naming Mermaid/PlantUML/Structurizr, which aren't there.
 
+What the base image *does* install is the one **rasterizer** an SVG-authoring turn needs for
+itself: `rsvg-convert` (librsvg2-bin). "Never rasterize" is about what gets attached, but an
+agent still has to see what it drew, and the Read tool takes raster images only — so the turn
+converts either way. Left uninstalled it probes for one, finds nothing, and falls back to
+scripting Playwright's chromium (~220ms a render against rsvg-convert's ~95ms, and a naive
+`fullPage` screenshot of a `file://` SVG hangs to Playwright's 30s timeout — the script, not the
+milliseconds, is what that costs). The prompt guardrail names the command so the probing stops.
+This one is base-image rather than per-project, unlike the language servers, because the diagram
+nudge itself is handed to every project's agent.
+
 Because the raster path is the one that's habitual, both the guardrails
 (`orchestrator/src/prompts.js`) and every image-bearing field's own description in
 `mcp-server/server.js` (one shared `IMAGE_ATTACH_NOTE`) say explicitly that `svg` is a supported

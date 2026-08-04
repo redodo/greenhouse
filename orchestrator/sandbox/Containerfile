@@ -31,8 +31,24 @@ RUN npm install -g playwright @playwright/test \
 # GTK/NSS/DRM stack, but not these two) — baked in so an agent asked to
 # screenshot an Electron app (e.g. this repo's own app/) doesn't have to
 # apt-get install them mid-task every time.
+#
+# `rsvg-convert` (librsvg2-bin) rides along for the *inverse* of the attachment
+# rule: an agent must attach a diagram as the `.svg` itself and never rasterize
+# it (design/mcp-contract.md §7), but it still can't *look* at what it drew —
+# the Read tool takes raster images only — so every SVG-authoring turn rasters
+# one anyway, just for itself. Without a rasterizer installed that turn goes
+# looking, finds nothing (`which rsvg-convert inkscape convert magick`), and
+# settles for driving Playwright's chromium through a script it has to write:
+# ~220ms/render against rsvg-convert's ~95ms, and the script is the real cost —
+# a plain `page.screenshot({fullPage:true})` over a `file://` SVG hangs until
+# Playwright's 30s timeout, which is a turn's worth of tokens spent on nothing.
+# librsvg is the cheap end of the options (~16MB with its lib, vs ImageMagick's
+# ~30MB + delegates or a cairosvg venv) and needs no toolchain: one command,
+# `rsvg-convert -w 1200 x.svg -o x.png`. Base image, not a project's
+# `.greenhouse/Containerfile`, because the diagram nudge in prompts.js is
+# handed to every project's agent, not this repo's.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      libgtk-3-0 libxss1 \
+      libgtk-3-0 libxss1 librsvg2-bin \
     && rm -rf /var/lib/apt/lists/*
 
 # scc (https://github.com/boyter/scc) — the code counter behind the Codebase

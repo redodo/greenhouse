@@ -114,7 +114,10 @@ export function buildPrompt(reason, task, extra = {}) {
     `gif and \`svg\` are all supported, so anything you authored as vector — a diagram, an icon, ` +
     `an illustration — is attached as the \`.svg\` file itself. Never rasterize an SVG you ` +
     `already have (or render it in a browser to screenshot it): it renders directly in the ` +
-    `review and stays sharp when the human zooms in. For the interactive case, ` +
+    `review and stays sharp when the human zooms in. To check an SVG you just wrote actually ` +
+    `looks right, \`rsvg-convert -w 1200 x.svg -o /tmp/x.png\` is installed and is the tool for ` +
+    `it — don't script a browser for that; the PNG is for your eyes only, the \`.svg\` is still ` +
+    `what you attach. For the interactive case, ` +
     `use \`serve_preview\` (non-terminal, before ` +
     `submit_for_review) to give the human a launchable live demo embedded in the review — ` +
     `pass a \`command\` that starts a server bound to 0.0.0.0 on a port in 30000-30010 (that ` +

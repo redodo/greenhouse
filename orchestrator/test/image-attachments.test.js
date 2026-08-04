@@ -1,10 +1,12 @@
 // The in-container MCP server's image pre-validation (design/mcp-contract.md §7),
 // specifically the vector case: an SVG is a first-class attachment type and an
-// agent that already has one must not feel pushed to rasterize it. Both halves
-// are checked here — the validator accepts a real `.svg`, and every free-text
+// agent that already has one must not feel pushed to rasterize it. Three halves
+// are checked here — the validator accepts a real `.svg`, every free-text
 // field that takes an image says `svg` is supported and that rasterizing is
 // wrong (the descriptions used to show `.png` only, and agents duly rendered
-// SVGs through a browser to screenshot them).
+// SVGs through a browser to screenshot them), and the rasterizer the guardrails
+// point at for the one legitimate conversion (looking at your own drawing) is
+// actually installed in the image.
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 //
@@ -16,8 +18,10 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildPrompt } from '../src/prompts.js';
 
 const SRC = new URL('../sandbox/mcp-server/server.js', import.meta.url).pathname;
+const CONTAINERFILE = new URL('../sandbox/Containerfile', import.meta.url).pathname;
 let root;
 let serverJs;
 
@@ -95,4 +99,26 @@ test('every image-bearing field says svg is supported and must not be rasterized
   }
   const poster = result.tools.find((t) => t.name === 'serve_preview').inputSchema.properties.poster;
   assert.match(poster.description, /svg/);
+});
+
+// "Never rasterize" governs what gets *attached*; an agent still has to see the
+// SVG it just wrote, and the Read tool takes raster images only. So the base
+// image installs one rasterizer and the guardrails name it, instead of every
+// such turn probing for tools and then scripting a browser. Pinned as a pair on
+// purpose: a prompt naming a tool the Containerfile doesn't install is the exact
+// drift this doc/image pairing already hit once (nudges naming a Structurizr
+// install that commit 7c027ea never landed).
+test('the base image installs the rasterizer the guardrails name', () => {
+  assert.match(
+    fs.readFileSync(CONTAINERFILE, 'utf8'),
+    /librsvg2-bin/,
+    'the base sandbox image installs librsvg2-bin, which provides rsvg-convert',
+  );
+  const prompt = buildPrompt('initial', {
+    id: 'ras00001',
+    base_branch: 'main',
+    request_text: 'draw me a diagram',
+  });
+  assert.match(prompt, /rsvg-convert/, 'the guardrails name the command to use');
+  assert.match(prompt, /Never rasterize an SVG you\s+already have/, 'without weakening the rule');
 });
