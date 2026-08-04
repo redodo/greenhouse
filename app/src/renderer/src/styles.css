@@ -7836,7 +7836,10 @@ code {
 }
 /* GitHub-style expand-context controls inside a snippet: ⇈ reveals lines above
    the peeked window, ⇊ below. Sticky so they stay put as a wide line scrolls
-   horizontally under them. */
+   horizontally under them. Square (like the diff's own `.expand-btn`): these are
+   full-bleed bands across the top and bottom of the snippet box, and the button
+   radius they'd otherwise inherit read as a pill floating inside it. The box
+   clips them to its own rounded corners, so squaring them can't spill out. */
 .lsp-snippet-expand {
   position: sticky;
   left: 0;
@@ -7845,6 +7848,7 @@ code {
   margin: 0;
   padding: 1px 0;
   border: none;
+  border-radius: 0;
   background: var(--panel2);
   color: var(--accent);
   font-size: 10px;
