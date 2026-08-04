@@ -1,4 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, screen, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  Notification,
+  protocol,
+  screen,
+  shell,
+} from 'electron';
 import { join } from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -7,6 +18,7 @@ import { randomUUID } from 'crypto';
 import icon from '../../resources/icon.png?asset';
 import { DIAGNOSTIC_DIR, OrchestratorClient, ServerExit } from './orchestrator-client';
 import { resolveHomeDir } from './home-dir';
+import { ATTACHMENT_MIME, attachmentFile, attachmentsDir, imageBytes } from './attachment-store';
 import { defaultTerminalCommand, launchTerminal } from './terminal';
 import { installNarration, narrationStatus, speak, type NarrationStatus } from './narrate';
 
@@ -87,21 +99,10 @@ const singleInstanceLock: Promise<boolean> = new Promise((resolve) => {
   attempt();
 });
 
-// The orchestrator copies each image an agent attaches out of its container
-// into <homeDir>/attachments as `{uuid}.{ext}` and rewrites the message
-// Markdown to `attachment://img/<name>` (see orchestrator attachments.js). Serve
-// that store over a privileged `attachment:` scheme so the renderer's <img> can
-// load an attachment straight from disk under the img-src CSP — no base64
-// inlined in the DB or the IPC payload. Must be registered before app-ready.
-const attachmentsDir = process.env.GREENHOUSE_ATTACHMENTS_DIR || path.join(resolveHomeDir(), 'attachments');
-const ATTACHMENT_MIME: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-};
+// The agent's attachments (attachment-store.ts) are served over a privileged
+// `attachment:` scheme so the renderer's <img> can load one straight from disk
+// under the img-src CSP — no base64 inlined in the DB or the IPC payload. Must
+// be registered before app-ready.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'attachment', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
@@ -189,8 +190,82 @@ function enableForceReload(win: BrowserWindow): void {
   });
 }
 
+// Ask for a destination and write those bytes there. A cancelled dialog and an
+// unwritable path are both just "no file saved" — the alternative is an error
+// dialog for something the human can see didn't happen.
+async function saveImageAs(win: BrowserWindow, src: string): Promise<void> {
+  const image = await imageBytes(src);
+  if (!image) return;
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: `image.${image.ext}`,
+    filters: [{ name: 'Image', extensions: [image.ext] }],
+  });
+  if (canceled || !filePath) return;
+  try {
+    await fs.promises.writeFile(filePath, image.data);
+  } catch {
+    /* best-effort */
+  }
+}
+
+// The window's right-click menu. Chromium has no default one (Electron doesn't
+// ship a context menu), so every entry is built here, per event — nothing is
+// cached, so dev mode toggling and the clicked target both take effect
+// immediately, and with nothing applicable no menu pops up at all.
+//
+// - On an image: **Copy** copies the bitmap itself to the system clipboard, for
+//   pasting a screenshot an agent attached (or one a human pasted) into
+//   something else. `copyImageAt` takes the *decoded* image at that point, so it
+//   works the same for an `attachment://` src and an inline `data:` URI without
+//   us having to read either back. **Save image as…** does need the bytes, hence
+//   attachment-store.ts's imageBytes.
+// - On a link: **Copy link**. Only real `<a href>`s reach this, which in the app
+//   means only http(s) ones (markdown.tsx renders every internal reference —
+//   doc, drawing, request — as a <button>), so there's no `attachment://` UUID
+//   to put on the clipboard by accident.
+// - In a text field: the **Cut/Copy/Paste/Select all** the compose box has only
+//   had by keyboard until now, as Electron's editing roles, enabled off
+//   Chromium's own `editFlags` for the field (a read-only input offers no Paste).
+// - Elsewhere with text selected: **Copy** that selection.
+// - **Inspect Element** only when dev mode is on — see enableDevToolsGuard.
+function enableContextMenu(win: BrowserWindow): void {
+  const wc = win.webContents;
+  wc.on('context-menu', (_event, params) => {
+    const items: Electron.MenuItemConstructorOptions[] = [];
+    const group = (...added: Electron.MenuItemConstructorOptions[]): void => {
+      if (items.length) items.push({ type: 'separator' });
+      items.push(...added);
+    };
+    if (params.mediaType === 'image' && params.srcURL) {
+      group(
+        { label: 'Copy', click: () => wc.copyImageAt(params.x, params.y) },
+        { label: 'Save image as…', click: () => void saveImageAs(win, params.srcURL) },
+      );
+    }
+    if (/^https?:\/\//i.test(params.linkURL)) {
+      group({ label: 'Copy link', click: () => clipboard.writeText(params.linkURL) });
+    }
+    const flags = params.editFlags;
+    if (params.isEditable) {
+      group(
+        { role: 'cut', enabled: flags.canCut },
+        { role: 'copy', enabled: flags.canCopy },
+        { role: 'paste', enabled: flags.canPaste },
+        { role: 'selectAll', enabled: flags.canSelectAll },
+      );
+    } else if (params.selectionText) {
+      group({ role: 'copy', enabled: flags.canCopy });
+    }
+    if (devModeEnabled) {
+      group({ label: 'Inspect Element', click: () => wc.inspectElement(params.x, params.y) });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup();
+  });
+}
+
 // DevTools are off by default (dev mode disabled): block the keyboard
-// shortcuts that open them and drop the right-click "Inspect Element" entry.
+// shortcuts that open them. The matching right-click "Inspect Element" entry
+// lives in enableContextMenu above.
 // Reads devModeEnabled live on every event, so toggling the setting takes
 // effect immediately for already-open windows too.
 //
@@ -209,12 +284,6 @@ function enableDevToolsGuard(win: BrowserWindow): void {
     if (input.key !== 'F12' && !toggleCombo) return;
     event.preventDefault();
     if (devModeEnabled) wc.toggleDevTools();
-  });
-  wc.on('context-menu', (event, params) => {
-    if (!devModeEnabled) return;
-    Menu.buildFromTemplate([
-      { label: 'Inspect Element', click: () => wc.inspectElement(params.x, params.y) },
-    ]).popup();
   });
 }
 
@@ -330,6 +399,7 @@ function createWindow(): void {
   if (saved?.isMaximized) mainWin.maximize();
   else if (saved?.isMinimized) mainWin.minimize();
   enableZoom(mainWin);
+  enableContextMenu(mainWin);
   enableDevToolsGuard(mainWin);
   enableForceReload(mainWin);
   loadRenderer(mainWin);
@@ -379,6 +449,7 @@ function spawnWindow(
   }
   const win = new BrowserWindow(winOpts);
   enableZoom(win);
+  enableContextMenu(win);
   enableDevToolsGuard(win);
   enableForceReload(win);
   win.once('ready-to-show', () => {
@@ -479,20 +550,14 @@ app.whenReady().then(async () => {
   // bundle), so set it explicitly for dev/unpackaged runs.
   app.dock?.setIcon(icon);
 
-  // Serve attachment://img/<name> from the attachments store. Names are only
-  // ever `<uuid>.<ext>`, so require exactly that shape: no path separators, no
-  // `..`, nothing to traverse with. (URL parsing already collapses `../` and
-  // basename() strips any leading path, but this is the explicit guarantee.)
+  // Serve attachment://img/<name> from the attachments store (attachmentFile
+  // above is what keeps `<name>` from escaping it).
   protocol.handle('attachment', async (request) => {
     try {
-      const name = path.basename(new URL(request.url).pathname);
-      if (!/^[a-f0-9-]+\.[a-z0-9]+$/i.test(name)) return new Response(null, { status: 400 });
-      const file = path.join(attachmentsDir, name);
-      if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) {
-        return new Response(null, { status: 403 });
-      }
+      const file = attachmentFile(request.url);
+      if (!file) return new Response(null, { status: 400 });
       const data = await fs.promises.readFile(file);
-      const mime = ATTACHMENT_MIME[path.extname(name).toLowerCase()] || 'application/octet-stream';
+      const mime = ATTACHMENT_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
       return new Response(new Uint8Array(data), { headers: { 'Content-Type': mime } });
     } catch {
       return new Response(null, { status: 404 });
@@ -563,25 +628,15 @@ app.whenReady().then(async () => {
   // handler, narrowed to those types so this can't be used to slurp any other
   // attachment's bytes as text.
   ipcMain.handle('read-attachment-text', async (_e, url: string) => {
-    let name: string;
-    try {
-      name = path.basename(new URL(url).pathname);
-    } catch {
-      throw new Error('not an attachment URL');
-    }
-    if (!/^[a-f0-9-]+\.(md|markdown|excalidraw)$/i.test(name))
-      throw new Error('not a readable text attachment');
-    const file = path.join(attachmentsDir, name);
-    if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) {
-      throw new Error('outside the attachments store');
-    }
+    const file = attachmentFile(url, /^[a-f0-9-]+\.(md|markdown|excalidraw)$/i);
+    if (!file) throw new Error('not a readable text attachment');
     const text = await fs.promises.readFile(file, 'utf8');
     // The copy-out already caps a doc at 1 MB; belt-and-braces so a hand-placed
     // file can't wedge the renderer with tens of MB of Markdown. A drawing is
     // JSON, so the same clamp would hand back a scene that parses as garbage —
     // it fails loudly instead, and the editor says the file couldn't be read.
     if (text.length <= 1024 * 1024) return text;
-    if (/\.excalidraw$/i.test(name)) throw new Error('drawing is too large to open');
+    if (/\.excalidraw$/i.test(file)) throw new Error('drawing is too large to open');
     return text.slice(0, 1024 * 1024);
   });
   // Persist a human-attached regular file into the same attachmentsDir store
