@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Interactive harness for the enlarged image's mouse navigation (the two arrow
+  buttons flanking its "X / N" counter, ImageModal.tsx), sibling of
+  harness-image-flip.html: it mounts the REAL Markdown/ImageModal React
+  components, so the buttons, their hover/disabled states and the stepping are
+  the actual production code. Loads the real production stylesheet the same way
+  the other harnesses do. The referenced ./harness-image-nav.bundle.js is built
+  on the fly by screenshot-image-nav.sh (esbuild, gitignored output) from
+  harness-image-nav.tsx — it is not checked in.
+-->
+<html data-theme="blue" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 40px 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-image-nav.bundle.js"></script>
+  </body>
+</html>

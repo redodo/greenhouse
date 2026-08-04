@@ -4395,19 +4395,58 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: #fff;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
 }
-/* Only shown when the enlarged image has siblings to step through with ←/→. */
-.img-modal-count {
+/* Only shown when the enlarged image has siblings to step through: the counter,
+   flanked by the two arrow buttons that do with a mouse what ←/→ does. The row
+   itself is click-through (it spans the backdrop's width, which must stay
+   clickable to close); the buttons take their own clicks back. */
+.img-modal-nav {
   position: fixed;
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.img-modal-count {
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.6);
   color: rgba(255, 255, 255, 0.85);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  pointer-events: none;
+}
+.img-modal-step {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: rgba(255, 255, 255, 0.85);
+  cursor: pointer;
+}
+.img-modal-step:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+}
+/* At either end of the gallery — dimmed rather than hidden, so the row doesn't
+   shift as you step through. */
+.img-modal-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.img-modal-step-icon {
+  width: 14px;
+  height: 14px;
+}
+.img-modal-step-icon.back {
+  transform: rotate(180deg);
 }
 @media (prefers-reduced-motion: reduce) {
   .img-modal-backdrop {

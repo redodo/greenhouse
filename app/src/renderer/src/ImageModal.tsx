@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ChevronIcon } from './icons';
 
 const FLIP_OPEN_MS = 220;
 const FLIP_CLOSE_MS = 160;
@@ -70,8 +71,10 @@ function transformOnto(el: HTMLElement, rect: DOMRect): string {
 // over its frame.
 //
 // `images` — the clicked image's siblings (the other images in the same message
-// or attachment strip), in document order, so ←/→ steps between them without
-// reopening. It does NOT wrap: at either end the arrow key does nothing. Callers
+// or attachment strip), in document order, so ←/→ (or the two arrow buttons
+// flanking the counter, for the mouse) steps between them without reopening. It
+// does NOT wrap: at either end the arrow key does nothing and the button is
+// disabled. Callers
 // pass `rectFor` so the close FLIP lands back on whichever thumbnail is showing
 // now rather than the one originally clicked; the thumbnails stay in the DOM
 // under the backdrop, so their rects are still measurable.
@@ -282,6 +285,17 @@ export default function ImageModal({
     applyZoom();
   }, [shown]);
 
+  // One step through the gallery, shared by ←/→ and the two nav buttons.
+  // Deliberately no wrap-around: at either end it's a no-op (and the button that
+  // would do nothing is disabled).
+  const step = (delta: number): void => {
+    if (!gallery || closing) return;
+    const next = index + delta;
+    if (next < 0 || next >= gallery.length) return;
+    movedRef.current = true;
+    setIndex(next);
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -290,13 +304,9 @@ export default function ImageModal({
         return;
       }
       const delta = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      // Deliberately no wrap-around: at either end the key is a no-op.
       if (!gallery || delta === 0 || closing) return;
       e.preventDefault();
-      const next = index + delta;
-      if (next < 0 || next >= gallery.length) return;
-      movedRef.current = true;
-      setIndex(next);
+      step(delta);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -332,8 +342,31 @@ export default function ImageModal({
         }}
       />
       {gallery && (
-        <div className="img-modal-count">
-          {index + 1} / {gallery.length}
+        // The counter and the two arrow buttons flanking it — the mouse's way to
+        // do what ←/→ does. Clicks stop here rather than bubbling to the
+        // backdrop, which would read them as "clicked outside" and close.
+        <div className="img-modal-nav" onClick={(e) => e.stopPropagation()}>
+          <button
+            className="img-modal-step"
+            disabled={index === 0}
+            onClick={() => step(-1)}
+            title="Previous image (←)"
+            aria-label="Previous image"
+          >
+            <ChevronIcon className="img-modal-step-icon back" />
+          </button>
+          <div className="img-modal-count">
+            {index + 1} / {gallery.length}
+          </div>
+          <button
+            className="img-modal-step"
+            disabled={index === gallery.length - 1}
+            onClick={() => step(1)}
+            title="Next image (→)"
+            aria-label="Next image"
+          >
+            <ChevronIcon className="img-modal-step-icon" />
+          </button>
         </div>
       )}
     </div>,

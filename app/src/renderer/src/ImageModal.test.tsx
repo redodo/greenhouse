@@ -87,6 +87,34 @@ describe('enlarged image navigation', () => {
     expect(enlarged()?.src).toContain('c.png');
   });
 
+  it('steps with the counter’s arrow buttons too, for the mouse', () => {
+    const { container } = render(<Markdown source={THREE} />);
+    fireEvent.click(container.querySelectorAll('.md img')[0]);
+
+    const [prev, next] = Array.from(document.querySelectorAll('.img-modal-step'));
+    expect(prev).toBeDisabled(); // at the first image
+    expect(next).toBeEnabled();
+
+    fireEvent.click(next);
+    expect(enlarged()?.src).toContain('b.png');
+    expect(prev).toBeEnabled();
+
+    fireEvent.click(next);
+    expect(enlarged()?.src).toContain('c.png');
+    expect(next).toBeDisabled(); // at the last, and it never wraps
+
+    fireEvent.click(prev);
+    expect(enlarged()?.src).toContain('b.png');
+  });
+
+  it('does not close the lightbox when a nav button is clicked', () => {
+    const { container } = render(<Markdown source={THREE} />);
+    fireEvent.click(container.querySelectorAll('.md img')[0]);
+
+    fireEvent.click(document.querySelectorAll('.img-modal-step')[1]);
+    expect(backdrop().className).not.toContain('closing');
+  });
+
   it('shows the position counter only when there is more than one image', () => {
     const { container, unmount } = render(<Markdown source={THREE} />);
     fireEvent.click(container.querySelectorAll('.md img')[1]);
@@ -97,6 +125,7 @@ describe('enlarged image navigation', () => {
     fireEvent.click(single.container.querySelectorAll('.md img')[0]);
     expect(enlarged()).not.toBeNull();
     expect(document.querySelector('.img-modal-count')).toBeNull();
+    expect(document.querySelector('.img-modal-step')).toBeNull(); // nor the arrows
   });
 });
 

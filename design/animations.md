@@ -200,7 +200,8 @@ A clicked thumbnail grows into a centered lightbox and shrinks back on close.
 - The modal is **portaled to `document.body`** so ancestor stacking contexts
   (`.msg-card`, `.timeline-action` — `position: relative` + `z-index`) can't cap
   its backdrop below sibling sticky headers/rows.
-- **Stepping between a message's images (←/→) plays no morph.** There is no
+- **Stepping between a message's images (←/→, or the two arrow buttons flanking
+  the "X / N" counter) plays no morph.** There is no
   element to morph from — the neighbouring thumbnail isn't what you're looking
   at — so the swap is a plain src change (any pending open animation, scroll-zoom
   and drag-to-pan are dropped with it). What the arrows *do* change is where the

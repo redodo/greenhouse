@@ -3,7 +3,8 @@
 // Markdown component (src/renderer/src/markdown.tsx) and through it the REAL
 // ImageModal (src/renderer/src/ImageModal.tsx) — the wheel-zoom, the drag, the
 // clamp and the cursor are all production code, not a port. What differs is the
-// image and the two capture affordances below.
+// image, plus the shared PointerEcho ring (lib/pointer-echo.tsx) that makes the
+// driven pointer visible in a capture.
 //
 // The image is a coordinate grid rather than a mock screenshot: panning is only
 // legible if you can tell *which part* of the image you ended up over, and a
@@ -15,6 +16,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Markdown } from '../src/renderer/src/markdown';
+import { PointerEcho } from './lib/pointer-echo';
 
 const COLS = ['A', 'B', 'C', 'D', 'E'];
 const CELL = 192; // 5 x 192 = 960 wide, 3 x 192 = 576 tall
@@ -56,48 +58,6 @@ function gridDataUrl(): string {
 const source =
   `Attached the grid I was measuring against — enlarge it, scroll to zoom, then drag:\n\n` +
   `![grid](${gridDataUrl()})\n`;
-
-// Chromium's screencast doesn't composite the OS cursor, so a captured drag
-// would otherwise be indistinguishable from any other way of moving the image.
-// This ring is not a drawn-on mouse: it's this harness echoing the real
-// mousemove/mousedown events the capture script dispatches, so it sits wherever
-// the pointer actually is and fills while the button is actually down. It exists
-// only here — the app itself draws no such thing.
-function PointerEcho(): React.ReactElement | null {
-  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
-  const [down, setDown] = React.useState(false);
-  React.useEffect(() => {
-    const move = (e: MouseEvent): void => setAt({ x: e.clientX, y: e.clientY });
-    const press = (): void => setDown(true);
-    const release = (): void => setDown(false);
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mousedown', press);
-    window.addEventListener('mouseup', release);
-    return () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mousedown', press);
-      window.removeEventListener('mouseup', release);
-    };
-  }, []);
-  if (!at) return null;
-  return (
-    <div
-      style={{
-        position: 'fixed',
-        left: at.x - 13,
-        top: at.y - 13,
-        width: 26,
-        height: 26,
-        borderRadius: '50%',
-        border: `2px solid ${down ? '#ffd54f' : 'rgba(255,255,255,0.85)'}`,
-        background: down ? 'rgba(255,213,79,0.35)' : 'transparent',
-        boxShadow: '0 0 0 1px rgba(0,0,0,0.45)',
-        pointerEvents: 'none',
-        zIndex: 200, // over .img-modal-backdrop (z-index 60)
-      }}
-    />
-  );
-}
 
 function Harness(): React.ReactElement {
   return (

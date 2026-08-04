@@ -241,6 +241,7 @@ of booting the app, so no orchestrator/task is needed:
 
 ```sh
 bash scripts/screenshot-image-flip.sh out.gif                        # click-to-enlarge FLIP + ←/→ between images
+bash scripts/screenshot-image-nav.sh out.gif                         # the same stepping by mouse: the arrow buttons flanking the "X / N" counter
 bash scripts/screenshot-doc-sheet.sh out.gif                         # doc reference → side sheet
 bash scripts/measure-ref-gaps.sh                                     # (no image) the visible icon↔label gap of a doc link (message vs. doc sheet) and of a request link
 bash scripts/screenshot-doc-toc.sh out.gif                           # a Markdown file sheet's contents: docked column → drag narrower → header button
