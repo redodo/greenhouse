@@ -58,6 +58,7 @@ for (const ev of [
   'preview:added',
   'preview:launched',
   'preview:stopped',
+  'widget:added',
   'task_suggestion:added',
   'task_suggestion:updated',
   'checks:updated',

@@ -380,6 +380,20 @@ function writeSignal(type, payload) {
 const PREVIEW_PORT_MIN = 30000;
 const PREVIEW_PORT_MAX = 30010;
 
+// Widget demos (design/widget-demos-spike.md). The width is the measured inner
+// width of a conversation card, and it is the number an agent actually needs
+// before it lays anything out — so it's stated in the tool description rather
+// than left to be discovered by clipping. Height is clamped host-side to the
+// same range (Orchestrator#insertWidget), and the size ceiling matches
+// attachments.js's widget bucket: a bundle is parsed and run on render, not
+// streamed on demand.
+const WIDGET_WIDTH_PX = 828;
+const WIDGET_HEIGHT_MIN = 180;
+const WIDGET_HEIGHT_MAX = 420;
+const WIDGET_HEIGHT_DEFAULT = 300;
+const WIDGET_MAX_MB = 2;
+const WIDGET_MAX_BYTES = WIDGET_MAX_MB * 1024 * 1024;
+
 // --- request lookup (mcp-contract.md §4.7) ----------------------------------
 // The other requests filed against this project, as a snapshot the orchestrator
 // drops next to the signal channel before each turn (its request-index.js). The
@@ -641,6 +655,47 @@ const TOOLS = [
     },
   },
   {
+    name: 'serve_widget',
+    description:
+      'Attach a **widget demo**: ONE self-contained HTML file (inline CSS + JS, no external ' +
+      'requests) that is framed directly inside your comment. Nothing is launched and no ' +
+      'container is needed, so the human sees it immediately and it keeps working after the ' +
+      'request is adopted or merged — prefer this over serve_preview whenever the demo is just a ' +
+      'page. Non-terminal; call it before submit_for_review, once per widget. ' +
+      `**Your widget is ${WIDGET_WIDTH_PX} × ${WIDGET_HEIGHT_DEFAULT} CSS pixels** — a box inside ` +
+      'a comment, not a screen. It cannot be fullscreened and it cannot ask to be. Lay it out for ' +
+      'that: one control cluster, one result area, no sidebars, no fixed-width columns, no app ' +
+      'chrome — and screenshot the bundle at that size yourself before attaching it, since you ' +
+      'otherwise cannot see what gets clipped. If it genuinely does not fit, use serve_preview ' +
+      'instead rather than adding scrollbars. It runs sandboxed with NO network of any kind ' +
+      '(no fetch, no external images/fonts) and no access to Greenhouse — inline every asset, ' +
+      'or use a data: URI. It inherits none of the app\'s styling either, so ship your own; the ' +
+      'frame URL carries `?theme=light|dark` (the human\'s current mode) if you want to match it.',
+    inputSchema: {
+      type: 'object',
+      required: ['label', 'bundle'],
+      properties: {
+        label: {
+          type: 'string',
+          description: 'Short name shown on the widget card (e.g. "Sound palette").',
+        },
+        bundle: {
+          type: 'string',
+          description:
+            'Absolute path to the self-contained .html file in your container (e.g. ' +
+            `/tmp/widget.html); the orchestrator copies it out. Max ${WIDGET_MAX_MB} MB. Just the ` +
+            'path — not Markdown, not a URL, not a directory.',
+        },
+        height: {
+          type: 'number',
+          description:
+            `Frame height in CSS px (default ${WIDGET_HEIGHT_DEFAULT}, clamped to ` +
+            `${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX}). The width is fixed at ${WIDGET_WIDTH_PX}.`,
+        },
+      },
+    },
+  },
+  {
     name: 'suggest_task',
     description:
       'Propose filing a separate follow-up request for work you intentionally left out of scope ' +
@@ -822,6 +877,61 @@ function validateServePreview(args) {
   }
 }
 
+// A widget bundle is validated up front for the same reason every other
+// attachment is: the copy-out runs host-side after the signal is written, too
+// late for the agent to fix anything. One file, `.html`, really there, under the
+// ceiling — plus the mistake this tool invites, which is pointing at the
+// *directory* a build wrote instead of at a single inlined file.
+function validateServeWidget(args) {
+  const a = args || {};
+  if (!a.label || typeof a.label !== 'string' || !a.label.trim()) {
+    throw { code: -32602, message: 'serve_widget: `label` is required and must be a non-empty string' };
+  }
+  const bundle = typeof a.bundle === 'string' ? a.bundle.trim() : '';
+  if (!bundle) {
+    throw {
+      code: -32602,
+      message:
+        'serve_widget: `bundle` is required — the absolute path to your self-contained .html file, ' +
+        'e.g. /tmp/widget.html',
+    };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(bundle)) {
+    throw {
+      code: -32602,
+      message:
+        `serve_widget: "${bundle}" is a URL, not a path — a widget is a file in your container, ` +
+        'referenced by its absolute path (e.g. /tmp/widget.html)',
+    };
+  }
+  if (!/\.html?$/i.test(bundle)) {
+    throw {
+      code: -32602,
+      message:
+        `serve_widget: "${bundle}" must be a single .html file with its CSS and JS inlined ` +
+        '(bundle it, e.g. esbuild --bundle, then inline the output) — a directory or a bare .js ' +
+        'bundle cannot be framed on its own',
+    };
+  }
+  checkContainerFile(bundle, {
+    absolute:
+      `widget path "${bundle}" must be absolute — give the full path to the file in your ` +
+      'container, e.g. /tmp/widget.html',
+    missing:
+      `widget bundle not found "${bundle}" — write the self-contained HTML to that absolute ` +
+      'path first, then attach it',
+  });
+  if (fs.statSync(bundle).size > WIDGET_MAX_BYTES) {
+    throw {
+      code: -32602,
+      message: `serve_widget: bundle too large "${bundle}" — the limit is ${WIDGET_MAX_MB} MB`,
+    };
+  }
+  if (a.height != null && (typeof a.height !== 'number' || !Number.isFinite(a.height))) {
+    throw { code: -32602, message: 'serve_widget: `height` must be a number of CSS pixels' };
+  }
+}
+
 // The anchor of an agent note has to be expressed the way the review's own
 // anchors are (repo-relative path, line only where there's a file to hold it),
 // or the note lands somewhere the review can't show it. Refused up front so the
@@ -863,6 +973,7 @@ function callTool(name, args) {
   }
   checkToolAllowedInTurn(name);
   if (name === 'serve_preview') validateServePreview(args);
+  if (name === 'serve_widget') validateServeWidget(args);
   if (name === 'add_comment') validateAddComment(args);
   validateImages(args);
   // A lookup transitions nothing, so its signal is purely the audit line every

@@ -120,7 +120,17 @@ export function buildPrompt(reason, task, extra = {}) {
     `what you attach. When the thing to show is *sound* — or motion a gif would butcher — ` +
     `attach a clip instead: \`webm\` video and \`mp3\`/\`wav\` audio go in exactly like an image ` +
     `(\`![demo](/tmp/demo.webm)\`) and play inline in the review with a real player. ` +
-    `For the interactive case, ` +
+    `For an interactive demo small enough to live in a comment — a component, a control, a ` +
+    `palette, anything that is really just one page — use \`serve_widget\` (non-terminal, before ` +
+    `submit_for_review): you build ONE self-contained HTML file (inline CSS + JS, no external ` +
+    `requests) and it is framed directly in your comment, with nothing to launch and nothing to ` +
+    `wait for, and it keeps working after the request is adopted. Its box is **828 × 300 CSS ` +
+    `pixels** — not a screen; it will not be fullscreened and cannot ask to be — so lay it out ` +
+    `for that and screenshot the bundle at that size before attaching it, since you cannot ` +
+    `otherwise see what gets clipped. It runs sandboxed with no network at all, so inline every ` +
+    `asset. ` +
+    `For the interactive case that genuinely needs a server — a backend, a database, a real build, ` +
+    `or a UI too big for that box — ` +
     `use \`serve_preview\` (non-terminal, before ` +
     `submit_for_review) to give the human a launchable live demo embedded in the review — ` +
     `pass a \`command\` that starts a server bound to 0.0.0.0 on a port in 30000-30010 (that ` +

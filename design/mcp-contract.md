@@ -73,6 +73,7 @@ Tools split into two kinds:
 | `submit_for_review`     | terminal     |
 | `answer_side_question`  | terminal     |
 | `serve_preview`         | non-terminal |
+| `serve_widget`          | non-terminal |
 | `suggest_task`          | non-terminal |
 | `reply_to_comment`      | non-terminal |
 | `dispute_comment`       | non-terminal |
@@ -308,6 +309,43 @@ integrated (live commits stay clickable — they survive in the host repo).
 tip; freeze the container; update the Adoption Request view; append the derived
 commit changelog and the agent's `reply` to the task conversation as time-stamped
 messages.
+
+---
+
+### 4.3c `serve_widget` — non-terminal
+
+The live preview's small sibling (design/[`widget-demos-spike.md`](./widget-demos-spike.md)):
+**one self-contained HTML file** — inline CSS + JS, no requests of any kind — framed
+directly inside the agent's comment. Nothing is launched, no container is needed,
+and it keeps working after Adopt/Merge, because the bundle itself was copied out
+of the container at signal time like a screenshot rather than left behind as a
+command to re-run.
+
+```jsonc
+// input
+{
+  "label": "string",      // name on the widget card (e.g. "Sound palette")
+  "bundle": "string",     // ABSOLUTE path to the .html file in the container (§7)
+  "height": 300           // optional frame height in CSS px, clamped to 180-420
+}
+// result
+{ "ok": true }
+```
+
+The one thing the tool description spends its words on is the **box**: a widget
+is **828 × 300 CSS pixels** — the measured inner width of a conversation card —
+not a screen, it is never fullscreened and cannot ask to be. An agent that lays
+out for a screen gets clipped on both axes, and it cannot see that happen unless
+it screenshots its own bundle at that size first, so the description says to.
+A demo that genuinely needs more (or needs a server at all) is a `serve_preview`.
+
+**Orchestrator:** copy `bundle` out into the attachments store as
+`attachment://widget/{uuid}.html` (§7) *before* storage, then persist a `widget`
+row linked to the current turn, clamping the height. A copy-out failure drops the
+row rather than storing a container path that means nothing host-side.
+**Renderer:** frame it as `widget://{uuid}/index.html?theme=light|dark`, sandboxed
+`allow-scripts` with `allow=""` — see §7 "Widget bundles" for why it gets its own
+scheme instead of `srcdoc`.
 
 ---
 
@@ -747,6 +785,33 @@ into a compose box it goes to the store like any other regular file
 on the *extension*, not the bucket. The same `mountEmbeddedAttachments` leg then
 materializes it in the clone as a real file, so the agent can play it back with
 whatever it likes.
+
+**Widget bundles.** The fifth thing the copy-out carries, and the only one that
+is *executed* rather than displayed: the single self-contained `.html` file
+`serve_widget` (§4.3c) attaches. It travels exactly like a screenshot — copied
+out by absolute container path at signal time, `/tmp` fine, no commit — into its
+own `attachment://widget/{uuid}.html` bucket, with a **2 MB** ceiling rather than
+15 MB (a bundle is parsed and run on render, not streamed on demand) and the same
+in-container pre-validation as everything else, plus the two mistakes this one
+invites: a directory, and a bare `.js` bundle.
+
+The bucket is separate because the renderer serves it over a **separate scheme**:
+`widget://{uuid}/index.html` (`app/src/main/index.ts`, `widgetFile` +
+`WIDGET_CSP`), never `attachment:`. That is not decoration. A self-contained
+bundle is inline script, and inline script only runs in a document with a policy
+that permits it — which means a real origin: `srcdoc`, `data:` and `blob:`
+documents all **inherit the embedder's CSP**, so under the renderer's
+`script-src 'self'` such a frame stays silently blank
+([`widget-demos-spike.md`](./widget-demos-spike.md) §2 measures all four). The
+handler stamps each bundle with `default-src 'none'; script-src 'unsafe-inline';
+… connect-src 'none'` — no network of any kind, not even the loopback ports a
+live preview publishes, and no reading of other attachments — and the frame adds
+`sandbox="allow-scripts"` (opaque origin, no parent access, no top navigation, no
+storage) and `allow=""` (no autoplay, camera, mic, clipboard). The uuid is the
+URL's *hostname*, so two widgets are two origins and there is no path to
+traverse. `frame-src widget:` in `app/src/renderer/index.html` is what lets the
+frame exist at all; `?theme=light|dark` on the URL is a hint the bundle may read,
+since it inherits none of the app's styling.
 
 **Markdown doc references.** For the case where the reply itself is the wrong
 place for the detail (a design write-up, a migration plan, a table of benchmark

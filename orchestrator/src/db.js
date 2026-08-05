@@ -195,6 +195,24 @@ CREATE TABLE IF NOT EXISTS preview (
   created_at  INTEGER NOT NULL
 );
 
+-- Widget demos (design/widget-demos-spike.md): the live preview's small
+-- sibling. Instead of a command to re-run, the agent hands over one
+-- self-contained HTML bundle, copied out of the container into the attachments
+-- store like a screenshot — so there is nothing to launch, nothing to thaw, and
+-- it still works after Adopt/Merge has destroyed the container. url is the
+-- stored bundle (attachment://widget/<uuid>.html); the renderer frames it over
+-- its own widget: scheme. turn_id links the submission it belongs to, exactly
+-- as a preview's does.
+CREATE TABLE IF NOT EXISTS widget (
+  id          TEXT PRIMARY KEY,
+  task_id     TEXT NOT NULL,
+  turn_id     TEXT,                 -- the turn that advertised it (submission card)
+  label       TEXT NOT NULL,        -- name shown on the card
+  url         TEXT NOT NULL,        -- attachment://widget/<uuid>.html
+  height      INTEGER NOT NULL,     -- frame height in CSS px, clamped host-side
+  created_at  INTEGER NOT NULL
+);
+
 -- CI checks (design/orchestrator.md §12): one row per check defined in the
 -- repo's .greenhouse/checks.yaml, holding the LATEST run of that check for the
 -- task. A run replaces the task's prior rows wholesale (runTaskChecks deletes
@@ -244,6 +262,7 @@ CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_widget_task ON widget(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_suggestion_task ON task_suggestion(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_suggestion_created_task ON task_suggestion(created_task_id);
 CREATE INDEX IF NOT EXISTS idx_check_run_task ON check_run(task_id, created_at);

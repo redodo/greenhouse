@@ -133,7 +133,7 @@ function podmanCopyOut(container, containerPath, destPath) {
 // an audio/video clip, and `file` for a drawing, which lands beside a human's
 // own file attachments; `kind` only names the thing in an error.
 function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCopyOut }, opts = {}) {
-  const { bucket = 'img', kind = 'image' } = opts;
+  const { bucket = 'img', kind = 'image', maxBytes = MAX_BYTES } = opts;
   const ext = path.extname(src).toLowerCase();
   if (bucket === 'img' && !EXT_MIME[ext]) return { error: `unsupported image type "${src}"` };
   const containerPath = path.posix.isAbsolute(src)
@@ -148,7 +148,7 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
     return { error: `could not read the ${kind} "${src}" from the container` };
   }
   try {
-    if (fs.statSync(dest).size > MAX_BYTES) {
+    if (fs.statSync(dest).size > maxBytes) {
       fs.rmSync(dest, { force: true });
       return { error: `file too large "${src}"` };
     }
@@ -254,6 +254,29 @@ export function extractPoster(value, ctx) {
   if (!value || !ctx.container || isPassthroughSrc(value)) return value;
   const r = storeContainerFile(value.trim(), ctx);
   return r.url || value;
+}
+
+// A **widget bundle** (design/widget-demos-spike.md): one self-contained HTML
+// file the agent built, framed inside the comment itself instead of launched.
+// `serve_widget`'s `bundle` is a bare path like the poster above, so it's
+// extracted the same way — the difference is the bucket and the ceiling.
+//
+// Its own bucket because a widget is the one attachment that gets *executed*:
+// the renderer serves it over a separate `widget:` scheme (app/src/main), with
+// its own strict CSP, and the bucket in the URL is what says a stored file is
+// allowed there at all. The ceiling is 2 MB rather than the 15 MB every other
+// attachment gets — a bundle is parsed and run on render, not streamed on
+// demand, and the biggest real demo measured for the spike was 446 KB.
+//
+// Unlike the poster, a failure here is *not* silently kept: the value would be
+// a container path that means nothing host-side, so it returns null and
+// insertWidget drops the row (the reply's own text still lands).
+const WIDGET_MAX_BYTES = 2 * 1024 * 1024;
+const WIDGET_OPTS = { bucket: 'widget', kind: 'widget bundle', maxBytes: WIDGET_MAX_BYTES };
+export function extractWidget(value, ctx) {
+  if (!value || !ctx.container || isPassthroughSrc(value)) return null;
+  const r = storeContainerFile(String(value).trim(), ctx, WIDGET_OPTS);
+  return r.url || null;
 }
 
 // The mirror image of resolveAttachments above, for the other direction: a
