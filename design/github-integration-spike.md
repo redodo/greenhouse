@@ -18,6 +18,18 @@ decision, §1).
 > names are from memory and flagged **verify-at-build** where they matter. The
 > **Decisions (from review)** section at the end records what the human settled;
 > the body already reflects those.
+>
+> **Not to be confused with the GitHub PRs page, which has superseded one decision
+> here.** That page reviews *someone else's* GitHub PR inside our review surface,
+> read-only, and shares almost nothing with this doc except that it also talks to
+> GitHub. Building it **reopened and reversed decision #3 below** ("use octokit,
+> not `gh`"): for a read-only browse `gh` stores no secret of ours, handles GHE
+> hosts and SSO for us, and the human already has it, so `gh` is the client. Two
+> GitHub clients is the outcome nobody wants, so the
+> publish work described here should start from `gh` too (`gh pr create`,
+> `gh pr comment` and `gh pr review` cover its write side) unless it can show
+> something it genuinely cannot do. Read #3 below as the argument *for* octokit,
+> preserved, rather than as the current plan.
 
 ---
 
@@ -719,8 +731,10 @@ already reflects these.
 2. **`tip` vs `base`.** `base` (merge target) can be taken for granted on the
    remote; introduce a separate **`tip`** for where existing work lives / the
    agent's fork point, instead of overloading `base_branch`. (§4, §11)
-3. **Use octokit, not `gh`.** Accept it as the orchestrator's first runtime
-   dependency; use its REST + GraphQL + auth. (§4, §5)
+3. ~~**Use octokit, not `gh`.**~~ **Superseded 2026-08-05** by the GitHub PRs
+   page: `gh` is the client. The argument for octokit (its REST + GraphQL + auth, as the
+   orchestrator's first runtime dependency) is preserved in §4/§5 and is still the
+   case to beat if a real App identity is ever wanted, but it is not the plan.
 4. **Accept the GraphQL dependency** — it's part of octokit — and mirror
    resolution state in Phase 1. (§5, §12)
 5. **PR title/body are human-set and required in v1** — no auto-fill from the

@@ -49,7 +49,7 @@ Code's own layering (which has the identical team-vs-developer split:
 |-------|--------------------|----------------------|--------------------|
 | **Global** | this install, every project | `~/.greenhouse/settings.json`, `accounts.json` (`orchestrator/src/settings.js`, `accounts.js`) | set by the human running the app; developer-specific |
 | **Project — team** | one repo, shared by everyone | committed `.greenhouse/` at the **base tip** (`Containerfile`, `checks.yaml`; `orchestrator/src/git.js`, `checks.js`) | changes only via review→Adopt/Merge — the agent can't self-modify mid-task |
-| **Project — developer** | one repo, *this developer's* overrides | *(new — doesn't exist yet)* a per-project record in `~/.greenhouse` (natural home: the `project` row / a per-project settings file) | set by the human in the app; **not committed**, private to their install |
+| **Project — developer** | one repo, *this developer's* overrides | *(new — doesn't exist yet; planned as an uncommitted `.greenhouse/` overlay under `~/.greenhouse/projects/<id>/`)* a per-project record in `~/.greenhouse` (natural home: the `project` row / a per-project settings file) | set by the human in the app; **not committed**, private to their install |
 | **Request** | one task | `task` row from the new-request form (`orchestrator/src/db.js`, `NewRequestWindow.tsx`) | set by the human at file time |
 
 The two project layers answer different questions: **team** is "how does anyone's
