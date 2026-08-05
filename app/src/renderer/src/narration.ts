@@ -43,10 +43,18 @@ export const NARRATION_SPEEDS: { value: number; label: string }[] = [
   { value: 1.3, label: '1.3×' },
 ];
 
-// Speech is a lot louder than a two-oscillator chime at the same gain, but it
-// still shouldn't arrive at full scale. Its own node rather than sounds.ts's
-// master gain: these are set by ear against each other, not derived.
-const NARRATION_GAIN = 0.8;
+// How loud the voice is, 0–1, as the human set it (Configuration → Sounds and
+// narrator). Its own gain node rather than sounds.ts's master gain — the voice is
+// a lot louder than a two-oscillator chime at the same gain, so the two are set
+// by ear against each other, and this slider moves only the speech. The default
+// is the level narration shipped at.
+export const DEFAULT_NARRATION_VOLUME = 0.8;
+
+export function clampVolume(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return DEFAULT_NARRATION_VOLUME;
+  return Math.min(1, Math.max(0, n));
+}
 // A beat between the sound ending and the voice starting — back to back, the
 // jingle's tail sounds like the first syllable.
 const SOUND_GAP_MS = 120;
@@ -57,6 +65,7 @@ let enabled = false;
 // needs to know which id that is.
 let voice = '';
 let speed = 0;
+let volume = DEFAULT_NARRATION_VOLUME;
 // Narrations play one after another: two requests coming back at once would
 // otherwise talk over each other. Synthesis still overlaps (it's a subprocess
 // each, ~0.3s) — only playback is serialized.
@@ -73,6 +82,7 @@ export function applyNarrationSettings(settings: Partial<AppSettings> | undefine
   setNarrationEnabled(settings?.narrationEnabled === true);
   voice = typeof settings?.narrationVoice === 'string' ? settings.narrationVoice : '';
   speed = Number(settings?.narrationSpeed) || 0;
+  volume = clampVolume(settings?.narrationVolume);
 }
 
 export function narrationEnabled(): boolean {
@@ -81,7 +91,7 @@ export function narrationEnabled(): boolean {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-async function play(bytes: Uint8Array): Promise<void> {
+async function play(bytes: Uint8Array, gainValue: number): Promise<void> {
   const ctx = audioContext();
   if (!ctx) return; // no Web Audio here (jsdom, no audio device) — silent, not broken
   if (ctx.state === 'suspended') {
@@ -97,7 +107,7 @@ async function play(bytes: Uint8Array): Promise<void> {
   const buffer = await ctx.decodeAudioData(wav);
   const src = ctx.createBufferSource();
   const gain = ctx.createGain();
-  gain.gain.value = NARRATION_GAIN;
+  gain.gain.value = gainValue;
   src.buffer = buffer;
   src.connect(gain).connect(ctx.destination);
   await new Promise<void>((resolve) => {
@@ -112,15 +122,17 @@ async function play(bytes: Uint8Array): Promise<void> {
 // usually already over by the time the WAV is here. Resolves when it has been
 // said — nothing awaits it in the app, but the tests do.
 //
-// `voice`/`speed` override the settings for this one line: that's how the
-// Configuration picker previews the voice being *chosen*, which is a save away
-// from being the one settled here.
+// `voice`/`speed`/`volume` override the settings for this one line: that's how the
+// Configuration pickers preview the voice, pace and level being *chosen*, which
+// are a save away from being the ones settled here.
 export function speakNarration(
   text: string,
   afterMs = 0,
-  opts: { voice?: string; speed?: number } = {},
+  opts: { voice?: string; speed?: number; volume?: number } = {},
 ): Promise<void> {
   const said = { voice: opts.voice ?? voice, speed: opts.speed ?? speed };
+  // Loudness is ours, not piper's — it never reaches the host.
+  const gain = opts.volume === undefined ? volume : clampVolume(opts.volume);
   const wav = Promise.resolve(window.api.narrate?.(text, said) ?? null).catch(() => null);
   const notBefore = Date.now() + afterMs;
   queue = queue.then(async () => {
@@ -128,7 +140,7 @@ export function speakNarration(
     if (!bytes || !bytes.length) return; // nothing to say: not installed, or piper failed
     const wait = notBefore - Date.now();
     if (wait > 0) await sleep(wait);
-    await play(bytes);
+    await play(bytes, gain);
   });
   // Keep the chain alive: one narration that throws (a WAV Chromium won't
   // decode) must not silence every later one.

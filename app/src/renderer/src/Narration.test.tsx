@@ -1,4 +1,4 @@
-// Configuration → Sounds, the narration row under the three sound ones. Its
+// Configuration → Sounds and narrator, the narration row under the three sound ones. Its
 // whole job is to be honest about a ~63 MB download per voice: nothing is fetched
 // until the box is checked or a voice is picked, that act is what starts it,
 // progress is visible while it runs, and a failure says so and can be retried
@@ -34,12 +34,21 @@ const status = (patch: Partial<NarrationStatus> = {}): NarrationStatus => ({
   ...patch,
 });
 
-function installApi(opts: { enabled?: boolean; voice?: string; speed?: number; status?: NarrationStatus } = {}) {
+function installApi(
+  opts: {
+    enabled?: boolean;
+    voice?: string;
+    speed?: number;
+    volume?: number;
+    status?: NarrationStatus;
+  } = {},
+) {
   const config = makeConfig({
     settings: makeSettings({
       narrationEnabled: opts.enabled === true,
       narrationVoice: opts.voice ?? '',
       narrationSpeed: opts.speed ?? 0,
+      narrationVolume: opts.volume ?? 0.8,
     }),
   });
   let listener: ((evt: { name: string; data: unknown }) => void) | null = null;
@@ -86,21 +95,22 @@ async function openSounds(opts: Parameters<typeof installApi>[0] = {}) {
   const handle = installApi(opts);
   render(<ConfigSettings onClose={() => {}} />);
   await act(async () => {});
-  fireEvent.click(screen.getByRole('tab', { name: 'Sounds' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Sounds and narrator' }));
   return handle;
 }
 
-const toggle = () => screen.getByRole('checkbox', { name: /Say which request it was/ });
+const toggle = () => screen.getByRole('checkbox', { name: /^Narrator/ });
 const play = () => screen.getByRole('button', { name: 'Play a sample narration' });
 const voicePicker = () => screen.getByRole('combobox', { name: 'Narration voice' });
 const speedPicker = () => screen.getByRole('combobox', { name: 'Narration speed' });
+const volumeSlider = () => screen.getByRole('slider', { name: 'Narration volume' });
 
 afterEach(() => {
   vi.restoreAllMocks();
   delete (window as unknown as { api?: unknown }).api;
 });
 
-describe('Configuration → Sounds → narration', () => {
+describe('Configuration → Sounds and narrator → narration', () => {
   it('states the one-time download, and cannot be played before it happened', async () => {
     await openSounds();
 
@@ -179,7 +189,7 @@ describe('Configuration → Sounds → narration', () => {
   });
 });
 
-describe('Configuration → Sounds → narration voice', () => {
+describe('Configuration → Sounds and narrator → narration voice', () => {
   it('offers the curated voices, saying which are on disk and what the others cost', async () => {
     await openSounds({ enabled: true, status: status({ state: 'ready', voices: voices([ALBA]) }) });
 
@@ -238,6 +248,31 @@ describe('Configuration → Sounds → narration voice', () => {
     expect(api.saveSettings).toHaveBeenCalledWith({ narrationSpeed: 1.3 });
     expect(api.installNarration).not.toHaveBeenCalled();
     expect(api.narrate).toHaveBeenCalledWith(expect.any(String), { voice: ALBA, speed: 1.3 });
+  });
+
+  it('saves the volume when the drag is let go, and auditions it at that level', async () => {
+    const { api } = await openSounds({
+      enabled: true,
+      voice: ALBA,
+      status: status({ state: 'ready', voices: voices([ALBA]) }),
+    });
+
+    expect(volumeSlider()).toHaveValue('0.8');
+    // Dragging moves the slider and nothing else: one save and one sample per
+    // gesture, not per step of it.
+    await act(async () => {
+      fireEvent.change(volumeSlider(), { target: { value: '0.5' } });
+      fireEvent.change(volumeSlider(), { target: { value: '0.35' } });
+    });
+    expect(volumeSlider()).toHaveValue('0.35');
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    expect(api.narrate).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.pointerUp(volumeSlider());
+    });
+    expect(api.saveSettings).toHaveBeenCalledWith({ narrationVolume: 0.35 });
+    expect(api.narrate).toHaveBeenCalledTimes(1);
   });
 
   it('gives back a voice that was auditioned and not kept', async () => {

@@ -133,7 +133,7 @@ createRoot(document.getElementById('root')!).render(
 // DOM yet on the first tick after it returns.
 const openSounds = (): void => {
   const tab = [...document.querySelectorAll<HTMLButtonElement>('.config-nav-btn')].find(
-    (b) => b.textContent === 'Sounds',
+    (b) => b.textContent === 'Sounds and narrator',
   );
   if (tab) tab.click();
   else requestAnimationFrame(openSounds);

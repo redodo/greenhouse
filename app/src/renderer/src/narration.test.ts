@@ -23,6 +23,7 @@ function installAudio({
   autoEnd = true,
 }: { state?: 'running' | 'suspended'; autoEnd?: boolean } = {}) {
   const played: { started: boolean; end: () => void }[] = [];
+  const gains: { value: number }[] = [];
   const decode = vi.fn().mockResolvedValue({ duration: 2.4 });
   const resume = vi.fn();
   class FakeContext {
@@ -32,7 +33,9 @@ function installAudio({
     resume = resume;
     decodeAudioData = decode;
     createGain() {
-      return { gain: { value: 0 }, connect: (dest: unknown) => dest };
+      const gain = { value: 0 };
+      gains.push(gain);
+      return { gain, connect: (dest: unknown) => dest };
     }
     createBufferSource() {
       const src = {
@@ -50,7 +53,7 @@ function installAudio({
     }
   }
   (window as unknown as { AudioContext: unknown }).AudioContext = FakeContext;
-  return { played, decode, resume };
+  return { played, gains, decode, resume };
 }
 
 // Per-window module state (the enabled flag, the playback queue), so each test
@@ -143,6 +146,28 @@ describe('narrate', () => {
       voice: 'en_US-amy-medium',
       speed: 1.3,
     });
+  });
+
+  it('speaks at the volume that was set, and at the shipped level until one is', async () => {
+    const audio = installAudio();
+    installApi();
+    const { narrate, applyNarrationSettings } = await freshNarration();
+    applyNarrationSettings({ narrationEnabled: true });
+
+    // The last gain node made is this line's own — the first one is sounds.ts's
+    // master, created with the shared context.
+    const spoken = () => audio.gains[audio.gains.length - 1].value;
+
+    narrate('readyForReview', 'Narrator support');
+    await vi.waitFor(() => expect(audio.played).toHaveLength(1));
+    expect(spoken()).toBe(0.8);
+
+    // A level the human moved the slider to — including all the way down, which
+    // is a volume of zero rather than the default creeping back in.
+    applyNarrationSettings({ narrationEnabled: true, narrationVolume: 0 });
+    narrate('failed', 'Narrator support');
+    await vi.waitFor(() => expect(audio.played).toHaveLength(2));
+    expect(spoken()).toBe(0);
   });
 
   it('waits out the sound it follows before speaking', async () => {

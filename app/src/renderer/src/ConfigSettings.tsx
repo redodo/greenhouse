@@ -15,7 +15,13 @@ import {
   type SoundId,
   type SoundPrefs,
 } from './sounds';
-import { NARRATION_SAMPLE, NARRATION_SPEEDS, speakNarration } from './narration';
+import {
+  clampVolume,
+  DEFAULT_NARRATION_VOLUME,
+  NARRATION_SAMPLE,
+  NARRATION_SPEEDS,
+  speakNarration,
+} from './narration';
 import { SpeakerIcon } from './icons';
 
 // Before the main process has answered — the pessimistic guess, so the row
@@ -83,7 +89,7 @@ const SECTIONS: { key: string; label: string }[] = [
   { key: 'agent', label: 'Agent settings' },
   { key: 'review', label: 'Code review' },
   { key: 'fonts', label: 'Fonts and theme' },
-  { key: 'sounds', label: 'Sounds' },
+  { key: 'sounds', label: 'Sounds and narrator' },
   { key: 'development', label: 'Development' },
 ];
 
@@ -122,6 +128,7 @@ function ConfigForm({
   const [narration, setNarration] = useState(false);
   const [narrationVoice, setNarrationVoice] = useState('');
   const [narrationSpeed, setNarrationSpeed] = useState(1);
+  const [narrationVolume, setNarrationVolume] = useState(DEFAULT_NARRATION_VOLUME);
   // What the host can currently say *in the chosen voice*, straight from the main
   // process — a download's state, not a setting. 'missing' until it answers.
   const [narrationStatus, setNarrationStatus] = useState<NarrationStatus>(UNKNOWN_NARRATION);
@@ -160,6 +167,7 @@ function ConfigForm({
       setNarration(c.settings.narrationEnabled === true);
       setNarrationVoice(c.settings.narrationVoice || '');
       setNarrationSpeed(Number(c.settings.narrationSpeed) || 1);
+      setNarrationVolume(clampVolume(c.settings.narrationVolume));
       setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
       setDevMode(c.settings.devMode === true);
       setHeapSnapshotOnOom(c.settings.heapSnapshotOnOom === true);
@@ -356,7 +364,26 @@ function ConfigForm({
     const c = await window.api.saveSettings({ narrationSpeed: rate });
     setConfig(c);
     if (narrationStatus.state === 'ready') {
-      void speakNarration(NARRATION_SAMPLE, 0, { voice: voiceId, speed: rate });
+      void speakNarration(NARRATION_SAMPLE, 0, {
+        voice: voiceId,
+        speed: rate,
+        volume: narrationVolume,
+      });
+    }
+  };
+
+  // How loud the voice is — the renderer's own gain on the speech (narration.ts),
+  // so like the speed it costs nothing and needs no download. Dragging only moves
+  // the slider; this runs when the drag is let go, which is what saves it and
+  // speaks the sample at the new level — one sample per gesture rather than one
+  // per step of it.
+  const chooseNarrationVolume = async (level: number) => {
+    const volume = clampVolume(level);
+    if (volume === clampVolume(config?.settings.narrationVolume)) return;
+    const c = await window.api.saveSettings({ narrationVolume: volume });
+    setConfig(c);
+    if (narrationStatus.state === 'ready') {
+      void speakNarration(NARRATION_SAMPLE, 0, { voice: voiceId, speed: narrationSpeed, volume });
     }
   };
 
@@ -748,7 +775,7 @@ function ConfigForm({
                     onChange={(e) => chooseNarration(e.target.checked)}
                   />
                   <span>
-                    Say which request it was
+                    Narrator
                     <span className="hint">
                       A voice after the sound, whenever an agent hands a turn back — “{'{'}name{'}'}{' '}
                       request is ready for review”, or that it has a question, or that it failed.
@@ -782,6 +809,20 @@ function ConfigForm({
                       </option>
                     ))}
                   </select>
+                  <input
+                    className="narration-volume"
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={narrationVolume}
+                    disabled={narrationStatus.state === 'unsupported'}
+                    aria-label="Narration volume"
+                    title={`Volume ${Math.round(narrationVolume * 100)}%`}
+                    onChange={(e) => setNarrationVolume(Number(e.target.value))}
+                    onPointerUp={() => void chooseNarrationVolume(narrationVolume)}
+                    onKeyUp={() => void chooseNarrationVolume(narrationVolume)}
+                  />
                   <button
                     type="button"
                     className="sound-play"
@@ -792,6 +833,7 @@ function ConfigForm({
                       void speakNarration(NARRATION_SAMPLE, 0, {
                         voice: voiceId,
                         speed: narrationSpeed,
+                        volume: narrationVolume,
                       })
                     }
                   >

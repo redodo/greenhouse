@@ -314,7 +314,7 @@ bash scripts/screenshot-lsp-setup.sh out.png                         # the peek'
 bash scripts/screenshot-claude-update.sh out.png                      # the sidebar's Claude Code version rail glyph in each of its three states
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
-bash scripts/screenshot-sounds.sh out.png                            # Configuration → Sounds: the three per-action switches, one switched off, and the live demo's poster
+bash scripts/screenshot-sounds.sh out.png                            # Configuration → Sounds and narrator: the three per-action switches, one switched off, and the live demo's poster
 bash scripts/screenshot-narration.sh out.png                         # the narration row in each state of its voice download (ready / missing / downloading / failed), and the live demo's poster
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```

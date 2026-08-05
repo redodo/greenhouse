@@ -35,7 +35,7 @@ async function openSounds() {
   const api = installApi();
   render(<ConfigSettings onClose={() => {}} />);
   await act(async () => {});
-  fireEvent.click(screen.getByRole('tab', { name: 'Sounds' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Sounds and narrator' }));
   return api;
 }
 

@@ -123,6 +123,7 @@ let settings: AppSettings = makeSettings({
   narrationEnabled: fixture !== 'missing',
   narrationVoice: status.voiceId,
   narrationSpeed: 1,
+  narrationVolume: 0.8,
   soundReadyForReview: 'jingle',
   soundReadyForReviewEnabled: true,
   soundNewRequest: 'bubble',
@@ -247,7 +248,7 @@ createRoot(document.getElementById('root')!).render(
 // read down to it too — it's the row this harness is about.
 const openSounds = (): void => {
   const tab = [...document.querySelectorAll<HTMLButtonElement>('.config-nav-btn')].find(
-    (b) => b.textContent === 'Sounds',
+    (b) => b.textContent === 'Sounds and narrator',
   );
   if (!tab) {
     requestAnimationFrame(openSounds);

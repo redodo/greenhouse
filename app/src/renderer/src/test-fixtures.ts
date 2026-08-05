@@ -243,6 +243,7 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     narrationEnabled: false,
     narrationVoice: '',
     narrationSpeed: 0,
+    narrationVolume: 0.8,
     devMode: false,
     heapSnapshotOnOom: false,
     lastProjectId: '',

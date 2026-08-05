@@ -5099,6 +5099,23 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .narration-picker .narration-speed {
   width: 72px;
 }
+/* How loud the voice is. A slider rather than the steps the speed picker offers:
+   a level is judged by ear against the sounds it follows, not chosen from a list.
+   Narrow — it sits between the pace and the play button that auditions it. */
+.narration-picker .narration-volume {
+  width: 84px;
+  flex: none;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.narration-picker .narration-volume:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 /* The list of voices downloaded besides the chosen one, each with the ✕ that
    gives its 63 MB back. */
 .narration-kept {

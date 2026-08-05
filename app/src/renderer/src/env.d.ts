@@ -556,12 +556,14 @@ export type AppSettings = {
   soundNewCommentEnabled: boolean;
   // Speak the moments an agent hands a turn back, after that moment's sound —
   // see narration.ts. Off by default: it needs a one-time voice download. The
-  // voice is a piper-voices id from narrate.ts's curated list and the speed a
-  // rate multiplier — kept beside the switch rather than folded into it, so
-  // switching narration off remembers what it was set to.
+  // voice is a piper-voices id from narrate.ts's curated list, the speed a
+  // rate multiplier and the volume a 0–1 gain the renderer applies to the speech
+  // alone — all kept beside the switch rather than folded into it, so switching
+  // narration off remembers what it was set to.
   narrationEnabled: boolean;
   narrationVoice: string;
   narrationSpeed: number;
+  narrationVolume: number;
   devMode: boolean;
   heapSnapshotOnOom: boolean;
   lastProjectId: string;
