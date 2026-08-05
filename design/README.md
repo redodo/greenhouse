@@ -75,7 +75,13 @@ throws away; and which proposals are contract decisions rather than work), and
 [`excalidraw-spike.md`](./excalidraw-spike.md) (an Excalidraw drawing the agent
 and the human edit in turn — feasible mostly because a drawing is just a file
 attachment, what the embedded editor costs in bundle size, and the one piece of
-it that widens the attachment contract rather than using it).
+it that widens the attachment contract rather than using it), and
+[`widget-demos-spike.md`](./widget-demos-spike.md) (a self-contained HTML bundle
+framed *inside* a comment instead of a container-backed live preview — the
+measured reason it needs its own URL scheme rather than `srcdoc`, what a
+sandboxed widget can and cannot reach, the 828 × 300 px of real estate that has
+to be conveyed to the agent, and how many of this instance's own live demos
+would have been widgets).
 
 ---
 
