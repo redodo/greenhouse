@@ -5,6 +5,7 @@ import { langFor, highlightLine } from './highlight';
 import CodeView, { type CodeCellLsp, type CodeMark } from './CodeView';
 import { SearchIcon } from './icons';
 import AddToRequest from './snippet-request';
+import { treeFor } from './source-tree';
 import {
   SheetPanel,
   useCodeSheets,
@@ -248,28 +249,7 @@ export function identifierAtPoint(
 // The peek vocabulary now lives with the rest of the sheet vocabulary
 // (sheets.tsx) — re-exported here so the many call sites that think of these as
 // "the peek's types" don't all have to move.
-export type { LspSource, LspTarget } from './sheets';
-
-function querySource(
-  source: LspSource,
-  params: {
-    file: string;
-    line: number;
-    character: number;
-    kind: 'definition' | 'references' | 'hover';
-    queryId?: string;
-  },
-): Promise<LspResult> {
-  return source.kind === 'task'
-    ? window.api.lspQuery(source.taskId, params)
-    : window.api.lspQueryCodebase(source.projectId, source.revision, params);
-}
-
-function readSourceFile(source: LspSource, file: string, fromLine?: number, count?: number) {
-  return source.kind === 'task'
-    ? window.api.readTaskFile(source.taskId, file, fromLine, count)
-    : window.api.readCodebaseFileLines(source.projectId, source.revision, file, fromLine, count);
-}
+export type { LspSource, LspTarget, ReviewSource } from './sheets';
 
 // ---- Gated hover highlight: only light up a token the server actually
 // resolves ------------------------------------------------------------------
@@ -294,7 +274,7 @@ const resolvableCache = new Map<string, boolean>();
 const resolvablePending = new Map<string, Promise<boolean>>();
 
 function resolveKey(source: LspSource, file: string, line: number, character: number): string {
-  return `${JSON.stringify(source)}|${file}|${line}|${character}`;
+  return `${treeFor(source).key}|${file}|${line}|${character}`;
 }
 
 // Exported (alongside `identifierAt`) so the resolvability decision — the part
@@ -309,8 +289,8 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
   if (pending) return pending;
   const pos = { file, line: line - 1, character }; // 0-based for the LSP, like every other query call site
   const p = Promise.all([
-    querySource(source, { ...pos, kind: 'definition' }),
-    querySource(source, { ...pos, kind: 'references' }),
+    treeFor(source).query( { ...pos, kind: 'definition' }),
+    treeFor(source).query( { ...pos, kind: 'references' }),
   ])
     // A `note` counts as resolvable too: "defined in a dependency this tree
     // doesn't have" is an answer worth opening the peek for, and withholding the
@@ -877,7 +857,7 @@ export function CodeSnippet({
     // Height, not span: `context` lines either side of the subject, and near
     // the top of a file the clamped-away lines are made up below it rather
     // than yielding a stubby window.
-    readSourceFile(source, file, from, subjectEnd - centerLine + context * 2 + 1)
+    treeFor(source).readFile( file, from, subjectEnd - centerLine + context * 2 + 1)
       .then((r) => {
         if (!live) return;
         if (r.lines && r.lines.length) setWin({ fromLine: r.fromLine ?? from, lines: r.lines });
@@ -904,7 +884,7 @@ export function CodeSnippet({
       count = total != null ? Math.min(SNIPPET_EXPAND, total - lastLine) : SNIPPET_EXPAND;
     }
     setBusy(dir);
-    readSourceFile(source, file, from, count)
+    treeFor(source).readFile( file, from, count)
       .then((r) => {
         setBusy(null);
         if (typeof r.totalLines === 'number') setTotal(r.totalLines);
@@ -1118,12 +1098,10 @@ function requestFor(ext: string): { title: string; text: string } {
 function LspSetupHelp({ file, source }: { file: string; source: LspSource }): React.ReactElement {
   const ext = extensionOf(file);
   const askAgent = async (): Promise<void> => {
-    // A peek on a task knows its task, not its project; the compose window is
-    // scoped to a project, so resolve it before opening (one lookup, on click).
-    const projectId =
-      source.kind === 'codebase'
-        ? source.projectId
-        : ((await window.api.getTask(source.taskId)) as { project_id?: string } | null)?.project_id;
+    // The compose window is scoped to a project, and a peek on a task knows only
+    // its task — so whether that's a lookup or already to hand is the tree's own
+    // business (source-tree.ts). One call, on click.
+    const projectId = await treeFor(source).projectId();
     if (!projectId) return;
     window.api.openNewRequest(projectId, requestFor(ext));
   };
@@ -1205,8 +1183,8 @@ export function PeekPanel({
       setReason(r.status === 'error' ? r.reason : '');
     };
     Promise.all([
-      querySource(source, { ...pos, kind: 'definition', queryId }),
-      querySource(source, { ...pos, kind: 'references', queryId }),
+      treeFor(source).query( { ...pos, kind: 'definition', queryId }),
+      treeFor(source).query( { ...pos, kind: 'references', queryId }),
     ])
       .then(([d, r]) => {
         if (!live) return;

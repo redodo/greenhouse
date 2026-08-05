@@ -1,5 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
+import { treeFor } from './source-tree';
 
 // The side-sheet substrate: the vocabulary every docked-right sheet is written
 // in, plus the chrome they all share. See design/side-sheets.md.
@@ -21,13 +22,22 @@ import { createPortal } from 'react-dom';
 
 // ---- What a sheet can be opened *against* ---------------------------------
 
-// The tree a code lookup runs against. The review view reads a task's reviewed
-// clone; the Codebase tab reads a project's working tree (or a revision of it).
-// Both drive the exact same sheets — only which IPC backs the lookup and the
-// file reads differs, so it's captured here rather than forked.
-export type LspSource =
+// Where a review reads its code from. Every
+// read the review view does — the diff, the commit list, the expand arrows, a file
+// sheet, a string search, a peek — is a function of a `{repo, base, head}` triple
+// plus a tree on disk, and a request's own work is only one way to fill those in; a
+// GitHub PR is another. Mirrors the orchestrator's own union (its
+// resolveReviewSource), and the *mutating* commands deliberately don't accept one:
+// a PR review is read-only by the shape of the API, not by a check.
+export type ReviewSource =
   | { kind: 'task'; taskId: string }
-  | { kind: 'codebase'; projectId: string; revision: string | null };
+  | { kind: 'pr'; projectId: string; number: number };
+
+// The tree a code lookup runs against: a review source's reviewed tree, or the
+// Codebase tab's project working tree (or a revision of it). All of them drive the
+// exact same sheets — only which IPC backs the lookup and the file reads differs,
+// so it's captured here rather than forked.
+export type LspSource = ReviewSource | { kind: 'codebase'; projectId: string; revision: string | null };
 
 // One identifier to look up: where it is, and what it reads as.
 export type LspTarget = {
@@ -65,8 +75,8 @@ export type AskSelection = AskTarget & { ranges: CodeSelection['ranges'] };
 // A whole file shown in a sheet. Three flavours, by where the bytes come from:
 //  - `repo`: a file in a project's repo, read live via readCodebaseFile keyed by
 //    (project, path, revision) — so it carries a revision selector.
-//  - `task`: a file in a task's reviewed clone (the tree the diff and the LSP
-//    index are built from), read via readTaskFile. It opens on that clone — the
+//  - `review`: a file in a review source's reviewed tree (the tree the diff and the
+//    LSP index are built from), read via readSourceFile. It opens on that tree — a
 //    task's head, which is nothing the host repo can name — but carries the same
 //    revision selector, whose other entries are the *project's* revisions: the
 //    question a file sheet over a diff invites is "what did this look like on
@@ -79,7 +89,7 @@ export type AskSelection = AskTarget & { ranges: CodeSelection['ranges'] };
 export type FileTarget =
   | { kind: 'attachment'; url: string; title: string; isPath: boolean }
   | { kind: 'repo'; projectId: string; path: string; revision: string | null; line?: number }
-  | { kind: 'task'; taskId: string; path: string; line?: number };
+  | { kind: 'review'; source: ReviewSource; path: string; line?: number };
 
 // Passed to a repo/task file's own rendered Markdown so a plain relative link
 // inside it — e.g. `[see also](../other.md)` in the raw file, never rewritten
@@ -87,36 +97,92 @@ export type FileTarget =
 // the same revision.
 export type FileLinkContext = { projectId: string; revision: string | null; dir: string };
 
+// A file target's tag, destructured exactly once — the flat facts a file sheet
+// needs, so its body reads them instead of re-asking `target.kind` at every turn
+// (which is what it used to do, nine times over). Same rule as source-tree.ts's
+// `treeFor`: take a union apart in one place, next to where it's declared.
+//
+//  - `path`/`title`/`isPath`/`line`: what the header shows and what to scroll to.
+//  - `initialRevision`: where the sheet's revision picker starts. A repo file opens
+//    at the revision it was referenced at; anything else opens on its own tree,
+//    which the picker spells `null`.
+//  - `reviewSource`: the review whose tree it is, when it is one — the thing to
+//    read the bytes through while the picker is still on that tree.
+//  - `repoProjectId`: the project it reads through when it isn't a review's tree.
+//  - `attachmentUrl`: a frozen snapshot with no tree behind it at all.
+export type FileTargetFacts = {
+  path: string | null;
+  title: string;
+  isPath: boolean;
+  line: number | undefined;
+  initialRevision: string | null;
+  reviewSource: ReviewSource | null;
+  repoProjectId: string | null;
+  attachmentUrl: string | null;
+};
+
+export function fileTargetFacts(target: FileTarget): FileTargetFacts {
+  const common = { initialRevision: null, reviewSource: null, repoProjectId: null, attachmentUrl: null };
+  switch (target.kind) {
+    case 'attachment':
+      return {
+        ...common,
+        path: null,
+        title: target.title,
+        isPath: target.isPath,
+        line: undefined,
+        attachmentUrl: target.url,
+      };
+    case 'repo':
+      return {
+        ...common,
+        path: target.path,
+        title: target.path,
+        isPath: true,
+        line: target.line,
+        initialRevision: target.revision,
+        repoProjectId: target.projectId,
+      };
+    case 'review':
+      return {
+        ...common,
+        path: target.path,
+        title: target.path,
+        isPath: true,
+        line: target.line,
+        reviewSource: target.source,
+      };
+  }
+}
+
 // Which tree a file sheet's own code body looks things up in — so the code
 // inside a file sheet is as clickable as the code in the diff that opened it.
 // Not the tree it was *opened* against but the one it is currently *showing*:
-// `revision` is where the sheet's own picker stands, and a task file pointed at
+// `revision` is where the sheet's own picker stands, and a review file pointed at
 // a revision is being read out of the project's repo, so it resolves there.
-// `taskProjectId` is the project a task belongs to, resolved lazily by the sheet
-// (null until it is, and for a task file that's still on its own clone).
+// `taskProjectId` is the project behind that review, resolved lazily by the sheet
+// (null until it is, and for a file still on its own reviewed tree).
 // An attachment is a detached snapshot with no tree behind it.
 export function fileSheetSource(
   target: FileTarget,
   revision: string | null,
-  taskProjectId: string | null,
+  reviewProjectId: string | null,
 ): LspSource | null {
-  switch (target.kind) {
-    case 'repo':
-      return { kind: 'codebase', projectId: target.projectId, revision };
-    case 'task':
-      if (revision == null) return { kind: 'task', taskId: target.taskId };
-      return taskProjectId ? { kind: 'codebase', projectId: taskProjectId, revision } : null;
-    default:
-      return null;
-  }
+  const { reviewSource, repoProjectId, attachmentUrl } = fileTargetFacts(target);
+  if (attachmentUrl) return null;
+  // Still on the tree it was opened against; move the picker off it and it reads
+  // the project's, once that project is known.
+  if (reviewSource && revision == null) return reviewSource;
+  const projectId = repoProjectId ?? reviewProjectId;
+  return projectId ? { kind: 'codebase', projectId, revision } : null;
 }
 
 // The file sheet that shows `path` as read from the tree `source` points at, so
-// following a file reference keeps the whole trail in one revision.
+// following a file reference keeps the whole trail in one revision. Which kind of
+// target that is belongs to the tree (source-tree.ts); this stays here because it
+// is the vocabulary every surface reaches for.
 export function fileTargetFor(source: LspSource, path: string, line?: number): FileTarget {
-  return source.kind === 'task'
-    ? { kind: 'task', taskId: source.taskId, path, line }
-    : { kind: 'repo', projectId: source.projectId, path, revision: source.revision, line };
+  return treeFor(source).fileTarget(path, line);
 }
 
 // ---- One level of the stack ------------------------------------------------
@@ -167,7 +233,9 @@ export function codeSheets(sheets: SheetApi | null, source: LspSource | null): C
     peek: (target) => sheets.peek(target, source),
     file: (path, line) => sheets.file(fileTargetFor(source, path, line)),
     search: (query) => sheets.search({ query }, source),
-    ask: sheets.ask && source.kind === 'task' ? (target) => sheets.ask!(target, source) : null,
+    // Withheld unless the tree has an agent and side_question rows behind it —
+    // which is the tree's own answer (its `taskId`), not a kind check here.
+    ask: sheets.ask && treeFor(source).taskId ? (target) => sheets.ask!(target, source) : null,
   };
 }
 

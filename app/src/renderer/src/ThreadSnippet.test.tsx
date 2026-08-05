@@ -66,9 +66,9 @@ function reviewMsg(threadIds: string[]): Message {
   };
 }
 
-function installApi(readTaskFile = vi.fn()) {
+function installApi(readSourceFile = vi.fn()) {
   const api = {
-    readTaskFile,
+    readSourceFile,
     deleteThread: vi.fn(),
     setThreadStatus: vi.fn(),
     replyToThread: vi.fn(),
@@ -204,7 +204,7 @@ describe('a review comment in the conversation', () => {
       }),
     );
     renderCard(thread({ anchor_line: 6, anchor_start_line: null, display_line: 6 }), [diffFile()]);
-    await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts', 1, 6));
+    await waitFor(() => expect(api.readSourceFile).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'src/foo.ts', 1, 6));
     await waitFor(() => expect(document.querySelector('.convo-snippet')!.textContent).toContain('const a = 1;'));
     const rows = document.querySelectorAll('.convo-snippet tr.row');
     expect(rows).toHaveLength(1);
@@ -227,6 +227,6 @@ describe('a review comment in the conversation', () => {
     renderCard(thread({ anchor_side: 'LEFT', anchor_line: 400, anchor_start_line: null }), [diffFile()]);
     expect(screen.getByText('src/foo.ts')).toBeTruthy();
     expect(document.querySelector('.convo-snippet')).toBeNull();
-    expect(api.readTaskFile).not.toHaveBeenCalled(); // a LEFT (base) line isn't in the clone
+    expect(api.readSourceFile).not.toHaveBeenCalled(); // a LEFT (base) line isn't in the clone
   });
 });

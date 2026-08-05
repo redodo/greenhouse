@@ -4,6 +4,7 @@ import { isDraft, isEmptyDraft } from './drafts';
 import { langFor } from './highlight';
 import { AddToRequestIcon } from './icons';
 import type { CodeSelection, LspSource } from './sheets';
+import { treeFor } from './source-tree';
 
 // "Add this to a request": the third thing a code selection offers, next to the
 // search and the deep dive (design/side-sheets.md §2). Where those two answer a
@@ -35,15 +36,6 @@ export function snippetMarkdown(file: string, sel: CodeSelection): string {
   return `\`${file}:${lines}\`\n\n${fence}${langFor(file) ?? ''}\n${sel.text}\n${fence}`;
 }
 
-// Which project's drafts a selection can be added to — the project behind the
-// tree it was selected in. A codebase source names it; a task source has to be
-// asked (one lookup, and only once the menu is actually opened).
-async function projectOf(source: LspSource): Promise<string | null> {
-  if (source.kind === 'codebase') return source.projectId;
-  const task = (await window.api.getTask(source.taskId)) as { project_id?: string } | null;
-  return task?.project_id ?? null;
-}
-
 function draftLabel(t: Task): string {
   return t.title.trim() || 'untitled draft';
 }
@@ -64,7 +56,7 @@ function DraftPicker({
   useEffect(() => {
     let live = true;
     (async () => {
-      const projectId = await projectOf(source);
+      const projectId = await treeFor(source).projectId();
       if (!projectId) throw new Error('this code has no project behind it');
       const [tasks, project] = await Promise.all([window.api.listTasks(), window.api.getProject(projectId)]);
       // Only drafts this project's owner can actually see: a freshly-created,

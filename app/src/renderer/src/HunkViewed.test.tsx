@@ -96,7 +96,7 @@ const hunkBoxes = (path: string) =>
 const renderReview = () =>
   render(
     <div className="detail">
-      <ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+      <ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
     </div>,
   );
 

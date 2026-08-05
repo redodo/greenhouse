@@ -89,7 +89,7 @@ describe('identifierAt', () => {
 function installApi<T extends Record<string, unknown>>(overrides: T = {} as T) {
   const api = {
     lspQuery: vi.fn(),
-    readTaskFile: vi.fn().mockResolvedValue({ path: 'x', totalLines: 0 }),
+    readSourceFile: vi.fn().mockResolvedValue({ path: 'x', totalLines: 0 }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     ...overrides,
   };
@@ -498,7 +498,7 @@ describe('peek sheet', () => {
     // Path-aware so the origin snippet's read (of target.file) doesn't collide
     // with the reference's read of src/bar.ts.
     const api = installApi({
-      readTaskFile: vi.fn().mockImplementation((_t: string, path: string, from: number) =>
+      readSourceFile: vi.fn().mockImplementation((_t: string, path: string, from: number) =>
         path === 'src/bar.ts'
           ? Promise.resolve({ path, fromLine: 38, lines: ['a', 'b', 'function use(w: Widget) {', 'd', 'e'], totalLines: 100 })
           : Promise.resolve({ path, fromLine: from, lines: ['x1', 'x2', 'x3', 'x4', 'x5'], totalLines: 100 }),
@@ -518,7 +518,7 @@ describe('peek sheet', () => {
     // file instead (covered below), so this clicks the caret.
     const row = (await screen.findByText('src/bar.ts')).closest('.lsp-loc-head') as HTMLElement;
     await userEvent.click(row.querySelector('.lsp-loc-toggle') as HTMLElement);
-    await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/bar.ts', 38, 5));
+    await waitFor(() => expect(api.readSourceFile).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'src/bar.ts', 38, 5));
     // The hit line is rendered in the snippet via the shared CodeView (its code
     // cell is `.linetext`; syntax-highlighted, so text is split across hljs spans
     // — match on the container's textContent).
@@ -532,7 +532,7 @@ describe('peek sheet', () => {
 
   it('expands a snippet to reveal more surrounding context', async () => {
     const api = installApi({
-      readTaskFile: vi.fn().mockImplementation((_t: string, path: string, from: number, count: number) =>
+      readSourceFile: vi.fn().mockImplementation((_t: string, path: string, from: number, count: number) =>
         Promise.resolve({
           path,
           fromLine: from,
@@ -559,7 +559,7 @@ describe('peek sheet', () => {
         renderMarkdown={renderSheetMarkdown}
       />);
     // It reads its initial 5-line window (2 either side of line 12).
-    await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts', 10, 5));
+    await waitFor(() => expect(api.readSourceFile).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'src/foo.ts', 10, 5));
     const up = await waitFor(() => {
       const el = document.querySelector('.lsp-snippet-expand[title="Expand up"]');
       expect(el).toBeTruthy();
@@ -568,12 +568,12 @@ describe('peek sheet', () => {
     await userEvent.click(up);
     // Expanding up reveals a chunk above, clamped so it stops at line 1: the
     // window started at 10, so 9 lines (1..9) are read.
-    await waitFor(() => expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts', 1, 9));
+    await waitFor(() => expect(api.readSourceFile).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'src/foo.ts', 1, 9));
   });
 
   it('clicks an identifier inside a snippet to push a deeper peek onto the stack', async () => {
     const api = installApi({
-      readTaskFile: vi.fn().mockResolvedValue({
+      readSourceFile: vi.fn().mockResolvedValue({
         path: 'src/foo.txt',
         fromLine: 10,
         lines: ['a', 'b', 'const w: Widget = load()', 'd', 'e'],
@@ -636,7 +636,7 @@ describe('peek sheet', () => {
 describe('peek → file sheet', () => {
   it("opens the location's whole file on the same stack, at the referenced line", async () => {
     const api = installApi({
-      readTaskFile: vi.fn().mockImplementation((_t: string, path: string, from?: number) =>
+      readSourceFile: vi.fn().mockImplementation((_t: string, path: string, from?: number) =>
         from == null
           ? Promise.resolve({ path, content: 'a\nb\nfunction use(w: Widget) {\nd\n', totalLines: 4 })
           : Promise.resolve({ path, fromLine: from, lines: ['x'], totalLines: 100 }),
@@ -667,7 +667,12 @@ describe('peek → file sheet', () => {
     // A file sheet is stacked on the peek — read from the task's own clone (the
     // tree the peek resolved in), not the project working tree.
     await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
-    expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/bar.ts');
+    expect(api.readSourceFile).toHaveBeenCalledWith(
+      { kind: 'task', taskId: 't1' },
+      'src/bar.ts',
+      undefined,
+      undefined,
+    );
     expect(document.querySelector('.sheet-panel.sheet-peek')).toBeTruthy(); // the peek is still under it
     expect(document.querySelector('.sheet-title')?.textContent).toBe('src/bar.ts');
     // The referenced line is the one marked, and the file's code carries the

@@ -8,7 +8,8 @@ import { applyWordDiff } from './word-diff';
 import { CodeCell } from './CodeView';
 import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight } from './lsp-peek';
 import SheetStack from './sheet-stack';
-import { fileTargetFor, type LspSource, type SheetEntry } from './sheets';
+import { fileTargetFor, type LspSource, type ReviewSource, type SheetEntry } from './sheets';
+import { treeFor } from './source-tree';
 import { useAttachments } from './attachments';
 import { DrawingSinkProvider } from './drawing';
 import CommentBox from './comment-box';
@@ -58,7 +59,7 @@ function hunkHashes(file: DiffFile): string[] {
 // Purely view state (no bearing on the review data), so it lives in
 // localStorage next to `filesRailCollapsed` rather than in the task row —
 // unlike "viewed", which is a review *mark* the orchestrator persists.
-const collapseKey = (taskId: string) => `reviewCollapsed:${taskId}`;
+const collapseKey = (sourceKey: string) => `reviewCollapsed:${sourceKey}`;
 function readCollapsedFiles(taskId: string): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(collapseKey(taskId)) || '[]');
@@ -548,20 +549,32 @@ export type ReviewMeta = {
 // on the Conversation tab (rendering nothing) so review data and the tab
 // badges stay fresh.
 export default function ReviewView({
-  taskId,
+  source,
   tab,
   view,
   setView,
   onOpenCommit,
   onMeta,
 }: {
-  taskId: string;
+  // Which review this is: a request's own
+  // work, or a GitHub PR. The only thing that differs between them is where the
+  // code comes from — plus that a PR has no annotations, which `readOnly` below
+  // already models the same way an integrated request does.
+  source: ReviewSource;
   tab: ReviewTab;
   view: string; // 'ALL' | commit sha
   setView: (v: string) => void;
   onOpenCommit: (sha: string) => void;
   onMeta?: (m: ReviewMeta) => void;
 }): React.ReactElement {
+  // What this review is *of*, resolved once (source-tree.ts): its stable key for
+  // the per-review localStorage keys and the "have I seeded this one's folds yet?"
+  // latch below, and the task behind it — empty for a PR, which is safe because
+  // every mutating call sits behind `readOnly` (true for a PR) and takes a taskId
+  // rather than a source precisely so that's a type-level fact, not a check.
+  const tree = useMemo(() => treeFor(source), [source]);
+  const sourceKey = tree.key;
+  const taskId = tree.taskId ?? '';
   const [review, setReview] = useState<Review | null>(null);
   const [viewFiles, setViewFiles] = useState<DiffFile[] | null>(null); // per-commit diff
   // Only *which* line is being composed on lives here (needed to render the
@@ -605,7 +618,7 @@ export default function ReviewView({
   const diffElRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
-  const seededCollapse = useRef<string | null>(null); // taskId whose stored folds have been applied
+  const seededCollapse = useRef<string | null>(null); // source whose stored folds have been applied
   // Files-changed sidebar: user-pinned collapse (persisted) + the narrow-
   // container overlay sheet (see .file-rail / .file-rail.sheet in styles.css).
   const [railCollapsed, setRailCollapsedState] = useState(() => localStorage.getItem('filesRailCollapsed') === '1');
@@ -664,7 +677,7 @@ export default function ReviewView({
   // Stable identity (deps: taskId/onMeta rarely change) so it can be handed to
   // memoized FileDiff children as onReload without busting their memoization.
   const load = useCallback(() => {
-    window.api.getReview(taskId).then((r) => {
+    window.api.getReview(source).then((r) => {
       lastTaskSig.current = reviewTaskSig(r.task);
       let additions = 0;
       let deletions = 0;
@@ -686,10 +699,14 @@ export default function ReviewView({
       });
       startRender(() => setReview(r));
     });
-  }, [taskId, onMeta]);
+  }, [sourceKey, onMeta]);
 
   useEffect(() => {
     load();
+    // A PR has no task to fire these, and nothing else moves it while it's open —
+    // its Refresh is the PR list's (no
+    // polling, because read-only means there is nothing to notify about).
+    if (!tree.taskId) return;
     return window.api.onEvent(({ name, data }) => {
       if (
         (name === 'thread:updated' || name === 'task:updated' || name === 'checks:updated') &&
@@ -706,7 +723,7 @@ export default function ReviewView({
         load();
       }
     });
-  }, [taskId]);
+  }, [sourceKey]);
 
   // Fetch the per-commit diff when a specific commit is selected. 'ALL' uses
   // the full diff already in `review`.
@@ -715,8 +732,8 @@ export default function ReviewView({
       setViewFiles(null);
       return;
     }
-    window.api.getDiff(taskId, view).then((d) => startRender(() => setViewFiles(d.files)));
-  }, [view, taskId, review?.headCommit]);
+    window.api.getDiff(source, view).then((d) => startRender(() => setViewFiles(d.files)));
+  }, [view, sourceKey, review?.headCommit]);
 
   // Keyboard shortcuts on Files changed with a specific commit selected: n/p
   // step to the next/previous commit, mirroring CommitHeader's Prev/Next
@@ -793,19 +810,19 @@ export default function ReviewView({
     return () => window.removeEventListener('keydown', onKey);
   }, [tab]);
 
-  // Seed collapse state once per task, from what was folded away last time
+  // Seed collapse state once per review, from what was folded away last time
   // plus the files currently marked viewed. Only once: later reloads (a
   // comment, the agent streaming, a viewed toggle) must never reshuffle folds
   // under the human — every fold after this point is their own toggle below.
-  // Keyed on the task rather than a bare "did it once" flag, so a taskId
-  // change re-seeds from that task's own stored state instead of inheriting
+  // Keyed on the source rather than a bare "did it once" flag, so switching
+  // review re-seeds from that one's own stored state instead of inheriting
   // the folds of the one before it.
   useEffect(() => {
-    if (!review || review.task.id !== taskId || seededCollapse.current === taskId) return;
-    seededCollapse.current = taskId;
+    if (!review || (review.task && review.task.id !== taskId) || seededCollapse.current === sourceKey) return;
+    seededCollapse.current = sourceKey;
     const inDiff = new Set(review.diff.files.map((f) => f.path));
     // Paths no longer in the diff are dropped rather than kept forever.
-    const next = new Set(readCollapsedFiles(taskId).filter((p) => inDiff.has(p)));
+    const next = new Set(readCollapsedFiles(sourceKey).filter((p) => inDiff.has(p)));
     for (const f of review.diff.files) {
       const mark = review.viewedFiles[f.path];
       if (mark === fileHash(f)) next.add(f.path); // viewed ⇒ folded
@@ -814,15 +831,15 @@ export default function ReviewView({
     // Keep the old (empty) set when there's nothing to fold, so seeding a
     // diff with no folds doesn't re-render every file for no change.
     setCollapsed((prev) => (next.size || prev.size ? next : prev));
-    writeCollapsedFiles(taskId, next);
-  }, [review, taskId]);
+    writeCollapsedFiles(sourceKey, next);
+  }, [review, sourceKey, taskId]);
 
   // Persist every later fold/unfold. Guarded on the seed so neither the
-  // initial empty set nor the previous task's folds can clobber what's stored.
+  // initial empty set nor the previous review's folds can clobber what's stored.
   useEffect(() => {
-    if (seededCollapse.current !== taskId) return;
-    writeCollapsedFiles(taskId, collapsed);
-  }, [collapsed, taskId]);
+    if (seededCollapse.current !== sourceKey) return;
+    writeCollapsedFiles(sourceKey, collapsed);
+  }, [collapsed, sourceKey]);
 
   // In ALL view show every thread on its (migrated) display line; in a commit
   // view show only threads anchored to that commit, on their anchor line.
@@ -906,7 +923,7 @@ export default function ReviewView({
     [],
   );
   const toggleViewed = useCallback((file: DiffFile, viewed: boolean) => {
-    window.api.setFileViewed(taskId, file.path, viewed ? fileHash(file) : null);
+    window.api.setFileViewed(source, file.path, viewed ? fileHash(file) : null);
     setCollapsed((prev) => {
       const n = new Set(prev);
       viewed ? n.add(file.path) : n.delete(file.path); // viewing collapses; unviewing expands
@@ -927,16 +944,16 @@ export default function ReviewView({
         el?.scrollIntoView({ block: 'start' });
       }
     }
-  }, [taskId]);
+  }, [sourceKey]);
   // Marking one hunk viewed touches neither the file's own mark nor its fold —
   // the two are independent (design/review-view.md §9). No scroll re-anchoring
   // either: the checkbox lives in the hunk's boundary row and only the rows
   // *below* it collapse away, so the thing just clicked doesn't move.
   const toggleHunkViewed = useCallback(
     (file: DiffFile, hash: string, viewed: boolean) => {
-      window.api.setHunkViewed(taskId, file.path, hash, viewed);
+      window.api.setHunkViewed(source, file.path, hash, viewed);
     },
-    [taskId],
+    [sourceKey],
   );
 
   // Viewed hunk marks as a Set per path, memoized so a FileDiff that isn't
@@ -979,9 +996,13 @@ export default function ReviewView({
 
   const pendingCount = review.threads.filter((t) => t.submitted === 0).length;
   const viewedCount = files.filter((f) => review.viewedFiles[f.path] === fileHash(f)).length;
-  const working = review.task.run_state === 'running' || review.task.run_state === 'blocked';
-  const base = review.task.base_branch;
-  const readOnly = review.adopted; // adopted → history view, no editing
+  // Null for a PR: no agent to be working, no base branch of ours to merge into.
+  const task = review.task;
+  const working = task?.run_state === 'running' || task?.run_state === 'blocked';
+  const base = task?.base_branch ?? '';
+  // An integrated request and a GitHub PR are the same thing here: a diff with
+  // LSP and search fully live, and nothing to write back.
+  const readOnly = review.adopted || task == null;
 
   const submit = async (note: string | undefined) => {
     setBusy('submitting');
@@ -1076,7 +1097,7 @@ export default function ReviewView({
           '`cloudbuild.yaml` file(s) so submissions get CI checks. Use the ' +
           '`generate-checks` skill.',
         baseBranch: base,
-        projectId: review.task.project_id,
+        projectId: task!.project_id,
       });
       window.api.openTaskWindow(id);
     } catch (e: any) {
@@ -1153,10 +1174,13 @@ export default function ReviewView({
 
   // ---- Checks tab (mergeability + agent state + CI checks, GitHub-style) ----
   if (tab === 'checks') {
+    // Task-only: a PR has no mergeability, no agent state and no checks of ours,
+    // and its view doesn't offer this tab at all.
+    if (!task) return <></>;
     return (
       <>
         <ChecksTab
-          review={review}
+          review={{ ...review, task }}
           base={base}
           working={working}
           readOnly={readOnly}
@@ -1180,19 +1204,23 @@ export default function ReviewView({
       <div className="review-bar" ref={barRef}>
         {readOnly ? (
           <>
-            <span className="merge ADOPTED">
-              {review.task.lifecycle === 'MERGED' ? 'merged' : 'adopted'} → {review.adoptedBranch}
+            {task && (
+              <span className="merge ADOPTED">
+                {task.lifecycle === 'MERGED' ? 'merged' : 'adopted'} → {review.adoptedBranch}
+              </span>
+            )}
+            <span className="ro-note">
+              {task ? 'Read-only history' : 'Read-only'} — {review.commits.length} commit(s)
             </span>
-            <span className="ro-note">Read-only history — {review.commits.length} commit(s)</span>
           </>
         ) : (
           <>
-            {review.task.paused ? (
+            {task?.paused ? (
               <span className="merge working">⏸ paused</span>
             ) : working ? (
               <span className="merge working">
                 <span className="spinner" />{' '}
-                {review.task.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
+                {task?.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
               </span>
             ) : null}
             <ReviewSubmitMenu pendingCount={pendingCount} busy={!!busy} busyLabel={busy} onSubmit={submit} />
@@ -1203,7 +1231,7 @@ export default function ReviewView({
               mergeConflicts={review.mergeability === 'CONFLICTS'}
               onMerge={mergeToBase}
               onForceApply={forceApply}
-              onAdopt={() => setAdoptBranch(`feature/${slug(review.task.title)}`)}
+              onAdopt={() => setAdoptBranch(`feature/${slug(task?.title ?? '')}`)}
             />
           </>
         )}
@@ -1230,7 +1258,7 @@ export default function ReviewView({
       )}
 
       {!readOnly &&
-        (review.task.paused ? (
+        (task?.paused ? (
           <div className="working-note">
             Agent is paused — resume to continue. Comments are saved as drafts.
           </div>
@@ -1298,7 +1326,7 @@ export default function ReviewView({
             <FileDiff
               key={f.path}
               file={f}
-              taskId={taskId}
+              source={source}
               diffRef={view}
               onReload={load}
               readOnly={readOnly}
@@ -1422,7 +1450,7 @@ function LayoutSwitch({
 // useMemo above) specifically so this bails out in the common case.
 const FileDiff = React.memo(function FileDiff({
   file,
-  taskId,
+  source,
   diffRef,
   onReload,
   readOnly,
@@ -1443,7 +1471,7 @@ const FileDiff = React.memo(function FileDiff({
   split,
 }: {
   file: DiffFile;
-  taskId: string;
+  source: ReviewSource; // which review's code this file's diff came from
   diffRef: string; // 'ALL' or a commit sha — which side of the diff to fetch expanded context from
   onReload: () => void;
   readOnly: boolean;
@@ -1472,6 +1500,9 @@ const FileDiff = React.memo(function FileDiff({
   // scroll position around underneath them.
   const [visible, setVisible] = useState(eager);
   const fileElRef = useRef<HTMLDivElement | null>(null);
+  // Thread mutations are task-only, and every one of them below is behind
+  // `readOnly` (true for a PR) — see the ReviewView prop of the same name.
+  const taskId = treeFor(source).taskId ?? '';
 
   useEffect(() => registerReveal(file.path, () => setVisible(true)), [file.path, registerReveal]);
 
@@ -1522,11 +1553,10 @@ const FileDiff = React.memo(function FileDiff({
   // opens, it opens the one shared stack, and everything reachable from there
   // (deeper peeks, whole files, further questions) comes with it.
   const [sheet, setSheet] = useState<SheetEntry | null>(null);
-  // Stable identity across re-renders — a sheet's data-fetch effect depends on
-  // `source` by reference, so a fresh literal here on every render would
-  // re-trigger it (and reset the sheet to "Looking up…") on any unrelated
-  // re-render (e.g. dragging the split divider) while it's open.
-  const source: LspSource = useMemo(() => ({ kind: 'task' as const, taskId }), [taskId]);
+  // `source` arrives as a prop and is memoized by the caller, so it keeps the
+  // stable identity a sheet's data-fetch effect depends on: a fresh literal per
+  // render would re-trigger it (and reset the sheet to "Looking up…") on any
+  // unrelated re-render, e.g. dragging the split divider, while it's open.
   // A line is peekable/askable only where it exists in the head clone: RIGHT
   // side, non-null newNo. `lineOf` returning null is what makes the rest inert.
   const gestures = useMemo(
@@ -1563,8 +1593,8 @@ const FileDiff = React.memo(function FileDiff({
     if (!visible) return;
     const lines: { line: number; text: string }[] = [];
     for (const h of file.hunks) for (const l of h.lines) if (l.newNo != null) lines.push({ line: l.newNo, text: l.text });
-    return warmResolvable({ kind: 'task', taskId }, file.path, lines);
-  }, [visible, file, taskId]);
+    return warmResolvable(source, file.path, lines);
+  }, [visible, file, source]);
   useEffect(() => {
     if (!drag) return;
     const onUp = () => {
@@ -1653,7 +1683,7 @@ const FileDiff = React.memo(function FileDiff({
     const count = remaining != null ? Math.min(EXPAND_CHUNK, remaining) : EXPAND_CHUNK;
     const fromLine = direction === 'head' ? cur.start : cur.end! - count + 1;
     setGapState((prev) => ({ ...prev, [gap.id]: { ...cur, loading: direction } }));
-    window.api.getDiffContext(taskId, diffRef, file.path, fromLine, count).then(({ lines: texts }) => {
+    window.api.getDiffContext(source, diffRef, file.path, fromLine, count).then(({ lines: texts }) => {
       const revealed = toContextLines(texts, fromLine, gap.offset);
       setGapState((prev) => {
         const c = prev[gap.id] ?? cur;

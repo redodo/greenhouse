@@ -11,7 +11,7 @@
 // stack entirely.
 //
 // Only the IPC underneath is stubbed — getTask (which project the task belongs
-// to), readTaskFile (the clone's bytes) and readCodebaseFile /
+// to), readSourceFile (the reviewed tree's bytes) and readCodebaseFile /
 // listCodebaseRevisions (the project's). Everything above that — the picker, the
 // re-read, the header, the sheet chrome — is production code.
 import React from 'react';
@@ -65,7 +65,7 @@ export function fileTargetSource(target) {
 installStubApi({
   onEvent: () => () => {},
   getTask: async () => makeTask({ id: 't1', project_id: 'greenhouse', title: 'new requests for side sheets' }),
-  readTaskFile: async (_t, path) => ({ path, content: IN_CLONE, totalLines: IN_CLONE.split('\n').length }),
+  readSourceFile: async (_source, path) => ({ path, content: IN_CLONE, totalLines: IN_CLONE.split('\n').length }),
   readCodebaseFile: async (_p, path) => ({
     path,
     size: ON_MAIN.length,
@@ -81,7 +81,7 @@ installStubApi({
   listSideQuestions: async () => [],
 });
 
-const initial: SheetEntry = { kind: 'file', target: { kind: 'task', taskId: 't1', path: PATH } };
+const initial: SheetEntry = { kind: 'file', target: { kind: 'review', source: { kind: 'task', taskId: 't1' }, path: PATH } };
 
 function Harness(): React.ReactElement {
   // Closing is part of what's being shown (back on the first sheet leaves the

@@ -25,7 +25,7 @@ Four, and they are kinds of *content*, not kinds of window:
 The **search** is the answer to the question a peek structurally can't take: a
 peek needs a *symbol*, and plenty of what a reviewer wants to trace isn't one — a
 CSS class, a log line, a config key, a comment, a string literal. So it's a plain
-literal grep (`searchTask` / `searchCodebase` → ripgrep or `git grep`, the same
+literal grep (`searchSource` / `searchCodebase` → ripgrep or `git grep`, the same
 backend the Codebase tab searches with, pointed at whichever tree the selection
 came from) rather than anything language-aware. The selected text is only the
 *opening* query: the field stays editable, because the string you happened to
@@ -48,7 +48,7 @@ click-to-enlarge as an image embedded in any rendered Markdown
 (`image-file.tsx`, shared with the Codebase tab's file view). Otherwise a PNG
 opened from a diff's file header was "Binary file — not shown" and an `.svg` was
 its own XML. The bytes come from whichever tree the sheet is pointed at —
-`readTaskImage` for a task's clone, `readCodebaseImage` for a project revision —
+`readSourceImage` for a review's tree, `readCodebaseImage` for a project revision —
 and one past the 4 MB cap is a one-line notice naming why, not a partial read.
 What a *diff* of two revisions of the same image should look like is a separate
 question (review-gaps-spike.md A3).
@@ -157,7 +157,7 @@ container and session are gone, so nothing can be asked at all.
 
 The **search** is deliberately not gated by any of that: it's a grep over the
 tree the surface already reads, and every source kind has one — a task's clone (or
-an integrated request's materialized revision) via `searchTask`, a project
+an integrated request's materialized revision) via `searchSource`, a project
 revision via `searchCodebase`.
 
 ## 3. Stacking
@@ -202,9 +202,21 @@ convention.
 
 `sheets.tsx` is the vocabulary (`LspSource`, `LspTarget`, `AskSelection`,
 `SearchTarget`, `FileTarget`, `SheetEntry`, `SheetApi`) plus the shared chrome. `sheet-stack.tsx`
-is the only module that knows the full set of kinds: it owns the stack state
+is the only module that knows the full set of *sheet* kinds: it owns the stack state
 machine and dispatches an entry to its panel. Panels depend on `sheets.tsx` and
 never on each other or on the stack.
+
+`source-tree.ts` is the same rule one level down, for the kinds of *tree* a sheet
+can be opened against. `LspSource` has to stay a plain serializable value — it
+lives in React state, goes over IPC and keys caches — so `treeFor(source)` resolves
+it once into what a surface can actually *do* with that tree: its lookup, its file
+and image reads, its string search, its stable key, its header label, whose drafts
+a selection can go to, and whether a deep dive is even offered. Every surface calls
+those; none of them asks what kind of tree it is looking at. `FileTarget` gets the
+same treatment from `fileTargetFacts`, and each union is taken apart in exactly one
+place, next to where it is declared. The alternative is a `kind` check per question
+per file, so adding a third kind of tree means finding eight of them, and nothing
+tells you you have missed one.
 
 Two things are injected rather than imported, because `markdown.tsx` and
 `lsp-peek.tsx` both sit *downstream* of the sheets that render their output:

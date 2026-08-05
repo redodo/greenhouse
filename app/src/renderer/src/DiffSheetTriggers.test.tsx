@@ -45,7 +45,7 @@ function installApi(overrides: Record<string, unknown> = {}, adopted = false) {
     onEvent: vi.fn().mockReturnValue(() => {}),
     listSideQuestions: vi.fn().mockResolvedValue([]),
     lspQuery: vi.fn().mockResolvedValue({ status: 'ok', kind: 'definition', locations: [] }),
-    readTaskFile: vi.fn().mockImplementation((_t: string, path: string, from?: number) =>
+    readSourceFile: vi.fn().mockImplementation((_t: string, path: string, from?: number) =>
       from == null
         ? Promise.resolve({ path, content: 'const a = 1;\nconst b = 2;\nconst c = 3;\n', totalLines: 3 })
         : Promise.resolve({ path, fromLine: from, lines: ['const a = 1;', 'const b = 2;'], totalLines: 3 }),
@@ -100,7 +100,7 @@ function lineSpan(line: number): HTMLElement {
 }
 
 async function renderFilesTab(): Promise<void> {
-  render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+  render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
   await screen.findByText('src/foo.ts');
 }
 
@@ -152,7 +152,7 @@ describe('sheet triggers on the diff itself', () => {
   });
 
   it('searches the request’s own tree for a string selected in the diff', async () => {
-    const api = installApi({ searchTask: vi.fn().mockResolvedValue({ results: [], truncated: false }) });
+    const api = installApi({ searchSource: vi.fn().mockResolvedValue({ results: [], truncated: false }) });
     await renderFilesTab();
 
     const file = document.querySelector('.file') as HTMLElement;
@@ -163,13 +163,13 @@ describe('sheet triggers on the diff itself', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Search the codebase for this' }));
     await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-search')).toBeTruthy());
-    await waitFor(() => expect(api.searchTask).toHaveBeenCalledWith('t1', 'const b = 2;'));
+    await waitFor(() => expect(api.searchSource).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'const b = 2;'));
   });
 
   // An integrated request has no agent left to ask, but its diff can still be
   // grepped — the search reads the same materialized tree the peek does.
   it('still offers the search on an integrated request', async () => {
-    installApi({ searchTask: vi.fn().mockResolvedValue({ results: [], truncated: false }) }, true);
+    installApi({ searchSource: vi.fn().mockResolvedValue({ results: [], truncated: false }) }, true);
     await renderFilesTab();
     const file = document.querySelector('.file') as HTMLElement;
     selectSpans(lineSpan(2), lineSpan(2));
@@ -177,9 +177,9 @@ describe('sheet triggers on the diff itself', () => {
     expect(await screen.findByRole('button', { name: 'Search the codebase for this' })).toBeTruthy();
   });
 
-  it('refuses to render a binary file as text — readTaskFile has no verdict of its own', async () => {
+  it('refuses to render a binary file as text — readSourceFile has no verdict of its own', async () => {
     installApi({
-      readTaskFile: vi.fn().mockResolvedValue({ path: 'src/foo.ts', content: 'PNG\u0000\u0000rest', totalLines: 1 }),
+      readSourceFile: vi.fn().mockResolvedValue({ path: 'src/foo.ts', content: 'PNG\u0000\u0000rest', totalLines: 1 }),
     });
     await renderFilesTab();
     await userEvent.click(screen.getByTitle('Open src/foo.ts in a sheet'));
@@ -193,7 +193,12 @@ describe('sheet triggers on the diff itself', () => {
     await userEvent.click(screen.getByTitle('Open src/foo.ts in a sheet'));
 
     await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
-    expect(api.readTaskFile).toHaveBeenCalledWith('t1', 'src/foo.ts');
+    expect(api.readSourceFile).toHaveBeenCalledWith(
+      { kind: 'task', taskId: 't1' },
+      'src/foo.ts',
+      undefined,
+      undefined,
+    );
     expect(document.querySelector('.sheet-title')?.textContent).toBe('src/foo.ts');
     // The file's own code is a code surface in turn: it carries the line numbers
     // the peek/ask gestures need, including for lines the diff never showed.

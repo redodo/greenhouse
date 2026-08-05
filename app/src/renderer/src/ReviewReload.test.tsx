@@ -109,7 +109,7 @@ describe('review reloads while the agent works', () => {
 
   it('ignores task:updated events that only move the usage counters', async () => {
     const { getReview, emitTask } = installApi(makeTask());
-    render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+    render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
     await screen.findByText('src/foo.ts');
     expect(getReview).toHaveBeenCalledTimes(1);
 
@@ -123,7 +123,7 @@ describe('review reloads while the agent works', () => {
 
   it('still reloads when the agent commits (head_commit moves)', async () => {
     const { getReview, emitTask } = installApi(makeTask());
-    render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+    render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
     await screen.findByText('src/foo.ts');
 
     await emitTask({ head_commit: 'cafebabe' });
@@ -136,7 +136,7 @@ describe('review reloads while the agent works', () => {
     // signature it compares must be unaffected by their absence (no reload), and
     // still catch a commit in the same partial shape.
     const { getReview, emitPartial } = installApi(makeTask());
-    render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+    render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
     await screen.findByText('src/foo.ts');
     expect(getReview).toHaveBeenCalledTimes(1);
 
@@ -149,7 +149,7 @@ describe('review reloads while the agent works', () => {
 
   it('still reloads when the turn ends (run_state/lifecycle move)', async () => {
     const { getReview, emitTask } = installApi(makeTask());
-    render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+    render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
     await screen.findByText('src/foo.ts');
 
     await emitTask({ run_state: 'idle', lifecycle: 'AWAITING_REVIEW' });

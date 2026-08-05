@@ -52,7 +52,7 @@ installStubApi({
   openTaskWindow: () => {},
   updateProject: async () => makeProject(),
   listDirs: async () => [],
-  readTaskFile: async () => {
+  readSourceFile: async () => {
     throw new Error('no clone in the harness');
   },
 });

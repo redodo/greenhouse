@@ -72,10 +72,10 @@ let current: Case = 'missing';
 
 installStubApi({
   onEvent: () => () => {},
-  lspQuery: async (_taskId, params) => RECORDED[current][params.kind],
+  lspQuery: async (_source, params) => RECORDED[current][params.kind],
   // Nothing in the captured states expands a location row, so no file bytes are
   // read — and inventing any would be the one thing this harness must not do.
-  readTaskFile: async (_taskId, path, fromLine = 1) => ({ fromLine, totalLines: 0, lines: [], path }),
+  readSourceFile: async (_source, path, fromLine = 1) => ({ fromLine, totalLines: 0, lines: [], path }),
 });
 
 function Harness(): React.ReactElement {

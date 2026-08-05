@@ -86,7 +86,7 @@ createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <div className="harness">
       {CARDS.map((t) => (
-        <ThreadCard key={t.id} thread={t} taskId="t1" onReload={() => {}} readOnly={false} />
+        <ThreadCard key={t.id} thread={t} taskId={"t1"} onReload={() => {}} readOnly={false} />
       ))}
     </div>
   </React.StrictMode>,

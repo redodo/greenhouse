@@ -17,7 +17,7 @@ import type { Comment, DiffFile, Message, Thread } from '../src/renderer/src/env
 import { makeThread } from '../src/renderer/src/test-fixtures';
 
 // The card only reaches the orchestrator on reply/resolve/delete and (for a
-// range the diff doesn't carry) readTaskFile — none of which the capture drives.
+// range the diff doesn't carry) readSourceFile — none of which the capture drives.
 (window as unknown as { api: Record<string, unknown> }).api = {
   deleteThread: async () => {},
   setThreadStatus: async () => {},
@@ -25,7 +25,7 @@ import { makeThread } from '../src/renderer/src/test-fixtures';
   createTaskFromSuggestion: async () => 'new-task-id',
   setTaskSuggestionDismissed: async () => {},
   openTaskWindow: () => {},
-  readTaskFile: async () => {
+  readSourceFile: async () => {
     throw new Error('no clone in the harness');
   },
 };

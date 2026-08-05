@@ -1,5 +1,5 @@
 import React from 'react';
-import type { Review, CheckRun, CheckStatus } from './env';
+import type { Review, CheckRun, CheckStatus, Task } from './env';
 
 // The review's "Checks" tab (GitHub-checks style): the host-computed
 // Mergeability + Agent status, followed by the repo's CI checks
@@ -143,7 +143,10 @@ export default function ChecksTab({
   onGenerateChecks,
   onOpenCheck,
 }: {
-  review: Review;
+  // A task review specifically: the Checks tab is about the agent's own state and
+  // the request's mergeability, neither of which a PR review has (its `task` is
+  // null and this tab isn't offered).
+  review: Review & { task: Task };
   base: string;
   working: boolean;
   readOnly: boolean;

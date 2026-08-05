@@ -161,11 +161,11 @@ map in `lsp.js`/`git.js`/`orchestrator.js`):
 
 1. **Two different trees.** `readCodebaseFile`/`searchCodebase` read the
    **project's host working tree** (live, uncommitted edits, `orchestrator.js:541,563`);
-   `readTaskFile` and the LSP read the **task clone at `head_commit`**
+   `readSourceFile` and the LSP read the **task clone at `head_commit`**
    (`orchestrator.js:905`, `lsp.js:2-4`). The Codebase browser and the review are
    literally looking at different code.
 2. **Two read APIs with non-overlapping guarantees.** `readCodebaseFile` returns
-   `CodebaseFile` with 2 MiB + binary guards (`orchestrator.js:88`); `readTaskFile`
+   `CodebaseFile` with 2 MiB + binary guards (`orchestrator.js:88`); `readSourceFile`
    returns `{content|lines, totalLines}` with **no** size/binary guard. A shared
    viewer would have to reconcile these.
 3. **Indexing mismatch.** Diff line numbers, search `line`, and LSP *output* are

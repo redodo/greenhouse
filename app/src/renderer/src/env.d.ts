@@ -1,5 +1,11 @@
 export {};
 
+// Where a review reads its code from — defined next to the sheet vocabulary that
+// shares it (sheets.tsx), re-exported through the type surface every component
+// already imports from here.
+import type { ReviewSource } from './sheets';
+export type { ReviewSource };
+
 export type TokenStatus = {
   present: boolean;
   validPrefix?: boolean;
@@ -195,7 +201,11 @@ export type CheckRun = {
   finishedAt: number | null;
 };
 export type Review = {
-  task: Task;
+  // Null for a review that isn't a request's own work — a GitHub PR, which has no
+  // task, no threads, no checks and no mergeability by construction. The surfaces
+  // that need one (the Checks tab, the merge/adopt actions) are the ones a PR
+  // review doesn't render.
+  task: Task | null;
   diff: { files: DiffFile[] };
   diffError: string | null;
   threads: Thread[];
@@ -656,12 +666,12 @@ declare global {
         count?: number,
       ): Promise<{ path: string; fromLine?: number; lines?: string[]; content?: string; totalLines: number }>;
       searchCodebase(projectId: string, query: string, revision?: string | null): Promise<CodebaseSearchResponse>;
-      searchTask(taskId: string, query: string): Promise<CodebaseSearchResponse>;
+      searchSource(source: ReviewSource, query: string): Promise<CodebaseSearchResponse>;
       listCodebaseRevisions(
         projectId: string,
       ): Promise<{ branches: string[]; currentBranch: string | null }>;
       lspQuery(
-        taskId: string,
+        source: ReviewSource,
         params: {
           file: string;
           line: number;
@@ -681,13 +691,13 @@ declare global {
           queryId?: string;
         },
       ): Promise<LspResult>;
-      readTaskFile(
-        taskId: string,
+      readSourceFile(
+        source: ReviewSource,
         filePath: string,
         fromLine?: number,
         count?: number,
       ): Promise<{ path: string; fromLine?: number; lines?: string[]; content?: string; totalLines: number }>;
-      readTaskImage(taskId: string, filePath: string): Promise<{ path: string; dataUrl: string }>;
+      readSourceImage(source: ReviewSource, filePath: string): Promise<{ path: string; dataUrl: string }>;
       listProjects(): Promise<Project[]>;
       getProject(id: string): Promise<Project | undefined>;
       createProject(a: { name: string; hostGitDir: string }): Promise<Project>;
@@ -744,17 +754,17 @@ declare global {
       changeBaseBranch(taskId: string, baseBranch: string): Promise<Task>;
       markTaskRead(taskId: string): Promise<void>;
       answerClarification(taskId: string, answers: string): Promise<void>;
-      getReview(taskId: string): Promise<Review>;
-      getDiff(taskId: string, ref: string): Promise<DiffResult>;
+      getReview(source: ReviewSource): Promise<Review>;
+      getDiff(source: ReviewSource, ref: string): Promise<DiffResult>;
       getDiffContext(
-        taskId: string,
+        source: ReviewSource,
         ref: string,
         filePath: string,
         fromLine: number,
         count: number,
       ): Promise<{ lines: string[] }>;
-      setFileViewed(taskId: string, file: string, hash: string | null): Promise<void>;
-      setHunkViewed(taskId: string, file: string, hash: string, viewed: boolean): Promise<void>;
+      setFileViewed(source: ReviewSource, file: string, hash: string | null): Promise<void>;
+      setHunkViewed(source: ReviewSource, file: string, hash: string, viewed: boolean): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
       getConversation(
         taskId: string,

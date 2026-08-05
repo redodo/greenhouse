@@ -59,7 +59,7 @@ describe("'d' toggles diff layout", () => {
   });
 
   async function renderFilesTab() {
-    render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+    render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
     await screen.findByText('src/foo.ts');
   }
 

@@ -3,7 +3,7 @@
 **Status:** design rationale → **now implemented**. The engine is
 `orchestrator/src/lsp.js` (`LspManager`: per-task server, JSON-RPC client,
 definition/references/hover), wired through `orchestrator.js`
-(`lspQuery`/`readTaskFile`, teardown on Adopt/Merge), the stdio server, and
+(`lspQuery`/`readSourceFile`, teardown on Adopt/Merge), the stdio server, and
 `preload`; the review UI is `app/src/renderer/src/lsp-peek.tsx` (hover an
 identifier to highlight it, click to inspect → **side sheet**) hooked into
 `ReviewView.tsx`. The container placement and global registry decisions below

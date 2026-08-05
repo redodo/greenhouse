@@ -71,7 +71,7 @@ describe('mark-as-viewed scroll behavior', () => {
   async function renderInScroller() {
     const { container } = render(
       <div className="detail">
-        <ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+        <ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
       </div>,
     );
     await screen.findByText('src/foo.ts');

@@ -27,8 +27,8 @@ function installApi(over: Record<string, unknown> = {}) {
       content: '',
     }),
     readCodebaseImage: vi.fn().mockResolvedValue({ path: 'x', dataUrl: PNG }),
-    readTaskImage: vi.fn().mockResolvedValue({ path: 'x', dataUrl: PNG }),
-    readTaskFile: vi.fn().mockResolvedValue({ path: 'x', content: '', totalLines: 0 }),
+    readSourceImage: vi.fn().mockResolvedValue({ path: 'x', dataUrl: PNG }),
+    readSourceFile: vi.fn().mockResolvedValue({ path: 'x', content: '', totalLines: 0 }),
     getTask: vi.fn().mockResolvedValue({ id: 't1', project_id: 'proj1' }),
     listCodebaseRevisions: vi.fn().mockResolvedValue({ branches: [], current: null }),
     saveCodebaseScroll: vi.fn().mockResolvedValue(undefined),
@@ -112,7 +112,7 @@ describe('file sheet: an image file', () => {
     const api = installApi();
     render(
       <FilePanel
-        target={{ kind: 'task', taskId: 't1', path: 'design/added-a.png' }}
+        target={{ kind: 'review', source: { kind: 'task', taskId: 't1' }, path: 'design/added-a.png' }}
         renderMarkdown={renderSheetMarkdown}
         {...frame}
       />,
@@ -124,8 +124,8 @@ describe('file sheet: an image file', () => {
       return el;
     });
     expect(img.getAttribute('src')).toBe(PNG);
-    expect(api.readTaskImage).toHaveBeenCalledWith('t1', 'design/added-a.png');
-    expect(api.readTaskFile).not.toHaveBeenCalled();
+    expect(api.readSourceImage).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'design/added-a.png');
+    expect(api.readSourceFile).not.toHaveBeenCalled();
     expect(screen.queryByText('Binary file — not shown.')).toBeNull();
   });
 

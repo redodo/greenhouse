@@ -118,7 +118,7 @@ async function endSelectionGesture(root: HTMLElement): Promise<void> {
 
 // Select in the diff and open the request picker.
 async function openPicker(from = 1, to = 2): Promise<void> {
-  render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+  render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
   await screen.findByText('src/foo.ts');
   selectSpans(lineSpan(from), lineSpan(to));
   await endSelectionGesture(document.querySelector('.file') as HTMLElement);

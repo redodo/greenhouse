@@ -5,7 +5,7 @@
 // is production rendering of an image file, not a mock-up of one.
 //
 // Only the two IPCs that fetch bytes are stubbed (readCodebaseImage /
-// readTaskImage, the orchestrator's reads off the host tree and off a task's
+// readSourceImage, the orchestrator's reads off the host tree and off a task's
 // clone), the same way harness-doc-sheet.tsx stubs the read behind a doc's
 // embedded diagram. readCodebaseFile is stubbed to *throw*: an image path must
 // never reach it, and the harness would show the failure if it did.
@@ -78,7 +78,7 @@ const IMAGES: Record<string, string> = {
     if (!dataUrl) throw new Error(`no such file: ${path}`);
     return { path, dataUrl };
   },
-  readTaskImage: async (_taskId: string, path: string) => {
+  readSourceImage: async (_source: unknown, path: string) => {
     const dataUrl = IMAGES[path];
     if (!dataUrl) throw new Error(`no such file: ${path}`);
     return { path, dataUrl };
@@ -86,8 +86,8 @@ const IMAGES: Record<string, string> = {
   readCodebaseFile: async (_projectId: string, path: string) => {
     throw new Error(`readCodebaseFile must not be used for an image: ${path}`);
   },
-  readTaskFile: async (_taskId: string, path: string) => {
-    throw new Error(`readTaskFile must not be used for an image: ${path}`);
+  readSourceFile: async (_source: unknown, path: string) => {
+    throw new Error(`readSourceFile must not be used for an image: ${path}`);
   },
   getTask: async () => ({ id: 'c15a7902', project_id: 'greenhouse' }),
   listCodebaseRevisions: async () => ({ branches: ['main'], currentBranch: 'main' }),
@@ -112,7 +112,7 @@ function Harness(): React.ReactElement {
       </div>
       {sheet && (
         <SheetStack
-          initial={{ kind: 'file', target: { kind: 'task', taskId: 'c15a7902', path: SVG_PATH } }}
+          initial={{ kind: 'file', target: { kind: 'review', source: { kind: 'task', taskId: 'c15a7902' }, path: SVG_PATH } }}
           renderMarkdown={renderSheetMarkdown}
           onClose={() => setSheet(false)}
         />

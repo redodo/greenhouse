@@ -74,8 +74,12 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
   };
 }
 
-export function makeReview(overrides: Partial<Review> = {}): Review {
-  return {
+// A *task* review: `Review.task` is nullable now that a GitHub PR is also a review
+// source, but every fixture here is a request's own work, so the return type keeps
+// it non-null — that's what lets these feed the surfaces that need a task (the
+// Checks tab) without a cast at each call site.
+export function makeReview(overrides: Partial<Review> = {}): Review & { task: Task } {
+  const review: Review = {
     task: makeTask(),
     diff: { files: [] },
     diffError: null,
@@ -92,10 +96,14 @@ export function makeReview(overrides: Partial<Review> = {}): Review {
     baseRemote: null,
     ...overrides,
   };
+  return { ...review, task: review.task ?? makeTask() };
 }
 
 // A review of exactly these files, the shape every diff test wants.
-export function makeReviewOf(files: DiffFile[], overrides: Partial<Review> = {}): Review {
+export function makeReviewOf(
+  files: DiffFile[],
+  overrides: Partial<Review> = {},
+): Review & { task: Task } {
   return makeReview({ diff: { files }, ...overrides });
 }
 

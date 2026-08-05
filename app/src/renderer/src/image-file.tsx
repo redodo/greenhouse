@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ImageModal from './ImageModal';
+import { treeFor } from './source-tree';
+import type { LspSource } from './sheets';
 
 // Showing an image *file* — the Codebase tab's file view and a file sheet, which
 // both used to fall through to "Binary file — not shown" for a PNG and to the
 // raw XML for an `.svg`. The bytes come from the orchestrator as a `data:` URI
-// (readCodebaseImage for a repo/revision, readTaskImage for a task's clone), the
-// two reads that already exist for the images a Markdown doc embeds.
+// (readCodebaseImage for a repo/revision, readSourceImage for a review's tree) —
+// which of the two is the tree's own business (source-tree.ts), not this file's.
 //
 // This is where both the extension test and the reading/caching live, so
 // markdown.tsx's embedded images (docImage) and a whole-file preview can't drift
@@ -20,11 +22,8 @@ export function isImagePath(p: string): boolean {
   return IMAGE_PATH_RE.test(p);
 }
 
-// Which tree the bytes are read out of — the same split as an LspSource, but
-// only the two flavours an image can be read from.
-export type ImageFileSource =
-  | { kind: 'codebase'; projectId: string; revision: string | null }
-  | { kind: 'task'; taskId: string };
+// Which tree the bytes are read out of — the same split as an LspSource.
+export type ImageFileSource = LspSource;
 
 export type ImageFileResult = { url?: string; error?: string };
 
@@ -42,9 +41,7 @@ function reason(e: unknown): string {
 const cache = new Map<string, ImageFileResult>();
 
 export function imageFileKey(source: ImageFileSource, path: string): string {
-  return source.kind === 'task'
-    ? `task ${source.taskId} ${path}`
-    : `repo ${source.projectId} ${source.revision ?? ''} ${path}`;
+  return `${treeFor(source).key} ${path}`;
 }
 
 // What is already known about (tree, path), without starting a read — so a
@@ -59,10 +56,7 @@ export async function readImageFile(source: ImageFileSource, path: string): Prom
   if (hit) return hit;
   let result: ImageFileResult;
   try {
-    const r =
-      source.kind === 'task'
-        ? await window.api.readTaskImage(source.taskId, path)
-        : await window.api.readCodebaseImage(source.projectId, path, source.revision);
+    const r = await treeFor(source).readImage(path);
     result = { url: r.dataUrl };
   } catch (e) {
     // Missing file, past the size cap, an older orchestrator without the

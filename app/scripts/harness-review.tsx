@@ -36,6 +36,7 @@ import { installStubApi, type StubApi } from './lib/stub-api';
 import type { DiffFile, Review, Task } from '../src/renderer/src/env';
 
 const TASK_ID = 'demo-task';
+const REVIEW_SOURCE = { kind: 'task' as const, taskId: TASK_ID };
 const PROJECT_ID = 'p1';
 const HEAD = 'a1b2c3d4';
 
@@ -154,7 +155,7 @@ function reviewStateApi(): StubApi {
         listener = null;
       };
     },
-    setFileViewed: async (_taskId, file, hash) => {
+    setFileViewed: async (_source, file, hash) => {
       if (hash) viewedFiles[file] = hash;
       else delete viewedFiles[file];
       localStorage.setItem(VIEWED_STORE, JSON.stringify(viewedFiles));
@@ -162,7 +163,7 @@ function reviewStateApi(): StubApi {
     },
     // Enough of the real context fetch to fill an expanded gap with
     // real-looking source lines.
-    getDiffContext: async (_t, _ref, _file, fromLine, count) => ({
+    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
       lines: Array.from({ length: count }, (_, i) => `  // context line ${fromLine + i} — unchanged, revealed on demand`),
     }),
     addComment: async ({ file, line, side, body }) => {
@@ -269,7 +270,7 @@ function hunkExpansionApi(): StubApi {
         listener = null;
       };
     },
-    setHunkViewed: async (_taskId, file, hash, viewed) => {
+    setHunkViewed: async (_source, file, hash, viewed) => {
       const marks = new Set(viewedHunks[file] ?? []);
       viewed ? marks.add(hash) : marks.delete(hash);
       if (marks.size) viewedHunks[file] = [...marks];
@@ -277,7 +278,7 @@ function hunkExpansionApi(): StubApi {
       localStorage.setItem(STORE, JSON.stringify(viewedHunks));
       listener?.({ name: 'thread:updated', data: { taskId: TASK_ID } });
     },
-    getDiffContext: async (_t, _ref, _file, fromLine, count) => ({
+    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
       lines: Array.from({ length: count }, (_, i) => `    // unchanged line ${fromLine + i}, revealed on demand`),
     }),
     lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
@@ -395,7 +396,7 @@ function fileLines(file: string, from?: number, count?: number) {
 function searchApi(review: () => Review): StubApi {
   return {
     getReview: async () => review(),
-    searchTask: async (_taskId, query) => grep(query),
+    searchSource: async (_source, query) => grep(query),
     searchCodebase: async (_projectId, query) => grep(query),
     readCodebaseFile: async (_projectId, file) => ({
       path: file,
@@ -405,7 +406,7 @@ function searchApi(review: () => Review): StubApi {
       content: CORPUS[file],
     }),
     readCodebaseFileLines: async (_p, _rev, file, from, count) => fileLines(file, from, count),
-    readTaskFile: async (_taskId, file, from, count) => fileLines(file, from, count),
+    readSourceFile: async (_source, file, from, count) => fileLines(file, from, count),
     // No language server behind the harness: the hover gate then simply never
     // lights a token up, which is the honest "nothing configured" behaviour.
     lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
@@ -636,7 +637,7 @@ function coarseApi(): StubApi {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    getDiffContext: async (_t, _ref, _file, fromLine, count) => ({
+    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
       lines: Array.from({ length: count }, (_, i) => `  // context line ${fromLine + i}`),
     }),
     // The orchestrator's rule, in miniature: a line without a file, or no file
@@ -756,7 +757,7 @@ function submitReviewApi(): StubApi {
         listener = null;
       };
     },
-    getDiffContext: async (_t, _ref, _file, fromLine, count) => ({
+    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
       lines: Array.from({ length: count }, (_, i) => `# context line ${fromLine + i}`),
     }),
     lspQuery: async () => ({ status: 'no-server', ext: '.py' }),
@@ -891,10 +892,10 @@ const FIXTURES: Record<string, Fixture> = {
     pane: () => (
       <div className="harness-split">
         <div className="detail">
-          <ReviewView taskId={TASK_ID} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+          <ReviewView source={REVIEW_SOURCE} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
         </div>
         <div className="detail harness-commits">
-          <ReviewView taskId={TASK_ID} tab="commits" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+          <ReviewView source={REVIEW_SOURCE} tab="commits" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
         </div>
       </div>
     ),
@@ -907,7 +908,7 @@ const FIXTURES: Record<string, Fixture> = {
     pane: () => (
       <div className="harness-split">
         <div className="detail">
-          <ReviewView taskId={TASK_ID} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+          <ReviewView source={REVIEW_SOURCE} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
         </div>
         <div className="harness-draft">
           <DraftPane id={DRAFT_ID} />
@@ -954,7 +955,7 @@ function Harness(): React.ReactElement {
         FIXTURE.pane()
       ) : (
         <div className="detail">
-          <ReviewView taskId={TASK_ID} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+          <ReviewView source={REVIEW_SOURCE} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
         </div>
       )}
     </>

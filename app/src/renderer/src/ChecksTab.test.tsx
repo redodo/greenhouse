@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChecksTab from './ChecksTab';
-import type { CheckRun, Review } from './env';
+import type { CheckRun, Review, Task } from './env';
 import { makeReview as fixtureReview } from './test-fixtures';
 
-function makeReview(overrides: Partial<Review> = {}): Review {
+function makeReview(overrides: Partial<Review> = {}): Review & { task: Task } {
   return fixtureReview({ headCommit: 'abc123', ...overrides });
 }
 

@@ -185,7 +185,7 @@ describe('the composer button', () => {
   it('inserts a block pre-filled with the line being commented on', async () => {
     const user = userEvent.setup();
     render(
-      <ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />,
+      <ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />,
     );
     await screen.findByText('src/foo.ts');
     // The composer opens on mousedown-then-window-mouseup (the drag-select

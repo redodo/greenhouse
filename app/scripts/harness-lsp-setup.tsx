@@ -56,7 +56,7 @@ let onNewRequest: (projectId: string, prefill: { title?: string; text?: string }
   getProject: async (id: string) => ({ id, name: 'greenhouse', host_gitdir: '/home/you/code/greenhouse/.git', last_used_branch: 'main' }),
   listBranches: async () => ['main'],
   listDirs: async () => [],
-  readTaskFile: async (_taskId: string, path: string, fromLine = 1) => ({ fromLine, totalLines: 0, lines: [], path }),
+  readSourceFile: async (_source: unknown, path: string, fromLine = 1) => ({ fromLine, totalLines: 0, lines: [], path }),
 };
 
 function Harness(): React.ReactElement {

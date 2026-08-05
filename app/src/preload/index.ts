@@ -14,6 +14,16 @@ type DraftPatch = {
   saved?: boolean;
 };
 
+// Where a review reads its code from: a
+// request's own work, or a GitHub pull request. Every *read* the review view does
+// resolves through one of these — the diff, the commit list, the expand arrows, a
+// file sheet, a string search, an LSP peek — because all of them are a function of
+// a `{repo, base, head}` triple plus a tree on disk, and a task is only one way to
+// fill those in. The mutating commands stay taskId-keyed, which is what puts "a PR
+// review is read-only" in the shape of this surface rather than in a check.
+// The renderer's own copy is `ReviewSource` in app/src/renderer/src/sheets.tsx.
+type ReviewSource = { kind: 'task'; taskId: string } | { kind: 'pr'; projectId: string; number: number };
+
 // What an LSP peek lookup answers with (orchestrator/src/lsp.js LspManager#query).
 // One type for both query commands — they answer identically, and spelling the
 // shape out twice inline is how it went stale before. The renderer's own copy is
@@ -122,17 +132,17 @@ const api = {
   ) => ipcRenderer.invoke('orchestrator:cmd', 'readCodebaseFileLines', { projectId, revision, filePath, fromLine, count }),
   searchCodebase: (projectId: string, query: string, revision?: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'searchCodebase', { projectId, query, revision }),
-  // The same search over a task's reviewed clone — what the review's search
-  // sheet runs, so hits are the code as the agent left it.
-  searchTask: (taskId: string, query: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'searchTask', { taskId, query }),
+  // The same search over a review source's reviewed tree — what the review's
+  // search sheet runs, so hits are the code as the agent left it.
+  searchSource: (source: ReviewSource, query: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'searchSource', { source, query }),
   listCodebaseRevisions: (projectId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseRevisions', { projectId }) as Promise<{
       branches: string[];
       currentBranch: string | null;
     }>,
   lspQuery: (
-    taskId: string,
+    source: ReviewSource,
     params: {
       file: string;
       line: number;
@@ -141,7 +151,7 @@ const api = {
       queryId?: string;
     },
   ) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'lspQuery', { taskId, params }) as Promise<LspQueryResult>,
+    ipcRenderer.invoke('orchestrator:cmd', 'lspQuery', { source, params }) as Promise<LspQueryResult>,
   lspQueryCodebase: (
     projectId: string,
     revision: string | null,
@@ -158,10 +168,10 @@ const api = {
       revision,
       params,
     }) as Promise<LspQueryResult>,
-  readTaskFile: (taskId: string, filePath: string, fromLine?: number, count?: number) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'readTaskFile', { taskId, filePath, fromLine, count }),
-  readTaskImage: (taskId: string, filePath: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'readTaskImage', { taskId, filePath }),
+  readSourceFile: (source: ReviewSource, filePath: string, fromLine?: number, count?: number) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'readSourceFile', { source, filePath, fromLine, count }),
+  readSourceImage: (source: ReviewSource, filePath: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'readSourceImage', { source, filePath }),
   listProjects: () => ipcRenderer.invoke('orchestrator:cmd', 'listProjects', {}),
   getProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getProject', { id }),
   createProject: (args: { name: string; hostGitDir: string }) =>
@@ -248,15 +258,15 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'markTaskRead', { taskId }),
   answerClarification: (taskId: string, answers: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'answerClarification', { taskId, answers }),
-  getReview: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'getReview', { taskId }),
-  getDiff: (taskId: string, ref: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'getDiff', { taskId, ref }),
-  getDiffContext: (taskId: string, ref: string, filePath: string, fromLine: number, count: number) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'getDiffContext', { taskId, ref, filePath, fromLine, count }),
-  setFileViewed: (taskId: string, file: string, hash: string | null) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'setFileViewed', { taskId, file, hash }),
-  setHunkViewed: (taskId: string, file: string, hash: string, viewed: boolean) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'setHunkViewed', { taskId, file, hash, viewed }),
+  getReview: (source: ReviewSource) => ipcRenderer.invoke('orchestrator:cmd', 'getReview', { source }),
+  getDiff: (source: ReviewSource, ref: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'getDiff', { source, ref }),
+  getDiffContext: (source: ReviewSource, ref: string, filePath: string, fromLine: number, count: number) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'getDiffContext', { source, ref, filePath, fromLine, count }),
+  setFileViewed: (source: ReviewSource, file: string, hash: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'setFileViewed', { source, file, hash }),
+  setHunkViewed: (source: ReviewSource, file: string, hash: string, viewed: boolean) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'setHunkViewed', { source, file, hash, viewed }),
   getActivity: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getActivity', { taskId }),
   // Which request ids / commit shas in a rendered message point at a real

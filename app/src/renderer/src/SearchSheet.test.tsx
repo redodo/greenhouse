@@ -23,9 +23,9 @@ const RESULT: CodebaseSearchResponse = {
 
 function installApi(overrides: Record<string, unknown> = {}) {
   const api = {
-    searchTask: vi.fn().mockResolvedValue(RESULT),
+    searchSource: vi.fn().mockResolvedValue(RESULT),
     searchCodebase: vi.fn().mockResolvedValue(RESULT),
-    readTaskFile: vi.fn().mockResolvedValue({ path: 'src/a.ts', content: 'const greet = 1;\n', totalLines: 1 }),
+    readSourceFile: vi.fn().mockResolvedValue({ path: 'src/a.ts', content: 'const greet = 1;\n', totalLines: 1 }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     lspQuery: vi.fn().mockResolvedValue({ status: 'ok', kind: 'definition', locations: [] }),
     ...overrides,
@@ -62,7 +62,7 @@ describe('search sheet', () => {
     openSearch();
     await settleSearch();
 
-    expect(api.searchTask).toHaveBeenCalledWith('t1', 'greet');
+    expect(api.searchSource).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'greet');
     // Filename matches on top, then the content hits grouped per file.
     expect(await screen.findByText('1 file matching “greet”')).toBeTruthy();
     expect(screen.getByText('2 matches in 2 files')).toBeTruthy();
@@ -75,13 +75,13 @@ describe('search sheet', () => {
     const api = installApi();
     openSearch();
     await settleSearch();
-    expect(api.searchTask).toHaveBeenCalledTimes(1);
+    expect(api.searchSource).toHaveBeenCalledTimes(1);
 
     const input = screen.getByLabelText('Search the codebase');
     fireEvent.change(input, { target: { value: 'greeter' } });
     await settleSearch();
-    expect(api.searchTask).toHaveBeenCalledTimes(2);
-    expect(api.searchTask).toHaveBeenLastCalledWith('t1', 'greeter');
+    expect(api.searchSource).toHaveBeenCalledTimes(2);
+    expect(api.searchSource).toHaveBeenLastCalledWith({ kind: 'task', taskId: 't1' }, 'greeter');
   });
 
   it('opens a hit as a file sheet on top of itself, at the matched line', async () => {
@@ -99,12 +99,12 @@ describe('search sheet', () => {
     openSearch({ kind: 'codebase', projectId: 'p1', revision: 'main' });
     await settleSearch();
     expect(api.searchCodebase).toHaveBeenCalledWith('p1', 'greet', 'main');
-    expect(api.searchTask).not.toHaveBeenCalled();
+    expect(api.searchSource).not.toHaveBeenCalled();
     expect(screen.getByTitle('codebase @ main')).toBeTruthy();
   });
 
   it('reports a failed search rather than an empty list', async () => {
-    installApi({ searchTask: vi.fn().mockResolvedValue({ results: [], truncated: false, error: 'rg is not installed' }) });
+    installApi({ searchSource: vi.fn().mockResolvedValue({ results: [], truncated: false, error: 'rg is not installed' }) });
     openSearch();
     await settleSearch();
     expect(await screen.findByText('rg is not installed')).toBeTruthy();

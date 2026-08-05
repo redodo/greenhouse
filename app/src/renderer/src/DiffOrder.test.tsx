@@ -67,7 +67,7 @@ describe('diff section order matches the file-tree order', () => {
   it('renders FileDiff sections in the same directories-first, alphabetical order as the sidebar tree', async () => {
     const { container } = render(
       <div className="detail">
-        <ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+        <ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
       </div>,
     );
     await screen.findByText('one.ts');

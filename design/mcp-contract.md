@@ -894,7 +894,7 @@ host-side rewrite was supposed to have happened — still stays inert text.
 The same two reads back an image **file opened directly** — in the Codebase tab
 or in a file sheet — which shows the picture rather than "Binary file — not
 shown"; a task's clone (what a diff's file header opens) is read by
-`readTaskImage`, `readTaskFile`'s image sibling, since that one utf8-decodes.
+`readSourceImage`, `readSourceFile`'s image sibling, since that one utf8-decodes.
 
 ![One doc reference's path: agent commits the .md in the repo, the in-container MCP server validates it, the orchestrator resolves and pins the commit in the host repo, and the app reads the file back live — at that commit or any other — when the human clicks the link](./doc-reference-flow.svg)
 

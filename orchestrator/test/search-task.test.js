@@ -1,6 +1,6 @@
 // The review's search sheet greps a *task's* tree (design/side-sheets.md §1), not
 // the host repo's: a reviewer searching a string they selected in the diff must
-// find it where the agent left it. This pins that searchTask reads the task's own
+// find it where the agent left it. This pins that searchSource reads the task's own
 // clone, and that content and filename matches come back in the same shape the
 // Codebase tab's search returns.
 //
@@ -65,7 +65,7 @@ test('searches the task clone, with filename matches alongside the content hits'
     'build/greet.js': 'greet(); // generated, ignored\n',
   });
 
-  const res = await orch.searchTask(id, 'greet');
+  const res = await orch.searchSource({ kind: 'task', taskId: id }, 'greet');
 
   assert.equal(res.error, undefined);
   // Content hits, repo-relative. Order is the walker's, so compare as a set.
@@ -87,6 +87,6 @@ test('searches the task clone, with filename matches alongside the content hits'
 
 test('a task that does not exist is an error, not a search of some other tree', async () => {
   const orch = makeOrch();
-  await assert.rejects(() => orch.searchTask('nope', 'x'), /no such task/);
+  await assert.rejects(() => orch.searchSource({ kind: 'task', taskId: 'nope' }, 'x'), /no such task/);
   orch.stop?.();
 });

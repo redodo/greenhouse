@@ -3,6 +3,7 @@ import ErrorBoundary from './ErrorBoundary';
 import DeepDivePanel from './DeepDiveSheet';
 import FilePanel, { type RenderMarkdown } from './FileSheet';
 import SearchPanel from './SearchSheet';
+import { treeFor } from './source-tree';
 import { CodeSnippet, PeekPanel, ASK_SNIPPET_CONTEXT, hideTokenHighlight } from './lsp-peek';
 import { langFor } from './highlight';
 import {
@@ -119,12 +120,12 @@ export function SheetStack({
     if (entry.kind === 'search') {
       return <SearchPanel source={entry.source} target={entry.target} {...frame} />;
     }
-    // Only ever pushed from a task's own tree (codeSheets withholds `ask`
-    // otherwise) — that's where the agent and the side_question rows are.
+    // Only ever pushed from a tree with a task behind it (codeSheets withholds
+    // `ask` otherwise) — that's where the agent and the side_question rows are.
     const source = entry.source;
     return (
       <DeepDivePanel
-        taskId={source.kind === 'task' ? source.taskId : ''}
+        taskId={treeFor(source).taskId ?? ''}
         target={entry.target}
         renderMarkdown={renderMarkdown}
         {...frame}

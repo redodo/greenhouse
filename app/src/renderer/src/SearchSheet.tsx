@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CodebaseSearchResponse } from './env';
 import { SearchIcon } from './icons';
 import SearchResults, { fileMatchKey, hitKey } from './search-results';
 import { SheetPanel, useCodeSheets, type LspSource, type SearchTarget, type SheetFrameProps } from './sheets';
+import { treeFor } from './source-tree';
 
 // The search sheet (design/side-sheets.md §1): a string search over the tree the
 // selection came from, on the same stack as the peek and the deep dive. Opened
@@ -19,19 +20,6 @@ import { SheetPanel, useCodeSheets, type LspSource, type SearchTarget, type Shee
 
 const DEBOUNCE_MS = 120;
 
-function runSearch(source: LspSource, query: string): Promise<CodebaseSearchResponse> {
-  return source.kind === 'task'
-    ? window.api.searchTask(source.taskId, query)
-    : window.api.searchCodebase(source.projectId, query, source.revision);
-}
-
-// What tree this sheet is searching, for the header — a task's clone is the code
-// under review, a codebase source is the project at whatever revision.
-function sourceLabel(source: LspSource): string {
-  if (source.kind === 'task') return 'this request’s code';
-  return source.revision ? `codebase @ ${source.revision}` : 'codebase';
-}
-
 export function SearchPanel({
   source,
   target,
@@ -41,6 +29,7 @@ export function SearchPanel({
   target: SearchTarget;
 } & SheetFrameProps): React.ReactElement {
   const sheets = useCodeSheets(source);
+  const tree = useMemo(() => treeFor(source), [source]);
   const [query, setQuery] = useState(target.query);
   const [committed, setCommitted] = useState(target.query);
   const [result, setResult] = useState<CodebaseSearchResponse | null>(null);
@@ -58,7 +47,7 @@ export function SearchPanel({
       setCommitted(q);
       let res: CodebaseSearchResponse;
       try {
-        res = await runSearch(source, q);
+        res = await tree.search(q);
       } catch (e) {
         res = { results: [], truncated: false, error: String((e as Error)?.message ?? e) };
       }
@@ -66,7 +55,7 @@ export function SearchPanel({
       setResult(res);
       setSearching(false);
     },
-    [source],
+    [tree],
   );
 
   // Real-time as you type, debounced the same way the Codebase tab's field is —
@@ -108,7 +97,7 @@ export function SearchPanel({
       kind="search"
       ariaLabel={`Search ${target.query}`}
       title={<span className="sheet-title">Search</span>}
-      loc={sourceLabel(source)}
+      loc={tree.label}
       {...frame}
     >
       <div className="search-sheet-field-row">

@@ -54,21 +54,21 @@ test('hunk marks accumulate per file and prune back to nothing', () => {
   const orch = makeOrch();
   const id = seedTask(orch);
 
-  orch.setHunkViewed({ taskId: id, file: 'a.ts', hash: 'h1', viewed: true });
-  orch.setHunkViewed({ taskId: id, file: 'a.ts', hash: 'h2', viewed: true });
-  orch.setHunkViewed({ taskId: id, file: 'b.ts', hash: 'h3', viewed: true });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: true });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h2', viewed: true });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'b.ts', hash: 'h3', viewed: true });
   assert.deepEqual(marks(orch, id).hunks, { 'a.ts': ['h1', 'h2'], 'b.ts': ['h3'] });
 
   // Marking the same hunk twice is idempotent, not a duplicate entry.
-  orch.setHunkViewed({ taskId: id, file: 'a.ts', hash: 'h1', viewed: true });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: true });
   assert.deepEqual(marks(orch, id).hunks['a.ts'], ['h1', 'h2']);
 
-  orch.setHunkViewed({ taskId: id, file: 'a.ts', hash: 'h1', viewed: false });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: false });
   assert.deepEqual(marks(orch, id).hunks, { 'a.ts': ['h2'], 'b.ts': ['h3'] });
 
   // The last hunk of a file going away takes the file's entry with it, rather
   // than leaving `{"a.ts": []}` behind for every file ever ticked.
-  orch.setHunkViewed({ taskId: id, file: 'a.ts', hash: 'h2', viewed: false });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h2', viewed: false });
   assert.deepEqual(marks(orch, id).hunks, { 'b.ts': ['h3'] });
 });
 
@@ -76,30 +76,30 @@ test('file and hunk marks never touch each other', () => {
   const orch = makeOrch();
   const id = seedTask(orch);
 
-  orch.setHunkViewed({ taskId: id, file: 'a.ts', hash: 'h1', viewed: true });
-  orch.setFileViewed({ taskId: id, file: 'a.ts', hash: 'filehash' });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: true });
+  orch.setFileViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'filehash' });
   assert.deepEqual(marks(orch, id), { files: { 'a.ts': 'filehash' }, hunks: { 'a.ts': ['h1'] } });
 
   // Unmarking the file leaves the hunk marks exactly where they were — the
   // reviewer folding a file back open hasn't un-reviewed its hunks.
-  orch.setFileViewed({ taskId: id, file: 'a.ts', hash: null });
+  orch.setFileViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: null });
   assert.deepEqual(marks(orch, id), { files: {}, hunks: { 'a.ts': ['h1'] } });
 
   // …and the reverse: clearing every hunk doesn't clear the file's own mark.
-  orch.setFileViewed({ taskId: id, file: 'a.ts', hash: 'filehash' });
-  orch.setHunkViewed({ taskId: id, file: 'a.ts', hash: 'h1', viewed: false });
+  orch.setFileViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'filehash' });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: false });
   assert.deepEqual(marks(orch, id), { files: { 'a.ts': 'filehash' }, hunks: {} });
 });
 
 test('a review carries both maps', () => {
   const orch = makeOrch();
   const id = seedTask(orch);
-  orch.setHunkViewed({ taskId: id, file: 'a.ts', hash: 'h1', viewed: true });
-  orch.setFileViewed({ taskId: id, file: 'b.ts', hash: 'fh' });
+  orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: true });
+  orch.setFileViewed({ source: { kind: 'task', taskId: id }, file: 'b.ts', hash: 'fh' });
 
   // No clone on disk, so the diff itself errors — the marks still come through,
   // which is all this asserts.
-  const review = orch.getReview(id);
+  const review = orch.getReview({ kind: 'task', taskId: id });
   assert.deepEqual(review.viewedHunks, { 'a.ts': ['h1'] });
   assert.deepEqual(review.viewedFiles, { 'b.ts': 'fh' });
 });

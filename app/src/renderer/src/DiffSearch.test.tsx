@@ -92,7 +92,7 @@ describe('in-diff search (Ctrl-F)', () => {
   });
 
   async function renderFilesTab() {
-    render(<ReviewView taskId="t1" tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
+    render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
     // wait for the diff to load & render (the file header shows the path)
     await screen.findByText('src/foo.ts');
   }

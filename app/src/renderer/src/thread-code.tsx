@@ -135,7 +135,7 @@ export function ThreadSnippet({
     // only give the highlighter the grammar state the range starts in.
     const from = Math.max(1, start - LEAD_IN);
     window.api
-      .readTaskFile(taskId, path, from, end - from + 1)
+      .readSourceFile({ kind: 'task', taskId }, path, from, end - from + 1)
       .then((r: { fromLine?: number; lines?: string[] }) => {
         if (!alive || !r?.lines?.length) return;
         const html = highlightAllLines(r.lines.join('\n'), langFor(path));

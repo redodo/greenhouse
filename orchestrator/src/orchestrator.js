@@ -367,6 +367,50 @@ const WORKTREE_REV = '@worktree';
 // before being re-read from git — see projectLspConfig for why it's cached at all.
 const PROJECT_LSP_TTL_MS = 10_000;
 
+// One of a review's two viewed-mark maps, off whichever row that source keeps its
+// local reading state on. Parsing (and tolerating a corrupt column) is the same
+// either way, so only the *storage* is per kind — that's `readMarks` below.
+function viewedMarks(src, column) {
+  try {
+    const parsed = JSON.parse(src.readMarks(column) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+// The kinds of thing a review can be *of*, and how each one answers the five
+// questions a read asks. One entry per kind, and the only place any of them is
+// spelled out — see Orchestrator#resolveReviewSource for why this is a table of
+// bound behaviour rather than a tagged struct every caller re-switches on.
+//
+// Each entry validates its own source and throws if it can't be resolved (no such
+// task), so a bad source fails at resolve time rather than halfway through a read.
+const REVIEW_SOURCE_KINDS = {
+  task(orch, s) {
+    const task = orch.getTask(s.taskId);
+    if (!task) throw new Error('no such task');
+    return {
+      kind: 'task',
+      key: `task:${task.id}`,
+      projectId: task.project_id,
+      task,
+      // The live clone normally, the recorded refs once adopted (see taskReviewRefs).
+      refs: () => orch.taskReviewRefs(task),
+      treeDir: () => orch.taskRepoDir(task),
+      lsp: () => orch.taskLspSource(task),
+      review: () => orch.taskReview(task),
+      // Viewed marks live on the task row, and moving them is what a review reload
+      // is waiting on — hence the event.
+      readMarks: (column) => task[column],
+      writeMarks: (column, json) => {
+        orch.updateTask(task.id, { [column]: json });
+        orch.emit('thread:updated', { taskId: task.id }); // ReviewView reloads on this
+      },
+    };
+  },
+};
+
 // Lifecycle a turn moves the task into when it starts. A `side_question` turn
 // is deliberately absent: it's a side channel that answers a reviewer's
 // question without touching the branch, so the task stays exactly where it was
@@ -1322,16 +1366,16 @@ export class Orchestrator extends EventEmitter {
     return this.searchTree(projectId, dir, query, this.resolveCodebaseRev(project, revision));
   }
 
-  // The same search over a task's *reviewed* tree — the clone the diff, the LSP
-  // index and readTaskFile all read from, so a hit is the code as the agent left
-  // it rather than as the host repo still has it. Drives the review's search
-  // sheet (design/side-sheets.md §1): select a string in a diff, search it here.
-  async searchTask(taskId, query) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    // A clone/checkout on disk, never a git revision — the task's head is
-    // nothing the host repo can name (see taskRepoDir), so it's the rg path.
-    return this.searchTree(`task:${taskId}`, this.taskRepoDir(task), query, null);
+  // The same search over a review source's *reviewed* tree — for a task, the clone
+  // the diff, the LSP index and readSourceFile all read from, so a hit is the code
+  // as the agent left it rather than as the host repo still has it. Drives the
+  // review's search sheet (design/side-sheets.md §1): select a string in a diff,
+  // search it here.
+  async searchSource(source, query) {
+    const src = this.resolveReviewSource(source);
+    // A clone/checkout on disk, never a git revision — a task's head is nothing
+    // the host repo can name (see taskRepoDir), so it's the rg path.
+    return this.searchTree(src.key, src.treeDir(), query, null);
   }
 
   // One tree's content + filename search, shared by both of the above: ripgrep
@@ -1968,10 +2012,8 @@ export class Orchestrator extends EventEmitter {
   // identifier to its definition / references / hover-type. `params` is
   // { file, line, character (0-based), kind }; `file` is repo-relative and
   // `line`/`character` index the clone at head_commit (RIGHT-side diff lines).
-  async lspQuery(taskId, params) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    return this.lsp.query(this.taskLspSource(task), params);
+  async lspQuery(source, params) {
+    return this.lsp.query(this.resolveReviewSource(source).lsp(), params);
   }
 
   // Codebase-tab LSP lookup — the same peek, driven by the tab's selected
@@ -1987,17 +2029,15 @@ export class Orchestrator extends EventEmitter {
     return this.lsp.query(source, params);
   }
 
-  // Read a file (or a line window of it) from the task's reviewed tree — the
-  // tree the LSP indexed, whether that's the live clone or (once finished) the
-  // materialized adopted_sha checkout — for the review peek pane. Distinct from
-  // readCodebaseFile, which reads the project's *host* working tree.
-  readTaskFile(taskId, filePath, fromLine, count) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    const dir = this.taskRepoDir(task);
+  // Read a file (or a line window of it) from a review source's reviewed tree —
+  // the tree the LSP indexed, whether that's a task's live clone, its materialized
+  // adopted_sha checkout, or a PR's materialized head — for the review peek pane.
+  // Distinct from readCodebaseFile, which reads the project's *host* working tree.
+  readSourceFile(source, filePath, fromLine, count) {
+    const dir = this.resolveReviewSource(source).treeDir();
     const abs = path.resolve(dir, String(filePath || ''));
-    // Reachable from the renderer with an arbitrary string — confine to the clone.
-    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes clone');
+    // Reachable from the renderer with an arbitrary string — confine to the tree.
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes tree');
     const stat = fs.statSync(abs);
     if (!stat.isFile()) throw new Error('not a file');
     const all = fs.readFileSync(abs, 'utf8').split('\n');
@@ -2008,20 +2048,19 @@ export class Orchestrator extends EventEmitter {
     return { path: filePath, fromLine: start, lines: all.slice(start - 1, end), totalLines: all.length };
   }
 
-  // An image file in the task's reviewed tree, as a `data:` URI — readTaskFile's
-  // image sibling, the way readCodebaseImage is readCodebaseFile's. Needed
-  // because a file sheet opened from a diff's file header reads the clone, and
-  // readTaskFile utf8-decodes: a PNG came back as mojibake flagged binary.
-  readTaskImage(taskId, filePath) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    const dir = this.taskRepoDir(task);
+  // An image file in a review source's reviewed tree, as a `data:` URI —
+  // readSourceFile's image sibling, the way readCodebaseImage is
+  // readCodebaseFile's. Needed because a file sheet opened from a diff's file
+  // header reads that tree, and readSourceFile utf8-decodes: a PNG came back as
+  // mojibake flagged binary.
+  readSourceImage(source, filePath) {
+    const dir = this.resolveReviewSource(source).treeDir();
     const rel = String(filePath || '');
     const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase()];
     if (!mime) throw new Error('not an image');
-    // Same confinement as readTaskFile: an arbitrary renderer string.
+    // Same confinement as readSourceFile: an arbitrary renderer string.
     const abs = path.resolve(dir, rel);
-    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes clone');
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes tree');
     const stat = fs.statSync(abs);
     if (!stat.isFile()) throw new Error('not a file');
     if (stat.size > MAX_CODEBASE_IMAGE_SIZE) throw new Error('file too large');
@@ -2047,9 +2086,58 @@ export class Orchestrator extends EventEmitter {
     });
   }
 
-  // Where to read the review diff from: the live clone normally, or the host
+  // ---- review sources -------------------------------------------------------
+  //
+  // Everything the review view *reads* — the diff, the commit list, the expand
+  // arrows, a file sheet, a string search, an LSP peek — is a function of a
+  // `{repo, base, head}` triple and a tree on disk. Nothing about it is
+  // task-shaped; a task is just one way to fill those in. So the read commands
+  // take a **source** and resolve it once, here:
+  //
+  //   { kind: 'task', taskId }              a request's own work
+  //   { kind: 'pr', projectId, number }     a GitHub pull request (read-only)
+  //
+  // What resolving hands back is deliberately **not** a tagged struct: it is an
+  // object carrying the five things a read needs (`refs`, `treeDir`, `lsp`,
+  // `review`, and its viewed-mark storage), already bound to that source. Every
+  // consumer then just calls them, and adding a third kind of review — a stash, a
+  // local branch comparison, a tag range — is one more entry in the table below
+  // rather than another arm in five `if (src.kind === …)` chains scattered across
+  // this file. (That stacking is exactly what the first cut of this did.)
+  //
+  // The *mutating* commands (addComment, submitReview, adoptTask, …) deliberately
+  // do NOT accept a source: they stay taskId-keyed, which puts "a PR review is
+  // read-only" in the shape of the API rather than in a runtime check.
+  resolveReviewSource(source) {
+    const s = source || {};
+    const make = REVIEW_SOURCE_KINDS[s.kind];
+    if (!make) throw new Error(`unknown review source: ${s.kind || JSON.stringify(source)}`);
+    return make(this, s);
+  }
+
+  // The code half of a review — a pure function of the triple, shared by every
+  // source. Neither failure is fatal: a review that can't compute its diff still
+  // renders, saying so.
+  reviewCode(refs) {
+    let diff = { files: [] };
+    let diffError = null;
+    try {
+      diff = structuredDiff(refs.repo, refs.base, refs.head);
+    } catch (e) {
+      diffError = String(e.message || e);
+    }
+    let commits = [];
+    try {
+      commits = commitList(refs.repo, refs.base, refs.head);
+    } catch {
+      /* leave empty */
+    }
+    return { diff, diffError, commits };
+  }
+
+  // Where to read a task's review diff from: the live clone normally, or the host
   // repo (using the recorded refs) once adopted — the clone is gone by then.
-  reviewRefs(task) {
+  taskReviewRefs(task) {
     if (task.adopted_sha) {
       return {
         repo: this.hostRepoDir(task),
@@ -2075,18 +2163,18 @@ export class Orchestrator extends EventEmitter {
     };
   }
 
-  // Full payload for the review screen: diff + threads (with comments) + status.
-  getReview(taskId) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    const refs = this.reviewRefs(task);
-    let diff = { files: [] };
-    let error = null;
-    try {
-      diff = structuredDiff(refs.repo, refs.base, refs.head);
-    } catch (e) {
-      error = String(e.message || e);
-    }
+  // Full payload for the review screen: the code half (reviewCode) plus whatever
+  // annotations the source has. Dispatches per source kind rather than branching
+  // inside one body, because the annotation halves have nothing in common: a task
+  // has threads/checks/mergeability, a PR has none of them by construction.
+  getReview(source) {
+    return this.resolveReviewSource(source).review();
+  }
+
+  taskReview(task) {
+    const taskId = task.id;
+    const refs = this.taskReviewRefs(task);
+    const { diff, diffError, commits } = this.reviewCode(refs);
     const suggestions = this.listTaskSuggestions(taskId);
     const threads = this.db
       .prepare(`SELECT * FROM thread WHERE task_id=? ORDER BY created_at`)
@@ -2103,12 +2191,6 @@ export class Orchestrator extends EventEmitter {
         // as serve_preview's variants.
         suggestions: suggestions.filter((s) => s.comment_id === t.id),
       }));
-    let commits = [];
-    try {
-      commits = commitList(refs.repo, refs.base, refs.head);
-    } catch {
-      /* leave empty */
-    }
     return {
       // Only ever read by the app (bin/server.js is the sole caller), so the same
       // row it gets everywhere else — a review that was left open is part of what
@@ -2116,7 +2198,7 @@ export class Orchestrator extends EventEmitter {
       // reply (appTaskRow).
       task: this.appTaskRow(task),
       diff,
-      diffError: error,
+      diffError,
       threads,
       commits,
       mergeability: task.mergeability,
@@ -2371,19 +2453,14 @@ export class Orchestrator extends EventEmitter {
 
   // Mark/unmark a file as "viewed" in the review, keyed by a content hash the
   // UI supplies, so it auto-unmarks when that file's diff changes (GitHub-style).
-  setFileViewed({ taskId, file, hash }) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    let map = {};
-    try {
-      map = JSON.parse(task.viewed_files || '{}');
-    } catch {
-      map = {};
-    }
+  // Per *reviewer*, not per author, so it's local state on whichever source is
+  // being read — hence a source rather than a taskId, even though it writes.
+  setFileViewed({ source, file, hash }) {
+    const src = this.resolveReviewSource(source);
+    const map = viewedMarks(src, 'viewed_files');
     if (hash) map[file] = hash;
     else delete map[file];
-    this.updateTask(taskId, { viewed_files: JSON.stringify(map) });
-    this.emit('thread:updated', { taskId }); // ReviewView reloads on this
+    src.writeMarks('viewed_files', JSON.stringify(map));
   }
 
   // The same mark one level down: a single hunk within a file, keyed by a hash
@@ -2391,30 +2468,21 @@ export class Orchestrator extends EventEmitter {
   // above it, and clears when the hunk itself is rewritten). Deliberately a
   // separate column from `viewed_files` — the two marks don't imply each other
   // in either direction (design/review-view.md §9).
-  setHunkViewed({ taskId, file, hash, viewed }) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    let map = {};
-    try {
-      map = JSON.parse(task.viewed_hunks || '{}');
-    } catch {
-      map = {};
-    }
+  setHunkViewed({ source, file, hash, viewed }) {
+    const src = this.resolveReviewSource(source);
+    const map = viewedMarks(src, 'viewed_hunks');
     const marks = new Set(Array.isArray(map[file]) ? map[file] : []);
     if (viewed) marks.add(hash);
     else marks.delete(hash);
     if (marks.size) map[file] = [...marks];
     else delete map[file]; // don't accumulate empty arrays for every file ever touched
-    this.updateTask(taskId, { viewed_hunks: JSON.stringify(map) });
-    this.emit('thread:updated', { taskId });
+    src.writeMarks('viewed_hunks', JSON.stringify(map));
   }
 
   // Diff for the review screen: the complete branch diff (ref 'ALL') or a
   // single commit's diff (ref = sha). GitHub-style commit-by-commit review.
-  getDiff({ taskId, ref }) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    const refs = this.reviewRefs(task);
+  getDiff({ source, ref }) {
+    const refs = this.resolveReviewSource(source).refs();
     try {
       if (!ref || ref === 'ALL') {
         return { ref: 'ALL', ...structuredDiff(refs.repo, refs.base, refs.head) };
@@ -2429,10 +2497,8 @@ export class Orchestrator extends EventEmitter {
   // GitHub-style expand arrows) — reads from the same commit `getDiff` used as
   // the diff's head side for `ref`, since a gap between hunks is identical
   // content on both sides of the diff.
-  getDiffContext({ taskId, ref, filePath, fromLine, count }) {
-    const task = this.getTask(taskId);
-    if (!task) throw new Error('no such task');
-    const refs = this.reviewRefs(task);
+  getDiffContext({ source, ref, filePath, fromLine, count }) {
+    const refs = this.resolveReviewSource(source).refs();
     const commit = !ref || ref === 'ALL' ? refs.head : ref;
     return { lines: fileLinesAtCommit(refs.repo, commit, filePath, fromLine, count) };
   }

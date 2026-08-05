@@ -35,7 +35,7 @@ function installApi(overrides: Record<string, unknown> = {}) {
     lspQuery: vi.fn().mockImplementation(async (_t: string, p: { kind: string }) =>
       p.kind === 'definition' ? DEFINITION : { status: 'ok', kind: p.kind, locations: [] },
     ),
-    readTaskFile: vi.fn().mockImplementation(async (_t: string, _f: string, from = 1, count = 5) => ({
+    readSourceFile: vi.fn().mockImplementation(async (_t: string, _f: string, from = 1, count = 5) => ({
       path: 'src/greet.js',
       fromLine: from,
       lines: FILE_LINES.slice(from - 1, from - 1 + count),

@@ -68,7 +68,7 @@ function installDomStubs() {
 const renderReview = (tab: 'files' | 'commits' = 'files') =>
   render(
     <div className="detail">
-      <ReviewView taskId="t1" tab={tab} view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+      <ReviewView source={{ kind: 'task', taskId: "t1" }} tab={tab} view="ALL" setView={() => {}} onOpenCommit={() => {}} />
     </div>,
   );
 

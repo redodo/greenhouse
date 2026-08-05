@@ -873,6 +873,10 @@ export default function RequestDetail({
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [editingBase, setEditingBase] = useState(false);
   const [tab, setTab] = useState<ReviewTab>('conversation');
+  // The review this request's own work is.
+  // Memoized so ReviewView's data-fetch effects — and the sheet sources it hands
+  // down — don't re-trigger on every unrelated re-render of this header.
+  const reviewSource = useMemo(() => ({ kind: 'task' as const, taskId: task.id }), [task.id]);
   // Kept in sync so the scroll handler below (defined in an effect keyed only
   // on task.id, so it doesn't get recreated on every tab switch) can read the
   // tab that's current *at scroll time* rather than the one at mount time.
@@ -1833,7 +1837,7 @@ export default function RequestDetail({
           // was rendering, so the agent's next commit gets it back.
           <ErrorBoundary label="review" resetKey={task.head_commit}>
             <ReviewView
-              taskId={task.id}
+              source={reviewSource}
               tab={tab}
               view={commitView}
               setView={setCommitView}

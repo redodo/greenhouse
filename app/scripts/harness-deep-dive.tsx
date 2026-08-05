@@ -25,7 +25,7 @@ import { installStubApi } from './lib/stub-api';
 
 const FILE = 'orchestrator/src/proxy.js';
 
-// The file the peek reads its snippets out of (readTaskFile serves windows of
+// The file the peek reads its snippets out of (readSourceFile serves windows of
 // it, exactly as the orchestrator does off the task's clone).
 const LINES = `// Package-index proxy.
 //
@@ -115,7 +115,7 @@ const LONG_ANSWER = [
 const ANSWER = new URLSearchParams(location.search).has('long') ? LONG_ANSWER : SHORT_ANSWER;
 
 installStubApi({
-  lspQuery: async (_taskId, params) => {
+  lspQuery: async (_source, params) => {
     if (params.kind === 'definition') {
       return {
         status: 'ok',
@@ -132,7 +132,7 @@ installStubApi({
       ],
     };
   },
-  readTaskFile: async (_taskId: string, _file: string, from = 1, count = 5) => ({
+  readSourceFile: async (_source: unknown, _file: string, from = 1, count = 5) => ({
     path: FILE,
     fromLine: from,
     lines: LINES.slice(from - 1, from - 1 + count),
