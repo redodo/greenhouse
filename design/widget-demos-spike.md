@@ -1,10 +1,10 @@
 # Spike: widget demos
 
-**Status:** feasibility investigation. **Nothing is wired up** — this branch adds
-this document, its diagram and one screenshot, and no code. Every number and the
-capture below come from a throwaway prototype that really ran (§7 says how to
-reproduce it), not from reasoning about what a browser probably does. Written in
-response to the request:
+**Status:** feasibility investigation, **now built** — see §9 "Amended as built"
+for what shipped and where the proposal below was overtaken. Everything before
+that section is the spike as written, and every number in it came from a
+prototype that really ran (§7 says how to reproduce it), not from reasoning about
+what a browser probably does. Written in response to the request:
 
 > I've been thinking of a new feature that is the simpler version of this:
 > widget demos. Widget demos are self-contained HTML+CSS+JS bundles that are
@@ -397,3 +397,44 @@ Item 1 and item 2 are contract decisions in the sense of
 [`asking-first.md`](./asking-first.md) — a new tool, a new attachment kind and a
 new scheme are all things every project would inherit — which is why this branch
 stops at the document.
+
+## 9. Amended as built
+
+The review answered §8 with "please wire it up", so it is wired up, taking the
+recommendations above as the answers: **one self-contained `.html` file**, **a
+`serve_widget` tool**, **no poster**, and **a height the agent may ask for within
+a clamp**. What that turned into:
+
+| Seam | What shipped |
+| --- | --- |
+| Contract | `serve_widget(label, bundle, height?)`, non-terminal ([`mcp-contract.md`](./mcp-contract.md) §4.3c). Pre-validated in-container: absolute path, `.html`, real file, ≤ 2 MB — plus the two mistakes the tool invites, a *directory* and a bare `.js` bundle, each named in the error. |
+| Copy-out | `extractWidget` (`attachments.js`), its own `attachment://widget/{uuid}.html` bucket and its own 2 MB ceiling. A copy-out failure yields null and the row is dropped, rather than storing a container path that means nothing host-side. |
+| Storage | a `widget` table beside `preview` (`db.js`), linked to the turn so it renders under that submission. Height clamped to 180–420 host-side, not trusted. |
+| Delivery | a second privileged scheme, `widget://{uuid}/index.html`, served by `protocol.handle` out of the same store with `WIDGET_CSP` as a response header (`app/src/main/`). The uuid is the *hostname*, so each widget is its own origin. `frame-src widget:` added to the renderer CSP. |
+| Frame | `WidgetCard.tsx`: `sandbox="allow-scripts"` (nothing else), `allow=""`, lazily mounted 400 px before it scrolls into view, under a caption strip that says "widget · nothing to launch". |
+| Prompt | a rung between the clip and the live demo (`prompts.js`), and the 828 × 300 box stated in the tool's own description — which is where an agent actually reads it. |
+
+Three things worth recording that the spike didn't predict:
+
+- **A widget needs a theme hint.** Framed in the real app the first time, a dark
+  bundle sat in a light window looking broken. It inherits none of the app's CSS
+  by construction, so the frame URL now carries `?theme=light|dark` — read once
+  at mount, deliberately not live, since re-reading it would reload the frame and
+  throw away whatever state the human had built up in the demo.
+- **Nothing listens for `postMessage`, on purpose.** §3's residual risk #1 is
+  handled by *absence*: there is no listener anywhere for these frames, and the
+  comment in `WidgetCard.tsx` says so, because the next person to add one is the
+  one who needs to know.
+- **Capturing it needs the whole app, not a harness.** The frame only works over
+  the privileged scheme the main process registers, so `scripts/screenshot-widget.sh`
+  launches the *built app* against a seeded throwaway `HOME`
+  (`screenshot-widget-seed.mjs` — a real `widget` row and a real bundle in the
+  store) instead of loading a harness page into Electron's default app, which
+  registers nothing and would frame a blank box. Every other visual capture in
+  this repo is a harness; this is the exception, and that's why.
+
+Still not done, and still worth doing separately: **the agent cannot see its own
+widget**. The tool description tells it to screenshot the bundle at 828 × 300
+before attaching, which works but is manual. A `.greenhouse`-provided helper that
+does it in one call would remove the last way to ship a clipped demo without
+noticing.

@@ -81,7 +81,7 @@ framed *inside* a comment instead of a container-backed live preview — the
 measured reason it needs its own URL scheme rather than `srcdoc`, what a
 sandboxed widget can and cannot reach, the 828 × 300 px of real estate that has
 to be conveyed to the agent, and how many of this instance's own live demos
-would have been widgets).
+would have been widgets; **built**, see its §9).
 
 ---
 

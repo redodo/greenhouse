@@ -48,6 +48,41 @@ export function attachmentFile(url: string, allow = /^[a-f0-9-]+\.[a-z0-9]+$/i):
   return file;
 }
 
+// A **widget bundle** (design/widget-demos-spike.md) is stored like any other
+// attachment — `<uuid>.html` in the same directory — but it is served over its
+// own `widget:` scheme rather than `attachment:`, because it is the one stored
+// file that gets *executed*. The uuid is the URL's **hostname**, so every widget
+// is its own origin (`widget://<uuid>/index.html`) and two widgets in one
+// conversation cannot see each other even if the frame were ever given
+// `allow-same-origin`; the path is ignored, which leaves nothing to traverse
+// with.
+//
+// Kept here beside attachmentFile so both name-to-file resolutions — the only
+// security-relevant part of either scheme — sit in the one module the tests can
+// import without electron.
+export function widgetFile(url: string): string | null {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return null;
+  }
+  if (!/^[a-f0-9-]{8,}$/i.test(host)) return null;
+  const file = path.join(attachmentsDir, `${host}.html`);
+  if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) return null;
+  return file;
+}
+
+// The CSP every widget bundle is served with. `'unsafe-inline'` for script and
+// style is the whole point of a self-contained bundle — everything that could
+// reach off-box, or back into Greenhouse, is denied. It rides as a response
+// header on a scheme the agent cannot write to, so a bundle can only ever
+// intersect with it, never loosen it.
+export const WIDGET_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+  "img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; " +
+  "form-action 'none'; base-uri 'none'";
+
 // Which bytes of a stored file a request asked for, or null for "all of it"
 // (no Range header, or one this doesn't need to honour). Only the single-range
 // forms a media element actually sends are supported — `bytes=N-`, `bytes=N-M`,

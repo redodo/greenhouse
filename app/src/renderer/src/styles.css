@@ -7538,6 +7538,51 @@ code {
   color: var(--text);
 }
 
+/* A widget demo (design/widget-demos-spike.md): a self-contained HTML bundle
+   framed in the card itself, so unlike a preview there is no poster and no
+   launch overlay — the demo is just there. Full card width (a widget gets the
+   card's body width, which is the number the agent is told to lay out for),
+   with the head strip doing double duty: it says why this one has no Launch
+   button, and it keeps the frame visibly framed, so a bundle can't quietly
+   pass itself off as part of the app. */
+.widget-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 12px;
+}
+.widget-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.widget-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.widget-card-label {
+  font-weight: 600;
+  color: var(--text);
+}
+.widget-card-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+/* The frame carries the bundle's own background, not ours — it is a separate
+   document and inherits none of this stylesheet. */
+.widget-frame,
+.widget-frame-placeholder {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: var(--panel2);
+}
+
 /* A suggested follow-up request (suggest_task) — a button pre-filling the
    New request form, or, once filed (created_task_id set), a link to it.
    Shown under a message's own content (TaskSuggestionStrip) or inline in a

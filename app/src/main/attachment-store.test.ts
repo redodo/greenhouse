@@ -91,3 +91,35 @@ describe('imageBytes', () => {
     expect(await store.imageBytes('data:text/plain;base64,aGk=')).toBeNull();
   });
 });
+
+// A widget bundle is the one stored file that gets executed, so it is served
+// over its own scheme with the uuid as the *hostname* — every widget its own
+// origin (design/widget-demos-spike.md).
+describe('widgetFile', () => {
+  it('resolves widget://<uuid>/<anything> to that uuid.html in the store', () => {
+    expect(store.widgetFile(`widget://${uuid}/index.html`)).toBe(path.join(dir, `${uuid}.html`));
+    // The path is ignored entirely — only the host names the bundle.
+    expect(store.widgetFile(`widget://${uuid}/whatever/it/asks/for`)).toBe(path.join(dir, `${uuid}.html`));
+  });
+
+  it('refuses a host that is not a bare uuid, so nothing can traverse out', () => {
+    for (const url of [
+      'widget://../../etc/passwd',
+      'widget://not a uuid/index.html',
+      'widget://sh0rt/index.html',
+      'widget://a%2F..%2Fb/index.html',
+      'not a url at all',
+    ]) {
+      expect(store.widgetFile(url), url).toBeNull();
+    }
+  });
+
+  it('serves bundles under a policy that denies every way out of the frame', () => {
+    // The header is the whole security story for a widget: it is what makes the
+    // bundle's own inline script run and nothing else.
+    expect(store.WIDGET_CSP).toContain("default-src 'none'");
+    expect(store.WIDGET_CSP).toContain("script-src 'unsafe-inline'");
+    expect(store.WIDGET_CSP).toContain("connect-src 'none'");
+    expect(store.WIDGET_CSP).not.toContain('http');
+  });
+});

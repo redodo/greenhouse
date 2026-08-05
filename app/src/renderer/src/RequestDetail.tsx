@@ -1,6 +1,16 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Account, ActivityItem, Message, Preview, Project, Task, TaskSuggestion, Thread } from './env';
+import type {
+  Account,
+  ActivityItem,
+  Message,
+  Preview,
+  Project,
+  Task,
+  TaskSuggestion,
+  Thread,
+  Widget,
+} from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import ErrorBoundary from './ErrorBoundary';
 import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel, fmtTokens } from './ActivityPane';
@@ -9,6 +19,7 @@ import { agentStatus } from './agent-status';
 import { countComments, hasNoDiff, hasReviewableHead, shouldShowLiveActivity } from './request-derived';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
+import { WidgetStrip } from './WidgetCard';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { useAttachments } from './attachments';
@@ -25,23 +36,27 @@ import { playActionSound } from './sounds';
 function useConversation(taskId: string): {
   messages: Message[];
   previews: Preview[];
+  widgets: Widget[];
   suggestions: TaskSuggestion[];
   loading: boolean;
 } {
   const [messages, setMessages] = useState<Message[]>([]);
   const [previews, setPreviews] = useState<Preview[]>([]);
+  const [widgets, setWidgets] = useState<Widget[]>([]);
   const [suggestions, setSuggestions] = useState<TaskSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let alive = true;
     setMessages([]);
     setPreviews([]);
+    setWidgets([]);
     setSuggestions([]);
     setLoading(true);
     window.api.getConversation(taskId).then((r) => {
       if (!alive) return;
       setMessages(r.messages);
       setPreviews(r.previews ?? []);
+      setWidgets(r.widgets ?? []);
       setSuggestions(r.suggestions ?? []);
       setLoading(false);
     });
@@ -53,6 +68,8 @@ function useConversation(taskId: string): {
         setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
       } else if (name === 'preview:added' && data.taskId === taskId) {
         setPreviews((prev) => [...prev, data.preview as Preview]);
+      } else if (name === 'widget:added' && data.taskId === taskId) {
+        setWidgets((prev) => [...prev, data.widget as Widget]);
       } else if (name === 'task_suggestion:added' && data.taskId === taskId) {
         setSuggestions((prev) => [...prev, data.suggestion as TaskSuggestion]);
       } else if (name === 'task_suggestion:updated' && data.taskId === taskId) {
@@ -65,7 +82,7 @@ function useConversation(taskId: string): {
       off();
     };
   }, [taskId]);
-  return { messages, previews, suggestions, loading };
+  return { messages, previews, widgets, suggestions, loading };
 }
 
 // Which of `keys` just arrived live and are worth animating in. Suppresses the
@@ -175,6 +192,7 @@ export function MessageCard({
   threads,
   threadCode,
   previews,
+  widgets,
   suggestions,
   taskId,
   readOnly,
@@ -186,6 +204,7 @@ export function MessageCard({
   // Each thread's commented lines, keyed by thread id (ReviewMeta.threadCode).
   threadCode?: Record<string, ThreadCode>;
   previews: Preview[];
+  widgets?: Widget[];
   suggestions: TaskSuggestion[];
   taskId: string;
   readOnly: boolean;
@@ -230,6 +249,7 @@ export function MessageCard({
           ))}
         </div>
       )}
+      <WidgetStrip widgets={widgets ?? []} />
       <PreviewStrip previews={previews} taskId={taskId} />
       <TaskSuggestionStrip suggestions={suggestions} />
       {msgThreads.length > 0 && (
@@ -874,6 +894,7 @@ export default function RequestDetail({
   const {
     messages,
     previews,
+    widgets,
     suggestions,
     loading: conversationLoading,
   } = useConversation(task.id);
@@ -1659,6 +1680,11 @@ export default function RequestDetail({
                           previews={
                             entry.msg.kind === 'submission' && entry.msg.turn_id
                               ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
+                              : []
+                          }
+                          widgets={
+                            entry.msg.kind === 'submission' && entry.msg.turn_id
+                              ? widgets.filter((w) => w.turn_id === entry.msg.turn_id)
                               : []
                           }
                           suggestions={

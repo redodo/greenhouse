@@ -260,6 +260,21 @@ export type Preview = {
   created_at: number;
 };
 
+// A widget demo (design/widget-demos-spike.md): one self-contained HTML bundle
+// the agent attached, framed inside the submission card itself. `url` is the
+// stored bundle (`attachment://widget/<uuid>.html`) — WidgetCard turns it into
+// the `widget://` origin the frame actually loads. Nothing to launch, so unlike
+// a Preview there is no command, port or poster.
+export type Widget = {
+  id: string;
+  task_id: string;
+  turn_id: string | null;
+  label: string;
+  url: string;
+  height: number;
+  created_at: number;
+};
+
 // A follow-up request the agent proposed (suggest_task) but did not create —
 // filing it is always the human's call (mcp-contract.md §4.3b). Renders as a
 // button pre-filling the New request compose form; once created_task_id is
@@ -721,7 +736,12 @@ declare global {
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
       getConversation(
         taskId: string,
-      ): Promise<{ messages: Message[]; previews?: Preview[]; suggestions?: TaskSuggestion[] }>;
+      ): Promise<{
+        messages: Message[];
+        previews?: Preview[];
+        widgets?: Widget[];
+        suggestions?: TaskSuggestion[];
+      }>;
       resolveRequestRefs(tokens: string[]): Promise<Record<string, RequestRef>>;
       addComment(a: {
         taskId: string;

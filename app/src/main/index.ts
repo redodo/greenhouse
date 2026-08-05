@@ -21,10 +21,12 @@ import { DIAGNOSTIC_DIR, OrchestratorClient, ServerExit } from './orchestrator-c
 import { resolveHomeDir } from './home-dir';
 import {
   ATTACHMENT_MIME,
+  WIDGET_CSP,
   attachmentFile,
   attachmentsDir,
   imageBytes,
   parseRange,
+  widgetFile,
 } from './attachment-store';
 import { defaultTerminalCommand, launchTerminal } from './terminal';
 import {
@@ -123,11 +125,21 @@ const singleInstanceLock: Promise<boolean> = new Promise((resolve) => {
 // so without this flag Chromium hands the media stack something it doesn't
 // expect and every clip fails with a bare "Format error", metadata and all,
 // however right the file and its Content-Type are.
+//
+// A **widget demo** (design/widget-demos-spike.md) gets a *second* scheme rather
+// than riding on that one, because it is the only stored attachment that is
+// executed rather than displayed. It needs to be a real origin for its own CSP
+// to apply at all: `srcdoc`, `data:` and `blob:` frames inherit the embedder's
+// policy, so under this renderer's `script-src 'self'` a self-contained bundle's
+// inline script silently never runs (measured — see the spike's §2). `standard`
+// is what gives it an origin; no `stream` (a bundle is one small HTML file, and
+// nothing range-requests it).
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'attachment',
     privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
   },
+  { scheme: 'widget', privileges: { standard: true, secure: true } },
 ]);
 
 let client: OrchestratorClient | null = null;
@@ -607,6 +619,29 @@ app.whenReady().then(async () => {
           'Accept-Ranges': 'bytes',
           'Content-Length': String(range ? range.end - range.start + 1 : size),
           ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } : {}),
+        },
+      });
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+  });
+
+  // Serve widget://<uuid>/… from the same store, as the bundle it names plus the
+  // strict CSP that keeps it in its box (WIDGET_CSP). Everything a widget could
+  // reach — the network, the loopback ports live previews publish, other
+  // attachments — is denied by that header, and the frame itself is sandboxed
+  // without `allow-same-origin` on the renderer side, so the origin this scheme
+  // gives it is opaque in practice.
+  protocol.handle('widget', async (request) => {
+    try {
+      const file = widgetFile(request.url);
+      if (!file) return new Response(null, { status: 400 });
+      const html = await fs.promises.readFile(file);
+      return new Response(html, {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': WIDGET_CSP,
+          'X-Content-Type-Options': 'nosniff',
         },
       });
     } catch {

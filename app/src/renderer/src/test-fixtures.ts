@@ -23,6 +23,7 @@ import type {
   Review,
   Task,
   Thread,
+  Widget,
 } from './env';
 import type { ReviewMeta } from './ReviewView';
 
@@ -168,6 +169,22 @@ export function makeMessage(overrides: Partial<Message> = {}): Message {
     body: 'hello',
     payload: null,
     turn_id: null,
+    created_at: 0,
+    ...overrides,
+  };
+}
+
+// A widget demo advertised under a submission (design/widget-demos-spike.md).
+// The url is the stored bundle; WidgetCard is what turns it into a widget://
+// frame src.
+export function makeWidget(overrides: Partial<Widget> = {}): Widget {
+  return {
+    id: 'w1',
+    task_id: 't1',
+    turn_id: null,
+    label: 'Sound palette',
+    url: 'attachment://widget/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.html',
+    height: 300,
     created_at: 0,
     ...overrides,
   };

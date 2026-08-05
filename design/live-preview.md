@@ -9,6 +9,13 @@ agents already attach several screenshots to compare options).
 > Companion to [`mcp-contract.md`](./mcp-contract.md) (the `serve_preview` tool + signal) and
 > [`container-sandbox.md`](./container-sandbox.md) (the published port range). This documents behavior
 > that exists in `orchestrator/src/` and `app/src/`, not a proposal.
+>
+> Its **smaller sibling** is [`widget-demos-spike.md`](./widget-demos-spike.md)'s
+> `serve_widget`: one self-contained HTML bundle framed *inside* the comment, with
+> nothing to launch and nothing to thaw. Everything below — the port range, the
+> recipe-not-the-demo storage, the thaw, the health-check, the idle timer — is the
+> price of being able to run *anything*, and a demo that is really just a page
+> should not be paying it.
 
 ---
 
