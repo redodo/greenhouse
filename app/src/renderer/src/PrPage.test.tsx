@@ -1,0 +1,151 @@
+import React from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import PrList from './PrList';
+import PrDetail from './PrDetail';
+import { makeProject, makeReview } from './test-fixtures';
+import type { PullRequest } from './env';
+
+// The GitHub PRs page. What's worth pinning is
+// the read-only-ness and the honest failures: the list must say what `gh` said
+// rather than spin, "Load more" must not silently truncate, and the PR view must
+// offer Commits and Files changed and nothing else.
+
+afterEach(cleanup);
+
+function pr(over: Partial<PullRequest> = {}): PullRequest {
+  return {
+    number: 7,
+    title: 'Rename two',
+    state: 'OPEN',
+    isDraft: false,
+    createdAt: Date.parse('2026-07-01T10:00:00Z'),
+    updatedAt: Date.parse('2026-07-02T10:00:00Z'),
+    url: 'https://github.com/acme/widgets/pull/7',
+    author: 'someone',
+    headRefName: 'rename-two',
+    headRefOid: 'head1',
+    baseRefName: 'main',
+    baseRefOid: 'base1',
+    isCrossRepository: false,
+    additions: 1,
+    deletions: 1,
+    changedFiles: 1,
+    ...over,
+  };
+}
+
+function installApi(over: Record<string, unknown> = {}): Record<string, ReturnType<typeof vi.fn>> {
+  const api = {
+    listProjectPrs: vi.fn().mockResolvedValue({ prs: [pr()], limit: 50, enabled: true, error: null }),
+    savePrListScroll: vi.fn(),
+    saveLastSelectedPr: vi.fn(),
+    getReview: vi.fn().mockResolvedValue(makeReview({ task: null, pr: pr(), adopted: true })),
+    getDiff: vi.fn().mockResolvedValue({ ref: 'ALL', files: [] }),
+    getConfig: vi.fn().mockResolvedValue({ settings: {} }),
+    openExternal: vi.fn(),
+    onEvent: vi.fn(() => () => {}),
+    ...over,
+  } as Record<string, ReturnType<typeof vi.fn>>;
+  (window as unknown as { api: unknown }).api = api;
+  return api;
+}
+
+// jsdom has neither observer the review view's layout uses; the diff itself isn't
+// what these tests are about, so they're stubbed rather than emulated.
+beforeEach(() => {
+  installApi();
+  Element.prototype.scrollIntoView = vi.fn();
+  (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+  (globalThis as unknown as { IntersectionObserver: unknown }).IntersectionObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+});
+
+it('groups by state in the order Draft > Open > Merged > Closed', async () => {
+  installApi({
+    listProjectPrs: vi.fn().mockResolvedValue({
+      prs: [pr({ number: 2, state: 'DRAFT', title: 'A draft' }), pr({ number: 3, state: 'MERGED', title: 'Landed' }), pr({ number: 1, state: 'OPEN', title: 'In flight' })],
+      limit: 50,
+      enabled: true,
+      error: null,
+    }),
+  });
+  render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
+  await waitFor(() => expect(screen.getByText('A draft')).toBeTruthy());
+  const headers = [...document.querySelectorAll('.task-group-header')].map((h) => h.textContent);
+  // The sections present, in the asked-for order — Closed has no PRs here, and an
+  // empty section isn't rendered at all.
+  expect(headers).toEqual(['Draft', 'Open', 'Merged']);
+});
+
+it('says what gh said instead of spinning, and still lists what was cached', async () => {
+  installApi({
+    listProjectPrs: vi.fn().mockResolvedValue({
+      prs: [pr({ title: 'Seen before' })],
+      limit: 50,
+      enabled: true,
+      error: 'gh: To get started with GitHub CLI, please run: gh auth login',
+    }),
+  });
+  render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
+  await waitFor(() => expect(screen.getByText(/gh auth login/)).toBeTruthy());
+  // The error is shown *alongside* the cache, not instead of it.
+  expect(screen.getByText('Seen before')).toBeTruthy();
+});
+
+it('offers Load more when the page came back full, asking for a longer one', async () => {
+  const api = installApi({
+    listProjectPrs: vi.fn().mockResolvedValue({
+      prs: Array.from({ length: 50 }, (_, i) => pr({ number: i + 1, title: `PR ${i + 1}` })),
+      limit: 50,
+      enabled: true,
+      error: null,
+    }),
+  });
+  render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
+  const more = await screen.findByRole('button', { name: /Load more/ });
+  await userEvent.click(more);
+  // gh has no cursor, so the next page is a bigger page (never a silent cap).
+  expect(api.listProjectPrs).toHaveBeenLastCalledWith('p1', { limit: 100, refresh: true });
+});
+
+it('shows no Load more when the page came back short', async () => {
+  render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
+  await waitFor(() => expect(screen.getByText('Rename two')).toBeTruthy());
+  expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull();
+});
+
+it('the PR view has Commits and Files changed, and nothing that writes', async () => {
+  render(<PrDetail project={makeProject()} number={7} />);
+  await waitFor(() => expect(screen.getByText('Rename two')).toBeTruthy());
+  const tabs = [...document.querySelectorAll('.req-tab')].map((t) => t.textContent);
+  expect(tabs.some((t) => t?.startsWith('Commits'))).toBe(true);
+  expect(tabs.some((t) => t?.startsWith('Files changed'))).toBe(true);
+  // Conversation and Checks are absent, not disabled — there is nothing behind them.
+  expect(tabs.some((t) => t?.includes('Conversation'))).toBe(false);
+  expect(tabs.some((t) => t?.includes('Checks'))).toBe(false);
+  // And the review is read-only: no submit, no merge, no adopt.
+  expect(screen.queryByRole('button', { name: /Submit review/i })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Merge/i })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Adopt/i })).toBeNull();
+  // The header says whose PR it is and where it goes.
+  expect(screen.getByText('#7')).toBeTruthy();
+  expect(screen.getByText('by someone')).toBeTruthy();
+  expect(screen.getByText('main ← rename-two')).toBeTruthy();
+});
+
+it('links out to the PR on GitHub rather than trying to be it', async () => {
+  const api = installApi();
+  render(<PrDetail project={makeProject()} number={7} />);
+  const out = await screen.findByRole('button', { name: /Open on GitHub/ });
+  await userEvent.click(out);
+  expect(api.openExternal).toHaveBeenCalledWith('https://github.com/acme/widgets/pull/7');
+});

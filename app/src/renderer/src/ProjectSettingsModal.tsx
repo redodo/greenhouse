@@ -27,6 +27,7 @@ export default function ProjectSettingsModal({
   const [ctxDraft, setCtxDraft] = useState('');
   const [memoriesEnabled, setMemoriesEnabled] = useState(!!project.memories_enabled);
   const [requestQueryEnabled, setRequestQueryEnabled] = useState(!!project.request_query_enabled);
+  const [githubPrsEnabled, setGithubPrsEnabled] = useState(!!project.github_prs_enabled);
   const [showMemories, setShowMemories] = useState(false);
   const [showLocalConfig, setShowLocalConfig] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -81,6 +82,7 @@ export default function ProjectSettingsModal({
         contextDirs,
         memoriesEnabled,
         requestQueryEnabled,
+        githubPrsEnabled,
       });
       requestClose(); // the project:updated event refreshes the sidebar title
     } catch (e) {
@@ -155,6 +157,26 @@ export default function ProjectSettingsModal({
               An agent working on a request can look up what else has been asked for here, what came
               of it, and which request a commit came from — never its own request, and never another
               project’s. Off means it only ever sees the request it was given.
+            </span>
+          </span>
+        </label>
+
+        <label className="field-label">GitHub PRs</label>
+        <label className="checkbox-field">
+          <input
+            type="checkbox"
+            checked={githubPrsEnabled}
+            disabled={!project.github}
+            onChange={(e) => setGithubPrsEnabled(e.target.checked)}
+          />
+          <span>
+            Review this repo&rsquo;s pull requests here
+            <span className="hint">
+              {project.github
+                ? `Adds a GitHub PRs page listing ${project.github.owner}/${project.github.repo}'s open and closed
+                   pull requests, with the same diff, peek and search the request review has. Read-only —
+                   nothing is ever written back to GitHub. Needs the gh CLI installed and authenticated.`
+                : 'This project’s repo has no GitHub `origin` remote, so there are no pull requests to list.'}
             </span>
           </span>
         </label>

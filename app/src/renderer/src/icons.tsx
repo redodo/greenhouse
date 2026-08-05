@@ -236,6 +236,31 @@ export function InboxIcon(): React.ReactElement {
   );
 }
 
+// Project-tab icon: a pull request — a branch merging back into a trunk, GitHub's
+// own glyph for it, so the "GitHub PRs" page reads as the thing it lists.
+export function PullRequestIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="6" cy="18" r="2.5" />
+      <circle cx="18" cy="18" r="2.5" />
+      <path d="M6 8.5v7" />
+      <path d="M18 15.5V9a3 3 0 0 0-3-3h-3" />
+      <path d="M14.5 3.5 12 6l2.5 2.5" />
+    </svg>
+  );
+}
+
 // Selection action: add the selected code to a request. The inbox tray above,
 // so it reads as the same "a request" the Requests tab's icon means, with a plus
 // feeding into it.

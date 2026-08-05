@@ -32,8 +32,8 @@ agent/orchestrator flow and adopted back in.
   `node:sqlite`, not `better-sqlite3` as the design doc's schema comment
   suggests — the doc's SQL is a reference shape, not the literal source).
 - **`app/`** — the Electron + React + TypeScript desktop UI (inbox, clarify chat,
-  review view). Talks to the orchestrator over a child-process stdio protocol,
-  not by importing it directly (see Architecture below).
+  review view, GitHub PRs). Talks to the orchestrator over a child-process stdio
+  protocol, not by importing it directly (see Architecture below).
 - **`orchestrator/sandbox/`** — the container image sources (Containerfile,
   entrypoint, git hooks, MCP server) that `orchestrator/src/podman.js`'s
   `ensureImage()` builds and auto-rebuilds on change; `orchestrator/src/config.js`
@@ -121,10 +121,12 @@ Requires: system `node` on PATH (the orchestrator server is spawned by the app
 under system Node, not Electron's bundled one, because it needs `node:sqlite`),
 rootless Podman configured, and the `greenhouse-agent:real` image built (see
 `orchestrator/sandbox/`) — or just let the orchestrator build it on first task
-creation via `ensureImage()`. One host binary is shelled out to and isn't
+creation via `ensureImage()`. Two host binaries are shelled out to and aren't
 bundled: **ripgrep** (`rg`) for the Codebase tab's content search
-(`searchWorkingTree` in `git.js`); it reports its own absence rather than failing
-obscurely — the tree says to install it. The same tab's per-file statistics come
+(`searchWorkingTree` in `git.js`), and the **GitHub CLI** (`gh`) for the GitHub PRs
+page's `gh pr list` (`orchestrator/src/github.js`); each reports its own absence
+rather than failing obscurely — the tree says to install it. `gh` owns its own
+credential, so that feature stores no secret of ours. The same tab's per-file statistics come
 from **[`scc`](https://github.com/boyter/scc)** (`scc.js`), which needs no host
 install: it's baked into the base sandbox image and run per count as a
 `podman run --rm` in the project's derived image over a read-only mount of the
@@ -293,6 +295,44 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   doesn't match what `adopt()` actually does either. Mergeability
   (`CLEAN`/`CONFLICTS`, via `git merge-tree`) is recomputed after every
   `submit_for_review`.
+
+### Review sources, and the GitHub PRs page
+
+- Everything the review view *reads* — the diff, the commit list, the expand
+  arrows, a file sheet, a string search, an LSP peek — is a function of a
+  `{repo, base, head}` triple plus a tree on disk. So the read commands take a
+  **source**: `{kind:'task', taskId}` or `{kind:'pr', projectId, number}` (the
+  renderer's mirror is `ReviewSource` in `app/src/renderer/src/sheets.tsx`, which
+  `LspSource` extends with the Codebase tab's `{kind:'codebase', …}` arm). The
+  **mutating** commands (`addComment`, `submitReview`, `adoptTask`, …) deliberately
+  stay `taskId`-keyed, which is what puts "a PR review is read-only" in the shape of
+  the API rather than in a runtime check.
+- **Each of those unions is taken apart in exactly one place**, and what you get
+  back is bound behaviour rather than a tag to re-switch on:
+  `Orchestrator#resolveReviewSource` (over `REVIEW_SOURCE_KINDS`) answers with
+  `refs()`, `treeDir()`, `lsp()`, `review()` and its viewed-mark storage already
+  bound to that source; the renderer's `treeFor()` (`source-tree.ts`) answers with
+  `query`/`readFile`/`readImage`/`search`/`key`/`label`/`taskId`/`projectId()`; and
+  `fileTargetFacts()` does the same for `FileTarget`. Adding a kind of review is one
+  entry in those tables. If you find yourself writing `if (source.kind === …)`
+  anywhere else, that's the thing these exist to prevent.
+- A project's **GitHub PRs** page (tab strip is `Requests | GitHub PRs | Codebase`)
+  lists its pull requests via `gh pr list` and opens each one in the review view's
+  Commits and Files changed tabs — no Conversation, no Checks, and **read-only**:
+  nothing is ever written back to GitHub. The page exists only when the project's
+  `remote.origin.url` parses as GitHub *and* `project.github_prs_enabled` is on.
+  The PR's objects are fetched into the human's own repo under
+  `refs/greenhouse/pr/<n>` (a ref, not a branch), and its `.greenhouse/` config is
+  read from the PR's **base tip, never the PR head** — reading a stranger's
+  `Containerfile` from the head would run their `RUN` lines on the reviewer's
+  machine at image-build time.
+- A project's `.greenhouse/` files can also come from an **uncommitted overlay**
+  under `~/.greenhouse/projects/<id>/greenhouse/` (`orchestrator/src/project-config.js`,
+  edited in Project settings → Local configuration) — how a repo nobody has
+  onboarded still gets a language server, a derived image or checks. Whole-file,
+  per file, never a merge, and it applies everywhere a `.greenhouse/` file is read,
+  task containers included. It is **never mounted into a container**, which is what
+  keeps the base-tip gating's rationale intact.
 
 ### Review view
 

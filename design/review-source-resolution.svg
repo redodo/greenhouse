@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="694" viewBox="0 0 1180 694" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <marker id="arrowStop" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#a5563f"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; letter-spacing: 0.06em; }
+      .mono   { font-size: 11px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .monos  { font-size: 10.5px; fill: #4d5561; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .edge   { font-size: 11px; fill: #5b6472; }
+      .note   { font-size: 11.5px; fill: #4d5561; }
+      .warn   { font-size: 11.5px; font-weight: 700; fill: #a5563f; }
+      .warns  { font-size: 11px; fill: #a5563f; }
+    </style>
+  </defs>
+
+  <text x="26" y="36" class="title">How a review resolves its code, whichever source it came from</text>
+  <text x="26" y="58" class="sub">Everything the review view READS is a function of a (repo, base, head) triple plus a tree on disk. A request is one way to fill those in; a GitHub PR is another.</text>
+  <text x="26" y="76" class="sub">Resolving a source yields those answers already BOUND to it, so no consumer switches on its kind. Everything it WRITES stays keyed to a task, which is what makes a PR review read-only by the shape of the API.</text>
+
+  <!-- ================= column 1: sources ================= -->
+  <text x="26" y="128" class="where">1 · SOURCE (what the renderer holds)</text>
+
+  <rect x="26" y="142" width="248" height="96" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="2.4"/>
+  <text x="44" y="168" class="who">a request's own work</text>
+  <text x="44" y="190" class="mono">{ kind: 'task', taskId }</text>
+  <text x="44" y="212" class="monos">RequestDetail.tsx</text>
+  <text x="44" y="228" class="monos">→ the clone, or adopted_sha</text>
+
+  <!-- dashed border + the PR label as the second channel, so the two kinds are
+       told apart by more than colour -->
+  <rect x="26" y="262" width="248" height="96" rx="8" fill="#f4f0fb" stroke="#6b46c1" stroke-width="2.4" stroke-dasharray="7 4"/>
+  <text x="44" y="288" class="who">a GitHub pull request</text>
+  <text x="44" y="310" class="mono">{ kind: 'pr', projectId, number }</text>
+  <text x="44" y="332" class="monos">PrDetail.tsx</text>
+  <text x="44" y="348" class="monos">→ refs/greenhouse/pr/&lt;n&gt;</text>
+
+  <!-- ================= column 2: the one resolver ================= -->
+  <text x="352" y="128" class="where">2 · ONE RESOLVER</text>
+
+  <rect x="352" y="142" width="236" height="216" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="2"/>
+  <text x="370" y="168" class="who">resolveReviewSource</text>
+  <text x="370" y="186" class="monos">one entry per kind, and the</text>
+  <text x="370" y="200" class="monos">only place a kind is read</text>
+
+  <line x1="366" y1="214" x2="574" y2="214" stroke="#dde3ea" stroke-width="1.4"/>
+
+  <text x="370" y="238" class="mono">src.refs()</text>
+  <text x="370" y="255" class="note">→ { repo, base, head }</text>
+
+  <text x="370" y="284" class="mono">src.treeDir()</text>
+  <text x="370" y="301" class="note">→ a real directory on disk</text>
+
+  <text x="370" y="330" class="mono">src.lsp()</text>
+  <text x="370" y="347" class="note">→ one lsp.js container</text>
+
+  <path d="M274,190 L344,200" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M274,310 L344,300" stroke="#6b46c1" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- ================= column 3: the reads ================= -->
+  <text x="666" y="128" class="where">3 · READS (all sources, identical code)</text>
+
+  <rect x="666" y="142" width="488" height="122" rx="8" fill="#eef7f0" stroke="#3d7a52" stroke-width="2"/>
+  <text x="684" y="168" class="who">ref-addressed — plain git, no container</text>
+  <text x="684" y="192" class="mono">getReview · getDiff · getDiffContext</text>
+  <text x="684" y="212" class="note">structuredDiff base…head (three-dot — GitHub's Files changed)</text>
+  <text x="684" y="230" class="note">commitList base..head (two-dot — GitHub's Commits, no 100-node cap)</text>
+  <text x="684" y="250" class="note">fileLinesAtCommit — the expand-context arrows</text>
+
+  <rect x="666" y="284" width="488" height="98" rx="8" fill="#eef7f0" stroke="#3d7a52" stroke-width="2"/>
+  <text x="684" y="310" class="who">tree-addressed — needs a materialized checkout</text>
+  <text x="684" y="334" class="mono">lspQuery · readSourceFile · readSourceImage · searchSource</text>
+  <text x="684" y="354" class="note">the LSP peek, a whole-file sheet, a string search over the tree</text>
+  <text x="684" y="372" class="note">a PR head is materialized under lspTreesRoot, keyed by its head sha</text>
+
+  <path d="M588,214 L658,196" stroke="#3d7a52" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M588,290 L658,318" stroke="#3d7a52" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- ================= the writes, deliberately not reachable ================= -->
+  <text x="26" y="440" class="where">4 · WRITES (task only)</text>
+
+  <rect x="26" y="454" width="562" height="98" rx="8" fill="#fbf1ee" stroke="#a5563f" stroke-width="2"/>
+  <text x="44" y="480" class="who">addComment · replyToThread · setThreadStatus · submitReview</text>
+  <text x="44" y="500" class="who">adoptTask · mergeTask · forceApplyTask · runChecks · askSideQuestion</text>
+  <text x="44" y="524" class="note">These take a taskId, not a source. A PR review therefore cannot call them at all —</text>
+  <text x="44" y="542" class="note">read-only is the absence of a code path, not a guard that could be forgotten.</text>
+
+  <path d="M274,224 L330,224 L330,446" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M274,344 L300,344 L300,404" stroke="#a5563f" stroke-width="1.6" stroke-dasharray="5 4" fill="none" marker-end="url(#arrowStop)"/>
+  <text x="178" y="404" class="warns">✕ no path from a PR</text>
+
+  <!-- ================= the config a container is built from ================= -->
+  <text x="666" y="440" class="where">5 · AND THE ONE THING THAT ISN'T THE SOURCE'S OWN CODE</text>
+
+  <rect x="666" y="454" width="488" height="146" rx="8" fill="#fbf7ee" stroke="#8a7a4f" stroke-width="2"/>
+  <text x="684" y="480" class="who">the .greenhouse/ config the LSP container is built from</text>
+  <text x="684" y="504" class="note">read from the developer-local overlay, else the <tspan class="warn">base tip</tspan> —</text>
+  <text x="684" y="522" class="warn">never the head being reviewed</text>
+  <text x="684" y="546" class="note">Containerfile bodies may contain RUN and are fed to podman build, so reading</text>
+  <text x="684" y="564" class="note">one from a PR head would run its author's shell on the reviewer's machine</text>
+  <text x="684" y="582" class="note">at image-build time — a remote code execution triggered by browsing.</text>
+
+  <path d="M1100,388 L1100,446" stroke="#8a7a4f" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+  <text x="26" y="632" class="sub">Solid border = a request; dashed border = a GitHub PR. Green = a read, red = a write, amber = config that builds a container.</text>
+  <text x="26" y="654" class="sub">The renderer mirrors the middle column as source-tree.ts's treeFor(source), for the same reason and with the same one-entry-per-kind table.</text>
+</svg>

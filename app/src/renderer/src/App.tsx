@@ -22,7 +22,8 @@ import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
 import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
-import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon } from './icons';
+import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, PullRequestIcon } from './icons';
+import ListRow from './list-row';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
 // inbox waits for on launch is the shell (rail + sidebar) and not the app: the
@@ -38,6 +39,8 @@ const CodebaseSearch = React.lazy(() => import('./CodebaseSearch'));
 const ConfigSettings = React.lazy(() => import('./ConfigSettings'));
 const NewProjectModal = React.lazy(() => import('./NewProjectModal'));
 const ProjectSettingsModal = React.lazy(() => import('./ProjectSettingsModal'));
+const PrList = React.lazy(() => import('./PrList'));
+const PrDetail = React.lazy(() => import('./PrDetail'));
 
 // Deferring those chunks off the launch path only pays if nobody then waits for
 // them either: with nothing selected at boot there's no pane mounting to pull
@@ -62,12 +65,24 @@ const PaneLoading = (): React.ReactElement => (
   </div>
 );
 
-// The project's pages, navigable via a tab strip under the project title.
+// The project's pages, navigable via a tab strip under the project title. This
+// array is the single source of their order: the Ctrl/⌘+h/l stepping walks it by
+// index, so the GitHub PRs page going in the *middle* is all that was needed for
+// Codebase to keep its place at the end. `boundary` names the pane in an
+// ErrorBoundary, which used to be a two-way ternary at the call site.
 const PROJECT_PAGES = [
-  { key: 'requests', label: 'Requests', icon: InboxIcon },
-  { key: 'codebase', label: 'Codebase', icon: CodeIcon }
+  { key: 'requests', label: 'Requests', icon: InboxIcon, boundary: 'request' },
+  { key: 'prs', label: 'GitHub PRs', icon: PullRequestIcon, boundary: 'pull request' },
+  { key: 'codebase', label: 'Codebase', icon: CodeIcon, boundary: 'file view' },
 ] as const;
 type ProjectPage = (typeof PROJECT_PAGES)[number]['key'];
+
+// A project's GitHub PRs page exists only if its repo is on GitHub *and* the
+// per-project toggle is on — the two are
+// ANDed, so the default being on costs a non-GitHub project nothing.
+function hasPrPage(p: Project | undefined): boolean {
+  return !!(p?.github && p.github_prs_enabled);
+}
 
 // Parses a project's persisted codebase_expanded_dirs column (JSON array of
 // dir paths, or null before the first toggle) into the Set CodebaseTree wants.
@@ -466,33 +481,26 @@ const RequestRow = React.memo(function RequestRow({
   onSelect: (id: string) => void;
   onOpenWindow: (id: string) => void;
 }): React.ReactElement {
+  // The row itself is `ListRow` (list-row.tsx), shared with the GitHub PRs page —
+  // what's here is only what makes a *request* row: its lifecycle dot, the
+  // untitled-draft placeholder, and which timestamp it shows.
   return (
-    <li
+    <ListRow
       id={taskDomId(t.id)}
-      data-flip-key={t.id}
-      className={`task-item ${isSelected ? 'active' : ''} ${isResolved(t) || isAbandoned(t) ? 'resolved' : ''} ${exiting ? 'exiting' : ''} ${noAnim ? 'no-anim' : ''}`}
-      title="Ctrl/⌘-click or middle-click to open in a new window"
-      onClick={(e) => {
-        if (e.ctrlKey || e.metaKey) onOpenWindow(t.id);
-        else onSelect(t.id);
-      }}
-      onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
-      onAuxClick={(e) => {
-        if (e.button === 1) onOpenWindow(t.id);
-      }}
-    >
-      <div className="ti-row1">
-        {t.run_state === 'running' && !t.paused ? (
-          <span className="dot dot-spinner" aria-hidden />
-        ) : (
-          <span className="dot" style={{ background: LIFECYCLE_COLORS[t.lifecycle] ?? '#888' }} />
-        )}
-        <span className={`ti-title ${t.unread ? 'unread' : ''}`}>
-          {isDraft(t) && !t.title.trim() ? <em className="ti-placeholder">untitled draft</em> : t.title}
-        </span>
-        <span className="ti-date">{fmtWhen(t.updated_at)}</span>
-      </div>
-    </li>
+      flipKey={t.id}
+      title={isDraft(t) && !t.title.trim() ? <em className="ti-placeholder">untitled draft</em> : t.title}
+      when={fmtWhen(t.updated_at)}
+      spinner={t.run_state === 'running' && !t.paused}
+      dotColor={LIFECYCLE_COLORS[t.lifecycle]}
+      unread={!!t.unread}
+      muted={isResolved(t) || isAbandoned(t)}
+      selected={isSelected}
+      exiting={exiting}
+      noAnim={noAnim}
+      title2="Ctrl/⌘-click or middle-click to open in a new window"
+      onSelect={() => onSelect(t.id)}
+      onOpenWindow={() => onOpenWindow(t.id)}
+    />
   );
 });
 
@@ -575,6 +583,9 @@ export default function App(): React.ReactElement {
   );
   // Which project page the tab strip under the project title has selected.
   const [projectPage, setProjectPage] = useState<ProjectPage>('requests');
+  // Which PR the GitHub PRs page has open, per project (restored below like
+  // `selected` is for requests).
+  const [selectedPr, setSelectedPr] = useState<number | null>(null);
   // Selected file in the Codebase tab's directory tree (main pane shows its
   // contents) — restored per project below, same as `selected`.
   const [codebaseFile, setCodebaseFile] = useState<string | null>(null);
@@ -707,6 +718,7 @@ export default function App(): React.ReactElement {
   // whichever request was last open in the target project, if it's still around.
   const selectProject = (id: string) => {
     setSelectedProject(id);
+    setSelectedPr(projects[id]?.last_selected_pr ?? null);
     const remembered = projects[id]?.last_selected_task_id;
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
     setCodebaseFile(projects[id]?.codebase_active_file ?? null);
@@ -762,13 +774,14 @@ export default function App(): React.ReactElement {
         if (restoredProject && remembered && tmap[remembered]?.project_id === restoredProject) {
           setSelected(remembered);
         }
-        if (lastProjectPage === 'requests' || lastProjectPage === 'codebase') {
-          setProjectPage(lastProjectPage);
+        if (PROJECT_PAGES.some((p) => p.key === lastProjectPage)) {
+          setProjectPage(lastProjectPage as ProjectPage);
         }
         if (restoredProject && pmap[restoredProject].list_scroll != null) {
           listScrollMemory.current[restoredProject] = pmap[restoredProject].list_scroll!;
         }
         if (restoredProject) {
+          setSelectedPr(pmap[restoredProject].last_selected_pr ?? null);
           setCodebaseFile(pmap[restoredProject].codebase_active_file ?? null);
           setCodebaseExpanded(parseExpandedDirs(pmap[restoredProject].codebase_expanded_dirs));
           setCodebaseRevision(pmap[restoredProject].codebase_revision ?? null);
@@ -847,6 +860,17 @@ export default function App(): React.ReactElement {
   }, [selected, tasks, projects]);
 
   const projectList = Object.values(projects).sort((a, b) => a.sort_order - b.sort_order);
+  const currentProject = selectedProject ? projects[selectedProject] : undefined;
+  // The pages this project actually has: the GitHub PRs one is only there for a
+  // GitHub remote with the toggle on (hasPrPage). Computed once, because three
+  // things read it and they must agree: the tab strip renders it, the Ctrl/⌘+h/l
+  // stepping walks it, and the effect below falls back off a page that isn't in it.
+  // Two of them disagreeing is exactly how you get a shortcut that lands on a tab
+  // nobody can see.
+  const visiblePages = useMemo(
+    () => PROJECT_PAGES.filter((p) => p.key !== 'prs' || hasPrPage(currentProject)),
+    [currentProject],
+  );
   // Which projects have at least one task an agent is actively working on right
   // now (same running-and-not-paused test that shows the per-task spinner) —
   // their rail avatar morphs with the selected loader instead of sitting still.
@@ -1077,15 +1101,47 @@ export default function App(): React.ReactElement {
       if (isArrow && !e.shiftKey) return;
       if (isArrow && isTypingTarget(e)) return;
       e.preventDefault();
-      const i = PROJECT_PAGES.findIndex((p) => p.key === projectPage);
+      const i = visiblePages.findIndex((p) => p.key === projectPage);
       if (i < 0) return;
       const next = e.key === 'l' || e.key === 'ArrowRight' ? i + 1 : i - 1;
-      if (next < 0 || next >= PROJECT_PAGES.length) return;
-      setProjectPage(PROJECT_PAGES[next].key);
+      if (next < 0 || next >= visiblePages.length) return;
+      setProjectPage(visiblePages[next].key);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [projectPage]);
+  }, [projectPage, visiblePages]);
+
+  // A page can go away under you: switching to a project that doesn't have it, or
+  // turning its toggle off while it's open. A page that isn't shown must not stay
+  // *selected*, since `projectPage` is one global value (persisted as
+  // settings.lastProjectPage) rather than per project. Both ways in want the same
+  // fallback, and the switching one is the easy one to miss.
+  //
+  // TODO: make the selected page per project instead. Default to Requests for a
+  // project never visited, and otherwise restore whichever page that project was
+  // last left on: a `project.last_selected_page` column alongside
+  // last_selected_task_id / last_selected_pr, replacing the global
+  // settings.lastProjectPage. That is worth having for its own sake, since
+  // switching projects should put you back where you were in *that* project rather
+  // than carry one page across all of them, and it dissolves this effect as a side
+  // effect: a page a project doesn't have is never a page it was last left on.
+  useEffect(() => {
+    if (selectedProject && !visiblePages.some((p) => p.key === projectPage)) {
+      setProjectPage('requests');
+    }
+  }, [projectPage, selectedProject, visiblePages]);
+
+  // Remember which PR is open, for this project and across restarts — same shape
+  // as the last-selected-request effect above.
+  useEffect(() => {
+    if (!selectedProject) return;
+    setProjects((prev) => {
+      const p = prev[selectedProject];
+      if (!p || (p.last_selected_pr ?? null) === selectedPr) return prev;
+      return { ...prev, [selectedProject]: { ...p, last_selected_pr: selectedPr } };
+    });
+    window.api.saveLastSelectedPr(selectedProject, selectedPr);
+  }, [selectedPr, selectedProject]);
 
   // Keep the selected request visible in the sidebar list, e.g. after j/k or
   // Ctrl+↑/↓ moves the selection off-screen. No smooth animation — instant jump.
@@ -1347,7 +1403,7 @@ export default function App(): React.ReactElement {
           </div>
 
           <div className="project-tabs">
-            {PROJECT_PAGES.map((p) => (
+            {visiblePages.map((p) => (
               <button
                 key={p.key}
                 className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
@@ -1388,6 +1444,21 @@ export default function App(): React.ReactElement {
                 />
               </CodebaseSearch>
             </Suspense>
+          )}
+
+          {/* Its own boundary and Suspense, like the Codebase tree's: `gh` failing
+              (or the chunk still loading) must not take the sidebar's frame with it. */}
+          {projectPage === 'prs' && currentProject && (
+            <ErrorBoundary label="pull request list" resetKey={currentProject.id}>
+              <Suspense fallback={null}>
+                <PrList
+                  key={currentProject.id}
+                  project={currentProject}
+                  selected={selectedPr}
+                  onSelect={setSelectedPr}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {projectPage === 'requests' && (
@@ -1456,10 +1527,17 @@ export default function App(): React.ReactElement {
               picking another request (or page) is a working way out, so that
               selection is the reset key. */}
           <ErrorBoundary
-            label={projectPage === 'codebase' ? 'file view' : 'request'}
-            resetKey={`${projectPage}:${selected}`}
+            label={PROJECT_PAGES.find((p) => p.key === projectPage)?.boundary ?? 'request'}
+            resetKey={`${projectPage}:${projectPage === 'prs' ? selectedPr : selected}`}
           >
             <Suspense fallback={<PaneLoading />}>
+              {projectPage === 'prs' &&
+                (currentProject && selectedPr != null ? (
+                  <PrDetail key={`${currentProject.id}:${selectedPr}`} project={currentProject} number={selectedPr} />
+                ) : (
+                  <div className="placeholder">Select a pull request.</div>
+                ))}
+
               {projectPage === 'codebase' && (
                 <CodebaseFileView
                   projectId={selectedProject}

@@ -8812,3 +8812,72 @@ code {
 .drawing-canvas .excalidraw {
   --zIndex-layerUI: 4;
 }
+
+/* ---- GitHub PRs page ----------------------------------------------------
+   The list itself is the request list's rows and section headers verbatim (see
+   list-row.tsx), so all that's needed here is the strip above it and the two
+   badges the PR view's subhead adds. */
+.pr-list-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+.pr-list-repo {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+}
+.pr-refresh {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+/* `gh`'s own words rather than a paraphrase: it reports a missing binary or a
+   missing login with the exact command to run, and that's the actionable half.
+   Sits above whatever was cached rather than replacing the list. */
+.pr-list-error {
+  margin: 6px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--status-error);
+  border-radius: 6px;
+  color: var(--status-error);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.pr-load-more {
+  padding: 8px 10px;
+  text-align: center;
+}
+.pr-load-more button {
+  width: 100%;
+  font-size: 12px;
+}
+.pr-number {
+  color: var(--muted);
+  font-size: 12px;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+}
+/* Colour paired with the state's own name, never carrying the meaning alone. */
+.pr-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+.pr-open-github {
+  padding: 2px 8px;
+  font-size: 11px;
+}

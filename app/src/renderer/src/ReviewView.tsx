@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { flushSync } from 'react-dom';
-import type { Review, Task, Thread, DiffFile, DiffHunk, DiffLine, Commit, CheckRun } from './env';
+import type { Review, Task, Thread, DiffFile, DiffHunk, DiffLine, Commit, CheckRun, PullRequest } from './env';
 import { Markdown, renderSheetMarkdown } from './markdown';
 import { langFor, highlightHunk } from './highlight';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
@@ -541,6 +541,10 @@ export type ReviewMeta = {
   // place that has the diff to cut it from.
   threadCode: Record<string, ThreadCode>;
   diffError: string | null; // set when the diff/commit-list computation failed
+  // A GitHub PR's metadata, rendered by PrDetail's own header. It rides along here
+  // rather than being fetched again because it arrives with the review, and a
+  // second getReview for it would mean a second `git diff` + `git log`.
+  pr?: PullRequest | null;
 };
 
 // GitHub-PR-style review of an Adoption Request, rendered per tab (owned by
@@ -696,6 +700,7 @@ export default function ReviewView({
         threads: r.threads,
         threadCode: threadCodeMap(r.diff.files, r.threads),
         diffError: r.diffError,
+        pr: r.pr ?? null,
       });
       startRender(() => setReview(r));
     });

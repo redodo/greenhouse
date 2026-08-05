@@ -33,6 +33,7 @@ Podman plus bind mounts, and there is no other backend.
 | **git** | Host-side diffs, mergeability checks, and the adopt/merge write-back. |
 | **Claude Code CLI** (`claude`) + a Claude subscription | Yours is for auth — the app shells out to it to mint a token (step 5). The copy the *agents* run is a separate one, inside the container image Greenhouse builds. |
 | **ripgrep** (`rg`) — optional | Only the review's Codebase tab content search. Without it that one search reports its own absence; nothing else notices. |
+| **GitHub CLI** (`gh`), authenticated — optional | Only the GitHub PRs page, which lists and reviews a project's pull requests read-only. `gh auth login` once; Greenhouse stores no token of its own. Without it, that page says so and nothing else notices. |
 
 ![What you install, and what is automatically built for you](./design/install-surface.svg)
 
@@ -183,6 +184,7 @@ built by the orchestrator itself — you never build it by hand.
 | `Electron uninstall` from `bun run dev` | Node ≥ 26 extraction bug — `bash scripts/fix-electron-install.sh`, or install under Node 22 LTS. |
 | Text fields go dead but the mouse still works | The window's input method has come unstuck. Most likely while developing Greenhouse itself — `--watch` reloads the window for you, and something about those automatic reloads provokes it. **Restarting the app is the only reliable recovery** (Ctrl+R is not). Two unrelated causes share this look; press `j`/`k` in the request list to tell them apart, then see [`app/README.md`](./app/README.md#when-typing-stops-working). |
 | `ripgrep (rg) is not installed on the host` | Install ripgrep. Only the Codebase tab's content search uses it. |
+| `GitHub CLI not found`, or a `gh auth login` message, on the GitHub PRs page | Install `gh` and authenticate it. Only that page uses it; the message is `gh`'s own. |
 | A red banner says the orchestrator server died | Its last 60 stderr lines are in the banner; the fatal-error report is in `~/.greenhouse/diagnostics`. See [`design/heap-diagnostics.md`](./design/heap-diagnostics.md). |
 | The app can't find the orchestrator at startup | `bun run dev` was run from somewhere other than `app/`. |
 
