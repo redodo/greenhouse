@@ -117,7 +117,10 @@ export function buildPrompt(reason, task, extra = {}) {
     `review and stays sharp when the human zooms in. To check an SVG you just wrote actually ` +
     `looks right, \`rsvg-convert -w 1200 x.svg -o /tmp/x.png\` is installed and is the tool for ` +
     `it — don't script a browser for that; the PNG is for your eyes only, the \`.svg\` is still ` +
-    `what you attach. For the interactive case, ` +
+    `what you attach. When the thing to show is *sound* — or motion a gif would butcher — ` +
+    `attach a clip instead: \`webm\` video and \`mp3\`/\`wav\` audio go in exactly like an image ` +
+    `(\`![demo](/tmp/demo.webm)\`) and play inline in the review with a real player. ` +
+    `For the interactive case, ` +
     `use \`serve_preview\` (non-terminal, before ` +
     `submit_for_review) to give the human a launchable live demo embedded in the review — ` +
     `pass a \`command\` that starts a server bound to 0.0.0.0 on a port in 30000-30010 (that ` +

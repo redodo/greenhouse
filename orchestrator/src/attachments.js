@@ -34,6 +34,30 @@ const EXT_MIME = {
   '.svg': 'image/svg+xml',
 };
 
+// **Media** (mcp-contract.md §7): an audio or video file the agent saved in its
+// container — a screen recording of the change, a clip of whatever the project
+// itself produces — referenced either as a Markdown image
+// (`![demo](/tmp/demo.webm)`, the screenshot form) or as a plain Markdown link
+// (`[demo.webm](/tmp/demo.webm)`, the drawing form). Both work: which one an
+// agent reaches for depends on whether it thinks of the clip as shown or as
+// handed over, and the extension is what decides, exactly as it does for a
+// drawing.
+//
+// It travels like a screenshot — copied out of the container verbatim into the
+// store, no commit, `/tmp` fine — but into its own `media` bucket so a glance at
+// a stored message says which kind of attachment a URL is. The renderer plays it
+// inline with the browser's own controls (`<audio>`/`<video>`, markdown.tsx);
+// nothing is transcoded or re-encoded on either side, so what the human hears is
+// the file the agent wrote.
+//
+// The types themselves are the renderer's business (it hands the file to a
+// player, and app/src/main/attachment-store.ts holds the MIME each is served
+// with) — all this side needs is which extensions are one.
+const MEDIA_SRC_RE = /\.(webm|mp3|wav)$/i;
+// Shared by both passes below — a clip is the one thing either Markdown syntax
+// can carry, and the bucket it lands in must not depend on which one it was.
+const MEDIA_OPTS = { bucket: 'media', kind: 'media file' };
+
 const MAX_BYTES = 15 * 1024 * 1024; // generous ceiling; just a safety net, not a crop
 const CONTAINER_REPO_ROOT = '/workspace/repo';
 export const ATTACHMENT_SCHEME = 'attachment';
@@ -105,9 +129,9 @@ function podmanCopyOut(container, containerPath, destPath) {
 // { url } (an `attachment://<bucket>/…` URL) or { error } (a short reason).
 // Relative refs resolve against the checkout root the agent works in; an
 // absolute container path (e.g. /tmp/shot.png) is used as-is. `bucket` is
-// `img` for a screenshot (the type check is the image-MIME table) and `file`
-// for a drawing, which lands beside a human's own file attachments; `kind`
-// only names the thing in an error.
+// `img` for a screenshot (the type check is the image-MIME table), `media` for
+// an audio/video clip, and `file` for a drawing, which lands beside a human's
+// own file attachments; `kind` only names the thing in an error.
 function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCopyOut }, opts = {}) {
   const { bucket = 'img', kind = 'image' } = opts;
   const ext = path.extname(src).toLowerCase();
@@ -138,24 +162,41 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
 // the file out into `attachmentsDir` as `{uuid}.{ext}` and swap the src for an
 // `attachment://` URL the renderer resolves. Runs host-side in applySignal
 // before the message is stored, while the container is still alive.
+//
+// It then hands the same text to `extractLinkRefs`, which does the *other*
+// Markdown syntax — and that pairing is the shape of this whole module, so:
+// there are **two passes because there are two syntaxes**, `![alt](src)` and
+// `[label](src)`, not because anything is copied twice. Each reference is matched
+// by exactly one pass (MD_LINK_RE's `(?<!!)` keeps an image's own `[alt](…)` out
+// of the link pass), so `storeContainerFile` runs at most once per reference.
+// Both syntaxes can carry a file that has to be copied out of the container,
+// which is why they share that one helper; what differs is which targets each
+// accepts and what a *non*-copy-out target means there — the image pass takes
+// images and clips, the link pass takes drawings and clips (copied out) plus
+// `.md` docs, which are deliberately NOT copied out but rewritten to a live
+// `repo-file://` reference. The image pass runs first because the link pass
+// reads text the image pass has already rewritten.
 export function extractAttachments(text, ctx) {
   if (!text || !ctx.container) return text;
   if (text.includes('![')) {
     text = text.replace(MD_IMAGE_RE, (match, prefix, rawSrc, suffix) => {
       const src = rawSrc.replace(/^<|>$/g, '').trim();
       if (!src || isPassthroughSrc(src)) return match;
-      const r = storeContainerFile(src, ctx);
+      // An audio/video clip written in the image form — copied out the same way,
+      // into its own bucket (see MEDIA_SRC_RE); the alt text stays the caption.
+      const r = storeContainerFile(src, ctx, MEDIA_SRC_RE.test(src) ? MEDIA_OPTS : {});
       return r.url ? `${prefix}${r.url}${suffix}` : `(attachment error: ${r.error})`;
     });
   }
   return extractLinkRefs(text, ctx);
 }
 
-// The link half of the same mechanism — two kinds of Markdown *link* the agent
+// The link half of the same mechanism — three kinds of Markdown *link* the agent
 // can write, told apart by the target's extension and handled quite differently
-// (a `.excalidraw` drawing is copied out like a screenshot; everything about
-// the doc case below is unchanged). Any other link — `http(s)`, or a target
-// that is neither — is left exactly as written.
+// (a `.excalidraw` drawing and an audio/video clip are copied out like a
+// screenshot; everything about the doc case below is unchanged). Any other
+// link — `http(s)`, or a target that is none of those — is left exactly as
+// written.
 //
 // The doc case (see the REPO_FILE_SCHEME comment above):
 // a plain Markdown link pointing at a Markdown file in the repo — written
@@ -179,6 +220,13 @@ function extractLinkRefs(text, ctx) {
     if (DRAWING_SRC_RE.test(src)) {
       const r = storeContainerFile(src, ctx, { bucket: 'file', kind: 'drawing' });
       return r.url ? `${prefix}${r.url})` : `(drawing error: ${r.error})`;
+    }
+    // A clip linked rather than embedded (`[demo.webm](/tmp/demo.webm)`): copied
+    // out like a drawing, and the renderer plays it either way — the link text
+    // becomes the player's label instead of a caption.
+    if (MEDIA_SRC_RE.test(src)) {
+      const r = storeContainerFile(src, ctx, MEDIA_OPTS);
+      return r.url ? `${prefix}${r.url})` : `(attachment error: ${r.error})`;
     }
     if (!DOC_SRC_RE.test(src) || !ctx.commit) return match;
     const abs = path.posix.isAbsolute(src)

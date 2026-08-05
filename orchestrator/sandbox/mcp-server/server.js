@@ -95,6 +95,13 @@ const ATTACHMENT_EXT_MIME = {
 const ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 const REPO_ROOT = path.resolve(path.dirname(SIGNAL_FILE), '..');
 
+// An audio/video clip is the fourth thing a free-text field can carry, and it
+// behaves like a screenshot rather than like a doc: copied out of the container,
+// so it may sit anywhere (`/tmp` included) and needs no commit. Referenced
+// either as a Markdown image or as a plain Markdown link — the extension is what
+// says it's media, and the review plays it with a real player either way.
+const MEDIA_SRC_RE = /\.(webm|mp3|wav)$/i;
+
 // The one sentence every free-text field below repeats about attaching an
 // image. Shared rather than copy-pasted per field so the wording can't drift —
 // in particular the part that keeps costing agents work: **`.svg` is a
@@ -111,7 +118,11 @@ const IMAGE_ATTACH_NOTE =
   'sharp when the human zooms in. To hand the human a diagram they can *edit and send back* ' +
   '(a system design you are working out together), save an Excalidraw scene instead and link ' +
   'it as a plain Markdown link at its absolute container path — ' +
-  '`[system.excalidraw](/tmp/system.excalidraw)`; it opens in a real editor in the review.';
+  '`[system.excalidraw](/tmp/system.excalidraw)`; it opens in a real editor in the review. ' +
+  'A **sound or a video** rides along the same way — `![demo](/tmp/demo.webm)` for video, ' +
+  '`![clip](/tmp/clip.mp3)` or `.wav` for audio (a plain Markdown link to the same file works ' +
+  'too) — and plays inline in the review with a real player, so a flow worth hearing or ' +
+  'watching does not have to become a gif.';
 
 // A Markdown *document* reference travels differently from an image: the host
 // never copies it out — it reads the file live from the commit the agent's
@@ -181,36 +192,21 @@ function rejectReservedImageSrc(src) {
   }
 }
 
-// Validate one referenced image file inside the container. The src must be an
-// absolute container path (e.g. /workspace/repo/.agent/shot.png or /tmp/shot.png)
-// — the host copies straight out of the container, so any absolute path works
-// and there's no workspace-only restriction. Throws an MCP error the agent sees.
-function checkContainerImageFile(src) {
+// The checks every copied-out attachment shares — an absolute container path
+// (the host copies straight out of the container, so any absolute path works and
+// there's no workspace-only restriction), a real file, under the size ceiling.
+// Each kind passes its own wording for the two mistakes that actually happen (a
+// relative path, a file that isn't there); the extension has already been
+// checked by the caller. Throws an MCP error the agent sees.
+function checkContainerFile(src, { absolute, missing }) {
   if (!path.isAbsolute(src)) {
-    throw {
-      code: -32602,
-      message:
-        `attachment error: image path "${src}" must be absolute — give the full path to the file ` +
-        'in your container, e.g. /workspace/repo/.agent/shot.png or /tmp/shot.png',
-    };
-  }
-  const ext = path.extname(src).toLowerCase();
-  if (!ATTACHMENT_EXT_MIME[ext]) {
-    throw {
-      code: -32602,
-      message: `attachment error: unsupported image type "${src}" — use png, jpg, gif, webp, or svg`,
-    };
+    throw { code: -32602, message: `attachment error: ${absolute}` };
   }
   let stat;
   try {
     stat = fs.statSync(src);
   } catch {
-    throw {
-      code: -32602,
-      message:
-        `attachment error: image file not found "${src}" — save the screenshot to that absolute ` +
-        'path in your container first, then reference it with a plain Markdown image',
-    };
+    throw { code: -32602, message: `attachment error: ${missing}` };
   }
   if (!stat.isFile()) {
     throw { code: -32602, message: `attachment error: "${src}" is not a file` };
@@ -220,10 +216,30 @@ function checkContainerImageFile(src) {
   }
 }
 
-// Validate one referenced drawing inside the container — the image rules
-// (absolute path, real file, size ceiling) with the extension already checked
-// by the caller. Deliberately NOT the doc rules: a drawing is copied out, so
-// `/tmp` is fine and it does not have to be committed.
+// Validate one referenced image file inside the container.
+function checkContainerImageFile(src) {
+  const ext = path.extname(src).toLowerCase();
+  if (!ATTACHMENT_EXT_MIME[ext]) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: unsupported image type "${src}" — use png, jpg, gif, webp, or svg ` +
+        '(audio/video: webm, mp3, wav)',
+    };
+  }
+  checkContainerFile(src, {
+    absolute:
+      `image path "${src}" must be absolute — give the full path to the file ` +
+      'in your container, e.g. /workspace/repo/.agent/shot.png or /tmp/shot.png',
+    missing:
+      `image file not found "${src}" — save the screenshot to that absolute ` +
+      'path in your container first, then reference it with a plain Markdown image',
+  });
+}
+
+// Validate one referenced drawing inside the container — the image rules with
+// the extension already checked by the caller. Deliberately NOT the doc rules: a
+// drawing is copied out, so `/tmp` is fine and it does not have to be committed.
 function checkContainerDrawingFile(src) {
   if (/^(data|sandbox-file|attachment):/i.test(src)) {
     throw {
@@ -233,31 +249,35 @@ function checkContainerDrawingFile(src) {
         'container and link it by its absolute path, e.g. [system.excalidraw](/tmp/system.excalidraw)',
     };
   }
-  if (!path.isAbsolute(src)) {
+  checkContainerFile(src, {
+    absolute:
+      `drawing path "${src}" must be absolute — give the full path to the ` +
+      'file in your container, e.g. /workspace/repo/.agent/system.excalidraw',
+    missing:
+      `drawing not found "${src}" — write the .excalidraw JSON to that ` +
+      'absolute path first, then link it',
+  });
+}
+
+// Validate one referenced audio/video clip — the same rules again (copied out,
+// so anywhere in the container is fine), whichever form it was written in.
+function checkContainerMediaFile(src) {
+  if (/^(data|sandbox-file|attachment):/i.test(src)) {
     throw {
       code: -32602,
       message:
-        `attachment error: drawing path "${src}" must be absolute — give the full path to the ` +
-        'file in your container, e.g. /workspace/repo/.agent/system.excalidraw',
+        `attachment error: "${src}" is not a media reference — save the clip in your container and ` +
+        'reference it by its absolute path, e.g. ![demo](/tmp/demo.webm)',
     };
   }
-  let stat;
-  try {
-    stat = fs.statSync(src);
-  } catch {
-    throw {
-      code: -32602,
-      message:
-        `attachment error: drawing not found "${src}" — write the .excalidraw JSON to that ` +
-        'absolute path first, then link it',
-    };
-  }
-  if (!stat.isFile()) {
-    throw { code: -32602, message: `attachment error: "${src}" is not a file` };
-  }
-  if (stat.size > ATTACHMENT_MAX_BYTES) {
-    throw { code: -32602, message: `attachment error: file too large "${src}"` };
-  }
+  checkContainerFile(src, {
+    absolute:
+      `media path "${src}" must be absolute — give the full path to the file ` +
+      'in your container, e.g. /workspace/repo/.agent/demo.webm or /tmp/clip.mp3',
+    missing:
+      `media file not found "${src}" — write the clip to that absolute path in ` +
+      'your container first, then reference it',
+  });
 }
 
 // Validate one referenced Markdown doc inside the container — like an image
@@ -310,11 +330,12 @@ function checkContainerDocFile(src) {
 }
 
 // Every Markdown image in every free-text field must point at a real container
-// file (see checkContainerImageFile), and so must every Markdown *link* to a
-// `.md` doc (checkContainerDocFile) or a `.excalidraw` drawing
-// (checkContainerDrawingFile). Any other link (http(s), or a target that is
-// none of those) is left alone. serve_preview's bare `poster` src is validated
-// separately in validateServePreview.
+// file — an image (see checkContainerImageFile) or an audio/video clip
+// (checkContainerMediaFile) — and so must every Markdown *link* to a `.md` doc
+// (checkContainerDocFile), a `.excalidraw` drawing (checkContainerDrawingFile) or
+// a clip. Any other link (http(s), or a target that is none of those) is left
+// alone. serve_preview's bare `poster` src is validated separately in
+// validateServePreview.
 function validateImages(args) {
   if (!args) return;
   for (const value of Object.values(args)) {
@@ -324,7 +345,8 @@ function validateImages(args) {
         const src = rawSrc.replace(/^<|>$/g, '').trim();
         if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
         rejectReservedImageSrc(src);
-        checkContainerImageFile(src);
+        if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
+        else checkContainerImageFile(src);
       }
     }
     if (value.includes('](')) {
@@ -332,6 +354,7 @@ function validateImages(args) {
         const src = rawSrc.replace(/^<|>$/g, '').trim();
         if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
         if (DRAWING_SRC_RE.test(src)) checkContainerDrawingFile(src);
+        else if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
         else if (DOC_SRC_RE.test(src)) checkContainerDocFile(src);
       }
     }

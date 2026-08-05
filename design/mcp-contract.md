@@ -594,14 +594,16 @@ type and that an SVG must **not** be rasterized to PNG: it renders directly in t
 stays sharp when the human zooms in (`ImageModal`). Prior wording only ever showed `.png`
 examples, and agents duly rendered SVGs they already had through a browser to screenshot them.
 
-There is a **single** attachment mechanism: an **absolute** path to an image in
+There is a **single** attachment mechanism: an **absolute** path to a file in
 the container. The agent no longer inlines `data:` base64, and there's no
 `sandbox-file:` prefix — it just writes the file wherever is convenient,
 including `/tmp`, and points at its absolute path (a non-absolute path is
-rejected in-container, so "relative to what?" never arises). Supported types are
-`png`, `jpeg`, `gif` (animated GIFs play), `webp`, and `svg+xml` (SVG is safe
-because it only ever reaches the DOM as an `<img>` `src`, never inlined, so
-scripts in it don't run and the CSP blocks external fetches).
+rejected in-container, so "relative to what?" never arises). Supported image
+types are `png`, `jpeg`, `gif` (animated GIFs play), `webp`, and `svg+xml` (SVG
+is safe because it only ever reaches the DOM as an `<img>` `src`, never inlined,
+so scripts in it don't run and the CSP blocks external fetches); the same
+mechanism carries **audio and video** (`webm`, `mp3`, `wav` — "Audio & video"
+below).
 
 **Copy-out, host-side, at signal time.** In `applySignal`, before the payload is
 stored, `orchestrator/src/attachments.js`'s `extractAttachments` (and
@@ -701,6 +703,50 @@ neither end needs a library to read it — it is documented JSON. See
 [`excalidraw-spike.md`](./excalidraw-spike.md), including what the embedded
 editor costs and which part of this was a contract decision rather than a use of
 one.
+
+**Audio & video.** The fourth thing a free-text field can carry, for what a
+still frame can't show: a clip the agent saved in its container, referenced
+either as a Markdown **image** (the screenshot form) or as a plain Markdown
+**link** (the drawing form) — the extension is what says it's media, so both
+work and an agent doesn't have to guess which one this tool wanted:
+
+```
+Here's the narration voice, spoken: ![clip](/tmp/narration.wav)
+The whole flow, recorded: [demo.webm](/tmp/demo.webm)
+```
+
+Supported types are `webm` (video), `mp3` and `wav` (audio) — the three the
+review's Chromium plays without a codec question, and enough that `ffmpeg` (in
+*this* repo's `.greenhouse/Containerfile`, already there for demo GIFs) can
+produce one from anything. It travels exactly like a screenshot: copied out of
+the container at signal time by `extractAttachments`/`extractLinkRefs`, so it may
+sit anywhere (`/tmp` included), needs no commit, and is pre-validated
+in-container (absolute path, real file, ≤ 15 MB) like every other copy-out. The
+one thing that differs is the bucket — `attachment://media/{uuid}.{ext}` rather
+than `img`/`file` — so a glance at a stored message says which of the four kinds
+a URL is.
+
+Renderer-side it is a **player**, not a chip: `markdown.tsx`'s `mediaHtml` emits
+a `<video controls preload="metadata">` or `<audio controls preload="metadata">`
+(by extension) on the URL, so the human presses play in the conversation and
+nothing is downloaded, decoded in JS, or handed to an external app. `preload`
+being `metadata` is what keeps a message with several clips in it costing their
+durations rather than their bytes on render. The bytes come off disk through the
+same `attachment:` protocol an image does — matched by that scheme's own CSP
+directive (`media-src 'self' attachment:`, `app/src/renderer/index.html`), and
+served with the right `Content-Type` from `ATTACHMENT_MIME`
+(`app/src/main/attachment-store.ts`), which is what a media element reads the
+container format off. The scheme is deliberately *not* registered with Electron's
+`stream` privilege: with it off, `<video>`/`<audio>` buffer the whole response
+(which the handler returns in one piece) instead of expecting range requests it
+doesn't implement — fine at a 15 MB ceiling, and seeking works once buffered.
+
+A **human's** own audio/video attachment gets the same player for free: dropped
+into a compose box it goes to the store like any other regular file
+(`attachment://file/<uuid>.mp3`, the `save-attachment` IPC) and the renderer keys
+on the *extension*, not the bucket. The same `mountEmbeddedAttachments` leg then
+materializes it in the clone as a real file, so the agent can play it back with
+whatever it likes.
 
 **Markdown doc references.** For the case where the reply itself is the wrong
 place for the detail (a design write-up, a migration plan, a table of benchmark
