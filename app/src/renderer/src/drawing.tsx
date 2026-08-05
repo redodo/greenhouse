@@ -55,10 +55,25 @@ declare global {
   }
 }
 
-const DrawingCanvas = lazy(async () => {
-  // `??=`: a capture harness (scripts/harness-drawing.tsx) isn't served out of
-  // the renderer's build output, so it points this at the fonts itself.
+// …and it has to be set before *anything* in the package runs, not just before
+// the editor: Excalidraw builds each font's URL list **once**, when its font
+// faces are first registered, and keeps it. Whichever entry point runs first
+// decides where every family is fetched from for the rest of the session — and
+// `exportToSvg` below (a composer thumbnail, a hover peek) is very often the
+// one that gets there first, before any editor has opened. Setting this in the
+// editor's `lazy()` factory alone meant a session that previewed a drawing
+// before opening one had already pinned all seven families to the CDN, so the
+// editor drew every one of them in the same fallback face and the font picker
+// looked broken.
+//
+// `??=`: a capture harness (scripts/harness-drawing.tsx) isn't served out of
+// the renderer's build output, so it points this at the fonts itself.
+function bindBundledFonts(): void {
   window.EXCALIDRAW_ASSET_PATH ??= new URL('excalidraw-assets/', window.location.href).href;
+}
+
+const DrawingCanvas = lazy(async () => {
+  bindBundledFonts();
   return import('./DrawingCanvas');
 });
 
@@ -203,6 +218,7 @@ async function renderPreview(url: string): Promise<string | null> {
   // Nothing drawn yet (or nothing readable) — the icon chip is the honest
   // rendering of that, not an empty white rectangle.
   if (!scene.elements?.length) return null;
+  bindBundledFonts();
   const { exportToSvg } = await import('@excalidraw/excalidraw');
   const svg = await exportToSvg({
     elements: scene.elements as never,

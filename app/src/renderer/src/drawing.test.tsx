@@ -7,11 +7,19 @@ import { useAttachments } from './attachments';
 import CommentBox from './comment-box';
 import { commitLabel, isDrawingUrl, nextDrawingName } from './drawing';
 
+// What `window.EXCALIDRAW_ASSET_PATH` was at the moment the package was first
+// used — the one thing about the export that isn't the SVG (see the font test
+// below).
+const atExport = vi.hoisted(() => ({ assetPath: undefined as string | undefined }));
+
 // Excalidraw's exporter wants a canvas jsdom hasn't got, and the 2 MB bundle
 // behind it is exactly what these tests are careful never to pull. The hover
 // peek only cares that it gets *an* SVG back.
 vi.mock('@excalidraw/excalidraw', () => ({
-  exportToSvg: async () => document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
+  exportToSvg: async () => {
+    atExport.assetPath = window.EXCALIDRAW_ASSET_PATH;
+    return document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  },
 }));
 
 // An Excalidraw drawing is nothing but a file attachment with a known extension
@@ -114,6 +122,18 @@ describe('hovering a drawing reference', () => {
   it('shows nothing for a scene with nothing drawn in it', async () => {
     await hoverDrawing('See [b.excalidraw](attachment://file/peek-empty.excalidraw) here.');
     expect(document.querySelector('.drawing-peek')).toBeNull();
+  });
+
+  // Excalidraw fixes each font family's URL the first time the package is used
+  // — and a preview is very often what gets there first, before any editor has
+  // opened. If the bundled-font path isn't set by then, every family is pinned
+  // to the CDN for the rest of the session and the editor silently draws them
+  // all in one fallback face.
+  it('points Excalidraw at the bundled fonts before it exports anything', async () => {
+    delete (window as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH;
+    atExport.assetPath = undefined;
+    await hoverDrawing('See [d.excalidraw](attachment://file/peek-fonts.excalidraw) here.');
+    expect(atExport.assetPath).toContain('excalidraw-assets/');
   });
 
   it('opens the editor when the peek itself is clicked', async () => {
