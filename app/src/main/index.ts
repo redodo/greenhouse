@@ -148,11 +148,23 @@ let devModeEnabled = false;
 // (trackpad/touchscreen) is disabled by default in Electron, so it's
 // explicitly re-enabled here too — for accessibility, since it's an OS-level
 // gesture users may rely on to zoom the whole window, not just page content.
+//
+// Windows whose *page* has taken those chords over for the duration: an open
+// Excalidraw editor zooms its own canvas on all three, so zooming the window
+// under it as well moved everything twice (see the renderer's drawing-input.ts,
+// which sends this). A WeakSet keyed by the webContents itself, so a closed
+// window drops out of it on its own.
+const pageOwnsZoom = new WeakSet<Electron.WebContents>();
+
 function enableZoom(win: BrowserWindow): void {
   const wc = win.webContents;
   wc.setVisualZoomLevelLimits(1, 3);
+  // A reload takes the editor with it, so no page can leave the flag set.
+  wc.on('did-start-loading', () => pageOwnsZoom.delete(wc));
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
+    // Nothing prevented: the chord goes on to the page, whose editor zooms.
+    if (pageOwnsZoom.has(wc)) return;
     if (input.key === '=' || input.key === '+') {
       wc.setZoomLevel(wc.getZoomLevel() + 0.5);
       event.preventDefault();
@@ -653,6 +665,13 @@ app.whenReady().then(async () => {
     const wc = e.sender;
     const clamped = Math.max(-8, Math.min(9, wc.getZoomLevel() + delta));
     wc.setZoomLevel(clamped);
+  });
+  // …and the other direction: the page says it is zooming something of its own
+  // (an open drawing), so the window's Ctrl+=/-/0 stop firing until it says
+  // otherwise — see pageOwnsZoom above.
+  ipcMain.on('suspend-zoom', (e, on: boolean) => {
+    if (on) pageOwnsZoom.add(e.sender);
+    else pageOwnsZoom.delete(e.sender);
   });
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
   // Read a *text* attachment back as a string, for the two surfaces that need

@@ -599,6 +599,7 @@ declare global {
       openNewRequest(projectId: string, prefill?: { title?: string; text?: string }): void;
       openConfigWindow(): void;
       zoomBy(delta: number): void;
+      suspendZoom(on: boolean): void;
       pickDirectory(): Promise<string | null>;
       listDirs(partial: string): Promise<string[]>;
       saveAttachment(name: string, bytes: Uint8Array): Promise<string>;

@@ -52,6 +52,12 @@ export default function DrawingCanvas({
   return (
     <Excalidraw
       theme={theme}
+      // Focus the canvas on open, rather than leaving it on whatever opened the
+      // editor (a chip on the compose box behind it, say). Excalidraw's whole
+      // keyboard map hangs off its container having focus — and the app's own
+      // shortkeys stand down while this is up (drawing-input.ts), so without
+      // this first click the keyboard belongs to nobody.
+      autoFocus
       excalidrawAPI={(api) => onApi(api as unknown as CanvasApi)}
       initialData={{
         elements: (scene.elements ?? []) as never,

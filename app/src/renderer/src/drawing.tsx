@@ -24,6 +24,7 @@ import React, {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { holdDrawingInput } from './drawing-input';
 
 // The one extension that makes an attachment a drawing. Excalidraw's own
 // interchange format — plain JSON, documented and stable — which is what makes
@@ -430,16 +431,42 @@ export function DrawingModal({
     };
   }, [target.url]);
 
+  // While the editor is up it owns the keyboard, so every chord stops at
+  // `document` on the way *up* — past Excalidraw (whose own handler runs when the
+  // event reaches the body this is portaled into, React dispatching the portal's
+  // events there) and short of the window every shortkey in the app is registered
+  // on. Otherwise both answer: `r` drew a rectangle *and* opened a new request.
+  // Belt and braces, in truth — Excalidraw stops the keys it has focus for
+  // itself — but the ones aimed at nothing in particular (nothing in the canvas
+  // focused, focus tabbed out to the page behind) only stop here. See
+  // drawing-input.ts for the wheel and Ctrl+=/-/0 halves.
+  //
+  // Escape is the exception, and it has to be claimed on the way *down*: that
+  // same swallowing covers Escape (Excalidraw finalizes/deselects with it), so a
+  // handler waiting for it to arrive at the window is one that never runs once
+  // the canvas has focus — which is how Escape quietly stopped closing the
+  // editor at all. Taking it first makes the way out the one every other overlay
+  // in the app has, and stops it there so the sheet *behind* the editor doesn't
+  // take it too. The cost is Excalidraw's own Escape, which is affordable here:
+  // an unsaved scene is already discarded by the Close button beside it and by a
+  // click on the backdrop, so there is nothing Escape can lose that those don't.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      // Excalidraw uses Escape itself (deselect, close its own popovers), so
-      // only take it when nothing inside the canvas has focus-grabbed it —
-      // i.e. when it reaches the window unhandled.
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+    const claimEscape = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onClose();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const holdTheRest = (e: KeyboardEvent): void => e.stopPropagation();
+    document.addEventListener('keydown', claimEscape, true);
+    document.addEventListener('keydown', holdTheRest);
+    return () => {
+      document.removeEventListener('keydown', claimEscape, true);
+      document.removeEventListener('keydown', holdTheRest);
+    };
   }, [onClose]);
+
+  // …and the wheel/zoom half of the same handover, for as long as it's mounted.
+  useEffect(() => holdDrawingInput(), []);
 
   const kind: CommitKind =
     target.attachmentId != null ? 'edit' : target.url ? 'copy' : 'new';

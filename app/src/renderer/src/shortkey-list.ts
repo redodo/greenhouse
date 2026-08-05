@@ -18,7 +18,8 @@
 //   - files changed .. ReviewView.tsx; codebase .. CodebaseTree/CodebaseSearch/
 //     CodebaseFileView.tsx
 //   - editor bindings .. richtext.tsx; sheet/overlay Escape .. sheet-stack.tsx,
-//     ImageModal.tsx
+//     ImageModal.tsx, drawing.tsx (which also holds every *other* chord back
+//     while a drawing is open — see drawing-input.ts)
 //
 // Modifier spelling is literal about what the handler accepts. `Mod` is the
 // platform's own primary modifier, for the handlers that test
@@ -137,6 +138,7 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
     keys: [
       { chords: ['Escape'], what: 'Step back one sheet or overlay' },
       { chords: ['Escape'], what: 'Leave a deep dive’s composer', note: 'again to close' },
+      { chords: ['Escape'], what: 'Close a drawing', note: 'its editor takes every other chord' },
       { chords: ['←', '→'], what: 'Previous / next image', note: 'viewer' },
     ],
   },

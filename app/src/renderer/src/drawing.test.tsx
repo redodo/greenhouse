@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { Markdown, mdToHtml } from './markdown';
 import { useAttachments } from './attachments';
 import CommentBox from './comment-box';
-import { commitLabel, isDrawingUrl, nextDrawingName } from './drawing';
+import { DrawingModal, commitLabel, isDrawingUrl, nextDrawingName } from './drawing';
+import { installZoomWheel } from './zoom-wheel';
 
 // What `window.EXCALIDRAW_ASSET_PATH` was at the moment the package was first
 // used — the one thing about the export that isn't the SVG (see the font test
@@ -21,6 +22,31 @@ vi.mock('@excalidraw/excalidraw', () => ({
     return document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   },
 }));
+
+// …and the editor's canvas with it, so the cases that mount the real
+// DrawingModal (whose keyboard/wheel handover is what they're about) get a
+// focusable stand-in where the canvas would be.
+vi.mock('./DrawingCanvas', () => ({
+  default: () => <div className="excalidraw" data-testid="canvas" tabIndex={0} />,
+  sceneToFile: () => '{}',
+}));
+
+// The `window.api` calls anything drawing-related makes: the scene bytes, plus
+// the two zoom hand-offs a mounted editor performs (drawing-input.ts). Returned
+// as spies so a case can assert on the window zoom it is *not* supposed to move.
+function stubApi(): { zoomBy: ReturnType<typeof vi.fn>; suspendZoom: ReturnType<typeof vi.fn> } {
+  const zoomBy = vi.fn();
+  const suspendZoom = vi.fn();
+  (window as unknown as { api: Partial<Window['api']> }).api = {
+    readAttachmentText: async (url: string) =>
+      url.includes('empty')
+        ? JSON.stringify({ elements: [] })
+        : JSON.stringify({ elements: [{ type: 'rectangle' }], appState: {}, files: {} }),
+    zoomBy,
+    suspendZoom,
+  };
+  return { zoomBy, suspendZoom };
+}
 
 // An Excalidraw drawing is nothing but a file attachment with a known extension
 // (design/excalidraw-spike.md) — these pin the one thing that makes it
@@ -89,17 +115,13 @@ async function hoverDrawing(source: string): Promise<HTMLElement> {
 }
 
 describe('hovering a drawing reference', () => {
-  beforeEach(() => {
-    (window as unknown as { api: { readAttachmentText(url: string): Promise<string> } }).api = {
-      readAttachmentText: async (url) =>
-        url.includes('empty')
-          ? JSON.stringify({ elements: [] })
-          : JSON.stringify({ elements: [{ type: 'rectangle' }], appState: {}, files: {} }),
-    };
-  });
+  beforeEach(stubApi);
   // …and back to no `window.api`, which is what every other case in this file
   // renders against (a drawing that can't be read shows no preview at all).
+  // Unmounted first: an editor left open by a case has a release of its own to
+  // run (drawing-input.ts), and it runs through `window.api`.
   afterEach(() => {
+    cleanup();
     delete (window as unknown as { api?: unknown }).api;
   });
 
@@ -160,6 +182,118 @@ describe('the editor’s commit button', () => {
   it('offers to add one drawn from scratch — nothing was copied from anywhere', () => {
     expect(commitLabel('new', false)).toBe('Add to message');
     expect(commitLabel('new', true)).toBe('✓ Added');
+  });
+});
+
+// An open editor owns the keyboard and the wheel: its own map covers nearly
+// every chord the app binds (`r` is its rectangle tool, Ctrl+scroll its canvas
+// zoom), so anything the app also answered happened twice. See drawing-input.ts.
+describe('the editor while it is open', () => {
+  let api: ReturnType<typeof stubApi>;
+  const heard: string[] = [];
+  // Every shortkey in the app is a window-level keydown listener (App.tsx,
+  // ReviewView.tsx, RequestDetail.tsx, …) — this stands in for all of them.
+  const shortkey = (e: KeyboardEvent): void => void heard.push(e.key);
+
+  beforeEach(() => {
+    api = stubApi();
+    heard.length = 0;
+    window.addEventListener('keydown', shortkey);
+  });
+  afterEach(() => {
+    cleanup(); // before window.api goes: unmounting hands the zoom back
+    window.removeEventListener('keydown', shortkey);
+    delete (window as unknown as { api?: unknown }).api;
+  });
+
+  // The window's ctrl+wheel zoom is installed once per window at startup
+  // (main.tsx), so install it once here too; it reads `window.api` per event.
+  installZoomWheel();
+  const ctrlWheel = (): void => {
+    act(() => {
+      window.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+  };
+
+  async function open(): Promise<{ canvas: HTMLElement; onClose: ReturnType<typeof vi.fn> }> {
+    const onClose = vi.fn();
+    render(<DrawingModal target={{ url: null, name: 'drawing.excalidraw' }} onClose={onClose} />);
+    return { canvas: await screen.findByTestId('canvas'), onClose };
+  }
+
+  it('keeps a bare letter to itself — in here it is a tool, not a shortkey', async () => {
+    const { canvas } = await open();
+    fireEvent.keyDown(canvas, { key: 'r' });
+    fireEvent.keyDown(canvas, { key: 'd', ctrlKey: true });
+    expect(heard).toEqual([]);
+  });
+
+  it('holds back a chord aimed at nothing in particular too', async () => {
+    await open();
+    // Nothing in the editor focused (or focus tabbed out of it): the key never
+    // passes through the modal, so the app must stand down on its own account.
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(heard).toEqual([]);
+  });
+
+  it('gives the keyboard back when it closes', async () => {
+    await open();
+    cleanup();
+    fireEvent.keyDown(document.body, { key: 'r' });
+    expect(heard).toEqual(['r']);
+  });
+
+  it('closes on Escape, without also closing the sheet behind it', async () => {
+    const { canvas, onClose } = await open();
+    fireEvent.keyDown(canvas, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+    expect(heard).toEqual([]);
+  });
+
+  it('closes on Escape even though Excalidraw would have swallowed it', async () => {
+    const { canvas, onClose } = await open();
+    // What the real editor does with every key it has focus for, Escape
+    // included: consume it where React dispatches the portal's events. A
+    // handler waiting downstream of that never runs, which is why the editor's
+    // own is upstream instead.
+    const swallowed: string[] = [];
+    const swallow = (e: KeyboardEvent): void => {
+      swallowed.push(e.key);
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    document.body.addEventListener('keydown', swallow);
+    try {
+      fireEvent.keyDown(canvas, { key: 'Escape' });
+    } finally {
+      document.body.removeEventListener('keydown', swallow);
+    }
+    expect(onClose).toHaveBeenCalled();
+    expect(swallowed).toEqual([]); // never got that far
+  });
+
+  it('zooms only itself on ctrl+scroll: the window stays put', async () => {
+    await open();
+    ctrlWheel();
+    expect(api.zoomBy).not.toHaveBeenCalled();
+  });
+
+  it('…and the window zooms again once it is closed', async () => {
+    await open();
+    cleanup();
+    ctrlWheel();
+    expect(api.zoomBy).toHaveBeenCalled();
+  });
+
+  // Ctrl+=/-/0 never reach the page: the main process takes them in
+  // before-input-event (enableZoom), so it has to be told to stand down.
+  it('asks the main process to hold the window’s keyboard zoom, and to take it back', async () => {
+    await open();
+    expect(api.suspendZoom.mock.calls).toEqual([[true]]);
+    cleanup();
+    expect(api.suspendZoom.mock.calls).toEqual([[true], [false]]);
   });
 });
 

@@ -62,6 +62,10 @@ const api = {
     ipcRenderer.send('open-new-request', projectId, prefill),
   openConfigWindow: () => ipcRenderer.send('open-config-window'),
   zoomBy: (delta: number) => ipcRenderer.send('zoom-by', delta),
+  // Hand the window's own Ctrl+=/-/0 zoom over to the page while something on it
+  // zooms itself — an open Excalidraw editor (see drawing-input.ts) — and back
+  // again when it closes.
+  suspendZoom: (on: boolean) => ipcRenderer.send('suspend-zoom', on),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
   listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
   // Persist a human-attached regular file into the shared attachments store,
