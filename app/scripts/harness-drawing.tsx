@@ -105,11 +105,21 @@ installStubApi({
 
 // ---- the page --------------------------------------------------------------
 
+// Written the way an agent actually writes one: the drawing named mid-sentence,
+// which is what the inline reference + hover peek is for.
 const AGENT_MESSAGE =
-  'Here’s the round trip as I understand it — the drawing rides as an ordinary file ' +
-  'attachment, so nothing new has to be stored. Move the boxes around if you’d shape it ' +
-  'differently and send it back.\n\n' +
-  `[system-design.excalidraw](${SEED_URL})`;
+  'Here’s the round trip as I understand it — ' +
+  `[system-design.excalidraw](${SEED_URL})` +
+  ' — the drawing rides as an ordinary file attachment, so nothing new has to be stored. ' +
+  'Move the boxes around if you’d shape it differently and send it back.';
+
+// What the agent is answering. Here so the agent's message sits where one sits
+// in a real conversation — part-way down, with room above it, which is where
+// the hover peek goes.
+const HUMAN_MESSAGE =
+  'Before you start: draw me how a drawing actually gets from your container to my '
+  + 'review, and where it’s stored on the way. I’d rather argue with a picture than with '
+  + 'a paragraph — send it back as something I can edit.';
 
 function Harness(): React.ReactElement {
   const attach = useAttachments();
@@ -119,6 +129,13 @@ function Harness(): React.ReactElement {
   return (
     <DrawingSinkProvider value={sink}>
       <div className="harness">
+        <div className="msg-card you">
+          <div className="who">You</div>
+          <div className="msg-md">
+            <Markdown source={HUMAN_MESSAGE} />
+          </div>
+        </div>
+
         <div className="msg-card">
           <div className="who">Agent</div>
           <div className="msg-md">

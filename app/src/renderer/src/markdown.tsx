@@ -9,7 +9,7 @@ import type { RequestRef } from './env';
 import { REQUEST_REF_TOKEN, useRequestPeek, useRequestRefs } from './request-ref';
 import { IMAGE_EXT, peekImageFile, readImageFile, type ImageFileSource } from './image-file';
 import { isSuggestionFence, suggestionHtml, type SuggestionBase } from './suggestion';
-import { drawingChipHtml, isDrawingUrl, useDrawingModal, useDrawingPreviews } from './drawing';
+import { drawingChipHtml, isDrawingUrl, useDrawingModal, useDrawingPeek } from './drawing';
 
 // What the render pass below takes: `anyExt` widens which links are openable (a
 // doc's own body, see AppRenderer.link), `refs` are the resolved request
@@ -546,36 +546,42 @@ export function Markdown({
   // peek over the ones that are (request-ref.tsx).
   const refs = useRequestRefs(source);
   const peek = useRequestPeek(refs);
-  // The drawing editor a `.excalidraw` attachment chip opens (drawing.tsx).
+  // The drawing editor a `.excalidraw` attachment reference opens, and the
+  // hover peek that shows the scene without opening it (drawing.tsx).
   const drawing = useDrawingModal();
+  const drawPeek = useDrawingPeek(drawing.open);
   // The images this doc embeds by repo path, read out of the tree it came from
   // (only a repo doc has one — see useDocImages).
   const images = useDocImages(source, fileContext);
   // The images of this one rendered message, in document order — what ←/→ steps
   // through in the lightbox. Re-read from the DOM rather than remembered, so the
-  // rects stay live (the message can scroll under the backdrop).
-  // A drawing chip's thumbnail is not one of them — it opens the editor, not
-  // the lightbox — so it's filtered out rather than stepped through.
+  // rects stay live (the message can scroll under the backdrop). A drawing's
+  // hover peek isn't among them: it lives in a portal outside this body, and it
+  // opens the editor rather than the lightbox.
   const imgs = (): HTMLImageElement[] =>
-    Array.from(bodyRef.current?.querySelectorAll('img') ?? []).filter(
-      (el) => !el.closest('.md-drawing-preview'),
-    );
-  // Hoisted out of the JSX below so the drawing-preview pass can key on it: it
-  // fills slots *in* this HTML, so it has to re-run whenever the HTML is
-  // replaced.
+    Array.from(bodyRef.current?.querySelectorAll('img') ?? []);
   const html = mdToHtml(source, {
     anyExt: !!fileContext,
     refs,
     suggestBase,
     ...(fileContext ? { images } : {}),
   });
-  useDrawingPreviews(bodyRef, html);
   return (
     <>
       <div
         ref={bodyRef}
         className="md"
-        {...peek.handlers}
+        onMouseOver={(e) => {
+          // Two hovercards share this body — a request reference's and a
+          // drawing's — and each has to see every move to know when the pointer
+          // has left *its* target.
+          peek.handlers.onMouseOver(e);
+          drawPeek.handlers.onMouseOver(e);
+        }}
+        onMouseLeave={() => {
+          peek.handlers.onMouseLeave();
+          drawPeek.handlers.onMouseLeave();
+        }}
         onClick={(e) => {
           const target = e.target as HTMLElement;
           // A request reference — open that request in its own window, the same
@@ -618,6 +624,7 @@ export function Markdown({
         dangerouslySetInnerHTML={{ __html: html }}
       />
       {peek.card}
+      {drawPeek.card}
       {drawing.modal}
       {enlarged && (
         <ImageModal

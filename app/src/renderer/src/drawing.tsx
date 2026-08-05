@@ -14,7 +14,15 @@
 // bytes, and `useAttachments` (attachments.tsx) for the composer strip. No new
 // storage, no new IPC surface beyond letting `readAttachmentText` read a
 // `.excalidraw` file back, and nothing to migrate.
-import React, { createContext, lazy, Suspense, useContext, useEffect, useState } from 'react';
+import React, {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 // The one extension that makes an attachment a drawing. Excalidraw's own
@@ -117,20 +125,19 @@ function iconSvg(size: number): string {
   );
 }
 
-// The chip markup for a drawing in rendered Markdown (markdown.tsx's link
+// The reference markup for a drawing in rendered Markdown (markdown.tsx's link
 // renderer hands us an already-escaped label). A <button>, not the inert
-// <span> an ordinary file attachment gets — this one opens. The empty
-// `.md-drawing-preview` is the slot `useDrawingPreviews` below fills once the
-// scene has been rendered; until then (and for a drawing that can't be read)
-// the chip is exactly the icon-and-name row it always was.
+// <span> an ordinary file attachment gets — this one opens. It reads as an
+// inline *link*, like a doc or a request reference does, because an agent
+// writes it mid-sentence: a card in that position breaks the line it sits in
+// and pushes the words around it apart. The picture is still what matters, so
+// it comes back on hover, over the text (`useDrawingPeek` below).
 export function drawingChipHtml(url: string, labelHtml: string, labelText: string): string {
   const e = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   return (
     `<button type="button" class="md-drawing-ref" data-drawing="${e(url)}" ` +
     `data-drawing-name="${e(labelText)}" title="Open ${e(labelText)} in the drawing editor">` +
-    `<span class="md-drawing-preview"></span>` +
-    `<span class="md-drawing-label">${iconSvg(14)}` +
-    `<span class="md-drawing-name">${labelHtml}</span></span></button>`
+    `${iconSvg(13)}<span class="md-drawing-name">${labelHtml}</span></button>`
   );
 }
 
@@ -160,16 +167,21 @@ async function loadScene(url: string): Promise<{ scene: Scene; error?: string }>
 
 // --- previews ---------------------------------------------------------------
 // A filename tells you nothing about a picture, so every place a drawing shows
-// up shows the drawing: the chip in a message body and the chip on a compose
-// box both get a thumbnail of the scene, rendered by Excalidraw's own
-// `exportToSvg` so it looks exactly like what opens when you click it.
+// up shows the drawing: the chip on a compose box carries a thumbnail of the
+// scene, and an inline reference in a message body shows the same thumbnail on
+// hover — both rendered by Excalidraw's own `exportToSvg` so they look exactly
+// like what opens when you click.
 //
-// This is the one thing that makes *reading* a message with a drawing in it
-// pull the Excalidraw chunk (~1.6 MB, off local disk) rather than only opening
-// one. Two things keep that honest: it is still lazy — a conversation with no
-// drawing in it loads nothing — and the result is memoized per attachment URL
-// below, so a message re-render, or the same drawing showing in both the body
-// and the composer, costs one export.
+// In a message body this is deliberately *only* on hover: the reference sits
+// mid-sentence, and a picture wedged into a line of prose is the thing this
+// replaced.
+//
+// Exporting is what makes *reading* a message with a drawing in it pull the
+// Excalidraw chunk (~1.6 MB, off local disk) rather than only opening one. Two
+// things keep that honest: it is still lazy — nothing loads until a pointer
+// actually rests on a reference — and the result is memoized per attachment URL
+// below, so a second hover, or the same drawing showing in both the body and
+// the composer, costs one export.
 //
 // An SVG data: URL rather than a canvas PNG: `exportToSvg` inlines the font
 // subsets the scene actually uses, so the hand-drawn lettering survives inside
@@ -230,35 +242,133 @@ export function DrawingThumb({
   return src ? <img className="drawing-thumb" src={src} alt={alt} /> : <>{fallback}</>;
 }
 
-// …and the same thing for rendered Markdown, whose chips are HTML strings
-// inside a `dangerouslySetInnerHTML` body rather than components: fill each
-// chip's preview slot once its export lands. Re-runs whenever the body's HTML
-// changes, since that replaces the slots this filled.
-export function useDrawingPreviews(
-  bodyRef: React.RefObject<HTMLElement>,
-  html: string,
-): void {
+// --- the hover peek ----------------------------------------------------------
+// …and the message body's half of it: hovering an inline drawing reference
+// floats the scene over the text, the same treatment (and the same code shape)
+// as the request hovercard next door in request-ref.tsx — fixed and portaled,
+// because the message it belongs to scrolls and clips.
+
+// How long the peek lingers after the pointer leaves, so moving from the
+// reference onto the picture itself doesn't dismiss it.
+const CLOSE_MS = 120;
+const PEEK_WIDTH = 360;
+// How tall the picture is allowed to get, and the height below which putting it
+// above the line stops being worth it (a strip that short shows nothing).
+const PEEK_HEIGHT = 260;
+const MIN_PEEK_HEIGHT = 120;
+
+function DrawingPeekCard({
+  target,
+  rect,
+  onOpen,
+  onEnter,
+  onLeave,
+}: {
+  target: DrawingTarget;
+  rect: DOMRect;
+  onOpen: () => void;
+  onEnter: () => void;
+  onLeave: () => void;
+}): React.ReactElement | null {
+  const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
-    const chips = bodyRef.current?.querySelectorAll<HTMLElement>('.md-drawing-ref[data-drawing]');
-    if (!chips?.length) return;
     let live = true;
-    for (const chip of chips) {
-      const url = chip.dataset.drawing;
-      const slot = chip.querySelector('.md-drawing-preview');
-      if (!url || !slot || slot.firstChild) continue;
-      drawingPreview(url).then((src) => {
-        if (!live || !src || slot.firstChild) return;
-        const img = document.createElement('img');
-        img.src = src;
-        img.alt = '';
-        slot.appendChild(img);
-        chip.classList.add('has-preview');
-      });
-    }
+    if (target.url) drawingPreview(target.url).then((s) => live && setSrc(s));
     return () => {
       live = false;
     };
-  }, [bodyRef, html]);
+  }, [target.url]);
+  // Nothing to show until the export lands — and nothing at all for a scene
+  // that's empty or unreadable, which is the honest answer to "what does this
+  // look like" rather than an empty white rectangle floating over the text.
+  if (!src) return null;
+  // Above the line by preference: the sentence you're reading stays visible
+  // under it, and the next line of the message isn't what gets covered. Below
+  // only when there is genuinely more room down there — near the top of the
+  // window. Either way the picture is capped to the space it actually has, so
+  // it is never clipped by the edge of the window.
+  const roomAbove = rect.top - 16;
+  const roomBelow = window.innerHeight - rect.bottom - 16;
+  const above = roomAbove >= MIN_PEEK_HEIGHT || roomAbove >= roomBelow;
+  const maxHeight = Math.min(
+    PEEK_HEIGHT,
+    Math.max(MIN_PEEK_HEIGHT, (above ? roomAbove : roomBelow) - 12),
+  );
+  return createPortal(
+    <div
+      className="drawing-peek"
+      role="tooltip"
+      style={{
+        left: Math.min(
+          Math.max(8, rect.left - 10),
+          Math.max(8, window.innerWidth - PEEK_WIDTH - 8),
+        ),
+        maxWidth: PEEK_WIDTH,
+        ...(above
+          ? { bottom: window.innerHeight - rect.top + 8 }
+          : { top: rect.bottom + 8 }),
+      }}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+      // A portal still bubbles into the React tree it was rendered from, so
+      // without this the click would reach markdown.tsx's body handler and open
+      // the *lightbox* on the thumbnail. Clicking the picture means the same as
+      // clicking the reference: open the editor.
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+    >
+      <img src={src} alt={`Preview of ${target.name}`} style={{ maxHeight }} />
+    </div>,
+    document.body,
+  );
+}
+
+// Wire the peek onto a container that renders drawing references. Same contract
+// as `useRequestPeek`: handlers to spread, a card to render — the container
+// keeps owning its own clicks.
+export function useDrawingPeek(onOpen: (target: DrawingTarget) => void): {
+  handlers: { onMouseOver: (e: React.MouseEvent) => void; onMouseLeave: () => void };
+  card: React.ReactElement | null;
+} {
+  const [peek, setPeek] = useState<{ target: DrawingTarget; rect: DOMRect } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const hold = (): void => clearTimeout(timer.current);
+  const release = (): void => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setPeek(null), CLOSE_MS);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return {
+    handlers: {
+      onMouseOver: (e) => {
+        const el = (e.target as HTMLElement).closest?.('.md-drawing-ref') as HTMLElement | null;
+        const url = el?.dataset.drawing;
+        // Moving off the reference but still inside the message is a leave too —
+        // the container's own mouseleave only fires at its outer edge.
+        if (!el || !url) return release();
+        hold();
+        const name = el.dataset.drawingName || 'drawing.excalidraw';
+        setPeek((cur) =>
+          cur?.target.url === url ? cur : { target: { url, name }, rect: el.getBoundingClientRect() },
+        );
+      },
+      onMouseLeave: release,
+    },
+    card: peek ? (
+      <DrawingPeekCard
+        target={peek.target}
+        rect={peek.rect}
+        onOpen={() => {
+          setPeek(null);
+          onOpen(peek.target);
+        }}
+        onEnter={hold}
+        onLeave={release}
+      />
+    ) : null,
+  };
 }
 
 // The primary button's label. One call, three acts, and the button has to say

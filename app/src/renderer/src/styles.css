@@ -8475,73 +8475,55 @@ code {
    message it renders as a button rather than the inert `.md-file-chip` an
    ordinary file gets, and on a compose box's strip its chip stays clickable
    until the message is sent. Both wear the same shapes icon, so "this one you
-   can draw in" reads the same wherever it shows up. */
+   can draw in" reads the same wherever it shows up.
+
+   In a message it is an inline link, shaped exactly like `.md-doc-ref` — an
+   agent writes the drawing mid-sentence, and a card there breaks the line it
+   sits in. The picture arrives on hover instead (.drawing-peek below). */
 .md-drawing-ref {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  margin: 2px 4px 2px 0;
-  padding: 3px 9px;
-  border: 1px solid var(--accent-border, var(--border));
-  border-radius: 6px;
-  background: var(--panel2);
-  color: var(--text);
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
   font: inherit;
-  vertical-align: middle;
+  color: var(--accent);
   cursor: pointer;
 }
-.md-drawing-ref:hover {
-  border-color: var(--accent);
-  background: var(--panel3, var(--panel2));
+/* The underline is on the label, not the button — a line under the button would
+   strike through the glyph too (same as .md-doc-name). */
+.md-drawing-name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .md-drawing-ref svg {
-  color: var(--accent);
-  flex: 0 0 auto;
-}
-.md-drawing-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-.md-drawing-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  vertical-align: -2px; /* onto the text baseline, like .md-doc-ref's */
+  margin-right: 2px;
 }
 .drawing-icon {
   display: inline-flex;
 }
-/* Once the scene has been exported (drawing.tsx's useDrawingPreviews) the chip
-   grows into a card: the picture is the point, and a filename tells you nothing
-   about one. Until then — and for a drawing that's still empty or unreadable —
-   the slot is empty and the chip stays the plain icon-and-name row above, so
-   nothing jumps around except the one growth step. */
-.md-drawing-preview:empty {
-  display: none;
-}
-.md-drawing-ref.has-preview {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  max-width: min(340px, 100%);
+/* The hover peek: the scene itself, floated over the prose rather than wedged
+   into it. Same fixed/portaled treatment (and z-index) as .request-peek, which
+   is the other hovercard a message body can raise. */
+.drawing-peek {
+  position: fixed;
+  z-index: 70; /* above the activity sheet (50) / preview modal (60) */
   padding: 6px;
-  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
+  cursor: pointer;
 }
-.md-drawing-preview img {
+.drawing-peek img {
   display: block;
-  width: 100%;
-  max-height: 190px;
-  object-fit: contain;
+  max-width: 100%;
+  max-height: 260px;
   border-radius: 5px;
   /* The export bakes in the scene's own canvas colour, but a scene saved with a
      transparent background would otherwise be invisible on a dark panel. */
   background: #fff;
-}
-.md-drawing-ref.has-preview .md-drawing-label {
-  padding: 0 3px 1px;
 }
 
 .attach-file.attach-drawing {

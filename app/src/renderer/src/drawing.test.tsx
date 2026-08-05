@@ -1,11 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
-import { mdToHtml } from './markdown';
+import { Markdown, mdToHtml } from './markdown';
 import { useAttachments } from './attachments';
 import CommentBox from './comment-box';
 import { commitLabel, isDrawingUrl, nextDrawingName } from './drawing';
+
+// Excalidraw's exporter wants a canvas jsdom hasn't got, and the 2 MB bundle
+// behind it is exactly what these tests are careful never to pull. The hover
+// peek only cares that it gets *an* SVG back.
+vi.mock('@excalidraw/excalidraw', () => ({
+  exportToSvg: async () => document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
+}));
 
 // An Excalidraw drawing is nothing but a file attachment with a known extension
 // (design/excalidraw-spike.md) — these pin the one thing that makes it
@@ -42,13 +49,79 @@ describe('a drawing in rendered Markdown', () => {
     expect(html).not.toContain('md-drawing-ref');
   });
 
-  it('leaves an empty slot for the scene thumbnail to be filled into', () => {
-    const html = mdToHtml('[system.excalidraw](attachment://file/abc-123.excalidraw)');
-    // Empty at render time and filled later (useDrawingPreviews) — the chip is
-    // the plain icon-and-name row until the export lands, so a drawing that
-    // can't be read never shows a broken image.
-    expect(html).toContain('<span class="md-drawing-preview"></span>');
-    expect(html).toContain('class="md-drawing-label"');
+  it('stays inline in the sentence it was written in', () => {
+    const html = mdToHtml(
+      'Here it is — [system.excalidraw](attachment://file/abc-123.excalidraw) — have a look.',
+    );
+    // No thumbnail in the flow: the reference is a link with a name, and the
+    // picture is the hover peek (a portal, not part of this HTML). It also
+    // stays inside the paragraph it was written in rather than splitting it.
+    expect(html).not.toContain('<img');
+    expect(html).toContain('class="md-drawing-name"');
+    expect(html.match(/<p>/g)).toHaveLength(1);
+  });
+});
+
+// The picture, on hover, over the text — driven through the real Markdown
+// renderer, so the reference, the hover wiring and the portal are the
+// production ones. Only Excalidraw's own exporter stands in (mocked at the top
+// of this file): it needs a canvas jsdom doesn't have, and what it returns is
+// an opaque SVG either way.
+async function hoverDrawing(source: string): Promise<HTMLElement> {
+  const { container } = render(<Markdown source={source} />);
+  const ref = container.querySelector('.md-drawing-ref') as HTMLElement;
+  expect(ref).not.toBeNull();
+  await userEvent.hover(ref);
+  // The export is two awaits deep (read the file, then render it).
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  return ref;
+}
+
+describe('hovering a drawing reference', () => {
+  beforeEach(() => {
+    (window as unknown as { api: { readAttachmentText(url: string): Promise<string> } }).api = {
+      readAttachmentText: async (url) =>
+        url.includes('empty')
+          ? JSON.stringify({ elements: [] })
+          : JSON.stringify({ elements: [{ type: 'rectangle' }], appState: {}, files: {} }),
+    };
+  });
+  // …and back to no `window.api`, which is what every other case in this file
+  // renders against (a drawing that can't be read shows no preview at all).
+  afterEach(() => {
+    delete (window as unknown as { api?: unknown }).api;
+  });
+
+  it('floats the scene over the text, and takes it away again', async () => {
+    const ref = await hoverDrawing('See [a.excalidraw](attachment://file/peek-1.excalidraw) here.');
+    const peek = document.querySelector('.drawing-peek');
+    expect(peek).not.toBeNull();
+    expect(peek!.querySelector('img')?.getAttribute('alt')).toBe('Preview of a.excalidraw');
+    // …and it is *not* in the message body, which is the whole point: the
+    // sentence keeps its line.
+    expect(ref.closest('.md')!.querySelector('img')).toBeNull();
+
+    await userEvent.unhover(ref);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(document.querySelector('.drawing-peek')).toBeNull();
+  });
+
+  it('shows nothing for a scene with nothing drawn in it', async () => {
+    await hoverDrawing('See [b.excalidraw](attachment://file/peek-empty.excalidraw) here.');
+    expect(document.querySelector('.drawing-peek')).toBeNull();
+  });
+
+  it('opens the editor when the peek itself is clicked', async () => {
+    await hoverDrawing('See [c.excalidraw](attachment://file/peek-2.excalidraw) here.');
+    await userEvent.click(document.querySelector('.drawing-peek img')!);
+    expect(document.querySelector('.drawing-modal')).not.toBeNull();
+    // The editor, not the image lightbox that any other <img> in a message opens.
+    expect(document.querySelector('.image-modal')).toBeNull();
   });
 });
 

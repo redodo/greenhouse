@@ -80,17 +80,17 @@ opens it with `Read` and gets the reviewer's scene as JSON.
 **App (`app/src/renderer/src/`)**
 
 - `drawing.tsx` — the openable-attachment surface: which URLs are drawings, the
-  chip markup, the editor overlay, a `DrawingSink` context that says where
-  "Copy to message" should land, and the **scene thumbnail** every chip shows
-  (§3.4). ~300 lines.
+  reference/chip markup, the editor overlay, a `DrawingSink` context that says
+  where "Copy to message" should land, and the **scene thumbnail** — on a
+  composer chip, and on hover over a reference in a message (§3.4). ~300 lines.
 - `DrawingCanvas.tsx` — the Excalidraw component and its stylesheet, in a module
   of its own so `lazy(() => import('./DrawingCanvas'))` gives it a chunk of its
   own (§4).
 - `markdown.tsx` — a `.excalidraw` attachment link renders as `.md-drawing-ref`
   (a button) rather than the inert file chip, and clicking it opens the editor.
-  Claimed before the file-chip rule, after the doc-reference rules. Its empty
-  preview slot is filled in a pass over the rendered body, since the chips are
-  HTML strings rather than components.
+  Claimed before the file-chip rule, after the doc-reference rules. Hovering it
+  raises the scene over the text (§3.4), the same way a request reference raises
+  its hovercard.
 - `attachments.tsx` — `useAttachments` gains `put(name, url, replaceId?)`, and
   the strip's chip for a drawing is clickable. `replaceId` is what makes
   re-opening a drawing already on the composer *update* it rather than stack a
@@ -187,9 +187,10 @@ what make this a *collaboration* feature and not just a viewer:
 ### 3.4 Showing the drawing, not its filename
 
 A chip reading `system-design.excalidraw` tells you nothing about the picture,
-so both chips — the one in the message body and the one on the compose box —
-render a thumbnail of the scene, via Excalidraw's own `exportToSvg`. Three
-things about that are worth recording:
+so both places a drawing shows up show the scene, via Excalidraw's own
+`exportToSvg`: the compose box's chip carries a thumbnail, and a reference in a
+message body shows the same thumbnail **on hover**. Three things about that are
+worth recording:
 
 - **It's the same renderer as the editor**, so the thumbnail is exactly what
   opens when you click it. Nothing is rasterized host-side or in the container:
@@ -197,17 +198,29 @@ things about that are worth recording:
 - **SVG, not a canvas PNG.** `exportToSvg` inlines the font subsets the scene
   actually uses, so the hand-drawn lettering survives inside an `<img>` (which
   can fetch nothing of its own under the CSP) and stays sharp at any chip size.
-- **It is what makes *reading* a message with a drawing in it load the
-  Excalidraw chunk**, where before only *opening* one did. Still lazy (a
-  conversation with no drawing loads nothing) and memoized per attachment URL,
-  so a re-render, or the same drawing showing in the body and on the composer,
-  costs one export. Measured end to end in the capture harness — navigation to
-  thumbnail-in-the-DOM — that is **~570 ms cold, ~220 ms warm**, including the
-  React mount.
+- **It is what makes looking at a drawing load the Excalidraw chunk**, where
+  before only *opening* one did. Still lazy (nothing loads until a pointer rests
+  on a reference, or a composer chip renders its own thumbnail) and memoized per
+  attachment URL, so a second hover, or the same drawing showing in the body and
+  on the composer, costs one export. Measured end to end in the capture harness
+  — navigation to thumbnail-in-the-DOM — that is **~570 ms cold, ~220 ms warm**,
+  including the React mount.
 
 Until the export lands, and permanently for a scene that is empty or unreadable,
-the chip is the plain icon-and-name row — so a drawing whose attachment has gone
-missing degrades to what it was rather than to a broken image.
+there is no picture: the composer chip stays the plain icon-and-name row and the
+hover raises nothing at all — so a drawing whose attachment has gone missing
+degrades to what it was rather than to a broken image.
+
+**Amended as built (the *inline drawings* request).** In a message body the
+thumbnail was first rendered *in the flow*, growing the chip into a card. An
+agent names a drawing mid-sentence, so that card broke the line it sat in and
+pushed the words either side of it apart. The reference is now an inline link —
+the same shape as a doc reference (`.md-doc-ref`) or a request reference — and
+the picture floats over the prose on hover instead, above the line where there's
+room for it, using the same portaled-hovercard mechanism as `request-ref.tsx`
+(`useDrawingPeek`). Clicking either the link or the picture opens the editor,
+as before. The compose box's own chip is unchanged: it sits on a strip, not in a
+sentence, so nothing there is displaced by a thumbnail.
 
 ### 3.5 A drawing is a file attachment, so nothing else had to change
 
@@ -237,8 +250,9 @@ everything is read off local disk, so that is the number that matters here.
 The two numbers that matter are the first and the third. **A session that never
 sees a drawing pays nothing** — the +988 B / +4.8 KB is this spike's own
 component code and CSS, not Excalidraw. (Before the chips grew thumbnails this
-said "never *opens*"; rendering the preview is what moved the cost from opening
-a drawing to reading a message containing one — §3.4.) The 11.4 MB of on-disk growth is
+said "never *opens*"; rendering the preview moved the cost from opening a
+drawing to *looking* at one — hovering its reference, or having one on a
+composer — §3.4.) The 11.4 MB of on-disk growth is
 Excalidraw's own further-lazy chunks: its `mermaid`/`katex`/`cytoscape`
 "Text to diagram" dialog and its locale files, none of which is fetched unless
 that dialog is opened.
@@ -315,7 +329,7 @@ Three sub-decisions inside it, if it is kept:
 
 ```sh
 cd app && bun install
-bash scripts/screenshot-drawing.sh     # three PNGs: chip → editor → composer
+bash scripts/screenshot-drawing.sh     # PNGs + a hover GIF: reference → peek → editor → composer
 bash scripts/serve-drawing-demo.sh     # the same harness, live on :30000
 ```
 
