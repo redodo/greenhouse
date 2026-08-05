@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import ProjectMemoriesModal from './ProjectMemoriesModal';
+import ProjectConfigModal from './ProjectConfigModal';
 import { exitDelay, useClosing } from './exit-anim';
 import { parseContextDirs } from './drafts';
 
@@ -27,6 +28,7 @@ export default function ProjectSettingsModal({
   const [memoriesEnabled, setMemoriesEnabled] = useState(!!project.memories_enabled);
   const [requestQueryEnabled, setRequestQueryEnabled] = useState(!!project.request_query_enabled);
   const [showMemories, setShowMemories] = useState(false);
+  const [showLocalConfig, setShowLocalConfig] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -179,6 +181,17 @@ export default function ProjectSettingsModal({
           </div>
         )}
 
+        <label className="field-label">Local configuration</label>
+        <p className="hint">
+          Your own <code>.greenhouse/Containerfile</code>, <code>lsp.json</code> and{' '}
+          <code>checks.yaml</code> for this project, kept here instead of committed to the repo —
+          for a repo you can&rsquo;t commit these to. Each one replaces the repo&rsquo;s version of
+          itself; private to your install, never mounted into a container.
+        </p>
+        <div className="compose-actions">
+          <button onClick={() => setShowLocalConfig(true)}>Local configuration…</button>
+        </div>
+
         <label className="field-label">Danger zone</label>
         <p className="hint">
           Remove this project from Greenhouse — its requests, containers, and review history. The
@@ -231,6 +244,9 @@ export default function ProjectSettingsModal({
       )}
 
       {showMemories && <ProjectMemoriesModal project={project} onClose={() => setShowMemories(false)} />}
+      {showLocalConfig && (
+        <ProjectConfigModal project={project} onClose={() => setShowLocalConfig(false)} />
+      )}
     </div>
   );
 }

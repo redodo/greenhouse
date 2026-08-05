@@ -194,6 +194,27 @@ const api = {
     }>,
   deleteProjectMemory: (projectId: string, file: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'deleteProjectMemory', { projectId, file }) as Promise<boolean>,
+  // Developer-local, uncommitted `.greenhouse/` files for a project
+  // (orchestrator/src/project-config.js) — how a repo nobody has onboarded gets a
+  // language server, a derived image or checks. One file per committed
+  // counterpart; a local file replaces the committed one outright.
+  listProjectConfig: (projectId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'listProjectConfig', { projectId }) as Promise<
+      { name: string; local: { size: number; modified: number } | null; committed: boolean }[]
+    >,
+  readProjectConfig: (projectId: string, name: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'readProjectConfig', { projectId, name }) as Promise<{
+      name: string;
+      content: string | null; // null = no local override yet
+      committed: string | null; // what the repo commits at HEAD, if anything
+    }>,
+  writeProjectConfig: (projectId: string, name: string, content: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'writeProjectConfig', { projectId, name, content }) as Promise<{
+      name: string;
+      warnings: string[];
+    }>,
+  deleteProjectConfig: (projectId: string, name: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'deleteProjectConfig', { projectId, name }) as Promise<boolean>,
   createTask: (args: {
     title: string;
     requestText: string;

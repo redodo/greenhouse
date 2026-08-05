@@ -339,6 +339,17 @@ export type ProjectMemory = {
   modified: number;
 };
 
+// One file of a project's developer-local `.greenhouse/` overlay — the
+// uncommitted counterpart of what the repo commits (design/configuration.md §1's
+// "Project — developer" scope). `local` is the override this install holds, if
+// any; `committed` says whether the repo carries one at HEAD, so the UI can name
+// which layer is currently winning.
+export type ProjectConfigFile = {
+  name: string;
+  local: { size: number; modified: number } | null;
+  committed: boolean;
+};
+
 export type Task = {
   id: string;
   title: string;
@@ -699,6 +710,17 @@ declare global {
         content: string,
       ): Promise<{ file: string; content: string }>;
       deleteProjectMemory(projectId: string, file: string): Promise<boolean>;
+      listProjectConfig(projectId: string): Promise<ProjectConfigFile[]>;
+      readProjectConfig(
+        projectId: string,
+        name: string,
+      ): Promise<{ name: string; content: string | null; committed: string | null }>;
+      writeProjectConfig(
+        projectId: string,
+        name: string,
+        content: string,
+      ): Promise<{ name: string; warnings: string[] }>;
+      deleteProjectConfig(projectId: string, name: string): Promise<boolean>;
       createTask(a: {
         title: string;
         requestText: string;

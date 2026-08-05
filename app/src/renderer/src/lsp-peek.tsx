@@ -1147,7 +1147,13 @@ function LspSetupHelp({ file, source }: { file: string; source: LspSource }): Re
           </pre>
         </li>
       </ol>
-      <p className="lsp-setup-footer">Both files are read from your base branch, so commit them there.</p>
+      {/* Both routes, because for some projects only the second one exists: a repo
+          you review but don't own is never going to carry our config, and telling
+          its reviewer to commit files to it is confident wrong advice. */}
+      <p className="lsp-setup-footer">
+        Both files are read from your base branch, so commit them there — or, for a repo you
+        can&rsquo;t commit to, keep your own copies in Project settings &rarr; Local configuration.
+      </p>
       <button className="lsp-setup-ask" onClick={askAgent}>
         Have an agent set this up
       </button>

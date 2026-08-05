@@ -4911,10 +4911,31 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      into place right where the user is looking after clicking submit */
   animation: m3-act-in 180ms var(--m3-emphasized-decelerate);
 }
+/* Not an error: an entry the reader will drop, or a file that parses but does
+   nothing. Saved anyway — the point is only that it's said. */
+.repo-check.warn {
+  color: var(--status-warning);
+}
 @media (prefers-reduced-motion: reduce) {
   .repo-check.bad {
     animation: none;
   }
+}
+/* "this is running on config only you have" — shown wherever a project's
+   developer-local `.greenhouse/` overlay is in effect (design/configuration.md §1's
+   Project — developer scope). A private override that isn't visible is a
+   works-on-my-machine generator, so the marker is the mitigation, not a nicety. */
+.local-config-pill {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--status-warning);
+  border-radius: 8px;
+  color: var(--status-warning);
+  font-size: 10px;
+  line-height: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  vertical-align: 1px;
 }
 .field {
   display: flex;

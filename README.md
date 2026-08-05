@@ -140,6 +140,13 @@ none of it is required to start:
 This repo is self-hosting, so its own [`.greenhouse/`](./.greenhouse) is the
 worked example. See [`design/configuration.md`](./design/configuration.md).
 
+For a repo you *can't* commit these to — someone else's, or your team's before
+it adopts Greenhouse — Project settings → **Local configuration** keeps your own
+copies of the same three files under `~/.greenhouse/projects/<id>/greenhouse/`
+instead. A local file replaces the repo's version of it outright; the others
+still come from the repo. Private to your install, and never mounted into a
+container, so no agent can reach or change them.
+
 ## Where your data lives
 
 Everything runtime is under `~/.greenhouse/`: `orchestrator.db`, `tasks/` (one
