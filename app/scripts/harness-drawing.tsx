@@ -16,12 +16,13 @@
 // So the whole loop the request asks about is exercisable here: open the
 // agent's drawing → edit it → Copy to message → it lands on the composer →
 // click it again to keep editing → Send freezes it into the message text.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Markdown } from '../src/renderer/src/markdown';
 import { useAttachments } from '../src/renderer/src/attachments';
 import CommentBox from '../src/renderer/src/comment-box';
 import { DrawingSinkProvider } from '../src/renderer/src/drawing';
+import { installZoomWheel } from '../src/renderer/src/zoom-wheel';
 import { installStubApi } from './lib/stub-api';
 
 // Excalidraw's fonts aren't next to *this* page (it's loaded straight off
@@ -84,7 +85,24 @@ async function seedScene(): Promise<string> {
   });
 }
 
+// ---- what the app under the editor hears -----------------------------------
+// An open editor keeps the keyboard and the wheel to itself (drawing-input.ts),
+// and the only way to see something *not* happening is to show what the app got.
+// Both readings below are the real mechanism rather than a stand-in for one: a
+// keydown listener on `window` is exactly how every shortkey in the app is bound
+// (App.tsx, ReviewView.tsx, CodebaseTree.tsx, …), and `window.api.zoomBy` is the
+// single call the window's ctrl+wheel zoom rides on (zoom-wheel.ts, installed
+// below just as main.tsx installs it) — a step counted here is a step the real
+// main process would have applied to the whole window.
+const appZoom = { steps: 0, level: 0 };
+const zoomListeners = new Set<() => void>();
+
 installStubApi({
+  zoomBy: (delta: number) => {
+    appZoom.steps += 1;
+    appZoom.level = Math.round((appZoom.level + delta) * 100) / 100;
+    zoomListeners.forEach((l) => l());
+  },
   readAttachmentText: async (url: string) => {
     const text = store.get(url);
     if (text) return text;
@@ -102,6 +120,60 @@ installStubApi({
     return url;
   },
 });
+
+installZoomWheel();
+
+// Shown only with `?ear=1` on the URL: it is a probe, and the round-trip
+// captures (screenshot-drawing.sh) shouldn't have a debug panel pinned over the
+// editor. scripts/screenshot-drawing-keys.sh opens the page with it.
+const SHOW_EAR = new URLSearchParams(window.location.search).has('ear');
+
+// The readout itself: what the app has answered since the last reset. Outside
+// the editor both lines move (`r` is "new request", ctrl+scroll zooms the
+// window); with a drawing open neither should.
+function AppEar(): React.ReactElement {
+  const [, redraw] = useState(0);
+  const [heard, setHeard] = useState<string[]>([]);
+  useEffect(() => {
+    const bump = (): void => redraw((n) => n + 1);
+    zoomListeners.add(bump);
+    const onKey = (e: KeyboardEvent): void => {
+      const mods = `${e.ctrlKey ? 'Ctrl+' : ''}${e.metaKey ? '⌘+' : ''}${e.shiftKey ? 'Shift+' : ''}`;
+      setHeard((k) => [...k, mods + e.key].slice(-5));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      zoomListeners.delete(bump);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+  return (
+    <aside className="app-ear">
+      <b>What the app heard</b>
+      <p>
+        <span>window zoom</span>
+        {appZoom.steps === 0 ? 'no steps' : `${appZoom.steps} steps → level ${appZoom.level}`}
+      </p>
+      <p>
+        <span>shortkeys</span>
+        {heard.length === 0 ? 'nothing' : heard.join(' · ')}
+      </p>
+      <button
+        // Keep the canvas's focus: a press here is a reset, not a click away
+        // from the drawing.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          appZoom.steps = 0;
+          appZoom.level = 0;
+          setHeard([]);
+          redraw((n) => n + 1);
+        }}
+      >
+        Reset
+      </button>
+    </aside>
+  );
+}
 
 // ---- the page --------------------------------------------------------------
 
@@ -128,6 +200,7 @@ function Harness(): React.ReactElement {
   const sink = useMemo(() => ({ put: attach.put }), [attach.put]);
   return (
     <DrawingSinkProvider value={sink}>
+      {SHOW_EAR && <AppEar />}
       <div className="harness">
         <div className="msg-card you">
           <div className="who">You</div>

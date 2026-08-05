@@ -50,6 +50,52 @@
         flex-direction: column;
         gap: 8px;
       }
+      /* The "what the app heard" readout (AppEar in harness-drawing.tsx):
+         pinned over everything, the editor's near-fullscreen overlay included,
+         since what it reports is what happens *while* that overlay is open. */
+      .app-ear {
+        position: fixed;
+        right: 14px;
+        bottom: 14px;
+        z-index: 200;
+        display: grid;
+        gap: 4px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.5;
+        box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+      }
+      .app-ear b {
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .app-ear p {
+        margin: 0;
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      }
+      .app-ear p span {
+        display: inline-block;
+        width: 90px;
+        color: var(--muted);
+      }
+      .app-ear button {
+        justify-self: start;
+        margin-top: 2px;
+        padding: 2px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--panel2);
+        color: var(--muted);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
       .convo-composer textarea {
         width: 100%;
         padding: 8px 10px;

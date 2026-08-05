@@ -6,6 +6,12 @@
 # open → edit → Copy to message → re-open → send loop can actually be clicked
 # through instead of looked at.
 #
+# Add `?ear=1` to the page's URL for the "what the app heard" readout: an open
+# editor keeps the keyboard and the wheel to itself (src/renderer/src/
+# drawing-input.ts), and that panel is how you see the app under it *not*
+# answering — ctrl+scroll and a bare `r` inside the editor, then the same two
+# with it closed. scripts/screenshot-drawing-keys.sh captures the same thing.
+#
 # Usage: scripts/serve-drawing-demo.sh [port]   (needs `bun install`)
 # Binds 0.0.0.0 (a localhost bind is unreachable through the published port).
 set -euo pipefail
@@ -43,7 +49,9 @@ http
     // `./harness-drawing.bundle.js` to `/harness-drawing.bundle.js` and 404 the
     // whole app (`../src/…` and `../node_modules/…` survive only because `..`
     // collapses at the root, which is what made it look like it worked).
-    if (url === '/') return res.writeHead(302, { Location: PAGE }).end();
+    // The query rides along, so `/?ear=1` reaches the page as `?ear=1`.
+    const query = req.url.includes('?') ? `?${req.url.split('?')[1]}` : '';
+    if (url === '/') return res.writeHead(302, { Location: PAGE + query }).end();
     if (url === '/favicon.ico') return res.writeHead(204).end(); // opened top-level, not in the iframe
     const file = path.join(root, url);
     if (!path.resolve(file).startsWith(root)) return res.writeHead(403).end();
