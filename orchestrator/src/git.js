@@ -599,6 +599,20 @@ export function forceApplyToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }
 // .adoption, else (neither committed yet) .greenhouse. Never a mix of the two.
 const PROJECT_CONFIG_DIRS = ['.greenhouse', '.adoption'];
 
+// One file out of a project's developer-local, uncommitted `.greenhouse/` overlay
+// (project-config.js, which owns where that directory is and what may go in it),
+// or null when the project has no override for it. Lives here rather than there so
+// the dependency runs one way: the git-layer readers below need only "is there an
+// override?", and project-config.js is free to import them for its validation.
+export function readLocalConfigFile(overlayDir, name) {
+  if (!overlayDir) return null;
+  try {
+    return fs.readFileSync(path.join(overlayDir, name), 'utf8');
+  } catch {
+    return null; // absent, or unreadable — either way there's no override
+  }
+}
+
 export function resolveProjectConfigDir(repoDir, baseBranch) {
   for (const dir of PROJECT_CONFIG_DIRS) {
     if (git(repoDir, ['cat-file', '-e', `${baseBranch}:${dir}`]).code === 0) return dir;
@@ -608,16 +622,29 @@ export function resolveProjectConfigDir(repoDir, baseBranch) {
 
 // Read `<project-config-dir>/<name>` from the given ref (the BASE branch tip for
 // a task — never the task branch/clone — so the agent can extend its own sandbox
-// only by getting a change merged into base first, not unilaterally mid-task).
-// Returns null if the ref or file doesn't exist.
-export function readProjectConfigFile(repoDir, ref, name) {
+// only by getting a change merged into base first, not unilaterally mid-task),
+// unless the project has a developer-local override for that file, which wins
+// outright. Returns `{ source: 'local' | 'committed', text }`, or null when
+// neither has it.
+//
+// `overlayDir` is the project's uncommitted `.greenhouse/` overlay directory
+// (project-config.js; null for a caller with no project in hand). Whole-file, per
+// file, never a merge — see that module's header for why, and which readers this
+// therefore applies to.
+export function resolveProjectConfigFile(repoDir, ref, name, overlayDir = null) {
+  const local = readLocalConfigFile(overlayDir, name);
+  if (local != null) return { source: 'local', text: local };
   const dir = resolveProjectConfigDir(repoDir, ref);
   const r = git(repoDir, ['show', `${ref}:${dir}/${name}`]);
-  return r.code === 0 ? r.out : null;
+  return r.code === 0 ? { source: 'committed', text: r.out } : null;
 }
 
-export function readProjectContainerfile(repoDir, baseBranch) {
-  return readProjectConfigFile(repoDir, baseBranch, 'Containerfile');
+export function readProjectConfigFile(repoDir, ref, name, overlayDir = null) {
+  return resolveProjectConfigFile(repoDir, ref, name, overlayDir)?.text ?? null;
+}
+
+export function readProjectContainerfile(repoDir, baseBranch, overlayDir = null) {
+  return readProjectConfigFile(repoDir, baseBranch, 'Containerfile', overlayDir);
 }
 
 // Dependency manifests/lockfiles a project's Containerfile extension may want at
@@ -716,8 +743,15 @@ export function readProjectDepManifests(repoDir, ref) {
 // ignored entirely: a review must never hard-fail on it, and a broken entry
 // should read as "this language isn't configured" rather than as a lookup that
 // mysteriously fails.
-export function readProjectLspServers(repoDir, ref) {
-  const raw = readProjectConfigFile(repoDir, ref, 'lsp.json');
+export function readProjectLspServers(repoDir, ref, overlayDir = null) {
+  return parseLspServers(readProjectConfigFile(repoDir, ref, 'lsp.json', overlayDir));
+}
+
+// The parsing/normalizing half of readProjectLspServers, over already-read text —
+// so the settings UI can tell the human which entries of a local `lsp.json` this
+// would drop (project-config.js's validateLocalConfigFile) instead of leaving them
+// to discover it as a peek that never offers itself.
+export function parseLspServers(raw) {
   if (!raw) return null;
   let parsed;
   try {

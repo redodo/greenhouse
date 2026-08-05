@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { readLocalConfigFile } from './git.js';
+
 // CI checks for a request (design/orchestrator.md §12).
 //
 // A repo opts in by committing a Greenhouse-specific checks manifest at
@@ -163,7 +165,18 @@ export function parseChecks(text) {
 // { found, path, checks, errors }. `found` distinguishes "no manifest" (opt-out,
 // no checks run) from "manifest with zero valid checks" (a config error worth
 // surfacing).
-export function readChecksConfig(repoDir) {
+//
+// `overlayDir` is the project's developer-local `.greenhouse/` overlay
+// (project-config.js): a `checks.yaml` there replaces the repo's outright, so a
+// project whose team hasn't adopted checks can still run the human's own. This
+// reader is the awkward one in the overlay's list, because unlike the
+// Containerfile/lsp.json it reads the clone's *working tree* at head rather than a
+// git ref — hence its own resolution here rather than git.js's.
+export function readChecksConfig(repoDir, overlayDir = null) {
+  for (const name of CHECKS_FILENAMES) {
+    const local = readLocalConfigFile(overlayDir, name);
+    if (local != null) return { found: true, path: name, local: true, ...parseChecks(local) };
+  }
   const dir = resolveConfigDir(repoDir);
   for (const name of CHECKS_FILENAMES) {
     const rel = `${dir}/${name}`;
@@ -173,15 +186,16 @@ export function readChecksConfig(repoDir) {
     } catch {
       continue;
     }
-    return { found: true, path: rel, ...parseChecks(text) };
+    return { found: true, path: rel, local: false, ...parseChecks(text) };
   }
-  return { found: false, path: null, checks: [], errors: [] };
+  return { found: false, path: null, local: false, checks: [], errors: [] };
 }
 
 // Cheap existence probe for getReview (avoids parsing on every review read).
-export function hasChecksConfig(repoDir) {
+export function hasChecksConfig(repoDir, overlayDir = null) {
   const dir = resolveConfigDir(repoDir);
   return CHECKS_FILENAMES.some((name) => {
+    if (readLocalConfigFile(overlayDir, name) != null) return true;
     try {
       return fs.statSync(path.join(repoDir, dir, name)).isFile();
     } catch {

@@ -53,6 +53,7 @@ import {
   readProjectContainerfile,
   readProjectDepManifests,
   readProjectLspServers,
+  readProjectConfigFile,
   listTrackedFiles,
   searchWorkingTree,
   searchFilenames,
@@ -75,6 +76,12 @@ import {
   mountEmbeddedAttachments,
 } from './attachments.js';
 import { buildRequestIndex, excerpt } from './request-index.js';
+import {
+  LOCAL_CONFIG_FILES,
+  localConfigPath,
+  projectConfigDir,
+  validateLocalConfigFile,
+} from './project-config.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -742,6 +749,94 @@ export class Orchestrator extends EventEmitter {
     return path.join(this.config.projectsDir, projectId, 'memory');
   }
 
+  // ---- developer-local `.greenhouse/` overlay (design/configuration.md §1's
+  // "Project - developer" scope) ---------------------------------------------
+
+  // Where this project's uncommitted `.greenhouse/` files live — a sibling of
+  // memory/ under the same per-project state dir, so it's dropped by
+  // deleteProject with everything else. Every reader of a `.greenhouse/` file
+  // consults it first (whole-file, per file, never a merge), which is what lets a
+  // repo nobody has onboarded still get a language server, a derived image or
+  // checks. See project-config.js for the rules, and note that unlike memory/
+  // this directory is NEVER mounted into a container.
+  projectConfigOverlayDir(projectId) {
+    return projectId ? projectConfigDir(this.config.projectsDir, projectId) : null;
+  }
+
+  // Every file the overlay can hold, whether this project overrides it locally,
+  // and whether the repo commits one at the project's HEAD — enough for the
+  // settings UI to say which layer is currently winning for each file.
+  listProjectConfig(projectId) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    let repoDir = null;
+    try {
+      repoDir = resolveHostRepoDir(project.host_gitdir);
+    } catch { /* repo moved/unmounted — report local-only state rather than fail */ }
+    return LOCAL_CONFIG_FILES.map((name) => {
+      const abs = localConfigPath(this.config.projectsDir, projectId, name);
+      let local = null;
+      try {
+        const stat = fs.statSync(abs);
+        local = { size: stat.size, modified: stat.mtimeMs };
+      } catch { /* no local override for this file */ }
+      const committed =
+        repoDir != null && readProjectConfigFile(repoDir, 'HEAD', name) != null;
+      return { name, local, committed };
+    });
+  }
+
+  // The local override's text (empty string when there is none yet, so the editor
+  // opens on a blank file rather than an error), plus the committed version it
+  // would replace — the settings UI offers that as the starting point.
+  readProjectConfig(projectId, name) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const abs = localConfigPath(this.config.projectsDir, projectId, name);
+    let content = null;
+    try {
+      content = fs.readFileSync(abs, 'utf8');
+    } catch { /* no local override yet */ }
+    let committed = null;
+    try {
+      committed = readProjectConfigFile(resolveHostRepoDir(project.host_gitdir), 'HEAD', name);
+    } catch { /* repo unresolvable — no committed version to offer */ }
+    return { name, content, committed };
+  }
+
+  // Save a local override, validated with the same parser its real reader uses so
+  // a mistake surfaces here and not as a peek that silently never appears.
+  // Returns any non-fatal warnings (entries the reader will drop).
+  writeProjectConfig(projectId, name, content) {
+    if (!this.getProject(projectId)) throw new Error('no such project');
+    const abs = localConfigPath(this.config.projectsDir, projectId, name);
+    const warnings = validateLocalConfigFile(name, content);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, String(content ?? ''));
+    this.invalidateProjectConfigCaches(projectId);
+    this.emit('project:updated', this.getProject(projectId));
+    return { name, warnings };
+  }
+
+  // Drop a local override, falling back to whatever the repo commits (or to
+  // nothing at all).
+  deleteProjectConfig(projectId, name) {
+    if (!this.getProject(projectId)) throw new Error('no such project');
+    fs.rmSync(localConfigPath(this.config.projectsDir, projectId, name), { force: true });
+    this.invalidateProjectConfigCaches(projectId);
+    this.emit('project:updated', this.getProject(projectId));
+    return true;
+  }
+
+  // projectLspConfig memoizes the parsed `lsp.json` for PROJECT_LSP_TTL_MS, which
+  // would otherwise leave an overlay edit invisible for ten seconds. The image
+  // thunk needs nothing — it re-reads on every settled call by design.
+  invalidateProjectConfigCaches(projectId) {
+    for (const key of this._lspProjectServers.keys()) {
+      if (key.startsWith(`${projectId} `)) this._lspProjectServers.delete(key);
+    }
+  }
+
   // Minimal frontmatter reader for a memory note's leading `---`-delimited
   // block — just enough to surface a title/description in the management UI.
   // Not a general YAML parser: only flat `key: value` lines are read (the
@@ -1105,7 +1200,7 @@ export class Orchestrator extends EventEmitter {
       // that revision forever).
       const dir = rev ? this.materializeCodebaseRevision(project, rev) : repoDir;
       if (this.config.sccHost) return { files: await countTree(dir, { rev, host: true }) };
-      return { files: await countTree(dir, { rev, image: await this.codebaseImage(repoDir) }) };
+      return { files: await countTree(dir, { rev, image: await this.codebaseImage(projectId, repoDir) }) };
     } catch (err) {
       return { files: {}, error: String(err?.message || err) };
     }
@@ -1120,13 +1215,13 @@ export class Orchestrator extends EventEmitter {
   // scc lives in that Containerfile, so an image built before it landed has no
   // scc and every count would fail with 127. Skipped when imageDir isn't a real
   // Containerfile (a packaged deployment that pre-builds the image).
-  async codebaseImage(repoDir) {
+  async codebaseImage(projectId, repoDir) {
     if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
       await ensureImage(this.config.image, this.config.imageDir, {
         claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
       });
     }
-    return this.projectImageFor(repoDir, 'HEAD')();
+    return this.projectImageFor(projectId, repoDir, 'HEAD')();
   }
 
   // Raw file content for the Codebase tab's viewer. On the working tree it reads
@@ -1743,7 +1838,7 @@ export class Orchestrator extends EventEmitter {
     return {
       ...this.taskLspNames(task),
       hostDir: this.taskRepoDir(task),
-      ...this.projectLspConfig(repoDir, task.base_branch),
+      ...this.projectLspConfig(task.project_id, repoDir, task.base_branch),
     };
   }
 
@@ -1764,14 +1859,19 @@ export class Orchestrator extends EventEmitter {
   // base tip costs three `git` spawns, and paying that hundreds of times while a
   // file warms up would be pure waste. Short TTL rather than forever, so a commit
   // to base is picked up without an app restart.
-  projectLspConfig(repoDir, ref) {
-    const key = `${repoDir} ${ref}`;
+  // Keyed on the projectId too, not just (repoDir, ref): the project's
+  // developer-local overlay (projectConfigOverlayDir) can replace `lsp.json`
+  // outright, so two projects on the same repo at the same ref legitimately
+  // resolve to different registries.
+  projectLspConfig(projectId, repoDir, ref) {
+    const key = `${projectId} ${repoDir} ${ref}`;
     let cached = this._lspProjectServers.get(key);
     if (!cached || now() - cached.at >= PROJECT_LSP_TTL_MS) {
-      cached = { at: now(), servers: readProjectLspServers(repoDir, ref) };
+      const servers = readProjectLspServers(repoDir, ref, this.projectConfigOverlayDir(projectId));
+      cached = { at: now(), servers };
       this._lspProjectServers.set(key, cached);
     }
-    return { image: this.projectImageFor(repoDir, ref), servers: cached.servers };
+    return { image: this.projectImageFor(projectId, repoDir, ref), servers: cached.servers };
   }
 
   // The project's derived image at `ref` (base image + its committed
@@ -1781,13 +1881,13 @@ export class Orchestrator extends EventEmitter {
   // outlived the lookup that started it is shared with — not restarted by — the
   // next one, including across the two features that share it (the review peek
   // and the Codebase tab's statistics).
-  projectImageFor(repoDir, ref) {
+  projectImageFor(projectId, repoDir, ref) {
     // U+001F (unit separator), not a literal NUL: it has the same "can't appear
     // in a path or a git ref" property, but one raw NUL byte anywhere in a file
     // makes grep call the whole thing binary and print no matches at all — on
     // this, the largest source file in the repo. (`rg`, and `grep -a`, are
     // unaffected either way.)
-    const key = `${repoDir}\u001f${ref}`;
+    const key = `${projectId}\u001f${repoDir}\u001f${ref}`;
     let thunk = this._lspImageThunks.get(key);
     if (!thunk) {
       let inflight = null;
@@ -1797,14 +1897,18 @@ export class Orchestrator extends EventEmitter {
         // the next container launch rather than being cached for the session.
         if (inflight) return inflight;
         inflight = (async () => {
-          const body = readProjectContainerfile(repoDir, ref);
+          const body = readProjectContainerfile(repoDir, ref, this.projectConfigOverlayDir(projectId));
           if (!body) return this.config.image;
           validateProjectContainerfile(body);
           return ensureProjectImage(
             this.config.image,
             body,
             readProjectDepManifests(repoDir, ref),
-            `${repoDir} ${ref}`, // names the image; same pair → same tag
+            // Names the image; same triple → same tag. The projectId is in there
+            // because the overlay is per project: two projects on one repo can build
+            // different images from the same ref, and a shared name would leave one
+            // of them untagged (so `podman image prune`-collectable).
+            `${projectId} ${repoDir} ${ref}`,
           );
         })();
         const done = () => { inflight = null; };
@@ -1835,7 +1939,7 @@ export class Orchestrator extends EventEmitter {
       // The Codebase tab indexes the human's own repo, so its `.greenhouse/`
       // config is read from whatever it has checked out (HEAD) rather than from a
       // task's base branch — there is no task, and no agent to gate against.
-      ...this.projectLspConfig(repoDir, 'HEAD'),
+      ...this.projectLspConfig(project.id, repoDir, 'HEAD'),
     };
   }
 
@@ -2049,7 +2153,7 @@ export class Orchestrator extends EventEmitter {
   // so the Checks tab keeps showing the last result rather than "not configured".
   hasChecks(task) {
     const clone = this.cloneRepoDir(task);
-    if (fs.existsSync(clone) && hasChecksConfig(clone)) return true;
+    if (fs.existsSync(clone) && hasChecksConfig(clone, this.projectConfigOverlayDir(task.project_id))) return true;
     return this.db.prepare(`SELECT 1 FROM check_run WHERE task_id=? LIMIT 1`).get(task.id) != null;
   }
 
@@ -2075,7 +2179,7 @@ export class Orchestrator extends EventEmitter {
     this._checksBusy.add(taskId);
     const container = task.container;
     try {
-      const cfg = readChecksConfig(this.cloneRepoDir(task));
+      const cfg = readChecksConfig(this.cloneRepoDir(task), this.projectConfigOverlayDir(task.project_id));
       // A fresh run replaces the prior one entirely (snapshot, not history).
       this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
       if (!cfg.checks.length) {
@@ -4176,14 +4280,18 @@ export class Orchestrator extends EventEmitter {
       // image via a `.greenhouse/Containerfile` — read from the BASE branch tip
       // only (git.js's readProjectContainerfile), never the task branch, so the
       // agent can't alter its own sandbox without a human merging the change
-      // into base first. Falls back to the plain base image when absent.
+      // into base first, or from the project's developer-local overlay, which
+      // replaces the committed one outright (project-config.js) and is likewise
+      // nothing the agent can reach. Falls back to the plain base image when
+      // neither has one.
       // Alongside it goes the repo's own dependency manifests (same ref, same
       // reason), so that Containerfile can pre-install the project's
       // dependencies — and so podman rebuilds that install step when one of
       // those manifests is edited, and not on every commit.
       let image = this.config.image;
       const hostRepoDir = this.hostRepoDir(task);
-      const projectContainerfile = readProjectContainerfile(hostRepoDir, task.base_branch);
+      const overlayDir = this.projectConfigOverlayDir(task.project_id);
+      const projectContainerfile = readProjectContainerfile(hostRepoDir, task.base_branch, overlayDir);
       if (projectContainerfile) {
         validateProjectContainerfile(projectContainerfile);
         this.updateTask(task.id, { phase: 'building_image' });
@@ -4192,7 +4300,7 @@ export class Orchestrator extends EventEmitter {
           this.config.image,
           projectContainerfile,
           readProjectDepManifests(hostRepoDir, task.base_branch),
-          `${hostRepoDir} ${task.base_branch}`, // names the image; same pair → same tag
+          `${task.project_id} ${hostRepoDir} ${task.base_branch}`, // names the image; same triple → same tag
         );
       }
 
@@ -4214,6 +4322,13 @@ export class Orchestrator extends EventEmitter {
       // location. Baked in at `run` time like ctxMounts — toggling the project
       // setting takes effect on this task's NEXT container (re)creation, same
       // as a context-dir change.
+      //
+      // memory/ is the ONLY thing under projectsDir that is ever mounted. In
+      // particular the developer-local `.greenhouse/` overlay next to it
+      // (projectConfigOverlayDir) must never be: the base-tip gating above only
+      // means anything while the agent can't write the config that cuts its own
+      // sandbox, and an unmounted host directory the human edits in the app is
+      // exactly that.
       const MEMORY_MOUNT_DEST = '/workspace/.home/.claude/projects/-workspace-repo/memory';
       const project = this.getProject(task.project_id);
       const memoryMounts = [];
