@@ -506,13 +506,25 @@ export type ServerExit = {
   heapSnapshot: string | null;
 };
 
-// Whether the host can speak, and what it costs to get there — see
-// app/src/main/narrate.ts, which owns every one of these states. 'unsupported'
-// is a dead end (no prebuilt Piper for this platform), 'error' is retryable.
+// One voice narration can be set to, as the host reports it — see
+// app/src/main/narrate.ts, which owns the curated list these come from.
+export type NarrationVoice = {
+  id: string; // a piper-voices id, e.g. 'en_GB-alba-medium'
+  label: string; // human-readable, e.g. 'Alba (en_GB)'
+  bytes: number; // its download, so the picker can say what an entry costs
+  installed: boolean; // already on disk, so picking it costs nothing
+};
+
+// Whether the host can speak *in one voice* — `voiceId`, the one that was asked
+// about — and what it costs to get there. app/src/main/narrate.ts owns every one
+// of these states. 'unsupported' is a dead end (no prebuilt Piper for this
+// platform), 'error' is retryable.
 export type NarrationStatus = {
   state: 'ready' | 'missing' | 'installing' | 'error' | 'unsupported';
-  voice: string; // human-readable, e.g. 'Alba (en_GB, medium)'
-  downloadMb: number; // the one-time download, for the label that asks for it
+  voiceId: string;
+  voice: string; // that voice's label
+  voices: NarrationVoice[]; // all of them, for the picker
+  downloadMb: number; // what reaching 'ready' still costs, for the label that asks for it
   received: number; // bytes so far while 'installing'
   total: number;
   error?: string;
@@ -543,8 +555,13 @@ export type AppSettings = {
   soundNewComment: string;
   soundNewCommentEnabled: boolean;
   // Speak the moments an agent hands a turn back, after that moment's sound —
-  // see narration.ts. Off by default: it needs a one-time voice download.
+  // see narration.ts. Off by default: it needs a one-time voice download. The
+  // voice is a piper-voices id from narrate.ts's curated list and the speed a
+  // rate multiplier — kept beside the switch rather than folded into it, so
+  // switching narration off remembers what it was set to.
   narrationEnabled: boolean;
+  narrationVoice: string;
+  narrationSpeed: number;
   devMode: boolean;
   heapSnapshotOnOom: boolean;
   lastProjectId: string;
@@ -587,9 +604,10 @@ declare global {
       showInFolder(file: string): Promise<boolean>;
       openTerminal(taskId: string): Promise<boolean>;
       defaultTerminalCommand(): Promise<string>;
-      narrationStatus(): Promise<NarrationStatus>;
-      installNarration(): Promise<NarrationStatus>;
-      narrate(text: string): Promise<Uint8Array | null>;
+      narrationStatus(voiceId?: string): Promise<NarrationStatus>;
+      installNarration(voiceId?: string): Promise<NarrationStatus>;
+      removeNarrationVoice(voiceId: string): Promise<NarrationStatus>;
+      narrate(text: string, opts?: { voice?: string; speed?: number }): Promise<Uint8Array | null>;
       serverExitInfo(): Promise<ServerExit | null>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;

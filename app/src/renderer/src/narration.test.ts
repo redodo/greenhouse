@@ -119,8 +119,30 @@ describe('narrate', () => {
 
     narrate('readyForReview', 'Narrator support');
     await vi.waitFor(() => expect(audio.played).toHaveLength(1));
-    expect(narrate$).toHaveBeenCalledWith('Narrator support request is ready for review.');
+    // Nothing picked: the host is left to resolve its own default voice and pace.
+    expect(narrate$).toHaveBeenCalledWith('Narrator support request is ready for review.', {
+      voice: '',
+      speed: 0,
+    });
     expect(audio.played[0].started).toBe(true);
+  });
+
+  it('says it in the voice and at the speed that were picked', async () => {
+    installAudio();
+    const narrate$ = installApi();
+    const { narrate, applyNarrationSettings } = await freshNarration();
+    applyNarrationSettings({
+      narrationEnabled: true,
+      narrationVoice: 'en_US-amy-medium',
+      narrationSpeed: 1.3,
+    });
+
+    narrate('failed', 'Narrator support');
+    await vi.waitFor(() => expect(narrate$).toHaveBeenCalled());
+    expect(narrate$).toHaveBeenCalledWith('Narrator support request has failed.', {
+      voice: 'en_US-amy-medium',
+      speed: 1.3,
+    });
   });
 
   it('waits out the sound it follows before speaking', async () => {

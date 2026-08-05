@@ -5063,14 +5063,62 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--text);
   border-color: var(--accent);
 }
-/* Narration sits under the three sound rows — same row shape, but a spoken line
-   has nothing to pick, so the picker's place holds its state instead: which
-   voice, or what it's still downloading. Set off by a heavier rule above it,
-   since it's about a different thing than the sounds it follows. */
+/* Narration sits under the three sound rows — same switch/picker/play shape, but
+   its pickers go on a line of their own: a voice's name is far longer than a
+   sound's, and its state (which voice, or what it's still downloading) needs the
+   full width under them. Set off by a heavier rule above it, since it's about a
+   different thing than the sounds it follows. */
 .narration-row {
+  display: block;
   margin-top: 6px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
+}
+/* Indented to the toggle's label, so everything under the switch reads as
+   belonging to it: 13px of checkbox plus the 8px gap .sound-toggle sets. */
+.narration-row > :not(.sound-toggle) {
+  margin-left: 21px;
+}
+.narration-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* The voice names carry a language and a size, so this one takes what's left
+   rather than the sound picker's fixed 110px. */
+.narration-picker .narration-voice {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+/* “1.15×” needs nothing like a sound name's width. */
+.narration-picker .narration-speed {
+  width: 72px;
+}
+/* The list of voices downloaded besides the chosen one, each with the ✕ that
+   gives its 63 MB back. */
+.narration-kept {
+  display: block;
+  margin-top: 6px;
+}
+/* A name and its ✕ stay together; the line wraps between entries instead. */
+.narration-kept-voice {
+  white-space: nowrap;
+}
+.narration-kept-voice button {
+  width: auto;
+  margin-left: 3px;
+  padding: 0 3px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.narration-kept-voice button:hover {
+  color: var(--text);
 }
 /* One rule between the sounds and the narration, not two: the last sound row
    still has its own bottom border, 6px above this row's top one. */
@@ -5108,9 +5156,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   transition: width 0.2s linear;
 }
 .narration-retry {
-  flex: none;
-  align-self: flex-start;
-  padding: 4px 10px;
+  margin-left: 8px;
+  padding: 2px 8px;
   font-size: 12px;
   background: var(--panel2);
   border: 1px solid var(--border);

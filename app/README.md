@@ -290,10 +290,12 @@ less capturable than a chime. The stills come from `?fixture=` so the states a
 machine with the voice installed can't show (nothing downloaded, mid-download, a
 failed download) are still in the set. The demo server is the one harness that
 isn't fully stubbed: it imports the app's own `src/main/narrate.ts` and answers
-`/narrate` with real Piper speech, so what it plays is what the app says. It
-installs the voice into `~/.greenhouse/piper` on first run (~90 MB, the same
-place and code the checkbox uses), and without it the page still renders — it
-just can't say anything. `speak()`'s output is a plain 22.05 kHz WAV, so
+`/narrate` (and the voice picker's `/status`, `/install`, `/remove`) with the real
+thing, so what it plays is what the app says, in whichever of the curated voices
+and at whatever speed the row is set to — including really downloading one it
+hasn't got. It installs the default voice into `~/.greenhouse/piper` on first run
+(~90 MB, the same place and code the checkbox uses), and without it the page still
+renders — it just can't say anything. `speak()`'s output is a plain 22.05 kHz WAV, so
 `python3 -c "import wave; …"` over its RMS envelope is how you check a line is
 speech-shaped (syllable-count-many bursts of energy, silence at both ends)
 without listening to it.

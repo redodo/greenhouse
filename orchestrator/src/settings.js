@@ -48,7 +48,17 @@ const DEFAULTS = {
   // which the app downloads on demand (app/src/main/narrate.ts); off by default
   // because switching it on is what asks for that ~90 MB. Nothing here speaks
   // or downloads anything — this is only the human's answer to "should it".
+  //
+  // The voice and the speaking rate sit beside the switch rather than inside it,
+  // the same two-keys shape as the sounds above: switching narration off
+  // remembers the voice it was set to. The id is one of narrate.ts's curated
+  // list — it owns which voices are offered, and falls back to its own default
+  // (this one) for an id it doesn't know, so this staying still while that list
+  // moves is safe. The rate is a multiplier piper takes as its inverse
+  // (--length_scale); 1 is the voice's own pacing.
   narrationEnabled: false,
+  narrationVoice: 'en_GB-alba-medium',
+  narrationSpeed: 1,
   devMode: false,
   // Spawn the orchestrator server with --heapsnapshot-near-heap-limit=1, so a
   // "JavaScript heap out of memory" death leaves a .heapsnapshot naming what held

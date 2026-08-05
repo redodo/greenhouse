@@ -9,7 +9,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { installNarration, narrationStatus, speak } from '../src/main/narrate';
+import { installNarration, narrationStatus, removeNarrationVoice, speak } from '../src/main/narrate';
 
 const PORT = Number(process.env.PORT || 30000);
 const root = process.cwd(); // app/, so the page's relative links resolve
@@ -47,17 +47,37 @@ http
   .createServer(async (req, res) => {
     const [urlPath, query] = (req.url || '/').split('?');
     const url = decodeURIComponent(urlPath);
+    const q = new URLSearchParams(query || '');
+    const voice = q.get('voice') || undefined;
     if (url === '/narrate') {
-      const text = new URLSearchParams(query || '').get('text') || '';
-      const wav = await speak(text);
+      const text = q.get('text') || '';
+      const speed = Number(q.get('speed')) || undefined;
+      const wav = await speak(text, { voice, speed });
       if (!wav) {
         res.writeHead(503, { 'Content-Type': 'text/plain' });
-        res.end(`cannot speak: ${narrationStatus().state}`);
+        res.end(`cannot speak: ${narrationStatus(voice).state}`);
         return;
       }
-      console.log(`said: ${text}`);
+      console.log(`said (${voice ?? 'default voice'}, ${speed ?? 1}x): ${text}`);
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
       res.end(wav);
+      return;
+    }
+    // The three the picker needs: what's on disk for a voice, fetch it (a real
+    // ~63 MB download, so the page polls /status while this one is open), and give
+    // it back again. All three are narrate.ts's own functions — the same ones the
+    // app's IPC handlers call.
+    if (url === '/status' || url === '/install' || url === '/remove') {
+      if (url === '/install') console.log(`installing ${voice ?? 'the default voice'}…`);
+      if (url === '/remove') console.log(`removing ${voice}`);
+      const status =
+        url === '/status'
+          ? narrationStatus(voice)
+          : url === '/install'
+            ? await installNarration(voice)
+            : removeNarrationVoice(voice ?? '');
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(status));
       return;
     }
     // Redirect rather than serve the harness at `/`: its own links are relative

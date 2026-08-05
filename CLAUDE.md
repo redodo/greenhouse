@@ -132,10 +132,12 @@ tree, the same isolation the review's LSP peek uses (`GREENHOUSE_SCC_HOST=1` spa
 it host-side instead, for dev). A third external tool needs neither an install nor
 a container: **[Piper TTS](https://github.com/rhasspy/piper)**, which speaks the
 moments an agent hands a turn back (Configuration → Sounds → "Say which request it
-was"). `app/src/main/narrate.ts` downloads it and one voice into
-`~/.greenhouse/piper` — ~90 MB, fetched only when that box is checked, never
-implicitly — and the renderer plays the WAV it answers with through the same
-AudioContext the UI sounds use (`app/src/renderer/src/narration.ts`).
+was"). `app/src/main/narrate.ts` downloads it and one of a curated handful of
+piper voices into `~/.greenhouse/piper` — ~90 MB for the first (a further voice
+is 63 MB of its own, since the runtime is shared), fetched only when that box is
+checked or another voice is picked beside it, never implicitly — and the renderer
+plays the WAV it answers with through the same AudioContext the UI sounds use
+(`app/src/renderer/src/narration.ts`).
 
 ### Sandbox image (`orchestrator/sandbox/`) — container sandbox sources
 

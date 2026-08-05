@@ -1,34 +1,77 @@
 // Configuration → Sounds, the narration row under the three sound ones. Its
-// whole job is to be honest about a ~90 MB download: nothing is fetched until the
-// box is checked, that check is what starts it, progress is visible while it
-// runs, and a failure says so and can be retried instead of quietly unchecking
-// itself.
+// whole job is to be honest about a ~63 MB download per voice: nothing is fetched
+// until the box is checked or a voice is picked, that act is what starts it,
+// progress is visible while it runs, and a failure says so and can be retried
+// instead of quietly unchecking itself. The picker on top of that has to say
+// which voices are already on disk, speak the one being *chosen* rather than the
+// one installed, and let an auditioned one be given back.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ConfigSettings from './ConfigSettings';
-import type { NarrationStatus } from './env';
+import type { NarrationStatus, NarrationVoice } from './env';
 import { makeConfig, makeSettings } from './test-fixtures';
+
+const ALBA = 'en_GB-alba-medium';
+const AMY = 'en_US-amy-medium';
+
+// Two of the curated voices, as the host reports them — enough for "this one, not
+// that one" without standing in for the whole list.
+const voices = (installed: string[] = []): NarrationVoice[] =>
+  [
+    { id: ALBA, label: 'Alba (en_GB)', bytes: 63_206_182 },
+    { id: AMY, label: 'Amy (en_US)', bytes: 63_206_176 },
+  ].map((v) => ({ ...v, installed: installed.includes(v.id) }));
 
 const status = (patch: Partial<NarrationStatus> = {}): NarrationStatus => ({
   state: 'missing',
-  voice: 'Alba (en_GB, medium)',
+  voiceId: ALBA,
+  voice: 'Alba (en_GB)',
+  voices: voices(),
   downloadMb: 90,
   received: 0,
   total: 89_661_756,
   ...patch,
 });
 
-function installApi(opts: { enabled?: boolean; status?: NarrationStatus } = {}) {
-  const config = makeConfig({ settings: makeSettings({ narrationEnabled: opts.enabled === true }) });
+function installApi(opts: { enabled?: boolean; voice?: string; speed?: number; status?: NarrationStatus } = {}) {
+  const config = makeConfig({
+    settings: makeSettings({
+      narrationEnabled: opts.enabled === true,
+      narrationVoice: opts.voice ?? '',
+      narrationSpeed: opts.speed ?? 0,
+    }),
+  });
   let listener: ((evt: { name: string; data: unknown }) => void) | null = null;
   const api = {
     getConfig: vi.fn().mockResolvedValue(config),
     saveSettings: vi.fn().mockResolvedValue(config),
     listDirs: vi.fn().mockResolvedValue([]),
     listAccounts: vi.fn().mockResolvedValue([]),
-    narrationStatus: vi.fn().mockResolvedValue(opts.status ?? status()),
-    installNarration: vi.fn().mockResolvedValue(status({ state: 'ready' })),
+    // The host answers about the voice it was asked about, the way narrate.ts
+    // does — so a row showing one voice's state can be told about another's.
+    narrationStatus: vi.fn(async (voiceId?: string) => {
+      const base = opts.status ?? status();
+      if (!voiceId || voiceId === base.voiceId) return base;
+      const v = base.voices.find((x) => x.id === voiceId);
+      return status({
+        voices: base.voices,
+        voiceId,
+        voice: v?.label ?? voiceId,
+        state: v?.installed ? 'ready' : 'missing',
+        downloadMb: 63,
+      });
+    }),
+    installNarration: vi.fn(async (voiceId?: string) => {
+      const id = voiceId ?? ALBA;
+      return status({
+        state: 'ready',
+        voiceId: id,
+        voice: voices().find((v) => v.id === id)?.label ?? id,
+        voices: voices([id]),
+      });
+    }),
+    removeNarrationVoice: vi.fn(async () => status({ voices: voices() })),
     narrate: vi.fn().mockResolvedValue(null),
     onEvent: vi.fn((cb: (evt: { name: string; data: unknown }) => void) => {
       listener = cb;
@@ -49,6 +92,8 @@ async function openSounds(opts: Parameters<typeof installApi>[0] = {}) {
 
 const toggle = () => screen.getByRole('checkbox', { name: /Say which request it was/ });
 const play = () => screen.getByRole('button', { name: 'Play a sample narration' });
+const voicePicker = () => screen.getByRole('combobox', { name: 'Narration voice' });
+const speedPicker = () => screen.getByRole('combobox', { name: 'Narration speed' });
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -89,17 +134,26 @@ describe('Configuration → Sounds → narration', () => {
     const { push } = await openSounds();
 
     await push({ name: 'narration:status', data: status({ state: 'installing', received: 42_000_000 }) });
-    expect(screen.getByText(/Downloading Alba \(en_GB, medium\) — 42 of 90 MB/)).toBeInTheDocument();
+    expect(screen.getByText(/Downloading Alba \(en_GB\) — 42 of 90 MB/)).toBeInTheDocument();
   });
 
   it('speaks a sample once the voice is there, so it can be heard before it matters', async () => {
-    const { api } = await openSounds({ enabled: true, status: status({ state: 'ready' }) });
+    const { api } = await openSounds({
+      enabled: true,
+      speed: 1.15,
+      status: status({ state: 'ready', voices: voices([ALBA]) }),
+    });
 
     expect(screen.getByText(/synthesized on this machine by Piper/)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(play());
     });
-    expect(api.narrate).toHaveBeenCalledWith('Narrator support request is ready for review.');
+    // In the voice and at the speed the row is *set to*, not whatever the host
+    // would have defaulted to.
+    expect(api.narrate).toHaveBeenCalledWith('Narrator support request is ready for review.', {
+      voice: ALBA,
+      speed: 1.15,
+    });
   });
 
   it('reports a failed download in its own words, and retries it', async () => {
@@ -120,6 +174,85 @@ describe('Configuration → Sounds → narration', () => {
     await openSounds({ status: status({ state: 'unsupported', error: 'win32-x64' }) });
 
     expect(toggle()).toBeDisabled();
+    expect(voicePicker()).toBeDisabled();
     expect(screen.getByText(/No prebuilt Piper for this platform \(win32-x64\)/)).toBeInTheDocument();
+  });
+});
+
+describe('Configuration → Sounds → narration voice', () => {
+  it('offers the curated voices, saying which are on disk and what the others cost', async () => {
+    await openSounds({ enabled: true, status: status({ state: 'ready', voices: voices([ALBA]) }) });
+
+    expect(voicePicker()).toHaveValue(ALBA);
+    expect(screen.getByRole('option', { name: 'Alba (en_GB) ✓' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Amy (en_US) · 63 MB' })).toBeInTheDocument();
+  });
+
+  it('picking one saves it and fetches it, and says which one is coming down', async () => {
+    const { api } = await openSounds({ enabled: true, status: status({ state: 'ready', voices: voices([ALBA]) }) });
+
+    await act(async () => {
+      fireEvent.change(voicePicker(), { target: { value: AMY } });
+    });
+    expect(api.saveSettings).toHaveBeenCalledWith({ narrationVoice: AMY });
+    expect(api.installNarration).toHaveBeenCalledWith(AMY);
+    expect(voicePicker()).toHaveValue(AMY);
+    expect(screen.getByText(/Amy \(en_US\), synthesized on this machine/)).toBeInTheDocument();
+  });
+
+  it('remembers a voice picked while narration is off without downloading it', async () => {
+    const { api } = await openSounds({ status: status({ state: 'ready', voices: voices([ALBA]) }) });
+
+    await act(async () => {
+      fireEvent.change(voicePicker(), { target: { value: AMY } });
+    });
+    expect(api.saveSettings).toHaveBeenCalledWith({ narrationVoice: AMY });
+    expect(api.installNarration).not.toHaveBeenCalled();
+    // Switching narration on afterwards is what asks for it.
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    expect(api.installNarration).toHaveBeenCalledWith(AMY);
+  });
+
+  it('downloads the voice the setting names, not the one it shipped with', async () => {
+    const { api } = await openSounds({ voice: AMY, status: status({ state: 'ready', voices: voices([ALBA]) }) });
+
+    expect(api.narrationStatus).toHaveBeenCalledWith(AMY);
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    expect(api.installNarration).toHaveBeenCalledWith(AMY);
+  });
+
+  it('changes speed without a download, and speaks the sample at it', async () => {
+    const { api } = await openSounds({
+      enabled: true,
+      voice: ALBA,
+      status: status({ state: 'ready', voices: voices([ALBA]) }),
+    });
+
+    await act(async () => {
+      fireEvent.change(speedPicker(), { target: { value: '1.3' } });
+    });
+    expect(api.saveSettings).toHaveBeenCalledWith({ narrationSpeed: 1.3 });
+    expect(api.installNarration).not.toHaveBeenCalled();
+    expect(api.narrate).toHaveBeenCalledWith(expect.any(String), { voice: ALBA, speed: 1.3 });
+  });
+
+  it('gives back a voice that was auditioned and not kept', async () => {
+    const { api } = await openSounds({
+      enabled: true,
+      voice: ALBA,
+      status: status({ state: 'ready', voices: voices([ALBA, AMY]) }),
+    });
+
+    // The chosen one isn't offered for deletion — it would only download again.
+    expect(screen.queryByRole('button', { name: 'Delete Alba (en_GB)' })).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete Amy (en_US)' }));
+    });
+    expect(api.removeNarrationVoice).toHaveBeenCalledWith(AMY);
+    expect(screen.queryByText(/Also downloaded/)).not.toBeInTheDocument();
   });
 });

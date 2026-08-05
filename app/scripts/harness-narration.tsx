@@ -6,12 +6,14 @@
 // Only the IPC layer is stubbed, and only as far as it has to be:
 //
 //   - `narrate` is answered by the demo server (scripts/serve-narration-demo.sh),
-//     which imports the app's own app/src/main/narrate.ts and runs the real
-//     Piper against the real Alba voice. So what you hear here is what the app
-//     says. Under file:// there is no server, so it answers nothing and the page
-//     is silent — which is all a still needs.
-//   - `narrationStatus`/`installNarration` report what that server found, so the
-//     row shows the state a machine with the voice installed is in.
+//     which imports the app's own app/src/main/narrate.ts and runs real Piper
+//     against a real voice — whichever of them the picker is set to, at whatever
+//     speed. So what you hear here is what the app says. Under file:// there is no
+//     server, so it answers nothing and the page is silent — which is all a still
+//     needs.
+//   - `narrationStatus`/`installNarration`/`removeNarrationVoice` are that server
+//     too, so the picker lists the voices really on that machine, and choosing one
+//     it hasn't got really downloads it.
 //   - `saveSettings` keeps the patch and re-broadcasts `config:updated` exactly
 //     as the orchestrator does, so switching narration off really does silence
 //     the buttons below.
@@ -37,27 +39,81 @@ import type { AppSettings, Config, NarrationStatus } from '../src/renderer/src/e
 const params = new URLSearchParams(window.location.search);
 const demo = params.get('demo') === '1';
 
-// The voice as installed — what the demo server reports back, and what a still
-// of the row's normal state shows.
+// The voices the app offers, as narrate.ts's curated list publishes them —
+// restated here because a page has no way to ask a main-process module, and under
+// file:// there's no demo server to ask either. The *server* answers with the
+// real thing (and with which of them are on this machine), so this list only ever
+// stands in for the stills; keep it in step with VOICES there.
+const VOICES: NarrationStatus['voices'] = [
+  { id: 'en_GB-alba-medium', label: 'Alba (en_GB)', bytes: 63_206_182, installed: true },
+  { id: 'en_GB-alan-medium', label: 'Alan (en_GB)', bytes: 63_206_182, installed: false },
+  { id: 'en_GB-jenny_dioco-medium', label: 'Jenny (en_GB)', bytes: 63_206_189, installed: false },
+  {
+    id: 'en_GB-northern_english_male-medium',
+    label: 'Northern English male (en_GB)',
+    bytes: 63_206_141,
+    installed: false,
+  },
+  { id: 'en_GB-cori-high', label: 'Cori (en_GB, high)', bytes: 114_224_315, installed: false },
+  { id: 'en_US-amy-medium', label: 'Amy (en_US)', bytes: 63_206_176, installed: true },
+  { id: 'en_US-ryan-medium', label: 'Ryan (en_US)', bytes: 63_206_177, installed: false },
+  { id: 'en_US-lessac-medium', label: 'Lessac (en_US)', bytes: 63_206_179, installed: false },
+  { id: 'en_US-hfc_female-medium', label: 'HFC female (en_US)', bytes: 63_206_327, installed: false },
+];
+
+// The chosen voice as installed — what a still of the row's normal state shows.
 const READY: NarrationStatus = {
   state: 'ready',
-  voice: 'Alba (en_GB, medium)',
+  voiceId: VOICES[0].id,
+  voice: VOICES[0].label,
+  voices: VOICES,
   downloadMb: 90,
   received: 89_666_644,
   total: 89_666_644,
 };
 
 // The states a machine with the voice already downloaded can't show, for the
-// stills that have to show them anyway.
+// stills that have to show them anyway. The download ones are pitched at a
+// *second* voice, since that's what the picker makes the common case: the runtime
+// is already there, so it's 63 MB rather than 90.
+const SECOND: NarrationStatus = {
+  ...READY,
+  voiceId: VOICES[5].id,
+  voice: VOICES[5].label,
+  // Not on disk — it's the one being fetched — so the picker mustn't tick it.
+  voices: VOICES.map((v) => (v.id === VOICES[5].id ? { ...v, installed: false } : v)),
+  downloadMb: 63,
+  total: 63_206_176,
+};
 const FIXTURES: Record<string, NarrationStatus> = {
   ready: READY,
-  missing: { ...READY, state: 'missing', received: 0 },
-  installing: { ...READY, state: 'installing', received: 37_400_000 },
-  error: { ...READY, state: 'error', received: 0, error: 'getaddrinfo ENOTFOUND huggingface.co' },
+  // The state of a machine that has never switched this on: nothing on disk, so
+  // no voice is ticked and none is offered for deletion either.
+  missing: {
+    ...READY,
+    state: 'missing',
+    voices: VOICES.map((v) => ({ ...v, installed: false })),
+    received: 0,
+  },
+  installing: { ...SECOND, state: 'installing', received: 24_800_000 },
+  error: { ...SECOND, state: 'error', received: 0, error: 'getaddrinfo ENOTFOUND huggingface.co' },
 };
 
 const fixture = params.get('fixture') ?? '';
 let status: NarrationStatus = FIXTURES[fixture] ?? READY;
+
+// Ask the demo server (which runs the app's own narrate.ts) about a voice. Under
+// file:// there is nothing to ask, so the fixture stands.
+const hostStatus = async (voiceId: string | undefined, path = 'status'): Promise<NarrationStatus> => {
+  try {
+    const res = await fetch(`/${path}?voice=${encodeURIComponent(voiceId ?? '')}`);
+    if (res.ok) return (await res.json()) as NarrationStatus;
+  } catch {
+    /* file://, or no server — the fixture below is the answer */
+  }
+  const v = VOICES.find((x) => x.id === voiceId);
+  return { ...status, voiceId: v?.id ?? status.voiceId, voice: v?.label ?? status.voice };
+};
 
 // Narration on, and the submission sound at its default, since the point of the
 // demo is hearing the two in the order the app plays them. 'missing' is the one
@@ -65,6 +121,8 @@ let status: NarrationStatus = FIXTURES[fixture] ?? READY;
 // it on, which is what asks for the download.
 let settings: AppSettings = makeSettings({
   narrationEnabled: fixture !== 'missing',
+  narrationVoice: status.voiceId,
+  narrationSpeed: 1,
   soundReadyForReview: 'jingle',
   soundReadyForReviewEnabled: true,
   soundNewRequest: 'bubble',
@@ -85,18 +143,37 @@ installStubApi({
     for (const l of listeners) l({ name: 'config:updated', data: c });
     return c;
   },
-  narrationStatus: async () => status,
-  installNarration: async () => {
-    // Nothing to install: the server did it at startup (or the fixture says it
-    // failed, in which case retrying says so again).
-    status = FIXTURES[fixture] ?? READY;
+  narrationStatus: async (voiceId?: string) => {
+    status = await hostStatus(voiceId);
     return status;
   },
-  // The one call that leaves the page: real Piper, on the other side of the demo
-  // server. A 503 (no voice there) is the same "can't say it" null the app's own
-  // main process answers with.
-  narrate: async (text: string) => {
-    const res = await fetch(`/narrate?text=${encodeURIComponent(text)}`);
+  // A real download, on the server side, of a voice this machine hasn't got. It
+  // answers when it's done, so meanwhile this polls it the way the app's own main
+  // process pushes progress — same `narration:status` event, same row.
+  installNarration: async (voiceId?: string) => {
+    const poll = setInterval(async () => {
+      const s = await hostStatus(voiceId);
+      for (const l of listeners) l({ name: 'narration:status', data: s });
+    }, 250);
+    try {
+      status = await hostStatus(voiceId, 'install');
+    } finally {
+      clearInterval(poll);
+    }
+    return status;
+  },
+  removeNarrationVoice: async (voiceId: string) => hostStatus(voiceId, 'remove'),
+  // The one call that has to leave the page: real Piper, on the other side of the
+  // demo server, in the voice and at the speed the row is set to. A 503 (that
+  // voice isn't there) is the same "can't say it" null the app's own main process
+  // answers with.
+  narrate: async (text: string, opts?: { voice?: string; speed?: number }) => {
+    const q = new URLSearchParams({
+      text,
+      voice: opts?.voice ?? '',
+      speed: String(opts?.speed ?? ''),
+    });
+    const res = await fetch(`/narrate?${q}`);
     if (!res.ok) return null;
     return new Uint8Array(await res.arrayBuffer());
   },

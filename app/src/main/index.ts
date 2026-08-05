@@ -20,7 +20,13 @@ import { DIAGNOSTIC_DIR, OrchestratorClient, ServerExit } from './orchestrator-c
 import { resolveHomeDir } from './home-dir';
 import { ATTACHMENT_MIME, attachmentFile, attachmentsDir, imageBytes } from './attachment-store';
 import { defaultTerminalCommand, launchTerminal } from './terminal';
-import { installNarration, narrationStatus, speak, type NarrationStatus } from './narrate';
+import {
+  installNarration,
+  narrationStatus,
+  removeNarrationVoice,
+  speak,
+  type NarrationStatus,
+} from './narrate';
 
 app.setName('Greenhouse');
 
@@ -705,9 +711,16 @@ app.whenReady().then(async () => {
   // Spoken narration (narrate.ts): the host half — is Piper installed, install
   // it, and synthesize one line. The renderer decides what is said and plays it,
   // since the audio output is a window's, not ours.
-  ipcMain.handle('narration-status', () => narrationStatus());
-  ipcMain.handle('narration-install', () => installNarration(broadcastNarrationStatus));
-  ipcMain.handle('narrate', (_e, text: string) => speak(text));
+  // Which voice is asked about (and installed, and removed) is the renderer's —
+  // it holds the setting; the list of voices there are to pick from is ours.
+  ipcMain.handle('narration-status', (_e, voiceId?: string) => narrationStatus(voiceId));
+  ipcMain.handle('narration-install', (_e, voiceId?: string) =>
+    installNarration(voiceId, broadcastNarrationStatus),
+  );
+  ipcMain.handle('narration-remove', (_e, voiceId: string) => removeNarrationVoice(voiceId));
+  ipcMain.handle('narrate', (_e, text: string, opts?: { voice?: string; speed?: number }) =>
+    speak(text, opts),
+  );
   ipcMain.handle('pick-directory', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
     const result = win

@@ -241,6 +241,8 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     soundNewComment: '',
     soundNewCommentEnabled: false,
     narrationEnabled: false,
+    narrationVoice: '',
+    narrationSpeed: 0,
     devMode: false,
     heapSnapshotOnOom: false,
     lastProjectId: '',

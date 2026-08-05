@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 # Configuration → Sounds' narration row as a *live* demo, for `serve_preview`:
-# the real Configuration popout, the real settings row, and — behind a
-# /narrate endpoint — the app's own app/src/main/narrate.ts running real Piper
-# against the real Alba voice. A screenshot can't carry a voice; this is the
+# the real Configuration popout, the real settings row, and — behind /narrate,
+# /status, /install and /remove — the app's own app/src/main/narrate.ts running
+# real Piper against a real voice. A screenshot can't carry a voice; this is the
 # artifact that can.
+#
+# So the voice picker works for real: pick a voice this machine hasn't got and it
+# is really downloaded (~63 MB, progress in the row), press play and that voice
+# says the sample at the chosen speed, and the ✕ beside a downloaded one really
+# deletes it again.
 #
 # `?demo=1` adds a button per narrated moment. The first plays the submission
 # sound and then the line, in the order the app plays them; uncheck narration in
 # the row on the left and the buttons go quiet.
 #
-# First run downloads the voice (~90 MB) into ~/.greenhouse/piper — the same place
-# and the same code the checkbox uses, so if you've already switched narration on
-# in the app there is nothing to fetch.
+# First run downloads the default voice (~90 MB with the runtime) into
+# ~/.greenhouse/piper — the same place and the same code the checkbox uses, so if
+# you've already switched narration on in the app there is nothing to fetch.
 #
 # Usage: scripts/serve-narration-demo.sh [port]   (needs `bun install`)
 # Binds 0.0.0.0 (a localhost bind is unreachable through the published port).

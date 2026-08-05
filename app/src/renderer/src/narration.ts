@@ -32,6 +32,17 @@ export function narrationLine(kind: NarrationKind, title: string): string {
 // the same thing you will hear when work comes back.
 export const NARRATION_SAMPLE = narrationLine('readyForReview', 'Narrator support');
 
+// The speaking rates offered beside the voice — piper takes the inverse of these
+// as --length_scale, per invocation, so this costs nothing and needs no second
+// download. A handful of steps rather than a slider: what's wanted is "a bit
+// quicker than that", not a number.
+export const NARRATION_SPEEDS: { value: number; label: string }[] = [
+  { value: 0.85, label: '0.85×' },
+  { value: 1, label: '1×' },
+  { value: 1.15, label: '1.15×' },
+  { value: 1.3, label: '1.3×' },
+];
+
 // Speech is a lot louder than a two-oscillator chime at the same gain, but it
 // still shouldn't arrive at full scale. Its own node rather than sounds.ts's
 // master gain: these are set by ear against each other, not derived.
@@ -41,9 +52,14 @@ const NARRATION_GAIN = 0.8;
 const SOUND_GAP_MS = 120;
 
 let enabled = false;
+// Which voice says it and how fast, as the human set them. Empty/0 means "the
+// host's default", which is narrate.ts's business to resolve — this side never
+// needs to know which id that is.
+let voice = '';
+let speed = 0;
 // Narrations play one after another: two requests coming back at once would
 // otherwise talk over each other. Synthesis still overlaps (it's a subprocess
-// each, ~0.1s) — only playback is serialized.
+// each, ~0.3s) — only playback is serialized.
 let queue: Promise<void> = Promise.resolve();
 
 export function setNarrationEnabled(on: boolean): void {
@@ -51,9 +67,12 @@ export function setNarrationEnabled(on: boolean): void {
 }
 
 // Called wherever config lands, the same way the sound prefs are cached: this is
-// what lets a call site narrate without an IPC round trip to ask whether it may.
+// what lets a call site narrate without an IPC round trip to ask whether it may,
+// or which voice it should be in.
 export function applyNarrationSettings(settings: Partial<AppSettings> | undefined): void {
   setNarrationEnabled(settings?.narrationEnabled === true);
+  voice = typeof settings?.narrationVoice === 'string' ? settings.narrationVoice : '';
+  speed = Number(settings?.narrationSpeed) || 0;
 }
 
 export function narrationEnabled(): boolean {
@@ -92,8 +111,17 @@ async function play(bytes: Uint8Array): Promise<void> {
 // Synthesis starts immediately, in parallel with that sound, so the wait is
 // usually already over by the time the WAV is here. Resolves when it has been
 // said — nothing awaits it in the app, but the tests do.
-export function speakNarration(text: string, afterMs = 0): Promise<void> {
-  const wav = Promise.resolve(window.api.narrate?.(text) ?? null).catch(() => null);
+//
+// `voice`/`speed` override the settings for this one line: that's how the
+// Configuration picker previews the voice being *chosen*, which is a save away
+// from being the one settled here.
+export function speakNarration(
+  text: string,
+  afterMs = 0,
+  opts: { voice?: string; speed?: number } = {},
+): Promise<void> {
+  const said = { voice: opts.voice ?? voice, speed: opts.speed ?? speed };
+  const wav = Promise.resolve(window.api.narrate?.(text, said) ?? null).catch(() => null);
   const notBefore = Date.now() + afterMs;
   queue = queue.then(async () => {
     const bytes = await wav;

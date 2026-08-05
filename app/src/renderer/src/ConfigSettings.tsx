@@ -15,23 +15,28 @@ import {
   type SoundId,
   type SoundPrefs,
 } from './sounds';
-import { NARRATION_SAMPLE, speakNarration } from './narration';
+import { NARRATION_SAMPLE, NARRATION_SPEEDS, speakNarration } from './narration';
 import { SpeakerIcon } from './icons';
 
 // Before the main process has answered — the pessimistic guess, so the row
-// doesn't flash "ready" at a machine that has nothing downloaded.
+// doesn't flash "ready" at a machine that has nothing downloaded. Its voice is
+// the one narrate.ts defaults to, so the picker has a selection to show for the
+// tick before the real list arrives.
 const UNKNOWN_NARRATION: NarrationStatus = {
   state: 'missing',
-  voice: 'Alba (en_GB, medium)',
+  voiceId: 'en_GB-alba-medium',
+  voice: 'Alba (en_GB)',
+  voices: [{ id: 'en_GB-alba-medium', label: 'Alba (en_GB)', bytes: 63_206_182, installed: false }],
   downloadMb: 90,
   received: 0,
   total: 0,
 };
 
-// The one line under the narration toggle: what it can say right now, or what
-// stands between it and saying anything.
+const mb = (bytes: number): number => Math.round(bytes / 1e6);
+
+// The one line under the narration picker: what the chosen voice can say right
+// now, or what stands between it and saying anything.
 function narrationHint(s: NarrationStatus): string {
-  const mb = (bytes: number): number => Math.round(bytes / 1e6);
   switch (s.state) {
     case 'ready':
       return `${s.voice}, synthesized on this machine by Piper.`;
@@ -44,6 +49,14 @@ function narrationHint(s: NarrationStatus): string {
     default:
       return `${s.voice} — a one-time ${s.downloadMb} MB download, then it runs offline.`;
   }
+}
+
+// What an entry in the picker says beyond its name: whether choosing it costs a
+// download, and how big — the picker itself is where "which of these do I already
+// have" belongs. Both markers are terse because the closed <select> has one
+// voice-name's worth of room and no more.
+function voiceOptionLabel(v: NarrationStatus['voices'][number]): string {
+  return v.installed ? `${v.label} ✓` : `${v.label} · ${mb(v.bytes)} MB`;
 }
 
 const MODE_OPTIONS: { key: string; label: string; hint: string }[] = [
@@ -107,13 +120,24 @@ function ConfigForm({
   const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
   const [sounds, setSounds] = useState<SoundPrefs>(DEFAULT_SOUND_PREFS);
   const [narration, setNarration] = useState(false);
-  // What the host can currently say, straight from the main process — the voice
-  // download's state, not a setting. 'missing' until it answers.
+  const [narrationVoice, setNarrationVoice] = useState('');
+  const [narrationSpeed, setNarrationSpeed] = useState(1);
+  // What the host can currently say *in the chosen voice*, straight from the main
+  // process — a download's state, not a setting. 'missing' until it answers.
   const [narrationStatus, setNarrationStatus] = useState<NarrationStatus>(UNKNOWN_NARRATION);
   const [devMode, setDevMode] = useState(false);
   const [heapSnapshotOnOom, setHeapSnapshotOnOom] = useState(false);
   const [saved, setSaved] = useState(false);
   const [section, setSection] = useState(SECTIONS[0].key);
+
+  // The selection the picker shows, falling back — before the settings have
+  // landed, or for a machine that never picked one — to whatever the host
+  // resolved an unset voice to.
+  const voiceId = narrationVoice || narrationStatus.voiceId;
+  // Voices on disk that aren't the chosen one — auditioned and not kept, and the
+  // only ones worth offering to delete: deleting the chosen one would just
+  // download it again.
+  const kept = narrationStatus.voices.filter((v) => v.installed && v.id !== voiceId);
 
   useEffect(() => {
     const apply = (c: Config) => {
@@ -134,6 +158,8 @@ function ConfigForm({
       setMonoLigatures(c.settings.monoLigatures !== false);
       setSounds(readSoundPrefs(c.settings));
       setNarration(c.settings.narrationEnabled === true);
+      setNarrationVoice(c.settings.narrationVoice || '');
+      setNarrationSpeed(Number(c.settings.narrationSpeed) || 1);
       setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
       setDevMode(c.settings.devMode === true);
       setHeapSnapshotOnOom(c.settings.heapSnapshotOnOom === true);
@@ -144,18 +170,38 @@ function ConfigForm({
     Promise.resolve(window.api.defaultTerminalCommand?.())
       .then((d) => setDefaultTerminal(d || ''))
       .catch(() => {});
-    // Likewise the narration voice: whether it's downloaded is the host's
-    // business, not a setting (app/src/main/narrate.ts).
-    Promise.resolve(window.api.narrationStatus?.())
-      .then((s) => s && setNarrationStatus(s))
-      .catch(() => {});
     // Keep in sync if saved from another open window (modal + popout at once).
     return window.api.onEvent(({ name, data }) => {
       if (name === 'config:updated') apply(data as Config);
-      // Progress of a download this window (or another one) started.
-      else if (name === 'narration:status') setNarrationStatus(data as NarrationStatus);
+      // Progress of a download this window (or another one) started — for the
+      // voice this row is showing, which may not be the one being fetched.
+      else if (name === 'narration:status') {
+        const s = data as NarrationStatus;
+        setNarrationStatus((prev) => (s.voiceId === prev.voiceId ? s : prev));
+      }
     });
   }, []);
+
+  // Whether a voice is downloaded is the host's business, not a setting
+  // (app/src/main/narrate.ts) — so ask it again whenever the chosen one changes,
+  // including when the change came from the other open window. Asking never
+  // downloads: that's chooseNarration/chooseNarrationVoice's doing.
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(window.api.narrationStatus?.(narrationVoice || undefined))
+      .then((s) => {
+        if (!s || !live) return;
+        // Don't undo an install this window just started: it knows about that
+        // before the host's own status does.
+        setNarrationStatus((prev) =>
+          prev.state === 'installing' && prev.voiceId === s.voiceId ? prev : s,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [narrationVoice]);
 
   const save = async () => {
     const c = await window.api.saveSettings({
@@ -252,18 +298,31 @@ function ConfigForm({
     setConfig(c);
   };
 
-  // Download whatever Piper half is missing. Progress arrives as
-  // `narration:status` events the effect above is already listening for (see the
-  // main process's broadcastNarrationStatus); this only sets the optimistic
-  // 'installing' state up front and the final one at the end.
-  const installNarration = async () => {
+  // Download whatever `id` still needs — the Piper runtime the first time, that
+  // voice's own files after. Progress arrives as `narration:status` events the
+  // effect above is already listening for (see the main process's
+  // broadcastNarrationStatus); this only sets the optimistic 'installing' state
+  // up front and the final one at the end.
+  const installNarration = async (id: string) => {
     if (!window.api.installNarration) return;
-    // Nothing to install if it's already there — checking the box on a machine
-    // that has the voice shouldn't flash a download at it.
-    setNarrationStatus((prev) =>
-      prev.state === 'ready' ? prev : { ...prev, state: 'installing', received: 0 },
-    );
-    setNarrationStatus(await window.api.installNarration());
+    setNarrationStatus((prev) => {
+      // Nothing to install if it's already there — checking the box on a machine
+      // that has the voice shouldn't flash a download at it.
+      if (prev.voiceId === id && prev.state === 'ready') return prev;
+      // A different voice than the row is showing: take its name and size from
+      // the list, so the line says which one is being fetched.
+      const v = prev.voices.find((x) => x.id === id);
+      return {
+        ...prev,
+        state: 'installing',
+        voiceId: id,
+        voice: v?.label ?? prev.voice,
+        downloadMb: v ? mb(v.bytes) : prev.downloadMb,
+        received: 0,
+        total: v ? v.bytes : prev.total,
+      };
+    });
+    setNarrationStatus(await window.api.installNarration(id));
   };
 
   // Checking the box is what asks for that ~90 MB (nothing is fetched before
@@ -275,7 +334,39 @@ function ConfigForm({
     setNarration(enabled);
     const c = await window.api.saveSettings({ narrationEnabled: enabled });
     setConfig(c);
-    if (enabled) void installNarration();
+    if (enabled) void installNarration(voiceId);
+  };
+
+  // Which voice says it. Same deal as the box: choosing one is what asks for its
+  // ~63 MB — but only while narration is actually on, since nothing is going to
+  // speak otherwise. A voice set while it's off is remembered, not fetched, and
+  // downloads when the box is checked.
+  const chooseNarrationVoice = async (id: string) => {
+    setNarrationVoice(id);
+    const c = await window.api.saveSettings({ narrationVoice: id });
+    setConfig(c);
+    if (narration) await installNarration(id);
+  };
+
+  // Costs nothing and needs no download — piper takes the rate per invocation
+  // (--length_scale), so the next line already comes out at this pace. Speaks the
+  // sample at it, the same way choosing a sound plays it.
+  const chooseNarrationSpeed = async (rate: number) => {
+    setNarrationSpeed(rate);
+    const c = await window.api.saveSettings({ narrationSpeed: rate });
+    setConfig(c);
+    if (narrationStatus.state === 'ready') {
+      void speakNarration(NARRATION_SAMPLE, 0, { voice: voiceId, speed: rate });
+    }
+  };
+
+  // Give back the 63 MB of a voice that was auditioned and not kept. Only the
+  // `voices` list can have changed for the row's own voice, so that's all that is
+  // taken from the answer.
+  const removeNarrationVoice = async (id: string) => {
+    if (!window.api.removeNarrationVoice) return;
+    const s = await window.api.removeNarrationVoice(id);
+    setNarrationStatus((prev) => (s ? { ...prev, voices: s.voices } : prev));
   };
 
   // Apply-immediately: main process reads this on every window's key/context-menu
@@ -657,38 +748,101 @@ function ConfigForm({
                       A voice after the sound, whenever an agent hands a turn back — “{'{'}name{'}'}{' '}
                       request is ready for review”, or that it has a question, or that it failed.
                     </span>
-                    <span className={`hint narration-state is-${narrationStatus.state}`}>
-                      {narrationHint(narrationStatus)}
-                      {narrationStatus.state === 'installing' && (
-                        <span className="narration-bar" aria-hidden="true">
-                          <span
-                            style={{
-                              width: `${Math.min(
-                                100,
-                                Math.round((narrationStatus.received / (narrationStatus.total || 1)) * 100),
-                              )}%`,
-                            }}
-                          />
-                        </span>
-                      )}
-                    </span>
                   </span>
                 </label>
-                {narrationStatus.state === 'error' && (
-                  <button type="button" className="narration-retry" onClick={() => installNarration()}>
-                    Retry
+                <div className="narration-picker">
+                  <select
+                    className="narration-voice"
+                    value={voiceId}
+                    disabled={narrationStatus.state === 'unsupported'}
+                    aria-label="Narration voice"
+                    onChange={(e) => chooseNarrationVoice(e.target.value)}
+                  >
+                    {narrationStatus.voices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {voiceOptionLabel(v)}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="narration-speed"
+                    value={narrationSpeed}
+                    disabled={narrationStatus.state === 'unsupported'}
+                    aria-label="Narration speed"
+                    onChange={(e) => chooseNarrationSpeed(Number(e.target.value))}
+                  >
+                    {NARRATION_SPEEDS.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="sound-play"
+                    disabled={narrationStatus.state !== 'ready'}
+                    title="Play"
+                    aria-label="Play a sample narration"
+                    onClick={() =>
+                      void speakNarration(NARRATION_SAMPLE, 0, {
+                        voice: voiceId,
+                        speed: narrationSpeed,
+                      })
+                    }
+                  >
+                    <SpeakerIcon />
                   </button>
+                </div>
+                <span className={`hint narration-state is-${narrationStatus.state}`}>
+                  {narrationHint(narrationStatus)}
+                  {/* Beside the failure it's about, rather than up in the picker row —
+                      which needs its width for a voice's name. */}
+                  {narrationStatus.state === 'error' && (
+                    <button
+                      type="button"
+                      className="narration-retry"
+                      onClick={() => installNarration(voiceId)}
+                    >
+                      Retry
+                    </button>
+                  )}
+                  {narrationStatus.state === 'installing' && (
+                    <span className="narration-bar" aria-hidden="true">
+                      <span
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round((narrationStatus.received / (narrationStatus.total || 1)) * 100),
+                          )}%`,
+                        }}
+                      />
+                    </span>
+                  )}
+                </span>
+                {kept.length > 0 && (
+                  <span className="hint narration-kept">
+                    Also downloaded:{' '}
+                    {/* The separator is a real text node between the entries, not a
+                        ::after on them: adjacent inline spans with no whitespace
+                        between them give the line nowhere to wrap. */}
+                    {kept.map((v, i) => (
+                      <React.Fragment key={v.id}>
+                        {i > 0 ? ', ' : ''}
+                        <span className="narration-kept-voice">
+                          {v.label}
+                          <button
+                            type="button"
+                            title={`Delete ${v.label} (${mb(v.bytes)} MB)`}
+                            aria-label={`Delete ${v.label}`}
+                            onClick={() => removeNarrationVoice(v.id)}
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      </React.Fragment>
+                    ))}
+                  </span>
                 )}
-                <button
-                  type="button"
-                  className="sound-play"
-                  disabled={narrationStatus.state !== 'ready'}
-                  title="Play"
-                  aria-label="Play a sample narration"
-                  onClick={() => void speakNarration(NARRATION_SAMPLE)}
-                >
-                  <SpeakerIcon />
-                </button>
               </div>
             </>
           )}

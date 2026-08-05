@@ -82,11 +82,15 @@ const api = {
   defaultTerminalCommand: () => ipcRenderer.invoke('default-terminal-command') as Promise<string>,
   // Spoken narration, synthesized host-side by Piper (app/src/main/narrate.ts)
   // and played by the renderer through the AudioContext the UI sounds already
-  // use. `narrate` answers a WAV, or null when it can't say it — not installed,
+  // use. Every call names the voice it means — an id from the curated list the
+  // status carries; omitted or unknown means that list's default. `narrate`
+  // answers a WAV, or null when it can't say it — that voice not installed,
   // piper failed — which the caller treats as silence, not an error.
-  narrationStatus: () => ipcRenderer.invoke('narration-status'),
-  installNarration: () => ipcRenderer.invoke('narration-install'),
-  narrate: (text: string) => ipcRenderer.invoke('narrate', text) as Promise<Uint8Array | null>,
+  narrationStatus: (voiceId?: string) => ipcRenderer.invoke('narration-status', voiceId),
+  installNarration: (voiceId?: string) => ipcRenderer.invoke('narration-install', voiceId),
+  removeNarrationVoice: (voiceId: string) => ipcRenderer.invoke('narration-remove', voiceId),
+  narrate: (text: string, opts?: { voice?: string; speed?: number }) =>
+    ipcRenderer.invoke('narrate', text, opts) as Promise<Uint8Array | null>,
   // How the orchestrator server died, if it did — for a window that opened (or
   // was reloaded) after the `server:exited` event had already been sent.
   serverExitInfo: () => ipcRenderer.invoke('server-exit-info'),

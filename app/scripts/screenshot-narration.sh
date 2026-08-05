@@ -4,11 +4,12 @@
 # sits in. Mounts the real Configuration popout on a stubbed IPC layer
 # (scripts/harness-narration.tsx) and clips the window.
 #
-# Writes four frames, all at 2x — one per state of the voice, since what the row
-# says is mostly about which of these it's in:
-#   <out>                 installed: the voice named, the sample playable.
+# Writes four frames, all at 2x — one per state of the chosen voice, since what
+# the row says is mostly about which of these it's in:
+#   <out>                 installed: the voice named, the sample playable, and the
+#                         other voice on disk offered for deletion.
 #   <out>-missing.png     nothing downloaded yet: what switching it on will cost.
-#   <out>-installing.png  mid-download, with the megabytes and the bar.
+#   <out>-installing.png  a second voice mid-download, with the megabytes and the bar.
 #   <out>-error.png       a download that failed, and the Retry that follows it.
 #   <out>-demo.png        the `?demo=1` page scripts/serve-narration-demo.sh
 #                         serves — the poster for that live demo, since a still of
