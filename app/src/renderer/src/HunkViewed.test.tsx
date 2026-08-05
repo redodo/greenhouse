@@ -122,6 +122,18 @@ describe('mark a hunk as viewed', () => {
     expect(fileEl('src/one.ts').querySelectorAll('.viewed-toggle')).toHaveLength(1);
   });
 
+  it('pins the boundary rows that carry a checkbox, and only those', async () => {
+    renderReview();
+    await screen.findByText('src/many.ts');
+    expect(hunkRows('src/many.ts').map((r) => r.classList.contains('pinned'))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    // A single-hunk file has no checkbox to keep in reach, so nothing to pin.
+    expect(hunkRows('src/one.ts')[0].classList.contains('pinned')).toBe(false);
+  });
+
   it('folds away only that hunk, leaving the file and its other hunks alone', async () => {
     const user = userEvent.setup();
     renderReview();

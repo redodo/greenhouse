@@ -5953,6 +5953,20 @@ tr.hunk.viewed .hunk-label {
   text-decoration: line-through;
   opacity: 0.75;
 }
+/* A boundary row that carries a "Viewed" checkbox sticks just under its file
+   header (its measured height, --fhead-h, on top of the offsets the file header
+   itself stacks) so the control stays reachable while reading the hunk. Sticky
+   on the <tr>, not on its cells: with `border-collapse: collapse` (which .lines
+   uses) Chromium ignores sticky offsets on a cell, but honours them on the row.
+   The cells already carry the opaque backgrounds that keep the code scrolling
+   behind it. z-index below the file header (10) so it tucks under, above the
+   unpositioned code rows and their + buttons. Each hunk's row pins at the same
+   line, so the next one slides in over the previous. */
+tr.hunk.pinned {
+  position: sticky;
+  top: calc(var(--head-h, 0px) + var(--bar-h, 48px) + var(--search-h, 0px) + var(--fhead-h, 0px));
+  z-index: 9;
+}
 /* expand-context (GitHub-style arrows to reveal hidden diff context): before a
    gap is touched the arrows sit in the following hunk's `@@` header gutter; once
    context has been revealed the arrows move to their own row, positioned at the

@@ -503,6 +503,14 @@ of that table the boundary row is the *only* thing left saying that two hunks
 are still two hunks; before this it rendered nothing there at all, and one hunk
 ran into the next invisibly.
 
+A boundary row **sticks** while its hunk is being read, pinned just under the
+(also sticky) file header the way that header is pinned under the request header
+and review bar: a hunk taller than the viewport would otherwise scroll its own
+checkbox off the top, exactly when the human has finished reading it and wants to
+tick it. Only rows that carry a checkbox pin (`tr.hunk.pinned`) — a single-hunk
+file's `@@` row has nothing to keep in reach. Successive rows pin at the same
+line, so the next hunk's row slides in over the previous one.
+
 The gap's arrow row is deliberately not the checkbox's home even though it
 sometimes survives: it tracks the **hidden lines**, sitting at whatever is left
 of the gap, so it drifts away from the hunk boundary as the gap is eaten from

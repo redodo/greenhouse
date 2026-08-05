@@ -111,6 +111,26 @@ function useBarHeightRef(): React.RefCallback<HTMLDivElement> {
   }, []);
 }
 
+// A hunk header carrying a "Viewed" checkbox sticks *under* its file header, so
+// its sticky `top` needs the file header's real rendered height on top of the
+// offsets that header itself already stacks. Measure it and publish --fhead-h on
+// the enclosing .file (per file, since a header's height depends on its own
+// content). Same stable-identity reasoning as useBarHeightRef above.
+function useFileHeadHeightRef(): React.RefCallback<HTMLDivElement> {
+  const ro = useRef<ResizeObserver | null>(null);
+  return useCallback((el) => {
+    ro.current?.disconnect();
+    ro.current = null;
+    if (!el) return;
+    const file = el.closest('.file') as HTMLElement | null;
+    if (!file) return;
+    const apply = () => file.style.setProperty('--fhead-h', `${el.getBoundingClientRect().height}px`);
+    ro.current = new ResizeObserver(apply);
+    ro.current.observe(el);
+    apply();
+  }, []);
+}
+
 // ---- Files-changed virtualization ------------------------------------------
 // Large diffs (thousands of lines) are slow to mount: every FileDiff eagerly
 // syntax-highlights and renders a <tr> per line regardless of whether it's on
@@ -1542,6 +1562,7 @@ const FileDiff = React.memo(function FileDiff({
   // apart: a single-hunk file (a new file, a one-line fix) is already exactly
   // what the file-level checkbox covers.
   const hunkMarks = useMemo(() => (file.hunks.length > 1 ? hunkHashes(file) : null), [file]);
+  const fileHeadRef = useFileHeadHeightRef();
   const renamed = file.oldPath && file.oldPath !== file.path;
 
   // GitHub-style range selection: press on a line's + and drag over further
@@ -2073,7 +2094,7 @@ const FileDiff = React.memo(function FileDiff({
       ref={fileElRef}
       onMouseUp={onMouseUp}
     >
-      <div className="file-head">
+      <div className="file-head" ref={fileHeadRef}>
         <button className="collapse-toggle" onClick={() => onToggleCollapse(file.path)} title={collapsed ? 'Expand' : 'Collapse'}>
           {collapsed ? '▸' : '▾'}
         </button>
@@ -2194,7 +2215,9 @@ const FileDiff = React.memo(function FileDiff({
                 )}
               </div>
             );
-            const cls = `hunk${revealed ? ' merged' : ''}${hunkViewed ? ' viewed' : ''}`;
+            // Pinned only where the row carries a checkbox: that control is the
+            // reason to keep the row reachable while reading the hunk under it.
+            const cls = `hunk${revealed ? ' merged' : ''}${hunkViewed ? ' viewed' : ''}${hash ? ' pinned' : ''}`;
             if (split) {
               const gutter = gap && !revealed ? renderSplitGapGutter(gap, gapState_) : null;
               return (

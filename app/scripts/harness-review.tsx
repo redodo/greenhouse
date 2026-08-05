@@ -6,7 +6,8 @@
 //
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
-// `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=submit-review`. This used
+// `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=submit-review`,
+// `?fixture=hunk-expansion`, `?fixture=sticky-hunks`. This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
 // differed only in their fixture data — every one of them re-declaring the same
 // Task, the same Review wrapper and the same api Proxy. Adding a capture is now
@@ -247,23 +248,48 @@ const HUNK_EXPANSION_FILES: DiffFile[] = [
   }),
 ];
 
+// ---------------------------------------------------------------------------
+// sticky-hunks — one file whose hunks are each taller than the viewport, so
+// scrolling through it shows the boundary rows pinning under the file header
+// (and the next one taking over from the last).
+// ---------------------------------------------------------------------------
+
+// A hunk of `count` plausible lines starting at `start`, with a couple of
+// add/del pairs in it so it reads as a diff rather than a listing.
+function tallHunk(start: number, count: number, header: string) {
+  const lines = Array.from({ length: count }, (_, i) => {
+    const no = start + i;
+    if (i === 3) return { type: 'del' as const, oldNo: no, newNo: null, text: `    if (!task) return;` };
+    if (i === 4) return { type: 'add' as const, oldNo: null, newNo: no, text: `    if (!task || task.paused) return;` };
+    return { type: 'context' as const, oldNo: no, newNo: no, text: `    step(${no}); // ${header.trim()} body` };
+  });
+  return { oldStart: start, oldCount: count, newStart: start, newCount: count, header, lines };
+}
+
+const STICKY_FILES: DiffFile[] = [
+  makeFile({
+    path: 'orchestrator/src/orchestrator.js',
+    hunks: [
+      tallHunk(20, 40, '  tick()'),
+      tallHunk(90, 40, '  applySignal()'),
+      tallHunk(160, 40, '  submitForReview()'),
+    ],
+  }),
+];
+
 // Hunk marks really persist here (localStorage is this harness's task row, the
 // way `viewed_files` is the real one's) and really broadcast, so a capture of
 // ticking one off goes through the same reload the orchestrator triggers rather
 // than a local state flip.
-function hunkExpansionApi(): StubApi {
+// Shared by every fixture whose capture ticks a hunk off (hunk-expansion,
+// sticky-hunks): the marks ride on the fixture's own review, so this needs
+// nothing of its own but the store.
+function hunkViewedApi(review: () => Review): StubApi {
   const STORE = 'harnessViewedHunks';
   const viewedHunks: Record<string, string[]> = JSON.parse(localStorage.getItem(STORE) || '{}');
   let listener: ((evt: { name: string; data: unknown }) => void) | null = null;
   return {
-    getReview: async () =>
-      makeReview({
-        task: makeTask({ project_id: PROJECT_ID, head_commit: HEAD, ...FIXTURES['hunk-expansion'].task }),
-        diff: { files: JSON.parse(JSON.stringify(HUNK_EXPANSION_FILES)) },
-        commits: [makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: FIXTURES['hunk-expansion'].subject })],
-        headCommit: HEAD,
-        viewedHunks: JSON.parse(JSON.stringify(viewedHunks)),
-      }),
+    getReview: async () => ({ ...review(), viewedHunks: JSON.parse(JSON.stringify(viewedHunks)) }),
     onEvent: (cb) => {
       listener = cb as typeof listener;
       return () => {
@@ -850,7 +876,14 @@ const FIXTURES: Record<string, Fixture> = {
     subject: 'orchestrator: keep the signal reader on one buffer',
     files: HUNK_EXPANSION_FILES,
     caption: 'Files changed',
-    api: hunkExpansionApi,
+    api: hunkViewedApi,
+  },
+  'sticky-hunks': {
+    task: { id: TASK_ID, title: 'sticky hunk headers' },
+    subject: 'orchestrator: keep the scheduler on one queue',
+    files: STICKY_FILES,
+    caption: 'Files changed',
+    api: hunkViewedApi,
   },
   search: {
     task: { id: TASK_ID, title: 'orchestrator: park a submitted task idle' },
