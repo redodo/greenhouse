@@ -2,9 +2,9 @@
 # Configuration → Sounds as a *live* demo, for `serve_preview`: the same harness
 # scripts/screenshot-sounds.sh captures — the real Configuration popout, the real
 # per-action settings, the real synthesized sounds — served over HTTP with
-# `?demo=1`, which adds a button per action so each one can actually be *heard*
-# instead of looked at. A screenshot can't carry a sound; this is the artifact
-# that can.
+# `?demo=1`, which adds a button per action and a board of every sound in the
+# palette so each one can actually be *heard* instead of looked at. A screenshot
+# can't carry a sound; this is the artifact that can.
 #
 # Toggle a checkbox off and its button goes silent; pick a different sound and it
 # plays as you pick. Nothing here is stubbed but the IPC layer.

@@ -222,7 +222,10 @@ export default function NewRequestWindow({
       // Closing tears this window's AudioContext down with it, so give the sound
       // the ~150ms it needs first. 0 = nothing is playing (switched off, or no
       // audio at all) and the window closes as immediately as it always did.
-      const sounding = playActionSound('newRequest');
+      // Capped, because a sound can now be a several-second tune and a compose
+      // window that sits there after Send reads as a hang — past the cap the
+      // tune is cut off, which is the better of the two.
+      const sounding = Math.min(playActionSound('newRequest'), 900);
       // task shows up in the main inbox via the broadcast either way
       if (sounding) setTimeout(() => window.close(), sounding);
       else window.close();

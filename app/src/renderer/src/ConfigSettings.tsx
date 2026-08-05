@@ -11,7 +11,7 @@ import {
   playSound,
   readSoundPrefs,
   SOUND_ACTIONS,
-  SOUND_OPTIONS,
+  SOUND_GROUPS,
   type SoundId,
   type SoundPrefs,
 } from './sounds';
@@ -678,9 +678,10 @@ function ConfigForm({
           {section === 'sounds' && (
             <>
               <p className="hint">
-                A short sound at the moments worth hearing about — uncheck one to silence just
-                that action, or pick a different sound for it. Applies immediately; choosing a
-                sound plays it.
+                A sound at the moments worth hearing about — uncheck one to silence just that
+                action, or pick a different sound for it from the 52 on offer, grouped by family
+                and running from a 20ms click to a whole little tune. Applies immediately;
+                choosing a sound plays it.
               </p>
               {SOUND_ACTIONS.map((a) => {
                 const enabled = sounds[a.enabledKey];
@@ -714,10 +715,14 @@ function ConfigForm({
                         )
                       }
                     >
-                      {SOUND_OPTIONS.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
+                      {SOUND_GROUPS.map((g) => (
+                        <optgroup key={g.label} label={g.label}>
+                          {g.options.map((o) => (
+                            <option key={o.key} value={o.key}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                     <button

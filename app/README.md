@@ -247,6 +247,29 @@ closing overlay mounted. Slowing only one desyncs them and the overlay
 unmounts mid-fade. Worth it because the screencast only manages ~15fps here,
 which is 2 frames of a 140ms exit.
 
+## Rendering a sound (headless)
+
+```sh
+bash scripts/render-sounds.sh /tmp/clips jingle greenhouse1   # → /tmp/clips/*.mp3
+bash scripts/render-sounds.sh /tmp/clips $(bash scripts/render-sounds.sh --ids)  # the lot
+```
+
+The same Xvfb + Electron + CDP mechanism again, for the one thing a screenshot
+can't carry: it loads the real `sounds.ts` and hands it an
+**`OfflineAudioContext`** before it builds its own, so the voices it schedules
+render into a buffer instead of a speaker — the app's actual synthesis, not a
+re-implementation of the recipe table. The harness
+(`scripts/harness-sound-render.tsx`) WAVs that buffer and hands it back over CDP
+as base64; ffmpeg makes it an mp3 that plays inline in a review.
+
+One page load per sound, because the module keeps the first context it is given
+and `startRendering()` only works once. Two things the script insists on: a
+render whose peak is ~0 fails loudly (a recipe that scheduled nothing would
+otherwise write a valid, silent file), and the mp3 gain is one factor across
+every clip (`GAIN=4` by default) rather than per-file normalisation — the app's
+own peaks sit near 0.1, and levelling each clip separately would erase the
+loudness differences between the two candidates you're comparing.
+
 Every capture *and* benchmark script drives Chromium through one shared module,
 `scripts/lib/cdp.mjs` — target discovery, the CDP `send()`, `evalJs`, the click/
 drag/keypress gestures, `page.shot()`, the screencast buffer with its

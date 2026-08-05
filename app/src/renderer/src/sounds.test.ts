@@ -7,22 +7,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings } from './env';
 
+type FakeParam = {
+  setValueAtTime: ReturnType<typeof vi.fn>;
+  exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
+  value: number;
+};
 type FakeOsc = {
   type: string;
-  frequency: { setValueAtTime: ReturnType<typeof vi.fn>; exponentialRampToValueAtTime: ReturnType<typeof vi.fn> };
+  frequency: FakeParam;
   start: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
 };
+type FakeBand = { type: string; Q: { value: number }; frequency: FakeParam };
 
 // Enough of an AudioContext to record what a sound asked for. jsdom has none of
 // this, which is exactly why the module has to cope with its absence.
 function installAudio(state: 'running' | 'suspended' = 'running') {
   const oscillators: FakeOsc[] = [];
+  const noises: { buffer: unknown; start: ReturnType<typeof vi.fn> }[] = [];
+  const bands: FakeBand[] = [];
+  const gains: { gain: FakeParam }[] = [];
   const resume = vi.fn();
-  const param = () => ({ setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), value: 0 });
+  const param = (): FakeParam => ({
+    setValueAtTime: vi.fn(),
+    exponentialRampToValueAtTime: vi.fn(),
+    value: 0,
+  });
   class FakeContext {
     state = state;
     currentTime = 0;
+    sampleRate = 48000;
     destination = {};
     resume = resume;
     createOscillator() {
@@ -37,11 +51,34 @@ function installAudio(state: 'running' | 'suspended' = 'running') {
       return osc;
     }
     createGain() {
-      return { gain: param(), connect: (dest: unknown) => dest };
+      const g = { gain: param(), connect: (dest: unknown) => dest };
+      gains.push(g);
+      return g;
+    }
+    // Noise voices: a shared buffer of white noise per window, one source and
+    // one bandpass each.
+    createBuffer(_channels: number, length: number) {
+      const data = new Float32Array(length);
+      return { getChannelData: () => data };
+    }
+    createBufferSource() {
+      const src = {
+        buffer: null as unknown,
+        connect: (dest: unknown) => dest,
+        start: vi.fn(),
+        stop: vi.fn(),
+      };
+      noises.push(src);
+      return src;
+    }
+    createBiquadFilter() {
+      const band = { type: '', Q: { value: 0 }, frequency: param(), connect: (d: unknown) => d };
+      bands.push(band as unknown as FakeBand);
+      return band;
     }
   }
   (window as unknown as { AudioContext: unknown }).AudioContext = FakeContext;
-  return { oscillators, resume };
+  return { oscillators, noises, bands, gains, resume };
 }
 
 // Module state (the cached context, the cached prefs) is deliberately per-window,
@@ -75,6 +112,92 @@ describe('sounds', () => {
     expect(audio.oscillators.map((o) => o.type)).toEqual(['triangle', 'triangle', 'triangle']);
     expect(audio.oscillators[0].start).toHaveBeenCalled();
     expect(audio.oscillators[0].stop).toHaveBeenCalled();
+  });
+
+  it('offers every sound once, in families, and each one plays', async () => {
+    const audio = installAudio();
+    const { playSound, SOUND_GROUPS, SOUND_OPTIONS } = await freshSounds();
+
+    // The count is the guard that a new recipe didn't get a label but no family:
+    // SOUND_OPTIONS is derived from the families, so a sound left out of them is
+    // missing here too — and RECIPES/LABELS being Record<SoundId, …> means the
+    // compiler catches the other direction.
+    expect(SOUND_OPTIONS).toHaveLength(52);
+    expect(new Set(SOUND_OPTIONS.map((o) => o.key)).size).toBe(52);
+    expect(SOUND_GROUPS.flatMap((g) => g.options.map((o) => o.key))).toEqual(
+      SOUND_OPTIONS.map((o) => o.key),
+    );
+    for (const o of SOUND_OPTIONS) {
+      expect(o.label, `label for ${o.key}`).toMatch(/^[A-Z]/);
+      const sources = audio.oscillators.length + audio.noises.length;
+      expect(playSound(o.key), `${o.key} plays`).toBeGreaterThan(0);
+      expect(audio.oscillators.length + audio.noises.length, `${o.key} makes a source`).toBeGreaterThan(
+        sources,
+      );
+    }
+  });
+
+  it('keeps every sound inside its family length, and every mix inside its headroom', async () => {
+    const audio = installAudio();
+    const { playSound, SOUND_GROUPS } = await freshSounds();
+
+    for (const g of SOUND_GROUPS) {
+      const tune = g.label.startsWith('Tunes');
+      for (const o of g.options) {
+        const before = audio.gains.length;
+        const ms = playSound(o.key);
+        // A notification, not a track — except the tunes, which are the one
+        // family that's allowed to be seconds long, and says so in its label.
+        expect(ms, `${o.key} is audible`).toBeGreaterThanOrEqual(20);
+        if (tune) {
+          // A floor rather than a target: the point is to catch a "tune" that
+          // silently fell back to a 130ms blip, not to insist every one runs
+          // two seconds — the playful ones are shorter on purpose.
+          expect(ms, `${o.key} is a tune`).toBeGreaterThanOrEqual(1500);
+          expect(ms, `${o.key} is under four seconds`).toBeLessThanOrEqual(4000);
+        } else {
+          expect(ms, `${o.key} is short`).toBeLessThanOrEqual(950);
+        }
+        // Headroom: the loudest instant of the mix stays under 1.0, so
+        // MASTER_GAIN can't be driven into clipping by a recipe. Each voice's
+        // envelope is read back off its gain node — silent at `start`, `peak` by
+        // the end of the attack, silent again at `end` — and summed at every
+        // voice's peak, which for a melody is a handful of notes ringing
+        // together rather than all twenty of them.
+        const env = audio.gains
+          .slice(before)
+          .filter((v) => v.gain.exponentialRampToValueAtTime.mock.calls.length === 2)
+          .map((v) => ({
+            start: Number(v.gain.setValueAtTime.mock.calls[0][1]),
+            peak: Number(v.gain.exponentialRampToValueAtTime.mock.calls[0][0]),
+            end: Number(v.gain.exponentialRampToValueAtTime.mock.calls[1][1]),
+          }));
+        const loudest = Math.max(
+          ...env.map((v) =>
+            env.reduce((sum, w) => sum + (w.start <= v.start && v.start <= w.end ? w.peak : 0), 0),
+          ),
+        );
+        expect(loudest, `${o.key} loudest instant`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('plays a noise voice as a band of white noise rather than a tone', async () => {
+    const audio = installAudio();
+    const { playSound } = await freshSounds();
+
+    // 'swoosh' is nothing but air: two noise voices, no oscillator at all.
+    playSound('swoosh');
+    expect(audio.noises).toHaveLength(2);
+    expect(audio.oscillators).toHaveLength(0);
+    expect(audio.bands.map((b) => b.type)).toEqual(['bandpass', 'bandpass']);
+    expect(audio.bands[0].frequency.exponentialRampToValueAtTime).toHaveBeenCalled(); // the sweep
+    expect(audio.noises[0].buffer).not.toBeNull(); // the shared noise buffer
+
+    // 'knock' mixes the two kinds: a band of noise over a falling tone.
+    playSound('knock');
+    expect(audio.noises).toHaveLength(3);
+    expect(audio.oscillators).toHaveLength(1);
   });
 
   it('resumes a context Chromium suspended for want of a gesture', async () => {

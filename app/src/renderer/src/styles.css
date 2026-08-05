@@ -5030,7 +5030,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin: 2px 0 0;
 }
 .sound-row select {
-  width: 110px;
+  /* Wide enough for the longest sound name ("Nachtmusik", "Pachelbel") rather
+     than just the shortest — the closed select truncates, and a picker that
+     shows "Nachtmus…" is a picker you can't read. */
+  width: 130px;
   flex: none;
   background: var(--panel2);
   border: 1px solid var(--border);

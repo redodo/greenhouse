@@ -1,0 +1,18 @@
+<!doctype html>
+<!--
+  Page for scripts/render-sounds.sh: no UI at all, just the bundle that exposes
+  window.__renderSound (see harness-sound-render.tsx). Rendering happens in an
+  OfflineAudioContext, so nothing is ever played to a device and the page has
+  nothing to look at.
+  ./harness-sound-render.bundle.js is built on the fly by that script (esbuild,
+  gitignored); not checked in.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>sound render harness</title>
+  </head>
+  <body>
+    <script src="./harness-sound-render.bundle.js"></script>
+  </body>
+</html>

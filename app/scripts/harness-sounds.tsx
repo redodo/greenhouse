@@ -8,16 +8,24 @@
 // installSounds() — the very call main.tsx makes in every window — re-reads it
 // and the trigger buttons below immediately honor what was just toggled.
 //
-// `?demo=1` adds those trigger buttons: the three moments that make a sound in
-// the app, each firing the same playActionSound() the real call sites do. They
-// are NOT part of the app — they stand in for filing a request, posting a
-// comment and an agent submitting for review, which is the only way to hear the
-// feature without three containers and a review. Left out of the plain page so
+// `?demo=1` adds two things that are NOT part of the app: the trigger buttons —
+// the three moments that make a sound, each firing the same playActionSound()
+// the real call sites do, which is the only way to hear the feature without
+// three containers and a review — and a board of every sound in the palette,
+// each firing playSound() so the whole set can be auditioned in one pass
+// without picking each one in the settings first. Left out of the plain page so
 // the screenshot shows the settings section and nothing invented.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigWindow } from '../src/renderer/src/ConfigSettings';
-import { playActionSound, installSounds, SOUND_ACTIONS } from '../src/renderer/src/sounds';
+import {
+  playActionSound,
+  playSound,
+  installSounds,
+  SOUND_ACTIONS,
+  SOUND_GROUPS,
+  type SoundId,
+} from '../src/renderer/src/sounds';
 import { makeConfig, makeSettings } from '../src/renderer/src/test-fixtures';
 import { installStubApi } from './lib/stub-api';
 import type { AppSettings, Config } from '../src/renderer/src/env';
@@ -74,12 +82,48 @@ function Triggers(): React.ReactElement {
   );
 }
 
+// The palette itself, family by family: 26 buttons that each play one sound.
+// The last one pressed stays marked so you can tell where you got to.
+function Board(): React.ReactElement {
+  const [last, setLast] = React.useState<SoundId | null>(null);
+  return (
+    <div className="harness-board">
+      <h3>Every sound</h3>
+      <p>
+        The whole palette, straight from <code>SOUND_GROUPS</code> — the same families the picker
+        on the left offers. Press one to hear it.
+      </p>
+      {SOUND_GROUPS.map((g) => (
+        <div className="harness-family" key={g.label}>
+          <h4>{g.label}</h4>
+          <div className="harness-chips">
+            {g.options.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                className={o.key === last ? 'is-last' : undefined}
+                onClick={() => {
+                  playSound(o.key);
+                  setLast(o.key);
+                }}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const demo = new URLSearchParams(window.location.search).get('demo') === '1';
 
 createRoot(document.getElementById('root')!).render(
   <div className="harness-row">
     <ConfigWindow />
     {demo && <Triggers />}
+    {demo && <Board />}
   </div>,
 );
 

@@ -8,8 +8,9 @@
 #   <out>           every action on, at its default sound.
 #   <out>-off.png   one action switched off: its picker and play button dim.
 #   <out>-demo.png  the `?demo=1` page scripts/serve-sounds-demo.sh serves — the
-#                   poster for that live demo, since a still of a *sound* is only
-#                   ever an advert for pressing the button.
+#                   settings section, the three action triggers and the board of
+#                   every sound. The poster for that live demo, since a still of a
+#                   *sound* is only ever an advert for pressing the button.
 #
 # Usage: scripts/screenshot-sounds.sh [output.png]   (needs `bun install`)
 set -euo pipefail
@@ -34,8 +35,9 @@ await run(async (page) => {
   await page.setViewport({ width: 700, height: 600 });
   await page.setTheme();
   // The harness clicks through to the Sounds tab itself (ConfigWindow opens on
-  // Claude login) — wait for the rows rather than assuming that landed.
-  await page.waitFor(`document.querySelectorAll('.sound-row').length === 3`, {
+  // Claude login) — wait for the rows rather than assuming that landed. Narration
+  // shares .sound-row, hence the :not() — it is a fourth row, not a fourth action.
+  await page.waitFor(`document.querySelectorAll('.sound-row:not(.narration-row)').length === 3`, {
     what: 'the three sound rows',
   });
   await page.wait(250); // fonts
@@ -52,7 +54,7 @@ await run(async (page) => {
   // Uncheck the middle row (the agent's submission) to show the off state: the
   // switch remembers its sound, the picker and play button go inert.
   await page.evalJs(
-    `document.querySelectorAll('.sound-row')[1].querySelector('input[type=checkbox]').click(), null`,
+    `document.querySelectorAll('.sound-row:not(.narration-row)')[1].querySelector('input[type=checkbox]').click(), null`,
   );
   await page.waitFor(`document.querySelectorAll('.sound-row select[disabled]').length === 1`, {
     what: 'the picker to go disabled',
@@ -63,10 +65,10 @@ await run(async (page) => {
   // The live demo's own page, for its poster: same settings section plus the
   // buttons that stand in for the three actions.
   await page.navigate(`file://${process.env.HARNESS}?demo=1`);
-  await page.setViewport({ width: 940, height: 570 });
+  await page.setViewport({ width: 1460, height: 620 });
   await page.setTheme();
-  await page.waitFor(`document.querySelectorAll('.harness-triggers button').length === 3`, {
-    what: 'the demo trigger buttons',
+  await page.waitFor(`document.querySelectorAll('.harness-chips button').length === 52`, {
+    what: 'the demo trigger buttons and the board of every sound',
   });
   await page.wait(250);
   const clip = await page.clipOf('.harness-row', { pad: 0, scale: 2 });

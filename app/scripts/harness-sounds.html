@@ -4,8 +4,9 @@
   (ConfigSettings.tsx's ConfigWindow) on a stubbed IPC layer whose saveSettings
   really does persist and re-broadcast, opened on the Sounds section — see
   harness-sounds.tsx. `?demo=1` adds the three buttons that stand in for the
-  actions themselves, for scripts/serve-sounds-demo.sh (a sound is the one thing
-  a screenshot can't carry).
+  actions themselves plus a board of every sound in the palette, for
+  scripts/serve-sounds-demo.sh (a sound is the one thing a screenshot can't
+  carry).
   ./harness-sounds.bundle.js is built on the fly by scripts/screenshot-sounds.sh
   and scripts/serve-sounds-demo.sh (esbuild, gitignored); not checked in.
 -->
@@ -75,6 +76,57 @@
       }
       .harness-triggers button:hover {
         border-color: var(--accent);
+      }
+      /* The board of every sound, beside the triggers — same furniture, laid out
+         as chips per family so 26 of them stay scannable. */
+      .harness-board {
+        width: 470px;
+        flex: none;
+        font-size: 13px;
+        color: var(--text);
+      }
+      .harness-board h3 {
+        margin: 0 0 6px;
+        font-size: 13px;
+      }
+      .harness-board p {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .harness-family h4 {
+        margin: 0 0 6px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .harness-family {
+        margin-bottom: 12px;
+      }
+      .harness-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .harness-chips button {
+        padding: 5px 10px;
+        background: var(--panel2);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .harness-chips button:hover {
+        border-color: var(--accent);
+      }
+      .harness-chips button.is-last {
+        border-color: var(--accent);
+        color: var(--accent);
       }
     </style>
   </head>
