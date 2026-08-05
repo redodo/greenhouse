@@ -6300,15 +6300,19 @@ tr.hunk.gap-only td {
   display: flex;
   gap: 2px;
 }
-/* Tabs, not buttons: no border of their own, and the active one is joined to the
-   field below it by carrying the field's background up over the bar's edge. */
+/* Tabs, not buttons: no border on any side, not even a transparent one — the
+   shared `button:hover` rule below repaints whatever border a button has in
+   --accent, so a bottom edge kept only to be joined-or-invisible grew an orange
+   underline the moment the pointer crossed the tab. The active one is joined to
+   the field below it the way it always looked: it carries the field's background
+   down over the bar's edge, as the last 1px of its padding pulled back by the
+   negative margin. */
 .cb-tabs button {
   border: none;
-  border-bottom: 1px solid transparent;
   border-radius: 0;
   background: none;
   color: var(--muted);
-  padding: 7px 13px;
+  padding: 7px 13px 8px;
   font-size: 12px;
 }
 .cb-tabs button:hover:not(.active) {
@@ -6318,7 +6322,6 @@ tr.hunk.gap-only td {
   color: var(--text);
   font-weight: 600;
   background: var(--panel2);
-  border-bottom-color: var(--panel2);
   margin-bottom: -1px;
   box-shadow: inset -1px 0 0 var(--border);
 }
