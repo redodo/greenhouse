@@ -29,7 +29,7 @@ Greenhouse user should be able to configure too** — but routed through our thr
 scopes (global / project / request) and clamped by the sandbox trust boundary.
 
 Today we pass through almost none of that surface: the agent runs with a fixed
-flag set, one MCP server, one baked-in skill, and exactly two user-tunable knobs
+flag set, one MCP server, a few baked-in skills, and exactly two user-tunable knobs
 (`--model`, `--effort`). This doc maps the gap and proposes how to close it
 without weakening the sandbox.
 
@@ -149,8 +149,8 @@ podman exec -i -e HOME=/workspace/.home -w /workspace/repo <container> \
 | **effort** | `settings.effort` | — | `task.effort` → `--effort` | ✅ exposed |
 | **account** (credential) | `accounts.json` | — | `task.account_id` | ✅ exposed |
 | **MCP servers** | — | — | — | ⚙️ fixed: only `greenhouse-agent`, via `--mcp-config`; a repo's own `.mcp.json` is **not** passed |
-| **Skills** | baked `generate-checks` → `~/.claude/skills` (`entrypoint.sh`) | a repo's own `.claude/skills` works (auto-discovery) | — | ◑ partial: one global skill hardcoded; no UI |
-| **Image extension** | — | `.greenhouse/Containerfile` (base tip, `RUN/ENV/ARG/LABEL` only) | — | ✅ exposed (project, base-gated) |
+| **Skills** | baked `greenhouse-config`, `generate-checks`, `excalidraw` → `~/.claude/skills` (`entrypoint.sh`) | a repo's own `.claude/skills` works (auto-discovery) | — | ◑ partial: the global set is hardcoded in the image; no UI |
+| **Image extension** | — | `.greenhouse/Containerfile` (base tip, `RUN/COPY/ENV/ARG/LABEL` only) | — | ✅ exposed (project, base-gated) |
 | **CI checks** | — | `.greenhouse/checks.yaml` | — | ✅ exposed (project) |
 | **Context dirs** | — | `project.context_dirs` (default) | `task.context_dirs` → `/context/<name>:ro` | ✅ exposed |
 | **System prompt** | `settings.additionalPrompt` (append-only, §5) | — | — | ◑ partial: the guardrail text is a **hardcoded per-turn user message** (`prompts.js`), not `--append-system-prompt`; the repo's own [`CLAUDE.md`](../CLAUDE.md) is read naturally by the agent; the global setting appends house rules after the guardrails |
@@ -253,9 +253,9 @@ committed config read at the **base tip** (the repo's own `.mcp.json`, read from
 base rather than the task tree); Greenhouse routes them alongside ours.
 
 ### Skills — *expose (all three scopes), high value, cheap*
-Skills are just `SKILL.md` files and we already seed one. Expose:
+Skills are just `SKILL.md` files and we already seed a few. Expose:
 - **Global**: a managed set in Settings (drop files into the seeded
-  `~/.claude/skills`), beyond the single baked `generate-checks`.
+  `~/.claude/skills`), beyond the baked ones.
 - **Project**: a repo's `.claude/skills` already works; also honor
   `.greenhouse/skills/` (base-gated) for skills the *maintainer* wants every
   task to have without putting them in the repo's own tree.

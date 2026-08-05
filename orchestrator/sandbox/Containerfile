@@ -155,6 +155,14 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
 # ship their own .claude/skills). Baked in here and seeded into the agent's
 # persistent HOME by the entrypoint so Claude Code discovers them regardless of
 # which repo the task is working on:
+#   greenhouse-config — the `.greenhouse/` contract itself: what
+#                     Containerfile/lsp.json/checks.yaml mean, their exact
+#                     schemas, which ref each is read from, and the
+#                     /workspace-is-a-runtime-bind-mount trap. Nothing else in a
+#                     task's context describes the tool it is running inside, so
+#                     a request like "add LSP support for .py and .ts" had the
+#                     agent guess an lsp.json shape and then spend a round trip
+#                     asking the human for the format (as one request did).
 #   generate-checks — writes a `.greenhouse/checks.yaml` from a repo's existing
 #                     cloudbuild.yaml.
 #   excalidraw      — the `.excalidraw` scene schema (element types, fields,
