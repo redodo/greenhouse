@@ -97,6 +97,7 @@ const handlers = {
   listProjectPrs: (args) => orch.listProjectPrs(args),
   saveLastSelectedPr: ({ projectId, number }) => orch.saveLastSelectedPr(projectId, number),
   savePrListScroll: ({ projectId, scrollTop }) => orch.savePrListScroll(projectId, scrollTop),
+  saveLastSelectedPage: ({ projectId, page }) => orch.saveLastSelectedPage(projectId, page),
   listProjects: () => orch.listProjects(),
   getProject: ({ id }) => orch.getProject(id),
   createProject: (args) => orch.createProject(args),

@@ -76,7 +76,6 @@ function makeConfig(patch: Partial<Config['settings']>): Config {
       monoLigatures: true,
       devMode: false,
       lastProjectId: '',
-      lastProjectPage: 'requests',
       ...patch,
     },
   } as Config;
@@ -134,7 +133,7 @@ describe('grouped-density sidebar animations', () => {
       makeTask({ id: 't-attn', project_id: 'p1', waiting_for: 'human' }),
       makeTask({ id: 't-done', project_id: 'p1', lifecycle: 'MERGED' }),
     ];
-    const config = makeConfig({ lastProjectId: 'p1', lastProjectPage: 'requests' });
+    const config = makeConfig({ lastProjectId: 'p1' });
     const { emitEvent } = installApi({ tasks, projects: [p1], config });
 
     render(<App />);
@@ -185,7 +184,7 @@ describe('grouped-density sidebar animations', () => {
       makeTask({ id: 'p2-active', project_id: 'p2', lifecycle: 'AWAITING_REVIEW', run_state: 'running' }),
       makeTask({ id: 'p2-done', project_id: 'p2', lifecycle: 'MERGED' }),
     ];
-    const config = makeConfig({ lastProjectId: 'p1', lastProjectPage: 'requests' });
+    const config = makeConfig({ lastProjectId: 'p1' });
     installApi({ tasks, projects: [p1, p2], config });
 
     const animated: HTMLElement[] = [];

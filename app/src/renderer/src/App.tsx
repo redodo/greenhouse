@@ -84,6 +84,14 @@ function hasPrPage(p: Project | undefined): boolean {
   return !!(p?.github && p.github_prs_enabled);
 }
 
+// A project's remembered page (project.last_selected_page), for restoring it on
+// switch/relaunch: Requests for a project never visited, and for a stored key
+// this build no longer has.
+function rememberedPage(p: Project | undefined): ProjectPage {
+  const key = p?.last_selected_page;
+  return PROJECT_PAGES.some((page) => page.key === key) ? (key as ProjectPage) : 'requests';
+}
+
 // Parses a project's persisted codebase_expanded_dirs column (JSON array of
 // dir paths, or null before the first toggle) into the Set CodebaseTree wants.
 function parseExpandedDirs(raw: string | null | undefined): Set<string> {
@@ -581,8 +589,11 @@ export default function App(): React.ReactElement {
     },
     [clearPopReset],
   );
-  // Which project page the tab strip under the project title has selected.
-  const [projectPage, setProjectPage] = useState<ProjectPage>('requests');
+  // Which project page the tab strip under the project title has selected —
+  // per project, restored from project.last_selected_page below (like `selected`
+  // and `selectedPr` are), so switching projects lands on that project's own
+  // page rather than carrying one page across all of them.
+  const [selectedPage, setSelectedPage] = useState<ProjectPage>('requests');
   // Which PR the GitHub PRs page has open, per project (restored below like
   // `selected` is for requests).
   const [selectedPr, setSelectedPr] = useState<number | null>(null);
@@ -623,7 +634,7 @@ export default function App(): React.ReactElement {
   // slides the two swapped projects past each other instead of snapping.
   const railProjectsRef = useRef<HTMLDivElement>(null);
   // Guards the settings-save effect below from firing (and clobbering the
-  // persisted lastProjectId/lastProjectPage with pre-load defaults) before
+  // persisted lastProjectId with a pre-load default) before
   // the startup config fetch below has applied the restored values.
   const settingsLoaded = useRef(false);
 
@@ -718,6 +729,7 @@ export default function App(): React.ReactElement {
   // whichever request was last open in the target project, if it's still around.
   const selectProject = (id: string) => {
     setSelectedProject(id);
+    setSelectedPage(rememberedPage(projects[id]));
     setSelectedPr(projects[id]?.last_selected_pr ?? null);
     const remembered = projects[id]?.last_selected_task_id;
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
@@ -745,9 +757,9 @@ export default function App(): React.ReactElement {
     };
     // Loaded together: restoring the opened project/task needs the task/project
     // maps (to validate the persisted ids still exist, and to read each
-    // project's own last_selected_task_id/list_scroll) alongside the config's
-    // lastProjectId/lastProjectPage — those two are the only part of "the
-    // opened page" that isn't any single task/project's own data.
+    // project's own last_selected_task_id/last_selected_page/list_scroll)
+    // alongside the config's lastProjectId — the only part of "the opened page"
+    // that isn't any single task/project's own data.
     Promise.all([window.api.listTasks(), window.api.listProjects(), window.api.getConfig()]).then(
       ([taskList, projectList, cfg]) => {
         const tmap: Record<string, Task> = {};
@@ -767,20 +779,18 @@ export default function App(): React.ReactElement {
         applyProjectIconAnim(cfg);
         applyNarrationSettings(cfg.settings);
 
-        const { lastProjectId, lastProjectPage } = cfg.settings;
+        const { lastProjectId } = cfg.settings;
         const restoredProject = lastProjectId && pmap[lastProjectId] ? lastProjectId : (projectList[0]?.id ?? null);
         setSelectedProject(restoredProject);
         const remembered = restoredProject ? pmap[restoredProject].last_selected_task_id : null;
         if (restoredProject && remembered && tmap[remembered]?.project_id === restoredProject) {
           setSelected(remembered);
         }
-        if (PROJECT_PAGES.some((p) => p.key === lastProjectPage)) {
-          setProjectPage(lastProjectPage as ProjectPage);
-        }
         if (restoredProject && pmap[restoredProject].list_scroll != null) {
           listScrollMemory.current[restoredProject] = pmap[restoredProject].list_scroll!;
         }
         if (restoredProject) {
+          setSelectedPage(rememberedPage(pmap[restoredProject]));
           setSelectedPr(pmap[restoredProject].last_selected_pr ?? null);
           setCodebaseFile(pmap[restoredProject].codebase_active_file ?? null);
           setCodebaseExpanded(parseExpandedDirs(pmap[restoredProject].codebase_expanded_dirs));
@@ -871,6 +881,15 @@ export default function App(): React.ReactElement {
     () => PROJECT_PAGES.filter((p) => p.key !== 'prs' || hasPrPage(currentProject)),
     [currentProject],
   );
+  // The page actually shown. Normally just `selectedPage`, but a page can go away
+  // under you — turning a project's GitHub PRs toggle off while that page is open —
+  // and a page that isn't shown must not stay selected either. Derived rather than
+  // corrected in an effect, so the project keeps remembering where it was left and
+  // returns there if the toggle comes back on. (Switching projects can't get here:
+  // selectProject restores that project's own remembered page.)
+  const projectPage: ProjectPage = visiblePages.some((p) => p.key === selectedPage)
+    ? selectedPage
+    : 'requests';
   // Which projects have at least one task an agent is actively working on right
   // now (same running-and-not-paused test that shows the per-task spinner) —
   // their rail avatar morphs with the selected loader instead of sitting still.
@@ -900,7 +919,7 @@ export default function App(): React.ReactElement {
   // state machine only ever has room for one at a time.
   const requestNewTask = () => {
     if (!selectedProject) return;
-    setProjectPage('requests');
+    setSelectedPage('requests');
     const cur = selected ? tasks[selected] : undefined;
     if (cur && isEmptyDraft(cur, projects[cur.project_id])) return;
     window.api.createDraft(selectedProject).then((id) => {
@@ -1105,31 +1124,11 @@ export default function App(): React.ReactElement {
       if (i < 0) return;
       const next = e.key === 'l' || e.key === 'ArrowRight' ? i + 1 : i - 1;
       if (next < 0 || next >= visiblePages.length) return;
-      setProjectPage(visiblePages[next].key);
+      setSelectedPage(visiblePages[next].key);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [projectPage, visiblePages]);
-
-  // A page can go away under you: switching to a project that doesn't have it, or
-  // turning its toggle off while it's open. A page that isn't shown must not stay
-  // *selected*, since `projectPage` is one global value (persisted as
-  // settings.lastProjectPage) rather than per project. Both ways in want the same
-  // fallback, and the switching one is the easy one to miss.
-  //
-  // TODO: make the selected page per project instead. Default to Requests for a
-  // project never visited, and otherwise restore whichever page that project was
-  // last left on: a `project.last_selected_page` column alongside
-  // last_selected_task_id / last_selected_pr, replacing the global
-  // settings.lastProjectPage. That is worth having for its own sake, since
-  // switching projects should put you back where you were in *that* project rather
-  // than carry one page across all of them, and it dissolves this effect as a side
-  // effect: a page a project doesn't have is never a page it was last left on.
-  useEffect(() => {
-    if (selectedProject && !visiblePages.some((p) => p.key === projectPage)) {
-      setProjectPage('requests');
-    }
-  }, [projectPage, selectedProject, visiblePages]);
 
   // Remember which PR is open, for this project and across restarts — same shape
   // as the last-selected-request effect above.
@@ -1142,6 +1141,20 @@ export default function App(): React.ReactElement {
     });
     window.api.saveLastSelectedPr(selectedProject, selectedPr);
   }, [selectedPr, selectedProject]);
+
+  // Remember which page this project's tab strip is on, in the project row so an
+  // app restart reopens it too — same shape as the two effects around it. Stores
+  // `selectedPage`, not the possibly-fallen-back `projectPage`: a page hidden by a
+  // toggle is still where the project was left.
+  useEffect(() => {
+    if (!selectedProject) return;
+    setProjects((prev) => {
+      const p = prev[selectedProject];
+      if (!p || (p.last_selected_page ?? 'requests') === selectedPage) return prev;
+      return { ...prev, [selectedProject]: { ...p, last_selected_page: selectedPage } };
+    });
+    window.api.saveLastSelectedPage(selectedProject, selectedPage);
+  }, [selectedPage, selectedProject]);
 
   // Keep the selected request visible in the sidebar list, e.g. after j/k or
   // Ctrl+↑/↓ moves the selection off-screen. No smooth animation — instant jump.
@@ -1268,14 +1281,15 @@ export default function App(): React.ReactElement {
     [selectedProject],
   );
 
-  // Persist which project/tab is open — the one part of "the opened page"
-  // that isn't any single task/project's own data (see settings.js) — gated
+  // Persist which project is open — the one part of "the opened page" that
+  // isn't any single task/project's own data (see settings.js; the page within
+  // the project is project.last_selected_page) — gated
   // on settingsLoaded so this doesn't overwrite the persisted values with
   // pre-load defaults while the startup fetch above is still in flight.
   useEffect(() => {
     if (!settingsLoaded.current) return;
-    window.api.saveSettings({ lastProjectId: selectedProject ?? '', lastProjectPage: projectPage });
-  }, [selectedProject, projectPage]);
+    window.api.saveSettings({ lastProjectId: selectedProject ?? '' });
+  }, [selectedProject]);
 
   // Keyboard: 'r' opens a new request, 'c' opens the Config panel (both
   // ignored while typing), Ctrl/⌘-W closes.
@@ -1408,7 +1422,7 @@ export default function App(): React.ReactElement {
                 key={p.key}
                 className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
                 title={p.label}
-                onClick={() => setProjectPage(p.key)}
+                onClick={() => setSelectedPage(p.key)}
               >
                 <p.icon />
                 <span className="project-tab-label">{p.label}</span>

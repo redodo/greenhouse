@@ -153,7 +153,10 @@ one blob:
   pane, an absolute top-anchored offset — not distance-from-bottom, which
   would keep shifting an already-scrolled view whenever content anywhere in
   the pane expands), `project.list_scroll` (request list),
-  `project.last_selected_task_id` (per `last_used_branch`'s precedent). The
+  `project.last_selected_task_id` (per `last_used_branch`'s precedent),
+  `project.last_selected_page` (which of the project's pages — Requests /
+  GitHub PRs / Codebase — its tab strip was last on; null = never visited,
+  which reads as Requests). The
   Codebase tab's own "where you left off" — expanded directories in the tree,
   the active file, and its scroll offset — follows the same rule, also on the
   project row: `project.codebase_expanded_dirs` (JSON array of expanded dir
@@ -162,9 +165,12 @@ one blob:
   arrive for free the next time that row is fetched (`getTask`/`listTasks`,
   `getProject`/`listProjects`), so there's no separate read to race against
   the row's own load.
-- Which project/tab is currently open isn't any one row's data, so it stays in
-  `settings.js`'s JSON file (`lastProjectId`/`lastProjectPage`) alongside the
-  other app-level preferences (`diffLayout` etc.).
+- Which *project* is currently open isn't any one row's data, so it stays in
+  `settings.js`'s JSON file (`lastProjectId`) alongside the other app-level
+  preferences (`diffLayout` etc.). The page *within* a project is that
+  project's own data, hence the column above rather than a second setting
+  here: one global page carried the previous project's page across on every
+  switch.
 
 Scroll writes are debounced client-side (a tick fires well above 60Hz); the
 rest are plain writes on the discrete user action that changes them.

@@ -404,6 +404,13 @@ const MIGRATIONS = [
   // (last_selected_task_id / list_scroll), for the PR list.
   ['project', 'last_selected_pr', 'INTEGER'],
   ['project', 'pr_list_scroll', 'INTEGER'],
+  // Which of the project's pages (app PROJECT_PAGES: requests/prs/codebase) its
+  // tab strip was last left on — per project for the same reason as the columns
+  // above, so switching projects returns you to that project's own page instead
+  // of carrying one page across all of them. Null = never visited, which the
+  // renderer reads as Requests. Stored opaquely: a key we no longer know falls
+  // back there too.
+  ['project', 'last_selected_page', 'TEXT'],
 ];
 
 function migrate(db) {

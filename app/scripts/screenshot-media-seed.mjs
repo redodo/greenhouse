@@ -124,7 +124,6 @@ fs.writeFileSync(
   path.join(dir, 'settings.json'),
   JSON.stringify({
     lastProjectId: 'proj-media',
-    lastProjectPage: 'requests',
     theme: 'blue',
     mode: 'dark',
   }),

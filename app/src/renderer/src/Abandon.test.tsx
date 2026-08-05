@@ -16,7 +16,7 @@ import { makeProject, makeTask } from './test-fixtures';
 
 const CONFIG = {
   accounts: [],
-  settings: { lastProjectId: 'p1', lastProjectPage: 'requests', loadingIndicator: 'morph' },
+  settings: { lastProjectId: 'p1', loadingIndicator: 'morph' },
 } as unknown as Config;
 
 function installApi(tasks: Task[] = [], projects: Project[] = []) {

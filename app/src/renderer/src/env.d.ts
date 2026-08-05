@@ -343,6 +343,7 @@ export type Project = {
   github_prs_enabled: number; // 0/1 — show the GitHub PRs page (ANDed with `github` below)
   last_selected_pr: number | null; // last PR open in this project
   pr_list_scroll: number | null; // PR-list scrollTop, restored across restarts
+  last_selected_page: string | null; // page this project's tab strip was last on (App.tsx PROJECT_PAGES key); null = never visited -> Requests
   // The project's repo as a GitHub repo, parsed from `remote.origin.url`, or null
   // when it isn't on GitHub — computed per read rather than stored, and what
   // decides whether the GitHub PRs page exists at all.
@@ -650,7 +651,6 @@ export type AppSettings = {
   devMode: boolean;
   heapSnapshotOnOom: boolean;
   lastProjectId: string;
-  lastProjectPage: string;
 };
 
 export type Config = {
@@ -761,6 +761,7 @@ declare global {
       listProjectPrs(projectId: string, opts?: { limit?: number; refresh?: boolean }): Promise<PrList>;
       saveLastSelectedPr(projectId: string, number: number | null): Promise<void>;
       savePrListScroll(projectId: string, scrollTop: number): Promise<void>;
+      saveLastSelectedPage(projectId: string, page: string): Promise<void>;
       moveProject(id: string, direction: number): Promise<void>;
       deleteProject(id: string): Promise<boolean>;
       listProjectMemories(projectId: string): Promise<ProjectMemory[]>;

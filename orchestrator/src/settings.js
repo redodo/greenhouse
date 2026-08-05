@@ -3,10 +3,11 @@ import path from 'node:path';
 
 // User-configurable app defaults (Configuration modal), persisted as a small
 // JSON file — analogous to the token file, but for non-secret preferences.
-// lastProjectId/lastProjectPage also live here rather than a DB table: unlike
-// scroll positions and last-open-task (which belong to a specific task/project
-// row, see task.scroll_top / project.list_scroll / project.last_selected_task_id),
-// "which project's nav-rail icon was last active" isn't any one row's data.
+// lastProjectId also lives here rather than a DB table: unlike scroll positions,
+// last-open-task and last-open-page (which belong to a specific task/project row,
+// see task.scroll_top / project.list_scroll / project.last_selected_task_id /
+// project.last_selected_page), "which project's nav-rail icon was last active"
+// isn't any one row's data.
 const DEFAULTS = {
   baseDir: '',
   model: '',
@@ -74,9 +75,8 @@ const DEFAULTS = {
   // it only takes effect on the next launch.
   heapSnapshotOnOom: false,
   lastProjectId: '',
-  lastProjectPage: 'requests',
   // Which Claude Code CLI version the sandbox image installs — not a
-  // Configuration-modal field, same as lastProjectId/lastProjectPage above.
+  // Configuration-modal field, same as lastProjectId above.
   // Resolved from npm's `latest` once, the first time an image is built
   // (Orchestrator#claudeCodeVersion), and thereafter changed only by the
   // sidebar's "Update Claude Code" action (Orchestrator#updateClaudeCode): the

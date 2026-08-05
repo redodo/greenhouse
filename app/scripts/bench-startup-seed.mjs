@@ -110,7 +110,7 @@ for (let i = 0; i < 12; i++) {
 
 fs.writeFileSync(
   path.join(dir, 'settings.json'),
-  JSON.stringify({ lastProjectId: 'proj-greenhouse', lastProjectPage: 'requests', theme: 'blue', mode: 'dark' }),
+  JSON.stringify({ lastProjectId: 'proj-greenhouse', theme: 'blue', mode: 'dark' }),
 );
 db.close();
 console.error(`seeded ${dbPath} (${(fs.statSync(dbPath).size / 1024 / 1024).toFixed(1)} MB)`);

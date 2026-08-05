@@ -2484,6 +2484,14 @@ export class Orchestrator extends EventEmitter {
       .run(number == null ? null : Number(number), now(), projectId);
   }
 
+  // Which page (Requests / GitHub PRs / Codebase) this project's tab strip was
+  // last left on. The key is the renderer's (PROJECT_PAGES) and is stored
+  // opaquely — one we no longer know falls back to Requests there, the same way
+  // codebase_metric's does.
+  saveLastSelectedPage(projectId, page) {
+    this.db.prepare(`UPDATE project SET last_selected_page=? WHERE id=?`).run(page || null, projectId);
+  }
+
   savePrListScroll(projectId, scrollTop) {
     this.db
       .prepare(`UPDATE project SET pr_list_scroll=?, updated_at=? WHERE id=?`)

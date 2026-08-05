@@ -26,7 +26,7 @@ function makeTask(overrides: Partial<Task> & { id: string }): Task {
 
 const CONFIG = {
   accounts: [],
-  settings: { lastProjectId: 'p1', lastProjectPage: 'requests', loadingIndicator: 'morph' },
+  settings: { lastProjectId: 'p1', loadingIndicator: 'morph' },
 } as unknown as Config;
 
 // What the orchestrator actually puts on the wire for a task whose only change is

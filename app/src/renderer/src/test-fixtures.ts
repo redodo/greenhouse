@@ -235,6 +235,7 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     github_prs_enabled: 1,
     last_selected_pr: null,
     pr_list_scroll: null,
+    last_selected_page: null,
     // On GitHub by default, so the GitHub PRs page is exercised by the fixture the
     // way a real project would have it; pass `github: null` for the other case.
     github: { host: 'github.com', owner: 'you', repo: 'greenhouse', slug: 'github.com/you/greenhouse' },
@@ -278,7 +279,6 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     devMode: false,
     heapSnapshotOnOom: false,
     lastProjectId: '',
-    lastProjectPage: '',
     ...overrides,
   };
 }
