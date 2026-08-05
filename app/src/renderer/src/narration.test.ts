@@ -151,7 +151,7 @@ describe('narrate', () => {
   it('speaks at the volume that was set, and at the shipped level until one is', async () => {
     const audio = installAudio();
     installApi();
-    const { narrate, applyNarrationSettings } = await freshNarration();
+    const { narrate, applyNarrationSettings, narrationGain } = await freshNarration();
     applyNarrationSettings({ narrationEnabled: true });
 
     // The last gain node made is this line's own — the first one is sounds.ts's
@@ -160,7 +160,10 @@ describe('narrate', () => {
 
     narrate('readyForReview', 'Narrator support');
     await vi.waitFor(() => expect(audio.played).toHaveLength(1));
-    expect(spoken()).toBe(0.8);
+    // The slider position is a perceptual one, so what reaches the gain node is
+    // the amplitude it stands for, not the position itself.
+    expect(spoken()).toBeCloseTo(narrationGain(0.8), 6);
+    expect(spoken()).toBeLessThan(0.8);
 
     // A level the human moved the slider to — including all the way down, which
     // is a volume of zero rather than the default creeping back in.
@@ -168,6 +171,21 @@ describe('narrate', () => {
     narrate('failed', 'Narrator support');
     await vi.waitFor(() => expect(audio.played).toHaveLength(2));
     expect(spoken()).toBe(0);
+
+    // Full is full: the taper only bends the travel between the ends.
+    applyNarrationSettings({ narrationEnabled: true, narrationVolume: 1 });
+    narrate('failed', 'Narrator support');
+    await vi.waitFor(() => expect(audio.played).toHaveLength(3));
+    expect(spoken()).toBe(1);
+  });
+
+  it('halves the perceived loudness halfway down the slider', async () => {
+    const { narrationGain } = await freshNarration();
+    // Stevens' law: half as loud is about -10 dB, an amplitude of ~0.32. That is
+    // the whole point of the taper, so it gets its own assertion rather than
+    // riding on the exponent's spelling.
+    expect(narrationGain(0.5)).toBeCloseTo(0.315, 2);
+    expect(narrationGain(0.25)).toBeCloseTo(0.315 ** 2, 2);
   });
 
   it('waits out the sound it follows before speaking', async () => {

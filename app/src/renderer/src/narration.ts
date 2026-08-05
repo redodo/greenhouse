@@ -43,17 +43,32 @@ export const NARRATION_SPEEDS: { value: number; label: string }[] = [
   { value: 1.3, label: '1.3×' },
 ];
 
-// How loud the voice is, 0–1, as the human set it (Configuration → Sounds and
-// narrator). Its own gain node rather than sounds.ts's master gain — the voice is
+// How loud the voice is, as the human set it (Configuration → Sounds and
+// narrator): a 0–1 slider position, turned into an amplitude by `narrationGain`
+// below. Its own gain node rather than sounds.ts's master gain — the voice is
 // a lot louder than a two-oscillator chime at the same gain, so the two are set
 // by ear against each other, and this slider moves only the speech. The default
-// is the level narration shipped at.
+// is roughly the level narration shipped at.
 export const DEFAULT_NARRATION_VOLUME = 0.8;
 
 export function clampVolume(v: unknown): number {
   const n = Number(v);
   if (!Number.isFinite(n)) return DEFAULT_NARRATION_VOLUME;
   return Math.min(1, Math.max(0, n));
+}
+
+// The slider is a position, not an amplitude. Loudness grows with roughly the
+// 0.6th power of amplitude (Stevens' law: -10 dB, an amplitude of 0.32, is what
+// sounds like "half as loud"), so a slider handed straight to a gain node feels
+// wrong in both directions: the top half of its travel barely gets quieter, and
+// everything audibly quiet is crammed into the last centimetre. Raising the
+// position to 1/0.6 undoes that curve, so halfway up the slider sounds half as
+// loud, and each equal step down is the same drop in dB-ish terms.
+const VOLUME_EXPONENT = 5 / 3;
+
+export function narrationGain(v: unknown): number {
+  const position = clampVolume(v);
+  return position ** VOLUME_EXPONENT;
 }
 // A beat between the sound ending and the voice starting — back to back, the
 // jingle's tail sounds like the first syllable.
@@ -132,7 +147,7 @@ export function speakNarration(
 ): Promise<void> {
   const said = { voice: opts.voice ?? voice, speed: opts.speed ?? speed };
   // Loudness is ours, not piper's — it never reaches the host.
-  const gain = opts.volume === undefined ? volume : clampVolume(opts.volume);
+  const gain = narrationGain(opts.volume === undefined ? volume : opts.volume);
   const wav = Promise.resolve(window.api.narrate?.(text, said) ?? null).catch(() => null);
   const notBefore = Date.now() + afterMs;
   queue = queue.then(async () => {

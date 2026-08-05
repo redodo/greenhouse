@@ -55,9 +55,10 @@ const DEFAULTS = {
   // list — it owns which voices are offered, and falls back to its own default
   // (this one) for an id it doesn't know, so this staying still while that list
   // moves is safe. The rate is a multiplier piper takes as its inverse
-  // (--length_scale); 1 is the voice's own pacing. The volume is 0–1, applied by
-  // the renderer as the speech's own gain (not piper's business, and not the UI
-  // sounds' level): 0.8 is what narration shipped at, and 0 is silent.
+  // (--length_scale); 1 is the voice's own pacing. The volume is a 0–1 slider
+  // position the renderer tapers into the speech's own gain (not piper's
+  // business, and not the UI sounds' level): 0.8 is about what narration shipped
+  // at, and 0 is silent.
   narrationEnabled: false,
   narrationVoice: 'en_GB-alba-medium',
   narrationSpeed: 1,
