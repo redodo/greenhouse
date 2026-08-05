@@ -389,6 +389,53 @@ describe('mdToHtml file attachments', () => {
   });
 });
 
+// An audio/video attachment (mcp-contract.md §7 "Audio & video"): a clip the
+// agent copied out into `attachment://media/<uuid>.<ext>`, or one the human
+// dropped into a compose box (the `file` bucket). Either way it must render as a
+// real player rather than the inert file chip or a broken <img> — the extension,
+// not the bucket, is what decides, and both the image and the link form of the
+// reference are accepted.
+describe('mdToHtml media attachments', () => {
+  it('plays a video written in the image form', () => {
+    const html = mdToHtml('Recorded it: ![the flow](attachment://media/abc-123.webm)');
+    expect(html).toContain(
+      '<video class="md-media-player" controls preload="metadata" ' +
+        'src="attachment://media/abc-123.webm"></video>',
+    );
+    expect(html).toContain('md-media-video');
+    expect(html).toContain('<span class="md-media-name">the flow</span>');
+    expect(html).not.toContain('<img');
+  });
+
+  it('plays a clip written in the link form, labelled with the link text', () => {
+    const html = mdToHtml('[narration.wav](attachment://media/abc-123.wav)');
+    expect(html).toContain('md-media-audio');
+    expect(html).toContain('<audio class="md-media-player" controls preload="metadata"');
+    expect(html).toContain('<span class="md-media-name">narration.wav</span>');
+    expect(html).not.toContain('md-file-chip');
+  });
+
+  it('plays a human-dropped mp3 out of the shared file bucket', () => {
+    const html = mdToHtml('[voice.mp3](attachment://file/abc-123.mp3)');
+    expect(html).toContain('md-media-audio');
+    expect(html).toContain('src="attachment://file/abc-123.mp3"');
+    expect(html).not.toContain('md-file-chip');
+  });
+
+  it('renders a caption-less reference as the player alone', () => {
+    const html = mdToHtml('![](attachment://media/abc-123.mp3)');
+    expect(html).toContain('<audio class="md-media-player"');
+    expect(html).not.toContain('md-media-name');
+  });
+
+  it('leaves any other file type to the chip, and any other scheme alone', () => {
+    expect(mdToHtml('[clip.mov](attachment://file/abc-123.mov)')).toContain('md-file-chip');
+    // No network media either — same rule the review's images follow.
+    expect(mdToHtml('[clip](https://example.com/a.mp3)')).toContain('<a href=');
+    expect(mdToHtml('[clip](https://example.com/a.mp3)')).not.toContain('<audio');
+  });
+});
+
 // A Markdown doc reference (mcp-contract.md §7): the agent linked a `.md` file in
 // the repo, the orchestrator snapshotted it into the attachments store and rewrote
 // the link to `[label](attachment://doc/<uuid>.md "repo/path.md")`. It must render

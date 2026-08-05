@@ -6609,6 +6609,54 @@ tr.hunk.gap-only td {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* An audio/video attachment in a message (markdown.tsx's mediaHtml): the file
+   chip's card, with the browser's own player in it instead of just a name. All
+   spans, because this can sit inside a paragraph — a <div> there ends the <p>
+   early and splits the sentence around it — so the block layout is CSS's. */
+.md-media {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel2);
+  vertical-align: middle;
+}
+/* A video sizes to the message column, but is capped in height so a tall or
+   large recording doesn't swallow the conversation — the aspect ratio is the
+   element's own, so the two bounds together just fit it in the box. An audio bar
+   is given a comfortable reading width rather than the 300px Chromium defaults
+   to. */
+.md-media-video .md-media-player {
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 4px;
+  background: #000;
+}
+.md-media-audio .md-media-player {
+  width: 340px;
+  max-width: 100%;
+}
+/* The controls are Chromium's own, and the only say we get over them is
+   `color-scheme` — without it an audio bar renders as a bright white pill in the
+   middle of a dark message. Dark is the app's default (see the top of this file),
+   so light mode is the override, exactly as everywhere else here. */
+.md-media-player {
+  color-scheme: dark;
+}
+[data-mode='light'] .md-media-player {
+  color-scheme: light;
+}
+.md-media-name {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* A Markdown doc reference in a message (markdown.tsx's docRef): reads as an
    ordinary inline link (same `.md a` accent + underline) with a doc icon in
    front of it, not as a chip or a button — clicking it opens the doc rendered in

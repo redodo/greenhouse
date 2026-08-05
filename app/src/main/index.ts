@@ -15,10 +15,17 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
+import { Readable } from 'stream';
 import icon from '../../resources/icon.png?asset';
 import { DIAGNOSTIC_DIR, OrchestratorClient, ServerExit } from './orchestrator-client';
 import { resolveHomeDir } from './home-dir';
-import { ATTACHMENT_MIME, attachmentFile, attachmentsDir, imageBytes } from './attachment-store';
+import {
+  ATTACHMENT_MIME,
+  attachmentFile,
+  attachmentsDir,
+  imageBytes,
+  parseRange,
+} from './attachment-store';
 import { defaultTerminalCommand, launchTerminal } from './terminal';
 import {
   installNarration,
@@ -109,8 +116,18 @@ const singleInstanceLock: Promise<boolean> = new Promise((resolve) => {
 // `attachment:` scheme so the renderer's <img> can load one straight from disk
 // under the img-src CSP — no base64 inlined in the DB or the IPC payload. Must
 // be registered before app-ready.
+//
+// `stream` is what lets an audio/video attachment play (mcp-contract.md §7
+// "Audio & video"): `<video>`/`<audio>` assume a protocol *buffers* its whole
+// response unless told otherwise, and a `protocol.handle` response is a stream —
+// so without this flag Chromium hands the media stack something it doesn't
+// expect and every clip fails with a bare "Format error", metadata and all,
+// however right the file and its Content-Type are.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'attachment', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  {
+    scheme: 'attachment',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+  },
 ]);
 
 let client: OrchestratorClient | null = null;
@@ -557,14 +574,29 @@ app.whenReady().then(async () => {
   app.dock?.setIcon(icon);
 
   // Serve attachment://img/<name> from the attachments store (attachmentFile
-  // above is what keeps `<name>` from escaping it).
+  // above is what keeps `<name>` from escaping it), streamed off disk and
+  // honouring a byte range — which is what an audio/video attachment's player
+  // needs to know a clip's duration and to seek in it (parseRange). An <img>
+  // never sends a Range and just gets the whole file, as it always did.
   protocol.handle('attachment', async (request) => {
     try {
       const file = attachmentFile(request.url);
       if (!file) return new Response(null, { status: 400 });
-      const data = await fs.promises.readFile(file);
       const mime = ATTACHMENT_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-      return new Response(new Uint8Array(data), { headers: { 'Content-Type': mime } });
+      const { size } = await fs.promises.stat(file);
+      const range = parseRange(request.headers.get('Range'), size);
+      const body = Readable.toWeb(
+        fs.createReadStream(file, range ? { start: range.start, end: range.end } : {}),
+      ) as ReadableStream<Uint8Array>;
+      return new Response(body, {
+        status: range ? 206 : 200,
+        headers: {
+          'Content-Type': mime,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(range ? range.end - range.start + 1 : size),
+          ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } : {}),
+        },
+      });
     } catch {
       return new Response(null, { status: 404 });
     }

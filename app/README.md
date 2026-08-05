@@ -209,6 +209,27 @@ still read Ctrl — and prints the card's
 scrollHeight/clientHeight, so a shortcut added to `shortkeys.ts` that no longer
 fits shows up here instead of as a silently clipped last section.
 
+`screenshot-media.sh` boots the real app too, and for the same kind of reason:
+its subject is an **audio/video attachment playing in a message**
+(`design/mcp-contract.md` §7 "Audio & video"), and the whole path worth checking
+lives outside the renderer — the main process serving
+`attachment://media/<uuid>.<ext>` off disk with a media MIME and a byte range, the
+window's own `media-src` CSP, and Chromium's media stack accepting it.
+
+```sh
+bash scripts/screenshot-media.sh out.png   # + out-playing.gif (all three clips mid-playback)
+```
+
+It seeds a throwaway `HOME` (`scripts/screenshot-media-seed.mjs`: a real
+orchestrator DB plus a webm/wav/mp3 made on the spot with `ffmpeg` — no fixture
+bytes checked in) and then **asserts** rather than just shooting: every player has
+to reach `readyState >= 1`, report a real `duration` (a video its `videoWidth`
+too), advance its `currentTime` under `play()`, and land a seek. That matters
+because the failure mode here is invisible in a still — before the `attachment:`
+scheme was given Electron's `stream` privilege every clip failed with a bare
+"Format error", and a screenshot of an unloaded player looks like a screenshot of
+a working one.
+
 ## Recording a UI animation (headless)
 
 ```sh

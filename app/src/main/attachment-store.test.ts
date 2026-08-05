@@ -41,6 +41,34 @@ describe('attachmentFile', () => {
   });
 });
 
+// What the `attachment:` handler answers a player's Range header with — the
+// difference between a clip that seeks and reports its duration and one that
+// merely plays (mcp-contract.md §7 "Audio & video").
+describe('parseRange', () => {
+  it('reads the three single-range forms a media element sends', () => {
+    expect(store.parseRange('bytes=0-', 1000)).toEqual({ start: 0, end: 999 });
+    expect(store.parseRange('bytes=200-399', 1000)).toEqual({ start: 200, end: 399 });
+    expect(store.parseRange('bytes=-100', 1000)).toEqual({ start: 900, end: 999 });
+    expect(store.parseRange(' bytes=500-100000 ', 1000)).toEqual({ start: 500, end: 999 });
+  });
+
+  it('falls back to the whole file for no range, or one no player would send', () => {
+    for (const header of [
+      null,
+      undefined,
+      '',
+      'bytes=-',
+      'bytes=1000-',
+      'bytes=400-200',
+      'bytes=0-10, 20-30',
+      'items=0-10',
+      'bytes=abc-def',
+    ]) {
+      expect(store.parseRange(header, 1000), String(header)).toBeNull();
+    }
+  });
+});
+
 describe('imageBytes', () => {
   it('decodes an inline data: URI, mapping the subtype to a file extension', async () => {
     const bytes = Buffer.from([1, 2, 3, 4]);

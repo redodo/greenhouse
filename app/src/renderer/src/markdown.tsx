@@ -98,6 +98,39 @@ function imgHtml(src: string, alt: string): string {
 }
 const brokenImg = (msg: string): string => `<span class="md-broken-img">⚠ ${msg}</span>`;
 
+// --- audio & video ----------------------------------------------------------
+// An audio or video attachment (mcp-contract.md §7): a clip the agent saved in
+// its container and referenced either as a Markdown image (`![demo](…webm)`) or
+// as a plain Markdown link (`[demo.webm](…webm)`) — the orchestrator copied it
+// out into `attachment://media/<uuid>.<ext>` (attachments.js), and a human's own
+// dropped `.mp3` arrives in the `file` bucket the same way. Both render as a
+// player here: no download step, no external app, and nothing decoded in JS —
+// the element streams the bytes the `attachment:` protocol serves (main/index.ts,
+// matched by the `media-src 'self' attachment:` CSP).
+//
+// `preload="metadata"` so a conversation with several clips in it costs their
+// durations rather than their bytes on render; the label (the link text, or an
+// image reference's alt) rides above the controls, since a bare audio bar is
+// otherwise unidentifiable when a message carries two of them.
+const MEDIA_KIND: Record<string, 'audio' | 'video'> = {
+  webm: 'video',
+  mp3: 'audio',
+  wav: 'audio',
+};
+const MEDIA_HREF = /^attachment:\/\/[^/]+\/[^/]+\.(webm|mp3|wav)$/i;
+
+function mediaHtml(src: string, label: string): string {
+  const ext = src.slice(src.lastIndexOf('.') + 1).toLowerCase();
+  const tag = MEDIA_KIND[ext] ?? 'audio';
+  const e = escapeHtml;
+  return (
+    `<span class="md-media md-media-${tag}">` +
+    (label ? `<span class="md-media-name">${e(label)}</span>` : '') +
+    `<${tag} class="md-media-player" controls preload="metadata" src="${e(src)}"></${tag}>` +
+    `</span>`
+  );
+}
+
 // A regular-file attachment (mcp-contract.md §7): the human attached a
 // non-image file, serialized as a Markdown *link* (not an image) whose target is
 // an inline `data:` URI (or an `attachment://` URL). It has no preview — render
@@ -333,6 +366,10 @@ class AppRenderer extends Renderer {
   override image(token: Tokens.Image): string {
     const { href, text } = token;
     const images = this.opts?.images;
+    // A clip written in the image form is a player, not an image — claimed
+    // first, since the attachment branch below would take it and render a
+    // broken <img>.
+    if (MEDIA_HREF.test(href)) return mediaHtml(href, text);
     if (images && DOC_IMAGE_HREF.test(href)) return docImageHtml(href, text, images);
     if (/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(href) || href.startsWith('attachment://'))
       return imgHtml(href, text);
@@ -363,6 +400,10 @@ class AppRenderer extends Renderer {
     // be openable — the chip becomes a button onto the drawing editor
     // (drawing.tsx). Claimed before the inert file chip, which would take it.
     if (isDrawingUrl(href)) return drawingChipHtml(href, label.html, label.text);
+    // An audio/video attachment plays where it's written, whichever form it was
+    // written in (mediaHtml). Claimed before the inert file chip, which a
+    // human's dropped `.mp3` would otherwise land in.
+    if (MEDIA_HREF.test(href)) return mediaHtml(href, label.text);
     if (href.startsWith('data:') || href.startsWith('attachment://')) return fileChip(label);
     if (/^https?:\/\//i.test(href))
       return `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${label.html}</a>`;

@@ -12,6 +12,11 @@ import { resolveHomeDir } from './home-dir';
 export const attachmentsDir =
   process.env.GREENHOUSE_ATTACHMENTS_DIR || path.join(resolveHomeDir(), 'attachments');
 
+// What the `attachment:` protocol handler serves each stored file as. The media
+// types are here for the same reason the image ones are — a player takes the URL
+// as a `src` and reads the type off the response (`<video>`/`<audio>` in
+// markdown.tsx, mcp-contract.md §7). Nothing transcodes: the bytes served are
+// the file the agent (or the human) attached.
 export const ATTACHMENT_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -19,6 +24,9 @@ export const ATTACHMENT_MIME: Record<string, string> = {
   '.gif': 'image/gif',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
 };
 
 // Resolve an `attachment://<kind>/<name>` URL to the file it names in the store,
@@ -38,6 +46,31 @@ export function attachmentFile(url: string, allow = /^[a-f0-9-]+\.[a-z0-9]+$/i):
   const file = path.join(attachmentsDir, name);
   if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) return null;
   return file;
+}
+
+// Which bytes of a stored file a request asked for, or null for "all of it"
+// (no Range header, or one this doesn't need to honour). Only the single-range
+// forms a media element actually sends are supported — `bytes=N-`, `bytes=N-M`,
+// `bytes=-N` — and anything unsatisfiable or multi-range falls back to the whole
+// file rather than a 416, which no player asks for and every player can use.
+//
+// Media playback is why this exists at all: the `attachment:` scheme is
+// registered with Electron's `stream` privilege so `<video>`/`<audio>` will
+// accept a `protocol.handle` response, and a streaming response is one the media
+// stack expects to be able to range-request. Answer every request with the whole
+// file instead and a clip still plays, but Chromium can't tell how long a WAV is
+// (`duration` comes back `Infinity`) or seek in it.
+export function parseRange(
+  header: string | null | undefined,
+  size: number,
+): { start: number; end: number } | null {
+  const m = /^bytes=(\d*)-(\d*)$/.exec((header || '').trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  const suffix = !m[1]; // `bytes=-500`: the last 500 bytes
+  const start = suffix ? Math.max(0, size - Number(m[2])) : Number(m[1]);
+  const end = suffix || !m[2] ? size - 1 : Math.min(Number(m[2]), size - 1);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) return null;
+  return { start, end };
 }
 
 // The bytes behind an <img> in the app, for the context menu's "Save image as…".
