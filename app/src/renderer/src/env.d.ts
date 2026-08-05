@@ -201,6 +201,9 @@ export type CheckRun = {
   finishedAt: number | null;
 };
 export type Review = {
+  // Set only for a GitHub PR review — its metadata, since there is no task row to
+  // carry a title/author/state.
+  pr?: PullRequest | null;
   // Null for a review that isn't a request's own work — a GitHub PR, which has no
   // task, no threads, no checks and no mergeability by construction. The surfaces
   // that need one (the Checks tab, the merge/adopt actions) are the ones a PR
@@ -337,6 +340,13 @@ export type Project = {
   sort_order: number; // nav-rail position, manually reorderable (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown)
   memories_enabled: number; // 0/1 — Claude Code auto-memory persisted across this project's tasks
   request_query_enabled: number; // 0/1 — agents may look up this project's other requests (find_requests)
+  github_prs_enabled: number; // 0/1 — show the GitHub PRs page (ANDed with `github` below)
+  last_selected_pr: number | null; // last PR open in this project
+  pr_list_scroll: number | null; // PR-list scrollTop, restored across restarts
+  // The project's repo as a GitHub repo, parsed from `remote.origin.url`, or null
+  // when it isn't on GitHub — computed per read rather than stored, and what
+  // decides whether the GitHub PRs page exists at all.
+  github: { host: string; owner: string; repo: string; slug: string } | null;
   created_at: number;
   updated_at: number;
 };
@@ -354,6 +364,42 @@ export type ProjectMemory = {
 // "Project — developer" scope). `local` is the override this install holds, if
 // any; `committed` says whether the repo carries one at HEAD, so the UI can name
 // which layer is currently winning.
+// One GitHub pull request, as `gh pr list` reports it and the PR page renders
+// it. `state` folds `isDraft` in, because the
+// list's sections are Draft > Open > Merged > Closed and GitHub reports a draft as
+// `OPEN` + a separate boolean. `createdAt` is when the PR was *opened* — the
+// timestamp the row shows, and what the list is sorted by.
+export type PullRequest = {
+  number: number;
+  title: string;
+  state: 'DRAFT' | 'OPEN' | 'MERGED' | 'CLOSED';
+  isDraft: boolean;
+  createdAt: number;
+  updatedAt: number;
+  url: string | null;
+  author: string | null;
+  headRefName: string | null;
+  headRefOid: string | null;
+  baseRefName: string | null;
+  baseRefOid: string | null;
+  isCrossRepository: boolean;
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+};
+
+// A page of them. `enabled` false means the project has no GitHub remote or the
+// toggle is off (the page isn't offered); `error` is `gh`'s own words, and can
+// arrive alongside a cached `prs` list rather than instead of it. `stale` marks an
+// answer served from cache while a refresh runs.
+export type PrList = {
+  prs: PullRequest[];
+  limit: number;
+  enabled: boolean;
+  error?: string | null;
+  stale?: boolean;
+};
+
 export type ProjectConfigFile = {
   name: string;
   local: { size: number; modified: number } | null;
@@ -708,8 +754,12 @@ declare global {
           contextDirs?: string[];
           memoriesEnabled?: boolean;
           requestQueryEnabled?: boolean;
+          githubPrsEnabled?: boolean;
         },
       ): Promise<Project>;
+      listProjectPrs(projectId: string, opts?: { limit?: number; refresh?: boolean }): Promise<PrList>;
+      saveLastSelectedPr(projectId: string, number: number | null): Promise<void>;
+      savePrListScroll(projectId: string, scrollTop: number): Promise<void>;
       moveProject(id: string, direction: number): Promise<void>;
       deleteProject(id: string): Promise<boolean>;
       listProjectMemories(projectId: string): Promise<ProjectMemory[]>;

@@ -74,6 +74,7 @@ for (const ev of [
   'project:created',
   'project:updated',
   'project:deleted',
+  'github:pr_list_updated',
 ]) {
   orch.on(ev, (data) => send({ type: 'event', name: ev, data }));
 }
@@ -93,11 +94,14 @@ const handlers = {
   saveCodebaseActiveFile: ({ projectId, filePath }) => orch.saveCodebaseActiveFile(projectId, filePath),
   saveCodebaseScroll: ({ projectId, scrollTop }) => orch.saveCodebaseScroll(projectId, scrollTop),
   saveCodebaseRevision: ({ projectId, revision }) => orch.saveCodebaseRevision(projectId, revision),
+  listProjectPrs: (args) => orch.listProjectPrs(args),
+  saveLastSelectedPr: ({ projectId, number }) => orch.saveLastSelectedPr(projectId, number),
+  savePrListScroll: ({ projectId, scrollTop }) => orch.savePrListScroll(projectId, scrollTop),
   listProjects: () => orch.listProjects(),
   getProject: ({ id }) => orch.getProject(id),
   createProject: (args) => orch.createProject(args),
-  updateProject: ({ id, name, contextDirs, memoriesEnabled, requestQueryEnabled }) =>
-    orch.updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled }),
+  updateProject: ({ id, name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }) =>
+    orch.updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }),
   moveProject: ({ id, direction }) => orch.moveProject(id, direction),
   deleteProject: ({ id }) => orch.deleteProject(id),
   listProjectMemories: ({ projectId }) => orch.listProjectMemories(projectId),

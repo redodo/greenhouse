@@ -268,6 +268,24 @@ CREATE INDEX IF NOT EXISTS idx_task_suggestion_created_task ON task_suggestion(c
 CREATE INDEX IF NOT EXISTS idx_check_run_task ON check_run(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_side_question_task ON side_question(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_side_message_question ON side_message(question_id, created_at);
+
+-- A GitHub PR the human has looked at in this project. NOT a mirror of the PR: gh is re-queried for its state/title/refs, and
+-- nothing here is ever written back. This row exists for the two things gh can't
+-- give us -- the reviewer's own local reading state, and a cache so the list paints
+-- before the network answers (and still lists PRs already seen when offline).
+CREATE TABLE IF NOT EXISTS github_pr (
+  id           TEXT PRIMARY KEY,   -- <projectId>:<number>
+  project_id   TEXT NOT NULL,
+  number       INTEGER NOT NULL,
+  snapshot     TEXT,               -- JSON: the last "gh pr list" entry (title/state/refs/...)
+  head_oid     TEXT,               -- the head the local marks below were recorded against
+  viewed_files TEXT,               -- JSON {path: contentHash}, same shape as task.viewed_files
+  viewed_hunks TEXT,               -- JSON {path: [hunkHash]}
+  scroll_top   INTEGER,
+  fetched_at   INTEGER,            -- last successful objects fetch
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_github_pr_project ON github_pr(project_id, number);
 `;
 
 // Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS
@@ -374,6 +392,18 @@ const MIGRATIONS = [
   // Which lifecycle Abandon froze the request in, so Unabandon can restore it
   // rather than guess (abandonTask/unabandonTask). Null except while ABANDONED.
   ['task', 'abandoned_from', 'TEXT'],
+  // Show this project's GitHub PRs page.
+  // ANDed with "origin actually parses as a GitHub repo", so the default being on
+  // costs a project that isn't on GitHub nothing — the tab simply isn't rendered.
+  // Worth being a real toggle rather than derived purely from the remote: a repo
+  // can be on GitHub and still be one you never review PRs for, and an off switch
+  // means a misbehaving `gh` doesn't have to be uninstalled to get the tab out of
+  // the way.
+  ['project', 'github_prs_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+  // Same per-project "return me where I was" state the request list already keeps
+  // (last_selected_task_id / list_scroll), for the PR list.
+  ['project', 'last_selected_pr', 'INTEGER'],
+  ['project', 'pr_list_scroll', 'INTEGER'],
 ];
 
 function migrate(db) {

@@ -77,6 +77,13 @@ import {
 } from './attachments.js';
 import { buildRequestIndex, excerpt } from './request-index.js';
 import {
+  fetchPrObjects,
+  githubRepoFor,
+  ghAuthStatus,
+  listPullRequests,
+  prHeadRef,
+} from './github.js';
+import {
   LOCAL_CONFIG_FILES,
   localConfigPath,
   projectConfigDir,
@@ -367,6 +374,10 @@ const WORKTREE_REV = '@worktree';
 // before being re-read from git — see projectLspConfig for why it's cached at all.
 const PROJECT_LSP_TTL_MS = 10_000;
 
+// How many pull requests one `gh pr list` page holds. A list is a picker, not an
+// archive — "Load more" asks for a bigger page rather than silently truncating.
+const PR_PAGE_SIZE = 50;
+
 // One of a review's two viewed-mark maps, off whichever row that source keeps its
 // local reading state on. Parsing (and tolerating a corrupt column) is the same
 // either way, so only the *storage* is per kind — that's `readMarks` below.
@@ -385,7 +396,8 @@ function viewedMarks(src, column) {
 // bound behaviour rather than a tagged struct every caller re-switches on.
 //
 // Each entry validates its own source and throws if it can't be resolved (no such
-// task), so a bad source fails at resolve time rather than halfway through a read.
+// task, a PR nobody has listed), so a bad source fails at resolve time rather than
+// halfway through a read.
 const REVIEW_SOURCE_KINDS = {
   task(orch, s) {
     const task = orch.getTask(s.taskId);
@@ -406,6 +418,34 @@ const REVIEW_SOURCE_KINDS = {
       writeMarks: (column, json) => {
         orch.updateTask(task.id, { [column]: json });
         orch.emit('thread:updated', { taskId: task.id }); // ReviewView reloads on this
+      },
+    };
+  },
+  pr(orch, s) {
+    const project = orch.getProject(s.projectId);
+    if (!project) throw new Error('no such project');
+    const number = Number(s.number);
+    if (!Number.isFinite(number)) throw new Error('a pull request number is required');
+    const pr = orch.knownPr(project.id, number);
+    if (!pr) throw new Error(`pull request #${number} has not been listed yet`);
+    return {
+      kind: 'pr',
+      key: `pr:${project.id}:${number}`,
+      projectId: project.id,
+      pr,
+      number,
+      refs: () => orch.prReviewRefs(project, pr),
+      treeDir: () => orch.materializePrRevision(project, pr),
+      lsp: () => orch.prLspSource(project, pr),
+      review: () => orch.prReview(project, pr),
+      readMarks: (column) => orch.prRow(project.id, number)?.[column],
+      // Keyed to the head the marks were taken against, so a force-push resets them
+      // rather than showing ticks for a revision that no longer exists. No event:
+      // nothing else is watching a PR, and its list refresh is the human's own.
+      writeMarks: (column, json) => {
+        orch.db
+          .prepare(`UPDATE github_pr SET ${column}=?, head_oid=?, updated_at=? WHERE id=?`)
+          .run(json, pr.headRefOid ?? null, now(), `${project.id}:${number}`);
       },
     };
   },
@@ -468,6 +508,13 @@ export class Orchestrator extends EventEmitter {
     // committed language→server registry (projectLspConfig).
     this._lspImageThunks = new Map();
     this._lspProjectServers = new Map();
+    // host_gitdir -> the project's parsed GitHub remote (or null). See
+    // withGitHubRemote: `git config remote.origin.url` per project per
+    // listProjects would be spawns for something that never changes in practice.
+    this._githubRemotes = new Map();
+    // projectId -> { at, prs, error } — the last `gh pr list` answer, so switching
+    // to the page paints from memory while a refresh runs behind it.
+    this._prLists = new Map();
     // Lazily set by mcpServerDir() the first time a container is started.
     this._mcpServerSnapshotDir = null;
     // Cached subscription usage limits (5h/weekly) for the
@@ -692,11 +739,34 @@ export class Orchestrator extends EventEmitter {
   }
 
   listProjects() {
-    return this.db.prepare(`SELECT * FROM project ORDER BY sort_order ASC`).all();
+    return this.db
+      .prepare(`SELECT * FROM project ORDER BY sort_order ASC`)
+      .all()
+      .map((p) => this.withGitHubRemote(p));
   }
 
   getProject(id) {
-    return this.db.prepare(`SELECT * FROM project WHERE id=?`).get(id);
+    return this.withGitHubRemote(this.db.prepare(`SELECT * FROM project WHERE id=?`).get(id));
+  }
+
+  // Whether this project's repo is on GitHub at all, as `{host, owner, repo, slug}`
+  // or null — read from `remote.origin.url` (github.js's githubRepoFor). Carried on
+  // the row rather than fetched separately so the tab strip can decide from data
+  // listProjects already hands over, with no round trip of its own; memoized per
+  // repo dir because it's two subprocess spawns and listProjects runs on every
+  // project event.
+  withGitHubRemote(project) {
+    if (!project) return project;
+    let github = this._githubRemotes.get(project.host_gitdir);
+    if (github === undefined) {
+      try {
+        github = githubRepoFor(resolveHostRepoDir(project.host_gitdir));
+      } catch {
+        github = null; // repo moved/unmounted — no tab, same as no remote
+      }
+      this._githubRemotes.set(project.host_gitdir, github);
+    }
+    return { ...project, github };
   }
 
   // Move the selected project up (-1) or down (+1) in the nav rail
@@ -726,7 +796,7 @@ export class Orchestrator extends EventEmitter {
   // patch are touched. The repository path is intentionally not editable:
   // moving a project's repo isn't supported yet. Emits project:updated so the
   // sidebar title and open settings refresh live.
-  updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled } = {}) {
+  updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled } = {}) {
     const project = this.getProject(id);
     if (!project) throw new Error('no such project');
     const fields = {};
@@ -746,6 +816,9 @@ export class Orchestrator extends EventEmitter {
     }
     if (requestQueryEnabled !== undefined) {
       fields.request_query_enabled = requestQueryEnabled ? 1 : 0;
+    }
+    if (githubPrsEnabled !== undefined) {
+      fields.github_prs_enabled = githubPrsEnabled ? 1 : 0;
     }
     if (Object.keys(fields).length) {
       const sets = Object.keys(fields).map((k) => `${k}=?`).join(', ');
@@ -775,6 +848,11 @@ export class Orchestrator extends EventEmitter {
     // its materialized revision checkout.
     await this.lsp.closeProjectCodebase(id).catch(() => {});
     fs.rmSync(path.join(this.config.lspTreesRoot, `cb-${id}`), { recursive: true, force: true });
+    await this.lsp.closeProjectPrs(id).catch(() => {});
+    fs.rmSync(path.join(this.config.lspTreesRoot, `pr-${id}`), { recursive: true, force: true });
+    this.db.prepare(`DELETE FROM github_pr WHERE project_id=?`).run(id);
+    this._githubRemotes.delete(project.host_gitdir);
+    this._prLists.delete(id);
     // Drop this project's own persistent state (currently just its Claude Code
     // auto-memory store, projectMemoryDir) — Greenhouse's, not the host repo's.
     fs.rmSync(path.join(this.config.projectsDir, id), { recursive: true, force: true });
@@ -2169,6 +2247,247 @@ export class Orchestrator extends EventEmitter {
   // has threads/checks/mergeability, a PR has none of them by construction.
   getReview(source) {
     return this.resolveReviewSource(source).review();
+  }
+
+  // ---- GitHub pull requests -----------------------------------------------
+  //
+  // Read-only throughout, and that's the absence of code rather than a policy:
+  // the only outward calls are `gh pr list` (github.js) and a `git fetch`.
+  // Everything else is the review surface we already have, pointed at a different
+  // `{repo, base, head}` triple.
+
+  // Is this project's PR page available at all? A GitHub `origin` *and* the
+  // per-project toggle — the tab isn't rendered unless both hold.
+  prsEnabledFor(project) {
+    return !!(project?.github && project.github_prs_enabled);
+  }
+
+  prRow(projectId, number) {
+    return this.db.prepare(`SELECT * FROM github_pr WHERE id=?`).get(`${projectId}:${number}`);
+  }
+
+  // What we know about a PR *right now*: the live list if it's been fetched this
+  // session, else the cached snapshot on its row — so a review opened from a
+  // restored selection works before (and without) a network round trip.
+  knownPr(projectId, number) {
+    const listed = this._prLists.get(projectId)?.prs?.find((p) => p.number === number);
+    if (listed) return listed;
+    const row = this.prRow(projectId, number);
+    if (!row?.snapshot) return null;
+    try {
+      return JSON.parse(row.snapshot);
+    } catch {
+      return null;
+    }
+  }
+
+  // Remember a listed PR: the snapshot the list paints from before the network
+  // answers, and the row the reviewer's own viewed marks hang off.
+  rememberPrs(projectId, prs) {
+    const t = now();
+    const ins = this.db.prepare(
+      `INSERT INTO github_pr (id,project_id,number,snapshot,updated_at) VALUES (?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, updated_at=excluded.updated_at`,
+    );
+    for (const pr of prs) ins.run(`${projectId}:${pr.number}`, projectId, pr.number, JSON.stringify(pr), t);
+  }
+
+  // A page of this project's pull requests. Answers from cache immediately unless
+  // `refresh` is set, and always says `stale` when what it returned came from
+  // cache, so the page can show it's refreshing rather than pretend it's live.
+  // `limit` is how "Load more" works: `gh pr list` exposes no cursor, so a longer
+  // page is re-requested rather than a next one fetched (§2b). No background
+  // polling anywhere — read-only means there is nothing to notify about.
+  async listProjectPrs({ projectId, limit = PR_PAGE_SIZE, refresh = false } = {}) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    if (!project.github) {
+      return { prs: [], limit, enabled: false, error: 'This project’s repo has no GitHub `origin` remote.' };
+    }
+    if (!project.github_prs_enabled) return { prs: [], limit, enabled: false };
+    const cached = this._prLists.get(projectId);
+    if (!refresh && cached && cached.limit >= limit) {
+      return { prs: cached.prs, limit: cached.limit, enabled: true, error: cached.error ?? null, stale: true };
+    }
+    const { prs, error } = await listPullRequests({ repo: project.github, limit });
+    if (error) {
+      // A `gh` that can't answer shouldn't blank a list we already have; say why
+      // alongside whatever was cached. An auth failure gets `gh`'s own message,
+      // which is the actionable one.
+      const auth = /auth|login|credential|token/i.test(error) ? null : await ghAuthStatus(project.github.host);
+      const detail = auth && !auth.ok ? auth.error : error;
+      const out = { prs: cached?.prs ?? this.cachedPrSnapshots(projectId), limit, enabled: true, error: detail };
+      this._prLists.set(projectId, { prs: out.prs, limit, error: detail });
+      return out;
+    }
+    this._prLists.set(projectId, { prs, limit, error: null });
+    this.rememberPrs(projectId, prs);
+    this.emit('github:pr_list_updated', { projectId });
+    return { prs, limit, enabled: true, error: null };
+  }
+
+  // Every PR this install has seen in this project, newest-opened first — what the
+  // page shows when `gh` can't be reached at all.
+  cachedPrSnapshots(projectId) {
+    return this.db
+      .prepare(`SELECT snapshot FROM github_pr WHERE project_id=? AND snapshot IS NOT NULL`)
+      .all(projectId)
+      .map((r) => {
+        try {
+          return JSON.parse(r.snapshot);
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  // Where a PR review reads its code from. `base...head` is merge-base relative,
+  // so it doesn't matter whether `base` is the branch tip now or the tip when the
+  // PR was opened — the fork point is the same either way, which is also why a
+  // merged or closed PR still shows its historical diff. Using `baseRefOid` (what
+  // GitHub is showing right now) keeps the diff identical to the PR page.
+  prReviewRefs(project, pr) {
+    const repo = resolveHostRepoDir(project.host_gitdir);
+    this.ensurePrObjects(project, repo, pr);
+    return {
+      repo,
+      base: pr.baseRefOid || (pr.baseRefName ? `origin/${pr.baseRefName}` : null),
+      head: pr.headRefOid || prHeadRef(pr.number),
+      adopted: true, // read-only: no clone, no annotations, nothing to write back
+    };
+  }
+
+  // Fetch the PR's objects into the human's repo unless they're already pinned
+  // there. "Pinned" is deliberately about the *ref*, not just object presence:
+  // `refs/greenhouse/pr/<n>` resolving to this head is what keeps the objects from
+  // being garbage-collected, so a head that happens to be reachable some other way
+  // is still fetched once to get its own ref. Two `rev-parse`s to re-check, so
+  // re-opening a PR costs no network.
+  ensurePrObjects(project, repo, pr) {
+    const have = (rev) => !rev || git(repo, ['cat-file', '-e', `${rev}^{commit}`]).code === 0;
+    const pinned = git(repo, ['rev-parse', '--verify', '--quiet', prHeadRef(pr.number)]).out;
+    const headPinned = pr.headRefOid ? pinned === pr.headRefOid : !!pinned;
+    if (headPinned && have(pr.baseRefOid)) return;
+    const { error } = fetchPrObjects(repo, { number: pr.number, baseRefName: pr.baseRefName });
+    if (error) {
+      // A merged PR whose branches are gone upstream can no longer be fetched, but
+      // if we pinned it earlier everything the diff needs is already here.
+      if (have(pr.headRefOid) && have(pr.baseRefOid)) return;
+      throw new Error(`could not fetch pull request #${pr.number}: ${error}`);
+    }
+    const t = now();
+    this.db
+      .prepare(`UPDATE github_pr SET fetched_at=?, updated_at=? WHERE id=?`)
+      .run(t, t, `${project.id}:${pr.number}`);
+  }
+
+  // A PR review's payload: the same code half every review has, and none of the
+  // annotations — a PR has no threads, no checks and no mergeability of ours, and
+  // its `task` is null, which is what makes the view read-only (ReviewView already
+  // renders exactly this shape for an integrated request).
+  prReview(project, pr) {
+    const refs = this.prReviewRefs(project, pr);
+    const { diff, diffError, commits } = this.reviewCode(refs);
+    const row = this.prRow(project.id, pr.number);
+    // Local marks belong to the head they were taken against; a force-push makes
+    // them meaningless rather than merely stale.
+    const marksCurrent = !row?.head_oid || !pr.headRefOid || row.head_oid === pr.headRefOid;
+    const parse = (raw) => {
+      try {
+        const v = JSON.parse(raw || '{}');
+        return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+      } catch {
+        return {};
+      }
+    };
+    return {
+      task: null,
+      pr,
+      diff,
+      diffError:
+        diffError && !pr.baseRefOid
+          ? `${diffError} (the base branch “${pr.baseRefName}” is no longer on the remote)`
+          : diffError,
+      threads: [],
+      commits,
+      mergeability: 'UNKNOWN',
+      headCommit: pr.headRefOid,
+      adopted: true,
+      adoptedBranch: null,
+      viewedFiles: marksCurrent ? parse(row?.viewed_files) : {},
+      viewedHunks: marksCurrent ? parse(row?.viewed_hunks) : {},
+      checks: [],
+      checksConfigured: false,
+      baseRemote: null,
+    };
+  }
+
+  // The LSP source for a PR review — a sibling of codebaseLspSource, and the one
+  // part of a PR review that needs a container at all (everything else is
+  // ref-addressed git against the host repo).
+  //
+  // `headRefOid` is in the KEY, not just the materialized tree's marker: lsp.js
+  // keeps a container only while the image it started from is current, so putting
+  // the head in the key means a force-pushed PR gets a new session and a new tree
+  // rather than a server indexing a checkout that no longer matches the diff.
+  prLspSource(project, pr) {
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    const safe = `${project.id}-${pr.number}`.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 200);
+    return {
+      key: `pr:${project.id}:${pr.number}:${pr.headRefOid || ''}`,
+      hostDir: this.materializePrRevision(project, pr),
+      containerName: `greenhouse-lsp-pr-${safe}`,
+      cacheVol: `greenhouse-lsp-cache-pr-${safe}`,
+      // Read from the PR's BASE tip (or the project's local overlay), NEVER the PR
+      // head. This is load-bearing, not incidental reuse: `.greenhouse/Containerfile`
+      // is fed to `podman build` and may contain RUN, so reading it from the head
+      // would run a PR author's shell on the reviewer's machine at image-build
+      // time, before the reviewer had read a line of the diff — a remote code
+      // execution triggered by browsing. A fork PR is a stranger's code by
+      // construction. ("Read it from the head, it's the code we're reviewing" is
+      // the intuitive and wrong thing a later change would do.) The pleasant
+      // corollary: a PR that *edits* that file reviews as plain text in the diff,
+      // and takes effect only once it's merged.
+      ...this.projectLspConfig(project.id, repoDir, pr.baseRefOid || pr.baseRefName || 'HEAD'),
+    };
+  }
+
+  // A read-only checkout of the PR head for the language server to index — the PR
+  // analog of materializeCodebaseRevision, one live checkout per project with a
+  // `revision` marker so re-opening the same PR reuses it and a force-push
+  // rebuilds it. Content-only (no `.git`), under lspTreesRoot like the others.
+  materializePrRevision(project, pr) {
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    this.ensurePrObjects(project, dir, pr);
+    const sha = resolveCommitish(dir, pr.headRefOid || prHeadRef(pr.number));
+    if (!sha) throw new Error(`pull request #${pr.number}'s head is not in the repo`);
+    const base = path.join(this.config.lspTreesRoot, `pr-${project.id}`);
+    const repoDir = path.join(base, 'repo');
+    const marker = path.join(base, 'revision');
+    try {
+      if (fs.readFileSync(marker, 'utf8').trim() === sha) return repoDir;
+    } catch { /* not materialized yet (or another PR's) → (re)build below */ }
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.mkdirSync(repoDir, { recursive: true });
+    materializeRevision(dir, sha, repoDir);
+    fs.writeFileSync(marker, sha + '\n');
+    return repoDir;
+  }
+
+  // Per-project "return me where I was" for the PR page, matching the request
+  // list's own last_selected_task_id / list_scroll.
+  saveLastSelectedPr(projectId, number) {
+    this.db
+      .prepare(`UPDATE project SET last_selected_pr=?, updated_at=? WHERE id=?`)
+      .run(number == null ? null : Number(number), now(), projectId);
+  }
+
+  savePrListScroll(projectId, scrollTop) {
+    this.db
+      .prepare(`UPDATE project SET pr_list_scroll=?, updated_at=? WHERE id=?`)
+      .run(Math.max(0, Math.round(Number(scrollTop) || 0)), now(), projectId);
   }
 
   taskReview(task) {

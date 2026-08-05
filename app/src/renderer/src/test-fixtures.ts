@@ -232,6 +232,12 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     sort_order: 0,
     memories_enabled: 0,
     request_query_enabled: 1,
+    github_prs_enabled: 1,
+    last_selected_pr: null,
+    pr_list_scroll: null,
+    // On GitHub by default, so the GitHub PRs page is exercised by the fixture the
+    // way a real project would have it; pass `github: null` for the other case.
+    github: { host: 'github.com', owner: 'you', repo: 'greenhouse', slug: 'github.com/you/greenhouse' },
     created_at: 0,
     updated_at: 0,
     ...overrides,

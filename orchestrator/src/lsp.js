@@ -1486,22 +1486,35 @@ export class LspManager {
     this.phases.delete(source.key);
   }
 
-  // Tear down every codebase session for a project except `keepKey` (the one
-  // just queried). The Codebase tab keeps at most one live server per project —
-  // switching revision leaves the previous revision's server/container orphaned,
-  // so drop them when the new revision is queried. With no keepKey, closes all
-  // of the project's codebase sessions (project deletion). Task sessions
-  // (key `task:*`) are untouched.
-  async closeProjectCodebase(projectId, keepKey = null) {
-    const prefix = `cb:${projectId}:`;
+  // Tear down every session whose key starts with `prefix` except `keepKey` (the
+  // one just queried). The shape both browsing surfaces want: they keep at most
+  // one live server per project, so switching what you're looking at leaves the
+  // previous one's server/container orphaned unless it's dropped here.
+  async closeByPrefix(prefix, keepKey = null) {
     const stale = [...this.sources.values()].filter((s) => s.key.startsWith(prefix) && s.key !== keepKey);
     await Promise.all(stale.map((s) => this.close(s).catch(() => {})));
   }
 
-  // Tear down every codebase session (app shutdown) — their containers are
-  // detached `sleep infinity` and would otherwise outlive the orchestrator.
+  // The Codebase tab's sessions for one project: switching revision spins up a
+  // distinct container, so the previous revision's is dropped when the new one is
+  // queried. With no keepKey, closes all of them (project deletion). Task sessions
+  // (key `task:*`) are untouched.
+  async closeProjectCodebase(projectId, keepKey = null) {
+    await this.closeByPrefix(`cb:${projectId}:`, keepKey);
+  }
+
+  // The same for a project's GitHub PR reviews (key `pr:<projectId>:<n>:<headOid>`):
+  // a PR review is a sitting, not a long-lived entity like a task, so switching to
+  // another PR evicts the one before it.
+  async closeProjectPrs(projectId, keepKey = null) {
+    await this.closeByPrefix(`pr:${projectId}:`, keepKey);
+  }
+
+  // Tear down every *browsing* session (app shutdown) — the Codebase tab's and the
+  // PR reviews'. Their containers are detached `sleep infinity` and would otherwise
+  // outlive the orchestrator. Task sessions are torn down with their tasks.
   async closeAllCodebase() {
-    const cb = [...this.sources.values()].filter((s) => s.key.startsWith('cb:'));
+    const cb = [...this.sources.values()].filter((s) => s.key.startsWith('cb:') || s.key.startsWith('pr:'));
     await Promise.all(cb.map((s) => this.close(s).catch(() => {})));
   }
 }

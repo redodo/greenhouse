@@ -65,6 +65,14 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseRevision', { projectId, revision }),
   saveCodebaseMetric: (projectId: string, metric: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseMetric', { projectId, metric }),
+  // A project's GitHub pull requests, via the `gh` CLI (read-only). `limit` is
+  // how Load more works: gh exposes no cursor, so a longer page is re-requested rather than a next one fetched.
+  listProjectPrs: (projectId: string, opts?: { limit?: number; refresh?: boolean }) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'listProjectPrs', { projectId, ...opts }),
+  saveLastSelectedPr: (projectId: string, number: number | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveLastSelectedPr', { projectId, number }),
+  savePrListScroll: (projectId: string, scrollTop: number) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'savePrListScroll', { projectId, scrollTop }),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
   // `prefill` opens the compose form with its title/request text already filled
   // in (the review peek's "set this up for me" button).
@@ -183,6 +191,7 @@ const api = {
       contextDirs?: string[];
       memoriesEnabled?: boolean;
       requestQueryEnabled?: boolean;
+      githubPrsEnabled?: boolean;
     },
   ) => ipcRenderer.invoke('orchestrator:cmd', 'updateProject', { id, ...patch }),
   moveProject: (id: string, direction: number) =>
