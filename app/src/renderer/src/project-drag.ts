@@ -132,14 +132,18 @@ function offsetFor(g: Gesture, i: number): number {
 }
 
 // Which slot the dragged item would take if dropped where it is now: the
-// furthest one whose (original) midpoint its own midpoint has passed. Only one
-// of the two walks can match, since it can't be both above an earlier slot's
-// midpoint and below a later one's.
+// furthest one whose (original) midpoint its *leading edge* has passed — its
+// bottom going down, its top going up. Equal-height rows make that exactly the
+// half-way point, so a project moves aside as soon as the carried one is half on
+// top of it, rather than only once it has travelled a whole slot and covers it.
+// Only one of the two walks can match, since the leading edges point opposite
+// ways and a slot is taller than the half-slot either threshold sits at.
 function slotFor(slots: Slot[], from: number, top: number): number {
-  const mid = top + slots[from].height / 2;
+  const bottom = top + slots[from].height;
   let to = from;
-  for (let i = from + 1; i < slots.length; i++) if (mid >= slots[i].top + slots[i].height / 2) to = i;
-  for (let i = from - 1; i >= 0; i--) if (mid <= slots[i].top + slots[i].height / 2) to = i;
+  for (let i = from + 1; i < slots.length; i++)
+    if (bottom >= slots[i].top + slots[i].height / 2) to = i;
+  for (let i = from - 1; i >= 0; i--) if (top <= slots[i].top + slots[i].height / 2) to = i;
   return to;
 }
 

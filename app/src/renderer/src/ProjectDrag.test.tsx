@@ -150,7 +150,7 @@ describe('nav rail drag-and-drop reordering', () => {
 
     const el = railItem('Project One');
     fireEvent.mouseDown(el, { button: 0, clientY: 0 });
-    fireEvent.mouseMove(window, { clientY: 95 }); // past Two's and Three's midpoints
+    fireEvent.mouseMove(window, { clientY: 95 }); // half onto Three, not yet half onto Four
 
     // Carried under the pointer, and only on the y axis — nothing here may ever
     // move a project out of the rail.
@@ -164,6 +164,35 @@ describe('nav rail drag-and-drop reordering', () => {
 
     fireEvent.mouseUp(window, { clientY: 95 });
     expect(api.reorderProject).toHaveBeenCalledWith('p1', 2);
+  });
+
+  it('moves a project aside as soon as the dragged one is half on top of it', async () => {
+    installApi(PROJECTS);
+    render(<App />);
+    await screen.findByTitle('Project Four');
+
+    // The rows are ROW_ITEM tall on a ROW_H pitch, so One's bottom edge reaches
+    // Two's midpoint after ROW_H - ROW_ITEM / 2 = 22px — the point where the two
+    // overlap by half. One pixel short of it Two must still be standing still.
+    fireEvent.mouseDown(railItem('Project One'), { button: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientY: 21 });
+    expect(transformOf('Project Two')).toBe('');
+    fireEvent.mouseMove(window, { clientY: 22 });
+    expect(transformOf('Project Two')).toBe('translateY(-40px)');
+  });
+
+  it('moves a project aside at half overlap when dragged upwards too', async () => {
+    installApi(PROJECTS);
+    render(<App />);
+    await screen.findByTitle('Project Four');
+
+    // Same half-overlap the other way, where the leading edge is the dragged
+    // item's top rather than its bottom.
+    fireEvent.mouseDown(railItem('Project Four'), { button: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientY: -21 });
+    expect(transformOf('Project Three')).toBe('');
+    fireEvent.mouseMove(window, { clientY: -22 });
+    expect(transformOf('Project Three')).toBe('translateY(40px)');
   });
 
   it('tethers a drag at the end of the project list, past the Add button', async () => {

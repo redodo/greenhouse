@@ -225,7 +225,10 @@ orchestrator.
   gets an inline `translateY` tracking the pointer (no transition — a transition
   on the thing under the cursor is lag), and each item it has crossed gets a
   one-slot `translateY` of its own *with* the 240 ms move transition, so they
-  slide aside. Reordering the list live instead would put this in a fight with
+  slide aside. An item counts as crossed once the carried one is *half* on top of
+  it — its leading edge past that item's midpoint — so the rail opens the gap
+  while the pointer is still on its way, not a full slot later.
+  Reordering the list live instead would put this in a fight with
   `useFlipMove` over the carried item, and re-render the app on every mousemove.
 - **The transforms are inline styles, not a class.** React owns these buttons'
   `className` (it flips `active`), but never their `style` — so a style written
