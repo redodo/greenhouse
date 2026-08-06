@@ -1992,8 +1992,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .task-list > li {
   /* Permanent mirror-undo for this row's own content (and its own box —
-     `.task-item.active`'s border-left-color below relies on this to stay a
-     *left* border rather than flip to the right). `.task-list > li` is also
+     `.task-item::before`'s selection indicator below relies on this to stay
+     on the *left* rather than flip to the right). `.task-list > li` is also
      `[data-flip-key]`'s FLIP target and `m3-list-in`'s entrance target
      (App.tsx useFlipMove / this file's `.task-item, .task-group-header`
      rule) — both animate this same element's `transform`, so both use
@@ -2030,6 +2030,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 12px 14px;
   font-size: 13px;
 }
+/* The three numbers the rows' left edge is built from, kept together because
+   they're related, not independent: the fill starts at --row-inset with
+   --row-radius of rounding on that edge, and a divider starts one radius
+   further in — past where that corner curves away — so it can never poke out
+   to the left of the highlight it runs under. */
+.task-list {
+  --row-inset: 13px;
+  --row-radius: 6px;
+  --row-divider-inset: calc(var(--row-inset) + var(--row-radius));
+}
 /* full-bleed email-inbox rows — tighter than a bare title/date pair might
    suggest, since grouped mode leans on its section header for status rather
    than a per-row state/progress line, so more requests fit without scrolling */
@@ -2037,10 +2047,52 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--border);
-  border-left: 3px solid transparent;
+  /* 17px on the left = the 14px gutter plus the 3px the selection indicator
+     below occupies, so content sits where the old flush border-left put it */
+  padding: 6px 14px 6px 17px;
   cursor: pointer;
+  position: relative;
+  /* The row divider, inset so it stays within the fill below rather than
+     sticking out into the indicator's gutter. It's a 1px stripe painted into
+     the bottom *border* area (hence background-origin/clip: border-box) of a
+     border kept at full width but transparent, because that border's width is
+     what the exiting-row collapse transitions to 0 — see `.task-item.exiting`
+     below. */
+  border-bottom: 1px solid transparent;
+  background: linear-gradient(var(--border), var(--border)) no-repeat
+    var(--row-divider-inset) 100% / calc(100% - var(--row-divider-inset)) 1px border-box
+    border-box;
+}
+/* The hover/selected fill, inset to leave the indicator below in bare gutter and
+   rounded on the leading edge. A pseudo-element rather than a background on the
+   row itself: only a real box can have that radius, and it stops at the padding
+   box, i.e. above the divider stripe. `z-index: -1` puts it behind the row's
+   content, contained by the stacking context `.task-list > li`'s permanent
+   scaleX(-1) already establishes. Each state below only sets --row-fill. */
+.task-item::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 var(--row-inset);
+  border-radius: var(--row-radius) 0 0 var(--row-radius);
+  background: var(--row-fill, transparent);
+}
+/* Selection indicator: a rounded bar floating in the left gutter rather than a
+   border flush against the row's edge and running its full height (GitHub's
+   list-selection marker). It sits in bare gutter, clear of the row fill above,
+   with 5px of panel on either side of it. Always present and transparent, so
+   selecting a row only recolors it — no layout shift, and it can fade rather
+   than snap. */
+.task-item::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  bottom: 5px;
+  width: 3px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 120ms var(--m3-emphasized-decelerate);
 }
 .task-group-header {
   padding: 10px 14px 4px;
@@ -2051,12 +2103,25 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
   cursor: pointer;
   user-select: none;
-  /* always-present (transparent) border so collapsing only recolors it —
-     rides along with the padding change below instead of snapping in */
+  /* always-present (transparent) border so collapsing only reveals the divider
+     below — it rides along with the padding change instead of snapping in */
   border-bottom: 1px solid transparent;
-  transition:
-    padding-bottom 200ms var(--m3-emphasized-decelerate),
-    border-bottom-color 200ms var(--m3-emphasized-decelerate);
+  position: relative;
+  transition: padding-bottom 200ms var(--m3-emphasized-decelerate);
+}
+/* The same inset stripe a row draws (see `.task-item` above) — a pseudo-element
+   rather than the border itself, which can't be inset. Faded in, not switched
+   on, so collapsing still animates. It sits at the padding edge rather than in
+   the transparent border below it, which the header's `overflow: hidden` (for
+   the collapse animation) would clip. */
+.task-group-header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 var(--row-divider-inset);
+  height: 1px;
+  background: var(--border);
+  opacity: 0;
+  transition: opacity 200ms var(--m3-emphasized-decelerate);
 }
 .task-group-header:hover {
   color: var(--text);
@@ -2065,7 +2130,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    row divider the last (now hidden) task-item would otherwise contribute */
 .task-group-header.collapsed {
   padding-bottom: 8px;
-  border-bottom-color: var(--border);
+}
+.task-group-header.collapsed::after {
+  opacity: 1;
 }
 /* inline-flex (not flex) so the header's clickable pop target hugs its
    content; also the transform-origin anchor for the tgh-pop scale below */
@@ -2214,13 +2281,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   }
 }
 .task-item:hover {
-  background: var(--panel2);
+  --row-fill: var(--panel2);
 }
 .task-item.active {
   /* lighter than the hover (--panel2) so the selected row reads as distinct
      from a hovered one, not just by its accent border */
-  background: var(--surface-hover);
-  border-left-color: var(--accent);
+  --row-fill: var(--surface-hover);
+}
+.task-item.active::before {
+  background: var(--accent);
 }
 /* Light mode inverts the dark-mode luminance order (there --surface-hover is
    lighter than --panel2, here it's darker), so the selected row would read
@@ -2228,7 +2297,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    (78%) and the request-item hover (--panel2, 86%): lighter than the rail,
    darker than hover. */
 [data-mode='light'] .task-item.active {
-  background: hsl(var(--hue) calc(32% * var(--sat)) 83%);
+  --row-fill: hsl(var(--hue) calc(32% * var(--sat)) 83%);
 }
 .ti-row1 {
   display: flex;
@@ -5607,7 +5676,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   width: 100%;
   text-align: left;
   border: none;
-  border-radius: 0; /* .tree-file is a <button>; undo the global button rule's radius so its active border matches .task-item's straight edge */
+  border-radius: 0; /* .tree-file is a <button>; undo the global button rule's radius so its active border matches .tree-row's straight edge */
   background: none;
   padding: 4px 8px;
   font-size: 12.5px;
@@ -7388,7 +7457,7 @@ code {
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  border-left: 3px solid transparent; /* reserved so .active recoloring it doesn't shift content — same technique as .task-item's active border */
+  border-left: 3px solid transparent; /* reserved so .active recoloring it doesn't shift content — same technique as .tree-row's active border */
   cursor: pointer;
   color: var(--text);
   white-space: nowrap;
