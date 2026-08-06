@@ -29,6 +29,7 @@ import {
   widgetFile,
 } from './attachment-store';
 import { defaultTerminalCommand, launchTerminal } from './terminal';
+import { isAllowedExternalUrl } from './external-url';
 import {
   installNarration,
   narrationStatus,
@@ -559,6 +560,22 @@ async function notifyReadyForReview(taskId: string): Promise<void> {
   n.show();
 }
 
+// The hosts the human's own projects have a GitHub remote at (`remote.origin.url`,
+// parsed by the orchestrator and carried on every project row) — what makes
+// open-external's second allowance "their forge" rather than "the web". Read per
+// click rather than cached: it's one in-memory orchestrator call, and a project
+// can be added while the app is open.
+async function projectGitHubHosts(): Promise<Set<string>> {
+  try {
+    const projects = (await client!.request('listProjects', {})) as {
+      github?: { host?: string } | null;
+    }[];
+    return new Set(projects.map((p) => p.github?.host).filter((h): h is string => !!h));
+  } catch {
+    return new Set();
+  }
+}
+
 // Push a narration install's progress to every window, down the same channel as
 // orchestrator events (under a `narration:` name, since it's ours rather than
 // from the server — as `server:exited` is). Throttled: the download reports every
@@ -745,21 +762,14 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(attachmentsDir, file), Buffer.from(bytes));
     return `attachment://file/${file}`;
   });
-  // Open a live-preview demo in the user's real browser. Restricted to the
-  // loopback http(s) origins the orchestrator publishes previews on, so a
-  // stray URL in agent-authored text can't turn this into an arbitrary opener.
-  ipcMain.handle('open-external', (_e, url: string) => {
-    try {
-      const u = new URL(url);
-      const loopback = u.hostname === '127.0.0.1' || u.hostname === 'localhost';
-      if ((u.protocol === 'http:' || u.protocol === 'https:') && loopback) {
-        shell.openExternal(url);
-        return true;
-      }
-    } catch {
-      /* fall through */
-    }
-    return false;
+  // Open a URL in the human's real browser, under external-url.ts's policy:
+  // loopback preview origins, plus https on a host one of their projects has a
+  // GitHub remote at (the PR page's "Open on GitHub", which the loopback-only
+  // rule used to drop silently).
+  ipcMain.handle('open-external', async (_e, url: string) => {
+    if (!isAllowedExternalUrl(url, await projectGitHubHosts())) return false;
+    shell.openExternal(url);
+    return true;
   });
   // Reveal a crash artifact in the OS file manager, for the crash banner's
   // "Show file" on a .heapsnapshot. Confined to the diagnostics dir so a path
