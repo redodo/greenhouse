@@ -2178,9 +2178,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   content: '';
   position: absolute;
   left: 5px;
-  top: 5px;
-  bottom: 5px;
-  width: 4px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
   border-radius: 999px;
   background: transparent;
   transition: background-color 120ms var(--m3-emphasized-decelerate);
