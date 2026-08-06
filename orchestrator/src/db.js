@@ -286,6 +286,22 @@ CREATE TABLE IF NOT EXISTS github_pr (
   updated_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_github_pr_project ON github_pr(project_id, number);
+
+-- The project's chalkboard: what its detail pane is when no request is selected
+-- (app/src/renderer/src/Chalkboard.tsx). One row per project holding one JSON
+-- blob — the stroke list and the viewport offset, in the board coordinates
+-- app/src/renderer/src/chalkboard.ts defines.
+--
+-- Its own table rather than a project column, which is where the rest of the
+-- per-project "where you left off" state lives, purely because of size: this one
+-- grows with how much has been drawn on it, and listProjects() runs on every
+-- project event. A megabyte of chalk has no business riding along in the payload
+-- that redraws the nav rail.
+CREATE TABLE IF NOT EXISTS chalkboard (
+  project_id TEXT PRIMARY KEY,
+  data       TEXT NOT NULL,        -- JSON {v, strokes, view}
+  updated_at INTEGER NOT NULL
+);
 `;
 
 // Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS

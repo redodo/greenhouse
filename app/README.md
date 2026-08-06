@@ -230,6 +230,32 @@ scheme was given Electron's `stream` privilege every clip failed with a bare
 "Format error", and a screenshot of an unloaded player looks like a screenshot of
 a working one.
 
+`screenshot-chalkboard.sh` boots the real app for a third reason again: its
+subject is the **project chalkboard** (`src/renderer/src/Chalkboard.tsx`), and
+what makes that a chalkboard rather than a canvas is that what you draw is stored
+per project and is still there next launch — which only means anything against
+the real orchestrator and the real SQLite behind it.
+
+```sh
+bash scripts/screenshot-chalkboard.sh out   # out-{empty,drawn,erased,zoomed,zoomcheck,panned,relaunched,wiped}.png + out.gif
+```
+
+It seeds a throwaway `HOME` (`scripts/screenshot-chalkboard-seed.mjs`: a real
+orchestrator DB with a few projects and requests, and deliberately **nothing
+selected**, which is the state the chalkboard fills), drives real
+press/move/release input with each of the three mouse buttons, and then **kills
+Electron and launches it again on the same HOME** — the board has to come back
+off disk, not off anything still in memory. It asserts as it goes, reading the
+stored board through `window.api.getChalkboard` rather than off the picture: a
+gif of a canvas proves nothing about what got saved. Two of those assertions are
+things a picture can't carry at all — that erasing leaves the grain of the chalk
+it didn't touch byte-identical (a hash of the painted pixels either side of a
+sweep), and that a line drawn zoomed in is stored at the same chalk width as one
+drawn zoomed out. The captions in the gif are
+painted by the capture script, because a held mouse button is invisible in a
+screencast (Chromium composites no cursor) and a right-drag would otherwise look
+exactly like a left one.
+
 ## Recording a UI animation (headless)
 
 ```sh

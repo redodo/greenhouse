@@ -65,6 +65,12 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseRevision', { projectId, revision }),
   saveCodebaseMetric: (projectId: string, metric: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveCodebaseMetric', { projectId, metric }),
+  // The project's chalkboard (Chalkboard.tsx), as opaque text both ways. Unlike
+  // the per-project state above it isn't carried on the project row — it grows
+  // with what's been drawn, and listProjects runs on every project event.
+  getChalkboard: (projectId: string) => ipcRenderer.invoke('orchestrator:cmd', 'getChalkboard', { projectId }),
+  saveChalkboard: (projectId: string, data: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveChalkboard', { projectId, data }),
   // A project's GitHub pull requests, via the `gh` CLI (read-only). `limit` is
   // how Load more works: gh exposes no cursor, so a longer page is re-requested rather than a next one fetched.
   listProjectPrs: (projectId: string, opts?: { limit?: number; refresh?: boolean }) =>

@@ -13,6 +13,7 @@ import UsageBars from './UsageBars';
 import ClaudeCodeUpdate from './ClaudeCodeUpdate';
 import Shortkeys from './Shortkeys';
 import ServerCrashBanner from './ServerCrashBanner';
+import Chalkboard from './Chalkboard';
 import ErrorBoundary from './ErrorBoundary';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
@@ -1634,11 +1635,16 @@ export default function App(): React.ReactElement {
                   )}
                   {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
 
-                  {!current && (
-                    <div className="placeholder">
-                      {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
-                    </div>
-                  )}
+                  {/* The pane with nothing in it is a project's chalkboard —
+                      it carries the "select a request" guidance itself, and
+                      keyed by project so switching loads that project's own
+                      slate rather than re-pointing this one at it. */}
+                  {!current &&
+                    (selectedProject ? (
+                      <Chalkboard key={selectedProject} projectId={selectedProject} />
+                    ) : (
+                      <div className="placeholder">Create a project to get started.</div>
+                    ))}
                 </>
               )}
             </Suspense>

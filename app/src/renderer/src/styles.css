@@ -2515,6 +2515,122 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin-top: 40px;
   text-align: center;
 }
+
+/* ---- the project chalkboard (Chalkboard.tsx) ------------------------------
+   What the detail pane is when a project is open and no request is selected.
+   Absolutely positioned over the pane's whole padding box so it reaches every
+   corner you can draw in — that 24px of padding is framing for a request, not
+   for a board — which is also why the banners above it need a stacking order of
+   their own (below): an absolutely-positioned child would otherwise paint over
+   static siblings and swallow their clicks.
+
+   Deliberately NO background of its own. The pane keeps exactly the surface it
+   had before there was a chalkboard on it; the chalk is just drawn on top. */
+.chalkboard {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  cursor: crosshair;
+  /* The chalk's colour, read straight off this property by the canvas — which
+     paints pixels, not styles, so Chalkboard.tsx repaints when the mode flips.
+     White on the dark surfaces, black on the light ones: the same "foreground"
+     role --text plays, but at full contrast, since a chalk line is thin, half
+     grain and never solid. */
+  --chalk: #ffffff;
+  /* the board is a surface, not text — no caret, no drag-select */
+  user-select: none;
+}
+[data-mode='light'] .chalkboard {
+  --chalk: #000000;
+}
+.chalkboard.panning {
+  cursor: grabbing;
+}
+/* Both canvases (finished strokes, and the stroke in progress) stack on the
+   board; the wrapper takes the pointer events for all three buttons. */
+.chalk-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* Where the right button is about to rub — the one tool whose reach isn't
+   visible from the line it leaves. Sized in JS from ERASER_R so it can't drift
+   from what actually gets erased. */
+.chalk-eraser {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+  background: color-mix(in srgb, var(--muted) 20%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+.chalk-eraser.on {
+  opacity: 1;
+}
+/* The pane's own guidance — the one line it always carried, in the same --muted
+   the placeholder it replaced used, and the only text on the board. Nothing here
+   mentions the chalk; that is meant to be found rather than announced. Fades out
+   once there's anything drawn, since chalk over the copy reads as a mess and by
+   then the board is plainly in use. */
+.chalk-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+.chalk-hint.gone {
+  opacity: 0;
+}
+.chalk-wipe {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+  /* appears the moment the board stops being empty — eased in like the banner
+     rather than blinking into the corner */
+  animation: m3-act-in 200ms var(--m3-emphasized-decelerate);
+}
+.chalk-wipe:hover {
+  border-color: var(--muted);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chalk-wipe {
+    animation: none;
+  }
+  .chalk-hint {
+    transition: none;
+  }
+}
+/* The board is the pane's backdrop, so anything else in the pane sits above it.
+   Only the banners can share the pane with it (a request detail replaces it). */
+.detail > .banner {
+  position: relative;
+  z-index: 1;
+}
 /* single-task popout window (no sidebar) */
 .popout-window {
   height: 100vh;

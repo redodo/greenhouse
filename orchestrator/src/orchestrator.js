@@ -1694,6 +1694,34 @@ export class Orchestrator extends EventEmitter {
     this.db.prepare(`UPDATE project SET codebase_metric=? WHERE id=?`).run(metric || null, projectId);
   }
 
+  // The project's chalkboard — the detail pane with no request selected. Stored
+  // and handed back as opaque text: what's in it is the renderer's format
+  // (app/src/renderer/src/chalkboard.ts), and nothing here ever reads a stroke.
+  // Unlike the "where you left off" state above this is fetched on its own
+  // rather than carried on the project row — see the table comment in db.js.
+  getChalkboard(projectId) {
+    return this.db.prepare(`SELECT data FROM chalkboard WHERE project_id=?`).get(projectId)?.data ?? null;
+  }
+
+  // Null deletes the row rather than storing "nothing drawn" — wiping a
+  // chalkboard should leave the DB as it was before anyone drew on it. The
+  // renderer sends null for an empty board, so deciding that stays with the side
+  // that understands the format.
+  saveChalkboard(projectId, data) {
+    if (!projectId) return;
+    const board = typeof data === 'string' ? data : '';
+    if (!board) {
+      this.db.prepare(`DELETE FROM chalkboard WHERE project_id=?`).run(projectId);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO chalkboard (project_id, data, updated_at) VALUES (?,?,?)
+         ON CONFLICT(project_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`,
+      )
+      .run(projectId, board, now());
+  }
+
   answerClarification(taskId, answers) {
     const task = this.getTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });

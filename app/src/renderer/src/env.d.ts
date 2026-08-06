@@ -678,6 +678,10 @@ declare global {
       saveCodebaseScroll(projectId: string, scrollTop: number): Promise<void>;
       saveCodebaseRevision(projectId: string, revision: string | null): Promise<void>;
       saveCodebaseMetric(projectId: string, metric: string): Promise<void>;
+      // The project chalkboard's serialized board (chalkboard.ts), opaque to
+      // everything between here and SQLite. null = nothing drawn on it.
+      getChalkboard(projectId: string): Promise<string | null>;
+      saveChalkboard(projectId: string, data: string | null): Promise<void>;
       openTaskWindow(taskId: string): void;
       openNewRequest(projectId: string, prefill?: { title?: string; text?: string }): void;
       openConfigWindow(): void;
