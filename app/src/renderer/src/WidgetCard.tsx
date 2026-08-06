@@ -72,9 +72,9 @@ export function WidgetCard({ widget }: { widget: Widget }): React.ReactElement |
     <div className="widget-card" ref={ref}>
       <div className="widget-card-head">
         <span className="widget-card-label">{widget.label}</span>
-        {/* Says why this one has no Launch button — and keeps the frame visibly
-            framed, so a bundle can't quietly pass itself off as the app. */}
-        <span className="widget-card-note">widget · nothing to launch</span>
+        {/* Keeps the frame visibly framed, so a bundle can't quietly pass
+            itself off as the app. */}
+        <span className="widget-card-note">widget</span>
       </div>
       {visible ? (
         <iframe

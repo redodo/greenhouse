@@ -52,7 +52,7 @@ describe('WidgetCard', () => {
   it('says it is a widget, so a bundle cannot pass itself off as the app', () => {
     render(<WidgetCard widget={makeWidget({ label: 'Sound palette' })} />);
     expect(screen.getByText('Sound palette')).toBeTruthy();
-    expect(screen.getByText(/nothing to launch/)).toBeTruthy();
+    expect(screen.getByText('widget')).toBeTruthy();
   });
 
   it('renders nothing for a row whose bundle never made it into the store', () => {

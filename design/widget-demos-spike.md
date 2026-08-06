@@ -253,9 +253,8 @@ that sentence agents will reach for the fullscreen tool out of habit — the
 inventory in §5 is eight tasks' worth of evidence that we reach for the biggest
 hammer available.
 
-**The frame should say what it is.** A caption strip above it ("widget ·
-nothing to launch") does double duty: it tells the human why this one has no
-Launch button, and it is the anti-spoofing chrome §3 asks for.
+**The frame should say what it is.** A caption strip above it ("widget") is the
+anti-spoofing chrome §3 asks for.
 
 The honest limitation to write down: a widget author cannot see their widget. An
 agent building one gets no feedback about clipping unless it screenshots the
@@ -411,7 +410,7 @@ a clamp**. What that turned into:
 | Copy-out | `extractWidget` (`attachments.js`), its own `attachment://widget/{uuid}.html` bucket and its own 2 MB ceiling. A copy-out failure yields null and the row is dropped, rather than storing a container path that means nothing host-side. |
 | Storage | a `widget` table beside `preview` (`db.js`), linked to the turn so it renders under that submission. Height clamped to 180–420 host-side, not trusted. |
 | Delivery | a second privileged scheme, `widget://{uuid}/index.html`, served by `protocol.handle` out of the same store with `WIDGET_CSP` as a response header (`app/src/main/`). The uuid is the *hostname*, so each widget is its own origin. `frame-src widget:` added to the renderer CSP. |
-| Frame | `WidgetCard.tsx`: `sandbox="allow-scripts"` (nothing else), `allow=""`, lazily mounted 400 px before it scrolls into view, under a caption strip that says "widget · nothing to launch". |
+| Frame | `WidgetCard.tsx`: `sandbox="allow-scripts"` (nothing else), `allow=""`, lazily mounted 400 px before it scrolls into view, under a caption strip that says "widget". |
 | Prompt | a rung between the clip and the live demo (`prompts.js`), and the 828 × 300 box stated in the tool's own description — which is where an agent actually reads it. |
 
 Three things worth recording that the spike didn't predict:
