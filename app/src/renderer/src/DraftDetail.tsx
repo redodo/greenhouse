@@ -5,6 +5,7 @@ import CommentBox from './comment-box';
 import { splitAttachments, useAttachments } from './attachments';
 import { parseContextDirs } from './drafts';
 import { playActionSound } from './sounds';
+import Backdrop from './backdrop';
 
 // Base-branch input with branch autocomplete against the project's repo. Same
 // widget as NewRequestWindow's, kept local to each compose surface (the two
@@ -312,16 +313,13 @@ export default function DraftDetail({
   };
 
   // Escape is equivalent to pressing Cancel on a freshly-composed (unsaved)
-  // draft. A kept draft has no Cancel button, so Escape is a no-op there —
-  // except to back out of the confirm dialog, same as Escape does elsewhere.
+  // draft. A kept draft has no Cancel button, so Escape is a no-op there. The
+  // confirm dialog, when it's up, answers the press itself (it holds the focus —
+  // backdrop.tsx), so this only ever sees the form's own.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (confirmDelete) {
-        setConfirmDelete(false);
-      } else if (!saved) {
-        cancel();
-      }
+      if (!saved) cancel();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -526,7 +524,11 @@ export default function DraftDetail({
       </div>
 
       {confirmDelete && (
-        <div className="confirm-backdrop" onClick={() => setConfirmDelete(false)}>
+        <Backdrop
+          className="confirm-backdrop"
+          onEscape={() => setConfirmDelete(false)}
+          onDismiss={() => setConfirmDelete(false)}
+        >
           <div className="confirm" onClick={(e) => e.stopPropagation()}>
             <h3>{saved ? 'Delete this draft?' : 'Discard this request?'}</h3>
             <p>
@@ -543,7 +545,7 @@ export default function DraftDetail({
               </button>
             </div>
           </div>
-        </div>
+        </Backdrop>
       )}
     </div>
   );

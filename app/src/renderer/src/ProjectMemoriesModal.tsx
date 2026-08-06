@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Project, ProjectMemory } from './env';
 import { useClosing } from './exit-anim';
+import Backdrop from './backdrop';
 
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleString();
@@ -34,17 +35,6 @@ export default function ProjectMemoriesModal({
   };
 
   useEffect(load, [project.id]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        requestClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [requestClose]);
 
   const startEdit = async (file: string) => {
     setError(null);
@@ -85,9 +75,11 @@ export default function ProjectMemoriesModal({
   };
 
   return (
-    <div
-      className={`modal-backdrop${closing ? ' closing' : ''}`}
-      onClick={(e) => {
+    <Backdrop
+      className="modal-backdrop"
+      closing={closing}
+      onEscape={requestClose}
+      onDismiss={(e) => {
         e.stopPropagation();
         requestClose();
       }}
@@ -164,6 +156,6 @@ export default function ProjectMemoriesModal({
           <button onClick={requestClose}>Close</button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }

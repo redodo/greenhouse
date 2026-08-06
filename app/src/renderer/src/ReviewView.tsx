@@ -30,6 +30,7 @@ import { threadCodeMap, threadCodeFromDiff, rangeCodeFromDiff, type ThreadCode }
 import { hasSuggestion, type SuggestionBase } from './suggestion';
 import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
+import Backdrop from './backdrop';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -560,13 +561,13 @@ function FileRailSheet({
     setClosing(true);
     setTimeout(onClose, 140);
   };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
   return (
-    <div className={`sheet-backdrop from-left ${closing ? 'closing' : ''}`} onClick={requestClose}>
+    <Backdrop
+      className="sheet-backdrop from-left"
+      closing={closing}
+      onEscape={requestClose}
+      onDismiss={requestClose}
+    >
       <aside className={`file-rail sheet ${closing ? 'closing' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="rail-head">
           <span>Files changed</span>
@@ -583,7 +584,7 @@ function FileRailSheet({
           }}
         />
       </aside>
-    </div>
+    </Backdrop>
   );
 }
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  Harness for "Escape closes only the topmost overlay" (escape-claim.ts): the
+  REAL new-request window with the REAL enlarged-image lightbox over it, against
+  the real production stylesheet, so the two Escape presses the capture drives
+  go through production handlers rather than a reproduction of them.
+
+  The referenced ./harness-escape-claim.bundle.js is built on the fly by
+  scripts/screenshot-escape-claim.sh (gitignored output); it is not checked in.
+-->
+<html data-theme="blue" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-escape-claim.bundle.js"></script>
+  </body>
+</html>

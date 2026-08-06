@@ -91,19 +91,12 @@ export function SheetStack({
   // while typing in a deep dive's composer, where the first Escape just leaves
   // the box, so a half-written question isn't thrown away by the keystroke
   // that was meant to dismiss the editor.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        const el = e.target as HTMLElement | null;
-        if (el?.isContentEditable) return el.blur();
-        back();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stack.length, closing, collapseTo]);
+  // The scrim holds the focus while the stack is up, so the press arrives here
+  // (and nowhere else) with whatever inside the stack had focus as its target.
+  const onEscape = (el: HTMLElement | null): void => {
+    if (el?.isContentEditable) return el.blur();
+    back();
+  };
 
   const top = collapseTo != null ? collapseTo : stack.length - 1;
 
@@ -151,7 +144,7 @@ export function SheetStack({
   };
 
   return (
-    <SheetScrim closing={closing} onDismiss={closeAll}>
+    <SheetScrim closing={closing} onDismiss={closeAll} onEscape={onEscape}>
       <SheetProvider value={api}>
         {stack.map((entry, i) => {
           const frame: SheetFrameProps = {

@@ -17,9 +17,10 @@
 //   - requests list .. App.tsx; request page tabs .. RequestDetail.tsx
 //   - files changed .. ReviewView.tsx; codebase .. CodebaseTree/CodebaseSearch/
 //     CodebaseFileView.tsx
-//   - editor bindings .. richtext.tsx; sheet/overlay Escape .. sheet-stack.tsx,
-//     ImageModal.tsx, drawing.tsx (which also holds every *other* chord back
-//     while a drawing is open — see drawing-input.ts)
+//   - editor bindings .. richtext.tsx; sheet/overlay Escape .. overlay-escape.ts,
+//     answered at each overlay's own root because the overlay holds the focus
+//     (design/overlay-focus.md) — and drawing.tsx, the one exception, which also
+//     holds every *other* chord back while a drawing is open (drawing-input.ts)
 //
 // Modifier spelling is literal about what the handler accepts. `Mod` is the
 // platform's own primary modifier, for the handlers that test

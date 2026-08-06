@@ -5,6 +5,7 @@ import ProjectMemoriesModal from './ProjectMemoriesModal';
 import ProjectConfigModal from './ProjectConfigModal';
 import { exitDelay, useClosing } from './exit-anim';
 import { parseContextDirs } from './drafts';
+import Backdrop from './backdrop';
 
 // Per-project settings (opened from the gear next to the project title). Lets
 // the project be renamed and manages the extra context dirs new requests
@@ -52,18 +53,6 @@ export default function ProjectSettingsModal({
     }, exitDelay());
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (confirmingDelete) closeConfirm();
-        else requestClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [requestClose, confirmingDelete, confirmClosing]);
-
   const addCtx = () => {
     const d = ctxDraft.trim();
     if (d && !contextDirs.includes(d)) setContextDirs((c) => [...c, d]);
@@ -106,7 +95,12 @@ export default function ProjectSettingsModal({
   };
 
   return (
-    <div className={`modal-backdrop${closing ? ' closing' : ''}`} onClick={requestClose}>
+    <Backdrop
+      className="modal-backdrop"
+      closing={closing}
+      onEscape={requestClose}
+      onDismiss={requestClose}
+    >
       <div className={`modal${closing ? ' closing' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Project settings</h2>
@@ -235,9 +229,14 @@ export default function ProjectSettingsModal({
       </div>
 
       {confirmingDelete && (
-        <div
-          className={`confirm-backdrop${confirmClosing ? ' closing' : ''}`}
-          onClick={(e) => { e.stopPropagation(); if (!deleting) closeConfirm(); }}
+        <Backdrop
+          className="confirm-backdrop"
+          closing={confirmClosing}
+          onEscape={() => !deleting && closeConfirm()}
+          onDismiss={(e) => {
+            e.stopPropagation();
+            if (!deleting) closeConfirm();
+          }}
         >
           <div
             className={`confirm${confirmClosing ? ' closing' : ''}`}
@@ -262,13 +261,13 @@ export default function ProjectSettingsModal({
               </button>
             </div>
           </div>
-        </div>
+        </Backdrop>
       )}
 
       {showMemories && <ProjectMemoriesModal project={project} onClose={() => setShowMemories(false)} />}
       {showLocalConfig && (
         <ProjectConfigModal project={project} onClose={() => setShowLocalConfig(false)} />
       )}
-    </div>
+    </Backdrop>
   );
 }

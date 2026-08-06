@@ -259,6 +259,13 @@ export function AttachmentStrip({
             <img
               src={a.url}
               alt="attached screenshot"
+              // Keep the caret in the compose box (same trick as the box's own
+              // toolbar buttons). Nothing about *opening* needs this — the
+              // lightbox takes the focus either way — but a press on a
+              // non-focusable <img> blurs the composer to <body> before the
+              // lightbox mounts, so there is no caret left for it to hand back
+              // on close (measured: focus is `body` afterwards, not the box).
+              onMouseDown={(e) => e.preventDefault()}
               onClick={(e) =>
                 setEnlarged({ src: a.url, rect: e.currentTarget.getBoundingClientRect() })
               }

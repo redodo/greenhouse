@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { ChevronIcon } from './icons';
+import Backdrop from './backdrop';
 
 const FLIP_OPEN_MS = 220;
 const FLIP_CLOSE_MS = 160;
@@ -50,8 +50,10 @@ function transformOnto(el: HTMLElement, rect: DOMRect): string {
 }
 
 // Click-to-enlarge lightbox for attached/embedded images (markdown screenshots,
-// attachment-strip thumbnails) — same backdrop/Escape/stopPropagation pattern
-// as ConfigSettings' modal. Portaled to document.body: callers mount this deep
+// attachment-strip thumbnails) — same backdrop/stopPropagation pattern as
+// ConfigSettings' modal. Opening it moves the focus onto its backdrop, which is
+// what makes the keyboard (Escape, ←/→) the lightbox's alone while it is up —
+// see overlay-escape.ts. Portaled to document.body: callers mount this deep
 // inside timeline cards/comment composers whose own `position: relative` +
 // `z-index` (e.g. .msg-card, .timeline-action) establish a local stacking
 // context, which would otherwise cap this backdrop's z-index inside it and let
@@ -106,6 +108,7 @@ export default function ImageModal({
   const gallery = images && images.length > 1 ? images : null;
   const [index, setIndex] = useState(() => Math.max(0, gallery ? gallery.indexOf(src) : 0));
   const shown = gallery ? (gallery[index] ?? src) : src;
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const animRef = useRef<Animation | null>(null);
   // The zoom/pan transform, kept in a ref (not state) so the wheel and drag
@@ -296,32 +299,38 @@ export default function ImageModal({
     setIndex(next);
   };
 
+  // ←/→ are the lightbox's for the same reason, and stop at its root so the
+  // surface behind (the review's own arrow shortcuts) doesn't step too.
   useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        requestClose();
-        return;
-      }
       const delta = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!gallery || delta === 0 || closing) return;
       e.preventDefault();
+      e.stopPropagation();
       step(delta);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    el.addEventListener('keydown', onKey);
+    return () => el.removeEventListener('keydown', onKey);
   }, [gallery, index, closing]);
 
-  return createPortal(
-    <div
-      className={`img-modal-backdrop${closing ? ' closing' : ''}`}
+  return (
+    <Backdrop
+      className="img-modal-backdrop"
+      ref={rootRef}
+      closing={closing}
+      portal
+      // Escape (and, below, ←/→) is the lightbox's because this backdrop holds
+      // the focus while it's up — see overlay-escape.ts.
+      onEscape={requestClose}
       // Any fresh press — including the one starting a pan, which bubbles up from
       // the image — invalidates a leftover flag, so a release the window never saw
       // a click for (the button came up outside it) can't swallow a later real one.
       onMouseDown={() => {
         draggedRef.current = false;
       }}
-      onClick={() => {
+      onDismiss={() => {
         // The click that ends a pan is the drag's release, not a click outside.
         if (draggedRef.current) {
           draggedRef.current = false;
@@ -369,7 +378,6 @@ export default function ImageModal({
           </button>
         </div>
       )}
-    </div>,
-    document.body,
+    </Backdrop>
   );
 }

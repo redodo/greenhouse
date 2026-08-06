@@ -54,22 +54,26 @@ export default function CodebaseRevisionPicker({
     };
   }, [open, projectId]);
 
-  // Close on an outside click or Escape, like the app's other popovers.
+  // Close on an outside click, like the app's other popovers.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
+    return () => window.removeEventListener('mousedown', onDown);
   }, [open]);
+
+  // Escape closes the dropdown and goes no further — on the picker's own root
+  // rather than on the window, because this picker lives *inside* a file sheet:
+  // its Escape has to be answered before the sheet's (overlay-escape.ts), which
+  // would otherwise step the whole sheet back out from under an open dropdown.
+  const onKeyDown = (e: React.KeyboardEvent): void => {
+    if (!open || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    setOpen(false);
+  };
 
   const pick = useCallback(
     (rev: string | null) => {
@@ -83,7 +87,7 @@ export default function CodebaseRevisionPicker({
   const label = revision == null ? nullLabel : shortLabel(revision);
 
   return (
-    <div className="codebase-rev" ref={rootRef}>
+    <div className="codebase-rev" ref={rootRef} onKeyDown={onKeyDown}>
       <button
         className={`codebase-rev-btn ${open ? 'open' : ''}`}
         title={revision == null ? `${nullLabel} (${nullNote})` : `Revision: ${revision}`}

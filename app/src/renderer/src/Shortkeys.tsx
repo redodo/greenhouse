@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { ShortkeysIcon } from './icons';
 import { SHORTKEY_SECTIONS, chordLabel, type Shortkey } from './shortkey-list';
 import { useClosing } from './exit-anim';
+import Backdrop from './backdrop';
 
 // The nav rail's keyboard-map item and the modal behind it. Two ways in, kept as
 // two independent bits of state so neither can close the other:
@@ -51,26 +51,22 @@ function ShortkeysModal({
   // scale-in over a card the human is already reading.
   const [instant] = useState(peek);
 
-  useEffect(() => {
-    if (peek) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        requestClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [peek, requestClose]);
-
+  // A pinned modal takes the focus, and with it Escape. A held peek takes
+  // neither: it's pointer- and keyboard-transparent, dismissed by releasing the
+  // chord that opened it, and stealing focus mid-hold would leave the human's
+  // caret somewhere else when they let go.
   return (
-    <div
-      className={`modal-backdrop${instant ? ' instant' : ''}${closing ? ' closing' : ''}`}
+    <Backdrop
+      className={`modal-backdrop${instant ? ' instant' : ''}`}
+      portal
+      closing={closing}
+      // Pinned, it holds the focus and owns Escape; a held peek passes no
+      // onEscape, so it takes neither.
+      onEscape={peek ? undefined : requestClose}
       // A peek is pointer-transparent: the human is holding a key, not aiming at
       // anything, and a scrim that swallowed the next click would be a trap.
       style={peek ? { pointerEvents: 'none' } : undefined}
-      onClick={(e) => {
+      onDismiss={(e) => {
         e.stopPropagation();
         requestClose();
       }}
@@ -102,7 +98,7 @@ function ShortkeysModal({
           ))}
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }
 
@@ -153,16 +149,14 @@ export default function Shortkeys(): React.ReactElement {
         </span>
       </button>
 
-      {(pinned || held) &&
-        createPortal(
-          <ShortkeysModal
-            // A peek only while it isn't also pinned — clicking the rail item
-            // wins, so a stray Ctrl+/ can't strip the open modal of its ✕.
-            peek={!pinned}
-            onClose={() => setPinned(false)}
-          />,
-          document.body,
-        )}
+      {(pinned || held) && (
+        <ShortkeysModal
+          // A peek only while it isn't also pinned — clicking the rail item
+          // wins, so a stray Ctrl+/ can't strip the open modal of its ✕.
+          peek={!pinned}
+          onClose={() => setPinned(false)}
+        />
+      )}
     </>
   );
 }

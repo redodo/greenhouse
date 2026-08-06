@@ -30,6 +30,7 @@ import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
 import { saveComposerDraft } from './composer-draft';
 import ConversationComposer from './ConversationComposer';
+import Backdrop from './backdrop';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -1588,7 +1589,11 @@ export default function RequestDetail({
       )}
 
       {confirmingDelete && (
-        <div className="confirm-backdrop" onClick={() => !deleting && setConfirmingDelete(false)}>
+        <Backdrop
+          className="confirm-backdrop"
+          onEscape={() => !deleting && setConfirmingDelete(false)}
+          onDismiss={() => !deleting && setConfirmingDelete(false)}
+        >
           <div className="confirm" onClick={(e) => e.stopPropagation()}>
             <h3>Delete this request?</h3>
             <p>
@@ -1605,7 +1610,7 @@ export default function RequestDetail({
               </button>
             </div>
           </div>
-        </div>
+        </Backdrop>
       )}
 
       <div className="detail-body">

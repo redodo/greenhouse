@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Markdown } from './markdown';
 import ImageModal from './ImageModal';
@@ -11,7 +11,11 @@ const THREE = ['a', 'b', 'c']
 
 const enlarged = () => document.querySelector('.img-modal') as HTMLImageElement | null;
 const backdrop = () => document.querySelector('.img-modal-backdrop') as HTMLElement;
-const arrow = (dir: 'Left' | 'Right') => fireEvent.keyDown(window, { key: `Arrow${dir}` });
+// Keys go to whatever holds the focus, which is how the real thing works:
+// opening the lightbox moves focus onto its backdrop, so the press starts there
+// and bubbles — it never begins its life at the window.
+const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
+const arrow = (dir: 'Left' | 'Right') => press(`Arrow${dir}`);
 
 // The enlarged image's fitted box, as jsdom won't lay one out: the pan clamp
 // reads it off offsetWidth/Height and zoom-about-cursor off the on-screen rect.
@@ -126,6 +130,71 @@ describe('enlarged image navigation', () => {
     expect(enlarged()).not.toBeNull();
     expect(document.querySelector('.img-modal-count')).toBeNull();
     expect(document.querySelector('.img-modal-step')).toBeNull(); // nor the arrows
+  });
+});
+
+// Enlarging an image gives it the focus, and that is what makes the keyboard
+// the lightbox's: the press starts on its backdrop and is stopped there, so the
+// surface it was opened from — a new request's Cancel, a sheet stack, a modal,
+// all of which listen on the window — never sees it.
+describe('closing an enlarged image with Escape', () => {
+  let detach = (): void => {};
+  afterEach(() => detach());
+
+  // An overlay behind the lightbox, listening for Escape on the window the way
+  // the request window, the sheet stack and the app's modals all do.
+  const withBehind = (): ReturnType<typeof vi.fn> => {
+    const behind = vi.fn();
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') behind();
+    };
+    window.addEventListener('keydown', onKey);
+    detach = () => window.removeEventListener('keydown', onKey);
+    openBare();
+    return behind;
+  };
+
+  it('takes the focus when it opens, and gives it back when it closes', () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+
+    const { unmount } = render(<ImageModal src="attachment://img/a.png" onClose={() => {}} />);
+    expect(document.activeElement).toBe(backdrop());
+
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it('closes the lightbox without reaching the overlay behind it', () => {
+    const behind = withBehind();
+
+    press('Escape');
+    expect(backdrop().className).toContain('closing');
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  it('lets the next press through, so Escape still walks out one layer at a time', () => {
+    const behind = withBehind();
+
+    press('Escape');
+    press('Escape');
+    expect(behind).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the focus when something inside it blurs, so the next press still lands', () => {
+    const behind = withBehind();
+    // A blur with nowhere to go — what dismissing an inner control does — would
+    // otherwise drop focus on <body>, out of the overlay's reach.
+    backdrop().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    (document.activeElement as HTMLElement)?.blur();
+
+    return Promise.resolve().then(() => {
+      expect(document.activeElement).toBe(backdrop());
+      press('Escape');
+      expect(behind).not.toHaveBeenCalled();
+    });
   });
 });
 

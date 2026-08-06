@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { Preview } from './env';
+import Backdrop from './backdrop';
 
 // Live-preview cards (design/live-preview.md): the agent advertises one or more
 // runnable demo "variants" of its work via the serve_preview MCP tool. The
@@ -49,26 +49,24 @@ function PreviewModal({
     setClosing(true);
     setTimeout(onClose, 140);
   };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        requestClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-  // Route key-presses to the demo instead of the app behind it: without this,
-  // opening the modal leaves focus on whatever the click landed on (or the
-  // body), so keystrokes meant for the demo keep hitting Greenhouse.
+  // The modal holds the focus while it's up (Backdrop's `onEscape`), so Escape
+  // closes the demo and stops there rather than also reaching the request
+  // behind it.
+
+  // Once the demo is actually up, focus moves on into it — still inside this
+  // overlay — so keystrokes meant for the demo reach the demo instead of
+  // Greenhouse. (Escape is then the iframe's too: the way out is the ✕, the
+  // backdrop, or Escape after clicking back out of the demo.)
   useEffect(() => {
     if (url) iframeRef.current?.focus();
   }, [url]);
-  return createPortal(
-    <div
-      className={`preview-modal-backdrop${closing ? ' closing' : ''}`}
-      onClick={requestClose}
+  return (
+    <Backdrop
+      className="preview-modal-backdrop"
+      closing={closing}
+      portal
+      onEscape={requestClose}
+      onDismiss={requestClose}
     >
       <div
         className={`preview-modal${closing ? ' closing' : ''}`}
@@ -107,8 +105,7 @@ function PreviewModal({
           </div>
         )}
       </div>
-    </div>,
-    document.body,
+    </Backdrop>
   );
 }
 

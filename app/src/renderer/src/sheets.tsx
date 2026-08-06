@@ -1,6 +1,6 @@
 import React from 'react';
-import { createPortal } from 'react-dom';
 import { treeFor } from './source-tree';
+import Backdrop from './backdrop';
 
 // The side-sheet substrate: the vocabulary every docked-right sheet is written
 // in, plus the chrome they all share. See design/side-sheets.md.
@@ -354,20 +354,33 @@ function useSheetWidth(): { width: number; startResize: (e: React.MouseEvent) =>
 // The scrim every sheet stack sits on: one fixed backdrop, portaled to the body
 // so it escapes whatever scroll container opened it, dismissing the whole stack
 // on a click of the exposed left strip.
+//
+// It is also the sheets' focus holder and keyboard root (overlay-escape.ts):
+// opening a sheet moves focus here, so a press inside any panel bubbles to this
+// one element, and `onEscape` — the stack's own "step back one sheet" — answers
+// it without the review behind ever seeing the key.
 export function SheetScrim({
   closing,
   onDismiss,
+  onEscape,
   children,
 }: {
   closing: boolean;
   onDismiss: () => void;
+  onEscape: (target: HTMLElement | null) => void;
   children: React.ReactNode;
 }): React.ReactElement {
-  return createPortal(
-    <div className={`sheet-backdrop sheet-scrim ${closing ? 'closing' : ''}`} onMouseDown={onDismiss}>
+  return (
+    <Backdrop
+      className="sheet-backdrop sheet-scrim"
+      portal
+      closing={closing}
+      dismissOn="mousedown"
+      onDismiss={onDismiss}
+      onEscape={onEscape}
+    >
       {children}
-    </div>,
-    document.body,
+    </Backdrop>
   );
 }
 

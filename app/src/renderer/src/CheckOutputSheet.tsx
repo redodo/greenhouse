@@ -75,19 +75,10 @@ export default function CheckOutputSheet({
     setTimeout(onClose, SHEET_OUT_MS);
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') requestClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const waiting = !output && (check.status === 'pending' || check.status === 'running');
 
   return (
-    <SheetScrim closing={closing} onDismiss={requestClose}>
+    <SheetScrim closing={closing} onDismiss={requestClose} onEscape={requestClose}>
       <SheetPanel
         kind="check"
         ariaLabel={`Output of ${check.name}`}

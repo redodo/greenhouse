@@ -20,6 +20,11 @@ afterEach(() => {
 const REPLY =
   'Shipped it — details in [Design notes](attachment://doc/abc-123.md "design/notes.md").';
 
+// An open sheet holds the focus (overlay-escape.ts), so the press starts there
+// and bubbles to the scrim — the same path a real keydown takes.
+const pressEscape = () =>
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
 describe('doc reference → side sheet', () => {
   it('opens the referenced doc rendered when its chip is clicked', async () => {
     const api = installApi(async () => '# Heading\n\nsome **bold** prose');
@@ -58,7 +63,7 @@ describe('doc reference → side sheet', () => {
     await userEvent.click(screen.getByText('Design notes'));
     await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    pressEscape();
     // 160ms exit animation, then unmount.
     await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeNull());
   });
@@ -168,11 +173,11 @@ describe('repo-file doc reference (revision-aware)', () => {
     await userEvent.click(screen.getByText('migration plan'));
     await waitFor(() => expect(document.querySelectorAll('.sheet-panel.sheet-file').length).toBe(2));
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    pressEscape();
     await waitFor(() => expect(document.querySelectorAll('.sheet-panel.sheet-file').length).toBe(1));
     expect(document.querySelector('.sheet-title')?.textContent).toBe('design/notes.md');
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    pressEscape();
     await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeNull());
   });
 });

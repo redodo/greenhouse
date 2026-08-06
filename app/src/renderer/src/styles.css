@@ -4123,10 +4123,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 
 /* activity side sheet (overlay on top of content) */
+/* Transparent on its own — only .sheet-scrim (the stack's) dims; the file rail
+   and the activity sheet back onto the page as it is. */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  // background: rgba(0, 0, 0, 0.45);
   z-index: 50; /* above the sticky review bar (z-index 30) */
   display: flex;
   justify-content: flex-end;
@@ -4546,6 +4547,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .banner.crash-window {
   margin: 24px;
   max-width: 760px;
+}
+
+/* An overlay's root holds the focus while it is open, which is what makes the
+   keyboard its own (overlay-escape.ts). It's a scrim, not a control, so it never
+   wears a focus ring: Chromium only paints one for :focus-visible and a
+   programmatic .focus() isn't that, but say so rather than depend on it. */
+.img-modal-backdrop:focus,
+.preview-modal-backdrop:focus,
+.modal-backdrop:focus,
+.sheet-backdrop:focus {
+  outline: none;
 }
 
 /* token modal */

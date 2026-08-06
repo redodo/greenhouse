@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import PathAutocomplete from './PathAutocomplete';
+import Backdrop from './backdrop';
 
 // In-app modal for adding a project (nav rail's "+" button). Projects are
 // deliberately minimal for now — a name and an existing repository; the
@@ -46,17 +47,6 @@ export default function NewProjectModal({
     };
   }, [hostGitDir, pathTouched]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const canCreate = name.trim() && hostGitDir.trim() && repoCheck?.valid !== false;
 
   const create = async () => {
@@ -79,7 +69,7 @@ export default function NewProjectModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Backdrop className="modal-backdrop" onEscape={onClose} onDismiss={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>New project</h2>
@@ -117,6 +107,6 @@ export default function NewProjectModal({
           </button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }

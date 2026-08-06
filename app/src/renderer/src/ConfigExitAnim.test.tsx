@@ -110,7 +110,9 @@ describe('config popup exit animations', () => {
     expect(container.querySelector('.confirm')).toBeTruthy();
 
     // Escape dismisses the confirm (not the modal behind it) with an animation.
-    fireEvent.keyDown(window, { key: 'Escape' });
+    // Dispatched at whatever holds the focus — the confirm's own backdrop, which
+    // is what answers the press and stops it there (design/overlay-focus.md).
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(container.querySelector('.confirm.closing')).toBeTruthy();
     expect(container.querySelector('.confirm-backdrop.closing')).toBeTruthy();
     expect(container.querySelector('.modal.closing')).toBeNull();

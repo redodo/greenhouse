@@ -4,6 +4,7 @@ import { connectorPath, type Route } from './connector-path';
 import type { ActivityItem } from './env';
 import { Markdown } from './markdown';
 import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon, AgentIcon } from './icons';
+import Backdrop from './backdrop';
 
 // Custom line icons (see icons.tsx), replacing the old unicode-emoji map.
 // 'text' (the agent's own prose) gets its own strong-contrast treatment in
@@ -907,10 +908,14 @@ export function ActivitySheet({
   }, []);
 
   return (
-    <div
+    // No `onEscape`: this sheet doesn't hold the focus, it swallows the keyboard
+    // at the window instead (see the capture-phase handler above, and
+    // design/overlay-focus.md for why it's the next one to convert).
+    <Backdrop
+      className="sheet-backdrop activity-scrim"
+      closing={closing}
       ref={backdropRef}
-      className={`sheet-backdrop activity-scrim ${closing ? 'closing' : ''}`}
-      onClick={requestClose}
+      onDismiss={requestClose}
     >
       <aside
         ref={sheetRef}
@@ -941,6 +946,6 @@ export function ActivitySheet({
           ))}
         </div>
       </aside>
-    </div>
+    </Backdrop>
   );
 }

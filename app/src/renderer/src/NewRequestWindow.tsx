@@ -4,6 +4,7 @@ import PathAutocomplete from './PathAutocomplete';
 import CommentBox from './comment-box';
 import { useAttachments } from './attachments';
 import { playActionSound } from './sounds';
+import Backdrop from './backdrop';
 
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
@@ -186,10 +187,9 @@ export default function NewRequestWindow({
         requestClose();
         return;
       }
-      if (e.key !== 'Escape') return;
-      // if the discard prompt is open, Escape cancels it instead of closing
-      if (confirmClose) setConfirmClose(false);
-      else requestClose();
+      // The discard prompt, when it's up, answers Escape itself (it holds the
+      // focus — backdrop.tsx), so a press only reaches here for the form.
+      if (e.key === 'Escape') requestClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -378,7 +378,11 @@ export default function NewRequestWindow({
       </div>
 
       {confirmClose && (
-        <div className="confirm-backdrop" onClick={() => setConfirmClose(false)}>
+        <Backdrop
+          className="confirm-backdrop"
+          onEscape={() => setConfirmClose(false)}
+          onDismiss={() => setConfirmClose(false)}
+        >
           <div className="confirm" onClick={(e) => e.stopPropagation()}>
             <h3>Discard this request?</h3>
             <p>You have unsaved changes in this form. Closing the window will lose them.</p>
@@ -391,7 +395,7 @@ export default function NewRequestWindow({
               </button>
             </div>
           </div>
-        </div>
+        </Backdrop>
       )}
     </div>
   );

@@ -23,6 +23,7 @@ import {
   speakNarration,
 } from './narration';
 import { SpeakerIcon } from './icons';
+import Backdrop from './backdrop';
 
 // Before the main process has answered — the pessimistic guess, so the row
 // doesn't flash "ready" at a machine that has nothing downloaded. Its voice is
@@ -998,26 +999,20 @@ function ConfigForm({
 export default function ConfigSettings({ onClose }: { onClose: () => void }): React.ReactElement {
   const [closing, requestClose] = useClosing(onClose);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        requestClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [requestClose]);
-
   return (
-    <div className={`modal-backdrop${closing ? ' closing' : ''}`} onClick={requestClose}>
+    <Backdrop
+      className="modal-backdrop"
+      closing={closing}
+      onEscape={requestClose}
+      onDismiss={requestClose}
+    >
       <div
         className={`modal config-modal${closing ? ' closing' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         <ConfigForm onClose={requestClose} />
       </div>
-    </div>
+    </Backdrop>
   );
 }
 

@@ -25,6 +25,8 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { holdDrawingInput } from './drawing-input';
+import { useEscapeClaim } from './overlay-escape';
+import Backdrop from './backdrop';
 
 // The one extension that makes an attachment a drawing. Excalidraw's own
 // interchange format — plain JSON, documented and stable — which is what makes
@@ -450,20 +452,12 @@ export function DrawingModal({
   // take it too. The cost is Excalidraw's own Escape, which is affordable here:
   // an unsaved scene is already discarded by the Close button beside it and by a
   // click on the backdrop, so there is nothing Escape can lose that those don't.
+  useEscapeClaim(true, onClose); // the documented exception in overlay-escape.ts
   useEffect(() => {
-    const claimEscape = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      onClose();
-    };
     const holdTheRest = (e: KeyboardEvent): void => e.stopPropagation();
-    document.addEventListener('keydown', claimEscape, true);
     document.addEventListener('keydown', holdTheRest);
-    return () => {
-      document.removeEventListener('keydown', claimEscape, true);
-      document.removeEventListener('keydown', holdTheRest);
-    };
-  }, [onClose]);
+    return () => document.removeEventListener('keydown', holdTheRest);
+  }, []);
 
   // …and the wheel/zoom half of the same handover, for as long as it's mounted.
   useEffect(() => holdDrawingInput(), []);
@@ -485,8 +479,15 @@ export function DrawingModal({
     }
   };
 
-  return createPortal(
-    <div className="modal-backdrop drawing-backdrop" onMouseDown={onClose}>
+  return (
+    // No `onEscape`: this is the one overlay whose way out can't be a handler on
+    // its own root (useEscapeClaim above says why), so it is a plain scrim.
+    <Backdrop
+      className="modal-backdrop drawing-backdrop"
+      portal
+      dismissOn="mousedown"
+      onDismiss={onClose}
+    >
       <div className="drawing-modal" onMouseDown={(e) => e.stopPropagation()}>
         <div className="drawing-head">
           <span className="drawing-title">
@@ -514,8 +515,7 @@ export function DrawingModal({
           )}
         </div>
       </div>
-    </div>,
-    document.body,
+    </Backdrop>
   );
 }
 
