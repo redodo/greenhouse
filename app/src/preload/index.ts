@@ -198,6 +198,8 @@ const api = {
   ) => ipcRenderer.invoke('orchestrator:cmd', 'updateProject', { id, ...patch }),
   moveProject: (id: string, direction: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'moveProject', { id, direction }),
+  reorderProject: (id: string, index: number) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'reorderProject', { id, index }),
   deleteProject: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'deleteProject', { id }),
   listProjectMemories: (projectId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listProjectMemories', { projectId }) as Promise<

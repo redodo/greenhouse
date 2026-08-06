@@ -214,6 +214,42 @@ A clicked thumbnail grows into a centered lightbox and shrinks back on close.
   has finished, and why closing or stepping abandons a drag in flight rather
   than letting both write at once).
 
+### 4.3 Drag-to-reorder — `project-drag.ts` (nav rail)
+
+A project dragged with the mouse to a new place in the rail. Motion-wise this is
+§4.1's problem from the other side: the *human* is doing the moving, and the
+layout change only happens afterwards, when the reorder comes back from the
+orchestrator.
+
+- **The rendered order doesn't change until the drop lands.** The carried item
+  gets an inline `translateY` tracking the pointer (no transition — a transition
+  on the thing under the cursor is lag), and each item it has crossed gets a
+  one-slot `translateY` of its own *with* the 240 ms move transition, so they
+  slide aside. Reordering the list live instead would put this in a fight with
+  `useFlipMove` over the carried item, and re-render the app on every mousemove.
+- **The transforms are inline styles, not a class.** React owns these buttons'
+  `className` (it flips `active`), but never their `style` — so a style written
+  from outside React survives every re-render, and can be dropped in the same
+  breath as the reorder it stood in for. Via a stylesheet class, clearing the
+  transform *and* removing the transition in one commit is not expressible: the
+  transition would animate the handoff backwards by a slot.
+- **The handoff needs FLIP held off for one commit.** When the new order lands,
+  every item's transform already has it sitting at its new layout position, so
+  clearing them all is a visual no-op — but `offsetTop` genuinely changed, which
+  is exactly what `useFlipMove` animates. Hence its `hold` option: keep
+  re-snapshotting the baseline, animate nothing. The one motion that *is* wanted
+  there — the carried item easing from under the pointer into its slot — is a
+  one-element FLIP fired by hand from the same commit.
+- **A multi-row reorder arrives as several events, so wait for quiet.** Every
+  renumbered project comes back as its own `project:updated`, i.e. its own
+  commit, with intermediate orders in between. Each of those re-anchors the frozen
+  positions (an untransitioned no-op on screen); the drop only settles once the
+  ranking has stopped changing for 50 ms, with a longer give-up timer behind it so
+  a reorder that never lands puts the item back rather than leaving it adrift.
+- **Damped overshoot, not a hard stop.** Travel is clamped to the list's own
+  bounding box, but a quarter of any overshoot past either end still moves the
+  item (capped at 24 px), so meeting the limit reads as friction.
+
 **FLIP checklist for a new one:** capture First before the layout change; diff
 against the settled Last; invert with a transform; play to zero; and mind
 whatever *static* transform already sits on the element (compose, don't replace)

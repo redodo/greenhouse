@@ -20,6 +20,7 @@ import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
 import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
+import { useProjectDrag } from './project-drag';
 import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
 import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, PullRequestIcon } from './icons';
@@ -373,6 +374,11 @@ function useFlipMove(
     scale?: {
       targetWidth: (el: HTMLElement, container: HTMLElement) => number;
     };
+    // While set, keep resyncing the baseline but animate nothing — a caller that
+    // is positioning the container's children itself (project-drag.ts, whose
+    // transforms stand in for the rail's layout mid-drag) saying "the move you
+    // are about to see has already been played out on screen".
+    hold?: React.MutableRefObject<boolean>;
   },
 ): void {
   const posRef = useRef<Map<string, { top: number; left: number }>>(new Map());
@@ -420,7 +426,7 @@ function useFlipMove(
     // key-stable — a task bubbling to the top or hopping grouped sections
     // keeps its key), so they still animate normally.
     const exiting = container.querySelector('[data-flip-key].exiting') !== null;
-    const suppress = switched || wasSwitchedRef.current || exiting || wasExitingRef.current;
+    const suppress = switched || wasSwitchedRef.current || exiting || wasExitingRef.current || !!opts?.hold?.current;
     wasExitingRef.current = exiting;
     wasSwitchedRef.current = switched;
     // If opts.scale is set, the two items trading places also scale as they
@@ -1003,18 +1009,33 @@ export default function App(): React.ReactElement {
   );
   const renderedEntries = useAnimatedEntries(listEntries, selectedProject);
   useFlipMove(listRef, selectedProject);
+  // Drag-and-drop reordering of the rail (project-drag.ts), the mouse
+  // counterpart to the Ctrl/⌘+Shift+K/J handler below — it positions the rail's
+  // items itself for the length of the gesture, hence the `hold` handed to
+  // useFlipMove right after.
+  const persistProjectOrder = useCallback((id: string, index: number) => {
+    window.api.reorderProject(id, index);
+  }, []);
+  const projectDrag = useProjectDrag(
+    railProjectsRef,
+    projectList.map((p) => p.id),
+    persistProjectOrder,
+  );
   // The rail's own project order is never disjoint the way the per-project
   // task list is (it's the same set of projects regardless of selection), so
   // there's no "switched" case to reset on — a stable resetKey is enough.
-  // scale: the rail only ever swaps exactly one pair of neighbors at a time
+  // scale: a *keyboard* reorder swaps exactly one pair of neighbors at a time
   // (see the Ctrl+Shift+K/J handler below), so a subtle jump-over/jump-under
   // scale reads clearly — unlike the request list, where several rows can
   // move in one commit. The selected project (the one actually being moved)
   // scales up to a width capped 2px inside the nav rail's own edge (not just
   // its own container's, since a `scale` transform can bleed past a narrow
   // flex child's box); its swapped neighbor gets the exact inverse factor
-  // (1 / scaleUp) instead, so the pair's combined scale stays balanced.
+  // (1 / scaleUp) instead, so the pair's combined scale stays balanced. A drag
+  // can cross several neighbors at once, but it never reaches this hook at all:
+  // it plays its own motion and holds FLIP off for the commit that lands it.
   useFlipMove(railProjectsRef, null, {
+    hold: projectDrag.holdFlip,
     scale: {
       targetWidth: (el, container) => {
         const railWidth = (container.closest<HTMLElement>('.nav-rail') ?? container).getBoundingClientRect().width - 4;
@@ -1329,9 +1350,16 @@ export default function App(): React.ReactElement {
             <button
               key={p.id}
               data-flip-key={p.id}
-              className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}`}
+              className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}${
+                projectDrag.dragging === p.id ? ' dragging' : ''
+              }`}
               title={p.name}
-              onClick={() => selectProject(p.id)}
+              onMouseDown={(e) => projectDrag.onMouseDown(e, p.id)}
+              // The click that ends a drag is the human letting go of a project
+              // they were reordering, not asking to switch to it.
+              onClick={() => {
+                if (!projectDrag.consumeClick()) selectProject(p.id);
+              }}
             >
               <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
                 {initials(p.name)}

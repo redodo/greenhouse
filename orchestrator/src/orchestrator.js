@@ -770,22 +770,41 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Move the selected project up (-1) or down (+1) in the nav rail
-  // (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown) by swapping sort_order with
-  // whichever neighbor is adjacent in the current ranking — a plain
-  // two-row swap regardless of any gaps left by earlier moves/backfills.
+  // (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown) — one step, and a no-op at either end.
   moveProject(id, direction) {
-    const projects = this.listProjects();
-    const i = projects.findIndex((p) => p.id === id);
+    const i = this.listProjects().findIndex((p) => p.id === id);
     if (i < 0) return;
-    const j = i + direction;
-    if (j < 0 || j >= projects.length) return;
-    const a = projects[i];
-    const b = projects[j];
+    this.reorderProject(id, i + direction);
+  }
+
+  // Drop a project at an absolute position in the nav rail's ranking — how a
+  // drag-and-drop reorder lands (app/src/renderer/src/project-drag.ts), and what
+  // moveProject's single step is expressed in terms of. Out-of-range indices are
+  // a no-op rather than a clamp: a drag can only ever aim at a real slot, and a
+  // keyboard step off either end means "already as far as it goes".
+  //
+  // Unlike a two-row swap this renumbers the whole rail to 0..n-1, since a drop
+  // can cross any number of neighbors at once (and it normalizes whatever gaps
+  // earlier deletes left behind). Only rows whose sort_order actually changes are
+  // written and announced, so the rail animates the projects that moved.
+  reorderProject(id, toIndex) {
+    const projects = this.listProjects();
+    const from = projects.findIndex((p) => p.id === id);
+    const to = Math.trunc(toIndex);
+    if (from < 0 || to === from || to < 0 || to >= projects.length) return;
+    const ranked = projects.slice();
+    ranked.splice(to, 0, ...ranked.splice(from, 1));
     const t = now();
-    this.db.prepare(`UPDATE project SET sort_order=?, updated_at=? WHERE id=?`).run(b.sort_order, t, a.id);
-    this.db.prepare(`UPDATE project SET sort_order=?, updated_at=? WHERE id=?`).run(a.sort_order, t, b.id);
-    this.emit('project:updated', this.getProject(a.id));
-    this.emit('project:updated', this.getProject(b.id));
+    const update = this.db.prepare(`UPDATE project SET sort_order=?, updated_at=? WHERE id=?`);
+    const moved = [];
+    for (const [i, p] of ranked.entries()) {
+      if (p.sort_order === i) continue;
+      update.run(i, t, p.id);
+      moved.push(p.id);
+    }
+    // Announced only once the whole ranking is written, so nothing listening can
+    // re-list projects and find two of them sharing a sort_order.
+    for (const pid of moved) this.emit('project:updated', this.getProject(pid));
   }
 
   // Update a project's editable settings — its display name, the default

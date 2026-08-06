@@ -763,6 +763,7 @@ declare global {
       savePrListScroll(projectId: string, scrollTop: number): Promise<void>;
       saveLastSelectedPage(projectId: string, page: string): Promise<void>;
       moveProject(id: string, direction: number): Promise<void>;
+      reorderProject(id: string, index: number): Promise<void>;
       deleteProject(id: string): Promise<boolean>;
       listProjectMemories(projectId: string): Promise<ProjectMemory[]>;
       readProjectMemory(projectId: string, file: string): Promise<{ file: string; content: string }>;

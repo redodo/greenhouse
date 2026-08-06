@@ -34,33 +34,11 @@ harness_setup project-page "$SCREEN"
 harness_atexit "rm -rf '$TMPHOME'"
 HARNESS_ENV="HOME=$TMPHOME" harness_start .
 
-# The clicks are real CDP mouse input, and Chromium's screencast doesn't
-# composite a cursor — so the page echoes the pointer as a ring the same way
-# scripts/lib/pointer-echo.tsx does for the harnesses. Injected by the capture,
-# not part of the app.
-POINTER_ECHO=$(cat <<'JS'
-(() => {
-  const ring = document.createElement('div');
-  ring.style.cssText =
-    'position:fixed;z-index:99999;width:22px;height:22px;margin:-11px 0 0 -11px;' +
-    'border:2px solid rgba(255,255,255,.9);border-radius:50%;pointer-events:none;' +
-    'box-shadow:0 0 0 1px rgba(0,0,0,.5);transition:background .1s;display:none';
-  document.body.appendChild(ring);
-  addEventListener('mousemove', (e) => {
-    ring.style.display = 'block';
-    ring.style.left = e.clientX + 'px';
-    ring.style.top = e.clientY + 'px';
-  });
-  addEventListener('mousedown', () => (ring.style.background = 'rgba(255,255,255,.6)'));
-  addEventListener('mouseup', () => (ring.style.background = 'transparent'));
-})(), null
-JS
-)
-
-CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" GITDIR="$REPO_ROOT/.git" POINTER_ECHO="$POINTER_ECHO" \
+CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" GITDIR="$REPO_ROOT/.git" \
   node --input-type=module <<'EOF'
 import fs from 'node:fs';
 import { run } from './scripts/lib/cdp.mjs';
+import { POINTER_ECHO } from './scripts/lib/pointer-echo.mjs';
 
 await run(async (page) => {
   const sleep = (ms) => page.wait(ms);
@@ -88,7 +66,8 @@ await run(async (page) => {
     }
   })()`);
   await sleep(900);
-  await page.evalJs(process.env.POINTER_ECHO);
+  await page.evalJs(POINTER_ECHO); // the ring standing in for the cursor
+
 
   // Leave Greenhouse on Codebase; Orchard is never taken off Requests.
   await page.clickSel('.project-item[title="Greenhouse"]');

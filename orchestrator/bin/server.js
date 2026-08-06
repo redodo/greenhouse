@@ -104,6 +104,7 @@ const handlers = {
   updateProject: ({ id, name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }) =>
     orch.updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }),
   moveProject: ({ id, direction }) => orch.moveProject(id, direction),
+  reorderProject: ({ id, index }) => orch.reorderProject(id, index),
   deleteProject: ({ id }) => orch.deleteProject(id),
   listProjectMemories: ({ projectId }) => orch.listProjectMemories(projectId),
   readProjectMemory: ({ projectId, file }) => orch.readProjectMemory(projectId, file),

@@ -1094,12 +1094,38 @@ samp {
   flex-direction: column;
   gap: 4px;
 }
-/* Reordering (Ctrl+Shift+K/J etc.) always swaps the selected project with one
-   neighbor, so the two flip-animate past each other — raise the selected one
-   above the neighbor it's crossing so it reads as "the thing you moved"
-   rather than whichever one happens to land later in the DOM. */
+/* Keyboard reordering (Ctrl+Shift+K/J etc.) always swaps the selected project
+   with one neighbor, so the two flip-animate past each other — raise the
+   selected one above the neighbor it's crossing so it reads as "the thing you
+   moved" rather than whichever one happens to land later in the DOM. */
 .project-item.active {
   z-index: 1;
+}
+/* Dragged with the mouse instead (project-drag.ts): the item is picked up off
+   the rail, so it rides above every other project (including the selected one)
+   until it lands. `scale` rather than a transform, since the drag drives
+   `transform` itself to carry the item under the pointer — the two properties
+   compose instead of one clobbering the other. */
+.project-item {
+  transition: scale 140ms var(--m3-emphasized-decelerate);
+}
+.project-item.dragging {
+  z-index: 2;
+  scale: 1.06;
+  cursor: grabbing;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+}
+/* A hovered project's own fill, but held for the whole drag: :hover drops out
+   the moment the pointer outruns the item it is carrying, and a shadow around
+   an unfilled item reads as a shadow around nothing. The selected project keeps
+   its own (brighter) fill instead. */
+.project-item.dragging:not(.active) {
+  background: var(--rail-hover);
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-item {
+    transition: none;
+  }
 }
 .rail-avatar {
   position: relative;

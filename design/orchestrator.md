@@ -140,10 +140,15 @@ Otherwise kept minimal: per-project toolchain layering lives in the repo itself
 Containerfile extension"), not on the project row.
 
 The rail's order is `project.sort_order` (an integer, defaulting to
-append-at-end for new projects), not `created_at` — the selected project can
-be manually reordered with Ctrl-Shift-K/J (up/down) or Ctrl-PageUp/PageDown,
-which swap `sort_order` with whichever neighbor is adjacent in the current
-ranking and no-op at either end.
+append-at-end for new projects), not `created_at` — it can be manually
+reordered two ways, both landing in `reorderProject(id, index)`, which drops a
+project at an absolute position and renumbers the ranking to 0..n-1, announcing
+only the rows that actually moved. The selected project moves one slot at a time
+with Ctrl-Shift-K/J (up/down) or Ctrl-PageUp/PageDown (`moveProject(id,
+direction)`, a no-op at either end); any project can also be **dragged** there
+with the mouse (`app/src/renderer/src/project-drag.ts` — see
+[`animations.md`](./animations.md) §4.3 for how the drag hands off to the
+reorder coming back).
 
 **Renderer UI state.** So relaunching the app resumes where the user left
 off, "where the user left off" is split by whose data it is, not lumped into
