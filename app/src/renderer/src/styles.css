@@ -65,14 +65,26 @@
   --diff-add-ln-bg: #09211a;
   --diff-del-bg: #3c1a2a;
   --diff-del-ln-bg: #341515;
-  /* Word-level diff emphasis (.diff-word-add/-del): a translucent wash of
-     --status-success/-error over the row's add/del background. Dark mode's
-     status colors are bright, so this reads fine as-is; kept as its own var
-     (rather than inlined in the .diff-word-* rule) purely so light mode below
-     can override it with dedicated, more-saturated-but-still-light colors —
-     see that block for why it can't just reuse --status-error/-success. */
-  --diff-word-add-bg: color-mix(in srgb, var(--status-success) 45%, transparent);
-  --diff-word-del-bg: color-mix(in srgb, var(--status-error) 45%, transparent);
+  /* Word-level diff emphasis (.diff-word-add/-del) — the characters that
+     actually changed, marked on top of the row's add/del wash.
+     One rule in both modes: the wash is the row's own colour, DEEPER — a step
+     down in OKLCH lightness with its chroma pushed up, so it reads as more of
+     the same green/red rather than as a different colour on the line. The old
+     wash went the other way, a bright translucent --status-success/-error over
+     a dark row: it landed mid-tone, between the backdrop and the text, and took
+     the syntax-highlighted text with it — a changed word inside a comment ran
+     at 1.2:1 on gruvbox dark, plain code text at 3.9:1.
+     Derived from --diff-add-bg/--diff-del-bg with relative colour rather than
+     hand-picked per theme, so every theme gets the same relationship to its own
+     row wash; the del side takes a smaller step in light mode because a red at
+     this chroma darkens faster than a green, and an equal step in lightness
+     wouldn't be an equal step in contrast.
+     scripts/check-word-diff-contrast.sh measures all 26 theme/mode pairs, and
+     is the reason for every constant here: plain code text now runs 6.3-17.9:1
+     in dark mode and 3.6-14.5:1 in light (it was 2.4-7.6 and 3.0-12.9), with
+     the wash a visible 1.12-1.38:1 step off the row it sits on. */
+  --diff-word-add-bg: oklch(from var(--diff-add-bg) calc(l - 0.1) clamp(0.07, calc(c * 2 + 0.04), 0.15) h);
+  --diff-word-del-bg: oklch(from var(--diff-del-bg) calc(l - 0.1) clamp(0.07, calc(c * 2 + 0.04), 0.15) h);
   /* Shared semantic status colors (info/error/success/warning), reused across
      shas/tool-names/checks/tags/etc. instead of each call site hardcoding its
      own near-duplicate shade — see [data-mode='light'] for why that mattered. */
@@ -427,8 +439,6 @@
   --diff-add-ln-bg: #002900;
   --diff-del-bg: #4d0000;
   --diff-del-ln-bg: #330000;
-  --diff-word-add-bg: #00a000;
-  --diff-word-del-bg: #b00000;
   --status-info: #66b2ff;
   --status-error: #ff6666;
   --status-success: #4ade80;
@@ -510,15 +520,16 @@
   --diff-add-ln-bg: #c9edd4;
   --diff-del-bg: #fbdce2;
   --diff-del-ln-bg: #f7c9d1;
-  /* Can't just mix light mode's --status-success/-error here like dark mode
-     does: those are tuned dark (for text legibility on a light bg), so
-     mixing them at any real opacity over the already-light row wash produced
-     a muddy, low-contrast patch — the reported "too dark" word-diff. Use
-     literal light, saturated tones instead (GitHub's classic word-diff
-     highlight) that sit visibly above --diff-add-bg/--diff-del-bg while
-     keeping --diff-text legible on top. */
-  --diff-word-add-bg: #acf2bd;
-  --diff-word-del-bg: #fdb8c0;
+  /* Light mode's half of the derivation in :root — same direction (deeper than
+     the row), smaller steps, because here the text is the dark thing and every
+     step down eats into its contrast rather than adding to it. The old literals
+     (#acf2bd/#fdb8c0 and the per-theme pairs below them) took that step far
+     enough to cost it: a dark token on a changed word ran ~2:1 and solarized
+     light's plain code text 3.0:1. Solarized light is still the weakest of the
+     26 (3.6:1) — its --diff-text is a mid-gray that misses AA on the unchanged
+     row too, which is the theme's own palette, not this wash. */
+  --diff-word-add-bg: oklch(from var(--diff-add-bg) calc(l - 0.05) clamp(0.07, calc(c * 1.5 + 0.03), 0.105) h);
+  --diff-word-del-bg: oklch(from var(--diff-del-bg) calc(l - 0.035) clamp(0.07, calc(c * 1.5 + 0.03), 0.105) h);
   --status-info: #14488f;
   --status-error: #96181e;
   --status-success: #1a5423;
@@ -560,8 +571,6 @@
   --diff-add-ln-bg: #d1e0a0;
   --diff-del-bg: #f6d5c4;
   --diff-del-ln-bg: #f0c3ab;
-  --diff-word-add-bg: #c8d977;
-  --diff-word-del-bg: #f3ad97;
   --status-info: #076678; /* gruvbox-light blue */
   --status-error: #9d0006; /* gruvbox-light red */
   --status-success: #79740e; /* gruvbox-light green */
@@ -603,8 +612,6 @@
   --diff-add-ln-bg: #d8e3b3;
   --diff-del-bg: #f6ddd6;
   --diff-del-ln-bg: #f0cabf;
-  --diff-word-add-bg: #cbe08f;
-  --diff-word-del-bg: #f3b3a6;
   --status-info: #268bd2; /* blue */
   --status-error: #c1272d; /* red, darkened */
   --status-success: #6c7a00; /* green, darkened */
@@ -644,8 +651,6 @@
   --diff-add-ln-bg: #cce4b8;
   --diff-del-bg: #f6d8d3;
   --diff-del-ln-bg: #f0c5bd;
-  --diff-word-add-bg: #bfe0a0;
-  --diff-word-del-bg: #f2b3a8;
   --status-info: #036a96; /* cyan */
   --status-error: #cb3a2a; /* red */
   --status-success: #14710a; /* green */
@@ -685,8 +690,6 @@
   --diff-add-ln-bg: #cddcbe;
   --diff-del-bg: #f0dadc;
   --diff-del-ln-bg: #e8c8cb;
-  --diff-word-add-bg: #c3d9a8;
-  --diff-word-del-bg: #e8b3b8;
   --status-info: #5e81ac; /* nord10 */
   --status-error: #a3454f; /* nord11, darkened */
   --status-success: #5e7346; /* nord14, darkened */
@@ -726,8 +729,6 @@
   --diff-add-ln-bg: #d3e3ab;
   --diff-del-bg: #f7d6e0;
   --diff-del-ln-bg: #f0c0d0;
-  --diff-word-add-bg: #c8dd8f;
-  --diff-word-del-bg: #f2a9c4;
   --status-info: #1c8bb0; /* cyan, darkened */
   --status-error: #c41e5a; /* pink/red, darkened */
   --status-success: #5a8a0e; /* green, darkened */
@@ -767,8 +768,6 @@
   --diff-add-ln-bg: #cbe4c5;
   --diff-del-bg: #fadcdc;
   --diff-del-ln-bg: #f4c8c8;
-  --diff-word-add-bg: #b9e0b2;
-  --diff-word-del-bg: #f2b3b3;
   --status-info: #4078f2; /* blue */
   --status-error: #ca3431; /* red, darkened */
   --status-success: #40883f; /* green */
@@ -810,8 +809,6 @@
   --diff-add-ln-bg: #a6e6a6;
   --diff-del-bg: #f7c8c8;
   --diff-del-ln-bg: #f0a6a6;
-  --diff-word-add-bg: #7fe07f;
-  --diff-word-del-bg: #ef8a8a;
   --status-info: #0050a0;
   --status-error: #a00000;
   --status-success: #006400;

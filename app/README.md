@@ -537,6 +537,31 @@ the real handle, so the drag being measured is the app's own
 a browser, with a checkbox that switches the width back to the way it used to be
 written.
 
+## Checking colour contrast (headless)
+
+```sh
+bash scripts/check-word-diff-contrast.sh
+```
+
+The one colour relationship in the app that no eyeball scales to: the intra-line
+word-diff wash (`.diff-word-add/-del`) sits between the row's add/del wash and
+the syntax-highlighted text, in **13 themes × 2 modes**, and has to stand apart
+from the row while leaving every hljs token legible on top of it. This measures
+both, over all 26 combinations, in a real Chromium — the same Xvfb + Electron +
+CDP harness as `screenshot.sh`, loading `scripts/word-diff-contrast.html`, which
+probes the real stylesheet with `getComputedStyle` (nothing is reimplemented
+here: `color-mix()`/`oklch(from …)` are resolved by the browser that paints
+them). It fails, printing every offender, if a wash drops the plain code
+foreground below WCAG AA 4.5:1, drops a syntax token below 3:1, or stops being
+a visible step off the row it sits on — with each of those bounded by what the
+theme's own palette can reach, since a token the theme already renders at 2.5:1
+on bare code isn't something a backdrop can rescue. Run it after touching any
+`--diff-*` token.
+
+`bash scripts/screenshot-word-diff.sh` is its visual half: the same hunk under
+every theme and mode (harness-review.tsx's `word-diff` fixture), tiled into one
+contact sheet.
+
 ## Claude login (subscription auth)
 
 The nav rail's **⚙ Config** item opens Configuration on its first section,

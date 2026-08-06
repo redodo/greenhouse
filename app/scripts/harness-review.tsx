@@ -7,7 +7,8 @@
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=submit-review`,
-// `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`.
+// `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`,
+// `?fixture=word-diff`.
 // This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
 // differed only in their fixture data — every one of them re-declaring the same
@@ -353,6 +354,54 @@ function pythonApi(): StubApi {
       lines: PY_LINES.slice(fromLine - 1, fromLine - 1 + count),
     }),
     lspQuery: async () => ({ status: 'no-server', ext: '.py' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// word-diff — paired del/add lines whose intra-line emphasis
+// (.diff-word-add/-del) lands on a different kind of token each time: a
+// comment (the least contrasty thing the syntax palette has, and the case the
+// request was reported against), a string, a keyword, a number and plain
+// punctuation. scripts/screenshot-word-diff.sh captures this one under every
+// theme and mode.
+// ---------------------------------------------------------------------------
+
+const WORD_DIFF_FILES: DiffFile[] = [
+  makeFile({
+    path: 'orchestrator/src/dispatch.js',
+    hunks: [
+      {
+        oldStart: 5,
+        oldCount: 9,
+        newStart: 5,
+        newCount: 9,
+        header: 'class BudgetedDispatcher',
+        lines: [
+          { type: 'context', oldNo: 5, newNo: 5, text: '// Two dispatchers are exposed: ReadFile (single-file fetch via the' },
+          { type: 'del', oldNo: 6, newNo: null, text: '// Contents API) and GrepRepo (regex search, scoped to one repo).' },
+          { type: 'add', oldNo: null, newNo: 6, text: '// Contents API) and GrepRepo (RE2 search, scoped to the whole org).' },
+          { type: 'del', oldNo: 7, newNo: null, text: "const MODE = 'per-pod';" },
+          { type: 'add', oldNo: null, newNo: 7, text: "const MODE = 'per-repo';" },
+          { type: 'context', oldNo: 8, newNo: 8, text: 'export class BudgetedDispatcher {' },
+          { type: 'del', oldNo: 9, newNo: null, text: '  constructor({ maxIterations = 8, maxBytes = 1_000_000 }) {' },
+          { type: 'add', oldNo: null, newNo: 9, text: '  constructor({ maxIterations = 32, maxBytes = 4_000_000 }) {' },
+          { type: 'del', oldNo: 10, newNo: null, text: '    if (!maxIterations) throw new Error("no budget");' },
+          { type: 'add', oldNo: null, newNo: 10, text: '    if (maxIterations < 1) throw new RangeError("budget must be positive");' },
+          { type: 'context', oldNo: 11, newNo: 11, text: '    this.left = maxIterations;' },
+          { type: 'context', oldNo: 12, newNo: 12, text: '  }' },
+          { type: 'context', oldNo: 13, newNo: 13, text: '}' },
+        ],
+      },
+    ],
+  }),
+];
+
+function wordDiffApi(): StubApi {
+  return {
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `// unchanged line ${no}`),
+    lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
     listSideQuestions: async () => [],
   };
 }
@@ -983,6 +1032,13 @@ const FIXTURES: Record<string, Fixture> = {
     files: HUNK_EXPANSION_FILES,
     caption: 'Files changed',
     api: hunkViewedApi,
+  },
+  'word-diff': {
+    task: { id: TASK_ID, title: 'enhance readability of word-diff' },
+    subject: 'orchestrator: widen the dispatcher budget',
+    files: WORD_DIFF_FILES,
+    caption: 'Files changed',
+    api: wordDiffApi,
   },
   'python-docstring': {
     task: { id: TASK_ID, title: 'python diff syntax highlighting' },
