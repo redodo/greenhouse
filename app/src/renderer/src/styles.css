@@ -6604,8 +6604,18 @@ tr.hunk.gap-only td {
   margin-bottom: 10px;
   overflow: hidden;
 }
+/* Focus thickens the edge to 2px without resizing anything: the border stays
+   1px and a spread-only shadow lays a second accent pixel just outside it. A
+   shadow, rather than a second stroke (an outline, a ring pseudo-element),
+   because it is a solid rounded rect painted *behind* the box — the border's
+   antialiased outer edge blends accent over accent, so the two read as one
+   stroke. Two strokes meeting edge-to-edge don't: each corner arc is
+   antialiased against the other and the join goes visibly thin and dull.
+   Inward is not an option either — the bar and the editor paint their own
+   backgrounds over anything inside the padding box. */
 .comment-box:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 /* The box shows the focus, so the editor inside it doesn't need the UA's ring
    too — same split as the codebase search field above. */
