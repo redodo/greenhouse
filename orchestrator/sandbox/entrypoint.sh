@@ -61,6 +61,26 @@ if [ ! -d "$REPO/.git" ]; then
   # without needing to touch `host/*`.
   git remote rename origin host
 
+  # Where the host repo's own git metadata (config, modules/) actually lives
+  # under the mount. /origin.git is whatever `resolveHostRepoDir` handed podman:
+  # usually the host repo's WORKING DIRECTORY (its .git a subdir of it), but
+  # also possibly a gitfile-linked worktree or a bare/gitdir mount — all three
+  # shapes are used across this codebase. Reading config with a flat
+  # `--git-dir=/origin.git` only works for the last one, and fails *silently*
+  # for the common first one, so resolve it once here and use it for both
+  # readers below (upstream url, and the submodule sources further down).
+  if [ -d /origin.git/.git ]; then
+    ORIGIN_GITDIR=/origin.git/.git
+  elif [ -f /origin.git/.git ]; then
+    ORIGIN_GITDIR="$(git -C /origin.git rev-parse --git-common-dir 2>/dev/null || echo /origin.git)"
+    case "$ORIGIN_GITDIR" in
+      /*) ;;
+      *) ORIGIN_GITDIR="/origin.git/$ORIGIN_GITDIR" ;;
+    esac
+  else
+    ORIGIN_GITDIR=/origin.git
+  fi
+
   # Surface the HOST repo's own real upstream (e.g. GitHub) as `origin` too, if
   # it has one — the agent can't reach it over the network itself (no
   # credentials, egress-restricted), but seeing its URL and a snapshot of its
@@ -68,10 +88,15 @@ if [ ! -d "$REPO/.git" ]; then
   # there for real). This only ever reads from the read-only host .git mount,
   # never the network — a one-time snapshot of whatever the host had already
   # fetched as of container creation, kept fresh later by refreshUpstream.
-  HOST_ORIGIN_URL="$(git --git-dir=/origin.git config --get remote.origin.url 2>/dev/null || true)"
+  # It is also load-bearing for the fork point below: a base branch or tip the
+  # human picked off the host's upstream (`origin/preview`) exists ONLY in this
+  # namespace, so a missed snapshot doesn't just cost context — the checkout
+  # fails and the container dies during setup. Hence the warning, not silence.
+  HOST_ORIGIN_URL="$(git --git-dir="$ORIGIN_GITDIR" config --get remote.origin.url 2>/dev/null || true)"
   if [ -n "$HOST_ORIGIN_URL" ]; then
     git remote add origin "$HOST_ORIGIN_URL"
-    git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*" 2>/dev/null || true
+    git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*" \
+      || echo "[entrypoint] warning: could not snapshot the host's origin/* refs; 'origin/<branch>' names won't resolve here"
   fi
 
   # Commit identity (host user; see GIT_AUTHOR_* above) + hooks (G4/G5, container-sandbox.md §6).
@@ -96,6 +121,12 @@ if [ ! -d "$REPO/.git" ]; then
   FORK_REF="$FORK_POINT"
   if ! git rev-parse --verify --quiet "$FORK_REF" >/dev/null; then
     FORK_REF="host/$FORK_POINT"
+    if ! git rev-parse --verify --quiet "$FORK_REF" >/dev/null; then
+      # Say which name we couldn't find, rather than leaving the human to
+      # decode a `git checkout` fatal about a 'host/origin/x' they never typed.
+      echo "[entrypoint] fatal: fork point '$FORK_POINT' resolves to neither itself nor 'host/$FORK_POINT' in this clone" >&2
+      exit 1
+    fi
   fi
   git checkout -b "task/$TASK_ID" "$FORK_REF"
 
@@ -104,30 +135,15 @@ if [ ! -d "$REPO/.git" ]; then
   # allowlist). But whatever the host already has checked out locally for a
   # submodule lives under its OWN .git dir's "modules" chain
   # (<gitdir>/modules/<name>/modules/<nested-name>/...), which is bind-mounted
-  # read-only right alongside the rest of the host repo at /origin.git —
-  # regardless of whether /origin.git is the host repo's working directory
-  # (its own .git a subdir of that) or its .git dir mounted directly (both
-  # shapes are used across this codebase; resolveHostRepoDir treats them as
-  # equivalent). Resolve that one base gitdir path up front, then recursively
-  # point each submodule's url at its local counterpart under it instead of
+  # read-only right alongside the rest of the host repo at /origin.git — under
+  # $ORIGIN_GITDIR, the one gitdir path resolved above. Recursively point each
+  # submodule's url at its local counterpart under it instead of
   # whatever's recorded, and update — fully offline. A submodule the host
   # hasn't checked out locally has no local source to init from and is left
   # registered-but-unfetched (skipped): this container has no route to its
   # real remote either, and the agent must never commit inside a submodule
   # anyway (submodules are the host's own repos, out of scope for this task's
   # branch).
-  if [ -d /origin.git/.git ]; then
-    ORIGIN_GITDIR=/origin.git/.git
-  elif [ -f /origin.git/.git ]; then
-    ORIGIN_GITDIR="$(git -C /origin.git rev-parse --git-common-dir 2>/dev/null || echo /origin.git)"
-    case "$ORIGIN_GITDIR" in
-      /*) ;;
-      *) ORIGIN_GITDIR="/origin.git/$ORIGIN_GITDIR" ;;
-    esac
-  else
-    ORIGIN_GITDIR=/origin.git
-  fi
-
   init_submodules_offline() {
     local dir="$1" moddir="$2" # checked-out repo dir (in our clone), matching .git/modules-chain path in the host mount
     [ -f "$dir/.gitmodules" ] || return 0

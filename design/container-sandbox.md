@@ -366,7 +366,9 @@ if [ ! -d /workspace/repo/.git ]; then
   git remote rename origin host                   # see naming note below
   # Also surface the host's own real upstream (e.g. GitHub), if it has one, as
   # a second remote literally named `origin` — read-only snapshot, no network.
-  url="$(git --git-dir=/origin.git config --get remote.origin.url || true)"
+  # $ORIGIN_GITDIR, not a flat /origin.git: the mount is usually the host repo's
+  # WORKING DIRECTORY, so its config lives one level down in .git/ (see below).
+  url="$(git --git-dir="$ORIGIN_GITDIR" config --get remote.origin.url || true)"
   [ -n "$url" ] && git remote add origin "$url" && \
     git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*"
   git config core.hooksPath /opt/git-hooks        # G4/G5 hooks
@@ -406,6 +408,14 @@ network. The agent can inspect it (URL, refs) for future integration, but it
 has no credentials and no egress to actually fetch/push there itself; kept
 current later via `Orchestrator#refreshUpstream` (`orchestrator/src/orchestrator.js`),
 which re-syncs that same namespace without touching `host/*`.
+
+That snapshot is also **load-bearing for the checkout below**, not just context:
+the new-request form offers remote-tracking names as base branches/tips
+(`listBranches` lists `refs/remotes` too), and a base like `origin/preview`
+exists in the clone *only* in this namespace. Miss the snapshot and the fork
+point falls back to a nonexistent `host/origin/preview`, and the container dies
+during setup — which is exactly what a flat `--git-dir=/origin.git` used to
+cause for every host repo mounted as a working directory.
 
 **Submodules**, if the host repo has any, are handled the same way as the main
 clone: `git clone` alone never checks them out, and the agent has no egress to
