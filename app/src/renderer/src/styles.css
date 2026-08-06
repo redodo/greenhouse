@@ -1088,6 +1088,14 @@ samp {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* An unselected project with unread requests: the label alone goes bold and to
+   full-strength --text (the avatar keeps its own resting look, so the rail's
+   icon column stays even). Same signal the sidebar's unread request titles use,
+   one level up. */
+.rail-label.unread {
+  font-weight: 700;
+  color: var(--text);
+}
 .rail-projects {
   position: relative; /* keeps each item's offsetTop a clean in-content offset for useFlipMove, see App.tsx */
   display: flex;

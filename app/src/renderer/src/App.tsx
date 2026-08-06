@@ -906,6 +906,18 @@ export default function App(): React.ReactElement {
     }
     return s;
   }, [tasks]);
+  // Which projects hold at least one unread request — their rail label goes bold
+  // and full-strength so an unselected project that wants attention is visible
+  // without switching to it. Only meaningful while unselected: the selected
+  // project's own label is already at full strength, and its rows are right
+  // there to read.
+  const unreadProjects = useMemo(() => {
+    const s = new Set<string>();
+    for (const t of Object.values(tasks)) {
+      if (t.unread) s.add(t.project_id);
+    }
+    return s;
+  }, [tasks]);
   // The current project's requests, inbox-ordered — shared by the sidebar
   // list and the keyboard-navigation effect below (kept in sync by construction
   // instead of each re-deriving its own filtered/sorted copy of `tasks`).
@@ -1364,7 +1376,13 @@ export default function App(): React.ReactElement {
               <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
                 {initials(p.name)}
               </span>
-              <span className="rail-label">{p.name}</span>
+              <span
+                className={`rail-label${
+                  selectedProject !== p.id && unreadProjects.has(p.id) ? ' unread' : ''
+                }`}
+              >
+                {p.name}
+              </span>
             </button>
           ))}
           <button
