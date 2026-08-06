@@ -111,7 +111,10 @@ function reviewFor(number: number, viewed: Record<string, string>): Review {
     headCommit: 'aaaa1111',
     adopted: true,
     adoptedBranch: null,
-    viewedFiles: viewed,
+    // A copy, not the live map: a real reply is freshly parsed JSON, so a later
+    // mark can't reach back into a review already on screen. Handing the mutable
+    // map over made the page look like it re-read its marks when it hadn't.
+    viewedFiles: { ...viewed },
     viewedHunks: {},
     checks: [],
     checksConfigured: false,

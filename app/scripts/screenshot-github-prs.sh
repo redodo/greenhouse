@@ -3,8 +3,9 @@
 # and PrDetail in the real workspace shell, fed a fixture PR list), the same
 # Xvfb + Electron + CDP way scripts/screenshot-review-state.sh captures the review.
 #
-# Two stills: <out> is the page with a PR open on Files changed — the state the
-# whole feature is for — and <out>-commits.png its Commits tab.
+# Three stills: <out> is the page with a PR open on Files changed — the state the
+# whole feature is for — <out>-commits.png its Commits tab, and <out>-viewed.png
+# a file marked viewed there (checkbox ticked, file folded).
 #
 # Usage: scripts/screenshot-github-prs.sh [output.png]  (needs `bun install`)
 #   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode.
@@ -72,5 +73,20 @@ await run(async (page) => {
   const out2 = process.env.OUT_PATH.replace(/\.png$/, '-commits.png');
   await page.shot(out2);
   console.log('wrote', out2);
+
+  // …and back on Files changed, one file marked viewed. A PR's marks are written
+  // with no reload event behind them (nothing else watches a PR), so this is the
+  // capture that shows the tick coming from the click itself and not from a reload.
+  await page.evalJs("[...document.querySelectorAll('.req-tab')].find(t => t.textContent.startsWith('Files changed')).click()");
+  await page.wait(400);
+  await page.evalJs("document.querySelector('.file .viewed-toggle input').click()");
+  await page.wait(400);
+  const ticked = await page.evalJs("document.querySelector('.file .viewed-toggle input').checked ? 'yes' : 'no'");
+  if (ticked !== 'yes') throw new Error('marking a PR file viewed left the checkbox empty');
+  const folded = await page.evalJs("document.querySelector('.file .collapse-toggle').textContent");
+  if (folded !== '▸') throw new Error('marking a PR file viewed did not fold it: ' + folded);
+  const out3 = process.env.OUT_PATH.replace(/\.png$/, '-viewed.png');
+  await page.shot(out3);
+  console.log('wrote', out3);
 });
 EOF

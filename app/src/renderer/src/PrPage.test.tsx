@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PrList from './PrList';
 import PrDetail from './PrDetail';
-import { makeProject, makeReview } from './test-fixtures';
+import { makeFile, makeProject, makeReview } from './test-fixtures';
 import type { PullRequest } from './env';
 
 // The GitHub PRs page. What's worth pinning is
@@ -140,6 +140,35 @@ it('the PR view has Commits and Files changed, and nothing that writes', async (
   expect(screen.getByText('#7')).toBeTruthy();
   expect(screen.getByText('by someone')).toBeTruthy();
   expect(screen.getByText('main ← rename-two')).toBeTruthy();
+});
+
+it('ticks a PR file as viewed, with no reload event to bring the mark back', async () => {
+  const viewedFiles: Record<string, string> = {};
+  const api = installApi({
+    // Mirrors the orchestrator's PR write: it persists, and deliberately emits
+    // nothing (nothing else watches a PR). So the tick can only come from the
+    // click itself — it used to only fold the file and leave the box empty.
+    setFileViewed: vi.fn((_source: unknown, file: string, hash: string | null) => {
+      if (hash) viewedFiles[file] = hash;
+      else delete viewedFiles[file];
+    }),
+    getReview: vi.fn(async () =>
+      makeReview({
+        task: null,
+        pr: pr(),
+        adopted: true,
+        diff: { files: [makeFile()] },
+        viewedFiles: { ...viewedFiles },
+      }),
+    ),
+  });
+  render(<PrDetail project={makeProject()} number={7} />);
+  const file = (await screen.findByText('src/foo.ts')).closest('.file') as HTMLElement;
+  const box = file.querySelector('.viewed-toggle input') as HTMLInputElement;
+  await userEvent.click(box);
+  expect(api.setFileViewed).toHaveBeenCalledWith({ kind: 'pr', projectId: 'p1', number: 7 }, 'src/foo.ts', expect.any(String));
+  expect(box.checked, 'the checkbox ticks').toBe(true);
+  expect(file.classList.contains('viewed'), 'and the file reads as viewed').toBe(true);
 });
 
 it('links out to the PR on GitHub rather than trying to be it', async () => {

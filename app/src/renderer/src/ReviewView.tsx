@@ -948,7 +948,19 @@ export default function ReviewView({
     [],
   );
   const toggleViewed = useCallback((file: DiffFile, viewed: boolean) => {
-    window.api.setFileViewed(source, file.path, viewed ? fileHash(file) : null);
+    const hash = viewed ? fileHash(file) : null;
+    window.api.setFileViewed(source, file.path, hash);
+    // Apply the mark locally too, rather than waiting for a reload to bring it
+    // back: a task's write emits `thread:updated` and reloads, but a PR's
+    // deliberately emits nothing (nothing else watches a PR), so the checkbox
+    // would have stayed unchecked while the fold — local state — happened anyway.
+    setReview((prev) => {
+      if (!prev) return prev;
+      const viewedFiles = { ...prev.viewedFiles };
+      if (hash) viewedFiles[file.path] = hash;
+      else delete viewedFiles[file.path];
+      return { ...prev, viewedFiles };
+    });
     setCollapsed((prev) => {
       const n = new Set(prev);
       viewed ? n.add(file.path) : n.delete(file.path); // viewing collapses; unviewing expands
@@ -977,6 +989,16 @@ export default function ReviewView({
   const toggleHunkViewed = useCallback(
     (file: DiffFile, hash: string, viewed: boolean) => {
       window.api.setHunkViewed(source, file.path, hash, viewed);
+      // Same as toggleViewed: reflect it locally so a PR's checkbox ticks too.
+      setReview((prev) => {
+        if (!prev) return prev;
+        const marks = new Set(prev.viewedHunks[file.path] ?? []);
+        viewed ? marks.add(hash) : marks.delete(hash);
+        const viewedHunks = { ...prev.viewedHunks };
+        if (marks.size) viewedHunks[file.path] = [...marks];
+        else delete viewedHunks[file.path];
+        return { ...prev, viewedHunks };
+      });
     },
     [sourceKey],
   );
