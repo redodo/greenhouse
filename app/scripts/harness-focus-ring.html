@@ -1,0 +1,58 @@
+<!doctype html>
+<!--
+  Harness for the focus edge every field in the app shares (the
+  `input/textarea/select:focus` rule in src/renderer/src/styles.css, and the
+  .comment-box:focus-within it was harmonised with). It renders each *kind* of
+  field the app has — the plain form input, a select, the find bar's .ds-input,
+  the Codebase search field (focus lands on the wrapper) and the REAL CommentBox
+  — against the real production stylesheet, so one capture shows every focus
+  edge side by side. The markup around the plain fields is the markup the forms
+  render (`label.field > span + input`, `.ds-row > .ds-input`), not a port of it.
+
+  Only one element can really hold focus, so screenshot-focus-ring.sh forces
+  :focus / :focus-within on all of them at once over CDP.
+
+  The referenced ./harness-focus-ring.bundle.js is built on the fly by that
+  script (esbuild, gitignored output); it is not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        width: 760px;
+        padding: 24px;
+      }
+      /* The find bar bleeds to the diff column's edges via negative margins and
+         sticks to the review bar; neither exists here, so it's put back in flow
+         to sit in the column with the other fields. */
+      .harness .diff-search {
+        position: static;
+        margin: 0;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+      }
+      .harness .cap {
+        margin: 0 0 6px;
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-focus-ring.bundle.js"></script>
+  </body>
+</html>

@@ -1834,10 +1834,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 12px;
   font-family: inherit;
 }
-.codebase-metric-select:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-}
 
 .codebase-search-field {
   display: flex;
@@ -1852,6 +1848,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .codebase-search-field:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .codebase-search-field > svg {
   flex: 0 0 auto;
@@ -1870,6 +1867,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      field's align-items:center. */
   padding: 0;
   margin: 0;
+}
+/* The field around it draws the focus edge (above), so the input itself opts out
+   of the shared one — it has no border of its own to thicken. */
+.codebase-search-input:focus {
+  box-shadow: none;
 }
 .codebase-search-input::placeholder {
   color: var(--muted);
@@ -4825,10 +4827,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--text);
   font-size: 13px;
 }
-.ds-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
 .ds-count {
   font-size: 12px;
   color: var(--muted);
@@ -7392,6 +7390,21 @@ textarea {
 }
 textarea {
   resize: vertical;
+}
+/* One focus edge for every field in the app: the accent border thickened to 2px
+   by a spread-only shadow, exactly as .comment-box:focus-within does it (see
+   the comment there for why a shadow and not a second stroke). The UA ring goes
+   — it sits outside the box with a gap, which is the mismatch this replaces.
+   Checkboxes and range sliders opt out: they paint no border to thicken, so
+   they keep the ring that is the only focus they'd show. The exclusion sits in
+   :where() so this stays at plain element specificity and any field that wants
+   out (see .codebase-search-input) can still say so with one class. */
+input:where(:not([type='checkbox'], [type='range'])):focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 button {
   background: var(--panel2);
