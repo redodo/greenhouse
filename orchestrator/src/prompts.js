@@ -64,6 +64,12 @@ export function buildPrompt(reason, task, extra = {}) {
   } catch {
     hasContext = false;
   }
+  // The human's light/dark mode (Configuration → Fonts and theme, `settings.mode`),
+  // read live per turn like the standing instructions. It's a *nudge* about the
+  // artifacts a turn produces — screenshots, diagrams, widgets — not a rule: the
+  // agent is told when to override it. Anything but 'dark' means light, so an
+  // unset/garbled setting can't produce a third mode in the sentence below.
+  const uiMode = extra.uiMode === 'dark' ? 'dark' : 'light';
   const guardrails =
     `You are an autonomous coding agent in the git repo at /workspace/repo, ` +
     `already on branch task/${task.id}. Never commit to the base branch "${base}". ` +
@@ -110,7 +116,13 @@ export function buildPrompt(reason, task, extra = {}) {
     `flow is better shown as a gif; a change where interactivity and state transitions are the ` +
     `whole point warrants an interactive demo. Attach whatever you produce to the review itself ` +
     `(an inline review comment, or the \`submit_for_review\` reply) — capturing it only in ` +
-    `your own workspace doesn't reach the human. Attach it in the format you made it: png, jpg, ` +
+    `your own workspace doesn't reach the human. ` +
+    `The review is read in a UI that is right now in **${uiMode} mode**, and a screenshot, ` +
+    `diagram or widget you attach lands in the middle of it — so make yours suit ${uiMode} ` +
+    `mode, unless the mode itself is the point (a light/dark bug, a side-by-side of both). ` +
+    `A \`serve_widget\` bundle is also handed the same value as \`?theme=light|dark\` on its ` +
+    `URL, if you want it to follow a later flip. ` +
+    `Attach it in the format you made it: png, jpg, ` +
     `gif and \`svg\` are all supported, so anything you authored as vector — a diagram, an icon, ` +
     `an illustration — is attached as the \`.svg\` file itself. Never rasterize an SVG you ` +
     `already have (or render it in a browser to screenshot it): it renders directly in the ` +

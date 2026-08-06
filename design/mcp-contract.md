@@ -632,6 +632,18 @@ type and that an SVG must **not** be rasterized to PNG: it renders directly in t
 stays sharp when the human zooms in (`ImageModal`). Prior wording only ever showed `.png`
 examples, and agents duly rendered SVGs they already had through a browser to screenshot them.
 
+Whatever is attached is looked at in **the human's own light or dark mode**, which the agent
+otherwise has no way to know — so the guardrails name it: `Orchestrator#turnPrompt` reads
+`settings.mode` (Configuration → Fonts and theme) live per turn, the same way it reads the
+standing instructions, and `buildPrompt` renders one sentence asking for artifacts that suit it.
+Deliberately just that — *which* mode, and that the artifact lands in the middle of it: how a
+screenshot, a diagram or a widget should then look is the agent's own conclusion to draw, and
+spelling it out ("dark background, light strokes") only ever gets one class of artifact right.
+It is a *nudge*, not a rule: showing the other mode is explicitly
+right when the mode itself is the point (a light/dark bug, a side-by-side). Widgets already got
+the same value at frame time as `?theme=light|dark` ("Widget demos" below) — this closes the
+other half, the artifacts authored before that URL exists.
+
 There is a **single** attachment mechanism: an **absolute** path to a file in
 the container. The agent no longer inlines `data:` base64, and there's no
 `sandbox-file:` prefix — it just writes the file wherever is convenient,

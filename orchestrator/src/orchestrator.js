@@ -1621,13 +1621,16 @@ export class Orchestrator extends EventEmitter {
   // (buildSideQuestionPrompt): they're not work, and a "when you change
   // code, ..." rule has nothing to say about answering a question.
   turnPrompt(reason, task, extra = {}) {
-    const { additionalPrompt } = readSettings(this.config.settingsFile);
+    const { additionalPrompt, mode } = readSettings(this.config.settingsFile);
     // Whether to tell the agent `find_requests` is there at all: read live off
     // the project (same reasoning as the standing instructions above) so turning
     // the setting off stops advertising a tool whose snapshot writeRequestIndex
     // is no longer writing.
     const canFindRequests = !!this.getProject(task.project_id)?.request_query_enabled;
-    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests });
+    // Same live read for the human's light/dark mode: which mode the review is
+    // being read in is a property of the reader right now, not of the request,
+    // so a flip steers the turns enqueued after it.
+    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests, uiMode: mode });
   }
 
   // Persist Configuration-modal edits (base dir / model / effort defaults).
