@@ -2034,7 +2034,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    they're related, not independent: the fill starts at --row-inset with
    --row-radius of rounding on that edge, and a divider starts one radius
    further in — past where that corner curves away — so it can never poke out
-   to the left of the highlight it runs under. */
+   to the left of the highlight it runs under. The divider is inset by that
+   same amount on its right, symmetrically, rather than running to the edge. */
 .task-list {
   --row-inset: 12px;
   --row-radius: 6px;
@@ -2060,8 +2061,20 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      below. */
   border-bottom: 1px solid transparent;
   background: linear-gradient(var(--border), var(--border)) no-repeat
-    var(--row-divider-inset) 100% / calc(100% - var(--row-divider-inset)) 1px border-box
+    var(--row-divider-inset) 100% / calc(100% - 2 * var(--row-divider-inset)) 1px border-box
     border-box;
+}
+/* A filled row — selected or hovered — wears no divider at all: neither its own,
+   nor the one the row above it would draw against the top of its fill, so the
+   fill reads as a floating rounded shape rather than a bordered box. Only the
+   painted stripe goes; the transparent border it lives in stays at full width,
+   so nothing shifts as the selection or the pointer moves (and
+   `.task-item.exiting`'s collapse still has a border-width to animate to 0). */
+.task-item.active,
+.task-item:hover,
+.task-item:has(+ .task-item.active),
+.task-item:has(+ .task-item:hover) {
+  background-image: none;
 }
 /* The hover/selected fill, inset to leave the indicator below in bare gutter and
    rounded on the leading edge. A pseudo-element rather than a background on the
