@@ -55,8 +55,15 @@ RUN npm install -g playwright @playwright/test \
 # `rsvg-convert -w 1200 x.svg -o x.png`. Base image, not a project's
 # `.greenhouse/Containerfile`, because the diagram nudge in prompts.js is
 # handed to every project's agent, not this repo's.
+#
+# `poppler-utils` is the same story for the other direction: Claude Code's Read
+# tool renders a PDF's pages by shelling out to `pdftoppm`, and without it every
+# attempt to read a PDF in a task fails with "pdftoppm is not installed. Install
+# poppler-utils ...". Nothing in a task can fix that for itself (apt needs root,
+# which the agent isn't), so it belongs here — and, like the rasterizer, it is a
+# capability every project's agent may need rather than one repo's toolchain.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      libgtk-3-0 libxss1 librsvg2-bin \
+      libgtk-3-0 libxss1 librsvg2-bin poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # scc (https://github.com/boyter/scc) — the code counter behind the Codebase

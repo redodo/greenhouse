@@ -53,7 +53,7 @@ This is **not a standalone Containerfile**. Greenhouse synthesizes
   offending line number. Do not write a `FROM` line.
 - The **base image** already has: Debian bookworm, `git`, Node 22 + npm, the
   distro `python3`, `uv`, Playwright + headless chromium, `rsvg-convert`,
-  `scc`, `curl`/`unzip`/`file`. It installs **no language servers** — that is
+  `pdftoppm` (poppler-utils), `scc`, `curl`/`unzip`/`file`. It installs **no language servers** — that is
   what this file is for.
 - The **build context contains only the repo's dependency manifests**, at their
   repo-relative paths: `package.json`, `bun.lock`, `package-lock.json`,
