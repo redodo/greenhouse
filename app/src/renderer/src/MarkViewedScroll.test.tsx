@@ -30,6 +30,7 @@ function makeFile(): DiffFile {
 function installApi() {
   const api = {
     getReview: vi.fn().mockResolvedValue(makeReviewOf([makeFile()])),
+    getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     setFileViewed: vi.fn(),

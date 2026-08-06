@@ -175,6 +175,7 @@ describe('the composer button', () => {
     Element.prototype.scrollIntoView = vi.fn();
     (window as unknown as { api: unknown }).api = {
       getReview: vi.fn().mockResolvedValue(makeReviewOf([diffFile()])),
+      getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
       getConfig: vi.fn().mockResolvedValue({ settings: {} }),
       onEvent: vi.fn().mockReturnValue(() => {}),
       listSideQuestions: vi.fn().mockResolvedValue([]),

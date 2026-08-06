@@ -518,7 +518,37 @@ one end — and vanishes when the gap closes.
 
 ---
 
-## 10. Open items
+## 10. Syntax highlighting is a function of the whole file
+
+A hunk is a window into the middle of a file, and a grammar's state at the top of
+that window comes from lines the diff never carries. Highlighting a hunk on its
+own therefore starts at top level and gets everything after the first *closing*
+delimiter it meets backwards: a hunk that opens inside a Python docstring shows
+the remaining prose as code, reads its closing `"""` as an **opening** one, and
+paints the whole function body below it as a string. A JS block comment, a
+template literal, a heredoc and a JSX return all invert the same way.
+
+So the diff highlights the **file**, not the hunk (`diff-highlight.ts`):
+
+1. The review reads the shown file's content at the same commit the expand
+   arrows read from (`getDiffContext`, one read per file actually rendered — a
+   diff's off-screen files never pay for it).
+2. The **base** side is reverse-applied from that: each hunk's new-side span
+   replaced by its old-side lines, the untouched runs between hunks copied
+   across. No second read, and it cannot disagree with the diff on screen.
+3. Each side is highlighted in one pass and every diff line — a hunk's own lines
+   and expand-context lines alike — takes its HTML from it by line number, after
+   checking the line's text is really the one the diff is showing.
+
+That check is what makes the mechanism degrade instead of lie: content read at a
+commit that has moved on, or a file longer than the read cap, falls back to
+`highlightHunk`'s per-side hunk pass (which is still what the conversation
+timeline's comment snippets use — §1). The fallback is also what renders the
+first paint, before the read comes back.
+
+---
+
+## 11. Open items
 
 - **Explicit `defer` state.** The agent may leave a comment untouched by design
   (`agent_action = NULL`). Today that's indistinguishable in the UI from "not yet

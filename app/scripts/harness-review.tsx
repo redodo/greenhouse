@@ -7,7 +7,8 @@
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=submit-review`,
-// `?fixture=hunk-expansion`, `?fixture=sticky-hunks`. This used
+// `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`.
+// This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
 // differed only in their fixture data — every one of them re-declaring the same
 // Task, the same Review wrapper and the same api Proxy. Adding a capture is now
@@ -34,9 +35,20 @@ import {
   makeThread,
 } from '../src/renderer/src/test-fixtures';
 import { installStubApi, type StubApi } from './lib/stub-api';
-import type { DiffFile, Review, Task } from '../src/renderer/src/env';
+import type { DiffFile, DiffLine, Review, Task } from '../src/renderer/src/env';
 
 const TASK_ID = 'demo-task';
+// How long the stubbed files are, for the fixtures whose expand-context serves
+// invented lines rather than a real corpus. A read is clamped to it so a request
+// for the whole file (which the review makes to highlight a hunk in the context
+// of the lines above it — diff-highlight.ts) answers like a real file read
+// instead of manufacturing tens of thousands of lines.
+const STUB_FILE_LEN = 400;
+const stubContext = (fromLine: number, count: number, line: (no: number) => string): { lines: string[] } => ({
+  lines: Array.from({ length: Math.max(0, Math.min(count, STUB_FILE_LEN - fromLine + 1)) }, (_, i) =>
+    line(fromLine + i),
+  ),
+});
 const REVIEW_SOURCE = { kind: 'task' as const, taskId: TASK_ID };
 const PROJECT_ID = 'p1';
 const HEAD = 'a1b2c3d4';
@@ -164,9 +176,8 @@ function reviewStateApi(): StubApi {
     },
     // Enough of the real context fetch to fill an expanded gap with
     // real-looking source lines.
-    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
-      lines: Array.from({ length: count }, (_, i) => `  // context line ${fromLine + i} — unchanged, revealed on demand`),
-    }),
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `  // context line ${no} — unchanged, revealed on demand`),
     addComment: async ({ file, line, side, body }) => {
       threads.push(
         makeThread({
@@ -249,6 +260,104 @@ const HUNK_EXPANSION_FILES: DiffFile[] = [
 ];
 
 // ---------------------------------------------------------------------------
+// python-docstring — a hunk that opens in the *middle* of a Python docstring,
+// which is the case hunk-local syntax highlighting gets exactly backwards: the
+// closing `"""` reads as an opening one and the whole function body below it
+// comes out as a string. Unlike the fixtures above, this one's getDiffContext
+// serves the file's REAL content, so the diff is highlighted here the way it is
+// against a clone (diff-highlight.ts).
+// ---------------------------------------------------------------------------
+
+const PY_PATH = 'etl/csv_models.py';
+// 1-based: PY_LINES[n - 1] is line n.
+const PY_LINES = [
+  'import csv',
+  'from typing import Any, Iterable',
+  '',
+  'from pydantic import BaseModel, ValidationError',
+  '',
+  '',
+  'def parse_csv_to_model[T: BaseModel](',
+  '    f: Iterable[str],',
+  '    schema: type[T],',
+  ') -> ParsedCsv[T]:',
+  '    """',
+  '    Parses each row of the provided CSV content into a Pydantic model of type',
+  '    `schema`. The delimiter of the CSV is auto-detected.',
+  '',
+  '    Rows that fail validation are skipped rather than failing the whole file;',
+  '    their errors are returned alongside the successfully parsed rows so',
+  '    callers can report exactly which rows were dropped and why.',
+  '',
+  '    Args:',
+  '        f: The CSV content as a text stream.',
+  '        schema: The Pydantic model class to parse each row into.',
+  '    """',
+  '    delimiter = _guess_csv_delimiter(f, ",;\\t|", default=",")',
+  '    csv_reader = csv.DictReader(f, delimiter=delimiter)',
+  '',
+  '    def clean_value(value) -> Any:',
+  '        if (value is None) or (isinstance(value, str) and value.strip() == ""):',
+  '            return None',
+  '        return value',
+  '',
+  '    rows: list[T] = []',
+  '    errors: list[RowError] = []',
+  '    for row_num, raw_row in enumerate(csv_reader, start=1):',
+  '        cleaned = {k: clean_value(v) for k, v in raw_row.items()}',
+  '        try:',
+  '            rows.append(schema.model_validate(cleaned))',
+  '        except ValidationError as e:',
+  '            for error in e.errors():',
+  '                field_name = error["loc"][0] if error["loc"] else "general"',
+  '                errors.append(RowError(row_num=row_num, field=str(field_name), message=error["msg"]))',
+  '    return ParsedCsv(rows=rows, errors=errors)',
+];
+const pyCtx = (no: number): DiffLine => ({ type: 'context', oldNo: no, newNo: no, text: PY_LINES[no - 1] });
+
+const PY_FILES: DiffFile[] = [
+  makeFile({
+    path: PY_PATH,
+    hunks: [
+      {
+        // Opens at line 19 — four lines deep into the docstring that started at
+        // line 11, and with 18 hidden lines above it to expand into.
+        oldStart: 19,
+        oldCount: 12,
+        newStart: 19,
+        newCount: 12,
+        header: 'def parse_csv_to_model',
+        lines: [
+          pyCtx(19),
+          pyCtx(20),
+          pyCtx(21),
+          pyCtx(22),
+          { type: 'del', oldNo: 23, newNo: null, text: '    delimiter = ","' },
+          { type: 'add', oldNo: null, newNo: 23, text: PY_LINES[22] },
+          pyCtx(24),
+          pyCtx(25),
+          pyCtx(26),
+          pyCtx(27),
+          pyCtx(28),
+          pyCtx(29),
+          pyCtx(30),
+        ],
+      },
+    ],
+  }),
+];
+
+function pythonApi(): StubApi {
+  return {
+    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
+      lines: PY_LINES.slice(fromLine - 1, fromLine - 1 + count),
+    }),
+    lspQuery: async () => ({ status: 'no-server', ext: '.py' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // sticky-hunks — one file whose hunks are each taller than the viewport, so
 // scrolling through it shows the boundary rows pinning under the file header
 // (and the next one taking over from the last).
@@ -304,9 +413,8 @@ function hunkViewedApi(review: () => Review): StubApi {
       localStorage.setItem(STORE, JSON.stringify(viewedHunks));
       listener?.({ name: 'thread:updated', data: { taskId: TASK_ID } });
     },
-    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
-      lines: Array.from({ length: count }, (_, i) => `    // unchanged line ${fromLine + i}, revealed on demand`),
-    }),
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `    // unchanged line ${no}, revealed on demand`),
     lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
     listSideQuestions: async () => [],
   };
@@ -663,9 +771,8 @@ function coarseApi(): StubApi {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
-      lines: Array.from({ length: count }, (_, i) => `  // context line ${fromLine + i}`),
-    }),
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `  // context line ${no}`),
     // The orchestrator's rule, in miniature: a line without a file, or no file
     // at all, coarsens the anchor rather than inventing a position.
     addComment: async ({ file, line, side, body, commit }) => {
@@ -783,9 +890,8 @@ function submitReviewApi(): StubApi {
         listener = null;
       };
     },
-    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
-      lines: Array.from({ length: count }, (_, i) => `# context line ${fromLine + i}`),
-    }),
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `# context line ${no}`),
     lspQuery: async () => ({ status: 'no-server', ext: '.py' }),
     listSideQuestions: async () => [],
     submitReview: async () => {
@@ -877,6 +983,13 @@ const FIXTURES: Record<string, Fixture> = {
     files: HUNK_EXPANSION_FILES,
     caption: 'Files changed',
     api: hunkViewedApi,
+  },
+  'python-docstring': {
+    task: { id: TASK_ID, title: 'python diff syntax highlighting' },
+    subject: 'etl: report which CSV rows were dropped',
+    files: PY_FILES,
+    caption: 'Files changed',
+    api: pythonApi,
   },
   'sticky-hunks': {
     task: { id: TASK_ID, title: 'sticky hunk headers' },

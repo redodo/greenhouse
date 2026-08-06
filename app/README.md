@@ -378,13 +378,15 @@ one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
 button and captures what it opens (`<out>-request.png`) — the real
 `NewRequestWindow`, pre-filled, since spawning a window is the main process's job
 and a harness page has none.
-The eight that mount `ReviewView` — `screenshot-review-state.sh`,
+The ten that mount `ReviewView` — `screenshot-review-state.sh`,
 `screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
 `screenshot-diff-search.sh`,
 `screenshot-snippet-request.sh`, `screenshot-suggestion.sh`,
-`screenshot-coarse-comments.sh` and `screenshot-review-submit.sh` — share one
+`screenshot-coarse-comments.sh`, `screenshot-review-submit.sh`,
+`screenshot-hunk-expansion.sh`, `screenshot-sticky-hunk.sh` and
+`screenshot-python-docstring.sh` — share one
 harness, `scripts/harness-review.tsx`, whose fixture is a query parameter
-(`harness-review.html?fixture=review-state|search|search-codebase|snippet|suggestion|coarse-comments|submit-review`).
+(`harness-review.html?fixture=review-state|search|search-codebase|snippet|suggestion|coarse-comments|submit-review|hunk-expansion|sticky-hunks|python-docstring`).
 Each fixture is a diff, a task and the `window.api` answers that flow needs; a
 new review capture is an entry in its `FIXTURES` map, not another
 `.tsx`/`.html`/`.sh` trio.

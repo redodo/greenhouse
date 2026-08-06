@@ -41,6 +41,7 @@ function makeReview(adopted = false): Review {
 function installApi(overrides: Record<string, unknown> = {}, adopted = false) {
   const api = {
     getReview: vi.fn().mockResolvedValue(makeReview(adopted)),
+    getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     listSideQuestions: vi.fn().mockResolvedValue([]),

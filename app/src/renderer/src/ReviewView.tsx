@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition
 import { flushSync } from 'react-dom';
 import type { Review, Task, Thread, DiffFile, DiffHunk, DiffLine, Commit, CheckRun, PullRequest } from './env';
 import { Markdown, renderSheetMarkdown } from './markdown';
-import { langFor, highlightHunk } from './highlight';
+import { langFor } from './highlight';
+import { buildFileHighlight, highlightDiffLines, type FileHighlight } from './diff-highlight';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
 import { applyWordDiff } from './word-diff';
 import { CodeCell } from './CodeView';
@@ -219,6 +220,13 @@ type Gap = {
 };
 
 const EXPAND_CHUNK = 20; // lines revealed per arrow click, matching GitHub
+
+// How much of a file is read for whole-file syntax highlighting (see
+// diff-highlight.ts). A generous cap rather than no cap: the read and the two
+// highlight passes are proportional to the file, and a diff can touch one line
+// of a 200k-line generated blob. Beyond it the hunks fall back to hunk-local
+// highlighting, as they did before.
+const FILE_CONTEXT_MAX_LINES = 20000;
 
 function computeGaps(file: DiffFile): Gap[] {
   if (file.status === 'added' || file.status === 'deleted') return [];
@@ -1574,9 +1582,36 @@ const FileDiff = React.memo(function FileDiff({
   // highlighting every line of every file up front is the expensive part a
   // large diff's off-screen files can skip entirely.
   const lang = useMemo(() => langFor(file.path), [file.path]);
+  // Keyed on the file's diff *content* rather than its object identity: every
+  // review reload hands down a freshly parsed `file` for an unchanged diff.
+  const contentKey = useMemo(() => fileHash(file), [file]);
+  // The file's own content, so a hunk can be highlighted knowing the grammar
+  // state above it (diff-highlight.ts) instead of starting at top level in the
+  // middle of a docstring. Read once per shown file, from the same ref the
+  // expand arrows read; an added/deleted file's diff already carries every line,
+  // and a read that fails just leaves the hunk-local fallback in place.
+  const [fileText, setFileText] = useState<string[] | null>(null);
+  useEffect(() => {
+    setFileText(null);
+    if (!visible || !lang || file.status === 'added' || file.status === 'deleted' || !file.hunks.length) return;
+    let live = true;
+    window.api
+      .getDiffContext(source, diffRef, file.path, 1, FILE_CONTEXT_MAX_LINES)
+      .then(({ lines }) => live && setFileText(lines))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [visible, lang, contentKey, diffRef, source, file.path, file.status]);
+  // `file` isn't a dependency here (nor of `html` below via this): contentKey
+  // stands in for it, so an identical diff doesn't pay for a re-highlight.
+  const fileCtx = useMemo<FileHighlight | null>(
+    () => (fileText ? buildFileHighlight(file, fileText, lang) : null),
+    [contentKey, fileText, lang],
+  );
   const html = useMemo(
-    () => (visible ? file.hunks.map((h) => applyWordDiff(h.lines, highlightHunk(h.lines, lang))) : null),
-    [file, lang, visible],
+    () => (visible ? file.hunks.map((h) => applyWordDiff(h.lines, highlightDiffLines(h.lines, lang, fileCtx))) : null),
+    [file, lang, visible, fileCtx],
   );
   const stat = useMemo(() => fileStat(file), [file]);
   const estHeight = useMemo(() => estimateFileHeight(file), [file]);
@@ -1720,7 +1755,6 @@ const FileDiff = React.memo(function FileDiff({
   // expansions are meant to survive a comment, not a reload.
   const gaps = useMemo(() => computeGaps(file), [file]);
   const [gapState, setGapState] = useState<Record<string, GapExpansion>>({});
-  const contentKey = useMemo(() => fileHash(file), [file]);
   useEffect(() => setGapState({}), [contentKey, diffRef]);
 
   const expandGap = (gap: Gap, direction: 'head' | 'tail') => {
@@ -1891,8 +1925,8 @@ const FileDiff = React.memo(function FileDiff({
   const renderGap = (gap: Gap) => {
     const state = gapState[gap.id];
     const cells = renderGapGutter(gap, state);
-    const headHtml = highlightHunk(state?.headLines ?? [], lang);
-    const tailHtml = highlightHunk(state?.tailLines ?? [], lang);
+    const headHtml = highlightDiffLines(state?.headLines ?? [], lang, fileCtx);
+    const tailHtml = highlightDiffLines(state?.tailLines ?? [], lang, fileCtx);
     return (
       <React.Fragment key={gap.id}>
         {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, headHtml[i]))}
@@ -2085,7 +2119,7 @@ const FileDiff = React.memo(function FileDiff({
     const state = gapState[gap.id];
     const gutter = renderSplitGapGutter(gap, state);
     const toPairs = (lines: DiffLine[]) => {
-      const htmls = highlightHunk(lines, lang);
+      const htmls = highlightDiffLines(lines, lang, fileCtx);
       return pairSplit(lines.map((l, i) => ({ l, html: htmls[i] })));
     };
     return (

@@ -42,6 +42,7 @@ function installApi(over: Record<string, unknown> = {}): Record<string, ReturnTy
     savePrListScroll: vi.fn(),
     saveLastSelectedPr: vi.fn(),
     getReview: vi.fn().mockResolvedValue(makeReview({ task: null, pr: pr(), adopted: true })),
+    getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
     getDiff: vi.fn().mockResolvedValue({ ref: 'ALL', files: [] }),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     openExternal: vi.fn(),

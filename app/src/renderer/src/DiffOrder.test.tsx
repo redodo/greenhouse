@@ -32,6 +32,7 @@ const TREE_ORDER = ['src/a/one.ts', 'src/a/zero.ts', 'src/b/two.ts', 'apple.ts',
 function installApi() {
   const api = {
     getReview: vi.fn().mockResolvedValue(makeReviewOf(RAW_ORDER.map(makeFile))),
+    getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     setFileViewed: vi.fn(),

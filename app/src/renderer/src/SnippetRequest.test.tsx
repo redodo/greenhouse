@@ -57,6 +57,7 @@ function draft(id: string, over: Partial<Task> = {}): Task {
 function installApi(overrides: Record<string, unknown> = {}) {
   const api = {
     getReview: vi.fn().mockResolvedValue(makeReview()),
+    getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     listSideQuestions: vi.fn().mockResolvedValue([]),

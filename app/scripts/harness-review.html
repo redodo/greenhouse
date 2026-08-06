@@ -19,6 +19,16 @@
   <head>
     <meta charset="utf-8" />
     <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <!--
+      highlight.js's token palette. The app gets it from the `import` at the top
+      of highlight.ts, but the harness bundles are built with
+      `--loader:.css=empty` (a CSS import chain in here reaches @excalidraw's
+      bundled web fonts, and its stylesheet would restyle the whole page), so
+      without this link the diff renders with structure but no syntax colours —
+      which used to make every review capture look flatter than the real thing.
+      Keep the stylesheet in step with the one highlight.ts imports.
+    -->
+    <link rel="stylesheet" href="../node_modules/highlight.js/styles/base16/gruvbox-dark-hard.css" />
     <style>
       body {
         margin: 0;
