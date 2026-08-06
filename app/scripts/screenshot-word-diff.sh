@@ -5,7 +5,7 @@
 # review harness (harness-review.tsx's `word-diff` fixture: the REAL ReviewView,
 # stubbed window.api) — one clip of the same hunk per theme/mode, tiled by
 # ffmpeg into a single contact sheet. The point of the sheet is the comparison:
-# the emphasis has to read as emphasis in all 26 of them without costing the
+# the emphasis has to read as emphasis in all 28 of them without costing the
 # syntax-highlighted text its contrast (measured separately by
 # scripts/check-word-diff-contrast.sh).
 #
@@ -33,7 +33,7 @@ harness_start "http://127.0.0.1:$HTTP_PORT/scripts/harness-review.html?fixture=w
 CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" THEMES="${WORD_DIFF_THEMES:-}" node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
-const THEMES = (process.env.THEMES || 'purple blue green red orange slate gruvbox solarized dracula nord monokai onedark high-contrast').split(/\s+/);
+const THEMES = (process.env.THEMES || 'purple blue green red orange slate charcoal gruvbox solarized dracula nord monokai onedark high-contrast').split(/\s+/);
 
 await run(async (page) => {
   await page.setViewport({ width: 1100, height: 900 });

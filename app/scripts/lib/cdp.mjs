@@ -146,6 +146,23 @@ class Page {
   async setTheme({ theme = process.env.HARNESS_THEME, mode = process.env.HARNESS_MODE } = {}) {
     if (theme) await this.evalJs(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
     if (mode) await this.evalJs(`document.documentElement.dataset.mode = ${JSON.stringify(mode)}`);
+    // ...and again on every later document, because a page.reload() brings the
+    // harness html's own data-theme/-mode back with it — several capture
+    // scripts setTheme() and then reload to clear localStorage, which silently
+    // dropped the override and captured them in the harness's default blue.
+    // Re-applied on DOMContentLoaded, not at document-start: at that point the
+    // parser hasn't read <html>'s attributes yet and would overwrite ours.
+    if (theme || mode) {
+      const set = [
+        theme && `el.dataset.theme = ${JSON.stringify(theme)};`,
+        mode && `el.dataset.mode = ${JSON.stringify(mode)};`,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      await this.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `document.addEventListener('DOMContentLoaded', () => { const el = document.documentElement; ${set} });`,
+      });
+    }
   }
 
   // ---- measuring -----------------------------------------------------------

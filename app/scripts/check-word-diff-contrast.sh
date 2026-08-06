@@ -4,7 +4,7 @@
 # The word-diff wash sits between the row's add/del wash and the syntax-
 # highlighted text, so it has two jobs that pull against each other: stand apart
 # from the row wash, and leave every hljs token readable on top. Neither can be
-# eyeballed across 13 themes x 2 modes. This measures both, in a real Chromium
+# eyeballed across 14 themes x 2 modes. This measures both, in a real Chromium
 # (same Xvfb + Electron + CDP harness as
 # scripts/screenshot.sh — see scripts/word-diff-contrast.html for the probe
 # page), and fails if any theme regresses:
@@ -29,7 +29,7 @@ harness_start "$(pwd)/scripts/word-diff-contrast.html"
 CDP_PORT="$PORT" VERBOSE="${1:-}" node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
-const THEMES = ['purple','blue','green','red','orange','slate','gruvbox','solarized','dracula','nord','monokai','onedark','high-contrast'];
+const THEMES = ['purple','blue','green','red','orange','slate','charcoal','gruvbox','solarized','dracula','nord','monokai','onedark','high-contrast'];
 const MIN_TEXT = 4.5;   // AA for the plain code foreground on the wash
 const MIN_TOKEN = 3.0;  // ...and for a syntax token, capped by what the theme itself gives it
 const MIN_STEP = 1.12;   // the wash has to be visibly a step off the row

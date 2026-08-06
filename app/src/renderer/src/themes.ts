@@ -26,6 +26,11 @@ export const THEME_OPTIONS: ThemeOption[] = [
   { key: 'red', label: 'Red', hue: 356, sat: 0.9 },
   { key: 'orange', label: 'Orange', hue: 26, sat: 0.95 },
   { key: 'slate', label: 'Slate', hue: 215, sat: 0.22 },
+  // Charcoal is neutral gray — no hue at all, where slate keeps a faint cool
+  // tint — and is the DARKEST theme in both modes by design (see the two
+  // [data-theme='charcoal'] blocks in styles.css, which carry literal palettes
+  // for dark AND light; hue/sat here only feed the swatch).
+  { key: 'charcoal', label: 'Charcoal', hue: 0, sat: 0 },
   // The themes below are NOT hue rotations either — each ports a popular
   // syntax-highlight palette as its own literal light/dark surface tokens (see
   // the matching [data-theme='…'] and [data-theme='…'][data-mode='light'] blocks

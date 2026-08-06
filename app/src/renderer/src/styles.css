@@ -79,7 +79,7 @@
      row wash; the del side takes a smaller step in light mode because a red at
      this chroma darkens faster than a green, and an equal step in lightness
      wouldn't be an equal step in contrast.
-     scripts/check-word-diff-contrast.sh measures all 26 theme/mode pairs, and
+     scripts/check-word-diff-contrast.sh measures all 28 theme/mode pairs, and
      is the reason for every constant here: plain code text now runs 6.3-17.9:1
      in dark mode and 3.6-14.5:1 in light (it was 2.4-7.6 and 3.0-12.9), with
      the wash a visible 1.12-1.38:1 step off the row it sits on. */
@@ -146,6 +146,44 @@
 [data-theme='purple'] {
   --hue: 262;
   --sat: 1;
+}
+/* Charcoal (dark) — neutral gray chrome: no hue at all, where slate above keeps
+   a faint cool tint. It is also deliberately the DARKEST theme on offer, in
+   both modes: --bg is true black and every other surface sits below the
+   corresponding token of the previously-darkest theme (high contrast), so its
+   mean surface luminance is 0.0027 against that theme's 0.0039 and the hue
+   ramp's 0.0057-0.018. Charcoal stays legible as gray rather than as a black
+   void because the separation is carried by the panels and borders above the
+   black base, not by the base itself. Its light half is the block further down
+   (the generic [data-mode='light'] ramp is far too bright for it), so unlike
+   the hue themes, --hue/--sat here only feed the swatch. Tokens not restated
+   (accent, activity chrome, diff washes, status colors) are hue-neutral enough
+   in :root to sit on gray as they are. */
+[data-theme='charcoal'] {
+  --hue: 0;
+  --sat: 0;
+  --bg: #000000;
+  --panel: #0d0d0d;
+  --panel2: #171717;
+  --border: #2e2e2e; /* the lowest surface step that still draws a visible edge on black */
+  --surface-hover: #202020;
+  --nav-rail: #060606; /* between --bg and --panel, like the other dark themes */
+  --rail-hover: #131313;
+  --scrollbar-hover: #4a4a4a;
+  --scrollbar-active: #656565;
+  --muted-tint: #8f8f8f;
+  --muted-tint-dim: #585858;
+  --code-bg: #000000; /* deepest surface — nothing sits below black, so it ties --bg */
+  --code-bg-alt: #090909;
+  --file-head-bg: #080808;
+  --stripe: #070707;
+  --badge-bg: #262626;
+  --badge-fg: #d2d2d2;
+  --text: #e6e6e6; /* neutral, not the cream :root inherits from gruvbox */
+  --muted: #9c9c9c;
+  --diff-text: #dcdcdc;
+  --diff-ln: #6e6e6e;
+  --diff-hunk: #8f8f8f;
 }
 /* Gruvbox (dark) — its own hand-tuned warm palette, NOT a hue rotation, so it
    overrides the :root purple surfaces with the real gruvbox backgrounds
@@ -526,7 +564,7 @@
      (#acf2bd/#fdb8c0 and the per-theme pairs below them) took that step far
      enough to cost it: a dark token on a changed word ran ~2:1 and solarized
      light's plain code text 3.0:1. Solarized light is still the weakest of the
-     26 (3.6:1) — its --diff-text is a mid-gray that misses AA on the unchanged
+     28 (3.6:1) — its --diff-text is a mid-gray that misses AA on the unchanged
      row too, which is the theme's own palette, not this wash. */
   --diff-word-add-bg: oklch(from var(--diff-add-bg) calc(l - 0.05) clamp(0.07, calc(c * 1.5 + 0.03), 0.105) h);
   --diff-word-del-bg: oklch(from var(--diff-del-bg) calc(l - 0.035) clamp(0.07, calc(c * 1.5 + 0.03), 0.105) h);
@@ -534,6 +572,46 @@
   --status-error: #96181e;
   --status-success: #1a5423;
   --status-warning: #6e3a0c;
+}
+/* Charcoal (light) — the other half of "darkest theme in both modes": a dim
+   graphite paper rather than the near-white the generic ramp above gives every
+   other theme. --bg is 0.67 relative luminance where the darkest light mode
+   until now (gruvbox) was 0.88, and the mean over the surface tokens is 0.61
+   against its 0.78. The activity chrome and the diff washes are restated too:
+   the generic light block's near-white orange/green/red sat *above* the page
+   here and glared, so each is taken down to sit on the gray. Everything else
+   (accent, status colors) is inherited from that block. */
+[data-theme='charcoal'][data-mode='light'] {
+  --bg: #d6d6d6;
+  --panel: #cdcdcd;
+  --panel2: #c2c2c2;
+  --border: #a3a3a3;
+  --surface-hover: #bbbbbb;
+  --nav-rail: #b2b2b2; /* darker than the panels, grounds the strip on light */
+  --rail-hover: #bfbfbf;
+  --scrollbar-hover: #8b8b8b;
+  --scrollbar-active: #6f6f6f;
+  --muted-tint: #454545;
+  --muted-tint-dim: #717171;
+  --code-bg: #dedede; /* code reads as a surface *above* the page, as in the other light themes */
+  --code-bg-alt: #d2d2d2;
+  --file-head-bg: #cacaca;
+  --stripe: #cfcfcf;
+  --badge-bg: #bebebe;
+  --badge-fg: #333333;
+  --text: #171717;
+  --muted: #454545;
+  --activity-bg: #e3cdac;
+  --activity-bg2: #d8bd93;
+  --activity-border: #b8965c;
+  --activity-text: #7a3300;
+  --diff-text: #1c1c1c;
+  --diff-ln: #5c5c5c;
+  --diff-hunk: #4a4a4a;
+  --diff-add-bg: #c5ddc9;
+  --diff-add-ln-bg: #b4d1ba;
+  --diff-del-bg: #e6c7cd;
+  --diff-del-ln-bg: #dcb5bd;
 }
 /* Gruvbox (light) — the authentic gruvbox-light palette (bg0 → bg2 surfaces,
    fg0/fg1 text, the "faded" accent set). Two-attribute selector so it outranks
