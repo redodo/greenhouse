@@ -379,14 +379,28 @@ its own tuning in-code:
   generated `linear()` curve with rotation baked into the keyframes and a subtle
   scale throb once every 4th beat as each shape settles. Reduced motion (and the
   `loadingIndicator: dot` setting) fall back to a plain `pulse` disc.
-- **Activity connector dot** (`.connector-dot`, `ActivityPane.tsx`): a dot runs a
-  rounded-elbow `offset-path` from the working node into the peek box just before
-  a step lands — reading as *delivering* the step. One dot is mounted per step
-  (siblings, so overlapping deliveries don't cut each other short; each removes
-  itself on `animationend`). Travel uses `--m3-emphasized-accelerate` (soft push,
-  speeds into the box); the fade is a **separate keyframe track** so it doesn't
-  fragment `offset-distance` into eased sub-segments and flatten the
-  acceleration. `offset-path` must match `CONNECTOR_PATH` in the component.
+- **Activity connector** (`.connector-line` / `.connector-dot`,
+  `ActivityPane.tsx`): the line from the working node into the peek box is
+  **generated per turn** (`connector-path.ts`) rather than chosen from a set, so
+  no two turns get the same squiggle — a curvature walk (drift + one wave + one
+  localised curl) fitted onto the connector's two fixed endpoints and then vetted
+  against bounds, a node/box keep-out, a length band and "at most two
+  self-crossings, none of them a pinch". The seed is the turn id, so the shape
+  holds for a whole turn (coming back to the request re-draws the same line)
+  while the next turn's is unrelated. It is **drawn on** as the peek box appears:
+  a `stroke-dashoffset` sweep over `--m3-emphasized-decelerate`, with
+  `pathLength="100"` on the `<path>` normalising every route to the same dash
+  pair. A dot then runs that route's `offset-path` just before each step lands —
+  reading as *delivering* the step. One dot is mounted per step (siblings, so
+  overlapping deliveries don't cut each other short; each removes itself on
+  `animationend`), and none is mounted until the line's own `animationend` says
+  it has finished being drawn, so a dot never sets off along a line that isn't
+  there yet. Travel uses `--m3-emphasized-accelerate` (soft push, speeds into the
+  box) on `--connector-travel`, which is the route's own length ÷ a fixed speed,
+  so a longer route isn't a faster dot; the fade is a **separate keyframe track**
+  so it doesn't fragment `offset-distance` into eased sub-segments and flatten
+  the acceleration. `offset-path` is set inline from the same route the line is
+  drawn with — one source of truth, in the component.
 - **Thought flip-replace** (`.thought-card`): the latest agent thought, pinned at
   the top of the peek, swaps with a sequential `rotateX` flip — the outgoing card
   tilts to edge-on and holds (`forwards`), then the incoming card (delayed,

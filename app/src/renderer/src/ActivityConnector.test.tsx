@@ -1,0 +1,126 @@
+import React from 'react';
+import { describe, expect, it } from 'vitest';
+import { render } from '@testing-library/react';
+import { ActivityPeek } from './ActivityPane';
+import type { Pt, Route } from './connector-path';
+import {
+  BOUNDS,
+  FALLBACK,
+  LENGTH,
+  MAX_CROSSINGS,
+  MIN_LOOP_AREA,
+  NODE_CENTRE,
+  NODE_CLEARANCE,
+  PATH_END,
+  PATH_START,
+  connectorPath,
+  loopAreas,
+  polylineLength,
+  samplePath,
+  vet,
+} from './connector-path';
+import type { ActivityItem } from './env';
+
+// The line from the working node down into the activity peek box is generated per
+// turn, so no two are alike — which means the thing to test isn't a shape, it's
+// that the rules still hold for shapes nobody has looked at. These fuzz several
+// hundred turn ids (the real ones are uuid slices) through the real generator and
+// check what actually came out, rather than trusting `vet` to have been applied.
+//
+// Each case reports the offending route rather than just failing, since a
+// regression here is one seed in hundreds and the seed is how you reproduce it.
+
+type Candidate = { seed: string; route: Route; pts: Pt[]; areas: number[] };
+const fuzz: Candidate[] = Array.from(
+  { length: 400 },
+  (_, i) => `turn-${i.toString(16)}-${i * 7}`,
+).map((seed) => {
+  const route = connectorPath(seed);
+  const pts = samplePath(route.d);
+  return { seed, route, pts, areas: loopAreas(pts) };
+});
+const complain = (bad: Candidate[], why: (c: Candidate) => string): string[] =>
+  bad.slice(0, 4).map((c) => `${c.seed}: ${why(c)}`);
+
+describe('the generated activity-connector path', () => {
+  it('always attaches to the node and to the peek box', () => {
+    const bad = fuzz.filter(
+      (f) =>
+        f.pts[0].x !== PATH_START.x ||
+        f.pts[0].y !== PATH_START.y ||
+        f.pts[f.pts.length - 1].x !== PATH_END.x ||
+        f.pts[f.pts.length - 1].y !== PATH_END.y,
+    );
+    expect(complain(bad, (c) => `${c.pts[0].x},${c.pts[0].y} … ${c.pts[c.pts.length - 1].x},${c.pts[c.pts.length - 1].y}`)).toEqual([]);
+  });
+
+  it('stays in the gutter, clear of the node and of the box edge', () => {
+    const bad = fuzz.filter((f) =>
+      f.pts.some((p, i) => {
+        if (p.x < BOUNDS.minX || p.x > BOUNDS.maxX || p.y < BOUNDS.minY || p.y > BOUNDS.maxY)
+          return true;
+        // once it has left the node it never comes back and grazes the disc
+        const near = Math.hypot(p.x - NODE_CENTRE.x, p.y - NODE_CENTRE.y) < NODE_CLEARANCE;
+        return near && i / (f.pts.length - 1) > 0.2;
+      }),
+    );
+    expect(complain(bad, (c) => vet(c.route.d) ?? 'nothing?')).toEqual([]);
+  });
+
+  it('crosses itself at most twice, and only with a loop you can see', () => {
+    const tangled = fuzz.filter((f) => f.areas.length > MAX_CROSSINGS);
+    expect(complain(tangled, (c) => `${c.areas.length} crossings`)).toEqual([]);
+    const pinched = fuzz.filter((f) => f.areas.some((a) => a < MIN_LOOP_AREA));
+    expect(complain(pinched, (c) => `loops ${c.areas.join(', ')}`)).toEqual([]);
+  });
+
+  it('keeps every route in one length band, and reports it for the dot to be timed by', () => {
+    const bad = fuzz.filter(
+      (f) =>
+        f.route.length < LENGTH.min ||
+        f.route.length > LENGTH.max ||
+        Math.abs(f.route.length - polylineLength(f.pts)) > 1e-6,
+    );
+    expect(complain(bad, (c) => `${c.route.length}px`)).toEqual([]);
+  });
+
+  it('finds a real route for every seed, never the fallback', () => {
+    // The fallback is there because rejection sampling has no ceiling on bad luck,
+    // not because it is ever expected to show up.
+    expect(fuzz.filter((f) => f.route.d === FALLBACK.d).map((f) => f.seed)).toEqual([]);
+    // and it obeys the same rules as a generated one
+    expect(vet(FALLBACK.d)).toBe(null);
+    expect(FALLBACK.length).toBeCloseTo(polylineLength(samplePath(FALLBACK.d)), 1);
+  });
+
+  it('never draws the same line twice, but never redraws a turn differently', () => {
+    // The point of generating them: no two turns get the same squiggle. (Only
+    // *near*-uniqueness is promised in principle — two ids may hash alike — so
+    // this asserts on the sample, which is what anyone actually sees.)
+    expect(new Set(fuzz.map((f) => f.route.d)).size).toBe(fuzz.length);
+    // …while one turn keeps its own line, so leaving the request and coming back
+    // doesn't reshuffle it mid-turn
+    for (const { seed, route } of fuzz.slice(0, 20)) expect(connectorPath(seed).d).toBe(route.d);
+  });
+});
+
+const step = (o: Partial<ActivityItem>): ActivityItem => ({ kind: 'tool', text: 'x', ...o });
+const peek = (items: ActivityItem[]): HTMLElement =>
+  render(<ActivityPeek items={items} status="Agent is working…" spin settled onOpen={() => {}} />)
+    .container;
+const lineOf = (c: HTMLElement): string | null =>
+  c.querySelector('.connector-line')?.getAttribute('d') ?? null;
+
+describe('the activity peek box', () => {
+  it('draws the line belonging to the turn whose steps it is showing', () => {
+    expect(lineOf(peek([step({ turn: 'aabbccdd' })]))).toBe(connectorPath('aabbccdd').d);
+    // activity old enough to carry no turn at all still gets a line
+    expect(lineOf(peek([step({})]))).toBe(connectorPath('').d);
+  });
+
+  it('has no connector until the box it links to appears', () => {
+    // nothing to peek at yet (building the image, launching): the row stands alone
+    expect(lineOf(peek([]))).toBe(null);
+    expect(lineOf(peek([step({ kind: 'text', text: 'thinking' })]))).not.toBe(null);
+  });
+});

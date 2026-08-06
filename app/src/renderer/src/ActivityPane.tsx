@@ -1,5 +1,6 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { connectorPath, type Route } from './connector-path';
 import type { ActivityItem } from './env';
 import { Markdown } from './markdown';
 import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon, AgentIcon } from './icons';
@@ -129,35 +130,68 @@ function ThoughtCard({ it }: { it: ActivityItem }): React.ReactElement {
   );
 }
 
-// The rounded elbow linking the working node to the peek box below it: a short
-// drop from under the agent's node, a fully-rounded 90° bend, then a short run
-// into the peek box's left edge — one accent stroke, so the box reads as hanging
-// off the node rather than floating loose beside the rail. Coordinates are in the
-// same px space as the surrounding layout: the node's bottom-centre sits at
-// (26, 28) (12px row pad + 14px node radius across; 28px node tall) and the peek
-// box's left edge at x=50 (its 50px indent). `dots` holds one entry per
-// newly-arrived step still mid-travel — each gets its own dot element (keyed on
-// its id), so a step landing while an earlier dot is still en route doesn't cut
-// that one off: both play out side by side on the same path instead of the new
-// one replacing it. A dot removes itself (via `onDone`) once its one-shot travel
-// finishes. The dot's offset-path in CSS uses this same path string — keep the
-// two in sync.
-const CONNECTOR_PATH = 'M26 28 V38 Q26 50 38 50 H50';
+// How fast the dot that delivers a step travels, in px/ms. Routes vary in length
+// (see connector-path.ts), so the dot's duration is derived per route rather than
+// fixed — otherwise the same 380ms would walk it down a short line and fling it
+// round a long one. This works out at roughly 210–420ms across the band.
+const DOT_SPEED = 0.22;
+
+// The line linking the working node to the peek box below it — one accent stroke
+// off the bottom of the agent's node, wandering through the gutter and entering
+// the peek box's left edge, so the box reads as hanging off the node rather than
+// floating loose beside the rail. Its shape is generated per turn
+// (`connectorPath`), drawn on when the box appears, and then run by one dot per
+// arriving step.
+//
+// `dots` holds one entry per newly-arrived step still mid-travel — each gets its
+// own dot element (keyed on its id), so a step landing while an earlier dot is
+// still en route doesn't cut that one off: both play out side by side on the same
+// route instead of the new one replacing it. A dot removes itself (via `onDone`)
+// once its one-shot travel finishes.
+//
+// Dots are withheld until the line itself has finished being drawn (the `drawn`
+// gate, flipped by the stroke animation's own animationend rather than by a
+// duration duplicated from the CSS), so the first step's dot never sets off along
+// a line that isn't there yet — ids queued in `dots` meanwhile all render once the
+// gate opens. Under reduced motion neither animation runs: the line is simply
+// there (see .connector-line) and the dots stay display:none.
 function ActivityConnector({
+  route,
   dots,
   onDotDone,
 }: {
+  route: Route;
   dots: number[];
   onDotDone: (id: number) => void;
 }): React.ReactElement {
+  const [drawn, setDrawn] = useState(false);
   return (
-    <div className="activity-connector" aria-hidden="true">
-      <svg width="56" height="56" viewBox="0 0 56 56" fill="none">
-        <path className="connector-line" d={CONNECTOR_PATH} />
+    <div
+      className="activity-connector"
+      aria-hidden="true"
+      style={
+        { '--connector-travel': `${Math.round(route.length / DOT_SPEED)}ms` } as React.CSSProperties
+      }
+    >
+      <svg width="56" height="68" viewBox="0 0 56 68" fill="none">
+        {/* pathLength normalises every route to 100 units so one dash pair in
+            CSS draws them all, however long the route actually is */}
+        <path
+          className="connector-line"
+          d={route.d}
+          pathLength={100}
+          onAnimationEnd={() => setDrawn(true)}
+        />
       </svg>
-      {dots.map((id) => (
-        <span key={id} className="connector-dot" onAnimationEnd={() => onDotDone(id)} />
-      ))}
+      {drawn &&
+        dots.map((id) => (
+          <span
+            key={id}
+            className="connector-dot"
+            style={{ offsetPath: `path('${route.d}')` }}
+            onAnimationEnd={() => onDotDone(id)}
+          />
+        ))}
     </div>
   );
 }
@@ -549,6 +583,15 @@ export function ActivityPeek({
   }, [items.length, settled]);
   const onDotDone = (id: number): void => setDots((d) => d.filter((x) => x !== id));
 
+  // The connector's route, generated for this turn (see connectorPath) — the last
+  // step that named a turn is this one's. Keying the connector on it remounts the
+  // line when the agent starts working again, which is what replays the draw-on
+  // with the newly generated shape (and resets its dot gate). Memoised so an
+  // unrelated re-render doesn't re-run the generator for a route it already has.
+  let turn: string | undefined;
+  for (let i = items.length - 1; i >= 0 && !turn; i--) turn = items[i].turn;
+  const route = useMemo(() => connectorPath(turn), [turn]);
+
   return (
     <div className="activity-live" data-activity-key={activityKey}>
       <ActivityRow
@@ -567,7 +610,7 @@ export function ActivityPeek({
           (building the image, launching, paused) show just the row above. */}
       {(lastThoughtIdx >= 0 || tail.length > 0) && (
         <>
-          <ActivityConnector dots={dots} onDotDone={onDotDone} />
+          <ActivityConnector key={route.d} route={route} dots={dots} onDotDone={onDotDone} />
           <button className="activity-peek-box" onClick={onOpen}>
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
             {tail.length > 0 && (

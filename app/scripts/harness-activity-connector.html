@@ -1,0 +1,102 @@
+<!doctype html>
+<!--
+  Harness for the live-activity connector — the playful line linking the working
+  agent node to the activity peek box (ActivityConnector + ActivityPeek in
+  src/renderer/src/ActivityPane.tsx). Like harness-thread-card.html it mounts the
+  REAL components and loads the real production stylesheet
+  (src/renderer/src/styles.css), so the routes, their draw-on and the travelling
+  dots are the production code rather than a copy of it — no live orchestrator or
+  task mid-turn needed. The referenced ./harness-activity-connector.bundle.js is
+  built on the fly by scripts/screenshot-activity-connector.sh (esbuild,
+  gitignored output); it is not checked in.
+
+  Four cells, one per turn id, so a capture shows four of the lines the generator
+  came up with rather than one. The steps land on the capture script's cue
+  (window.begin / window.land — see harness-activity-connector.tsx), which is what
+  makes the peek box appear (drawing the line) and then sends a dot down it per
+  step. `?fixture=variety` swaps all that for a contact sheet of 30 generated
+  routes — the spread, and the rules holding, which four cells can't show.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        padding: 24px 24px 30px;
+      }
+      .harness h1 {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin: 0 0 18px;
+      }
+      /* two by two, so all four routes are in one frame */
+      .routes {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 22px 30px;
+      }
+      .route-label,
+      .tile-label {
+        margin: 0 0 8px;
+        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--muted);
+      }
+      /* ?fixture=variety — the contact sheet of generated routes. The tiles'
+         disc/box/dashed rect are reference geometry (where the node and the peek
+         box sit, and connector-path's BOUNDS), so they are deliberately quieter
+         than the real chrome; the stroke itself is the real .connector-line. */
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(6, max-content);
+        gap: 4px 6px;
+      }
+      .tile svg {
+        display: block;
+        background: var(--panel);
+        border-radius: 6px;
+      }
+      .tile-label {
+        margin: 3px 0 0 3px;
+        font-size: 9px;
+      }
+      .tile-bounds {
+        fill: none;
+        stroke: var(--border);
+        stroke-width: 0.5;
+        stroke-dasharray: 1 1.5;
+      }
+      .tile-node {
+        fill: var(--activity-bg);
+        stroke: var(--activity-border);
+        stroke-width: 1;
+      }
+      .tile-box {
+        fill: var(--activity-bg);
+        stroke: var(--activity-border);
+        stroke-width: 1;
+      }
+      .harness-note {
+        max-width: 900px;
+        margin: 16px 0 0;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-activity-connector.bundle.js"></script>
+  </body>
+</html>

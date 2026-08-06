@@ -1,94 +1,123 @@
 #!/usr/bin/env bash
 # Headless capture of the live-activity connector harness
-# (scripts/screenshot-activity-connector.html), the same Xvfb + Electron + CDP
-# way scripts/screenshot.sh grabs the real app — but loading the static harness
-# (real stylesheet + component markup) so no orchestrator/task is needed.
+# (scripts/harness-activity-connector.html — the REAL ActivityPeek + the real
+# stylesheet), the same Xvfb + Electron + CDP way scripts/screenshot.sh grabs the
+# real app, with no orchestrator or task mid-turn needed.
 #
-# Output ending in .gif captures both dots traveling the connector path —
-# the second starting mid-flight of the first, so a step landing while an
-# earlier one is still en route gets its own dot instead of cutting the first
-# one's animation short — and each incoming step sliding into the peek box as
-# its dot arrives (needs ffmpeg); otherwise a single PNG of the static
-# connector line. Clipped to .harness.
+# The connector's line is generated per turn (connector-path.ts), so a capture has
+# to show two things: what one looks like where it lives, and what the generator's
+# output looks like across many turns.
 #
-# Usage: scripts/screenshot-activity-connector.sh [output.png|output.gif]  (needs `bun install`)
+#   * a .png is four turns side by side, each with the line it generated, drawn;
+#   * a .gif is the motion, which is the whole point: each line drawn on from the
+#     node into the box as the box appears, then a dot sent down it per step —
+#     the second setting off while the first is still en route, so both are in
+#     flight at once (each step gets its own dot rather than cutting the previous
+#     one's animation short);
+#   * `variety` as the second argument is the contact sheet instead: 30 generated
+#     routes over the reference geometry (bounds, node, box edge) they are vetted
+#     against, which is how you judge the spread and the rules in one still.
+#
+# The gif is a real-time screencast resampled onto one axis anchored on the
+# connector-draw animationstart (the same trick as screenshot-sheet-close.sh),
+# not a seeked pause — so what it shows is the production timing.
+#
+# Usage: scripts/screenshot-activity-connector.sh [output.png|output.gif] [variety]
+#        (needs `bun install`)
+#   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode (the
+#   harness html defaults to blue/dark).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
 source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/.agent/attachments/connector.png}"
+FIXTURE="${2:-}"
 mkdir -p "$(dirname "$OUT")"
 MODE=png; [[ "$OUT" == *.gif ]] && MODE=gif
+[ "$FIXTURE" = variety ] && [ "$MODE" = gif ] && { echo "the variety sheet is a still, not a clip" >&2; exit 1; }
 
-harness_setup screenshot-activity-connector 900x760
-harness_start "$(pwd)/scripts/screenshot-activity-connector.html"
+harness_setup screenshot-activity-connector 1000x900
+harness_bundle scripts/harness-activity-connector.tsx
+# a file:// URL, not a bare path — Electron's default app reads a path argument as
+# a file to open, and a `?fixture=` on the end of one is just a missing file
+HARNESS_URL="file://$(pwd)/scripts/harness-activity-connector.html"
+harness_start "$HARNESS_URL${FIXTURE:+?fixture=$FIXTURE}"
 
-CDP_PORT="$PORT" OUT_PATH="$OUT" MODE="$MODE" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
+CDP_PORT="$PORT" OUT_PATH="$OUT" MODE="$MODE" FIXTURE="$FIXTURE" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
+import fs from 'node:fs';
 import { run } from './scripts/lib/cdp.mjs';
 
+// The gif's time axis, relative to the instant the lines start being drawn.
+// Ends well after the last dot has faded so the loop rests on the finished state.
+const FROM = -160, TO = 1800, STEP = 40;
+
 await run(async (page) => {
-  await page.wait(800);
+  // The gif's frames come from a screencast, which grabs the viewport rather
+  // than a clip — so the window itself has to be the frame.
+  await page.send('Emulation.setDeviceMetricsOverride', {
+    width: 960, height: 800, deviceScaleFactor: 1, mobile: false,
+  });
+  await page.wait(900); // let React mount + fonts settle
+  await page.setTheme();
 
-    const clip = await page.clipFromOrigin('.harness', { bottomPad: 20, scale: 2 });
-  const shot = async (file) => {
-    await page.shot(file, { clip, beyondViewport: true });
-  };
-
-  if (process.env.MODE !== 'gif') {
-    await page.evalJs(`window.seekDot1(0); window.seekDot2(0); true`); // both dots parked/invisible → just the line
-    await shot(process.env.OUT_PATH);
+  if (process.env.FIXTURE === 'variety') {
+    // nothing to drive: the sheet is 30 generated routes, sitting there
+    const clip = await page.clipFromOrigin('.harness', { bottomPad: 12, scale: 2 });
+    await page.shot(process.env.OUT_PATH, { clip, beyondViewport: true });
     console.log('wrote', process.env.OUT_PATH);
     return;
   }
 
-  // Sample each dot's real (paused) animation by seeking its currentTime across
-  // the 360ms travel, so the GIF shows the actual M3 accelerate motion. dot2's
-  // clock starts GAP ms into dot1's travel — a second step landing while the
-  // first is still en route — so both dots are visibly in flight at once,
-  // which is the whole point of this fix (previously the second would have
-  // cut the first's animation short instead of getting its own dot). Each
-  // step is revealed as its own dot nears the box.
-  const dir = process.env.FRAMEDIR;
-  const DUR = 360;
-  const GAP = 150;
-  const END = GAP + DUR;
-  const N = 36;
-  let frame = 0;
-  const cap = async () => { await shot(`${dir}/${String(frame++).padStart(4, '0')}.png`); };
-  const frameAt = async (wallclock) => {
-    const t1 = Math.min(Math.max(wallclock, 0), DUR);
-    const t2 = Math.min(Math.max(wallclock - GAP, 0), DUR);
-    await page.evalJs(`
-      window.seekDot1(${t1});
-      window.seekDot2(${t2});
-      ${wallclock >= DUR * 0.7 ? 'window.showStep1(true);' : ''}
-      ${wallclock >= GAP + DUR * 0.7 ? 'window.showStep2(true);' : ''}
-      true
-    `);
-  };
-
-  // hold at start (both dots parked, no steps arrived)
-  await frameAt(0);
-  await cap(); await cap();
-  // walk the combined timeline 0 → END at uniform steps
-  for (let i = 0; i <= N; i++) {
-    const wallclock = (i / N) * END;
-    await frameAt(wallclock);
-    await page.wait(8);
-    await cap();
+  if (process.env.MODE !== 'gif') {
+    await page.evalJs('window.begin(), true');
+    await page.wait(900); // the draw-on has finished; no step has landed yet
+    // Clipped only now: the harness is the height it is *with* the peek boxes.
+    const clip = await page.clipFromOrigin('.harness', { bottomPad: 10, scale: 2 });
+    await page.shot(process.env.OUT_PATH, { clip, beyondViewport: true });
+    console.log('wrote', process.env.OUT_PATH);
+    return;
   }
-  // hold at end (both dots gone, both steps landed)
-  await frameAt(END);
-  await cap(); await cap(); await cap(); await cap();
-  console.log('captured', frame, 'frames in', dir);
+
+  // Anchor on when the first line actually starts being drawn rather than on the
+  // begin() call: the call → React commit → first frame latency is tens of ms,
+  // the same order as the draw itself. animationstart's timeStamp is on the
+  // renderer's performance clock and CDP frame timestamps are epoch seconds, so
+  // timeOrigin puts the two on one axis.
+  await page.evalJs(`(() => {
+    window.__t0 = null;
+    document.addEventListener('animationstart', (e) => {
+      if (e.animationName === 'connector-draw' && window.__t0 == null) {
+        window.__t0 = performance.timeOrigin + e.timeStamp;
+      }
+    }, true);
+  })()`);
+
+  const cast = await page.screencast();
+  await page.wait(400); // idle frames: the working row, no box yet
+  await page.evalJs('window.begin(), true'); // box appears → the line draws itself
+  await page.wait(700); // draw done (520ms) → the dot gate opens
+  await page.evalJs('window.land(), true'); // one step lands → one dot sets off
+  await page.wait(170); // …and a second while that one is still en route
+  await page.evalJs('window.land(), true');
+  await page.wait(900);
+  await cast.stop();
+
+  const t0 = await page.evalJs('window.__t0');
+  if (!t0) throw new Error('no connector line was ever drawn');
+  const dir = process.env.FRAMEDIR;
+  let n = 0;
+  for (let t = FROM; t <= TO; t += STEP) {
+    fs.writeFileSync(`${dir}/${String(n++).padStart(5, '0')}.png`, cast.nearest(t0 + t).buf);
+  }
+  console.log('captured', n, 'frames in', dir);
 });
 EOF
 
 if [ "$MODE" = "gif" ]; then
-  command -v ffmpeg >/dev/null || { echo "ffmpeg required for .gif output" >&2; exit 1; }
-  ffmpeg -y -framerate 20 -i "$FRAMEDIR/%04d.png" \
-    -vf "split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" -loop 0 "$OUT" \
-    >/tmp/screenshot-connector-ffmpeg.log 2>&1
+  # 25fps ≈ the 40ms axis above, so the clip plays at the speed it was captured.
+  # `none` dither: the subject is a flat dark panel with a thin line on it, and
+  # error diffusion speckles the background into noise around the stroke.
+  harness_gif "$FRAMEDIR" "$OUT" 25 900 none
   echo "wrote $OUT"
 fi

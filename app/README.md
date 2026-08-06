@@ -316,6 +316,8 @@ bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` 
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
 bash scripts/screenshot-sounds.sh out.png                            # Configuration → Sounds and narrator: the three per-action switches, one switched off, and the live demo's poster
 bash scripts/screenshot-narration.sh out.png                         # the narration row in each state of its voice download (ready / missing / downloading / failed), and the live demo's poster
+bash scripts/screenshot-activity-connector.sh out.gif                # four turns' generated live-activity connectors drawn on, then a dot sent down each per step
+bash scripts/screenshot-activity-connector.sh out.png variety        # …and a contact sheet of 30 generated routes, over the bounds/keep-outs they are vetted against
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png
 ```
 

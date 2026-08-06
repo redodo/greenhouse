@@ -3588,39 +3588,65 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-peek-box:hover {
   border-color: var(--accent);
 }
-/* The rounded elbow linking the working node to the peek box (drawn by
-   ActivityConnector). Absolutely positioned over the top-left of .activity-live
-   so its path coordinates land in the same px space as the layout: the node's
-   bottom-centre at (26,28), the peek box's left edge at x=50. z-index:2 keeps
-   the stroke above the rail-cap (.activity-live::after, which paints --bg over
-   this same gutter to end the timeline at the node) so it isn't painted over,
-   and pointer-events:none lets clicks fall through to the row/box behind it. */
+/* The playful line linking the working node to the peek box (drawn by
+   ActivityConnector, generated per turn — see connector-path.ts). Absolutely
+   positioned over the top-left of .activity-live so the generated path's
+   coordinates land in the same px space as the layout: the node's bottom-centre
+   at (26,28), the peek box's left edge at x=50. Taller than the row+gap it spans
+   (56×68) because a route is free to wander down past the box's top edge in the
+   gutter left of it — the <svg> would clip it otherwise, and the generator's
+   bounds are written against this box. z-index:2 keeps the stroke above the
+   rail-cap (.activity-live::after, which paints --bg over this same gutter to
+   end the timeline at the node) so it isn't painted over, and
+   pointer-events:none lets clicks fall through to the row/box behind it.
+   --connector-travel is set inline per route (its length ÷ the dot's speed). */
 .activity-connector {
   position: absolute;
   top: 0;
   left: 0;
   width: 56px;
-  height: 56px;
+  height: 68px;
   z-index: 2;
   pointer-events: none;
 }
+/* The route is drawn on, once, as the peek box appears — the connector mounts
+   with a turn's first step, so each time the agent starts working you watch the
+   line it just generated run from the node into the box. The <path> carries
+   pathLength="100", which normalises every route's length to 100 user units, so
+   this one dash pair draws every route — whatever its real length — over the
+   same duration. The dots wait for this to finish (ActivityConnector's `drawn` gate
+   keys off its animationend) — hence `both`, which holds the final frame. */
 .connector-line {
   fill: none;
   stroke: var(--accent);
   stroke-width: 2.5;
   stroke-linecap: round;
+  stroke-dasharray: 100;
+  animation: connector-draw 520ms var(--m3-emphasized-decelerate) both;
 }
-/* The dot that runs the elbow just before a new step lands in the box. One is
+@keyframes connector-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+/* The dot that runs the route just before a new step lands in the box. One is
    mounted per step (see the `dots` list in ActivityConnector/ActivityPeek), so
    a step landing while an earlier dot is still traveling gets its own sibling
    dot rather than cutting the first one's animation short — both can be
    in flight on the path at once. Each dot removes itself on animationend.
-   offset-path must match CONNECTOR_PATH in ActivityPane. The travel uses M3
+   offset-path is set inline per dot, from the same route string the line is
+   drawn with (one source of truth: the generated route). The travel uses M3
    emphasized-accelerate — a soft push off the node that speeds up into the
-   box — so it reads as delivering the step. The fade is a separate keyframe
-   track (kept off the travel keyframes, which would otherwise fragment
-   offset-distance into eased sub-segments and flatten the acceleration) and
-   runs on its own linear timing. */
+   box — so it reads as delivering the step, and takes --connector-travel, which
+   ActivityConnector derives from *this* route's length so the dot keeps one
+   speed however long a route the generator came up with (the declaration's own
+   380ms is only the fallback). The fade is a separate keyframe track (kept off
+   the travel keyframes, which would otherwise fragment offset-distance into
+   eased sub-segments and flatten the acceleration) and runs on its own linear
+   timing. */
 .connector-dot {
   position: absolute;
   top: 0;
@@ -3630,10 +3656,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 50%;
   background: var(--accent);
   opacity: 0;
-  offset-path: path('M26 28 V38 Q26 50 38 50 H50');
   animation:
-    connector-dot-travel 240ms var(--m3-emphasized-accelerate),
-    connector-dot-fade 240ms var(--m3-emphasized-accelerate);
+    connector-dot-travel var(--connector-travel, 380ms) var(--m3-emphasized-accelerate),
+    connector-dot-fade var(--connector-travel, 380ms) var(--m3-emphasized-accelerate);
 }
 @keyframes connector-dot-travel {
   from {
@@ -3654,8 +3679,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* no travelling dots, and no drawing-on either: the line is just there */
   .connector-dot {
     display: none;
+  }
+  .connector-line {
+    stroke-dasharray: none;
+    animation: none;
   }
 }
 /* The latest thought (agent prose), pinned flush at the top of the peek box —
