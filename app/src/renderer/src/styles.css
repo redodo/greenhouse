@@ -4979,6 +4979,38 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .split-menu-pop .mm-item:hover {
   background: var(--panel2);
 }
+/* The pointer-anchored sibling of .split-menu-pop (context-menu.tsx): same
+   surface and item styling, but placed at the cursor rather than under a
+   button, so it's fixed, left/top-positioned and sized to its content. */
+.ctx-menu-pop {
+  position: fixed;
+  z-index: 60; /* above the sticky review bar (30) and the split menus (40) */
+  min-width: 160px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transform-origin: top left;
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
+}
+.ctx-menu-pop .mm-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+}
+.ctx-menu-pop .mm-item:hover {
+  background: var(--panel2);
+}
+.ctx-menu-pop .mm-title {
+  font-weight: 500;
+}
 .mm-title {
   font-weight: 600;
 }

@@ -297,6 +297,22 @@ class Page {
     await this.click(await this.centerOf(sel), sel);
   }
 
+  // The same press/release pair with the right button, which is what makes
+  // Chromium synthesize the `contextmenu` event a custom menu opens on — a
+  // dispatchEvent from evalJs would open the menu too, but not through the
+  // browser's own hit-testing.
+  async rightClickAt(x, y) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', clickCount: 1 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', clickCount: 1 });
+  }
+
+  async rightClickSel(sel) {
+    const point = await this.centerOf(sel);
+    if (!point) throw new Error(`nothing to right-click for ${sel}`);
+    await this.rightClickAt(point.x, point.y);
+  }
+
   // press → n intermediate moves → release, as a human's pointer does it:
   // a scripted `Selection` call or a single jump wouldn't produce the mousemove
   // stream a drag-select or a resize handle listens to.

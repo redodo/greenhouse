@@ -139,6 +139,7 @@ const handlers = {
   renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
   changeBaseBranch: ({ taskId, baseBranch }) => orch.changeBaseBranch(taskId, baseBranch),
   markTaskRead: ({ taskId }) => orch.markTaskRead(taskId),
+  markTaskUnread: ({ taskId }) => orch.markTaskUnread(taskId),
   answerClarification: ({ taskId, answers }) => orch.answerClarification(taskId, answers),
   retryTask: ({ taskId }) => orch.retryTask(taskId),
   pauseTask: ({ taskId }) => orch.pauseTask(taskId),

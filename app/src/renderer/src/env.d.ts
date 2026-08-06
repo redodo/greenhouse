@@ -806,6 +806,7 @@ declare global {
       renameTask(taskId: string, title: string): Promise<void>;
       changeBaseBranch(taskId: string, baseBranch: string): Promise<Task>;
       markTaskRead(taskId: string): Promise<void>;
+      markTaskUnread(taskId: string): Promise<void>;
       answerClarification(taskId: string, answers: string): Promise<void>;
       getReview(source: ReviewSource): Promise<Review>;
       getDiff(source: ReviewSource, ref: string): Promise<DiffResult>;

@@ -1566,6 +1566,19 @@ export class Orchestrator extends EventEmitter {
     this.emitTask(taskId);
   }
 
+  // The manual counterpart: "I've seen this but I'm not done with it", from the
+  // request row's right-click menu. Deliberately not gated on lifecycle — the
+  // flag only drives the sidebar's bold title and the rail's project dot, so
+  // it's meaningful on anything that shows up in that list. `updated_at` is
+  // left alone: this is a note-to-self about the *reader*, not activity on the
+  // request, and touching it would reshuffle the list under the cursor.
+  markTaskUnread(taskId) {
+    const task = this.getTask(taskId);
+    if (!task || task.unread) return;
+    this.updateTask(taskId, { unread: 1 });
+    this.emitTask(taskId);
+  }
+
   // Defaults/options for the request-creation form: Claude Code's own
   // configured model (informational), the valid model/effort choices, and the
   // user's app-level defaults (Configuration modal) that prefill new requests.

@@ -28,6 +28,9 @@ export type ListRowProps = {
   // Ctrl/⌘-click or middle-click → open in a new window. Omitted where there is no
   // window to open (a PR has no popout of its own).
   onOpenWindow?: () => void;
+  // Right-click. Omitted where the row has no per-row actions (the PRs list),
+  // leaving the native Electron menu to handle the event as before.
+  onContextMenu?: (e: React.MouseEvent) => void;
 };
 
 export default function ListRow({
@@ -45,6 +48,7 @@ export default function ListRow({
   title2,
   onSelect,
   onOpenWindow,
+  onContextMenu,
 }: ListRowProps): React.ReactElement {
   return (
     <li
@@ -60,6 +64,7 @@ export default function ListRow({
       onAuxClick={(e) => {
         if (e.button === 1) onOpenWindow?.();
       }}
+      onContextMenu={onContextMenu}
     >
       <div className="ti-row1">
         {spinner ? (

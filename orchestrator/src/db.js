@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS task (
   docker_enabled INTEGER NOT NULL DEFAULT 0, -- vestigial: every task now runs DinD unconditionally
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
   system_paused  INTEGER NOT NULL DEFAULT 0, -- container frozen by app shutdown, not the human — resume() on next boot, and only these
-  unread         INTEGER NOT NULL DEFAULT 0, -- set on ai->human turn-take, cleared by markTaskRead
+  unread         INTEGER NOT NULL DEFAULT 0, -- set on ai->human turn-take, cleared by markTaskRead; both directions also settable by hand (markTaskUnread, the row's right-click menu)
   viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
   viewed_hunks   TEXT,                     -- JSON {path: [hunkHash]} of individual hunks marked viewed; independent of viewed_files
   draft_saved    INTEGER NOT NULL DEFAULT 0, -- DRAFT lifecycle only: 0 = freshly-composed (Cancel discards), 1 = kept via "Create as draft"

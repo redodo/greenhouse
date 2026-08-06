@@ -269,6 +269,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'changeBaseBranch', { taskId, baseBranch }),
   markTaskRead: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'markTaskRead', { taskId }),
+  markTaskUnread: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'markTaskUnread', { taskId }),
   answerClarification: (taskId: string, answers: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'answerClarification', { taskId, answers }),
   getReview: (source: ReviewSource) => ipcRenderer.invoke('orchestrator:cmd', 'getReview', { source }),

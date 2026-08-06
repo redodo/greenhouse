@@ -25,6 +25,7 @@ import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
 import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, PullRequestIcon } from './icons';
 import ListRow from './list-row';
+import { ContextMenu } from './context-menu';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
 // inbox waits for on launch is the shell (rail + sidebar) and not the app: the
@@ -487,6 +488,7 @@ const RequestRow = React.memo(function RequestRow({
   noAnim,
   onSelect,
   onOpenWindow,
+  onContextMenu,
 }: {
   task: Task;
   isSelected: boolean;
@@ -494,6 +496,7 @@ const RequestRow = React.memo(function RequestRow({
   noAnim: boolean;
   onSelect: (id: string) => void;
   onOpenWindow: (id: string) => void;
+  onContextMenu: (id: string, e: React.MouseEvent) => void;
 }): React.ReactElement {
   // The row itself is `ListRow` (list-row.tsx), shared with the GitHub PRs page —
   // what's here is only what makes a *request* row: its lifecycle dot, the
@@ -514,6 +517,7 @@ const RequestRow = React.memo(function RequestRow({
       title2="Ctrl/⌘-click or middle-click to open in a new window"
       onSelect={() => onSelect(t.id)}
       onOpenWindow={() => onOpenWindow(t.id)}
+      onContextMenu={(e) => onContextMenu(t.id, e)}
     />
   );
 });
@@ -529,6 +533,8 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     if (freshDraftId !== null && selected !== freshDraftId) setFreshDraftId(null);
   }, [selected, freshDraftId]);
+  // Which request row was right-clicked, and where the menu should open.
+  const [rowMenu, setRowMenu] = useState<{ taskId: string; x: number; y: number } | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
   const [showProjectSettings, setShowProjectSettings] = useState(false);
@@ -957,6 +963,11 @@ export default function App(): React.ReactElement {
   // the task they actually apply to (see RequestRow's comment).
   const selectRow = useCallback((id: string) => setSelected((cur) => (cur === id ? null : id)), []);
   const openRowWindow = useCallback((id: string) => window.api.openTaskWindow(id), []);
+  const openRowMenu = useCallback((id: string, e: React.MouseEvent) => {
+    e.preventDefault(); // and so the main process's native menu stays away
+    setRowMenu({ taskId: id, x: e.clientX, y: e.clientY });
+  }, []);
+  const closeRowMenu = useCallback(() => setRowMenu(null), []);
 
   // Re-buckets the whole list into GROUPS' sections; memoized so a task
   // update elsewhere doesn't re-filter it (list itself only changes when
@@ -1564,6 +1575,7 @@ export default function App(): React.ReactElement {
                     noAnim={e.noAnim}
                     onSelect={selectRow}
                     onOpenWindow={openRowWindow}
+                    onContextMenu={openRowMenu}
                   />
                 ),
               )}
@@ -1633,6 +1645,22 @@ export default function App(): React.ReactElement {
           </ErrorBoundary>
         </main>
       </div>
+
+      {/* Right-clicking a request row. Unread is the row's whole state here —
+          it's what bolds the title and lights the project up in the rail — so
+          the menu is that one flag, in whichever direction it isn't already. */}
+      {rowMenu && tasks[rowMenu.taskId] && (
+        <ContextMenu
+          x={rowMenu.x}
+          y={rowMenu.y}
+          onClose={closeRowMenu}
+          items={[
+            tasks[rowMenu.taskId].unread
+              ? { title: 'Mark as read', onClick: () => window.api.markTaskRead(rowMenu.taskId) }
+              : { title: 'Mark as unread', onClick: () => window.api.markTaskUnread(rowMenu.taskId) },
+          ]}
+        />
+      )}
 
       {/* No fallback: a modal appears on a click, and one frame of an empty
           scrim on the way in would read worse than the modal arriving whole. */}
