@@ -2036,7 +2036,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    further in — past where that corner curves away — so it can never poke out
    to the left of the highlight it runs under. */
 .task-list {
-  --row-inset: 13px;
+  --row-inset: 12px;
   --row-radius: 6px;
   --row-divider-inset: calc(var(--row-inset) + var(--row-radius));
 }
@@ -2073,8 +2073,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   content: '';
   position: absolute;
   z-index: -1;
-  inset: 0 0 0 var(--row-inset);
-  border-radius: var(--row-radius) 0 0 var(--row-radius);
+  inset: 0 calc(var(--row-inset) / 2) 0 var(--row-inset);
+  border-radius: var(--row-radius);
   background: var(--row-fill, transparent);
 }
 /* Selection indicator: a rounded bar floating in the left gutter rather than a
@@ -2089,7 +2089,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   left: 5px;
   top: 5px;
   bottom: 5px;
-  width: 3px;
+  width: 4px;
   border-radius: 999px;
   background: transparent;
   transition: background-color 120ms var(--m3-emphasized-decelerate);
