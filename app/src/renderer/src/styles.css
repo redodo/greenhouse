@@ -6238,6 +6238,22 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--code-bg-alt);
   color: var(--diff-text);
 }
+/* Keeps the rows of a file that isn't on screen out of the browser's own
+   pipeline: style, layout, paint, and the hit test Chromium runs per input event
+   before any listener sees it. A mounted diff is ~40k rows and stays mounted
+   (promotion is one-way, see ReviewView.tsx), so without this every frame pays
+   for all of them; with it, only the file(s) actually on screen.
+   The size a skipped body stands in at comes from `contain-intrinsic-height:
+   auto <est>px`, set per file in ReviewView.tsx. The `auto` is what makes
+   Chromium reuse the *real* height it last laid out in place of the estimate,
+   and so what keeps the scrollbar and the scroll position steady across a fling.
+   A wrapper rather than `.lines` itself because Chromium applies no containment
+   to a `display: table` (so `content-visibility` there computes to `auto` and
+   does nothing), and rather than `.file` because that file's sticky header has
+   to stay outside the contained subtree. */
+.file-body {
+  content-visibility: auto;
+}
 .lines td.ln {
   width: 40px;
   text-align: right;

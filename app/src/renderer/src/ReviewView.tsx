@@ -156,6 +156,26 @@ function useFileHeadHeightRef(): React.RefCallback<HTMLDivElement> {
 // position. A file not yet shown reserves its place with a height estimate
 // (cheap to compute from the diff data, no rendering required) so the
 // scrollbar/scroll-to-file math stays accurate before it ever mounts.
+//
+// Mounting is only half of it. Once a reviewer has scrolled down a large diff,
+// *every* file is mounted and stays mounted, so the browser's own pipeline (style,
+// layout, paint, and the hit test it runs per input event before any listener)
+// pays for all 40k of those rows on every frame, whether or not they are on
+// screen: design/review-pointer-perf.md measured Paint + PrePaint + HitTest at
+// 64% of main-thread busy time against all of our JS at 4%. So a mounted line
+// table sits inside a `.file-body` wrapper carrying `content-visibility: auto`
+// (styles.css) with this estimate as its `contain-intrinsic-height: auto <est>px`.
+// An off-screen file's rows are then skipped by all four stages, and Chromium
+// stands the box up at the size it remembers actually laying out, falling back to
+// this estimate for a file whose rows it has never laid out yet.
+//
+// The wrapper exists because containment has to land on a block box: Chromium
+// applies none to a `display: table`, so `content-visibility` set straight on
+// `.lines` computes to `auto` and silently does nothing (measured: every table
+// stayed rendered). And it wraps only the table, not the whole `.file`, so the
+// sticky `.file-head` and any file-level threads stay outside the contained
+// subtree and keep behaving exactly as they did, and a collapsed file has no
+// wrapper at all rather than a height to be guessed for it.
 const LINE_PX = 18; // matches `.lines { font: 12px/1.5 }`
 function estimateFileHeight(file: DiffFile): number {
   let rows = file.hunks.length; // one "@@ ... @@" header row per hunk
@@ -2274,6 +2294,9 @@ const FileDiff = React.memo(function FileDiff({
       )}
       {!collapsed && !visible && <div className="file-placeholder" style={{ height: estHeight }} />}
       {!collapsed && visible && (
+      // The size Chromium stands these rows up at while they are skipped off
+      // screen. See the estimateFileHeight comment above.
+      <div className="file-body" style={{ containIntrinsicHeight: `auto ${estHeight}px` }}>
       <table className={`lines ${split ? 'split' : ''} ${drag ? 'dragging' : ''}`}>
         {split && (
           // Pin column widths independently of row structure: the `@@` header
@@ -2382,6 +2405,7 @@ const FileDiff = React.memo(function FileDiff({
           {bottomGap && (split ? renderSplitGap(bottomGap) : renderGap(bottomGap))}
         </tbody>
       </table>
+      </div>
       )}
       {selActions}
       {sheet && (
@@ -2400,10 +2424,17 @@ const FileDiff = React.memo(function FileDiff({
 
 // ---- In-diff search (Ctrl-F) ----------------------------------------------
 // A browser-Find-style search scoped to the diff. It matches only text that's
-// actually rendered on the page — the mounted (non-placeholder) files plus any
-// expanded context — which is exactly the "search the visible text" scope asked
-// for; off-screen files in a huge diff aren't in the DOM yet, so they're simply
-// not searched. Hits are painted with the CSS Custom Highlight API (Ranges over
+// actually mounted (the promoted, non-placeholder files plus any expanded
+// context), which is exactly the "search the visible text" scope asked for: a
+// file of a huge diff that nobody has scrolled to isn't in the DOM yet, so it's
+// simply not searched. A mounted file being *skipped* off screen
+// (`content-visibility: auto`, see estimateFileHeight) is not the same thing and
+// costs nothing here: its text nodes are all still there to match, and Chromium
+// upgrades the layout of a skipped subtree when script asks for geometry inside
+// it, so `scrollRangeIntoView`'s rect measure is itself what un-skips the file it
+// is about to scroll to. Verified against a 13-file diff: 87 hits found in a file
+// 76,000px down the scroller, jumped to and highlighted.
+// Hits are painted with the CSS Custom Highlight API (Ranges over
 // existing text nodes, no DOM mutation) so highlighting never disturbs React's
 // tree or the syntax-highlight markup, and the active hit is centered in the
 // scroll viewport.
