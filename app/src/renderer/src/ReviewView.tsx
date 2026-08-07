@@ -930,9 +930,9 @@ export default function ReviewView({
     const threadsByLine = new Map<string, Thread[]>();
     const threadsByFile = new Map<string, Thread[]>();
     const threadsByCommit = new Map<string, Thread[]>();
-    // Lines covered by a range thread's span (excluding its end line, where
-    // the thread card itself renders) — highlighted with a marker in the
-    // gutter.
+    // Lines covered by a range thread's span, end line included (the thread
+    // card renders in a row of its own below it, so the line still needs the
+    // marker) — highlighted with a marker in the gutter.
     const rangeCovered = new Set<string>();
     const push = (m: Map<string, Thread[]>, key: string, t: Thread) =>
       (m.get(key) ?? m.set(key, []).get(key)!).push(t);
@@ -959,7 +959,7 @@ export default function ReviewView({
       push(threadsByLine, `${t.anchor_file}:${t.anchor_side}:${line}`, t);
       if (t.anchor_start_line != null) {
         const start = line - (t.anchor_line - t.anchor_start_line); // range moves rigidly with the anchor
-        for (let ln = start; ln < line; ln++) rangeCovered.add(`${t.anchor_file}:${t.anchor_side}:${ln}`);
+        for (let ln = start; ln <= line; ln++) rangeCovered.add(`${t.anchor_file}:${t.anchor_side}:${ln}`);
       }
     }
     return { threadsByLine, threadsByFile, threadsByCommit, rangeCovered };
