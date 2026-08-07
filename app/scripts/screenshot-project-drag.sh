@@ -24,6 +24,9 @@ source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/.agent/attachments/project-drag.gif}"
 SCREEN="${SCREEN:-1280x800}"
+# The gif normally lands in a review, which is read in dark mode; MODE=light
+# records the app's other palette instead.
+MODE="${MODE:-dark}"
 mkdir -p "$(dirname "$OUT")"
 TMPHOME="$(mktemp -d)"
 
@@ -34,7 +37,7 @@ harness_setup project-drag "$SCREEN"
 harness_atexit "rm -rf '$TMPHOME'"
 HARNESS_ENV="HOME=$TMPHOME" harness_start .
 
-CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" GITDIR="$REPO_ROOT/.git" \
+CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" GITDIR="$REPO_ROOT/.git" MODE="$MODE" \
   node --input-type=module <<'EOF'
 import fs from 'node:fs';
 import { run } from './scripts/lib/cdp.mjs';
@@ -57,6 +60,10 @@ await run(async (page) => {
   // sidebar title staying on it is the evidence that reordering the rail is not
   // a way of switching projects.
   await page.clickSel('.project-item[title="Beacon"]');
+  // Through the real setting, not by poking data-mode: main.tsx reapplies the
+  // attribute from the config on every config:updated, so a poked one is undone.
+  await page.evalJs(`window.api.saveSettings({ mode: ${JSON.stringify(process.env.MODE)} })`);
+  await sleep(400);
   await sleep(900);
   await page.evalJs(POINTER_ECHO); // the ring standing in for the cursor
 
@@ -82,11 +89,19 @@ await run(async (page) => {
   // the Add button, well outside the rail's list — it can't follow, so it stalls
   // at the last slot with only the damped overshoot showing. Then let go.
   const start = await centerOfProject('Greenhouse');
+  let liftedEdges = '';
+  const edges = (name) =>
+    page.evalJs(
+      `(() => { const r = document.querySelector('.project-item[title="${name}"]').getBoundingClientRect();` +
+        ` return r.left.toFixed(1) + ' .. ' + r.right.toFixed(1); })()`,
+    );
+  const atRest = await edges('Greenhouse');
   await at('mouseMoved', start.x, start.y);
   await at('mousePressed', start.x, start.y);
   await sleep(300);
   await glide(start, { x: start.x, y: start.y + 220 });
   await sleep(400);
+  liftedEdges = await edges('Greenhouse'); // left edge must not have moved
   await glide({ x: start.x, y: start.y + 220 }, { x: start.x, y: start.y + 420 }, { steps: 12, every: 26 });
   await sleep(900); // held past the end of the list
   await at('mouseReleased', start.x, start.y + 420);
@@ -110,6 +125,7 @@ await run(async (page) => {
   );
   const selected = await page.evalJs(`document.querySelector('.side-head-title .brand')?.textContent`);
   console.log(`rail is now: ${rail}`);
+  console.log(`carried item's edges at rest: ${atRest}, picked up: ${liftedEdges}`);
   console.log(`selected project: ${selected}`);
 
   const dir = process.env.FRAMEDIR;

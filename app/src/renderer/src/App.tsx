@@ -1054,16 +1054,22 @@ export default function App(): React.ReactElement {
   // move in one commit. The selected project (the one actually being moved)
   // scales up to a width capped 2px inside the nav rail's own edge (not just
   // its own container's, since a `scale` transform can bleed past a narrow
-  // flex child's box); its swapped neighbor gets the exact inverse factor
-  // (1 / scaleUp) instead, so the pair's combined scale stays balanced. A drag
-  // can cross several neighbors at once, but it never reaches this hook at all:
-  // it plays its own motion and holds FLIP off for the commit that lands it.
+  // flex child's box) — and since `.project-item` scales from its left edge
+  // (styles.css: the item's left margin stays put and it grows rightwards), the
+  // room it has to grow into is measured from that edge, not from half a
+  // centered growth on either side. Its swapped neighbor gets the exact inverse
+  // factor (1 / scaleUp) instead, so the pair's combined scale stays balanced. A
+  // drag can cross several neighbors at once, but it never reaches this hook at
+  // all: it plays its own motion and holds FLIP off for the commit that lands it.
   useFlipMove(railProjectsRef, null, {
     hold: projectDrag.holdFlip,
     scale: {
       targetWidth: (el, container) => {
-        const railWidth = (container.closest<HTMLElement>('.nav-rail') ?? container).getBoundingClientRect().width - 4;
-        const scaleUp = Math.max(1, railWidth / el.offsetWidth);
+        const rail = (container.closest<HTMLElement>('.nav-rail') ?? container).getBoundingClientRect();
+        // The item's left edge via `offsetLeft`, not its rect — a rect folds in
+        // whatever transform is on it right now (see this hook's header).
+        const room = rail.right - 2 - (container.getBoundingClientRect().left + el.offsetLeft);
+        const scaleUp = Math.max(1, room / el.offsetWidth);
         return el.classList.contains('active') ? el.offsetWidth * scaleUp : el.offsetWidth / scaleUp;
       },
     },

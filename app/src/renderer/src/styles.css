@@ -1186,15 +1186,29 @@ samp {
 }
 /* Dragged with the mouse instead (project-drag.ts): the item is picked up off
    the rail, so it rides above every other project (including the selected one)
-   until it lands. `scale` rather than a transform, since the drag drives
-   `transform` itself to carry the item under the pointer — the two properties
-   compose instead of one clobbering the other. */
+   until it lands. `scale` rather than a transform, since the drag carries the
+   item under the pointer with the individual `translate` property: the two
+   compose instead of one clobbering the other, and in that order (translate
+   applies outside scale) the lift does not multiply the offset the drag asked
+   for. See project-drag.ts's header for what the multiplied version looked
+   like. */
+/* Both that pickup and the keyboard swap's own scale grow the item from its
+   left edge, not from its center: the rail's items are a column flush against
+   one margin, so a centered scale nudges the left edge out as the item grows
+   and the column stops reading as a column. With the origin on that edge the
+   left margin is constant for the whole gesture and the same growth all goes
+   to the right instead. */
 .project-item {
-  transition: scale 140ms var(--m3-emphasized-decelerate);
+  /* The same 240ms and curve the drag's own move uses (project-drag.ts writes
+     the identical transition inline while a gesture owns the item), so the lift
+     grows and settles on one timeline with the position instead of finishing
+     ahead of it. */
+  transition: scale 240ms var(--m3-drag-emphasized);
+  transform-origin: left center;
 }
 .project-item.dragging {
   z-index: 2;
-  scale: 1.06;
+  scale: 1.08;
   cursor: grabbing;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
 }
@@ -7610,6 +7624,13 @@ button.primary {
      the curve is defined once instead of copy-pasted per component. */
   --m3-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
   --m3-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+  /* The same family's accelerate-decelerate shape, but as a plain cubic-bezier
+     rather than the `linear()` ramp above (project-drag.ts hands this exact
+     curve to el.animate(), which takes no var() and no linear() from us), and
+     with the acceleration a touch quicker than md.sys's own. The rail's drag
+     uses it for everything it animates at once: the slides, the drop, the
+     lift. */
+  --m3-drag-emphasized: cubic-bezier(0.15, 0, 0, 1);
 }
 .spinner {
   display: inline-block;

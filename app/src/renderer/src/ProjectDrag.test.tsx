@@ -1,6 +1,6 @@
 // Drag-and-drop reordering of the nav rail (project-drag.ts): where a drop
 // lands, the two limits on where it can be dragged at all, and the handoff from
-// the drag's own transforms to the real order arriving from the orchestrator.
+// the drag's own offsets to the real order arriving from the orchestrator.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -13,6 +13,9 @@ import { makeProject as fixtureProject } from './test-fixtures';
 // items, ROW_ITEM tall each, i.e. the 4px gap `.rail-projects` really has.
 const ROW_H = 40;
 const ROW_ITEM = 36;
+// How far past either end of the list the friction ever lets an item get:
+// OVERSHOOT_SLACK_RATIO of its own height (project-drag.ts).
+const SLACK = ROW_ITEM * 0.6;
 function installLayoutStubs(): void {
   Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
     configurable: true,
@@ -118,7 +121,12 @@ function installApi(projects: Project[]) {
 const railItem = (name: string) => screen.getByTitle(name) as HTMLElement;
 const railItems = () =>
   Array.from(document.querySelectorAll<HTMLElement>('.rail-projects [data-flip-key]'));
-const transformOf = (name: string) => railItem(name).style.transform;
+// The drag positions items with the individual `translate` property, never
+// `transform` (project-drag.ts's header says why), so that is what to read.
+const offsetOf = (name: string) => railItem(name).style.translate;
+// The same, as the number of pixels it translates by: past either end of the
+// list the friction curve makes that fractional, so it can't be string-matched.
+const dyOf = (name: string) => parseFloat(offsetOf(name).split(/\s+/)[1] ?? '0');
 
 // One whole gesture: press on a project, move the pointer by `dy` (in one step
 // past the drag threshold), release. The click the browser fires after a mouseup
@@ -154,13 +162,13 @@ describe('nav rail drag-and-drop reordering', () => {
 
     // Carried under the pointer, and only on the y axis — nothing here may ever
     // move a project out of the rail.
-    expect(transformOf('Project One')).toBe('translateY(95px)');
+    expect(offsetOf('Project One')).toBe('0 95px');
     expect(el.className).toMatch(/dragging/);
     // The two it crossed have slid up into the space it left; the one it never
     // reached hasn't moved.
-    expect(transformOf('Project Two')).toBe('translateY(-40px)');
-    expect(transformOf('Project Three')).toBe('translateY(-40px)');
-    expect(transformOf('Project Four')).toBe('');
+    expect(offsetOf('Project Two')).toBe('0 -40px');
+    expect(offsetOf('Project Three')).toBe('0 -40px');
+    expect(offsetOf('Project Four')).toBe('');
 
     fireEvent.mouseUp(window, { clientY: 95 });
     expect(api.reorderProject).toHaveBeenCalledWith('p1', 2);
@@ -176,9 +184,9 @@ describe('nav rail drag-and-drop reordering', () => {
     // overlap by half. One pixel short of it Two must still be standing still.
     fireEvent.mouseDown(railItem('Project One'), { button: 0, clientY: 0 });
     fireEvent.mouseMove(window, { clientY: 21 });
-    expect(transformOf('Project Two')).toBe('');
+    expect(offsetOf('Project Two')).toBe('');
     fireEvent.mouseMove(window, { clientY: 22 });
-    expect(transformOf('Project Two')).toBe('translateY(-40px)');
+    expect(offsetOf('Project Two')).toBe('0 -40px');
   });
 
   it('moves a project aside at half overlap when dragged upwards too', async () => {
@@ -190,9 +198,9 @@ describe('nav rail drag-and-drop reordering', () => {
     // item's top rather than its bottom.
     fireEvent.mouseDown(railItem('Project Four'), { button: 0, clientY: 0 });
     fireEvent.mouseMove(window, { clientY: -21 });
-    expect(transformOf('Project Three')).toBe('');
+    expect(offsetOf('Project Three')).toBe('');
     fireEvent.mouseMove(window, { clientY: -22 });
-    expect(transformOf('Project Three')).toBe('translateY(40px)');
+    expect(offsetOf('Project Three')).toBe('0 40px');
   });
 
   it('tethers a drag at the end of the project list, past the Add button', async () => {
@@ -201,11 +209,12 @@ describe('nav rail drag-and-drop reordering', () => {
     await screen.findByTitle('Project Four');
 
     // Way past the bottom of the rail: the last project's slot is as far as it
-    // goes (the Add button below it is not part of the list), plus the friction
-    // allowance — nowhere near the 900px the pointer travelled.
+    // goes (the Add button below it is not part of the list), and even 900px of
+    // pointer travel can't get the item a slack (0.6 of its own height) past it.
     fireEvent.mouseDown(railItem('Project One'), { button: 0, clientY: 0 });
     fireEvent.mouseMove(window, { clientY: 900 });
-    expect(transformOf('Project One')).toBe('translateY(144px)'); // 3 slots + 24px
+    expect(dyOf('Project One')).toBeGreaterThan(3 * ROW_H);
+    expect(dyOf('Project One')).toBeLessThan(3 * ROW_H + SLACK);
     fireEvent.mouseUp(window, { clientY: 900 });
     expect(api.reorderProject).toHaveBeenCalledWith('p1', 3);
   });
@@ -217,9 +226,40 @@ describe('nav rail drag-and-drop reordering', () => {
 
     fireEvent.mouseDown(railItem('Project Four'), { button: 0, clientY: 0 });
     fireEvent.mouseMove(window, { clientY: -900 });
-    expect(transformOf('Project Four')).toBe('translateY(-144px)');
+    expect(dyOf('Project Four')).toBeLessThan(-3 * ROW_H);
+    expect(dyOf('Project Four')).toBeGreaterThan(-(3 * ROW_H + SLACK));
     fireEvent.mouseUp(window, { clientY: -900 });
     expect(api.reorderProject).toHaveBeenCalledWith('p4', 0);
+  });
+
+  it('keeps the item moving past the end of the list, with rising friction', async () => {
+    installApi(PROJECTS);
+    render(<App />);
+    await screen.findByTitle('Project Four');
+
+    // Past the last slot (3 * ROW_H of travel) the pointer keeps moving the item:
+    // every further step still shows up on screen, each smaller than the last,
+    // and the total overshoot stays under half an item.
+    const limit = 3 * ROW_H;
+    const dyAt = (clientY: number): number => {
+      fireEvent.mouseMove(window, { clientY });
+      return dyOf('Project One');
+    };
+    fireEvent.mouseDown(railItem('Project One'), { button: 0, clientY: 0 });
+    const seen = [limit, limit + 10, limit + 20, limit + 30, limit + 40].map(dyAt);
+    for (let i = 1; i < seen.length; i++) {
+      expect(seen[i]).toBeGreaterThan(seen[i - 1]); // still moving
+      if (i > 1) expect(seen[i] - seen[i - 1]).toBeLessThan(seen[i - 1] - seen[i - 2]); // slower
+    }
+    expect(seen[0]).toBe(limit);
+    expect(seen[seen.length - 1]).toBeLessThan(limit + SLACK);
+
+    // And it is still moving a long way out, not visually frozen a few dozen
+    // pixels past the end: another 100px of pointer, 250px past the boundary,
+    // is still worth a fraction of a pixel here (an item this stubbed-small has
+    // 18px of slack; the real rail's is half again as much).
+    const far = dyAt(limit + 250);
+    expect(dyAt(limit + 350) - far).toBeGreaterThan(0.3);
   });
 
   it('keeps a plain click selecting, and a drag not selecting', async () => {
@@ -256,7 +296,7 @@ describe('nav rail drag-and-drop reordering', () => {
     animated.length = 0;
 
     drag('Project One', 95);
-    expect(transformOf('Project Two')).toBe('translateY(-40px)'); // still standing in for the layout
+    expect(offsetOf('Project Two')).toBe('0 -40px'); // still standing in for the layout
 
     // The orchestrator's renumbering arrives, one project:updated per row and so
     // one commit per row — including an intermediate order (p1 and p3 both at 2)
@@ -268,8 +308,8 @@ describe('nav rail drag-and-drop reordering', () => {
       await new Promise((r) => setTimeout(r, 120)); // past SETTLE_QUIET_MS
     });
 
-    // Every inline transform is gone, and the rail is in its new order for real.
-    for (const el of railItems()) expect(el.style.transform).toBe('');
+    // Every inline offset is gone, and the rail is in its new order for real.
+    for (const el of railItems()) expect(el.style.translate).toBe('');
     expect(railItems().map((el) => el.dataset.flipKey)).toEqual(['p2', 'p3', 'p1', 'p4']);
     expect(railItem('Project One').className).not.toMatch(/dragging/);
     // The items that shifted aside were already sitting where they belong, so

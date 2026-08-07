@@ -3,43 +3,76 @@
 // in App.tsx, which only ever step one slot at a time.
 //
 // Nothing about the rail's *rendered* order changes while the gesture runs: the
-// dragged item gets an inline translateY that tracks the pointer, and every item
-// it has displaced gets a one-slot translateY of its own so they slide aside.
+// dragged item gets an inline offset that tracks the pointer, and every item it
+// has displaced gets a one-slot offset of its own so they slide aside. That
+// offset is the individual `translate` property, never `transform`: the lift is
+// the individual `scale`, and the individual properties compose as translate ->
+// rotate -> scale -> transform, so a `transform: translateY(120px)` under the
+// lift's `scale: 1.08` renders at 129.6px (the scale multiplies it) while
+// `translate` renders at the 120px asked for. The multiplied version drifts
+// ahead of the pointer and, worse, lands 8% off wherever the drop pins it, which
+// is a visible jump the moment the lift is let go.
 // The real order is only rewritten on drop, by the orchestrator, and comes back
 // as project:updated events like any other change.
 //
 // Live-reordering the React list on each crossing instead — the other obvious
 // implementation — would fight useFlipMove (whose whole job is animating exactly
 // this kind of position change) over the item the pointer is holding, and
-// re-render the whole App tree on every mousemove. Transforms are a purely
-// visual overlay, so a drag costs two renders in total: one when it starts, one
-// when it lands.
+// re-render the whole App tree on every mousemove. An offset is a purely visual
+// overlay, so a drag costs two renders in total: one when it starts, one when it
+// lands. It also leaves `transform` entirely to useFlipMove, so the two never
+// write the same property.
 //
 // Two rules from the request: the item is tethered to the rail on the x axis
 // (nothing here ever writes translateX), and it can't be dragged out of the
 // project list's own bounding box — travel is clamped so its top can't rise
 // above the first slot's top and its bottom can't sink past the last slot's
-// bottom, with a small damped overshoot beyond either end so meeting the limit
-// reads as friction rather than as a dead stop. "Add project" is not part of
-// that box: it carries no data-flip-key, so it is not one of the slots.
+// bottom, with a damped overshoot beyond either end so meeting the limit reads
+// as friction rather than as a dead stop. "Add project" is not part of that
+// box: it carries no data-flip-key, so it is not one of the slots.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-// Same easing as the rail's FLIP moves (useFlipMove in App.tsx) and the
-// --m3-emphasized-decelerate token in styles.css.
-const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
+// Everything a gesture animates (the aside-slides, the drop, the lift) rides one
+// curve: M3's emphasized accelerate-decelerate, with the acceleration a little
+// quicker than md.sys's own so a drop leaves the pointer promptly and still
+// lands softly. Same value as --m3-drag-emphasized in styles.css, spelled out
+// here because el.animate() takes no var().
+const DRAG_EASE = 'cubic-bezier(0.15, 0, 0, 1)';
 // Pointer travel that turns a press into a drag. Below it the gesture is still
 // just a click selecting the project, so a twitchy mouse can't reorder the rail.
 const DRAG_THRESHOLD_PX = 4;
-// Out past either end of the list, only this fraction of the overshoot still
-// moves the item, and never more than the cap — the "friction applied because
-// end is met" state in the request's drawing.
-const OVERSHOOT_RATIO = 0.25;
-const OVERSHOOT_CAP_PX = 24;
-// Both the aside-slide of displaced items and the drop's snap-into-place, kept
-// at useFlipMove's own move duration so the rail moves the one way whether a
-// reorder came from the mouse or from the keyboard.
+// Out past either end of the list the item is never held still: it keeps
+// following the pointer, just ever more slowly, the "friction applied because
+// end is met" state in the request's drawing. The overshoot is squashed through
+// a rubber band whose slope is 1 at the boundary (so the first pixel out still
+// tracks the pointer 1:1 and nothing snags on the way out) and falls off as
+// (1 + 2x/slack)^-1.5 from there, approaching but never reaching the slack.
+// The exponent is the whole tuning: a fixed ratio plus a cap applies the
+// friction as a step and then stops the item dead, and tanh (the first attempt
+// here) has such a thin tail that it is visually frozen ~3 slacks out, which
+// reads as the same dead stop. This tail is heavy enough that a pointer several
+// hundred px past the end still visibly drags the item along.
+// The slack is this fraction of the item's own height, so the carried project
+// can never get more than three fifths of itself out of the list's box. Half was
+// the request's own figure; this is the value the reviewer settled on with the
+// widget in hand.
+const OVERSHOOT_SLACK_RATIO = 0.6;
+// Both the aside-slide of displaced items and the drop's snap-into-place, and
+// the lift's own easing above, kept at useFlipMove's move duration so the rail
+// takes the same time whether a reorder came from the mouse or the keyboard
+// (the mouse's is the only one on DRAG_EASE).
 const MOVE_MS = 240;
+// `.project-item`'s own pickup `scale` transition in styles.css. Every inline
+// `transition` written below is the shorthand, so it *replaces* that rule for as
+// long as it is set: without the scale part carried along, the lift snaps to
+// full size on pickup and back to nothing on the drop (visibly so at a large
+// growth, and the snap-back also jumps the item's box mid-flight, which is what
+// makes the drop's own animation look like it starts from the wrong place).
+// It runs for MOVE_MS on MOVE_MS's easing (styles.css says the same), so the
+// lift eases out on exactly the timeline the move into the new slot runs on
+// rather than finishing well ahead of it.
+const SCALE_TRANSITION = `scale ${MOVE_MS}ms ${DRAG_EASE}`;
 // A reorder renumbers the whole rail, and every renumbered project arrives as
 // its own project:updated event — so the new ranking lands as a short burst of
 // commits, with intermediate orders in between (a project momentarily sharing a
@@ -63,6 +96,7 @@ type Gesture = {
   grabY: number; // pointer y at mousedown
   minDy: number; // travel limits, i.e. the project list's bounding box
   maxDy: number;
+  slack: number; // how far past either limit the item can ever get
   dy: number; // current (tethered) offset from the item's own slot
   moved: boolean; // threshold crossed — this is a drag, not a click
   animate: boolean; // false under prefers-reduced-motion
@@ -112,11 +146,14 @@ function measure(container: HTMLElement): Slot[] {
   }));
 }
 
-// Clamp travel to the list's bounding box, letting a damped fraction of any
-// overshoot through so the end of the list is felt rather than just hit.
-function tether(dy: number, min: number, max: number): number {
-  if (dy > max) return max + Math.min(OVERSHOOT_CAP_PX, (dy - max) * OVERSHOOT_RATIO);
-  if (dy < min) return min - Math.min(OVERSHOOT_CAP_PX, (min - dy) * OVERSHOOT_RATIO);
+// Clamp travel to the list's bounding box, letting an ever more heavily damped
+// part of any overshoot through so the end of the list is felt as friction that
+// builds rather than as a wall: the item always still moves with the pointer,
+// and always stays within `slack` of the box.
+function tether(dy: number, min: number, max: number, slack: number): number {
+  const band = (over: number): number => slack * (1 - 1 / Math.sqrt(1 + (2 * over) / slack));
+  if (dy > max) return max + band(dy - max);
+  if (dy < min) return min - band(min - dy);
   return dy;
 }
 
@@ -171,51 +208,72 @@ export function useProjectDrag(
     for (let i = 0; i < g.slots.length; i++) {
       const { el } = g.slots[i];
       const dy = offsetFor(g, i);
-      // The carried item tracks the pointer 1:1 — a transition on it would let it
-      // lag behind the cursor. The ones it displaces are the only things sliding.
+      // The carried item tracks the pointer 1:1: a transition on its offset
+      // would let it lag behind the cursor, so it gets the scale part only. The
+      // ones it displaces are the only things sliding.
       el.style.transition =
-        i === g.from || !g.animate ? 'none' : `transform ${MOVE_MS}ms ${M3_EMPHASIZED_DECELERATE}`;
-      el.style.transform = dy || i === g.from ? `translateY(${dy}px)` : '';
+        i === g.from || !g.animate
+          ? SCALE_TRANSITION
+          : `translate ${MOVE_MS}ms ${DRAG_EASE}, ${SCALE_TRANSITION}`;
+      el.style.translate = dy || i === g.from ? `0 ${dy}px` : '';
     }
   };
 
+  // The offset an item is *rendered* with at this instant, which is not
+  // necessarily the one paint() asked for: a neighbour that was displaced a
+  // moment ago is still sliding there. A browser resolves the property to
+  // `<x> <y>`; an engine that computes nothing (jsdom, in the tests) hands back
+  // what this file wrote, which is the same answer minus the in-flight part it
+  // has no transitions to run anyway.
+  const shownDy = (el: HTMLElement): number => {
+    const parts = getComputedStyle(el).translate.split(/\s+/);
+    return parts.length > 1 ? parseFloat(parts[1]) || 0 : 0;
+  };
+
   // Where each item appears right now — the visual layout a drop holds on to
-  // while the real ranking catches up with it.
+  // while the real ranking catches up with it. Measured, not assumed: a drop
+  // that lands while a neighbour is mid-slide would otherwise freeze it at the
+  // slot it was still travelling to, i.e. teleport it the rest of the way.
   const freeze = (g: Gesture): Pending['frozen'] =>
-    g.slots.map((s, i) => ({ el: s.el, top: s.top + offsetFor(g, i) }));
+    g.slots.map((s) => ({ el: s.el, top: s.top + shownDy(s.el) }));
 
   // Pin every item to where it currently appears, whatever the rail's layout has
-  // become underneath it. No transition: this is meant to be a no-op on screen.
+  // become underneath it. No transition on the offset: this is meant to be a
+  // no-op on screen (the scale's own easing still has to survive, see above).
   const anchor = (p: Pending): void => {
     for (const { el, top } of p.frozen) {
       const dy = top - el.offsetTop;
-      el.style.transition = 'none';
-      el.style.transform = dy ? `translateY(${dy}px)` : '';
+      el.style.transition = SCALE_TRANSITION;
+      el.style.translate = dy ? `0 ${dy}px` : '';
     }
   };
 
   // Hand the rail back to its own layout: drop every inline style this drag
-  // wrote and animate the carried item from where it appears to where it now
-  // really is — a one-element FLIP, and the reason clearing the styles is
-  // invisible. Called when a reorder has landed (the item eases into its new
-  // slot), and when one is cancelled or never arrives (it eases home).
+  // wrote and animate each item from where it appears to where it now really
+  // is — a FLIP, and the reason clearing the styles is invisible. Usually only
+  // the carried item has any distance left to cover; a neighbour still sliding
+  // aside when the drop landed has the rest of its slide. Called when a reorder
+  // has landed (the item eases into its new slot), and when one is cancelled or
+  // never arrives (it eases home).
   const settle = useCallback(() => {
     const p = pending.current;
     if (!p) return;
     if (p.quiet) clearTimeout(p.quiet);
     if (p.giveUp) clearTimeout(p.giveUp);
     pending.current = null;
-    const carriedTop = p.frozen.find((f) => f.el === p.el)!.top;
+    const left = p.frozen.map(({ el, top }) => ({ el, dy: top - el.offsetTop }));
     for (const { el } of p.frozen) {
       el.style.transition = '';
-      el.style.transform = '';
+      el.style.translate = '';
     }
-    const dy = carriedTop - p.el.offsetTop;
-    if (p.animate && Math.abs(dy) >= 1) {
-      p.el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
-        duration: MOVE_MS,
-        easing: M3_EMPHASIZED_DECELERATE,
-      });
+    if (p.animate) {
+      for (const { el, dy } of left) {
+        if (Math.abs(dy) < 1) continue;
+        el.animate([{ translate: `0 ${dy}px` }, { translate: 'none' }], {
+          duration: MOVE_MS,
+          easing: DRAG_EASE,
+        });
+      }
     }
     setDragging(null);
   }, []);
@@ -264,6 +322,7 @@ export function useProjectDrag(
         grabY: e.clientY,
         minDy: slots[0].top - slots[from].top,
         maxDy: last.top + last.height - slots[from].height - slots[from].top,
+        slack: slots[from].height * OVERSHOOT_SLACK_RATIO,
         dy: 0,
         moved: false,
         animate: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
@@ -282,7 +341,7 @@ export function useProjectDrag(
           document.body.style.userSelect = 'none';
           setDragging(id);
         }
-        g.dy = tether(raw, g.minDy, g.maxDy);
+        g.dy = tether(raw, g.minDy, g.maxDy, g.slack);
         g.to = slotFor(g.slots, g.from, g.slots[g.from].top + g.dy);
         paint(g);
       };
