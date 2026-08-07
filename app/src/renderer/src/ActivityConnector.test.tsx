@@ -5,18 +5,22 @@ import { ActivityPeek } from './ActivityPane';
 import type { Pt, Route } from './connector-path';
 import {
   BOUNDS,
+  END_DIR,
   FALLBACK,
-  LENGTH,
   MAX_CROSSINGS,
   MIN_LOOP_AREA,
   NODE_CENTRE,
   NODE_CLEARANCE,
   PATH_END,
   PATH_START,
+  START_DIR,
+  TUNING,
+  attachDir,
   connectorPath,
   loopAreas,
   polylineLength,
   samplePath,
+  tightestBend,
   vet,
 } from './connector-path';
 import type { ActivityItem } from './env';
@@ -67,6 +71,25 @@ describe('the generated activity-connector path', () => {
     expect(complain(bad, (c) => vet(c.route.d) ?? 'nothing?')).toEqual([]);
   });
 
+  it('attaches square-on at both ends, within a slider of perpendicular', () => {
+    // The two things the shape is *built* to get right rather than vetted into
+    // (see the header): out of the node's rim straight down the page, and into the
+    // peek box's left edge straight sideways.
+    const off = (c: Candidate, end: 'start' | 'end'): number => {
+      const want = end === 'start' ? START_DIR : END_DIR;
+      const got = attachDir(c.pts, TUNING.tangentRun, end);
+      return Math.abs(Math.atan2(Math.sin(got - want), Math.cos(got - want)));
+    };
+    const deg = (r: number): string => `${((r * 180) / Math.PI).toFixed(1)}°`;
+    const bad = fuzz.filter((f) => Math.max(off(f, 'start'), off(f, 'end')) > TUNING.tangentTol);
+    expect(complain(bad, (c) => `${deg(off(c, 'start'))} / ${deg(off(c, 'end'))} off`)).toEqual([]);
+  });
+
+  it('never bends more tightly than the dial allows', () => {
+    const bad = fuzz.filter((f) => tightestBend(f.pts) < TUNING.minRadius);
+    expect(complain(bad, (c) => `${tightestBend(c.pts).toFixed(1)}px radius`)).toEqual([]);
+  });
+
   it('crosses itself at most twice, and only with a loop you can see', () => {
     const tangled = fuzz.filter((f) => f.areas.length > MAX_CROSSINGS);
     expect(complain(tangled, (c) => `${c.areas.length} crossings`)).toEqual([]);
@@ -77,8 +100,8 @@ describe('the generated activity-connector path', () => {
   it('keeps every route in one length band, and reports it for the dot to be timed by', () => {
     const bad = fuzz.filter(
       (f) =>
-        f.route.length < LENGTH.min ||
-        f.route.length > LENGTH.max ||
+        f.route.length < TUNING.length.min ||
+        f.route.length > TUNING.length.max ||
         Math.abs(f.route.length - polylineLength(f.pts)) > 1e-6,
     );
     expect(complain(bad, (c) => `${c.route.length}px`)).toEqual([]);

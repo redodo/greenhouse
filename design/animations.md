@@ -383,9 +383,18 @@ its own tuning in-code:
   `ActivityPane.tsx`): the line from the working node into the peek box is
   **generated per turn** (`connector-path.ts`) rather than chosen from a set, so
   no two turns get the same squiggle — a curvature walk (drift + one wave + one
-  localised curl) fitted onto the connector's two fixed endpoints and then vetted
-  against bounds, a node/box keep-out, a length band and "at most two
-  self-crossings, none of them a pinch". The seed is the turn id, so the shape
+  localised bump) fitted onto the connector's two fixed endpoints and then vetted
+  against bounds, a node/box keep-out, a length band, a minimum bend radius and
+  "at most two self-crossings, none of them a pinch". Two of those rules the walk
+  is *built* to satisfy rather than vetted into, because a line that meets the
+  disc or the box at a glancing angle reads as a mistake: it **attaches
+  perpendicular at both ends** (its net turning pinned to the angle between the
+  two attachments, and its chord solved for by bisection so the fit's rotation
+  lands them both), and its curvature **fades out over the tails**, so it runs
+  straight into each join instead of still turning as it lands. How much either
+  may drift, like everything else worth arguing about, is a field of one `TUNING`
+  object rather than a number in the generator. The seed is the
+  turn id, so the shape
   holds for a whole turn (coming back to the request re-draws the same line)
   while the next turn's is unrelated. It is **drawn on** as the peek box appears:
   a `stroke-dashoffset` sweep over `--m3-emphasized-decelerate`, with

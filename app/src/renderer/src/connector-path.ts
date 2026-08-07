@@ -4,22 +4,39 @@
 // same squiggle.
 //
 // The shape comes from a **curvature walk**: take a couple of dozen unit steps and
-// turn the heading a little at each one, where "a little" is a constant drift, plus
-// one sine wave over the walk, plus one localised bump. Those few numbers cover the
-// vocabulary of a hand-drawn doodle — drift alone spirals, the wave gives ripples
-// and switchbacks, the bump puts a single pigtail loop somewhere along an otherwise
-// calm line — and because the heading only ever changes by a little, the result
-// can't kink. The walk is then rotated and scaled onto the connector's two fixed
-// endpoints: a similarity transform, so it keeps its shape (and its crossings)
-// exactly.
+// turn the heading a little at each one, where "a little" is a drift, plus one
+// sine wave over the walk, plus one localised bump. Those few numbers cover the
+// vocabulary of a hand-drawn doodle — the wave gives ripples and switchbacks, the
+// bump puts a single swelling curve somewhere along an otherwise calm line. The
+// walk is then rotated and scaled onto the connector's two fixed endpoints: a
+// similarity transform, so it keeps its shape (and its crossings) exactly.
 //
-// Nothing about a *drawn* walk is trusted, though. Each candidate is vetted against
-// the rules below — stay in the gutter, keep clear of the node and the box's edge,
-// come out roughly as long as the others, cross yourself at most twice and only
-// with a loop big enough to read as one — and the first one that passes is the
-// turn's line. So the randomness is bounded by construction and by rejection rather
-// than by hoping the dice behave. `vet` is exported because it *is* the contract:
-// the tests fuzz thousands of seeds through it.
+// Two things hold of every line whatever the dice say, because a doodle that meets
+// a disc or a box at a glancing angle, or that kinks, reads as a mistake rather
+// than as a join. Both are had by **construction** rather than by rejection —
+// they'd throw away most of the draws otherwise:
+//
+//   * it **attaches square-on at both ends** — straight out of the node's rim and
+//     straight into the box's left edge, within `tangentTol` of perpendicular at
+//     each. Two things buy that. The similarity transform is a rotation, which
+//     moves both attachments together, so pinning the walk's net turning to
+//     exactly the angle between them (`NET_TURN`) makes it get both right or both
+//     wrong; and what it then rotates by is set by the walk's own chord, which is
+//     solved for (`walk`, bisecting on how early the turning happens) rather than
+//     drawn. The drift is likewise solved for rather than drawn, as whatever
+//     lands the total on `NET_TURN`.
+//   * it **has no sharp bend** — every bend is at least `minRadius` across, and
+//     the curvature fades to nothing over the outer `ends` of the walk, so the
+//     line runs genuinely straight into each join instead of still turning as it
+//     lands.
+//
+// The rest is vetted by rejection. Each candidate is held to the rules below —
+// stay in the gutter, keep clear of the node and the box's edge, come out roughly
+// as long as the others, no bend tighter than `minRadius`, cross yourself at most
+// twice and only with a loop big enough to read as one — and the first one that
+// passes is the turn's line. So the randomness is bounded by construction and by
+// rejection rather than by hoping the dice behave. `vet` is exported because it
+// *is* the contract: the tests fuzz thousands of seeds through it.
 //
 // Every coordinate is in the same px space as the surrounding layout — see
 // .activity-connector, whose box both the drawn <path> and the dots' offset-path
@@ -36,6 +53,13 @@ export type Pt = { x: number; y: number };
 // however wild the middle gets, the line always attaches the same way at both ends.
 export const PATH_START: Pt = { x: 26, y: 28 };
 export const PATH_END: Pt = { x: 50, y: 55 };
+
+// …and it attaches *perpendicular* to what it is attaching to: straight down out
+// of the node's rim (PATH_START is directly below the disc's centre, so the
+// radial there points down the page) and straight sideways into the peek box's
+// vertical left edge.
+export const START_DIR = Math.PI / 2;
+export const END_DIR = 0;
 
 // Where the curve may wander: the gutter left of the indented peek box (which
 // paints over the connector, hence maxX at the box's own edge) and below the node
@@ -55,9 +79,45 @@ export const EDGE_KEEPOUT = 4;
 export const MAX_CROSSINGS = 2;
 export const MIN_LOOP_AREA = 34; // px², i.e. a loop of radius ≳ 3.3px
 
-// Total arc length. Keeping every route in one band is what stops a turn's line
-// from being a near-straight 40px one day and a 140px tangle the next.
-export const LENGTH = { min: 46, max: 92 };
+// ---------------------------------------------------------------------------
+// the dials
+
+// How a line is allowed to look, as opposed to where it has to attach. These are
+// the numbers worth arguing about, so they are one object a caller can override
+// rather than constants baked into the generator: the tuning widget in the review
+// drives this very module with its sliders' values, which is what makes what you
+// dial in there the real thing rather than a lookalike of it.
+export type Tuning = {
+  /** px — how wide the tightest bend anywhere on the line may be. */
+  minRadius: number;
+  /** radians — how far off perpendicular a line may attach at either end. */
+  tangentTol: number;
+  /** px of stroke at each end that has to point that way — what the eye reads. */
+  tangentRun: number;
+  /** fraction of the walk at each end over which the curvature fades to nothing. */
+  ends: number;
+  /** rad/step — the biggest the wave's amplitude, and the localised bump's, get. */
+  wave: number;
+  curl: number;
+  /** px — the band every route's total arc length has to land in. */
+  length: { min: number; max: number };
+};
+
+// Dialled in on the widget rather than argued about in prose: a long, snaking
+// line (the length floor is what buys the snake — well above the ~46px a plain
+// swoop between these two points measures, so every route has to wander to reach
+// it) that still leaves and arrives square-on.
+export const TUNING: Tuning = {
+  minRadius: 2,
+  tangentTol: (40 * Math.PI) / 180,
+  tangentRun: 7,
+  ends: 0.04,
+  wave: 1.1,
+  curl: 0.3,
+  // Keeping every route in one band is what stops a turn's line from being a
+  // near-straight 40px one day and a 140px tangle the next.
+  length: { min: 68, max: 104 },
+};
 
 // ---------------------------------------------------------------------------
 // geometry — shared with the tests, which vet the generator's real output rather
@@ -91,6 +151,57 @@ export function polylineLength(pts: Pt[]): number {
   return len;
 }
 
+// The signed difference between two headings, in (-π, π].
+const angleGap = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+// Which way the line is travelling as it attaches, at whichever end: the chord
+// over its first (or last) `run` px rather than the tangent at the endpoint
+// itself, because a few px of stroke is what the eye actually reads the angle
+// off. Answers in the same convention as START_DIR/END_DIR — the direction of
+// travel, so the start's is measured away from the node and the end's towards
+// the box.
+export function attachDir(pts: Pt[], run: number, end: 'start' | 'end'): number {
+  const step = end === 'start' ? 1 : -1;
+  let i = end === 'start' ? 0 : pts.length - 1;
+  const from = pts[i];
+  for (let gone = 0; gone < run; i += step) {
+    const next = i + step;
+    if (next < 0 || next >= pts.length) break;
+    gone += Math.hypot(pts[next].x - pts[i].x, pts[next].y - pts[i].y);
+  }
+  const to = pts[i];
+  return end === 'start'
+    ? Math.atan2(to.y - from.y, to.x - from.x)
+    : Math.atan2(from.y - to.y, from.x - to.x);
+}
+
+// How wide the tightest bend on the curve is, as a radius in px: the smallest
+// circle through any three points spaced `span` px apart along it. A radius from
+// one sample step to the next would be measuring the rounding in the path's own
+// coordinates (a tenth of a px) as much as the curve, hence the baseline.
+export function tightestBend(pts: Pt[], span = 2): number {
+  const at: number[] = [0];
+  for (let i = 1; i < pts.length; i++)
+    at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  let tightest = Infinity;
+  let back = 0;
+  let fwd = 0;
+  for (let i = 0; i < pts.length; i++) {
+    while (at[i] - at[back + 1] >= span) back++;
+    while (fwd < pts.length - 1 && at[fwd] - at[i] < span) fwd++;
+    if (at[i] - at[back] < span || at[fwd] - at[i] < span) continue;
+    const [a, b, c] = [pts[back], pts[i], pts[fwd]];
+    const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (cross === 0) continue;
+    const sides =
+      Math.hypot(b.x - a.x, b.y - a.y) *
+      Math.hypot(c.x - b.x, c.y - b.y) *
+      Math.hypot(c.x - a.x, c.y - a.y);
+    tightest = Math.min(tightest, sides / (2 * Math.abs(cross)));
+  }
+  return tightest;
+}
+
 // The area each self-crossing encloses, one entry per crossing. Neighbouring
 // segments share an endpoint, so only non-adjacent pairs count, and the strict
 // sign test means a shared point or a collinear touch isn't a crossing. The area
@@ -113,9 +224,9 @@ export function loopAreas(pts: Pt[]): number[] {
 }
 
 // Why a candidate was thrown away, or null if it's a keeper. A string rather than
-// a boolean so the tests (and the harness's contact sheet) can report which rule
-// is doing the work.
-export function vet(d: string): string | null {
+// a boolean so the tests (and the harness's contact sheet, and the tuning widget)
+// can report which rule is doing the work.
+export function vet(d: string, t: Tuning = TUNING): string | null {
   const pts = samplePath(d);
   if (pts.length < 8) return 'degenerate';
   const last = pts.length - 1;
@@ -130,13 +241,14 @@ export function vet(d: string): string | null {
     if (at < 0.88 && p.x > BOUNDS.maxX - EDGE_KEEPOUT) return 'hugs the box edge';
   }
   const len = polylineLength(pts);
-  if (len < LENGTH.min) return 'too short';
-  if (len > LENGTH.max) return 'too long';
-  // leaves the node downwards, and arrives pointing into the box's edge
-  const off = { x: pts[3].x - pts[0].x, y: pts[3].y - pts[0].y };
-  if (off.y <= 0 || Math.abs(off.x) > off.y * 1.8) return 'leaves sideways';
-  const into = { x: pts[last].x - pts[last - 3].x, y: pts[last].y - pts[last - 3].y };
-  if (into.x <= 0.3 * Math.hypot(into.x, into.y)) return 'arrives sideways';
+  if (len < t.length.min) return 'too short';
+  if (len > t.length.max) return 'too long';
+  // square-on out of the node's rim, and square-on into the box's edge
+  if (Math.abs(angleGap(attachDir(pts, t.tangentRun, 'start'), START_DIR)) > t.tangentTol)
+    return 'leaves at an angle';
+  if (Math.abs(angleGap(attachDir(pts, t.tangentRun, 'end'), END_DIR)) > t.tangentTol)
+    return 'arrives at an angle';
+  if (tightestBend(pts) < t.minRadius) return 'bends too sharply';
   const areas = loopAreas(pts);
   if (areas.length > MAX_CROSSINGS) return 'too tangled';
   if (areas.some((a) => a < MIN_LOOP_AREA)) return 'pinched loop';
@@ -168,29 +280,107 @@ const hash = (s: string): number => {
 };
 
 const STEPS = 18; // unit steps in the walk, and cubic segments in the path out
+const BENDS = STEPS - 1; // the heading changes between them
 const SPAN = Math.hypot(PATH_END.x - PATH_START.x, PATH_END.y - PATH_START.y);
+const CHORD_DIR = Math.atan2(PATH_END.y - PATH_START.y, PATH_END.x - PATH_START.x);
 
-// One candidate walk from (0,0), in unit steps. The heading turns by
-// drift + wave + bump at each step; the bump is a narrow gaussian, which is what
-// puts a single tight curl in an otherwise unhurried line.
-function walk(rnd: () => number): Pt[] {
-  const drift = (rnd() * 2 - 1) * 0.42;
-  const amp = rnd() * 0.62;
+// How much a line turns in total, end to end, and where its own two ends have to
+// sit relative to that. Both are what make a route attach square-on *by
+// construction* rather than by the dice getting lucky:
+//
+//   * the fit is a rotation, and a rotation moves both attachments together — so
+//     a walk that turns by exactly the angle between the two can land square-on
+//     at both, or at neither. NET_TURN is that angle, and the drift is solved for
+//     rather than drawn to hit it exactly.
+//   * which of the two it is then comes down to the walk's own chord, since that
+//     is what the fit rotates onto the connector's. TARGET_CHORD is where that
+//     chord has to point, and `skew` — how much of the turning happens early
+//     rather than late — is solved for to put it there.
+const NET_TURN = END_DIR - START_DIR;
+const TARGET_CHORD = CHORD_DIR - START_DIR;
+
+// The dice for one candidate: a constant drift (solved for, below), one sine wave
+// over the walk and one localised bump. Those few numbers cover the vocabulary of
+// a hand-drawn doodle — the wave gives ripples and switchbacks, the bump a single
+// swelling curve somewhere along an otherwise calm line.
+type Doodle = { taper: number[]; wiggle: number[] };
+
+function doodle(rnd: () => number, t: Tuning): Doodle {
+  const amp = rnd() * t.wave;
   const freq = 0.6 + rnd() * 2;
   const phase = rnd() * Math.PI * 2;
-  const curl = (rnd() * 2 - 1) * 1.05;
-  const curlAt = 0.2 + rnd() * 0.6;
+  const curl = (rnd() * 2 - 1) * t.curl;
+  const curlAt = 0.25 + rnd() * 0.5;
   const curlWide = 0.1 + rnd() * 0.13;
+  const ease = (u: number): number => u * u * (3 - 2 * u);
+  const taper: number[] = [];
+  const wiggle: number[] = [];
+  for (let i = 0; i < BENDS; i++) {
+    const u = (i + 0.5) / BENDS;
+    // eased to nothing over the first and last `ends` of the walk: that flat run
+    // at each end is what makes the line attach square-on instead of still
+    // turning as it lands
+    taper.push(ease(Math.min(1, Math.min(u, 1 - u) / t.ends)));
+    wiggle.push(
+      amp * Math.sin(freq * Math.PI * 2 * u + phase) +
+        curl * Math.exp(-(((u - curlAt) / curlWide) ** 2)),
+    );
+  }
+  return { taper, wiggle };
+}
+
+// One walk from (0,0), in unit steps, turning the heading a little at each one.
+// `skew` tilts the drift towards the end of the walk (+) or its start (-); the
+// drift itself is then whatever constant lands the total on NET_TURN.
+function trace({ taper, wiggle }: Doodle, skew: number): Pt[] {
+  let sumTilt = 0;
+  let sumWiggle = 0;
+  const tilt: number[] = [];
+  for (let i = 0; i < BENDS; i++) {
+    tilt.push(taper[i] * (1 + skew * ((2 * (i + 0.5)) / BENDS - 1)));
+    sumTilt += tilt[i];
+    sumWiggle += taper[i] * wiggle[i];
+  }
+  const drift = (NET_TURN - sumWiggle) / sumTilt;
   const pts: Pt[] = [{ x: 0, y: 0 }];
   let heading = 0;
   for (let i = 0; i < STEPS; i++) {
     const from = pts[pts.length - 1];
     pts.push({ x: from.x + Math.cos(heading), y: from.y + Math.sin(heading) });
-    const t = i / STEPS;
-    heading +=
-      drift +
-      amp * Math.sin(freq * Math.PI * 2 * t + phase) +
-      curl * Math.exp(-(((t - curlAt) / curlWide) ** 2));
+    if (i < BENDS) heading += taper[i] * wiggle[i] + tilt[i] * drift;
+  }
+  return pts;
+}
+
+const chordOf = (pts: Pt[]): number => {
+  const to = pts[pts.length - 1];
+  return Math.atan2(to.y - pts[0].y, to.x - pts[0].x);
+};
+
+// A candidate walk whose chord points where the fit needs it to. Turning early
+// swings the chord towards the walk's finishing heading and turning late towards
+// its starting one, so the chord moves one way as `skew` does and a dozen
+// bisections land it on TARGET_CHORD — to a hundredth of a degree, which is why
+// `vet`'s two attachment rules pass on all but the wildest draws rather than
+// throwing most of them away. Null when even a walk skewed all the way to one end
+// can't get there: the wiggle is simply too big to be a connector this turn.
+const SKEW = 3;
+
+function walk(rnd: () => number, t: Tuning): Pt[] | null {
+  const shape = doodle(rnd, t);
+  let lo = -SKEW;
+  let hi = SKEW;
+  if (
+    angleGap(chordOf(trace(shape, lo)), TARGET_CHORD) > 0 ||
+    angleGap(chordOf(trace(shape, hi)), TARGET_CHORD) < 0
+  )
+    return null;
+  let pts = trace(shape, 0);
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+    pts = trace(shape, mid);
+    if (angleGap(chordOf(pts), TARGET_CHORD) < 0) lo = mid;
+    else hi = mid;
   }
   return pts;
 }
@@ -202,9 +392,7 @@ function fit(walked: Pt[]): Pt[] {
   const to = walked[walked.length - 1];
   const span = Math.hypot(to.x - from.x, to.y - from.y);
   const scale = SPAN / span;
-  const turn =
-    Math.atan2(PATH_END.y - PATH_START.y, PATH_END.x - PATH_START.x) -
-    Math.atan2(to.y - from.y, to.x - from.x);
+  const turn = CHORD_DIR - Math.atan2(to.y - from.y, to.x - from.x);
   const [cos, sin] = [Math.cos(turn) * scale, Math.sin(turn) * scale];
   return walked.map(({ x, y }) => ({
     x: PATH_START.x + (x - from.x) * cos - (y - from.y) * sin,
@@ -228,31 +416,45 @@ function toPath(pts: Pt[]): string {
   return d;
 }
 
-// A walk's fitted length is STEPS × SPAN / (how far it got from where it started),
-// so the length band is a filter on the raw walk — as is "its bounding box isn't
-// wildly bigger than that". Both are free next to sampling the curve and vetting
-// it, and together they throw out two thirds of the draws that would fail anyway.
-const SPAN_MIN = (STEPS * SPAN) / LENGTH.max;
-const SPAN_MAX = (STEPS * SPAN) / LENGTH.min;
-
-function promising(walked: Pt[]): boolean {
+// The two rules a walk can be held to before it is fitted, drawn and vetted —
+// both of them the fit's own arithmetic, so they cost nothing next to sampling a
+// curve, and together they throw out most of the draws that would fail anyway.
+// (Where it attaches isn't among them: `walk` has already solved for that.)
+// Deliberately a hair looser than `vet`, which is the authority: these read the
+// walk's exact unit steps, `vet` the rounded spline that comes out.
+function promising(walked: Pt[], t: Tuning): boolean {
   const to = walked[walked.length - 1];
-  const span = Math.hypot(to.x - walked[0].x, to.y - walked[0].y);
-  if (span < SPAN_MIN || span > SPAN_MAX) return false;
-  const xs = walked.map((p) => p.x);
-  const ys = walked.map((p) => p.y);
-  const box = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-  return box / span <= 1.35;
+  const scale = SPAN / Math.hypot(to.x - walked[0].x, to.y - walked[0].y); // the fit's
+  // a fitted unit step is `scale` px long, and there are STEPS of them
+  if (STEPS * scale < t.length.min * 0.95 || STEPS * scale > t.length.max * 1.05) return false;
+  // Each unit step turns by some angle; the tightest bend of the fitted line is
+  // `scale` ÷ the largest of them.
+  let sharpest = 0;
+  for (let i = 1; i + 1 < walked.length; i++) {
+    const a = Math.atan2(walked[i].y - walked[i - 1].y, walked[i].x - walked[i - 1].x);
+    const b = Math.atan2(walked[i + 1].y - walked[i].y, walked[i + 1].x - walked[i].x);
+    sharpest = Math.max(sharpest, Math.abs(angleGap(b, a)));
+  }
+  return sharpest === 0 || scale / sharpest > t.minRadius * 0.9;
 }
 
-// The floor under the dice: one calm hand-written swoop, obeying the same rules
-// every generated route does (the tests hold it to them). Rejection sampling has
-// no ceiling on bad luck, so there has to be something to draw — but at roughly
-// one acceptable candidate every five tries, reaching this is a one-in-many-
-// millions event rather than a fallback anyone will see.
+// The floor under the dice: one route the generator itself came up with, frozen,
+// so it obeys the same rules every generated one does (the tests hold it to
+// them). Rejection sampling has no ceiling on bad luck, so there has to be
+// something to draw — but a seed takes ~57 candidates to land one on average
+// against a budget of 1500, so reaching this is a vanishing event rather than a
+// fallback anyone will see (measured: none in 20,000 seeds; at a budget of 400 it
+// was 12).
 export const FALLBACK: Route = {
-  d: 'M26 28 C24 34 19 36 18 43 C17 49 24 52 31 50 C38 48 42 49 50 55',
-  length: 55.4,
+  d:
+    'M26 28 C26 28.7 26.2 30.8 26 32.2 C25.8 33.5 25.2 34.9 24.5 36.1 ' +
+    'C23.8 37.3 22.9 38.3 21.9 39.3 C20.9 40.3 19.8 41.2 18.7 42.1 C17.6 43 16.5 43.8 15.5 44.8 ' +
+    'C14.5 45.8 13.5 46.8 12.9 48 C12.2 49.2 11.6 50.6 11.4 51.9 C11.2 53.3 11.3 54.8 11.8 56.1 ' +
+    'C12.2 57.4 13.1 58.7 14.1 59.6 C15.1 60.5 16.4 61.2 17.7 61.6 C19 62 20.5 62 21.9 61.9 ' +
+    'C23.3 61.8 24.7 61.4 26 60.9 C27.3 60.5 28.5 59.8 29.8 59.2 C31.1 58.7 32.3 58 33.6 57.5 ' +
+    'C34.9 56.9 36.2 56.4 37.5 56 C38.9 55.7 40.3 55.4 41.6 55.2 C43 55 44.4 55 45.8 55 ' +
+    'C47.2 55 49.3 55 50 55',
+  length: 75.5,
 };
 
 export type Route = { d: string; length: number };
@@ -261,13 +463,13 @@ export type Route = { d: string; length: number };
 // differs for every other one. Its length rides along because the dot that
 // delivers each step is timed from it (see ActivityConnector), so a longer route
 // isn't a faster dot.
-export function connectorPath(key = ''): Route {
+export function connectorPath(key = '', t: Tuning = TUNING): Route {
   const rnd = rng(hash(key));
-  for (let tries = 0; tries < 120; tries++) {
-    const walked = walk(rnd);
-    if (!promising(walked)) continue;
+  for (let tries = 0; tries < 1500; tries++) {
+    const walked = walk(rnd, t);
+    if (!walked || !promising(walked, t)) continue;
     const d = toPath(fit(walked));
-    if (vet(d)) continue;
+    if (vet(d, t)) continue;
     return { d, length: polylineLength(samplePath(d)) };
   }
   return FALLBACK;

@@ -25,9 +25,10 @@ import {
   BOUNDS,
   NODE_CENTRE,
   PATH_END,
+  TUNING,
   connectorPath,
-  loopAreas,
   samplePath,
+  tightestBend,
 } from '../src/renderer/src/connector-path';
 import type { ActivityItem } from '../src/renderer/src/env';
 
@@ -65,9 +66,9 @@ const LANDING: ActivityItem[] = [
 // Turn ids look like this in the orchestrator (a uuid's first 8 chars), and a
 // route is a pure function of one — so these cells are reproducible. These four
 // were picked out of a few thousand ids for spread rather than at random: they
-// generate a big loop, a small curl, a long wave and a calm one, which is the
-// range `?fixture=variety` shows all of.
-const TURNS = ['ae3779b1', '4c6ef362', 'aa0dc3bf', '10000000'];
+// generate the longest sweep, the deepest dip, the most ripples and the calmest
+// line, which is the range `?fixture=variety` shows all of.
+const TURNS = ['041308f0', 'f6d5c622', '91a3b8a1', '5e05f394'];
 
 function Cell({ turn, landed }: { turn: string; landed: number }): React.ReactElement {
   const items =
@@ -131,7 +132,7 @@ function InContext(): React.ReactElement {
 // was generated against.
 function Tile({ turn }: { turn: string }): React.ReactElement {
   const route = connectorPath(turn);
-  const crossings = loopAreas(samplePath(route.d)).length;
+  const bend = tightestBend(samplePath(route.d));
   return (
     <div className="tile">
       <svg viewBox="0 0 74 66" width="148" height="132">
@@ -147,7 +148,7 @@ function Tile({ turn }: { turn: string }): React.ReactElement {
         <path className="connector-line" d={route.d} />
       </svg>
       <p className="tile-label">
-        {Math.round(route.length)}px · {crossings}×
+        {Math.round(route.length)}px · r{bend.toFixed(1)}
       </p>
     </div>
   );
@@ -166,10 +167,15 @@ function Variety(): React.ReactElement {
           <Tile key={turn} turn={turn} />
         ))}
       </div>
+      {/* the numbers are read off TUNING rather than written out, so this can't
+          go stale the next time the dials move */}
       <p className="harness-note">
-        Each is one turn&rsquo;s line, from the real generator: inside the dashed bounds, clear of
-        the node disc and of the peek box&rsquo;s edge, 46–92px long, at most two self-crossings and
-        none of them a pinch. The disc, box and dashed rect are reference geometry, not the app.
+        Each is one turn&rsquo;s line, from the real generator: leaving the node and entering the box
+        within {Math.round((TUNING.tangentTol * 180) / Math.PI)}° of perpendicular, no bend tighter
+        than {TUNING.minRadius}px of radius (the number beside the length), inside the dashed
+        bounds, clear of the node disc and of the peek box&rsquo;s edge, {TUNING.length.min}–
+        {TUNING.length.max}px long. The disc, box and dashed rect are reference geometry, not the
+        app.
       </p>
     </div>
   );
