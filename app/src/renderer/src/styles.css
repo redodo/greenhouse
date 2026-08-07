@@ -2136,8 +2136,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    --row-rail-fill-gap before the fill starts — their sum is --row-inset, where
    the fill begins with --row-radius of rounding on that edge. A divider starts
    one radius further in — past where that corner curves away — so it can never
-   poke out to the left of the highlight it runs under, and is inset by that
-   same amount on its right, symmetrically, rather than running to the edge.
+   poke out to the left of the highlight it runs under. It ends, on the other
+   side, flush with the right edge of the row's own text (--row-inset-right plus
+   --row-pad, i.e. the row's padding edge): the line and the timestamp above it
+   stop on the same vertical, which reads as one margin instead of the line
+   overshooting the content it belongs to.
    --row-pad is the breathing room between the fill's edge and the row's
    content, and is deliberately the SAME on both sides: the left gutter is wider
    than the right one, but the padding inside the highlight reads as its own
@@ -2152,6 +2155,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   --row-pad: 8px;
   --row-radius: 6px;
   --row-divider-inset: calc(var(--row-inset) + var(--row-radius));
+  --row-divider-inset-right: calc(var(--row-inset-right) + var(--row-pad));
   /* The divider's color, derived from the hover fill (--panel2) rather than
      picked: a divider that reads as a *different* color from the highlight
      makes each line visibly wink out as the highlight swallows it, and with a
@@ -2194,7 +2198,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      would cut both bleeds off */
   overflow-clip-margin: 1px;
   background: linear-gradient(var(--row-divider), var(--row-divider)) no-repeat
-    var(--row-divider-inset) 100% / calc(100% - 2 * var(--row-divider-inset)) 1px border-box
+    var(--row-divider-inset) 100% /
+    calc(100% - var(--row-divider-inset) - var(--row-divider-inset-right)) 1px border-box
     border-box;
 }
 /* The hover/selected fill, inset to leave the indicator below in bare gutter and
@@ -2241,7 +2246,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   transition: background-color 120ms var(--m3-emphasized-decelerate);
 }
 .task-group-header {
-  padding: 10px 14px 4px;
+  /* ChevronIcon's stroke doesn't fill its box: in a 9px one the ink starts
+     3px in from the left edge (the path spans x 9→16 of a 24 viewBox, plus
+     half a stroke). Subtracting that from the divider's inset puts the *drawn*
+     chevron — not its bounding box — exactly where the section line below it
+     starts, so the two read as one left margin instead of two near-misses. */
+  --tgh-chevron-ink: 3px;
+  padding: 10px 14px 4px calc(var(--row-divider-inset) - var(--tgh-chevron-ink));
   font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
@@ -2265,7 +2276,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   position: absolute;
   /* both ends inset like a row's divider, so a section line and a request line
      are the same line, not one that runs on past the other to the sidebar edge */
-  inset: auto var(--row-divider-inset) 0 var(--row-divider-inset);
+  inset: auto var(--row-divider-inset-right) 0 var(--row-divider-inset);
   height: 1px;
   background: var(--row-divider);
   opacity: 0;
@@ -2298,8 +2309,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex: 0 0 auto;
   transition: transform 120ms ease;
 }
+/* Rotating it to point down turns its taller axis sideways, so the ink would
+   start 1.5px further left than in the collapsed state — an expanded header's
+   arrow and a collapsed one's would sit on different verticals. The translate
+   cancels exactly that, leaving --tgh-chevron-ink true in both states. */
 .tgh-chevron.open {
-  transform: rotate(90deg);
+  transform: translateX(1.5px) rotate(90deg);
 }
 /* how many rows the collapsed section is holding — only shown while
    collapsed, when the rows themselves can't say. Keyed by its count in
