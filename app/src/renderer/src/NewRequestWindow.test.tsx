@@ -4,23 +4,20 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import NewRequestWindow from './NewRequestWindow';
 import type { Config, Project } from './env';
-import { makeProject as fixtureProject } from './test-fixtures';
+import { makeConfig as fixtureConfig, makeProject as fixtureProject } from './test-fixtures';
 
 // A config that prefills a non-empty default model and effort. This is the
 // shape that caused the regression: the form seeds those fields from config,
 // so `dirty` has to compare against the seeded defaults — not against empty —
 // or the untouched form looks unsaved the instant it loads.
 function makeConfig(overrides: Partial<Config> = {}): Config {
-  return {
+  return fixtureConfig({
     defaultModel: 'claude-opus',
     models: ['claude-opus', 'claude-sonnet'],
     efforts: ['low', 'medium', 'high'],
-    defaultMaxConcurrent: 2,
-    defaultPreviewIdleTimeoutSec: 300,
-    settings: { model: 'claude-opus', effort: 'high' } as Config['settings'],
-    accounts: [],
     ...overrides,
-  };
+    settings: { model: 'claude-opus', effort: 'high', ...overrides.settings },
+  });
 }
 
 // A project whose remembered branch differs from the hardcoded 'origin/master'

@@ -14,6 +14,8 @@ const DEFAULTS = {
   effort: '',
   maxConcurrent: '',
   previewIdleTimeoutSec: '',
+  containerIdleTimeoutSec: '',
+  lspIdleTimeoutSec: '',
   // Free-text house rules appended to every work turn's prompt, after the
   // guardrails (Orchestrator#turnPrompt → prompts.js's `standing` block) —
   // e.g. "apply the Boy Scout Rule". Global and live: it applies to every

@@ -619,6 +619,8 @@ export type AppSettings = {
   effort: string;
   maxConcurrent: string;
   previewIdleTimeoutSec: string;
+  containerIdleTimeoutSec: string;
+  lspIdleTimeoutSec: string;
   additionalPrompt: string;
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
@@ -659,6 +661,8 @@ export type Config = {
   efforts: string[];
   defaultMaxConcurrent: number;
   defaultPreviewIdleTimeoutSec: number;
+  defaultContainerIdleTimeoutSec: number;
+  defaultLspIdleTimeoutSec: number;
   settings: AppSettings;
   accounts: Account[];
 };

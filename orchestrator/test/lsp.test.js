@@ -545,3 +545,20 @@ test('previews do not retain the file text they were cut from', async (t) => {
   );
   assert.equal(res.locations.length, BIG_HITS); // …with the answer still alive
 });
+
+test('a source nobody is peeking at any more is torn down when idle', async () => {
+  // Its container is not frozen between peeks, it just runs — holding a server
+  // that has indexed the whole tree — and until this existed the only thing
+  // that ever removed one was closing the task/project it belonged to.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
+  manager.orch.lspIdleTimeoutMs = () => 40;
+
+  const res = await manager.query(source, QUERY);
+  assert.equal(res.status, 'ok', res.reason);
+  assert.ok(manager.sessions.get(source.key)?.size, 'the server is up right after a peek');
+
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(manager.sessions.has(source.key), false, 'and gone once nothing asks it anything');
+  assert.equal(manager.idleTimers.has(source.key), false);
+});

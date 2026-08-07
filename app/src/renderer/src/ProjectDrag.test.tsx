@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Config, Project } from './env';
-import { makeProject as fixtureProject } from './test-fixtures';
+import { makeConfig as fixtureConfig, makeProject as fixtureProject } from './test-fixtures';
 
 // jsdom has no layout engine, so the rail's geometry has to be stubbed for a
 // drag to have anything to measure: a plain vertical stack of ROW_H-pitched
@@ -49,32 +49,17 @@ const makeProject = (id: string, name: string, sortOrder: number): Project =>
   fixtureProject({ id, name, host_gitdir: `/repo/${id}`, sort_order: sortOrder });
 
 function makeConfig(patch: Partial<Config['settings']>): Config {
-  return {
-    defaultModel: null,
-    models: [],
-    efforts: [],
-    defaultMaxConcurrent: 1,
-    defaultPreviewIdleTimeoutSec: 300,
-    accounts: [],
+  return fixtureConfig({
     settings: {
-      baseDir: '',
-      model: '',
-      effort: '',
-      maxConcurrent: '1',
-      previewIdleTimeoutSec: '60',
       diffLayout: 'unified',
       loadingIndicator: 'morph',
       theme: 'purple',
       mode: 'dark',
       animateProjectIcon: true,
-      mainFont: '',
-      monoFont: '',
       monoLigatures: true,
-      devMode: false,
-      lastProjectId: '',
       ...patch,
     },
-  } as Config;
+  });
 }
 
 // Four projects, so a drag has neighbors to cross in both directions, plus the

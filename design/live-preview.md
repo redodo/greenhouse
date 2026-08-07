@@ -136,6 +136,16 @@ localhost bind (the port never answers) and says so.
   alive"), so a demo left open past the timeout is never yanked out from
   under an active interaction. The timer is also cleared by an explicit
   `stopPreview` or task teardown (`destroyTask`).
+  - A launch clears the **container** idle-stop as well
+    (`Orchestrator#previewLaunched`, see [`container-sandbox.md`](./container-sandbox.md)
+    §9): that timer is the far coarser bound on a container frozen between turns
+    (default 2h), and while a demo is up the preview's own 60s countdown is the
+    one that should own this container's frozen state. So an open demo is never
+    stopped under the human either way, and closing it re-freezes sooner than
+    the container timeout would have anyway. A container the idle-stop *did*
+    reclaim relaunches normally: it is stopped, which is the state
+    `launchPreview` thaws with `podman start`, and the dev server that died
+    with it is re-run from the stored command like any other launch.
 
 ---
 

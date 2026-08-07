@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ConfigSettings from './ConfigSettings';
 import type { Account, Config } from './env';
+import { makeConfig } from './test-fixtures';
 
 // Claude accounts used to live behind their own "Token" nav-rail item; they are
 // now Configuration's first section, and the one it opens on. These tests pin
@@ -10,21 +11,11 @@ import type { Account, Config } from './env';
 // rely on landing) plus the Save button belonging only to the sections that
 // actually defer their fields to it.
 function config(): Config {
-  return {
+  return makeConfig({
     defaultModel: 'claude-opus-5',
     models: ['claude-opus-5'],
     efforts: ['high'],
-    defaultMaxConcurrent: 2,
-    defaultPreviewIdleTimeoutSec: 300,
-    accounts: [],
-    settings: {
-      baseDir: '',
-      model: '',
-      effort: '',
-      maxConcurrent: '',
-      previewIdleTimeoutSec: '',
-    } as Config['settings'],
-  };
+  });
 }
 
 function installApi(accounts: Account[] = []) {

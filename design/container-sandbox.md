@@ -621,6 +621,10 @@ FREEZE           → podman pause task-<id>       # on AWAITING_REVIEW / termina
                     full rebuild; bind mount + session state persist)
                    ...or podman stop task-<id>  # if no live session remains
                    (crash / rate limit / FAILED turn) — fully releases it
+IDLE STOP        → podman stop task-<id>        # containerIdleTimeoutSec (default 2h)
+                   after the last turn ended, whatever the lifecycle — the freeze
+                   above is only worth its ~290 MB while the prompt cache it
+                   protects is alive (1h max TTL), so past that it's stopped
 THAW             → podman unpause task-<id>     # for a review-reply or rebase round
                    (or podman start, if it was stopped) — no re-exec if the
                     process is still alive; just write the next message
@@ -644,6 +648,22 @@ APP STARTUP      → podman unpause task-<id>       # only containers the app it
   the next turn respawns and `--resume`s from the on-disk session + clone. Either
   way the concurrency slot is freed (it tracks `run_state='running'`, not
   container state), so many paused sessions can wait at once.
+- **The freeze is bounded.** A paused container is *suspended*, not ended: it
+  holds its whole memory footprint (~290 MB measured) for as long as it stays
+  that way, and Adopt/Merge/Delete used to be the only things that ever undid
+  one — so a request that reached `AWAITING_REVIEW` and simply sat there held
+  that RAM indefinitely (34 such containers, 9.9 GB, oldest frozen eight days,
+  on one host after a week). What the freeze protects doesn't live nearly that
+  long: the prompt cache is 5 minutes by default and an hour at most
+  ([`prewarmed-sessions-spike.md`](./prewarmed-sessions-spike.md)). So
+  `containerIdleTimeoutSec` (default **7200**, Configuration → Agent settings)
+  after a turn hands control back, the container is `podman stop`ped
+  (`Orchestrator#scheduleContainerIdleStop`). Stop, never `rm`: the clone, the
+  branch and the on-disk session survive, so the next turn costs one `--resume`
+  rebuild — what every app restart already costs. The clock starts at the end of
+  a turn and is deferred while anything is using the container (a turn running or
+  queued, a checks run, an attached terminal, an open demo); a restart resumes it
+  from the last turn's end rather than restarting it.
 - **App-shutdown pause** is the same `podman pause`, applied to *every* still-
   running container (in-flight or between turns): it suspends the exec'd `claude`
   exactly where it is so a graceful quit never SIGKILLs a turn mid-flight (which

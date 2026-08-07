@@ -339,6 +339,12 @@ const TURN_TERMINAL_TOOLS = {
 // SIGKILL. See the kill site for why the terminal interrupt is SIGINT.
 const TERMINAL_SIGNAL_GRACE_MS = 5000;
 
+// The soonest after boot a container idle-stop may fire (resumeContainerIdleStops).
+// Most of a restart's containers are already past their timeout, so without a
+// floor the sweep would race reconcile()/tick() thawing the ones with a turn to
+// replay — this just lets start() settle first; nothing depends on the exact value.
+const BOOT_IDLE_STOP_GRACE_MS = 15_000;
+
 // Codebase tab's file viewer refuses to load anything bigger than this —
 // keeps a stray binary/log file from freezing the renderer on hljs/DOM work.
 const MAX_CODEBASE_FILE_SIZE = 2 * 1024 * 1024;
@@ -490,6 +496,10 @@ export class Orchestrator extends EventEmitter {
     // taskId -> pending auto-stop timer for a launched-but-unattended live
     // preview (design/live-preview.md). See schedulePreviewIdleStop.
     this.previewIdleTimers = new Map();
+    // taskId -> pending idle-stop timer for a container frozen between turns.
+    // See scheduleContainerIdleStop: the freeze keeps a whole container
+    // resident, so it needs a bound.
+    this.containerIdleTimers = new Map();
     // taskId -> {last, timer} for the throttled live token/cost counter. See
     // emitUsage: the counters move a few hundred times a turn and nobody can
     // read that, so they go out at USAGE_EVENT_INTERVAL_MS.
@@ -576,6 +586,7 @@ export class Orchestrator extends EventEmitter {
     // hang against a frozen cgroup.
     await this.unpauseSystemPaused();
     this.reconcile(); // recover orphaned turns from a previous run (orchestrator.md §9)
+    this.resumeContainerIdleStops(); // ...and bound the containers it left behind
     await this.pruneEmptyDrafts(); // and the invisible drafts it left behind
     this.watcher.start();
     // wake periodically so blocked tasks get requeued when their backoff elapses
@@ -666,11 +677,17 @@ export class Orchestrator extends EventEmitter {
     if (this.claudeUpdateTimer) clearInterval(this.claudeUpdateTimer);
     for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
     this.previewIdleTimers.clear();
+    for (const timer of this.containerIdleTimers.values()) clearTimeout(timer);
+    this.containerIdleTimers.clear();
     for (const st of this.usageEmits.values()) if (st.timer) clearTimeout(st.timer);
     this.usageEmits.clear();
-    // Codebase-tab LSP containers are detached `sleep infinity` — they'd outlive
-    // the orchestrator, so drop them on shutdown (task containers are paused).
-    await this.lsp.closeAllCodebase().catch(() => {});
+    // LSP containers are detached `sleep infinity` with no process of ours
+    // inside them, so every one of them — a task's peek container as much as the
+    // Codebase tab's — outlives the orchestrator unless it's dropped here (task
+    // *agent* containers are paused below instead, and thaw again next boot).
+    // Their index caches are kept: the volume is disk, and re-indexing from
+    // scratch is exactly what makes the first peek after a restart slow.
+    await this.lsp.closeAll({ keepCache: true }).catch(() => {});
 
     const containers = this.db
       .prepare(`SELECT id, container FROM task WHERE container IS NOT NULL AND paused=0`)
@@ -1594,6 +1611,8 @@ export class Orchestrator extends EventEmitter {
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       defaultMaxConcurrent: this.config.maxConcurrent,
       defaultPreviewIdleTimeoutSec: this.config.previewIdleTimeoutSec,
+      defaultContainerIdleTimeoutSec: this.config.containerIdleTimeoutSec,
+      defaultLspIdleTimeoutSec: this.config.lspIdleTimeoutSec,
       settings: readSettings(this.config.settingsFile),
       accounts: this.listAccounts().filter((a) => a.type !== 'login'),
     };
@@ -1611,6 +1630,20 @@ export class Orchestrator extends EventEmitter {
   previewIdleTimeoutMs() {
     const n = Number(readSettings(this.config.settingsFile).previewIdleTimeoutSec);
     return (Number.isFinite(n) && n > 0 ? n : this.config.previewIdleTimeoutSec) * 1000;
+  }
+
+  // ...and for the idle-stop that bounds how long a task's container stays
+  // frozen between turns (scheduleContainerIdleStop).
+  containerIdleTimeoutMs() {
+    const n = Number(readSettings(this.config.settingsFile).containerIdleTimeoutSec);
+    return (Number.isFinite(n) && n > 0 ? n : this.config.containerIdleTimeoutSec) * 1000;
+  }
+
+  // ...and for a review peek's own container, which keeps a separate clock
+  // (lsp.js reads this through us so the human's override applies live).
+  lspIdleTimeoutMs() {
+    const n = Number(readSettings(this.config.settingsFile).lspIdleTimeoutSec);
+    return (Number.isFinite(n) && n > 0 ? n : this.config.lspIdleTimeoutSec) * 1000;
   }
 
   // Every work turn's prompt, with the human's standing instructions
@@ -4261,6 +4294,13 @@ export class Orchestrator extends EventEmitter {
           if (live?.alive) await pause(t2.container).catch(() => {});
           else await stop(t2.container).catch(() => {});
         }
+        // Start the idle clock: the turn has been handed back (successfully or
+        // not), so from here the container is only being kept warm on spec.
+        // Armed even where the freeze above was skipped or didn't apply — a
+        // checks run, an attached terminal or a queued follow-up turn defers the
+        // stop when the timer actually fires (containerInUse), which is what
+        // keeps this to one arming point instead of one per owner.
+        if (t2.container) this.scheduleContainerIdleStop(task.id);
         this.emitTask(task.id);
       }
       this.tick();
@@ -5274,8 +5314,7 @@ export class Orchestrator extends EventEmitter {
     // Already serving from an earlier launch? Don't spawn a duplicate.
     if (await this.waitForPort(hostPort, 400)) {
       this.logPreview(taskId, `already serving on host port ${hostPort} — reusing`);
-      this.emit('preview:launched', { taskId, previewId, url });
-      this.clearPreviewIdleStop(taskId);
+      this.previewLaunched(taskId, previewId, url);
       return { url, hostPort, port: preview.port };
     }
 
@@ -5299,9 +5338,19 @@ export class Orchestrator extends EventEmitter {
       );
     }
     this.logPreview(taskId, `up on host port ${hostPort} → ${url}`);
+    this.previewLaunched(taskId, previewId, url);
+    return { url, hostPort, port: preview.port };
+  }
+
+  // A demo is up and being watched, so neither idle-stop applies to its
+  // container right now: the preview's own countdown starts when the human
+  // closes it (closePreview → stopPreview, which stops the container and so
+  // does the container idle-stop's job for it), and the container's own clock
+  // restarts at the end of the next turn.
+  previewLaunched(taskId, previewId, url) {
     this.emit('preview:launched', { taskId, previewId, url });
     this.clearPreviewIdleStop(taskId);
-    return { url, hostPort, port: preview.port };
+    this.clearContainerIdleStop(taskId);
   }
 
   // Tear the live preview down by re-freezing the container (podman stop kills
@@ -5342,6 +5391,110 @@ export class Orchestrator extends EventEmitter {
     this.previewIdleTimers.delete(taskId);
   }
 
+  // ---- the container idle-stop ---------------------------------------------
+  //
+  // Between turns a task's container is frozen with `podman pause` rather than
+  // stopped, so the next turn reuses the warm `claude` process and the prompt
+  // cache it holds instead of paying `--resume`'s full cache rebuild
+  // (claude-session.js). That is deliberate and stays — but a paused container
+  // is *suspended*, not ended: it holds its whole memory footprint (~290 MB
+  // measured) for as long as it stays that way, and until this existed the only
+  // thing that ever undid it was a human pressing Adopt, Merge or Delete. A
+  // request that reached AWAITING_REVIEW and simply sat there held that RAM
+  // forever — 34 such containers, 9.9 GB, oldest frozen eight days, on one host
+  // running for a week.
+  //
+  // What the freeze protects expires long before that: the prompt cache is
+  // short-lived (5-minute default TTL, 1 hour maximum — see
+  // design/prewarmed-sessions-spike.md), so past an hour those containers were
+  // preserving cache entries that had been gone for days. So the freeze gets a
+  // bound: containerIdleTimeoutMs() after a turn hands control back, stop the
+  // container. `stop`, never `rm` — the workspace clone, the branch and the
+  // on-disk Claude session all survive on the bind mount, so the next turn
+  // costs exactly one `--resume` rebuild (the cost every app restart already
+  // absorbs) through ensureContainer's start-a-stopped-container path, while
+  // `rm` would force a whole re-clone for nothing.
+  //
+  // Same timer shape as the live preview's idle-stop above.
+  scheduleContainerIdleStop(taskId, delayMs = this.containerIdleTimeoutMs()) {
+    this.clearContainerIdleStop(taskId);
+    const timer = setTimeout(() => {
+      this.stopIdleContainer(taskId).catch(() => {});
+    }, delayMs);
+    // Reclaiming memory is never a reason to keep the process alive — unref so a
+    // pending stop can't hold the event loop open (a 2h timer would).
+    timer.unref?.();
+    this.containerIdleTimers.set(taskId, timer);
+  }
+
+  clearContainerIdleStop(taskId) {
+    const timer = this.containerIdleTimers.get(taskId);
+    if (timer) clearTimeout(timer);
+    this.containerIdleTimers.delete(taskId);
+  }
+
+  // Anything actively using the container defers its idle-stop. Checked when
+  // the timer fires rather than at every thaw, so no new path has to remember
+  // to disarm and re-arm one: a busy container just gets a fresh full timeout.
+  containerInUse(taskId, task = this.getTask(taskId)) {
+    if (!task) return false;
+    // A running turn covers the two frozen-*mid*-turn cases too (pauseTask,
+    // abandonTask): the agent hasn't handed the turn back, so its clock hasn't
+    // started — and stopping there would kill the turn, not just its container.
+    if (task.run_state === 'running') return true;
+    if (this._checksBusy?.has(taskId)) return true; // an in-flight checks run
+    if (this._terminals?.has(taskId)) return true; // a human's shell is attached
+    // A turn already waiting for a slot: tick() is about to thaw this anyway.
+    return !!this.db
+      .prepare(`SELECT 1 AS x FROM turn WHERE task_id=? AND status='queued' LIMIT 1`)
+      .get(taskId);
+  }
+
+  async stopIdleContainer(taskId) {
+    this.containerIdleTimers.delete(taskId);
+    const task = this.getTask(taskId);
+    if (!task || !task.container) return false;
+    if (this.containerInUse(taskId, task)) {
+      this.scheduleContainerIdleStop(taskId);
+      return false;
+    }
+    // Already stopped (the preview idle-stop got there first, or a turn ended
+    // with no live session to keep warm) — nothing left to reclaim. Note a
+    // *paused* container reports Running=true, which is exactly the case here.
+    if (!(await isRunning(task.container).catch(() => false))) return false;
+    // The long-lived claude process dies with its container either way; drop our
+    // handle so the next turn spawns a fresh one (`--resume`, since
+    // session_started stays set) instead of writing into dead stdin.
+    this.killSession(taskId);
+    // `podman stop` signals PID 1, which a frozen cgroup can't receive, so thaw
+    // first — the same unconditional unpause runTaskChecks does before it execs.
+    await unpause(task.container).catch(() => {});
+    await stop(task.container).catch(() => {});
+    process.stderr.write(
+      `[idle-stop ${taskId}] container stopped after ${Math.round(this.containerIdleTimeoutMs() / 1000)}s idle\n`,
+    );
+    return true;
+  }
+
+  // Restarting the app must not restart every container's clock: a turn ending
+  // is the only other place one is armed, so without this an app relaunched
+  // daily would never reclaim anything it had frozen. Each container's
+  // countdown resumes from its last turn's end, so one frozen days ago is
+  // stopped moments after boot rather than two hours later.
+  resumeContainerIdleStops() {
+    const rows = this.db
+      .prepare(
+        `SELECT t.id AS id,
+                COALESCE((SELECT MAX(ended_at) FROM turn WHERE task_id=t.id), t.updated_at) AS idle_since
+           FROM task t WHERE t.container IS NOT NULL`,
+      )
+      .all();
+    for (const { id, idle_since } of rows) {
+      const left = this.containerIdleTimeoutMs() - (now() - (idle_since || 0));
+      this.scheduleContainerIdleStop(id, Math.max(BOOT_IDLE_STOP_GRACE_MS, left));
+    }
+  }
+
   // ---- teardown ------------------------------------------------------------
 
   // Adopt/Merge/Force-apply only need destroyTask's *side effects* eventually —
@@ -5365,6 +5518,7 @@ export class Orchestrator extends EventEmitter {
     if (!task) return;
     this.watcher.unwatch(taskId);
     this.clearPreviewIdleStop(taskId);
+    this.clearContainerIdleStop(taskId);
     await this.lsp.close(this.taskLspNames(task)).catch(() => {}); // stop LSP server + drop its index volume
     this.killSession(taskId); // drop the long-lived claude process before its container goes
     if (task.container) await rm(task.container).catch(() => {});

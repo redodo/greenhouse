@@ -80,6 +80,23 @@ export const config = {
   // reopening the demo counts as "still interacting with it". Overridable
   // per-user via the Configuration modal (Orchestrator#previewIdleTimeoutMs).
   previewIdleTimeoutSec: Number(process.env.GREENHOUSE_PREVIEW_IDLE_TIMEOUT_SEC || 60),
+  // How long a task's container may sit frozen between turns before it is
+  // stopped outright (Orchestrator#scheduleContainerIdleStop). The freeze
+  // itself is `podman pause`, which *suspends* a container rather than ending
+  // it — it keeps its entire memory footprint resident (~290 MB measured) to
+  // keep the warm `claude` process and its prompt cache alive for the next turn
+  // (claude-session.js). That cache is short-lived (5-minute default TTL, 1 hour
+  // maximum — design/prewarmed-sessions-spike.md), so past an hour the freeze is
+  // holding memory for nothing. Default 2h: the 1h cache ceiling plus an hour of
+  // margin for a human who stepped away mid-review.
+  containerIdleTimeoutSec: Number(process.env.GREENHOUSE_CONTAINER_IDLE_TIMEOUT_SEC || 7200),
+  // The same bound for a review peek's LSP container (lsp.js), which is a
+  // separate lifetime deliberately: a human can browse a request's code long
+  // after its agent container was reclaimed, so the peek keeps its own clock,
+  // reset by every lookup. Shorter than a task's because nothing warm is being
+  // protected — the container is recreated on the next peek, and the language
+  // server's index/cache volume survives the teardown.
+  lspIdleTimeoutSec: Number(process.env.GREENHOUSE_LSP_IDLE_TIMEOUT_SEC || 1800),
   // Fallback commit identity. Since github-integration-spike.md §1 the agent
   // normally commits AS THE HOST USER (the host repo's own git user.name/email,
   // injected at container launch as git's GIT_AUTHOR_*/GIT_COMMITTER_* vars), so

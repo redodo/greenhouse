@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Config, Project, Task } from './env';
-import { makeProject as fixtureProject, makeTask as fixtureTask } from './test-fixtures';
+import {
+  makeConfig as fixtureConfig,
+  makeProject as fixtureProject,
+  makeTask as fixtureTask,
+} from './test-fixtures';
 
 // jsdom has no layout engine, so offsetTop/offsetLeft are normally always 0 —
 // useFlipMove (App.tsx) would then never see a position delta and the FLIP
@@ -53,32 +57,17 @@ function makeTask(overrides: Partial<Task> & { id: string; project_id: string })
 }
 
 function makeConfig(patch: Partial<Config['settings']>): Config {
-  return {
-    defaultModel: null,
-    models: [],
-    efforts: [],
-    defaultMaxConcurrent: 1,
-    defaultPreviewIdleTimeoutSec: 300,
-    accounts: [],
+  return fixtureConfig({
     settings: {
-      baseDir: '',
-      model: '',
-      effort: '',
-      maxConcurrent: '1',
-      previewIdleTimeoutSec: '60',
       diffLayout: 'unified',
       loadingIndicator: 'morph',
       theme: 'purple',
       mode: 'dark',
       animateProjectIcon: true,
-      mainFont: '',
-      monoFont: '',
       monoLigatures: true,
-      devMode: false,
-      lastProjectId: '',
       ...patch,
     },
-  } as Config;
+  });
 }
 
 // Installs window.api with the given tasks/projects/config; anything not

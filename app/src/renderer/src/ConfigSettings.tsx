@@ -88,6 +88,7 @@ const SECTIONS: { key: string; label: string }[] = [
   { key: 'project', label: 'Project settings' },
   { key: 'agent', label: 'Agent settings' },
   { key: 'review', label: 'Code review' },
+  { key: 'lsp', label: 'LSP settings' },
   { key: 'fonts', label: 'Fonts and theme' },
   { key: 'sounds', label: 'Sounds and narrator' },
   { key: 'development', label: 'Development' },
@@ -96,7 +97,7 @@ const SECTIONS: { key: string; label: string }[] = [
 // The only sections holding fields that wait for an explicit Save — everything
 // else (and Claude login's own buttons) applies as soon as it's touched, so a
 // Save button there would only be a second, unrelated primary action.
-const SAVE_SECTIONS = new Set(['project', 'agent']);
+const SAVE_SECTIONS = new Set(['project', 'agent', 'lsp']);
 
 // Shared form content for the Configuration modal/popout: app-level defaults
 // that prefill (but never lock in) fields on the new-request form.
@@ -113,6 +114,8 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
+  const [containerIdleTimeoutSec, setContainerIdleTimeoutSec] = useState('');
+  const [lspIdleTimeoutSec, setLspIdleTimeoutSec] = useState('');
   const [additionalPrompt, setAdditionalPrompt] = useState('');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
@@ -154,6 +157,8 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
+      setContainerIdleTimeoutSec(c.settings.containerIdleTimeoutSec);
+      setLspIdleTimeoutSec(c.settings.lspIdleTimeoutSec);
       setAdditionalPrompt(c.settings.additionalPrompt || '');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
@@ -218,6 +223,8 @@ function ConfigForm({
       effort,
       maxConcurrent,
       previewIdleTimeoutSec,
+      containerIdleTimeoutSec,
+      lspIdleTimeoutSec,
       additionalPrompt,
     });
     setConfig(c);
@@ -514,6 +521,44 @@ function ConfigForm({
                 value={previewIdleTimeoutSec}
                 onChange={(e) => setPreviewIdleTimeoutSec(e.target.value)}
                 placeholder={`default${config ? ` (${config.defaultPreviewIdleTimeoutSec})` : ''}`}
+              />
+
+              <label className="field-label">Container idle timeout (seconds)</label>
+              <p className="hint">
+                How long a request&apos;s container stays frozen between turns before it&apos;s
+                stopped. Freezing keeps the agent&apos;s session warm, but holds the whole
+                container in memory; the prompt cache that buys expires within the hour anyway.
+                Stopping keeps the clone, the branch and the session; the next turn just reloads
+                them. The clock starts when a turn ends, and stops while one is running.
+              </p>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={containerIdleTimeoutSec}
+                onChange={(e) => setContainerIdleTimeoutSec(e.target.value)}
+                placeholder={`default${config ? ` (${config.defaultContainerIdleTimeoutSec})` : ''}`}
+              />
+            </>
+          )}
+
+          {section === 'lsp' && (
+            <>
+              <label className="field-label">Language server idle timeout (seconds)</label>
+              <p className="hint">
+                How long the container running a project&apos;s language servers stays up after the
+                last code peek. It keeps its own clock, separate from the request container&apos;s
+                above: you can be reading a request&apos;s code long after its agent stopped. Every
+                peek resets it, and the servers&apos; index cache survives, so the next one costs a
+                container start rather than a reindex.
+              </p>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={lspIdleTimeoutSec}
+                onChange={(e) => setLspIdleTimeoutSec(e.target.value)}
+                placeholder={`default${config ? ` (${config.defaultLspIdleTimeoutSec})` : ''}`}
               />
             </>
           )}

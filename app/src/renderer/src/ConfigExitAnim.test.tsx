@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import ConfigSettings from './ConfigSettings';
 import ProjectSettingsModal from './ProjectSettingsModal';
 import type { Config, Project } from './env';
+import { makeConfig } from './test-fixtures';
 
 // Both config popups now stay mounted for one exit animation (140ms, see
 // exit-anim.ts) after a close is requested, wearing `.closing` so the CSS can
@@ -12,21 +13,11 @@ import type { Config, Project } from './env';
 const EXIT_MS = 140;
 
 function config(): Config {
-  return {
+  return makeConfig({
     defaultModel: 'claude-opus-5',
     models: ['claude-opus-5'],
     efforts: ['high'],
-    defaultMaxConcurrent: 2,
-    defaultPreviewIdleTimeoutSec: 300,
-    accounts: [],
-    settings: {
-      baseDir: '',
-      model: '',
-      effort: '',
-      maxConcurrent: '',
-      previewIdleTimeoutSec: '',
-    } as Config['settings'],
-  };
+  });
 }
 
 function project(): Project {

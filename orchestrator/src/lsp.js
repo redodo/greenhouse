@@ -190,6 +190,13 @@ function missingServerBinary(err, server) {
 // server lives there any more, indexing with it would answer "not installed"
 // about a project that installs the server perfectly well.
 const IMAGE_WAIT_MS = 10_000;
+// How long a source's container may sit with nothing asking it anything before
+// it's torn down (_touchIdle), when the Orchestrator isn't there to supply the
+// human's own setting (config.lspIdleTimeoutSec, Configuration → LSP settings).
+// Unlike a task's agent container, this one isn't frozen between uses — it just
+// runs, holding a language server that has indexed the whole tree into memory,
+// and nothing but closing the task/project it belongs to ever removed it.
+const IDLE_TIMEOUT_MS = 30 * 60_000;
 // references(): how hard to push past a still-indexing server. See
 // _resolveReferences for what "still indexing" means and why a declaration-only
 // answer is treated as suspect while the session is young.
@@ -529,6 +536,8 @@ export class LspManager {
     // container/session startup is shared, so a peek that merely *joins* an
     // in-flight launch must still be told what it's waiting for.
     this.watchers = new Map();
+    // source.key -> its pending idle teardown. See _touchIdle.
+    this.idleTimers = new Map();
     // source.key -> the last phase reported for it, watched or not. A peek very
     // often lands *while* the hover prefetch is already starting the container
     // (the prefetch runs with no queryId, so nothing was emitted at the time);
@@ -631,6 +640,35 @@ export class LspManager {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // (Re)start a source's idle countdown, after which its server processes and
+  // container are dropped — the peek's half of the container idle-stop
+  // (orchestrator.js's scheduleContainerIdleStop), and a separate clock on
+  // purpose: a human can browse a request's code long after its agent container
+  // has been reclaimed, so what keeps a peek container alive is being peeked at.
+  // Armed when a query *finishes* (see query's finally for why not when it
+  // starts), so the clock measures time since the last answer. The index cache
+  // survives (see close's keepCache), so what a reclaimed container costs the
+  // next peek is a container start, not a reindex.
+  _touchIdle(source) {
+    const prev = this.idleTimers.get(source.key);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      this.idleTimers.delete(source.key);
+      this.close(source, { keepCache: true }).catch(() => {});
+    }, this._idleTimeoutMs());
+    timer.unref?.(); // a teardown is never a reason to hold the process open
+    this.idleTimers.set(source.key, timer);
+  }
+
+  // Through the Orchestrator, so the human's Configuration override applies to
+  // the next query rather than to the next restart. Falls back to the config
+  // default, then to our own, for the bare manager the tests/benches build.
+  _idleTimeoutMs() {
+    const live = this.orch?.lspIdleTimeoutMs?.();
+    if (live > 0) return live;
+    return (this.config.lspIdleTimeoutSec || 0) * 1000 || IDLE_TIMEOUT_MS;
   }
 
   // Forget the container we believe is up so the next launch recreates it. Called
@@ -1387,6 +1425,14 @@ export class LspManager {
         ids.delete(queryId);
         if (!ids.size) this.watchers.delete(source.key);
       }
+      // Only here, never on the way in: a lookup can legitimately take a minute
+      // (a cold container, a big project), and a clock started at the question
+      // would tear the container down underneath the answer. Nothing needs one
+      // while a query is in flight — the query itself is what's using it, and
+      // it's bounded by QUERY_DEADLINE_MS. Skipped if the source was closed
+      // meanwhile (a revision switch), which would re-arm a timer for a peek
+      // nobody has any more.
+      if (this.sources.has(source.key)) this._touchIdle(source);
     }
   }
 
@@ -1464,7 +1510,15 @@ export class LspManager {
   // and its persistent cache volume. `source` need only carry key/containerName/
   // cacheVol (teardown never touches hostDir), so a caller that only has the
   // names — task destroy, without re-materializing the tree — can pass those.
-  async close(source) {
+  //
+  // keepCache spares the server's index/cache volume, for the two teardowns that
+  // aren't the end of the thing being browsed: the idle sweep (_touchIdle) and
+  // app shutdown. Those reclaim memory, and the volume is disk — dropping it
+  // would only mean the next peek re-indexes the same tree from scratch.
+  async close(source, { keepCache = false } = {}) {
+    const idle = this.idleTimers.get(source.key);
+    if (idle) clearTimeout(idle);
+    this.idleTimers.delete(source.key);
     const byLang = this.sessions.get(source.key);
     if (byLang) {
       this.sessions.delete(source.key);
@@ -1480,7 +1534,7 @@ export class LspManager {
       this.containers.delete(source.key);
       await Promise.resolve(inflight).catch(() => {}); // let any in-progress `podman run` finish first
       await run(['rm', '-f', source.containerName]).catch(() => {});
-      await run(['volume', 'rm', source.cacheVol]).catch(() => {});
+      if (!keepCache) await run(['volume', 'rm', source.cacheVol]).catch(() => {});
     }
     this.sources.delete(source.key);
     this.phases.delete(source.key);
@@ -1510,11 +1564,13 @@ export class LspManager {
     await this.closeByPrefix(`pr:${projectId}:`, keepKey);
   }
 
-  // Tear down every *browsing* session (app shutdown) — the Codebase tab's and the
-  // PR reviews'. Their containers are detached `sleep infinity` and would otherwise
-  // outlive the orchestrator. Task sessions are torn down with their tasks.
-  async closeAllCodebase() {
-    const cb = [...this.sources.values()].filter((s) => s.key.startsWith('cb:') || s.key.startsWith('pr:'));
-    await Promise.all(cb.map((s) => this.close(s).catch(() => {})));
+  // Tear down every session (app shutdown). Every LSP container is a detached
+  // `sleep infinity` with no process of ours inside it, so all of them outlive
+  // the orchestrator otherwise — a task's peek container as much as the Codebase
+  // tab's, which used to be the only kind dropped here on the grounds that task
+  // sessions "are torn down with their tasks": true of Adopt/Merge/Delete, and
+  // no help at all to a request still under review when the app quits.
+  async closeAll(opts = {}) {
+    await Promise.all([...this.sources.values()].map((s) => this.close(s, opts).catch(() => {})));
   }
 }

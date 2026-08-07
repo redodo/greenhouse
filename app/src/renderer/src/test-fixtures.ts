@@ -256,6 +256,8 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     effort: '',
     maxConcurrent: '',
     previewIdleTimeoutSec: '',
+    containerIdleTimeoutSec: '',
+    lspIdleTimeoutSec: '',
     additionalPrompt: '',
     diffLayout: '',
     loadingIndicator: '',
@@ -283,13 +285,21 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
   };
 }
 
-export function makeConfig(overrides: Partial<Config> = {}): Config {
+// `settings` is a *partial* here, unlike the rest: every caller wants to pin the
+// one or two settings its component reads and let makeSettings fill the others
+// in with "unset", which is what a plain Partial<Config> can't express (it makes
+// the key optional, not its contents).
+export function makeConfig(
+  overrides: Partial<Omit<Config, 'settings'>> & { settings?: Partial<AppSettings> } = {},
+): Config {
   return {
     defaultModel: null,
     models: [],
     efforts: [],
     defaultMaxConcurrent: 1,
     defaultPreviewIdleTimeoutSec: 0,
+    defaultContainerIdleTimeoutSec: 0,
+    defaultLspIdleTimeoutSec: 0,
     accounts: [],
     ...overrides,
     settings: makeSettings(overrides.settings),
