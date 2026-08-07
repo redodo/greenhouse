@@ -221,6 +221,34 @@ describe('project chalkboard', () => {
     expect(after.strokes[0].w).toBe(CHALK_W); // including the one drawn unzoomed
   });
 
+  it('keeps the duster one size on screen, whatever the zoom', async () => {
+    const api = installApi(LINE);
+    render(<Chalkboard projectId="p1" />);
+    await waitFor(() => expect(wipeButton()).not.toBeNull());
+
+    // Zoom OUT about the origin, so screen coordinates stay zoom x board.
+    fireEvent.wheel(board(), { deltaY: 200, clientX: 0, clientY: 0 });
+    const zoom = (await saved(api)).zoom;
+    expect(zoom).toBeLessThan(0.9);
+
+    const saves = api.saveChalkboard.mock.calls.length;
+    const ring = document.querySelector('.chalk-eraser') as HTMLElement;
+    // Press without travel on the board point (100, 100), which is where the
+    // shrunken screen now shows it.
+    fireEvent.pointerDown(board(), { button: 2, pointerId: 1, clientX: 100 * zoom, clientY: 100 * zoom });
+
+    // The ring is the same circle it is at zoom 1: the eraser is the hand, not
+    // something lying on the board…
+    expect(ring.style.width).toBe(`${ERASER_R * 2}px`);
+    // …so the bite it takes out of the line is BIGGER in board units: a radius
+    // on screen is a radius over zoom of board.
+    const after = await saved(api, saves);
+    expect(after.strokes[0].p[4]).toBeCloseTo(100 - ERASER_R / zoom, 0);
+    expect(after.strokes[1].p[0]).toBeCloseTo(100 + ERASER_R / zoom, 0);
+
+    fireEvent.pointerUp(board(), { button: 2, pointerId: 1, clientX: 100 * zoom, clientY: 100 * zoom });
+  });
+
   it('wipes to a blank board, stored as nothing at all', async () => {
     const api = installApi(LINE);
     render(<Chalkboard projectId="p1" />);

@@ -6,6 +6,7 @@ import {
   ZOOM_SENSITIVITY,
   emptyBoard,
   eraseSweep,
+  eraserBoardR,
   extendStroke,
   isEmpty,
   parseBoard,
@@ -17,10 +18,11 @@ import {
 } from './chalkboard';
 
 // The project chalkboard: what the detail pane is when no request is selected.
-// Left-drag draws, right-drag rubs out (twice the chalk's width, see ERASER_R),
-// middle-drag moves the viewport across an unbounded board. Everything on it is
-// saved per project — the geometry and the persisted format live next door in
-// chalkboard.ts; this file is the canvas, the input and the chalk itself.
+// Left-drag draws, right-drag rubs out (a duster of fixed screen size, see
+// ERASER_R), middle-drag moves the viewport across an unbounded board.
+// Everything on it is saved per project — the geometry and the persisted format
+// live next door in chalkboard.ts; this file is the canvas, the input and the
+// chalk itself.
 //
 // The pane keeps the background it always had; there is no drawn "slate". The
 // chalk is simply the foreground, white in dark mode and black in light, read
@@ -404,12 +406,11 @@ export default function Chalkboard({ projectId }: { projectId: string }): React.
   const moveRing = (sx: number, sy: number, on = true): void => {
     const ring = ringRef.current;
     if (!ring) return;
-    // The eraser is a board-space object like the chalk, so it grows with the
-    // zoom on screen while rubbing out the same amount of board.
-    const radius = ERASER_R * board.current.zoom;
-    ring.style.width = `${radius * 2}px`;
-    ring.style.height = `${radius * 2}px`;
-    ring.style.transform = `translate(${sx - radius}px, ${sy - radius}px)`;
+    // The duster is a screen-space object, so the ring is one fixed size at
+    // every zoom, and what changes with the zoom is how much board it covers.
+    ring.style.width = `${ERASER_R * 2}px`;
+    ring.style.height = `${ERASER_R * 2}px`;
+    ring.style.transform = `translate(${sx - ERASER_R}px, ${sy - ERASER_R}px)`;
     ring.classList.toggle('on', on);
   };
 
@@ -423,7 +424,7 @@ export default function Chalkboard({ projectId }: { projectId: string }): React.
       drag.current = { mode: 'erase', id: e.pointerId, stroke: null, x, y };
       moveRing(sx, sy);
       // A press without travel still rubs out what's under it.
-      const left = eraseSweep(board.current.strokes, x, y, x, y, ERASER_R);
+      const left = eraseSweep(board.current.strokes, x, y, x, y, eraserBoardR(board.current.zoom));
       if (left) {
         board.current.strokes = left;
         touched();
@@ -451,7 +452,7 @@ export default function Chalkboard({ projectId }: { projectId: string }): React.
       moveRing(sx, sy);
       // Sweep the whole travel since the last event, not just the point it
       // landed on — a fast drag would otherwise erase in dots.
-      const left = eraseSweep(board.current.strokes, d.x, d.y, x, y, ERASER_R);
+      const left = eraseSweep(board.current.strokes, d.x, d.y, x, y, eraserBoardR(board.current.zoom));
       d.x = x;
       d.y = y;
       if (!left) return;

@@ -36,9 +36,21 @@ export type Board = {
 // constant looking exactly as it was drawn.
 export const CHALK_W = 4;
 
-// The eraser's diameter, in chalk widths — a felt duster, not a fine rubber.
+// The eraser's diameter, in chalk widths at zoom 1 — a felt duster, not a fine
+// rubber.
 export const ERASER_W = 8;
 export const ERASER_R = (CHALK_W * ERASER_W) / 2;
+
+// Unlike the chalk, the duster is a SCREEN object: it is the hand holding it,
+// not something lying on the board, so it stays the same size under the cursor
+// at every zoom and rubs out however much board that covers. Zoomed out that is
+// more board than at zoom 1 (a duster sweeping a wall seen from further away),
+// zoomed in it is less. ERASER_R is what it measures on screen; this is what it
+// measures on the board at a given zoom, and it is the radius every erase must
+// be done with.
+export function eraserBoardR(zoom: number): number {
+  return ERASER_R / zoom;
+}
 
 // Points closer together than this are dropped while drawing — measured on
 // SCREEN, not on the board, so what gets stored is the resolution you can

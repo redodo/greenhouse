@@ -166,7 +166,7 @@ await run(async (page) => {
   await page.wait(1500);
 
   // ---- erase --------------------------------------------------------------
-  await say('Right-drag: erase, a duster ten chalk-widths across');
+  await say('Right-drag: erase, a duster of fixed size on screen');
   await page.wait(500);
   const grainBefore = await grain(300, 240); // the left-hand box, well clear of the sweep
   await drag('right', curve((t) => [400 + t * 190, 270 + t * 90], 40), { every: 14 });
