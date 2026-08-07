@@ -4878,8 +4878,17 @@ export class Orchestrator extends EventEmitter {
       const hostAuthor = hostGitAuthor(this.hostRepoDir(task));
       const gitName = hostAuthor?.name || this.config.agentName;
       const gitEmail = hostAuthor?.email || this.config.agentEmail;
+      // --init: without it PID 1 in the container is entrypoint.sh's closing
+      // `exec sleep infinity`, which never calls wait(). Every process the agent
+      // orphans (a killed `bun run dev`'s electron, an esbuild, an Xvfb) is
+      // reparented to that `sleep` and stays a zombie for the container's whole
+      // life — 2021 of them across one host's containers. `--init` puts podman's
+      // catatonit at PID 1 instead, which reaps them; the entrypoint runs as its
+      // child and `podman stop`'s SIGTERM still reaches it through catatonit.
+      // Costs no memory and fixes no memory — a zombie is a PID and a task_struct,
+      // so this is a correctness/PID-exhaustion fix, not a footprint one.
       const { code, err } = await run([
-        'run', '-d', '--name', name, ...isolation, '--env-file', envFile,
+        'run', '-d', '--name', name, '--init', ...isolation, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `TIP=${task.tip || ''}`,
         '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,

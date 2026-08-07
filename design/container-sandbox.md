@@ -329,6 +329,19 @@ works transparently. See [`orchestrator.md`](./orchestrator.md) §1.
 Resource caps matter because the fixed-concurrency queue (orchestrator) bounds
 *running* agents; caps bound each one's footprint.
 
+**`--init`.** The real `podman run` also passes `--init`, which is not
+cosmetic: `entrypoint.sh` ends in `exec sleep infinity`, so without it PID 1 in
+the container is `sleep`, which never calls `wait()`. Every process the agent
+orphans (a killed `bun run dev`'s electron, an esbuild, an Xvfb) is reparented
+to it and stays a zombie for the container's whole life — 2021 of them across
+one host's containers, measured 2026-08-07. `--init` puts podman's catatonit at
+PID 1 instead, which reaps them; the entrypoint runs as its child and `podman
+stop`'s SIGTERM still reaches it through catatonit's signal forwarding. A zombie
+holds a PID and a task_struct, not memory, so this is a PID-exhaustion fix and
+nothing else. The review-peek LSP container (`lsp.js`) gets it for the same
+reason: its `sleep` PID 1 would otherwise never reap the language servers
+`podman exec`ed into it.
+
 **Live-preview ports ([`live-preview.md`](./live-preview.md)).** The real `podman run`
 (`orchestrator/src/orchestrator.js`'s `ensureContainer`) additionally publishes
 a small port range — `config.previewPortMin..Max`, default `30000-30010` — to

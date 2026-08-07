@@ -790,6 +790,12 @@ export class LspManager {
       await run(['rm', '-f', name]).catch(() => {});
       const { code, err } = await run([
         'run', '-d', '--name', name,
+        // …and `--init`, for the same reason the agent's container gets one
+        // (orchestrator.js's ensureContainer): with `sleep` as PID 1 nothing
+        // ever calls wait(), so every language server we exec in here — and
+        // every child it spawns — becomes a permanent zombie when it exits,
+        // and a peek container that outlives many servers accumulates them.
+        '--init',
         '--entrypoint', 'sleep',
         '-v', `${repoDir}:/workspace/repo:ro`,
         '-v', `${cacheVol}:/workspace/.lsp-cache`,

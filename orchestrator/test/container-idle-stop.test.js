@@ -272,6 +272,25 @@ test('the human’s setting overrides the default timeout', () => {
   assert.equal(makeOrch({ lspIdleTimeoutSec: '90' }).lspIdleTimeoutMs(), 90_000);
 });
 
+test('containers are created with --init so orphans are reaped', async () => {
+  const orch = makeOrch();
+  const t = Date.now();
+  orch.db
+    .prepare(
+      `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+         workspace_dir,lifecycle,run_state,created_at,updated_at)
+       VALUES ('init0001','init','req','main','/tmp/host.git','proj',
+         '00000000-0000-4000-8000-000000000000',?, 'WORKING','idle',?,?)`,
+    )
+    .run(path.join(orch.config.tasksRoot, 'init0001'), t, t);
+  ctl.reset();
+
+  await orch.ensureContainer(orch.getTask('init0001'));
+
+  const created = ctl.argv.find((a) => a[0] === 'run');
+  assert.ok(created.includes('--init'), 'PID 1 must reap, or every orphan is a zombie forever');
+});
+
 test('an idle LSP teardown keeps the index cache; a real one drops it', async () => {
   const manager = new LspManager({}, { lspIdleTimeoutSec: 1800 });
   const source = { key: 'task:x', containerName: 'gh-lsp-x', cacheVol: 'gh-lsp-cache-x' };
