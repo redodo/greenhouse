@@ -6,7 +6,8 @@
 //
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
-// `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=submit-review`,
+// `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
+// `?fixture=submit-review`,
 // `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`,
 // `?fixture=word-diff`, `?fixture=word-diff-block`.
 // This used
@@ -939,6 +940,115 @@ function coarseApi(): StubApi {
 }
 
 // ---------------------------------------------------------------------------
+// comment-visibility: the review bar's three-way comment switch: all threads,
+// unresolved only, none. A file carrying both kinds of thread, so each step of
+// the switch visibly drops one more of them, and the composer stays reachable
+// at every step (it's a filter over submitted threads, nothing else).
+// ---------------------------------------------------------------------------
+
+const VISIBILITY_FILES: DiffFile[] = [
+  makeFile({
+    path: 'app/src/renderer/src/ReviewView.tsx',
+    hunks: [
+      {
+        oldStart: 886,
+        oldCount: 6,
+        newStart: 886,
+        newCount: 9,
+        header: 'const { threadsByLine, threadsByFile }',
+        lines: [
+          { type: 'context', oldNo: 886, newNo: 886, text: '    for (const t of review.threads) {' },
+          { type: 'context', oldNo: 887, newNo: 887, text: '      if (!t.anchor_file) {' },
+          { type: 'context', oldNo: 888, newNo: 888, text: '        push(threadsByCommit, t.anchor_commit, t);' },
+          { type: 'context', oldNo: 889, newNo: 889, text: '        continue;' },
+          { type: 'context', oldNo: 890, newNo: 890, text: '      }' },
+          { type: 'add', oldNo: null, newNo: 891, text: "      if (commentsShown === 'none') continue;" },
+          { type: 'add', oldNo: null, newNo: 892, text: "      if (commentsShown === 'unresolved' && t.status === 'resolved') continue;" },
+          { type: 'context', oldNo: 891, newNo: 893, text: '      if (t.anchor_line == null) {' },
+        ],
+      },
+    ],
+  }),
+  makeFile({
+    path: 'app/src/renderer/src/styles.css',
+    hunks: [
+      {
+        oldStart: 6464,
+        oldCount: 5,
+        newStart: 6464,
+        newCount: 7,
+        header: '.bar-switch',
+        lines: [
+          { type: 'del', oldNo: 6464, newNo: null, text: '.layout-switch {' },
+          { type: 'add', oldNo: null, newNo: 6464, text: '.bar-switch {' },
+          { type: 'context', oldNo: 6465, newNo: 6465, text: '  margin-left: auto;' },
+          { type: 'context', oldNo: 6466, newNo: 6466, text: '  display: flex;' },
+          { type: 'add', oldNo: null, newNo: 6467, text: '}' },
+          { type: 'add', oldNo: null, newNo: 6468, text: '.bar-switch ~ .bar-switch {' },
+          { type: 'add', oldNo: null, newNo: 6469, text: '  margin-left: 0;' },
+          { type: 'context', oldNo: 6467, newNo: 6470, text: '}' },
+        ],
+      },
+    ],
+  }),
+];
+
+// Two open threads and two resolved ones, spread over both files, so "only
+// unresolved" and "hide all" each visibly change the diff.
+function visibilityApi(review: () => Review): StubApi {
+  const note = (id: string, author: 'human' | 'agent', body: string) => [
+    { id: `c-${id}`, author, body, linked_commits: null, created_at: Date.now() },
+  ];
+  const threads = [
+    makeThread({
+      id: 'vOpen1',
+      anchor_commit: HEAD,
+      anchor_file: 'app/src/renderer/src/ReviewView.tsx',
+      anchor_line: 892,
+      display_line: 892,
+      submitted: 1,
+      comments: note('vOpen1', 'human', 'Does this need the same guard in the Commits tab, or is that deliberate?'),
+    }),
+    makeThread({
+      id: 'vDone1',
+      anchor_commit: HEAD,
+      anchor_file: 'app/src/renderer/src/ReviewView.tsx',
+      anchor_line: 888,
+      display_line: 888,
+      status: 'resolved',
+      submitted: 1,
+      comments: note('vDone1', 'agent', 'Renamed to `commentsShown` so it reads as a display state, not a count.'),
+    }),
+    makeThread({
+      id: 'vDone2',
+      anchor_commit: HEAD,
+      anchor_file: 'app/src/renderer/src/styles.css',
+      anchor_line: 6464,
+      display_line: 6464,
+      status: 'resolved',
+      submitted: 1,
+      comments: note('vDone2', 'human', 'Good: one switch style for both groups beats a second copy of it.'),
+    }),
+    makeThread({
+      id: 'vOpen2',
+      anchor_commit: HEAD,
+      anchor_file: 'app/src/renderer/src/styles.css',
+      anchor_line: 6469,
+      display_line: 6469,
+      submitted: 1,
+      comments: note('vOpen2', 'human', 'Worth a note that the sibling rule is what keeps the pair joined at the right edge.'),
+    }),
+  ];
+  return {
+    getReview: async () => ({ ...review(), threads: JSON.parse(JSON.stringify(threads)) }),
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `  // unchanged line ${no}`),
+    lspQuery: async () => ({ status: 'no-server', ext: '.ts' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // submit-review — finishing a review: a pending comment sitting in the diff
 // (whose card has to stay inside the file's own width however wide its Markdown
 // is — the file box doesn't scroll, so anything wider than it is unreachable),
@@ -1168,6 +1278,13 @@ const FIXTURES: Record<string, Fixture> = {
     // App.tsx mounts it — where the selection offers the search alone (a project
     // has no agent to deep-dive with).
     pane: () => <CodebaseFileView projectId={PROJECT_ID} filePath="app/src/renderer/src/lifecycle.ts" revision={null} />,
+  },
+  'comment-visibility': {
+    task: { id: TASK_ID, title: 'hide comments' },
+    subject: 'app: let the review bar hide comments',
+    files: VISIBILITY_FILES,
+    caption: 'Files changed',
+    api: visibilityApi,
   },
   'submit-review': {
     task: { id: TASK_ID, title: 'excalidraw skill' },

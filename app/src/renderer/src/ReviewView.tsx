@@ -14,7 +14,14 @@ import { treeFor } from './source-tree';
 import { useAttachments } from './attachments';
 import { DrawingSinkProvider } from './drawing';
 import CommentBox from './comment-box';
-import { DiffUnifiedIcon, DiffSplitIcon, CommentIcon } from './icons';
+import {
+  DiffUnifiedIcon,
+  DiffSplitIcon,
+  CommentIcon,
+  CommentsAllIcon,
+  CommentsUnresolvedIcon,
+  CommentsHiddenIcon,
+} from './icons';
 import ChecksTab from './ChecksTab';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { summarize } from './textPreview';
@@ -25,6 +32,11 @@ import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
 
 export type DiffLayout = 'unified' | 'split';
+
+// Which submitted comments the Files-changed diff renders. Purely a display
+// filter: nothing is deleted, and the Commits tab (whose threads hang off a
+// commit, not a file) is out of its scope.
+export type CommentVisibility = 'all' | 'unresolved' | 'none';
 
 const EMPTY_FILES: DiffFile[] = [];
 
@@ -626,6 +638,13 @@ export default function ReviewView({
   // than freezing on whatever snapshot was clicked.
   const [openCheckId, setOpenCheckId] = useState<string | null>(null);
   const openCheck = openCheckId ? (review?.checks.find((c) => c.id === openCheckId) ?? null) : null;
+  // How much of the existing comment traffic the diff shows (review bar's
+  // CommentSwitch). A view filter over *submitted* threads only: the composer
+  // ("provisional" comment) is never affected, so selecting lines and writing a
+  // comment works the same at every level. Deliberately not persisted: a
+  // reviewer opens a review to read its comments, so 'all' is the right state
+  // to come back to.
+  const [commentsShown, setCommentsShown] = useState<CommentVisibility>('all');
   // Unified vs. split diff layout — a global app setting (persisted via
   // saveSettings) that can also be flipped right here from the review bar's
   // gear menu. Kept in sync with any other open window via config:updated.
@@ -904,6 +923,11 @@ export default function ReviewView({
         continue;
       }
       if (view !== 'ALL' && t.anchor_commit !== view) continue;
+      // The comment-visibility filter applies to the file/line buckets only:
+      // it's the diff that gets quiet, and its switch isn't reachable from the
+      // Commits tab that threadsByCommit feeds.
+      if (commentsShown === 'none') continue;
+      if (commentsShown === 'unresolved' && t.status === 'resolved') continue;
       // A file-level thread has no line to migrate — only its path can move,
       // which display_file follows across a rename.
       if (t.anchor_line == null) {
@@ -919,7 +943,7 @@ export default function ReviewView({
       }
     }
     return { threadsByLine, threadsByFile, threadsByCommit, rangeCovered };
-  }, [review, view]);
+  }, [review, view, commentsShown]);
 
   // Stable identities so memoized FileDiff children only re-render for files
   // they actually apply to, not on every unrelated state change (collapsing a
@@ -1290,6 +1314,7 @@ export default function ReviewView({
             />
           </>
         )}
+        <CommentSwitch shown={commentsShown} onChange={setCommentsShown} />
         <LayoutSwitch layout={diffLayout} onChange={chooseLayout} />
       </div>
 
@@ -1464,6 +1489,39 @@ function MergeMenu({
   );
 }
 
+// A review-bar segmented control: mutually exclusive icon buttons in one
+// bordered group. Both switches at the right end of the bar are this, so a
+// third one is a list of options rather than another slab of markup.
+function BarSwitch<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { key: T; label: string; icon: React.ReactElement }[];
+  onChange: (v: T) => void;
+}): React.ReactElement {
+  return (
+    <div className="bar-switch" role="tablist" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.key}
+          className={`bar-switch-btn ${value === o.key ? 'active' : ''}`}
+          role="tab"
+          aria-selected={value === o.key}
+          aria-label={o.label}
+          title={o.label}
+          onClick={() => onChange(o.key)}
+        >
+          {o.icon}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function LayoutSwitch({
   layout,
   onChange,
@@ -1472,28 +1530,36 @@ function LayoutSwitch({
   onChange: (l: DiffLayout) => void;
 }): React.ReactElement {
   return (
-    <div className="layout-switch" role="tablist" aria-label="Diff layout">
-      <button
-        className={`layout-switch-btn ${layout === 'unified' ? 'active' : ''}`}
-        role="tab"
-        aria-selected={layout === 'unified'}
-        aria-label="Unified diff"
-        title="Unified diff"
-        onClick={() => onChange('unified')}
-      >
-        <DiffUnifiedIcon />
-      </button>
-      <button
-        className={`layout-switch-btn ${layout === 'split' ? 'active' : ''}`}
-        role="tab"
-        aria-selected={layout === 'split'}
-        aria-label="Split diff"
-        title="Split diff"
-        onClick={() => onChange('split')}
-      >
-        <DiffSplitIcon />
-      </button>
-    </div>
+    <BarSwitch
+      label="Diff layout"
+      value={layout}
+      onChange={onChange}
+      options={[
+        { key: 'unified', label: 'Unified diff', icon: <DiffUnifiedIcon /> },
+        { key: 'split', label: 'Split diff', icon: <DiffSplitIcon /> },
+      ]}
+    />
+  );
+}
+
+function CommentSwitch({
+  shown,
+  onChange,
+}: {
+  shown: CommentVisibility;
+  onChange: (v: CommentVisibility) => void;
+}): React.ReactElement {
+  return (
+    <BarSwitch
+      label="Comments shown"
+      value={shown}
+      onChange={onChange}
+      options={[
+        { key: 'all', label: 'Show all comments', icon: <CommentsAllIcon /> },
+        { key: 'unresolved', label: 'Only unresolved comments', icon: <CommentsUnresolvedIcon /> },
+        { key: 'none', label: 'Hide all comments', icon: <CommentsHiddenIcon /> },
+      ]}
+    />
   );
 }
 

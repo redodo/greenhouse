@@ -4920,15 +4920,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   top: var(--head-h, 0px); /* below the sticky request header */
   z-index: 30;
 }
-/* The review's actions sit at the right end of the bar (the layout switch last).
+/* The review's actions sit at the right end of the bar (the icon switches last).
    They used to be pushed there by the note box that filled the middle; with the
    note moved into the submit popover, this is what holds them there — and when
-   there is no submit menu (an adopted, read-only review) the switch's own
+   there is no submit menu (an adopted, read-only review) the first switch's own
    margin-left:auto still does. */
 .review-bar:has(.review-submit) .review-submit {
   margin-left: auto;
 }
-.review-bar:has(.review-submit) .layout-switch {
+.review-bar:has(.review-submit) .bar-switch {
   margin-left: 0;
 }
 /* In-diff search bar (Ctrl-F): it belongs to the diff column (that's the scope
@@ -6462,17 +6462,21 @@ tr.hunk.gap-only td {
   contain: inline-size;
 }
 
-/* ---- Review-bar diff-layout switch --------------------------------------- */
-/* A joined two-way button group (Unified | Split) — one click switches
-   layout directly, no popover to open first. */
-.layout-switch {
-  margin-left: auto; /* pin to the far right of the review bar */
+/* ---- Review-bar icon switches -------------------------------------------- */
+/* A joined n-way button group of icons: one click switches state directly, no
+   popover to open first. Two of them sit at the right end of the review bar:
+   comments shown (all | unresolved | none) and diff layout (unified | split). */
+.bar-switch {
+  margin-left: auto; /* pin the group to the far right of the review bar */
   display: flex;
   border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
 }
-.layout-switch-btn {
+.bar-switch ~ .bar-switch {
+  margin-left: 0; /* only the first of the group gets pushed right */
+}
+.bar-switch-btn {
   display: flex !important;
   align-items: center;
   justify-content: center;
@@ -6482,14 +6486,14 @@ tr.hunk.gap-only td {
   border: none !important;
   border-radius: 0 !important;
 }
-.layout-switch-btn:not(:first-child) {
+.bar-switch-btn:not(:first-child) {
   border-left: 1px solid var(--border) !important;
 }
-.layout-switch-btn:hover {
+.bar-switch-btn:hover {
   color: var(--text);
   background: var(--panel2) !important;
 }
-.layout-switch-btn.active {
+.bar-switch-btn.active {
   color: var(--accent);
   background: var(--panel2) !important;
 }

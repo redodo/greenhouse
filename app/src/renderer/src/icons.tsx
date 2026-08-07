@@ -523,6 +523,45 @@ export function FileTextIcon(): React.ReactElement {
   );
 }
 
+// The three review-bar comment-visibility icons share one speech-bubble body
+// so the switch reads as three states of the same thing; only what's inside it
+// (or drawn over it) differs, never just the colour.
+function bubbleSvg(children: React.ReactNode): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7l-4 3.5v-3.5H6a2 2 0 0 1-2-2Z" />
+      {children}
+    </svg>
+  );
+}
+
+// All comments: a bubble with its text in it.
+export function CommentsAllIcon(): React.ReactElement {
+  return bubbleSvg(<path d="M7.5 8.5h9M7.5 11.5h5" />);
+}
+
+// Unresolved only: a bubble carrying the single unresolved-marker dot.
+export function CommentsUnresolvedIcon(): React.ReactElement {
+  return bubbleSvg(<circle cx="12" cy="10" r="1.7" fill="currentColor" stroke="none" />);
+}
+
+// No comments: the bubble struck through. The stroke stays *inside* the bubble
+// rather than crossing the whole box, so the tail (the one thing that says
+// "comment" at 15px) survives it.
+export function CommentsHiddenIcon(): React.ReactElement {
+  return bubbleSvg(<path d="M7.5 12.5 16.5 7.5" />);
+}
+
 // Review-bar layout switch icon: unified diff — one column, a few text-line
 // strokes, mirroring GitHub's own "Unified" glyph in this app's line-icon
 // language.
