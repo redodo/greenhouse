@@ -264,6 +264,22 @@ test('a demo still launches after its container was idle-stopped', async () => {
   assert.ok(ctl.calls.includes('exec bun run dev'), 're-ran the demo command');
 });
 
+test('a paused container is thawed before the demo command is exec’d', async () => {
+  // `pause` is how a turn ending freezes a container with a live session, so
+  // this is the state a demo is normally launched from. A paused container
+  // reports Running=true, so testing that alone left the cgroup frozen and the
+  // exec below could not run in it.
+  const orch = makeOrch();
+  const task = seedFrozenTask(orch);
+  const previewId = seedPreview(orch, task);
+  ctl.reset({ paused: true, running: false });
+
+  const { url } = await orch.launchPreview({ taskId: task.id, previewId });
+
+  assert.equal(url, `http://127.0.0.1:${HOST_PORT}/`);
+  assert.deepEqual(ctl.calls, [`unpause ${task.container}`, 'exec bun run dev']);
+});
+
 test('the human’s setting overrides the default timeout', () => {
   assert.equal(makeOrch().containerIdleTimeoutMs(), 7200 * 1000);
   assert.equal(makeOrch({ containerIdleTimeoutSec: '60' }).containerIdleTimeoutMs(), 60_000);

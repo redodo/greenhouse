@@ -5253,7 +5253,22 @@ export class Orchestrator extends EventEmitter {
     // the clone already exists; it does NOT exec `claude`, so the session stays
     // parked). Only if it's frozen — a container left running by an earlier
     // launch is reused as-is so we never interrupt a turn that might be using it.
-    if (!(await isRunning(task.container))) {
+    //
+    // "Frozen" is two states, not one, and *paused* has to be tested first: a
+    // paused container is suspended rather than stopped, so it reports
+    // Running=true and `isRunning` alone falls straight through to "already
+    // running" below — leaving the cgroup frozen, so the `podman exec -d` that
+    // starts the demo can't run in it and the launch dies 45s later at the
+    // health check. That is the state a container is normally in when the human
+    // opens the review (runTurn freezes with `pause` while the claude session is
+    // alive), so the first launch of a demo failed unless something had thawed
+    // the container first — an app restart, a checks run, a terminal. Unpause
+    // takes precedence, exactly as it does in ensureContainer, and for the same
+    // reason runTaskChecks unpauses before it execs.
+    if (await isPaused(task.container)) {
+      this.logPreview(taskId, 'container paused — unpausing before the demo command');
+      await unpause(task.container).catch(() => {});
+    } else if (!(await isRunning(task.container))) {
       if (task.host_port_base == null) {
         // LEGACY container: created before the fixed-host-port change, so its
         // preview range was published on EPHEMERAL host ports that podman does

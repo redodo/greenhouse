@@ -44,9 +44,12 @@ agent turn (WORKING)                      human (AWAITING_REVIEW)
 Two facts about the sandbox lifecycle drive the whole design (see
 [`container-sandbox.md`](./container-sandbox.md) §9 and [`mcp-contract.md`](./mcp-contract.md) §2):
 
-1. **The container is frozen (`podman stop`) the moment a task enters review**,
-   and the agent isn't running then — so *nothing is listening* during review
-   unless we explicitly bring it back.
+1. **The container is frozen the moment a task enters review**, and the agent
+   isn't running then — so *nothing is listening* during review unless we
+   explicitly bring it back. Frozen is two states, not the one this line used to
+   claim: `podman pause` while the task's claude session is still warm (the
+   normal case, and the one a demo is usually launched from), `podman stop`
+   otherwise. Both have to be thawed, and differently — see §4.
 2. **Published ports can only be set at `podman run` time.** A frozen container
    can't gain a `-p` mapping on thaw, and Adopt/Merge destroy it entirely.
 
@@ -104,6 +107,9 @@ localhost bind (the port never answers) and says so.
 
 - `launchPreview({taskId, previewId})`: refuse if the task was adopted/merged
   (container gone); bring the container up if frozen (**never** execs `claude`);
+  where "frozen" is two states and the *paused* one has to be tested first,
+  since a paused container reports `Running=true` and would otherwise be taken
+  for a thawed one and exec'd into while its cgroup is still frozen;
   read the host port the container port maps to (`podman port`); if the port is
   already answering (a prior launch) return its URL; otherwise `podman exec -d`
   the command and poll the host port until it accepts (up to 45s) or fail with a
