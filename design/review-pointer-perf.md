@@ -1,156 +1,198 @@
 # Pointer cost in the review diff
 
 A profile taken while scrolling a Files-changed diff and moving the mouse over it
-reported **INP 784ms ("poor")**, CLS 0.03 (good), LCP absent. This is what that
-turned out to be, what changed, and the two larger things it uncovered that
-deliberately did *not* change.
+reported **INP 784ms ("poor")**, CLS 0.03 (good), LCP absent.
 
-The trace referenced in the request (`/context/Desktop/Trace-20260807T143258.json`)
-was not in the mount, so none of this reads it. Everything below was measured
-from scratch with **[`app/scripts/bench-hover.sh`](../app/scripts/bench-hover.sh)**,
-added for this: the real `ReviewView` over a 12-file / 4160-line synthetic diff
-(one file carrying 1300 of those lines) in the same `.detail` scroller
-`RequestDetail` provides, driven headlessly through the same Xvfb + CDP mechanism
-as the other `bench-*.sh` scripts. It bundles React's **production** build, since
-what several of these phases measure is reconciliation.
+This doc was first written without the trace: it was not in the mount, so the
+first pass measured a reconstruction instead and shipped one fix off it. The
+trace has since been read. **It disagrees with that first pass on both of the
+things that matter**, so the reading comes first here and the reconstruction
+second, as the cautionary tale it turned out to be.
 
 ## First, what INP is and isn't
 
 INP counts **clicks, taps and key presses**. It never counts `mousemove`, `wheel`
 or scroll. So a janky-feeling scroll-and-hover does not produce a bad INP
-directly — it produces one *indirectly*, as input delay on whatever click lands
-while the main thread is busy. That reframes the search: find what blocks the main
-thread during pointer movement, and find what a click itself costs.
+directly; it produces one indirectly, as input delay on whatever click lands
+while the main thread is busy. That reframes the search: find what blocks the
+main thread during pointer movement, and find what a click itself costs. This
+part of the first pass was right and is unchanged.
 
-## Finding 1 — every pointer sample paid for two caret hit tests (fixed)
+The filed trace carries no `EventTiming` events at all, so the 784ms itself
+cannot be re-derived from it; only one `MouseDown` happened in the whole
+recording. What the trace does carry is every frame of main-thread work behind
+it, which is the part worth reading.
 
-`document.caretRangeFromPoint` is how `columnAtPoint` (`lsp-peek.tsx`) turns a
-pointer position into a column in a code line. It is a hit test, so it flushes
-layout: **~2.8ms per call** over this diff. A CPU profile of a pointer sweep put
-it at **58% of all main-thread time** (814ms of 1400ms), with nothing else within
-an order of magnitude of it.
+## What the trace says
 
-It ran **twice per sample**. `updateResolvableHighlight` resolved the identifier
-under the pointer, then — on the common cache-warm path — called
-`updateTokenHighlight`, which resolved it again from the same point to reach the
-same answer. The debounced-lookup callback did the same thing a third time, 120ms
-later, at coordinates that were stale by then.
+`Trace-20260807T143258.json`, 11.4s of a real session: a wheel fling down a diff
+for the first ~6s, then the pointer moving over it for the rest. Renderer main
+thread **busy 3206ms of 11411ms (28%)**, 72 dropped frames, 239 `MouseMove` and
+184 `MouseWheel` events, **41,646 DOM nodes / 41,566 layout objects**.
 
-Two changes, both in `lsp-peek.tsx`:
+Self time (children subtracted) by pipeline stage:
 
-- The drawing half is split out as `paintTokenHighlight(span, id)`, so a caller
-  that already has the identifier paints it instead of re-deriving it. One hit
-  test per sample, exactly. `updateTokenHighlight` (resolve *and* paint) had no
-  callers left after that and is gone; `updateResolvableHighlight` is now the
-  single hover entry point.
-- `codeGestures`' `onMouseMove` reads the point off the event synchronously but
-  **defers the work to one `requestAnimationFrame`**, keeping only the most recent
-  sample. The only output is where one highlight box sits when the frame paints, so
-  every sample but the last is invisible. Same shape, and the same reason, as the
-  rAF-coalesced scroll listener in `RequestDetail.tsx`. `hideTokenHighlight` cancels
-  a queued sample, so a pointer that has left cannot have the box painted back on
-  behind it.
+| stage | self | share of busy | count |
+|---|---|---|---|
+| Paint | 868ms | 27% | 263 |
+| HitTest | 611ms | 19% | 543 |
+| PrePaint | 580ms | 18% | 973 |
+| RunTask (own overhead) | 276ms | 9% | 2203 |
+| **FunctionCall (all app JS)** | **129ms** | **4%** | 5836 |
+| UpdateLayoutTree | 127ms | 4% | 796 |
+| Layerize | 127ms | 4% | 438 |
+| Layout | 84ms | 3% | 46 |
+
+The shape of that is the whole answer: **this profile is rendering-pipeline
+bound, not script bound.** Paint + PrePaint + HitTest alone are 64% of every
+busy millisecond, over a 41.6k-node tree that is not virtualised. All JS the app
+runs is 4%.
+
+Two more splits matter.
+
+**The hit tests are mostly not ours.** Of 611ms of `HitTest`, **561ms over 450
+calls is Chromium's own event-target hit test**, run once per input event before
+any listener is invoked, at ~1.25ms each because the tree is that big. Only
+**50ms over 93 calls** is the app's `caretRangeFromPoint`. Counting the forced
+style/layout/pre-paint flush that call drags with it, the CPU profile puts
+`caretRangeFromPoint` at **181ms self, 5.6% of main-thread busy time**.
+
+**Scrolling is the expensive half, not hovering.**
+
+| phase | busy | of wall |
+|---|---|---|
+| wheel fling, 0-6s | 2375ms | **40%** |
+| pointer moving, 6-11.4s | 831ms | 15% |
+
+## Verdict on the first pass
+
+| first pass said | the trace says |
+|---|---|
+| **1.** Every pointer sample ran `caretRangeFromPoint` twice; 58% of main-thread time. Fixed in `f503e0f`. | The double **never fired**: all **93 of 93** `react-mousemove` dispatches did exactly **one** hit test, on the pre-fix code the trace was recorded against. The one remaining call is 5.6% of busy time, not 58%. |
+| **2.** One scroll issues 36,000 LSP round trips. Suggested as follow-up. | Neither `warmResolvable` nor `ensureResolvable` appears anywhere in the CPU profile; no prefetch work reached the main thread in these 11.4s. The volume is real (it is counted, not estimated) but its cost is not on this thread, so this trace neither confirms nor refutes it. |
+| **3.** A click re-renders the clicked file's whole line table. Suggested as follow-up. | Not exercised: **one** `MouseDown` in the recording, and no React render frames in the profile at all. |
+| **"Scrolling was never the problem."** | Wrong, and backwards. The scroll phase is 2.9x the busy time of the pointer phase. |
+
+### Why the reconstruction was wrong
+
+`bench-hover.tsx`'s stubbed `lspQuery` answered `{status:'ok', locations:[…]}`
+for **every position in every file**. The doubled hit test only happens on
+`updateResolvableHighlight`'s `cached === true` branch, so a stub that resolves
+everything makes a branch that is per-file-type in reality fire on 100% of
+samples. That single stub decision produced both the "1.9 hit tests per sample"
+figure and the 58% share.
+
+In the filed session the branch was not merely rare, it was unreachable: the
+review being scrolled is almost entirely **Markdown**, and that project's
+`.greenhouse/lsp.json` maps no language server to `.md`. Every identifier in it
+answers `no-server`, so nothing could ever be
+cached `true`, so `columnAtPoint` could never run twice.
+
+The stub now answers by extension the way `orchestrator/src/lsp.js` does, the
+synthetic diff carries a `.md` file, and a `prose-sweep` phase drives the
+pointer over it. A reconstruction that models the LSP as "everything resolves"
+is not a simplified version of the app, it is a different one.
+
+## What changed here
+
+Once the profiled session is understood as a Markdown diff, the waste is
+obvious and none of it is the hover algorithm: **for a file type the project
+configures no server for, every one of these round trips and every one of these
+hit tests is spent to learn something the file extension already decided.**
+
+`no-server` is answered synchronously from the extension in
+`orchestrator/src/lsp.js`'s `query`, before anything launches. So it is memoised
+per (tree, extension) in `lsp-peek.tsx`, and three call sites now short-circuit
+on it:
+
+- `ensureResolvable` returns `false` without a round trip.
+- `warmResolvable` queues nothing at all, and `pumpWarm` drops what is already
+  queued once the first few answers set the flag.
+- `updateResolvableHighlight` returns **before `columnAtPoint`**. That is the
+  bigger half: no token in the file can light up, so there is nothing to work
+  out about the one under the pointer, and the pointer sample stops paying a
+  forced layout for an answer it will not use.
+
+This is a memo of an answer that is already a pure function of the extension.
+It adds no staleness class the per-position `resolvableCache` beside it was not
+already assuming.
 
 ### Before / after
 
-Both columns are one paired run of the same script across the fix (`git stash`,
-re-run) — there is no reimplemented "old" pattern in the harness; every phase
-drives production. 40 frames per phase, 1400×900, ~46k DOM nodes. Frame times in
-this environment wobble by a few ms between runs, so the **hit-test counts and
-script totals are the durable numbers**; a frame average that moves by less than
-about 2ms says nothing.
+One paired run of `scripts/bench-hover.sh` across the change, both columns
+driving production. 40 frames per phase, 1400x900, 48.7k DOM nodes, a 13-file
+diff (12 `.tsx` + 1 `.md`).
 
-| phase | caret hit tests | avg frame (ms) | long frames | script (s) |
-|---|---|---|---|---|
-| `sweep:1` — pointer travelling, 1 sample/frame | 76 → **39** | 16.6 → 16.8 | 18 → 22 | 0.21 → **0.21** |
-| `sweep:4` — same, 4 samples/frame | 295 → **39** | 35.3 → **16.7** | 40 → **22** | 0.85 → **0.22** |
-| `dwell:1` — pointer inside one identifier | 80 → **40** | 16.4 → 16.1 | 9 → 13 | 0.32 → **0.24** |
-| `dwell:4` — same, 4 samples/frame | 320 → **40** | 17.7 → **16.2** | 22 → **12** | 0.68 → **0.25** |
-| `scroll` — fling, pointer off the code (control) | 0 → 0 | 16.8 → 18.0 | 10 → 26 | 0.006 → 0.006 |
-| `scroll-sweep:1` — fling with the pointer on the code | 62 → **17** | 24.8 → 27.5 | 40 → 40 | 0.012 → 0.12 |
+| | before | after |
+|---|---|---|
+| `lspQuery` calls issued by one scroll through the diff | 39,000 | **36,008** |
+| `prose-sweep:1` caret hit tests (40 samples) | 37 | **0** |
+| `prose-sweep:1` script (s / 40 frames) | 0.071 | **0.011** |
+| `prose-sweep:1` task duration (s) | 0.194 | **0.143** |
+| `sweep:1` hit tests, served `.tsx` (control) | 39 | 39 |
+| `dwell:1` hit tests, served `.tsx` (control) | 40 | 40 |
 
-Clicks are untouched by it, as expected — worst click 48.6ms → 47.6ms, and INP over
-five real clicks 96ms → 88ms (72ms on a later run; five interactions is a small
-sample). See finding 3 for why.
+The 3,000 queries a `.md` file used to issue collapse to **8**, the few in
+flight before the first answer lands. The controls are unchanged by
+construction: a file whose language *does* have a server takes exactly the path
+it did.
 
-Read honestly, that says:
+Against the filed trace, the parts this removes are the 181ms of
+`caretRangeFromPoint` (5.6% of busy time, since every hovered file there was
+Markdown) and prefetch traffic that never showed on this thread. It does not
+touch the 64%.
 
-- **The hit-test halving is unconditional**: 1.9 → 1.0 per sample at every rate.
-  It buys back ~2.8ms of a 16.7ms frame budget.
-- **The coalescing matters when samples arrive in bursts** — 35.3ms → 16.7ms per
-  frame, i.e. every frame dropped versus about half. How often that happens in
-  the app is bounded by something outside our control: Chromium coalesces
-  continuous input, and a real mouse delivers roughly **one** `mousemove` per frame
-  while the main thread keeps up. Driving 205 pointer samples through the browser's
-  own input pipeline landed **9** of them on the page. So `sweep:1` is the everyday
-  case and `sweep:4` is the frame-after-a-long-frame case; the coalescer makes the
-  cost per *frame* by construction rather than by relying on that policy.
-- **Scrolling was never the problem.** The scroll control costs 0.006s of script
-  over 40 frames. The frame-time wobble in the two scroll rows is this
-  environment's software rasterizer (headless, `--disable-gpu`), which is
-  paint-bound at ~16.7ms regardless; those two rows carry no signal beyond their
-  hit-test counts.
+## What the trace points at next, and why it is not done here
 
-## Finding 2 — one scroll through a diff issues 36,000 LSP round trips (not fixed)
+**Paint, PrePaint and hit test over an unvirtualised diff.** Every file in the
+review renders every one of its lines: 41,646 nodes, 41,566 layout objects, and
+the listener count still climbing (4351 to 4931) across the recording as more
+files scroll in. Each paint is 3.3ms; Chromium's own per-input hit test is
+1.25ms *before* a listener runs. Neither is something the app spends time in,
+which is exactly why no amount of tuning JS moves them. The levers are
+`content-visibility: auto` with `contain-intrinsic-size` on off-screen files, or
+real row virtualisation.
 
-`warmResolvable` (`lsp-peek.tsx`) prefetches "does the language server resolve
-this?" for **every identifier position on every line of every file the reviewer
-scrolls past**, and `ensureResolvable` asks for `definition` *and* `references` at
-each one. Capped at 1500 positions per file, which this diff hits in every file:
+That is a restructure of the centre of the review view with real trade-offs
+(find-in-page, scroll anchoring, the sticky file headers, comment anchoring), so
+it is filed as a suggestion rather than smuggled in under a performance patch.
+Findings 2 and 3 from the first pass stay filed too, unrefuted but unmeasured
+here.
 
-    12 files × 1500 positions × 2 queries = 36,000
+## Reading notes for the next profile
 
-Counted, not estimated — the harness's stub records them.
+- The recording is against the **Vite dev server** (`localhost:5173`), so React
+  is its development build. That inflates script time, which was only 4% anyway.
+- `Trace-*.json` from DevTools carries `Screenshot` events. Decoding a couple
+  (`args.snapshot` is base64 JPEG) tells you what was on screen, and here that
+  was the fact the whole reading turned on.
+- A CPU profile whose top entry is `(program)` at 26% against `(idle)` at 71% is
+  telling you the same thing this one did: the time is in the renderer's own
+  pipeline, and the function list will not show it to you.
 
-In the app each of those is an IPC hop to the orchestrator, a `podman exec` into
-the project's LSP container and a real tsserver request, `references` being a
-project-wide search. The harness answers them in-process, so it can honestly
-report the *count* and nothing else — but a renderer chewing through a stream of
-that many replies while you scroll is a very plausible source of the input delay
-INP was reporting, and it is the largest single thing in here by a wide margin.
+## The reconstruction, for the record
 
-Left alone on purpose: how eagerly to warm is a latency-versus-load policy with a
-real trade-off on both sides (the gate exists so a token only lights up when it is
-genuinely clickable, and the prefetch exists so that gate isn't felt as lag).
-That is the human's call, not a detail to change under a performance fix — see
-[`asking-first.md`](./asking-first.md). Filed as a suggestion instead.
+Everything above the verdict replaces what this doc used to lead with. The
+harness itself stays and is still the right tool: **[`app/scripts/bench-hover.sh`](../app/scripts/bench-hover.sh)**
+mounts the real `ReviewView` over a synthetic review-sized diff in the same
+`.detail` scroller `RequestDetail` provides, driven headlessly through the same
+Xvfb + CDP mechanism as the other `bench-*.sh` scripts, on React's **production**
+build. What it got wrong was one stub, and the lesson generalises past this
+change: a harness that stubs an external service decides, in that stub, which
+branches of the code under test are hot. Check that decision against a real
+session before quoting a percentage off it.
 
-## Finding 3 — a click in the diff re-renders that file's whole table (not fixed)
-
-Clicking an identifier sets `sheet` state inside `FileDiff`, and pressing a line's
-`+` sets `drag`. Both re-run `renderLine` for every line of that file, and nothing
-can bail out of it: `gestures(l, side)` hands each row a **freshly allocated**
-`lsp` object per render, and `CodeCell` is not memoized.
-
-Measured as script time per click, 5 clicks per file:
-
-| clicked file | rendered lines | script (s / 5 clicks) | median click (ms) |
-|---|---|---|---|
-| `module_0` | 1300 | 0.119 | 25.9 |
-| `module_5` | 260 | 0.024 | 23.9 |
-
-So roughly **+20ms of reconciliation per 1000 changed lines in the clicked file**,
-on top of a ~24ms floor for the gesture itself that doesn't scale at all. Real, and
-scaling the wrong way, but an order of magnitude short of 784ms at this size.
-
-The fix is a restructure of the diff's row renderer (a memoized row component with
-referentially stable per-line handlers, or lifting `sheet` out of `FileDiff` so the
-peek doesn't touch the table at all). That is more than a performance patch should
-quietly do to the centre of the review view, so it is filed as a suggestion too.
-
-## What this does not claim
-
-784ms was not reproduced. This environment is headless with a software
-rasterizer, against a synthetic diff and a stubbed `window.api` — no orchestrator,
-no container, no tsserver. Findings 1 and 3 are measured here end to end; finding
-2 is a counted volume whose real cost lives entirely on the other side of the IPC
-boundary this harness replaces. If the number is still poor after finding 1 lands,
-finding 2 is where to look next, and the trace file would settle it in one reading.
+The fix the first pass shipped (`f503e0f`) is still in place and still correct
+on a served file: `paintTokenHighlight` splits the drawing half out so a caller
+holding the identifier does not re-derive it, and `codeGestures`' `onMouseMove`
+is coalesced onto one animation frame. It is just much smaller than it was
+reported to be, and on a `.md` file the short-circuit above now skips the path
+entirely.
 
 ## Still on the table
 
-- `dwell:1` still spends one hit test per frame (~2.8ms) for a pointer sitting
-  *inside* the token that is already highlighted, where nothing can have changed.
-  Short-circuiting on the cached token rect would remove it, but the rect goes
-  stale on scroll, so it needs an invalidation story — not worth it until the two
-  findings above are settled.
+`dwell:1` on a **served** file still spends one hit test per frame (~2.8ms) for
+a pointer sitting inside the token that is already highlighted, where nothing
+can have changed. Short-circuiting on the cached token rect would remove it, but
+the rect goes stale on scroll, so it needs an invalidation story. Worth
+noticeably less than the paint work above.
