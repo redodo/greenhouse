@@ -28,7 +28,8 @@ import CommentBox from './comment-box';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
-import { loadComposerDraft, saveComposerDraft } from './composer-draft';
+import { saveComposerDraft } from './composer-draft';
+import ConversationComposer from './ConversationComposer';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -602,24 +603,6 @@ function ContextDirsBadge({ dirs }: { dirs: string[] }): React.ReactElement {
   );
 }
 
-// Footnote under the reply box: how much context the task's Claude Code session
-// is holding right now — what the agent will resume the next turn with, so a
-// reply that depends on it still remembering the work isn't sent blind. Nothing
-// to show before the first turn has run (0), and nothing to show for a session
-// that no longer exists, which is the same case: an integrated task's row keeps
-// its last value, but its composer is gone with the lifecycle.
-export function AgentContextSize({ tokens }: { tokens: number }): React.ReactElement | null {
-  if (tokens <= 0) return null;
-  return (
-    <p
-      className="composer-context"
-      title={`${tokens.toLocaleString()} tokens in the agent's Claude Code session — its last request's whole prompt. Shrinks when the session compacts.`}
-    >
-      Current agent context size: {fmtTokens(tokens)} tokens
-    </p>
-  );
-}
-
 // Inline base-branch editor for the subhead: click the `base:` badge to swap it
 // for this branch-autocomplete input (same widget as the compose forms). Commit
 // on Enter / choosing a suggestion / blur; Escape cancels. A single-shot
@@ -858,18 +841,10 @@ export default function RequestDetail({
   // Gates fetching the project and showing its badge next to the title.
   standalone?: boolean;
 }): React.ReactElement {
-  const [answer, setAnswer] = useState(() => loadComposerDraft(task.id));
+  // The reply text itself lives in ConversationComposer, not here: it changes
+  // on every keystroke, and this pane is not what a keystroke should re-render.
+  // Its attachment strip stays here, because the drawing sink below needs it.
   const answerAttach = useAttachments();
-  // Every edit of the composer is written through, so an unmount (another
-  // request selected, the popout closed, the app quit) can't take it with it.
-  // Written here rather than in an effect on `answer`: on a task switch the
-  // effect would still be holding the previous task's text and would save it
-  // under the new task's key.
-  const editAnswer = (md: string) => {
-    setAnswer(md);
-    saveComposerDraft(task.id, md);
-  };
-  const [sending, setSending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // Which activity box the side sheet is showing, as a *key* rather than a
@@ -1153,7 +1128,6 @@ export default function RequestDetail({
 
   // reset transient state when switching tasks
   useEffect(() => {
-    setAnswer(loadComposerDraft(task.id));
     answerAttach.clear();
     setConfirmingDelete(false);
     setSheetKey(null);
@@ -1450,11 +1424,6 @@ export default function RequestDetail({
   const pendingComments = meta?.pending ?? 0;
   const composerMode: 'answer' | 'review' | null =
     task.lifecycle === 'CLARIFYING' ? 'answer' : task.lifecycle === 'AWAITING_REVIEW' ? 'review' : null;
-  const canSend =
-    composerMode === 'review'
-      ? !!answer.trim() || pendingComments > 0 || !answerAttach.isEmpty
-      : !!answer.trim() || !answerAttach.isEmpty;
-
   // Where a drawing edited in this pane goes when the human hits "Copy to
   // message" — this composer's own attachment strip (drawing.tsx). Null while
   // the turn is the agent's and there is no compose box on screen: the editor
@@ -1464,21 +1433,6 @@ export default function RequestDetail({
     () => (composerMode ? { put: answerAttach.put } : null),
     [composerMode, answerAttach.put],
   );
-
-  const sendMessage = async () => {
-    if (!composerMode || !canSend) return;
-    setSending(true);
-    try {
-      const body = answerAttach.withAttachments(answer);
-      if (composerMode === 'answer') await window.api.answerClarification(task.id, body);
-      else await window.api.submitReview(task.id, body || undefined);
-      playActionSound('newComment');
-      editAnswer('');
-      answerAttach.clear();
-    } finally {
-      setSending(false);
-    }
-  };
 
   const saveTitle = async () => {
     const t = titleDraft.trim();
@@ -1800,31 +1754,14 @@ export default function RequestDetail({
 
               {/* replying hands the turn back to the agent */}
               {!conversationLoading && composerMode && (
-                <section className="convo-composer">
-                  <CommentBox
-                    minRows={3}
-                    placeholder={
-                      composerMode === 'answer'
-                        ? 'Answer the agent… (drop a file or paste a screenshot to attach)'
-                        : 'Reply to the agent… sends any pending review comments and hands it the turn'
-                    }
-                    value={answer}
-                    attach={answerAttach}
-                    onChange={editAnswer}
-                  />
-                  <div className="clarify-actions">
-                    <button className="primary" onClick={sendMessage} disabled={sending || !canSend}>
-                      {sending
-                        ? 'Sending…'
-                        : composerMode === 'answer'
-                          ? 'Send answers'
-                          : pendingComments > 0
-                            ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
-                            : 'Reply'}
-                    </button>
-                  </div>
-                  <AgentContextSize tokens={task.context_tokens} />
-                </section>
+                <ConversationComposer
+                  key={task.id}
+                  taskId={task.id}
+                  mode={composerMode}
+                  attach={answerAttach}
+                  pendingComments={pendingComments}
+                  contextTokens={task.context_tokens}
+                />
               )}
             </div>
             </DrawingSinkProvider>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
-import { AgentContextSize } from './RequestDetail';
+import { AgentContextSize } from './ConversationComposer';
 
 // The context-size footnote under the reply box. It reports a *level* (the
 // session's current context), not a running total, so 0 means "no session has
