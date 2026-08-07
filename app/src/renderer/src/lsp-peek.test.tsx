@@ -178,6 +178,61 @@ describe('ensureResolvable', () => {
     expect(api.lspQuery.mock.calls.length).toBe(2);
   });
 
+  // `no-server` is decided from the extension alone, before anything launches
+  // (orchestrator/src/lsp.js `query`), so it is the one answer that generalises
+  // from one position to every position in every file of that type. Asking per
+  // position instead is what made a Markdown diff cost 3000 round trips it could
+  // never learn anything from. See design/review-pointer-perf.md.
+  // The no-server memo is keyed by (tree, extension) and, like resolvableCache
+  // beside it, lives for the session, so each of these takes its own taskId
+  // rather than depending on running before the others.
+  it('asks once per extension for a language with no server, not once per position', async () => {
+    const api = installApi();
+    const src = { kind: 'task' as const, taskId: 'no-server-1' };
+    api.lspQuery.mockResolvedValue({ status: 'no-server', ext: '.md' } as LspResult);
+    await expect(ensureResolvable(src, 'docs/a.md', 1, 0)).resolves.toBe(false);
+    const afterFirst = api.lspQuery.mock.calls.length;
+    expect(afterFirst).toBe(2); // one definition + one references
+    // A different position, a different line, and a different .md file entirely.
+    await expect(ensureResolvable(src, 'docs/a.md', 1, 7)).resolves.toBe(false);
+    await expect(ensureResolvable(src, 'docs/a.md', 40, 2)).resolves.toBe(false);
+    await expect(ensureResolvable(src, 'design/b.md', 3, 0)).resolves.toBe(false);
+    expect(api.lspQuery.mock.calls.length).toBe(afterFirst);
+  });
+
+  it('keeps a served extension unaffected by another one having no server', async () => {
+    const api = installApi();
+    const src = { kind: 'task' as const, taskId: 'no-server-2' };
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string; file: string }): Promise<LspResult> =>
+      Promise.resolve(
+        p.file.endsWith('.md')
+          ? ({ status: 'no-server', ext: '.md' } as LspResult)
+          : ({
+              status: 'ok',
+              kind: p.kind,
+              locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }],
+            } as LspResult),
+      ),
+    );
+    await expect(ensureResolvable(src, 'docs/c.md', 1, 0)).resolves.toBe(false);
+    await expect(ensureResolvable(src, 'src/served.ts', 1, 0)).resolves.toBe(true);
+  });
+
+  it('warms nothing for a file whose type already answered no-server', async () => {
+    const api = installApi();
+    const src = { kind: 'task' as const, taskId: 'no-server-3' };
+    api.lspQuery.mockResolvedValue({ status: 'no-server', ext: '.md' } as LspResult);
+    await ensureResolvable(src, 'docs/seed.md', 1, 0);
+    const afterSeed = api.lspQuery.mock.calls.length;
+    const cancel = warmResolvable(src, 'docs/other.md', [
+      { line: 1, text: 'a paragraph of prose with several identifier shaped words' },
+      { line: 2, text: 'and another one just like it right here' },
+    ]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.lspQuery.mock.calls.length).toBe(afterSeed);
+    cancel();
+  });
+
   it('queries a different token independently (no cross-token cache collision)', async () => {
     const api = installApi();
     api.lspQuery.mockImplementation((_t: string, p: { kind: string; character: number }): Promise<LspResult> =>

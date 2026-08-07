@@ -298,6 +298,33 @@ function resolveKey(source: LspSource, file: string, line: number, character: nu
   return `${treeFor(source).key}|${file}|${line}|${character}`;
 }
 
+// Per-(tree, extension) memo of `{status:'no-server'}`, the one answer that is
+// the same for every position in every file of that type. The orchestrator
+// decides it synchronously from the extension against the project's
+// `.greenhouse/lsp.json` (orchestrator/src/lsp.js `query`), before it launches
+// anything, so nothing about it can change under us that the per-position
+// `resolvableCache` beside it isn't already assuming stays put.
+//
+// Without this, a file type the project configures no server for still pays the
+// full prefetch: `warmResolvable` queues up to WARM_MAX_POSITIONS identifiers
+// per file and asks definition + references at each, and every one of those
+// round trips crosses the IPC boundary to be told "no server for .md" again. A
+// Markdown diff is the everyday case; see design/review-pointer-perf.md, whose
+// profile was taken scrolling exactly that.
+const noServerExts = new Set<string>();
+
+function extKey(source: LspSource, file: string): string {
+  const base = file.slice(file.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return `${treeFor(source).key}|${dot <= 0 ? base : base.slice(dot)}`;
+}
+
+// Does this file's type have a language server at all? Cheap and synchronous
+// once any one lookup in it has come back `no-server`.
+function hasNoServer(source: LspSource, file: string): boolean {
+  return noServerExts.has(extKey(source, file));
+}
+
 // Exported (alongside `identifierAt`) so the resolvability decision — the part
 // review asked for — has direct test coverage without needing to simulate
 // real layout/caret APIs jsdom doesn't implement (what the mousemove-driven
@@ -306,6 +333,9 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
   const key = resolveKey(source, file, line, character);
   const cached = resolvableCache.get(key);
   if (cached != null) return Promise.resolve(cached);
+  // Nothing in this file type resolves, and we already know it, so don't ask per
+  // position for an answer the extension alone decides.
+  if (hasNoServer(source, file)) return Promise.resolve(false);
   const pending = resolvablePending.get(key);
   if (pending) return pending;
   const pos = { file, line: line - 1, character }; // 0-based for the LSP, like every other query call site
@@ -316,11 +346,13 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
     // A `note` counts as resolvable too: "defined in a dependency this tree
     // doesn't have" is an answer worth opening the peek for, and withholding the
     // affordance would look like the identifier simply isn't known.
-    .then(
-      ([d, r]) =>
+    .then(([d, r]) => {
+      if (d.status === 'no-server' && r.status === 'no-server') noServerExts.add(extKey(source, file));
+      return (
         (d.status === 'ok' && ((d.locations?.length ?? 0) > 0 || !!d.note)) ||
-        (r.status === 'ok' && (r.locations?.length ?? 0) > 0),
-    )
+        (r.status === 'ok' && (r.locations?.length ?? 0) > 0)
+      );
+    })
     .catch(() => false);
   resolvablePending.set(key, p);
   p.then((ok) => {
@@ -350,6 +382,14 @@ export function updateResolvableHighlight(
   x: number,
   y: number,
 ): void {
+  // No server for this file type means no token in it can ever light up, so
+  // there is nothing to work out about the one under the pointer. Bail before
+  // `columnAtPoint`: that caret hit test flushes layout and is the single most
+  // expensive thing a pointer sample does (design/review-pointer-perf.md).
+  if (hasNoServer(source, file)) {
+    hideTokenHighlight();
+    return;
+  }
   const col = columnAtPoint(span, x, y);
   const text = span.textContent ?? '';
   const id = col == null ? null : identifierAt(text, col, file);
@@ -449,6 +489,10 @@ function pumpWarm(): void {
     if (item.token.cancelled) continue;
     // Already known (warmed or hovered earlier) — nothing to fetch.
     if (resolvableCache.has(resolveKey(item.source, item.file, item.line, item.character))) continue;
+    // The first few positions of a server-less file type answer `no-server` and
+    // set the flag; this drops the rest of its queue rather than draining
+    // thousands of items that each already know their answer.
+    if (hasNoServer(item.source, item.file)) continue;
     warmActive++;
     // ensureResolvable fills resolvableCache and dedupes against any in-flight
     // hover for the same token, so this is pure cache-warming, never a
@@ -476,6 +520,9 @@ export function warmResolvable(
   lines: { line: number; text: string }[],
 ): () => void {
   const token: WarmToken = { cancelled: false };
+  // A second .md file in the same review costs nothing at all: the first one
+  // already learned the project has no server for it.
+  if (hasNoServer(source, file)) return () => {};
   let queued = 0;
   for (const { line, text } of lines) {
     for (const character of identifierStarts(text, file)) {
