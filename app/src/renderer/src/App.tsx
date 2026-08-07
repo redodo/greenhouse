@@ -501,7 +501,9 @@ const RequestRow = React.memo(function RequestRow({
 }): React.ReactElement {
   // The row itself is `ListRow` (list-row.tsx), shared with the GitHub PRs page —
   // what's here is only what makes a *request* row: its lifecycle dot, the
-  // untitled-draft placeholder, and which timestamp it shows.
+  // untitled-draft placeholder, and which timestamp it shows. No `title2`: a
+  // tooltip on every row that only restates the standard Ctrl/⌘- or middle-click
+  // popout gesture is noise hovering over the list you actually want to read.
   return (
     <ListRow
       id={taskDomId(t.id)}
@@ -515,7 +517,6 @@ const RequestRow = React.memo(function RequestRow({
       selected={isSelected}
       exiting={exiting}
       noAnim={noAnim}
-      title2="Ctrl/⌘-click or middle-click to open in a new window"
       onSelect={() => onSelect(t.id)}
       onOpenWindow={() => onOpenWindow(t.id)}
       onContextMenu={(e) => onContextMenu(t.id, e)}
