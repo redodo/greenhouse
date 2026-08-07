@@ -28,11 +28,14 @@
 export type Pt = { x: number; y: number };
 
 // The node's bottom-centre (12px row pad + 14px node radius across; 28px node
-// tall) and the peek box's left edge 14px below its top — clear of the box's 10px
-// rounded corner. Fixed, so however wild the middle gets, the line always attaches
-// the same way at both ends.
+// tall) and the peek box's left edge 19px below its top — the middle of the box's
+// first row when the agent's thought there is one line (a 36px thought card under
+// the box's 1px border, measured in the app), so the line reads as running into
+// the box rather than clipping its top corner. The box grows past that, but the
+// attachment stays put: measured once, not recomputed per render. Fixed, so
+// however wild the middle gets, the line always attaches the same way at both ends.
 export const PATH_START: Pt = { x: 26, y: 28 };
-export const PATH_END: Pt = { x: 50, y: 50 };
+export const PATH_END: Pt = { x: 50, y: 55 };
 
 // Where the curve may wander: the gutter left of the indented peek box (which
 // paints over the connector, hence maxX at the box's own edge) and below the node
@@ -248,8 +251,8 @@ function promising(walked: Pt[]): boolean {
 // one acceptable candidate every five tries, reaching this is a one-in-many-
 // millions event rather than a fallback anyone will see.
 export const FALLBACK: Route = {
-  d: 'M26 28 C24 34 19 36 18 43 C17 49 24 52 31 50 C38 48 42 46 50 50',
-  length: 54.5,
+  d: 'M26 28 C24 34 19 36 18 43 C17 49 24 52 31 50 C38 48 42 49 50 55',
+  length: 55.4,
 };
 
 export type Route = { d: string; length: number };
