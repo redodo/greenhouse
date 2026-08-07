@@ -1,6 +1,13 @@
 // The project chalkboard's data model and geometry — Chalkboard.tsx is the
 // canvas, the input handling and the chalk texture on top of it.
 //
+// Named `chalkboard-model` rather than the obvious `chalkboard`: esbuild matches
+// directory entries case-INsensitively (it resolves the import and only warns
+// with `different-path-case`), so a `chalkboard.ts` next to a `Chalkboard.tsx`
+// makes `./chalkboard` resolve to the component — every scripts/ capture harness
+// that bundles App.tsx then fails to build with "no matching export". Vite/rollup
+// resolve it correctly, so `bun run build` never noticed.
+//
 // Everything here is in BOARD coordinates: the unbounded slate a middle-drag
 // moves the viewport across, not pixels on screen. It's worth its own module for
 // two reasons. This is the shape that gets persisted per project (one JSON blob

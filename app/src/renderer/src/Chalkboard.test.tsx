@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Chalkboard from './Chalkboard';
-import { CHALK_W, ERASER_R, parseBoard, serializeBoard, type Board } from './chalkboard';
+import { CHALK_W, ERASER_R, parseBoard, serializeBoard, type Board } from './chalkboard-model';
 
 // The project chalkboard as a component: which button does what, when the wipe
 // button and the pane's guidance are on screen, and what reaches the project's

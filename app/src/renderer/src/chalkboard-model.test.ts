@@ -15,7 +15,7 @@ import {
   startStroke,
   zoomAbout,
   type Stroke,
-} from './chalkboard';
+} from './chalkboard-model';
 
 // The chalkboard's geometry and stored format (Chalkboard.tsx is the canvas on
 // top of it). Erasing is the part worth pinning down: a sweep cuts strokes

@@ -15,7 +15,7 @@ import {
   zoomAbout,
   type Board,
   type Stroke,
-} from './chalkboard';
+} from './chalkboard-model';
 
 // The project chalkboard: what the detail pane is when no request is selected.
 // Left-drag draws, right-drag rubs out (a duster of fixed screen size, see
