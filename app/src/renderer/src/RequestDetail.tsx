@@ -28,6 +28,7 @@ import CommentBox from './comment-box';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
+import { loadComposerDraft, saveComposerDraft } from './composer-draft';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -857,8 +858,17 @@ export default function RequestDetail({
   // Gates fetching the project and showing its badge next to the title.
   standalone?: boolean;
 }): React.ReactElement {
-  const [answer, setAnswer] = useState('');
+  const [answer, setAnswer] = useState(() => loadComposerDraft(task.id));
   const answerAttach = useAttachments();
+  // Every edit of the composer is written through, so an unmount (another
+  // request selected, the popout closed, the app quit) can't take it with it.
+  // Written here rather than in an effect on `answer`: on a task switch the
+  // effect would still be holding the previous task's text and would save it
+  // under the new task's key.
+  const editAnswer = (md: string) => {
+    setAnswer(md);
+    saveComposerDraft(task.id, md);
+  };
   const [sending, setSending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1143,7 +1153,7 @@ export default function RequestDetail({
 
   // reset transient state when switching tasks
   useEffect(() => {
-    setAnswer('');
+    setAnswer(loadComposerDraft(task.id));
     answerAttach.clear();
     setConfirmingDelete(false);
     setSheetKey(null);
@@ -1227,6 +1237,7 @@ export default function RequestDetail({
     setDeleting(true);
     try {
       await window.api.deleteTask(task.id);
+      saveComposerDraft(task.id, '');
       // the 'task:deleted' event clears selection in App
     } finally {
       setDeleting(false);
@@ -1462,7 +1473,7 @@ export default function RequestDetail({
       if (composerMode === 'answer') await window.api.answerClarification(task.id, body);
       else await window.api.submitReview(task.id, body || undefined);
       playActionSound('newComment');
-      setAnswer('');
+      editAnswer('');
       answerAttach.clear();
     } finally {
       setSending(false);
@@ -1799,7 +1810,7 @@ export default function RequestDetail({
                     }
                     value={answer}
                     attach={answerAttach}
-                    onChange={setAnswer}
+                    onChange={editAnswer}
                   />
                   <div className="clarify-actions">
                     <button className="primary" onClick={sendMessage} disabled={sending || !canSend}>
