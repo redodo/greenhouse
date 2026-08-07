@@ -578,6 +578,18 @@ the real handle, so the drag being measured is the app's own
 a browser, with a checkbox that switches the width back to the way it used to be
 written.
 
+`bench-project-drop.sh` measures something else again: not what an interaction
+costs, but where it puts things. It drives the real app *and the real
+orchestrator* (`screenshot-project-drag.sh`'s setup — five scratch projects
+against a throwaway `HOME`), drops a nav-rail project a beat after it displaced
+a neighbour, and samples every rail item's rendered top once per animation frame
+through the round trip. What it reports per item is the size of any *backwards*
+step, the largest single-frame jump next to that item's typical one, and the
+longest stall — the shape of a handoff, which no recalc counter can see, since a
+teleport and a glide cost exactly the same. `bash scripts/bench-project-drop.sh
+[drop-after-ms]` picks how deep into the neighbour's slide the drop lands
+(default 70); `TRACE=1` prints the frames themselves.
+
 ## Checking colour contrast (headless)
 
 ```sh

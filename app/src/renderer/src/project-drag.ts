@@ -4,12 +4,14 @@
 //
 // Nothing about the rail's *rendered* order changes while the gesture runs: the
 // dragged item gets an inline offset that tracks the pointer, and every item it
-// has displaced gets a one-slot offset of its own so they slide aside. That
-// offset is the individual `translate` property, never `transform`: the lift is
-// the individual `scale`, and the individual properties compose as translate ->
-// rotate -> scale -> transform, so a `transform: translateY(120px)` under the
-// lift's `scale: 1.08` renders at 129.6px (the scale multiplies it) while
-// `translate` renders at the 120px asked for. The multiplied version drifts
+// has displaced gets a one-slot offset of its own so they slide aside. Those
+// slides are animations *added* to that offset rather than transitions to it —
+// see move() for why the difference is the whole of the drop's handoff.
+// The offset itself is the individual `translate` property, never `transform`:
+// the lift is the individual `scale`, and the individual properties compose as
+// translate -> rotate -> scale -> transform, so a `transform: translateY(120px)`
+// under the lift's `scale: 1.08` renders at 129.6px (the scale multiplies it)
+// while `translate` renders at the 120px asked for. The multiplied version drifts
 // ahead of the pointer and, worse, lands 8% off wherever the drop pins it, which
 // is a visible jump the moment the lift is let go.
 // The real order is only rewritten on drop, by the orchestrator, and comes back
@@ -63,16 +65,6 @@ const OVERSHOOT_SLACK_RATIO = 0.6;
 // takes the same time whether a reorder came from the mouse or the keyboard
 // (the mouse's is the only one on DRAG_EASE).
 const MOVE_MS = 240;
-// `.project-item`'s own pickup `scale` transition in styles.css. Every inline
-// `transition` written below is the shorthand, so it *replaces* that rule for as
-// long as it is set: without the scale part carried along, the lift snaps to
-// full size on pickup and back to nothing on the drop (visibly so at a large
-// growth, and the snap-back also jumps the item's box mid-flight, which is what
-// makes the drop's own animation look like it starts from the wrong place).
-// It runs for MOVE_MS on MOVE_MS's easing (styles.css says the same), so the
-// lift eases out on exactly the timeline the move into the new slot runs on
-// rather than finishing well ahead of it.
-const SCALE_TRANSITION = `scale ${MOVE_MS}ms ${DRAG_EASE}`;
 // A reorder renumbers the whole rail, and every renumbered project arrives as
 // its own project:updated event — so the new ranking lands as a short burst of
 // commits, with intermediate orders in between (a project momentarily sharing a
@@ -103,15 +95,15 @@ type Gesture = {
   end: () => void; // drop the window listeners + the whole-window cursor
 };
 
-// A drop whose reorder is in flight. `frozen` is where every rail item must go
-// on appearing until it lands — for the items that slid aside that is already
-// their new slot, and for the carried one it is wherever the pointer left it.
-// Re-anchoring to that as each event arrives is what keeps the rail still while
-// the new ranking trickles in; then the carried item eases from there to where
-// it really ended up.
+// A drop whose reorder is in flight. The gesture is over and the rail is already
+// playing it out — `frozen` is the top each item must keep for the duration,
+// i.e. the layout the drop *predicted*: for the items that slid aside their new
+// slot, which is where they were already going, and for the carried one the slot
+// it was let go over. Re-anchoring to that as each event arrives is what keeps
+// the rail still while the new ranking trickles in.
 type Pending = {
-  frozen: { el: HTMLElement; top: number }[];
-  el: HTMLElement; // the carried project
+  slots: Slot[];
+  frozen: number[]; // parallel to slots
   animate: boolean;
   quiet: ReturnType<typeof setTimeout> | null; // SETTLE_QUIET_MS since the last change
   giveUp: ReturnType<typeof setTimeout> | null; // COMMIT_TIMEOUT_MS since the drop
@@ -157,15 +149,65 @@ function tether(dy: number, min: number, max: number, slack: number): number {
   return dy;
 }
 
-// How far item `i` currently sits from its own slot: the carried item is wherever
-// the pointer has taken it, an item the carried one has crossed is pushed one slot
-// out of its way (up if it was crossed downwards, down if upwards), and everything
-// else hasn't moved.
-function offsetFor(g: Gesture, i: number): number {
-  if (i === g.from) return g.dy;
+// How far item `i` sits from its own slot with the carried item at `carried`: an
+// item the carried one has crossed is pushed one slot out of its way (up if it
+// was crossed downwards, down if upwards), and everything else hasn't moved.
+// `carried` is where the pointer has taken the dragged item while the gesture
+// runs, and the slot it was let go over once it has been dropped.
+function offsetFor(g: Gesture, i: number, carried: number): number {
+  if (i === g.from) return carried;
   if (i > g.from && i <= g.to) return -g.lift;
   if (i < g.from && i >= g.to) return g.lift;
   return 0;
+}
+
+// The offset an item is *rendered* with at this instant, which is not
+// necessarily the one it was last given: a neighbour displaced a moment ago is
+// still sliding there. A browser resolves the property to `<x> <y>`, animations
+// in flight folded in; an engine that computes nothing (jsdom, in the tests)
+// hands back what this file wrote, which is the same answer minus the in-flight
+// part it has no animations to run anyway.
+function shownDy(el: HTMLElement): number {
+  const parts = getComputedStyle(el).translate.split(/\s+/);
+  return parts.length > 1 ? parseFloat(parts[1]) || 0 : 0;
+}
+
+// The offset an item was last *given*, i.e. where it is on its way to.
+function baseDy(el: HTMLElement): number {
+  const parts = el.style.translate.split(/\s+/);
+  return parts.length > 1 ? parseFloat(parts[1]) || 0 : 0;
+}
+
+// The slide each rail item has in flight, if any. Keyed by the element rather
+// than kept on the gesture so that a drag starting while the previous drop is
+// still landing takes that landing over rather than stacking a second animation
+// on top of it — they are additive, so two would each add their own offset.
+const slides = new WeakMap<HTMLElement, Animation>();
+
+// Take an item to `to` — an offset from its own slot — without ever teleporting
+// it. Whatever it currently *shows*, a slide of its own still in flight
+// included, becomes the start of one animation that decays to nothing on top of
+// the new offset, rather than something the new offset is transitioned from.
+// That distinction is the whole of the drop's handoff: an additive animation
+// carries its own remaining distance, so the value underneath it can be
+// re-pointed at any moment without what is on screen moving — which is exactly
+// what anchor() has to do when the real order lands and every item's slot shifts
+// out from under a slide that is still running. A transition to an absolute
+// offset can't survive that: re-pointing it mid-flight restarts it, so the item
+// snaps back to where it had got to and travels the rest of the way a second
+// time.
+function move(s: Slot, to: number, animate: boolean): void {
+  const from = shownDy(s.el) - to;
+  slides.get(s.el)?.cancel();
+  slides.delete(s.el);
+  s.el.style.translate = to ? `0 ${to}px` : '';
+  if (!animate || Math.abs(from) < 0.5) return;
+  const slide = s.el.animate([{ translate: `0 ${from}px` }, { translate: 'none' }], {
+    duration: MOVE_MS,
+    easing: DRAG_EASE,
+    composite: 'add',
+  });
+  slides.set(s.el, slide);
 }
 
 // Which slot the dragged item would take if dropped where it is now: the
@@ -196,111 +238,78 @@ export function useProjectDrag(
   const holdFlip = useRef(false);
   const orderKey = order.join('|');
 
-  // Paint the gesture: the carried item at its tethered offset, everything
-  // between where it came from and where it would land shifted one slot out of
-  // its way, everything else left alone. The transition is inline rather than a
-  // CSS class because React owns these buttons' className (it flips `active` on
-  // them) but never their `style` — an inline style set from here therefore
-  // survives any re-render, and can be dropped again in the same breath as the
-  // reorder it stood in for, with no chance of a stylesheet transition animating
-  // that swap in the wrong direction.
-  const paint = (g: Gesture): void => {
-    for (let i = 0; i < g.slots.length; i++) {
-      const { el } = g.slots[i];
-      const dy = offsetFor(g, i);
-      // The carried item tracks the pointer 1:1: a transition on its offset
-      // would let it lag behind the cursor, so it gets the scale part only. The
-      // ones it displaces are the only things sliding.
-      el.style.transition =
-        i === g.from || !g.animate
-          ? SCALE_TRANSITION
-          : `translate ${MOVE_MS}ms ${DRAG_EASE}, ${SCALE_TRANSITION}`;
-      el.style.translate = dy || i === g.from ? `0 ${dy}px` : '';
-    }
-  };
+  // Put the rail where the gesture says it belongs, with the carried item at
+  // `carried`, and answer with the top each item then holds. `glide` is the only
+  // difference between the two callers: under the pointer the carried item is
+  // pinned to it 1:1 (an animation there would let it lag behind the cursor),
+  // and on the drop it eases into the slot it was let go over like everything
+  // else. The items it displaced are touched only when their own target changes,
+  // so a slide already in flight is never restarted — least of all by the drop,
+  // which is exactly when one is most likely to still be running.
+  //
+  // The offsets are inline styles rather than a CSS class because React owns
+  // these buttons' className (it flips `active` on them) but never their
+  // `style` — an inline style set from here therefore survives any re-render.
+  const apply = (g: Gesture, carried: number, glide: boolean): number[] =>
+    g.slots.map((s, i) => {
+      const to = offsetFor(g, i, carried);
+      if (i === g.from && !glide) s.el.style.translate = `0 ${to}px`;
+      else if (to !== baseDy(s.el)) move(s, to, g.animate);
+      return s.top + to;
+    });
 
-  // The offset an item is *rendered* with at this instant, which is not
-  // necessarily the one paint() asked for: a neighbour that was displaced a
-  // moment ago is still sliding there. A browser resolves the property to
-  // `<x> <y>`; an engine that computes nothing (jsdom, in the tests) hands back
-  // what this file wrote, which is the same answer minus the in-flight part it
-  // has no transitions to run anyway.
-  const shownDy = (el: HTMLElement): number => {
-    const parts = getComputedStyle(el).translate.split(/\s+/);
-    return parts.length > 1 ? parseFloat(parts[1]) || 0 : 0;
-  };
-
-  // Where each item appears right now — the visual layout a drop holds on to
-  // while the real ranking catches up with it. Measured, not assumed: a drop
-  // that lands while a neighbour is mid-slide would otherwise freeze it at the
-  // slot it was still travelling to, i.e. teleport it the rest of the way.
-  const freeze = (g: Gesture): Pending['frozen'] =>
-    g.slots.map((s) => ({ el: s.el, top: s.top + shownDy(s.el) }));
-
-  // Pin every item to where it currently appears, whatever the rail's layout has
-  // become underneath it. No transition on the offset: this is meant to be a
-  // no-op on screen (the scale's own easing still has to survive, see above).
+  // Pin every item to the top the drop left it heading for, whatever the rail's
+  // layout has become underneath it. Nothing on screen moves: the offset written
+  // here is exactly the layout change it cancels out, and the slides still in
+  // flight ride on top of it (see move()) rather than being restarted by it.
   const anchor = (p: Pending): void => {
-    for (const { el, top } of p.frozen) {
-      const dy = top - el.offsetTop;
-      el.style.transition = SCALE_TRANSITION;
-      el.style.translate = dy ? `0 ${dy}px` : '';
-    }
+    p.slots.forEach((s, i) => {
+      const dy = p.frozen[i] - s.el.offsetTop;
+      s.el.style.translate = dy ? `0 ${dy}px` : '';
+    });
   };
 
-  // Hand the rail back to its own layout: drop every inline style this drag
-  // wrote and animate each item from where it appears to where it now really
-  // is — a FLIP, and the reason clearing the styles is invisible. Usually only
-  // the carried item has any distance left to cover; a neighbour still sliding
-  // aside when the drop landed has the rest of its slide. Called when a reorder
-  // has landed (the item eases into its new slot), and when one is cancelled or
-  // never arrives (it eases home).
+  // Hand the rail back to its own layout. Once the reorder the drop predicted
+  // has landed, each item's own slot is already the top it is holding, so this
+  // clears nothing visible and — the point — leaves a landing still in flight
+  // alone. It is when that prediction did *not* come true (the reorder was
+  // rejected, or never arrived) that there is work here: the offsets come off
+  // and every item eases home from where it was left.
   const settle = useCallback(() => {
     const p = pending.current;
     if (!p) return;
     if (p.quiet) clearTimeout(p.quiet);
     if (p.giveUp) clearTimeout(p.giveUp);
     pending.current = null;
-    const left = p.frozen.map(({ el, top }) => ({ el, dy: top - el.offsetTop }));
-    for (const { el } of p.frozen) {
-      el.style.transition = '';
-      el.style.translate = '';
-    }
-    if (p.animate) {
-      for (const { el, dy } of left) {
-        if (Math.abs(dy) < 1) continue;
-        el.animate([{ translate: `0 ${dy}px` }, { translate: 'none' }], {
-          duration: MOVE_MS,
-          easing: DRAG_EASE,
-        });
-      }
-    }
-    setDragging(null);
+    for (const s of p.slots) if (baseDy(s.el)) move(s, 0, p.animate);
+    // useFlipMove has taken its (suppressed) snapshot of the layout the reorder
+    // brought by now, so the hold can come off: the next commit compares against
+    // that snapshot and sees no phantom move.
+    holdFlip.current = false;
   }, []);
 
   // The rail's order changed. Under a pending drop that's the reorder arriving:
   // keep everything visually still and settle once the burst of events has gone
   // quiet. Under a live drag it's something else entirely (a project created or
-  // deleted in another window), which invalidates the gesture's measurements —
-  // cancel it. Runs before paint, so nothing is ever seen mid-handoff.
+  // deleted in another window), which invalidates every measurement the gesture
+  // holds — abandon it, and hand back the items it had taken over rather than
+  // leaving the rail wedged at a layout that no longer exists. Runs before
+  // paint, so nothing is ever seen mid-handoff.
   useLayoutEffect(() => {
     const p = pending.current;
     if (!p) {
-      gesture.current?.end();
+      const g = gesture.current;
+      if (!g) return;
+      g.end();
+      for (const s of g.slots) move(s, 0, false);
+      holdFlip.current = false;
+      setDragging(null);
       return;
     }
     anchor(p);
     if (p.quiet) clearTimeout(p.quiet);
     p.quiet = setTimeout(settle, SETTLE_QUIET_MS);
   }, [orderKey, settle]);
-
-  // useFlipMove has taken its (suppressed) snapshot of the new layout by now, so
-  // the hold can come off — the next commit compares against that snapshot and
-  // sees no phantom move. A gesture still running, or a drop still waiting on its
-  // round trip, keeps it: this also runs on the commit a drag *starts*.
-  useEffect(() => {
-    if (!pending.current && !gesture.current) holdFlip.current = false;
-  }, [orderKey, dragging]);
 
   const onMouseDown = useCallback(
     (e: React.MouseEvent, id: string) => {
@@ -312,6 +321,10 @@ export function useProjectDrag(
       const slots = measure(container);
       const from = slots.findIndex((s) => s.id === id);
       if (from < 0 || slots.length < 2) return; // one project: nowhere to drag it
+      // Anything the previous drop is still landing is this gesture's now: those
+      // animations are additive (see move()), so one left running would go on
+      // adding its own offset to everything painted below.
+      for (const s of slots) slides.get(s.el)?.cancel();
       const last = slots[slots.length - 1];
       const g: Gesture = {
         id,
@@ -343,15 +356,34 @@ export function useProjectDrag(
         }
         g.dy = tether(raw, g.minDy, g.maxDy, g.slack);
         g.to = slotFor(g.slots, g.from, g.slots[g.from].top + g.dy);
-        paint(g);
+        apply(g, g.dy, false);
       };
       const onUp = () => {
         g.end();
         if (!g.moved) return;
         clicked.current = true; // the click this mouseup is about to fire is ours
+        // Let go: the lift comes off and the item eases into the slot it was
+        // dropped on *now*, not once the round trip below has come back. Nothing
+        // here needs that answer — where every item ends up follows from the
+        // gesture alone — and a drop that waits on the orchestrator is a drop
+        // that hangs in the air for as long as the round trip takes.
+        setDragging(null);
+        const carried = g.slots[g.from];
+        const frozen = apply(g, (g.to - g.from) * g.lift, true);
+        // It keeps its place above the rail until it has actually landed:
+        // `.dragging`'s z-index went with the lift, but the pass over the project
+        // it traded places with runs for MOVE_MS after that and has to happen
+        // over that project rather than under it.
+        carried.el.style.zIndex = '2';
+        const grounded = (): void => {
+          carried.el.style.zIndex = '';
+        };
+        const flight = slides.get(carried.el)?.finished;
+        if (flight) flight.then(grounded, grounded);
+        else grounded();
         pending.current = {
-          frozen: freeze(g),
-          el: g.slots[g.from].el,
+          slots: g.slots,
+          frozen,
           animate: g.animate,
           quiet: null,
           giveUp: setTimeout(settle, COMMIT_TIMEOUT_MS),

@@ -1186,7 +1186,9 @@ samp {
 }
 /* Dragged with the mouse instead (project-drag.ts): the item is picked up off
    the rail, so it rides above every other project (including the selected one)
-   until it lands. `scale` rather than a transform, since the drag carries the
+   for as long as the pointer holds it — project-drag.ts writes the same z-index
+   inline for the landing that follows the release, which this class is already
+   off for. `scale` rather than a transform, since the drag carries the
    item under the pointer with the individual `translate` property: the two
    compose instead of one clobbering the other, and in that order (translate
    applies outside scale) the lift does not multiply the offset the drag asked
@@ -1199,11 +1201,15 @@ samp {
    left margin is constant for the whole gesture and the same growth all goes
    to the right instead. */
 .project-item {
-  /* The same 240ms and curve the drag's own move uses (project-drag.ts writes
-     the identical transition inline while a gesture owns the item), so the lift
-     grows and settles on one timeline with the position instead of finishing
-     ahead of it. */
-  transition: scale 240ms var(--m3-drag-emphasized);
+  /* The same 240ms and curve the drag's own move runs on, so the lift grows and
+     settles on one timeline with the position instead of finishing ahead of it —
+     the item is released, and drops back into the rail over exactly the time it
+     takes to slide into its new slot. The shadow is on that timeline too: it is
+     what the lift reads as, so popping it off at the release would flatten the
+     item a beat before it has landed. */
+  transition:
+    scale 240ms var(--m3-drag-emphasized),
+    box-shadow 240ms var(--m3-drag-emphasized);
   transform-origin: left center;
 }
 .project-item.dragging {

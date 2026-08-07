@@ -29,6 +29,20 @@ if (typeof window !== 'undefined' && typeof window.PointerEvent === 'undefined')
   window.PointerEvent = PointerEventPolyfill as unknown as typeof PointerEvent;
 }
 
+// jsdom implements no Web Animations API either, so `el.animate()` is missing
+// outright rather than a no-op — and the renderer animates on ordinary paths, not
+// just in cases that opt into asserting on it (useFlipMove on every list reorder,
+// project-drag.ts on every drop). Answer with an object that carries the parts
+// those callers use: an animation that is over as soon as it starts, which is the
+// truth in an engine that renders no frames. A test that wants to count or
+// inspect animations still replaces this per-case.
+if (typeof Element !== 'undefined' && !Element.prototype.animate) {
+  Element.prototype.animate = function animate(): Animation {
+    const anim = { cancel(): void {}, finish(): void {}, playState: 'finished' };
+    return { ...anim, finished: Promise.resolve(anim) } as unknown as Animation;
+  } as unknown as typeof Element.prototype.animate;
+}
+
 // jsdom has no canvas either: getContext() raises a "Not implemented" jsdomError
 // on the virtual console for every component that paints one — the chalkboard's
 // two layers, in any test that renders a project with no request selected. The

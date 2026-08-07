@@ -118,6 +118,19 @@ function installApi(projects: Project[]) {
   };
 }
 
+// Which elements were animated, in order. The setup file's stub already answers
+// with a usable Animation; this only adds the tally, since what the drag has to
+// get right is *which* items it animates and when.
+function watchAnimations(): HTMLElement[] {
+  const animated: HTMLElement[] = [];
+  const real = Element.prototype.animate;
+  Element.prototype.animate = vi.fn(function (this: HTMLElement, ...args: unknown[]) {
+    animated.push(this);
+    return (real as (...a: unknown[]) => Animation).apply(this, args);
+  }) as unknown as typeof Element.prototype.animate;
+  return animated;
+}
+
 const railItem = (name: string) => screen.getByTitle(name) as HTMLElement;
 const railItems = () =>
   Array.from(document.querySelectorAll<HTMLElement>('.rail-projects [data-flip-key]'));
@@ -285,22 +298,36 @@ describe('nav rail drag-and-drop reordering', () => {
   });
 
   it('hands the rail back to its own layout when the reorder lands, without re-animating it', async () => {
-    const animated: HTMLElement[] = [];
-    Element.prototype.animate = vi.fn(function (this: HTMLElement) {
-      animated.push(this);
-      return {} as Animation;
-    }) as unknown as typeof Element.prototype.animate;
+    const animated = watchAnimations();
     const { emitEvent } = installApi(PROJECTS);
     render(<App />);
     await screen.findByTitle('Project Four');
-    animated.length = 0;
 
-    drag('Project One', 95);
-    expect(offsetOf('Project Two')).toBe('0 -40px'); // still standing in for the layout
+    const one = railItem('Project One');
+    fireEvent.mouseDown(one, { button: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientY: 95 }); // the two it crosses start sliding aside
+    animated.length = 0;
+    fireEvent.mouseUp(window, { clientY: 95 });
+    fireEvent.click(one);
+
+    // Dropping it is what moves it: it is put at the slot it was let go over
+    // (two down) straight away, rather than held under the pointer until the
+    // orchestrator has answered. The items it displaced were already on their way
+    // to where they belong and are left alone.
+    expect(offsetOf('Project One')).toBe('0 80px');
+    expect(offsetOf('Project Two')).toBe('0 -40px');
+    // ...and only the dropped project is animated there, from where the pointer
+    // left it. A fresh animation on a neighbour would restart a slide of its own
+    // that is very likely still running.
+    expect(animated.filter((el) => el.classList.contains('project-item'))).toEqual([
+      railItem('Project One'),
+    ]);
+    expect(railItem('Project One').className).not.toMatch(/dragging/); // let go of
 
     // The orchestrator's renumbering arrives, one project:updated per row and so
     // one commit per row — including an intermediate order (p1 and p3 both at 2)
     // the rail must sit through rather than animate.
+    animated.length = 0;
     emitEvent('project:updated', { ...PROJECTS[1], sort_order: 0 });
     emitEvent('project:updated', { ...PROJECTS[2], sort_order: 1 });
     emitEvent('project:updated', { ...PROJECTS[0], sort_order: 2 });
@@ -311,12 +338,70 @@ describe('nav rail drag-and-drop reordering', () => {
     // Every inline offset is gone, and the rail is in its new order for real.
     for (const el of railItems()) expect(el.style.translate).toBe('');
     expect(railItems().map((el) => el.dataset.flipKey)).toEqual(['p2', 'p3', 'p1', 'p4']);
-    expect(railItem('Project One').className).not.toMatch(/dragging/);
-    // The items that shifted aside were already sitting where they belong, so
-    // only the dropped project animates — a FLIP over the whole rail would drag
-    // them backwards through a move the drag itself already played.
+    // Nothing was animated a second time on the way: every item was already
+    // sitting (or on its way to) where the new order puts it, so the handoff has
+    // nothing left to play — a FLIP over the whole rail, or a fresh slide from
+    // the frozen layout, would drag them back through a move already made.
+    expect(animated.filter((el) => el.classList.contains('project-item'))).toEqual([]);
+
+    // ...but only for that one handoff: the next reorder to arrive (a keyboard
+    // swap, another window) is an ordinary move again, and FLIP has to be
+    // animating it. The drop holds FLIP off for exactly as long as its own
+    // offsets stand in for the layout.
+    emitEvent('project:updated', { ...PROJECTS[3], sort_order: 1 });
+    emitEvent('project:updated', { ...PROJECTS[2], sort_order: 3 });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(railItems().map((el) => el.dataset.flipKey)).toEqual(['p2', 'p4', 'p1', 'p3']);
+    const swapped = animated.filter((el) => el.classList.contains('project-item'));
+    expect(swapped.length).toBeGreaterThan(0);
+  });
+
+  it('eases the rail home when the reorder never lands', async () => {
+    const animated = watchAnimations();
+    installApi(PROJECTS);
+    render(<App />);
+    await screen.findByTitle('Project Four');
+
+    drag('Project One', 95);
+    animated.length = 0;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 900)); // past COMMIT_TIMEOUT_MS
+    });
+
+    // Nothing came back, so the layout the drop predicted is not the one the rail
+    // has: every offset comes off and the items it had taken over are eased back
+    // to their real slots rather than snapping there.
+    for (const el of railItems()) expect(el.style.translate).toBe('');
+    expect(railItems().map((el) => el.dataset.flipKey)).toEqual(['p1', 'p2', 'p3', 'p4']);
     expect(animated.filter((el) => el.classList.contains('project-item'))).toEqual([
       railItem('Project One'),
+      railItem('Project Two'),
+      railItem('Project Three'),
     ]);
+  });
+
+  it('abandons a drag when the rail changes underneath it', async () => {
+    const { emitEvent } = installApi(PROJECTS);
+    render(<App />);
+    await screen.findByTitle('Project Four');
+
+    // Half-way through a drag, a project is created in another window: every slot
+    // this gesture measured is stale, so it is dropped — and the rail has to be
+    // handed back rather than left wedged at the layout the drag was standing in
+    // for.
+    fireEvent.mouseDown(railItem('Project One'), { button: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientY: 50 });
+    expect(offsetOf('Project Two')).toBe('0 -40px');
+    emitEvent('project:created', makeProject('p5', 'Project Five', 4));
+
+    await screen.findByTitle('Project Five');
+    for (const el of railItems()) expect(el.style.translate).toBe('');
+    expect(railItem('Project One').className).not.toMatch(/dragging/);
+    // ...and the rail is draggable again, not stuck behind a gesture that never
+    // ended.
+    fireEvent.mouseMove(window, { clientY: 90 }); // the abandoned gesture's listener is gone
+    expect(offsetOf('Project One')).toBe('');
   });
 });
