@@ -85,8 +85,17 @@ await run(async (page) => {
   // transition) — wait for the lines themselves, not just the bundle.
   await page.waitFor('window.__lineCount() > 200', { what: 'the diff to render its lines' });
   await page.evalJs('window.__prepare()');
+  // Chromium's own gauges for the size of the tree it has been handed, so a run
+  // can be lined up against the filed trace's 41,646 nodes / 41,566 layout
+  // objects / 4351-4931 listeners (design/review-pointer-perf.md). Note these
+  // are counts of what *exists*: `content-visibility` stops the pipeline walking
+  // an off-screen subtree, it doesn't shrink it, so a run with it on reads the
+  // same here and wins in the phase timings instead.
+  const m = await page.metrics();
   console.error('DOM nodes:', await page.evalJs('window.__domCount()'),
                 'code lines:', await page.evalJs('window.__lineCount()'),
+                '| layout objects:', m.LayoutObjects,
+                'js event listeners:', m.JSEventListeners,
                 '| lspQuery calls issued by one scroll through the diff:',
                 await page.evalJs('window.__lspCalls()'));
 
