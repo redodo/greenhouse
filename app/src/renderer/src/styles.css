@@ -8782,7 +8782,7 @@ code {
    fit the sheet (narrow gutter, sheet code-bg) and tints the target line with
    the accent (matching the token mark), instead of the diff's dual-gutter chrome.
    A peekable snippet token gets the pointer cursor from `.linetext.lsp-hoverable`
-   (added imperatively by updateTokenHighlight, shared with the diff). */
+   (added imperatively by paintTokenHighlight, shared with the diff). */
 .lsp-snippet {
   margin: 4px 0 2px;
   background: var(--code-bg);

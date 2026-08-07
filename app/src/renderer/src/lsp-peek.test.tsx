@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  codeGestures,
   identifierAt,
   identifierStarts,
   ensureResolvable,
+  hideTokenHighlight,
   warmResolvable,
   HOVER_RESOLVE_DEBOUNCE_MS,
   type LspTarget,
@@ -680,5 +682,76 @@ describe('peek → file sheet', () => {
     await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file tr.target')).toBeTruthy());
     expect(document.querySelector('.sheet-panel.sheet-file tr.target')?.getAttribute('data-ln')).toBe('3');
     expect(document.querySelector('.sheet-panel.sheet-file .linetext[data-code-line="3"]')).toBeTruthy();
+  });
+});
+
+// What a pointer sample over code costs. The caret hit test
+// (`document.caretRangeFromPoint`) is the expensive half of it — a forced layout
+// flush, measured at ~2.8ms per call over a review-sized diff
+// (app/scripts/bench-hover.sh) — so the invariant worth pinning is *how many* of
+// them a burst of samples performs. jsdom implements no caret API at all, which is
+// why this stubs one: the count is the subject, not what it returns.
+describe('the hover pointer path', () => {
+  // A code line as CodeCell renders one, inside the row whose data-ln the default
+  // `lineOf` reads back.
+  function codeLine(): HTMLElement {
+    const row = document.createElement('tr');
+    row.setAttribute('data-ln', '12');
+    const span = document.createElement('span');
+    span.className = 'linetext';
+    span.textContent = '  const fooBar = makeThing(x);';
+    row.appendChild(span);
+    document.body.appendChild(document.createElement('table')).appendChild(row);
+    return span;
+  }
+
+  // Stubs a caret API over `span` that answers with a column inside "fooBar",
+  // and counts the calls.
+  function stubCaret(span: HTMLElement) {
+    const calls = { n: 0 };
+    const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
+    doc.caretRangeFromPoint = () => {
+      calls.n++;
+      const range = document.createRange();
+      range.setStart(span.firstChild!, 10); // inside 'fooBar'
+      range.setEnd(span.firstChild!, 10);
+      return range;
+    };
+    return calls;
+  }
+
+  const sample = (span: HTMLElement, gestures: ReturnType<typeof codeGestures>, x: number): void =>
+    gestures.onMouseMove!({ currentTarget: span, clientX: x, clientY: 8 } as unknown as React.MouseEvent);
+
+  const frame = (): Promise<void> => new Promise((res) => requestAnimationFrame(() => res()));
+
+  it('hit-tests once per frame however many samples the pointer delivers', async () => {
+    installApi();
+    hideTokenHighlight(); // no highlight left over from an earlier test's span
+    const span = codeLine();
+    const calls = stubCaret(span);
+    const gestures = codeGestures({ kind: 'task', taskId: 't1' }, 'src/foo.ts', () => {});
+
+    for (let i = 0; i < 8; i++) sample(span, gestures, 40 + i);
+    expect(calls.n).toBe(0); // nothing yet — the samples are waiting for the frame
+    await frame();
+    expect(calls.n).toBe(1);
+
+    for (let i = 0; i < 8; i++) sample(span, gestures, 60 + i);
+    await frame();
+    expect(calls.n).toBe(2); // one more, not nine
+  });
+
+  it('drops a queued sample when the pointer leaves, so it cannot paint after', async () => {
+    installApi();
+    hideTokenHighlight();
+    const span = codeLine();
+    const calls = stubCaret(span);
+    const gestures = codeGestures({ kind: 'task', taskId: 't1' }, 'src/foo.ts', () => {});
+
+    sample(span, gestures, 40);
+    gestures.onMouseLeave!({} as unknown as React.MouseEvent);
+    await frame();
+    expect(calls.n).toBe(0);
   });
 });

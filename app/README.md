@@ -578,6 +578,19 @@ the real handle, so the drag being measured is the app's own
 a browser, with a checkbox that switches the width back to the way it used to be
 written.
 
+`bench-hover.sh` mounts the **real** `ReviewView` the same way, over a
+review-sized diff, and drives the *pointer* rather than a drag: a sweep across
+code lines, a dwell inside one identifier, a scroll fling with and without the
+pointer on the code, a click on an identifier, and an `inp` phase that drives real
+CDP input so Chromium's own `event` timings (`interactionId`, i.e. what INP is
+computed from) can be read back. It reports, per phase, the frame timings plus how
+many forced-layout DOM calls the phase made — `document.caretRangeFromPoint` and
+`Range#getBoundingClientRect`, wrapped in the harness so production carries no
+counter. A phase is `name` or `name:n` (pointer samples per frame; for `click`,
+which file to click inside). Unlike the others it has no reimplemented "old"
+phase: every phase drives production, so before/after is two runs across the
+change. `design/review-pointer-perf.md` has the numbers and what came of them.
+
 `bench-project-drop.sh` measures something else again: not what an interaction
 costs, but where it puts things. It drives the real app *and the real
 orchestrator* (`screenshot-project-drag.sh`'s setup — five scratch projects

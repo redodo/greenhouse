@@ -177,6 +177,10 @@ function hlBoxElement(): HTMLDivElement {
   }
   return hlBox;
 }
+// A pointer sample waiting for the next frame — see `sampleHover` below.
+let hoverFrame = 0;
+let hoverPending: (() => void) | null = null;
+
 export function hideTokenHighlight(): void {
   if (hlBox) hlBox.style.display = 'none';
   if (hlSpan) {
@@ -189,31 +193,49 @@ export function hideTokenHighlight(): void {
     resolveTimer = null;
   }
   resolveTimerKey = null;
+  // Whatever the pointer was about to be told about is moot now (the usual
+  // caller is a mouseleave), and letting a queued sample run after this would
+  // paint the box straight back on.
+  if (hoverFrame) cancelAnimationFrame(hoverFrame);
+  hoverFrame = 0;
+  hoverPending = null;
 }
 
-// Update the hover highlight for the pointer at (x, y) over a code line's span.
-// Returns the identifier under the pointer (or null) so callers share one
-// hit-test. Highlights the token and gives the line a pointer cursor when over
-// an identifier; hides the box otherwise.
-export function updateTokenHighlight(
-  span: HTMLElement,
-  x: number,
-  y: number,
-  file?: string | null,
-): { word: string; start: number } | null {
-  const col = columnAtPoint(span, x, y);
-  const text = span.textContent ?? '';
-  const id = col == null ? null : identifierAt(text, col, file);
-  if (!id) {
-    hideTokenHighlight();
-    return null;
-  }
+// Run `read` on the next animation frame, keeping only the most recent sample.
+// The only output of a pointer sample is where one highlight box sits when the
+// frame paints, so every sample but the last in a frame is invisible — and each
+// costs a caret hit test, a forced layout flush measured at ~2.8ms over a
+// review-sized diff (scripts/bench-hover.sh). Chromium already coalesces
+// continuous input, so in the common case there is about one `mousemove` per frame
+// to begin with and this changes nothing; what it does is make the cost per
+// *frame* by construction rather than by relying on that, which is what caps the
+// burst a frame that ran long hands to the frame after it (measured there:
+// 35.3ms → 16.7ms per frame). Same shape as RequestDetail.tsx's rAF-coalesced
+// scroll listener, and for the same reason.
+function sampleHover(read: () => void): void {
+  hoverPending = read;
+  if (hoverFrame) return;
+  hoverFrame = requestAnimationFrame(() => {
+    hoverFrame = 0;
+    const run = hoverPending;
+    hoverPending = null;
+    run?.();
+  });
+}
+
+// Draw (or move) the hover highlight over `id` in `span`, and give the line its
+// pointer cursor. Takes the identifier rather than a point because the caller
+// already resolved one: `columnAtPoint` is a caret hit test, which flushes layout
+// and is by far the most expensive thing on the pointer path (measured at ~2.8ms
+// per call over a review-sized diff — scripts/bench-hover.sh), so it must happen
+// exactly once per pointer sample and never again for the same sample.
+function paintTokenHighlight(span: HTMLElement, id: { word: string; start: number }): void {
   // Dwelling on the same token — skip the layout read + style writes.
-  if (hlSpan === span && hlStart === id.start) return id;
+  if (hlSpan === span && hlStart === id.start) return;
   const rect = rectForColumns(span, id.start, id.start + id.word.length);
   if (!rect) {
     hideTokenHighlight();
-    return null;
+    return;
   }
   const box = hlBoxElement();
   box.style.left = `${rect.left}px`;
@@ -227,7 +249,6 @@ export function updateTokenHighlight(
     span.classList.add('lsp-hoverable');
   }
   hlStart = id.start;
-  return id;
 }
 
 // Resolve the identifier under a pointer over a code line span, combining the
@@ -315,11 +336,12 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
 // test) can reason about the latency it removes.
 export const HOVER_RESOLVE_DEBOUNCE_MS = 120;
 
-// Drop-in replacement for `updateTokenHighlight` at every hover call site.
-// Same signature plus the (source, file, line) the token lives at, so it can
-// ask the server before showing the affordance. Until a token's resolvability
-// is known, no box is drawn — a delayed-but-honest highlight beats an
-// instant-but-misleading one.
+// The one hover entry point: resolve the identifier under (x, y) — the single
+// caret hit test a pointer sample is allowed — and light it up only once the
+// server has confirmed it resolves to something, so the "click me" affordance is
+// never offered for a keyword, a typo, or a file with no language server. Until a
+// token's resolvability is known, no box is drawn: a delayed-but-honest highlight
+// beats an instant-but-misleading one.
 export function updateResolvableHighlight(
   source: LspSource,
   file: string,
@@ -353,7 +375,7 @@ export function updateResolvableHighlight(
     return;
   }
   if (cached === true) {
-    updateTokenHighlight(span, x, y, file);
+    paintTokenHighlight(span, id);
     return;
   }
   // Unknown yet. Already debouncing/awaiting this exact token from an earlier
@@ -367,8 +389,11 @@ export function updateResolvableHighlight(
     resolveTimer = null;
     ensureResolvable(source, file, line, id.start).then((ok) => {
       // The pointer may have moved to a different token (or off it entirely)
-      // by the time the answer arrives; only paint if it's still this one.
-      if (ok && resolveTimerKey === key) updateTokenHighlight(span, x, y, file);
+      // by the time the answer arrives; only paint if it's still this one — and
+      // paint `id` itself rather than re-deriving it from the (by now stale)
+      // point, which would only re-run the caret hit test to reach the same
+      // token this guard just confirmed.
+      if (ok && resolveTimerKey === key) paintTokenHighlight(span, id);
     });
   }, HOVER_RESOLVE_DEBOUNCE_MS);
 }
@@ -619,11 +644,17 @@ export function codeGestures(
   lineOf: (span: HTMLElement) => number | null = lineFromRow,
 ): CodeCellLsp {
   return {
+    // Coalesced to one sample per frame (sampleHover): the point is read off the
+    // event here, synchronously, but the hit test it costs waits for the frame —
+    // so a fast mouse over a big diff pays for one, not one per sample.
     onMouseMove: (e: React.MouseEvent) => {
       const span = e.currentTarget as HTMLElement;
-      const line = lineOf(span);
-      if (line == null) return hideTokenHighlight();
-      updateResolvableHighlight(source, file, line, span, e.clientX, e.clientY);
+      const { clientX, clientY } = e;
+      sampleHover(() => {
+        const line = lineOf(span);
+        if (line == null) return hideTokenHighlight();
+        updateResolvableHighlight(source, file, line, span, clientX, clientY);
+      });
     },
     onMouseLeave: () => hideTokenHighlight(),
     onClick: (e: React.MouseEvent) => {

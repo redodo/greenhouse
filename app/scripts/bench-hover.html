@@ -1,0 +1,41 @@
+<!doctype html>
+<!--
+  Page for the review-diff pointer benchmark (bench-hover.tsx / bench-hover.sh).
+  Like harness-review.html it mounts the REAL ReviewView with the real production
+  stylesheet inside the `.detail` scroll container RequestDetail provides — the
+  sticky file headers, the `.lines` tables and the hover highlight are the actual
+  production code, not a port, which is the point: the thing being measured is
+  what the hover path costs over a real diff.
+
+  The referenced ./bench-hover.bundle.js is built on the fly by bench-hover.sh
+  (esbuild, gitignored output); it is not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <!--
+      highlight.js's token palette — see harness-review.html's note: the harness
+      bundles drop imported CSS, so without this link the diff renders with
+      structure but no syntax colours, and the hover path would walk a much
+      simpler DOM than production's.
+    -->
+    <link rel="stylesheet" href="../node_modules/highlight.js/styles/base16/gruvbox-dark-hard.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: 'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .detail {
+        height: 100vh;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./bench-hover.bundle.js"></script>
+  </body>
+</html>
