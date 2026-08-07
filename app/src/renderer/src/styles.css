@@ -2130,16 +2130,44 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 12px 14px;
   font-size: 13px;
 }
-/* The three numbers the rows' left edge is built from, kept together because
-   they're related, not independent: the fill starts at --row-inset with
-   --row-radius of rounding on that edge, and a divider starts one radius
-   further in — past where that corner curves away — so it can never poke out
-   to the left of the highlight it runs under. The divider is inset by that
-   same amount on its right, symmetrically, rather than running to the edge. */
+/* The numbers the rows' edges are built from, kept together because they're
+   related, not independent. Reading the left gutter outwards-in: --row-rail-gap
+   of bare panel, then the --row-rail-width selection bar, then
+   --row-rail-fill-gap before the fill starts — their sum is --row-inset, where
+   the fill begins with --row-radius of rounding on that edge. A divider starts
+   one radius further in — past where that corner curves away — so it can never
+   poke out to the left of the highlight it runs under, and is inset by that
+   same amount on its right, symmetrically, rather than running to the edge.
+   --row-pad is the breathing room between the fill's edge and the row's
+   content, and is deliberately the SAME on both sides: the left gutter is wider
+   than the right one, but the padding inside the highlight reads as its own
+   thing and looked lopsided when the two differed. */
 .task-list {
-  --row-inset: 12px;
+  --row-rail-gap: 5px;
+  --row-rail-width: 3px;
+  --row-rail-fill-gap: 4px;
+  --row-inset: calc(var(--row-rail-gap) + var(--row-rail-width) + var(--row-rail-fill-gap));
+  /* no selection bar on this side, so the fill sits closer to the edge */
+  --row-inset-right: 6px;
+  --row-pad: 8px;
   --row-radius: 6px;
   --row-divider-inset: calc(var(--row-inset) + var(--row-radius));
+  /* The divider's color, derived from the hover fill (--panel2) rather than
+     picked: a divider that reads as a *different* color from the highlight
+     makes each line visibly wink out as the highlight swallows it, and with a
+     pointer running down the list that's a row of lines jumping. Matching them
+     byte-for-byte doesn't look matched though — a 1px line sits far enough up
+     the spatial-frequency curve that the eye integrates it against its
+     surround and reads it as lower contrast than a ~30px block of the same
+     color. So overshoot: push the line's OKLab lightness past --panel2's, away
+     from the panel it sits on (hence the sign flip in light mode), by enough
+     that the two read as the same tone. ~1.6x the panel→panel2 lightness step,
+     which is the middle of the range the usual hairline rules of thumb give. */
+  --row-divider-boost: 0.035;
+  --row-divider: oklab(from var(--panel2) calc(l + var(--row-divider-boost)) a b);
+}
+[data-mode='light'] .task-list {
+  --row-divider-boost: -0.035;
 }
 /* full-bleed email-inbox rows — tighter than a bare title/date pair might
    suggest, since grouped mode leans on its section header for status rather
@@ -2148,9 +2176,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
   gap: 3px;
-  /* 17px on the left = the 14px gutter plus the 3px the selection indicator
-     below occupies, so content sits where the old flush border-left put it */
-  padding: 6px 14px 6px 17px;
+  /* content sits --row-pad inside the fill's edge on both sides; the fill's own
+     inset differs left vs right (see `.task-list` above) */
+  padding: 6px calc(var(--row-inset-right) + var(--row-pad)) 6px
+    calc(var(--row-inset) + var(--row-pad));
   cursor: pointer;
   position: relative;
   /* The row divider, inset so it stays within the fill below rather than
@@ -2160,49 +2189,53 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      what the exiting-row collapse transitions to 0 — see `.task-item.exiting`
      below. */
   border-bottom: 1px solid transparent;
-  background: linear-gradient(var(--border), var(--border)) no-repeat
+  /* let the fill below reach the shared divider line on each side (see
+     `.task-item::after`); the clip edge is the padding box by default, which
+     would cut both bleeds off */
+  overflow-clip-margin: 1px;
+  background: linear-gradient(var(--row-divider), var(--row-divider)) no-repeat
     var(--row-divider-inset) 100% / calc(100% - 2 * var(--row-divider-inset)) 1px border-box
     border-box;
 }
-/* A filled row — selected or hovered — wears no divider at all: neither its own,
-   nor the one the row above it would draw against the top of its fill, so the
-   fill reads as a floating rounded shape rather than a bordered box. Only the
-   painted stripe goes; the transparent border it lives in stays at full width,
-   so nothing shifts as the selection or the pointer moves (and
-   `.task-item.exiting`'s collapse still has a border-width to animate to 0). */
-.task-item.active,
-.task-item:hover,
-.task-item:has(+ .task-item.active),
-.task-item:has(+ .task-item:hover) {
-  background-image: none;
-}
 /* The hover/selected fill, inset to leave the indicator below in bare gutter and
    rounded on the leading edge. A pseudo-element rather than a background on the
-   row itself: only a real box can have that radius, and it stops at the padding
-   box, i.e. above the divider stripe. `z-index: -1` puts it behind the row's
-   content, contained by the stacking context `.task-list > li`'s permanent
-   scaleX(-1) already establishes. Each state below only sets --row-fill. */
+   row itself: only a real box can have that radius. `z-index: -1` puts it behind
+   the row's content, contained by the stacking context `.task-list > li`'s
+   permanent scaleX(-1) already establishes. Each state below only sets
+   --row-fill.
+
+   It bleeds 1px past the row's box top AND bottom, so a filled row OCCUPIES the
+   two divider lines it shares with its neighbours instead of the lines
+   switching off around it. Every row owns one line and borrows the one above:
+   the fill covers its own (painted in its bottom border area, which a negative
+   z-index child paints over) and the previous row's (an earlier sibling
+   stacking context, so this row paints over it wholesale). Nothing is removed,
+   nothing shifts, and the highlight reads as a shape that starts and ends on a
+   line rather than floating between two. Reaching outside the box needs
+   `overflow: clip` + a matching clip margin, since the row is clipped for its
+   exit collapse — see `.task-item, .task-group-header` below. */
 .task-item::after {
   content: '';
   position: absolute;
   z-index: -1;
-  inset: 0 calc(var(--row-inset) / 2) 0 var(--row-inset);
+  inset: -1px var(--row-inset-right) -1px var(--row-inset);
   border-radius: var(--row-radius);
   background: var(--row-fill, transparent);
 }
 /* Selection indicator: a rounded bar floating in the left gutter rather than a
    border flush against the row's edge and running its full height (GitHub's
    list-selection marker). It sits in bare gutter, clear of the row fill above,
-   with 5px of panel on either side of it. Always present and transparent, so
+   with --row-rail-gap of panel before it and --row-rail-fill-gap after it.
+   Always present and transparent, so
    selecting a row only recolors it — no layout shift, and it can fade rather
    than snap. */
 .task-item::before {
   content: '';
   position: absolute;
-  left: 5px;
+  left: var(--row-rail-gap);
   top: 6px;
   bottom: 6px;
-  width: 3px;
+  width: var(--row-rail-width);
   border-radius: 999px;
   background: transparent;
   transition: background-color 120ms var(--m3-emphasized-decelerate);
@@ -2230,9 +2263,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-group-header::after {
   content: '';
   position: absolute;
-  inset: auto 0 0 var(--row-divider-inset);
+  /* both ends inset like a row's divider, so a section line and a request line
+     are the same line, not one that runs on past the other to the sidebar edge */
+  inset: auto var(--row-divider-inset) 0 var(--row-divider-inset);
   height: 1px;
-  background: var(--border);
+  background: var(--row-divider);
   opacity: 0;
   transition: opacity 200ms var(--m3-emphasized-decelerate);
 }
@@ -2323,7 +2358,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    the very end (Chromium-only CSS, which is all Electron needs). */
 .task-item,
 .task-group-header {
-  overflow: hidden;
+  /* `clip` rather than `hidden` (nothing here ever scrolls) so `.task-item`
+     below can widen its clip edge by the 1px its fill bleeds into each
+     neighbouring divider line; `hidden` has no such knob. */
+  overflow: clip;
   interpolate-size: allow-keywords;
   animation: m3-list-in 200ms var(--m3-emphasized-decelerate);
   /* compose with, don't replace, this row's own permanent scaleX(-1)
