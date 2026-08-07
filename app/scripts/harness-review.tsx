@@ -8,7 +8,7 @@
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=submit-review`,
 // `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`,
-// `?fixture=word-diff`.
+// `?fixture=word-diff`, `?fixture=word-diff-block`.
 // This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
 // differed only in their fixture data — every one of them re-declaring the same
@@ -402,6 +402,97 @@ function wordDiffApi(): StubApi {
     getDiffContext: async (_source, _ref, _file, fromLine, count) =>
       stubContext(fromLine, count, (no) => `// unchanged line ${no}`),
     lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// word-diff-block — the other shape of word diff: a whole function replaced by
+// a different one, so a long run of deletions is paired index-for-index against
+// a longer run of additions and no pair is "the same line edited". Nothing here
+// should carry intra-line emphasis; the reported bug was that two pairs did,
+// on nothing but a shared `  if (` and a shared indent + `;`. Real text, from
+// the diff the request was filed against.
+// ---------------------------------------------------------------------------
+
+const WORD_DIFF_BLOCK_DELS = [
+  "// Update the hover highlight for the pointer at (x, y) over a code line's span.",
+  '// Returns the identifier under the pointer (or null) so callers share one',
+  '// hit-test. Highlights the token and gives the line a pointer cursor when over',
+  '// an identifier; hides the box otherwise.',
+  'export function updateTokenHighlight(',
+  '  span: HTMLElement,',
+  '  x: number,',
+  '  y: number,',
+  '  file?: string | null,',
+  '): { word: string; start: number } | null {',
+  '  const col = columnAtPoint(span, x, y);',
+  "  const text = span.textContent ?? '';",
+  '  const id = col == null ? null : identifierAt(text, col, file);',
+  '  if (!id) {',
+  '    hideTokenHighlight();',
+  '    return null;',
+  '  }',
+];
+
+const WORD_DIFF_BLOCK_ADDS = [
+  '// Run `read` on the next animation frame, keeping only the most recent sample.',
+  '// The only output of a pointer sample is where one highlight box sits when the',
+  '// frame paints, so every sample but the last in a frame is invisible, and each',
+  '// costs a caret hit test, a forced layout flush measured at ~2.8ms over a',
+  '// review-sized diff (scripts/bench-hover.sh). Chromium already coalesces',
+  '// continuous input, so in the common case there is about one `mousemove` per',
+  '// frame to begin with and this changes nothing; what it does is make the cost',
+  '// per *frame* by construction rather than by relying on that, which is what',
+  '// caps the burst a frame that ran long hands to the frame after it (measured',
+  '// there: 35.3ms -> 16.7ms per frame). Same shape as RequestDetail.tsx\'s',
+  '// rAF-coalesced scroll listener, and for the same reason.',
+  'function sampleHover(read: () => void): void {',
+  '  hoverPending = read;',
+  '  if (hoverFrame) return;',
+  '  hoverFrame = requestAnimationFrame(() => {',
+  '    hoverFrame = 0;',
+  '    const run = hoverPending;',
+  '    hoverPending = null;',
+  '    run?.();',
+  '  });',
+  '}',
+];
+
+const WORD_DIFF_BLOCK_FILES: DiffFile[] = [
+  makeFile({
+    path: 'app/src/renderer/src/lsp-peek.tsx',
+    hunks: [
+      {
+        oldStart: 194,
+        oldCount: WORD_DIFF_BLOCK_DELS.length,
+        newStart: 204,
+        newCount: WORD_DIFF_BLOCK_ADDS.length,
+        header: 'function updateTokenHighlight',
+        lines: [
+          ...WORD_DIFF_BLOCK_DELS.map((text, i) => ({
+            type: 'del' as const,
+            oldNo: 194 + i,
+            newNo: null,
+            text,
+          })),
+          ...WORD_DIFF_BLOCK_ADDS.map((text, i) => ({
+            type: 'add' as const,
+            oldNo: null,
+            newNo: 204 + i,
+            text,
+          })),
+        ],
+      },
+    ],
+  }),
+];
+
+function wordDiffBlockApi(): StubApi {
+  return {
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `  // unchanged line ${no}`),
+    lspQuery: async () => ({ status: 'no-server', ext: '.tsx' }),
     listSideQuestions: async () => [],
   };
 }
@@ -1039,6 +1130,13 @@ const FIXTURES: Record<string, Fixture> = {
     files: WORD_DIFF_FILES,
     caption: 'Files changed',
     api: wordDiffApi,
+  },
+  'word-diff-block': {
+    task: { id: TASK_ID, title: 'word-diff bug' },
+    subject: 'app: coalesce the hover hit-test onto one frame',
+    files: WORD_DIFF_BLOCK_FILES,
+    caption: 'Files changed',
+    api: wordDiffBlockApi,
   },
   'python-docstring': {
     task: { id: TASK_ID, title: 'python diff syntax highlighting' },

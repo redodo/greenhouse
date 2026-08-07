@@ -22,6 +22,19 @@ describe('changedRanges (intra-line word diff)', () => {
   it('skips wholly-dissimilar lines (the row wash already conveys the change)', () => {
     expect(changedRanges('const alpha = 1;', 'return beta.map(q);')).toEqual({ del: [], add: [] });
   });
+
+  it('does not count shared indentation and punctuation as similarity', () => {
+    // Unrelated lines that a big rewritten block happens to pair up: all they
+    // share is `  if (` / the indent and the `;`.
+    expect(changedRanges('  if (!id) {', '  if (hoverFrame) return;')).toEqual({ del: [], add: [] });
+    expect(changedRanges('    return null;', '    hoverFrame = 0;')).toEqual({ del: [], add: [] });
+  });
+
+  it('still marks a real edit whose shared part is mostly punctuation-free', () => {
+    const { del, add } = changedRanges('  if (!id) {', '  if (!id?.word) {');
+    expect(del).toEqual([]);
+    expect(add).toEqual([[9, 15]]); // "?.word"
+  });
 });
 
 describe('applyWordDiff', () => {

@@ -8,11 +8,24 @@ import { wrapRanges } from './highlight';
 // thing. Always on (design/code-rendering-spike.md). This is a pure renderer
 // overlay computed from the diff text — no backend involvement.
 
+// Letters/digits/underscore only: how much *code* a string carries, ignoring
+// indentation and punctuation. Used to weigh the shared prefix/suffix below.
+function wordChars(s: string): number {
+  return (s.match(/[\p{L}\p{N}_]/gu) ?? []).length;
+}
+
 // Characters that differ between `a` and `b`, as ranges on each side, found by
 // trimming the common prefix and suffix. Returns empty ranges when the two lines
 // share too little to be "the same line edited" (a wholly-rewritten line is
 // already conveyed by the row's add/del wash — marking ~everything twice is just
 // noise).
+//
+// "Share too little" is measured over word characters, not raw characters: two
+// unrelated lines that happen to be paired inside a big rewritten block almost
+// always share their indentation and a trailing `;`/`)`/`{`, and counting that
+// as similarity was enough to emphasise, say, `!id) {` against `hoverFrame)
+// return;` purely because both start `  if (`. Whitespace and punctuation are
+// evidence of nothing; only shared identifiers/keywords are.
 export function changedRanges(a: string, b: string): { del: [number, number][]; add: [number, number][] } {
   if (a === b) return { del: [], add: [] };
   const maxP = Math.min(a.length, b.length);
@@ -20,8 +33,9 @@ export function changedRanges(a: string, b: string): { del: [number, number][]; 
   while (p < maxP && a[p] === b[p]) p++;
   let s = 0;
   while (s < maxP - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-  const longer = Math.max(a.length, b.length);
-  if (longer > 0 && (p + s) / longer < 0.2) return { del: [], add: [] }; // too dissimilar
+  const shared = wordChars(a.slice(0, p)) + wordChars(a.slice(a.length - s));
+  const longer = Math.max(wordChars(a), wordChars(b));
+  if (shared / (longer || 1) < 0.2) return { del: [], add: [] }; // too dissimilar
   const del: [number, number][] = a.length - s > p ? [[p, a.length - s]] : [];
   const add: [number, number][] = b.length - s > p ? [[p, b.length - s]] : [];
   return { del, add };

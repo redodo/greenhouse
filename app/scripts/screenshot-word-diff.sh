@@ -11,6 +11,9 @@
 #
 # Usage: scripts/screenshot-word-diff.sh [output.png]  (needs `bun install`)
 #   WORD_DIFF_THEMES="gruvbox nord"   fewer panels, e.g. for a before/after pair
+#   WORD_DIFF_MODES="dark"            one mode only (default: dark light)
+#   WORD_DIFF_FIXTURE=word-diff-block the wholly-replaced-block fixture instead,
+#                                     which should carry NO emphasis at all
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
@@ -28,17 +31,23 @@ python3 -m http.server "$HTTP_PORT" --bind 127.0.0.1 --directory "$(pwd)" \
 HTTP_PID=$!
 harness_atexit "kill -9 $HTTP_PID 2>/dev/null"
 sleep 0.4
-harness_start "http://127.0.0.1:$HTTP_PORT/scripts/harness-review.html?fixture=word-diff"
+harness_start "http://127.0.0.1:$HTTP_PORT/scripts/harness-review.html?fixture=${WORD_DIFF_FIXTURE:-word-diff}"
 
-CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" THEMES="${WORD_DIFF_THEMES:-}" node --input-type=module <<'EOF'
+CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" THEMES="${WORD_DIFF_THEMES:-}" MODES="${WORD_DIFF_MODES:-}" \
+  EXPECT_EMPHASIS="${WORD_DIFF_FIXTURE:-word-diff}" node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
 const THEMES = (process.env.THEMES || 'purple blue green red orange slate charcoal gruvbox solarized dracula nord monokai onedark high-contrast').split(/\s+/);
+const MODES = (process.env.MODES || 'dark light').split(/\s+/);
 
 await run(async (page) => {
   await page.setViewport({ width: 1100, height: 900 });
   await page.wait(1400); // React mount + fonts
-  await page.waitFor(`!!document.querySelector('.diff-word-add')`, { what: 'the word-diff' });
+  // The block fixture's whole point is that nothing in it is a paired edit, so
+  // there wait for the diff itself instead of for emphasis that must not exist.
+  await (process.env.EXPECT_EMPHASIS === 'word-diff'
+    ? page.waitFor(`!!document.querySelector('.diff-word-add')`, { what: 'the word-diff' })
+    : page.waitFor(`!!document.querySelector('.file td.code')`, { what: 'the diff' }));
 
   // A label in the corner of each panel — inside the clipped element, or it
   // wouldn't be in the panel at all — so the sheet says which theme is which.
@@ -54,7 +63,7 @@ await run(async (page) => {
 
   let i = 0;
   for (const theme of THEMES) {
-    for (const mode of ['dark', 'light']) {
+    for (const mode of MODES) {
       await page.setTheme({ theme, mode });
       await page.evalJs(`window.__label(${JSON.stringify(`${theme} · ${mode}`)})`);
       await page.wait(160);
@@ -69,8 +78,9 @@ EOF
 
 command -v ffmpeg >/dev/null || { echo "ffmpeg required to tile the sheet" >&2; exit 1; }
 COUNT=$(ls "$FRAMEDIR"/*.png | wc -l)
-ROWS=$(( (COUNT + 3) / 4 ))
+COLS=$(( COUNT < 4 ? COUNT : 4 ))
+ROWS=$(( (COUNT + COLS - 1) / COLS ))
 ffmpeg -y -i "$FRAMEDIR/%03d.png" \
-  -vf "pad=iw+2:ih+2:1:1:color=0x808080,tile=4x${ROWS}:margin=6:padding=6:color=0x2b2b2b" \
+  -vf "pad=iw+2:ih+2:1:1:color=0x808080,tile=${COLS}x${ROWS}:margin=6:padding=6:color=0x2b2b2b" \
   -frames:v 1 "$OUT" >/tmp/screenshot-word-diff-ffmpeg.log 2>&1
 echo "wrote $OUT ($COUNT panels)"
