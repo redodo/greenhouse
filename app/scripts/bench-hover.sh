@@ -32,7 +32,7 @@ source scripts/lib/harness.sh
 # 4 is the burst a long frame hands the next one); for `click` it is which file of
 # the diff to click inside, since that is what its cost tracks.
 PHASES=("$@")
-[ ${#PHASES[@]} -eq 0 ] && PHASES=(sweep:1 sweep:4 dwell:1 dwell:4 scroll scroll-sweep:1 click:0 click:5 inp)
+[ ${#PHASES[@]} -eq 0 ] && PHASES=(sweep:1 sweep:4 dwell:1 dwell:4 prose-sweep:1 scroll scroll-sweep:1 click:0 click:5 inp)
 
 harness_setup bench-hover 1400x900
 # React's *production* build, which is what electron-vite ships: its development

@@ -580,7 +580,9 @@ written.
 
 `bench-hover.sh` mounts the **real** `ReviewView` the same way, over a
 review-sized diff, and drives the *pointer* rather than a drag: a sweep across
-code lines, a dwell inside one identifier, a scroll fling with and without the
+code lines, a dwell inside one identifier, a `prose-sweep` over the diff's `.md`
+file (a type no language server is configured for, so a different path through
+the hover gate), a scroll fling with and without the
 pointer on the code, a click on an identifier, and an `inp` phase that drives real
 CDP input so Chromium's own `event` timings (`interactionId`, i.e. what INP is
 computed from) can be read back. It reports, per phase, the frame timings plus how
@@ -589,7 +591,11 @@ many forced-layout DOM calls the phase made — `document.caretRangeFromPoint` a
 counter. A phase is `name` or `name:n` (pointer samples per frame; for `click`,
 which file to click inside). Unlike the others it has no reimplemented "old"
 phase: every phase drives production, so before/after is two runs across the
-change. `design/review-pointer-perf.md` has the numbers and what came of them.
+change. Its stubbed `lspQuery` answers by *extension*, the way
+`orchestrator/src/lsp.js` does: what a stub resolves decides which branches of
+the code under test are hot, and answering `ok` for everything once cost this
+harness a finding. `design/review-pointer-perf.md` has the numbers, the real
+DevTools trace they were checked against, and what came of them.
 
 `bench-project-drop.sh` measures something else again: not what an interaction
 costs, but where it puts things. It drives the real app *and the real

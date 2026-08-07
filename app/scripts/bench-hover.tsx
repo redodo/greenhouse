@@ -109,12 +109,49 @@ function bigDiff(files: number, linesPerFile: number): DiffFile[] {
     };
     out.push({ path: `app/src/renderer/src/module_${f}.tsx`, oldPath: null, status: 'modified', hunks: [hunk] });
   }
+  // A prose file, last so the .tsx indices the click phases address don't move.
+  // Not decoration: `.md` is a type this project (like most) configures no
+  // language server for, and a diff that touches docs is the ordinary case;
+  // the profile in design/review-pointer-perf.md was taken scrolling one. The
+  // hover path through a server-less file is therefore its own thing to
+  // measure, not a variant of the .tsx one.
+  const prose: DiffLine[] = [];
+  for (let i = 0; i < linesPerFile; i++) {
+    const no = i + 1;
+    const type: DiffLine['type'] = i % 9 === 0 ? 'add' : i % 17 === 0 ? 'del' : 'context';
+    prose.push({
+      type,
+      oldNo: type === 'add' ? null : no,
+      newNo: type === 'del' ? null : no,
+      text:
+        i % 3 === 0
+          ? `- the reviewer reads section ${no} before deciding whether the change holds`
+          : i % 3 === 1
+            ? `Paragraph ${no} explaining what the orchestrator does with a submitted turn.`
+            : `  See \`design/review-view.md\` for the line migration this relies on (${no}).`,
+    });
+  }
+  out.push({
+    path: 'design/notes.md',
+    oldPath: null,
+    status: 'modified',
+    hunks: [
+      { oldStart: 1, oldCount: linesPerFile, newStart: 1, newCount: linesPerFile, header: `@@ -1,${linesPerFile} +1,${linesPerFile} @@`, lines: prose },
+    ],
+  });
   return out;
 }
 
 const FILES = bigDiff(12, 260);
+// Index of the .md file above, for the phases that aim at it.
+const PROSE_FILE = 12;
 
-// Every identifier resolves, so the hover gate (lsp-peek.tsx's
+// The extensions this project's .greenhouse/lsp.json actually maps to a server.
+// Everything else answers `no-server`, so the .md file above exercises the path
+// a real Markdown diff takes.
+const SERVED_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.css', '.sh', '.bash', '.py', '.pyi'];
+
+// In a served file every identifier resolves, so the hover gate (lsp-peek.tsx's
 // `updateResolvableHighlight`) reaches its cache-warm `cached === true` branch —
 // the path a reviewer is on once a file has been open for a moment, and the only
 // one that actually paints a highlight box. Answered synchronously so the warm
@@ -131,6 +168,15 @@ installStubApi({
   onEvent: () => () => {},
   lspQuery: async (_s, p) => {
     lspCalls++;
+    // Answer by *extension*, the way orchestrator/src/lsp.js does: a file type
+    // the project configures no server for is refused synchronously, before
+    // anything launches, with `no-server`. Answering `ok` for everything (which
+    // this stub used to) is not a simplification but a different program: it
+    // makes the hover gate's `cached === true` branch universal when in a real
+    // session it is per-file-type, and it hides the prefetch's largest waste.
+    if (!SERVED_EXTS.some((e) => p.file.endsWith(e))) {
+      return { status: 'no-server' as const, ext: p.file.slice(p.file.lastIndexOf('.')) };
+    }
     return {
       status: 'ok' as const,
       kind: p.kind,
@@ -257,6 +303,24 @@ function sweepPhase(): Promise<Timing> {
   });
 }
 
+// The same sweep, but over the `.md` file, a type this project maps no language
+// server to, so no token in it can ever light up. The filed profile was taken
+// over exactly this. Scrolls it into view first, since it is the last file.
+async function proseSweepPhase(): Promise<Timing> {
+  const file = document.querySelectorAll<HTMLElement>('.file')[PROSE_FILE];
+  if (!file) throw new Error(`no file at index ${PROSE_FILE}`);
+  file.scrollIntoView({ block: 'start' });
+  scroller().scrollTop += 200; // clear the sticky file header
+  await nextFrame();
+  await nextFrame();
+  const lines = visibleLines().filter((l) => file.contains(l.el));
+  if (!lines.length) throw new Error('no visible prose lines to hover');
+  return sweep((i) => {
+    const l = lines[i % lines.length];
+    moveTo(l.el, l.x + ((i * 13) % l.w), l.y);
+  });
+}
+
 // The pointer jittering inside one identifier — the common case, and the one
 // where nothing about the highlight needs to change between samples.
 function dwellPhase(): Promise<Timing> {
@@ -345,6 +409,7 @@ async function clickPhase(fileIndex: number): Promise<unknown> {
   if (which === 'click') return clickPhase(n);
   if (which === 'scroll') return scrollPhase();
   if (which === 'scroll-sweep') return scrollSweepPhase();
+  if (which === 'prose-sweep') return proseSweepPhase();
   return sweepPhase();
 };
 
