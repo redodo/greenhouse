@@ -6745,7 +6745,27 @@ tr.hunk.gap-only td {
 }
 .thread-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+/* The folded reply box: a button dressed as the input it unfolds into, so the
+   affordance reads as "type here" rather than as one more action button. */
+.thread-reply-skeleton {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  padding: 4px 8px;
+  color: var(--muted);
+  background: var(--panel);
+  cursor: text;
+}
+.thread-reply-skeleton:hover {
+  color: var(--text);
 }
 .thread-actions button {
   font-size: 12px;

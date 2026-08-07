@@ -127,7 +127,7 @@ describe('ThreadCard resolved collapse', () => {
       />,
     );
     expect(screen.getByText('Show resolved')).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: /Reply…/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
   });
 
   it('does not collapse an open thread', () => {
@@ -146,7 +146,7 @@ describe('ThreadCard resolved collapse', () => {
       />,
     );
     await userEvent.click(screen.getByText('Show resolved'));
-    expect(screen.getByRole('textbox', { name: /Reply…/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reply…' })).toBeTruthy();
     expect(screen.getByTitle('Collapse')).toBeTruthy();
   });
 
@@ -162,7 +162,113 @@ describe('ThreadCard resolved collapse', () => {
     await userEvent.click(screen.getByText('Show resolved'));
     await userEvent.click(screen.getByTitle('Collapse'));
     expect(screen.getByText('Show resolved')).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: /Reply…/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
+  });
+});
+
+describe('ThreadCard reply skeleton', () => {
+  beforeEach(() => {
+    installApi();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows only the folded reply field, not the editor, until it is clicked', async () => {
+    render(<ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />);
+    expect(screen.getByRole('button', { name: 'Reply…' })).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Preview' })).toBeNull();
+    // The thread's own actions stay reachable while it's folded.
+    expect(screen.getByRole('button', { name: 'Resolve' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reply…' }));
+    expect(screen.getByRole('textbox', { name: /Reply…/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Preview' })).toBeTruthy();
+  });
+
+  it('throws the draft away on Cancel, folding back to an empty field', async () => {
+    render(<ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Reply…' }));
+    await userEvent.click(screen.getByRole('textbox', { name: /Reply…/ }));
+    await userEvent.keyboard('half a thought');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText('half a thought')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Reply…' }));
+    expect(screen.getByRole('textbox', { name: /Reply…/ }).textContent).toBe('');
+  });
+
+  it('folds back after a reply is sent', async () => {
+    const api = installApi();
+    render(<ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Reply…' }));
+    await userEvent.click(screen.getByRole('textbox', { name: /Reply…/ }));
+    await userEvent.keyboard('done, thanks');
+    await userEvent.click(screen.getByRole('button', { name: 'Reply' }));
+
+    await waitFor(() => expect(api.replyToThread).toHaveBeenCalledWith('t1', 'th1', 'done, thanks'));
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Reply…' })).toBeTruthy();
+  });
+});
+
+describe('ThreadCard status tag', () => {
+  beforeEach(() => {
+    installApi();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('names no status on an open thread — the Resolve button is the status', () => {
+    const { container } = render(
+      <ThreadCard thread={makeThread({ submitted: 1 })} taskId="t1" onReload={vi.fn()} readOnly={false} />,
+    );
+    expect(container.querySelector('.tag')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Resolve' })).toBeTruthy();
+  });
+
+  it('names no status on an expanded resolved thread either', async () => {
+    const { container } = render(
+      <ThreadCard
+        thread={makeThread({ submitted: 1, status: 'resolved' })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    await userEvent.click(screen.getByText('Show resolved'));
+    expect(container.querySelector('.tag')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeTruthy();
+  });
+
+  it('keeps the outdated tag — no button says that one', () => {
+    render(
+      <ThreadCard
+        thread={makeThread({ submitted: 1, status: 'outdated' })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.getByText('outdated')).toBeTruthy();
+  });
+
+  it('keeps the tags that are not the status', () => {
+    render(
+      <ThreadCard
+        thread={makeThread({ anchor_start_line: 8, agent_action: 'dispute' })}
+        taskId="t1"
+        onReload={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    expect(screen.getByText('lines 8–10')).toBeTruthy();
+    expect(screen.getByText('pending')).toBeTruthy();
+    expect(screen.getByText('agent: dispute')).toBeTruthy();
   });
 });
 

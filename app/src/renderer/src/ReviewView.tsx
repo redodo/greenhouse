@@ -2751,12 +2751,27 @@ export function ThreadCard({
 }): React.ReactElement {
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
+  // The reply box starts as a one-line skeleton (GitHub's "Reply…" field) and
+  // only unfolds into the full editor — toolbar, Preview, attachments — once
+  // it's clicked. A thread is read far more often than it's replied to, and
+  // the folded box costs a card a third of its height.
+  const [composing, setComposing] = useState(false);
   const replyAttach = useAttachments();
   // A drawing the agent left in this thread opens from its comment, and "Copy
   // to message" in the editor lands on this thread's own reply box — unless
   // the thread is read-only, where there is no reply box to land in.
+  // "Copy to message" landing in a folded reply box would stash the drawing out
+  // of sight, so it unfolds the editor along with putting the attachment there.
   const replySink = useMemo(
-    () => (readOnly ? null : { put: replyAttach.put }),
+    () =>
+      readOnly
+        ? null
+        : {
+            put: (...args: Parameters<typeof replyAttach.put>) => {
+              setComposing(true);
+              return replyAttach.put(...args);
+            },
+          },
     [readOnly, replyAttach.put],
   );
   // Resolved threads collapse like GitHub's resolved review conversations —
@@ -2770,6 +2785,18 @@ export function ThreadCard({
     wasResolved.current = isResolved;
   }, [thread.status]);
   const collapsed = thread.status === 'resolved' && !expanded;
+  // A coarse anchor says so on the card: it renders under the file header or a
+  // commit row, but it also shows up in the conversation timeline, where "whole
+  // file" is the only thing distinguishing it from a line comment
+  // (review-view.md §2).
+  const rangeTag = !thread.anchor_file
+    ? 'whole commit'
+    : thread.anchor_line == null
+      ? 'whole file'
+      : thread.anchor_start_line != null
+        ? `lines ${thread.anchor_start_line}–${thread.anchor_line}`
+        : null;
+  const disputed = thread.agent_action === 'dispute';
   // Only worth assembling when a comment here actually carries a suggestion.
   const suggestBase = useMemo(
     () =>
@@ -2791,10 +2818,16 @@ export function ThreadCard({
       playActionSound('newComment');
       setReply('');
       replyAttach.clear();
+      setComposing(false);
     } finally {
       setReplying(false);
       onReload();
     }
+  };
+  const cancelReply = () => {
+    setReply('');
+    replyAttach.clear();
+    setComposing(false);
   };
   const setStatus = async (status: 'open' | 'resolved') => {
     await window.api.setThreadStatus(taskId, thread.id, status);
@@ -2815,6 +2848,18 @@ export function ThreadCard({
     await window.api.deleteThread(taskId, thread.id);
     onReload();
   };
+  // The two actions that sit beside the reply box whether it's folded or open.
+  const statusButton =
+    thread.status === 'resolved' ? (
+      <button onClick={() => setStatus('open')}>Reopen</button>
+    ) : (
+      <button onClick={() => setStatus('resolved')}>Resolve</button>
+    );
+  const deleteButton = deletable ? (
+    <button className="thread-delete" onClick={deleteThread}>
+      Delete
+    </button>
+  ) : null;
 
   // Resolved threads collapse to a single summary bar (GitHub-style) until
   // explicitly expanded.
@@ -2824,7 +2869,6 @@ export function ThreadCard({
       <div className="thread resolved collapsed">
         <button className="thread-collapsed-bar" onClick={() => setExpanded(true)}>
           <span className="chevron">▸</span>
-          <span className="tag resolved">resolved</span>
           {last && (
             <span className="collapsed-summary">
               <span className="who">{last.author === 'human' ? 'You' : 'Agent'}</span>
@@ -2843,31 +2887,26 @@ export function ThreadCard({
   return (
     <DrawingSinkProvider value={replySink}>
     <div className={`thread ${thread.status}`}>
-      <div className="thread-tags">
-        {thread.status === 'resolved' ? (
-          <button className="thread-collapse-toggle" onClick={() => setExpanded(false)} title="Collapse">
-            ▾
-          </button>
-        ) : null}
-        <span className={`tag ${thread.status}`}>{thread.status}</span>
-        {/* A coarse anchor says so on the card: it renders under the file header
-            or a commit row, but it also shows up in the conversation timeline,
-            where "whole file" is the only thing distinguishing it from a
-            line comment (review-view.md §2). */}
-        {!thread.anchor_file ? (
-          <span className="tag range">whole commit</span>
-        ) : thread.anchor_line == null ? (
-          <span className="tag range">whole file</span>
-        ) : thread.anchor_start_line != null ? (
-          <span className="tag range">
-            lines {thread.anchor_start_line}–{thread.anchor_line}
-          </span>
-        ) : null}
-        {thread.submitted === 0 && <span className="tag pending">pending</span>}
-        {/* Only a dispute is worth a badge — a plain reply speaks for itself
-            below, and the agent never marks a thread as handled. */}
-        {thread.agent_action === 'dispute' && <span className="tag action">agent: dispute</span>}
-      </div>
+      {/* No open/resolved tag: the card's own actions already say which of the
+          two it is in — an open thread offers "Resolve", a resolved one is
+          collapsed behind "Show resolved" and offers "Reopen" once expanded.
+          Outdated keeps its tag, since nothing else here says so. The row
+          itself only renders when something is left to put in it. */}
+      {(thread.status !== 'open' || rangeTag || thread.submitted === 0 || disputed) && (
+        <div className="thread-tags">
+          {thread.status === 'resolved' ? (
+            <button className="thread-collapse-toggle" onClick={() => setExpanded(false)} title="Collapse">
+              ▾
+            </button>
+          ) : null}
+          {thread.status === 'outdated' && <span className="tag outdated">outdated</span>}
+          {rangeTag && <span className="tag range">{rangeTag}</span>}
+          {thread.submitted === 0 && <span className="tag pending">pending</span>}
+          {/* Only a dispute is worth a badge — a plain reply speaks for itself
+              below, and the agent never marks a thread as handled. */}
+          {disputed && <span className="tag action">agent: dispute</span>}
+        </div>
+      )}
       {thread.comments.map((c) => (
         <div key={c.id} className={`msg ${c.author}`}>
           <span className="who">{c.author === 'human' ? 'You' : 'Agent'}</span>
@@ -2888,31 +2927,43 @@ export function ThreadCard({
 
       {!readOnly && (
         <div className="thread-reply">
-          <CommentBox
-            minRows={1}
-            placeholder="Reply… (drop a file or paste a screenshot to attach)"
-            value={reply}
-            attach={replyAttach}
-            onChange={setReply}
-            onSubmit={() => {
-              if (!replying && (reply.trim() || !replyAttach.isEmpty)) sendReply();
-            }}
-          />
-          <div className="thread-actions">
-            <button onClick={sendReply} disabled={replying || (!reply.trim() && replyAttach.isEmpty)}>
-              {replying ? 'Replying…' : 'Reply'}
-            </button>
-            {thread.status === 'resolved' ? (
-              <button onClick={() => setStatus('open')}>Reopen</button>
-            ) : (
-              <button onClick={() => setStatus('resolved')}>Resolve</button>
-            )}
-            {deletable && (
-              <button className="thread-delete" onClick={deleteThread}>
-                Delete
+          {composing ? (
+            <>
+              <CommentBox
+                minRows={1}
+                autoFocus
+                placeholder="Reply… (drop a file or paste a screenshot to attach)"
+                value={reply}
+                attach={replyAttach}
+                onChange={setReply}
+                onSubmit={() => {
+                  if (!replying && (reply.trim() || !replyAttach.isEmpty)) sendReply();
+                }}
+              />
+              <div className="thread-actions">
+                <button onClick={sendReply} disabled={replying || (!reply.trim() && replyAttach.isEmpty)}>
+                  {replying ? 'Replying…' : 'Reply'}
+                </button>
+                {/* Discards the reply and folds the editor away, the same thing
+                    Cancel does on the diff's own composer. */}
+                <button onClick={cancelReply}>Cancel</button>
+                {statusButton}
+                {deleteButton}
+              </div>
+            </>
+          ) : (
+            <div className="thread-actions">
+              <button
+                className="thread-reply-skeleton"
+                onClick={() => setComposing(true)}
+                title="Reply to this comment"
+              >
+                Reply…
               </button>
-            )}
-          </div>
+              {statusButton}
+              {deleteButton}
+            </div>
+          )}
         </div>
       )}
     </div>
