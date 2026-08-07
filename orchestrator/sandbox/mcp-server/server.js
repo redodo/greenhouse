@@ -662,11 +662,17 @@ const TOOLS = [
       'container is needed, so the human sees it immediately and it keeps working after the ' +
       'request is adopted or merged — prefer this over serve_preview whenever the demo is just a ' +
       'page. Non-terminal; call it before submit_for_review, once per widget. ' +
-      `**Your widget is ${WIDGET_WIDTH_PX} × ${WIDGET_HEIGHT_DEFAULT} CSS pixels** — a box inside ` +
-      'a comment, not a screen. It cannot be fullscreened and it cannot ask to be. Lay it out for ' +
-      'that: one control cluster, one result area, no sidebars, no fixed-width columns, no app ' +
-      'chrome — and screenshot the bundle at that size yourself before attaching it, since you ' +
-      'otherwise cannot see what gets clipped. If it genuinely does not fit, use serve_preview ' +
+      `**Your widget is about ${WIDGET_WIDTH_PX} CSS pixels wide — not yours to choose — and ` +
+      `${WIDGET_HEIGHT_DEFAULT} tall unless you say otherwise**: it is a box inside a comment, ` +
+      'not a screen, and it cannot be fullscreened or ask to be. The width is the conversation ' +
+      'column, so it is never more than that and is less in a narrow window — let your layout ' +
+      'reflow rather than pinning it. The height is the one dimension ' +
+      `you choose, anywhere in ${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX} — pass \`height\` for ` +
+      'the room your demo actually needs rather than squeezing it into the default. Lay it out ' +
+      'for that box: one control cluster, one result area, no sidebars, no fixed-width columns, ' +
+      'no app chrome — and screenshot the bundle at exactly the width and the height you are ' +
+      'asking for before attaching it, since you otherwise cannot see what gets clipped. If it ' +
+      `genuinely does not fit in ${WIDGET_WIDTH_PX} × ${WIDGET_HEIGHT_MAX}, use serve_preview ` +
       'instead rather than adding scrollbars. It runs sandboxed with NO network of any kind ' +
       '(no fetch, no external images/fonts) and no access to Greenhouse — inline every asset, ' +
       'or use a data: URI. It inherits none of the app\'s styling either, so ship your own; the ' +
@@ -690,7 +696,11 @@ const TOOLS = [
           type: 'number',
           description:
             `Frame height in CSS px (default ${WIDGET_HEIGHT_DEFAULT}, clamped to ` +
-            `${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX}). The width is fixed at ${WIDGET_WIDTH_PX}.`,
+            `${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX}). The width is not yours: it is the ` +
+            `conversation column, about ${WIDGET_WIDTH_PX} at a normal window size and less at a ` +
+            'narrow one. ' +
+            'Nothing measures your bundle for you, so pick the height its content needs: a taller ' +
+            'demo asks for one, a two-control demo should ask for less than the default.',
         },
       },
     },

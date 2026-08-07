@@ -136,9 +136,13 @@ export function buildPrompt(reason, task, extra = {}) {
     `palette, anything that is really just one page — use \`serve_widget\` (non-terminal, before ` +
     `submit_for_review): you build ONE self-contained HTML file (inline CSS + JS, no external ` +
     `requests) and it is framed directly in your comment, with nothing to launch and nothing to ` +
-    `wait for, and it keeps working after the request is adopted. Its box is **828 × 300 CSS ` +
-    `pixels** — not a screen; it will not be fullscreened and cannot ask to be — so lay it out ` +
-    `for that and screenshot the bundle at that size before attaching it, since you cannot ` +
+    `wait for, and it keeps working after the request is adopted. Its box is **about 828 CSS ` +
+    `pixels wide — the conversation column, never more and less in a narrow window — and 300 ` +
+    `tall unless you ask for otherwise**: not a screen; it will not be ` +
+    `fullscreened and cannot ask to be. The height is yours to pick, anywhere in 180-420 via ` +
+    `\`serve_widget\`'s \`height\`, so give the demo the room it needs instead of squeezing it ` +
+    `into the default. Lay it out for that box and screenshot the bundle at exactly the size you ` +
+    `are asking for before attaching it, since you cannot ` +
     `otherwise see what gets clipped. It runs sandboxed with no network at all, so inline every ` +
     `asset. ` +
     `For the interactive case that genuinely needs a server — a backend, a database, a real build, ` +

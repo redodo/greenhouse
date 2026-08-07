@@ -109,8 +109,12 @@ test('the tool tells the agent the box it has to lay out for', async () => {
   assert.ok(tool, 'serve_widget is advertised');
   // The size is the thing an agent needs *before* it lays anything out, so it
   // belongs in the description rather than only in a doc it may not read.
-  assert.match(tool.description, /828 × 300 CSS pixels/);
-  assert.match(tool.description, /cannot be fullscreened/);
+  assert.match(tool.description, /about 828 CSS pixels wide/);
+  assert.match(tool.description, /300 tall unless you say otherwise/);
+  // …and the range, in the same breath: the height is agent-chosen, and an
+  // agent that only reads the headline would otherwise take 300 for a law.
+  assert.match(tool.description, /180-420/);
+  assert.match(tool.description, /cannot be fullscreened or ask to be/);
   assert.match(tool.description, /NO network/);
   assert.match(tool.inputSchema.properties.height.description, /180-420/);
 });

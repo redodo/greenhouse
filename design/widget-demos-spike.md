@@ -411,7 +411,7 @@ a clamp**. What that turned into:
 | Storage | a `widget` table beside `preview` (`db.js`), linked to the turn so it renders under that submission. Height clamped to 180–420 host-side, not trusted. |
 | Delivery | a second privileged scheme, `widget://{uuid}/index.html`, served by `protocol.handle` out of the same store with `WIDGET_CSP` as a response header (`app/src/main/`). The uuid is the *hostname*, so each widget is its own origin. `frame-src widget:` added to the renderer CSP. |
 | Frame | `WidgetCard.tsx`: `sandbox="allow-scripts"` (nothing else), `allow=""`, lazily mounted 400 px before it scrolls into view, under a caption strip that says "widget". |
-| Prompt | a rung between the clip and the live demo (`prompts.js`), and the 828 × 300 box stated in the tool's own description — which is where an agent actually reads it. |
+| Prompt | a rung between the clip and the live demo (`prompts.js`), and the box stated in the tool's own description — which is where an agent actually reads it. |
 
 Three things worth recording that the spike didn't predict:
 
@@ -431,6 +431,18 @@ Three things worth recording that the spike didn't predict:
   store) instead of loading a harness page into Electron's default app, which
   registers nothing and would frame a blank box. Every other visual capture in
   this repo is a harness; this is the exception, and that's why.
+
+- **"828 × 300" read as a fixed size, because that is how it was written.** Both
+  places an agent meets the box — the tool description's headline and the
+  `prompts.js` rung — led with a single pair of numbers, and the clamp only
+  appeared in the `height` parameter's own description. In the six widgets built
+  since, three took the default 300 and three asked for 320: nobody went near
+  either end of 180-420. Both places now say the width is the fixed one and the
+  height is theirs to pick, with the range in the same sentence. They also stop
+  calling the width a constant: §4's 828 is the conversation column at a normal
+  window, and a frame measures 832 in one window and 651 in a 1100px-wide one,
+  so a bundle should reflow rather than pin itself to a number. The mechanism
+  did not change; only what an agent is told about it.
 
 Still not done, and still worth doing separately: **the agent cannot see its own
 widget**. The tool description tells it to screenshot the bundle at 828 × 300
