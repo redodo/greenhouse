@@ -175,7 +175,8 @@ function Variety(): React.ReactElement {
         than {TUNING.minRadius}px of radius (the number beside the length), inside the dashed
         bounds, clear of the node disc and of the peek box&rsquo;s edge, {TUNING.length.min}–
         {TUNING.length.max}px long. The disc, box and dashed rect are reference geometry, not the
-        app.
+        app. The dials behind those numbers are TUNING in connector-path.ts —
+        scripts/build-widget-connector.sh builds a slider per field of it.
       </p>
     </div>
   );

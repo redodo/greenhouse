@@ -393,7 +393,10 @@ its own tuning in-code:
   lands them both), and its curvature **fades out over the tails**, so it runs
   straight into each join instead of still turning as it lands. How much either
   may drift, like everything else worth arguing about, is a field of one `TUNING`
-  object rather than a number in the generator. The seed is the
+  object rather than a number in the generator — and
+  `scripts/build-widget-connector.sh` builds a slider per field of it into a
+  single self-contained page, so those get dialled in by looking rather than by
+  describing (which is how the ones in there now were picked). The seed is the
   turn id, so the shape
   holds for a whole turn (coming back to the request re-draws the same line)
   while the next turn's is unrelated. It is **drawn on** as the peek box appears:
