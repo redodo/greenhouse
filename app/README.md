@@ -558,6 +558,18 @@ works). All of them are the same six lines of shell around a
 `page.measure(...)` of one phase, so a new one is a harness page plus the
 `window.__runPhase(which)` it exports — not another CDP driver.
 
+`bench-composer-typing.sh` is the same idea against the **real**
+`RequestDetail`: it types into the actual conversation composer (one keystroke
+per frame, on a thread padded out with `?messages=`) and reports ms/keystroke
+with a `localStorage` write per keystroke versus the debounced write
+`composer-draft.ts` does now — the measurement behind keeping an unsent reply
+off the typing path. What it reports is main-thread time (`TaskDuration`), not
+the time inside the input event: React renders the update after the event
+returns, so timing the event alone misses most of a keystroke. Run it with
+`MESSAGES=<n>` to vary the thread length, which is what shows a keystroke's cost
+staying flat now that the reply text is `ConversationComposer` state instead of
+the whole pane's.
+
 `bench-sheet-resize.sh` is the one that isn't synthetic: it esbuild-bundles a
 harness that mounts the **real** sheet stack over a review-sized diff and drags
 the real handle, so the drag being measured is the app's own

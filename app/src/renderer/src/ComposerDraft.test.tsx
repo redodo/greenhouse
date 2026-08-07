@@ -10,7 +10,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RequestDetail from './RequestDetail';
 import { makeTask } from './test-fixtures';
-import { loadComposerDraft, saveComposerDraft } from './composer-draft';
+import { flushComposerDrafts, loadComposerDraft, saveComposerDraft } from './composer-draft';
 
 function installApi(): Record<string, ReturnType<typeof vi.fn>> {
   const api: Record<string, ReturnType<typeof vi.fn>> = {
@@ -21,6 +21,10 @@ function installApi(): Record<string, ReturnType<typeof vi.fn>> {
       suggestions: [],
     }),
     getConfig: vi.fn().mockResolvedValue({ accounts: [], settings: {} }),
+    // The activity pane backfills alongside the conversation; the catch-all
+    // below answers `undefined`, which it then reads `.items` off — an
+    // unhandled rejection that failed the whole run without failing a test.
+    getActivity: vi.fn().mockResolvedValue({ items: [] }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     answerClarification: vi.fn().mockResolvedValue(undefined),
     deleteTask: vi.fn().mockResolvedValue(undefined),
@@ -61,7 +65,26 @@ describe('the conversation composer remembers what was typed', () => {
     cleanup();
     vi.restoreAllMocks();
     delete (window as any).api;
+    flushComposerDrafts(); // drop the debounce's in-memory half with the store
     localStorage.clear();
+  });
+
+  // The point of the debounce: a keystroke costs a Map.set, never a store
+  // write, so the draft can't be what makes typing slower.
+  it('keeps the storage write off the keystroke', async () => {
+    installApi();
+    await openRequest('t1');
+
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    await userEvent.type(box(), 'a hundred keystrokes of context');
+    expect(setItem, 'nothing written while typing').not.toHaveBeenCalled();
+    expect(loadComposerDraft('t1'), 'yet the draft reads back at once').toBe(
+      'a hundred keystrokes of context',
+    );
+
+    flushComposerDrafts();
+    expect(localStorage.getItem('composerDraft:t1')).toBe('a hundred keystrokes of context');
+    expect(setItem, 'one write for the burst').toHaveBeenCalledTimes(1);
   });
 
   it('brings the text back after the pane is unmounted and reopened', async () => {

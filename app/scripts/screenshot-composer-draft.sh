@@ -42,9 +42,18 @@ await run(async (page) => {
   await page.waitFor(`!!document.querySelector('.convo-composer .rich-input')`, {
     what: 'the conversation composer',
   });
-  // Nothing carried over from an earlier run of this script: the draft is
-  // remembered in localStorage, which the Electron profile keeps.
+  // Nothing carried over from an earlier run of this script (or of
+  // bench-composer-typing.sh, which types into the same box): the draft is
+  // remembered in localStorage, which the Electron profile keeps. Clearing it
+  // isn't enough on its own — the composer has already mounted with whatever
+  // was there — so reload onto the empty store.
   await page.evalJs(`(() => { localStorage.clear(); return true })()`);
+  await page.reload();
+  await page.wait(900);
+  await page.setTheme();
+  await page.waitFor(`!!document.querySelector('.convo-composer .rich-input')`, {
+    what: 'the conversation composer',
+  });
 
   const pick = (id) => page.evalJs(`(() => { window.__pick(${JSON.stringify(id)}); return true })()`);
   const typed = () => page.evalJs(`document.querySelector('.convo-composer .rich-input').textContent`);

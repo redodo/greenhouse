@@ -33,11 +33,30 @@ const TASKS = {
   }),
 };
 
+// `?messages=N` pads t1's thread out to a realistic length — what
+// bench-composer-typing.sh types into, since a keystroke's cost is a re-render
+// of the whole conversation and a one-message thread would flatter it. The
+// screenshot capture leaves it off and keeps the two-message story.
+const PAD = Number(new URLSearchParams(location.search).get('messages') ?? 0);
+
+const padding = Array.from({ length: PAD }, (_, i) =>
+  makeMessage({
+    id: `p${i}`,
+    task_id: 't1',
+    author: i % 2 ? 'agent' : 'human',
+    kind: i % 2 ? 'reply' : 'answer',
+    body:
+      `Turn ${i}: the watcher tails \`.agent/signals.jsonl\` and the caller reads it back.\n\n` +
+      '```js\nconst line = JSON.parse(raw);\n```\n\nSo a truncated write is invisible to it.',
+    created_at: Date.parse('2026-08-07T08:00:00Z') + i * 60000,
+  }),
+);
+
 installStubApi({
   getConversation: async (taskId: string) => ({
     messages:
       taskId === 't1'
-        ? [makeMessage({ id: 'm1', task_id: 't1', kind: 'questions', body: QUESTION, created_at: Date.parse('2026-08-07T09:12:00Z') })]
+        ? [...padding, makeMessage({ id: 'm1', task_id: 't1', kind: 'questions', body: QUESTION, created_at: Date.parse('2026-08-07T09:12:00Z') })]
         : [makeMessage({ id: 'm2', task_id: 't2', kind: 'questions', body: 'Which gutter: the sha column, or the whole row?', created_at: Date.parse('2026-08-07T09:20:00Z') })],
     previews: [],
     widgets: [],
