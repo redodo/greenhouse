@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="446" viewBox="0 0 860 446" role="img"
+     aria-label="Renderer pipeline stage self-time before and after content-visibility. Main thread busy falls from 12450ms to 5984ms. HitTest 5233 to 2364, Paint 3333 to 1300, PrePaint 1181 to 338, Layout 347 to 154 milliseconds.">
+  <defs>
+    <style>
+      .t1 { fill: #ffffff; font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .t2 { fill: #c3c2b7; font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .grid { stroke: #2f2f2d; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="860" height="446" rx="10" fill="#1a1a19"/>
+
+  <!-- title -->
+  <text class="t1" x="28" y="38" font-size="17" font-weight="600">Renderer pipeline, self time per stage</text>
+  <text class="t2" x="28" y="60" font-size="12.5">Same gesture both arms: 12 alternating scroll-sweep / scroll phases over a 13-file, 80,889px diff.</text>
+
+  <!-- hero stat -->
+  <text class="t2" x="28" y="98" font-size="11.5" letter-spacing="0.6">MAIN THREAD BUSY</text>
+  <text class="t1 mono" x="28" y="130" font-size="25" font-weight="600">12,450ms</text>
+  <text class="t2" x="150" y="130" font-size="19">&#8594;</text>
+  <text class="t1 mono" x="180" y="130" font-size="25" font-weight="600">5,984ms</text>
+  <text class="t2" x="298" y="130" font-size="15">&#8722;52%</text>
+  <text class="t2" x="28" y="151" font-size="11.5">Same call counts, same tree size: one paint costs 6.6ms &#8594; 2.6ms, one hit test 5.8ms &#8594; 2.7ms.</text>
+
+  <!-- legend -->
+  <rect x="596" y="92" width="11" height="11" rx="2" fill="#d95926"/>
+  <text class="t2" x="614" y="102" font-size="12.5">before</text>
+  <rect x="676" y="92" width="11" height="11" rx="2" fill="#3987e5"/>
+  <text class="t2" x="694" y="102" font-size="12.5">after (content-visibility)</text>
+
+  <!-- gridlines + x axis -->
+  <g class="grid">
+    <line x1="160" y1="168" x2="160" y2="398"/>
+    <line x1="256" y1="168" x2="256" y2="398"/>
+    <line x1="353" y1="168" x2="353" y2="398"/>
+    <line x1="449" y1="168" x2="449" y2="398"/>
+    <line x1="546" y1="168" x2="546" y2="398"/>
+    <line x1="642" y1="168" x2="642" y2="398"/>
+  </g>
+  <g class="t2" font-size="11" text-anchor="middle">
+    <text x="160" y="416">0</text>
+    <text x="256" y="416">1,000</text>
+    <text x="353" y="416">2,000</text>
+    <text x="449" y="416">3,000</text>
+    <text x="546" y="416">4,000</text>
+    <text x="642" y="416">5,000</text>
+  </g>
+  <text class="t2" x="642" y="434" font-size="11" text-anchor="middle">milliseconds of self time</text>
+
+  <!-- HitTest -->
+  <text class="t1" x="146" y="188" font-size="13" text-anchor="end">HitTest</text>
+  <text class="t2" x="146" y="204" font-size="10.5" text-anchor="end">&#8722;55%</text>
+  <path d="M160,176 H660.6 Q664.6,176 664.6,180 V190 Q664.6,194 660.6,194 H160 Z" fill="#d95926"/>
+  <text class="t2 mono" x="672" y="188" font-size="11.5">5,233</text>
+  <path d="M160,196 H384 Q388,196 388,200 V210 Q388,214 384,214 H160 Z" fill="#3987e5"/>
+  <text class="t2 mono" x="396" y="208" font-size="11.5">2,364</text>
+
+  <!-- Paint -->
+  <text class="t1" x="146" y="246" font-size="13" text-anchor="end">Paint</text>
+  <text class="t2" x="146" y="262" font-size="10.5" text-anchor="end">&#8722;61%</text>
+  <path d="M160,234 H477.4 Q481.4,234 481.4,238 V248 Q481.4,252 477.4,252 H160 Z" fill="#d95926"/>
+  <text class="t2 mono" x="489" y="246" font-size="11.5">3,333</text>
+  <path d="M160,254 H281.4 Q285.4,254 285.4,258 V268 Q285.4,272 281.4,272 H160 Z" fill="#3987e5"/>
+  <text class="t2 mono" x="293" y="266" font-size="11.5">1,300</text>
+
+  <!-- PrePaint -->
+  <text class="t1" x="146" y="304" font-size="13" text-anchor="end">PrePaint</text>
+  <text class="t2" x="146" y="320" font-size="10.5" text-anchor="end">&#8722;71%</text>
+  <path d="M160,292 H269.9 Q273.9,292 273.9,296 V306 Q273.9,310 269.9,310 H160 Z" fill="#d95926"/>
+  <text class="t2 mono" x="282" y="304" font-size="11.5">1,181</text>
+  <path d="M160,312 H188.6 Q192.6,312 192.6,316 V326 Q192.6,330 188.6,330 H160 Z" fill="#3987e5"/>
+  <text class="t2 mono" x="201" y="324" font-size="11.5">338</text>
+
+  <!-- Layout -->
+  <text class="t1" x="146" y="362" font-size="13" text-anchor="end">Layout</text>
+  <text class="t2" x="146" y="378" font-size="10.5" text-anchor="end">&#8722;56%</text>
+  <path d="M160,350 H189.5 Q193.5,350 193.5,354 V364 Q193.5,368 189.5,368 H160 Z" fill="#d95926"/>
+  <text class="t2 mono" x="202" y="362" font-size="11.5">347</text>
+  <path d="M160,370 H170.9 Q174.9,370 174.9,374 V384 Q174.9,388 170.9,388 H160 Z" fill="#3987e5"/>
+  <text class="t2 mono" x="183" y="382" font-size="11.5">154</text>
+
+  <!-- baseline -->
+  <line x1="160" y1="398" x2="720" y2="398" stroke="#4a4a47" stroke-width="1"/>
+</svg>
