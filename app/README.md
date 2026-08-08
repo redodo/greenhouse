@@ -115,6 +115,44 @@ modal leaving the page focused but the keyboard gone) and
 [claude-desktop-debian#545](https://github.com/aaddrick/claude-desktop-debian/issues/545)
 (ibus swallowing keys while paste keeps working) for the upstream write-ups.
 
+## Zooming
+
+Two different zooms, both per window, and the difference is what reflows:
+
+- **Layout zoom**, on Ctrl+= / Ctrl+- / Ctrl+0 and on Ctrl+scroll: a real page
+  zoom (`webContents.setZoomLevel`), so everything is laid out again at the new
+  size and persists across windows. Owned by the main process (`enableZoom` in
+  `src/main/index.ts`), with the wheel half recognised in the renderer
+  (`src/renderer/src/zoom-wheel.ts`) and forwarded there.
+- **Pinch zoom**, on a two-finger touchpad pinch: Chromium magnifying the pixels
+  it already rendered, up to 3x, over the visual viewport alone. The layout is
+  untouched, nothing is stored, a two-finger scroll pans around inside the
+  magnified view, and Ctrl+0 drops it back to 1:1. This is the one for checking
+  spacing and alignment, since it changes nothing about what it shows.
+
+Chromium has no pinch event for a page, so it delivers a pinch as synthetic
+ctrl+wheel events and treats a page consuming one as "the page will handle this
+itself", cancelling its own zoom. Both wheel guards are written around that:
+`zoom-wheel.ts` recognises those events (`wheel-device.ts`'s `isPinch`) and lets
+them through, and `touchpad-scroll.ts` stands down for as long as the zoom is up
+so the scroll can pan the magnified view.
+
+**On Linux a touchpad pinch only reaches Chromium on a native Wayland window.**
+X11 carries no touchpad gestures Chromium reads, so a window on X11 (or on
+XWayland inside a Wayland session, which is what Electron picks by default) never
+learns the fingers moved. Firefox is in the same position, which is why its pinch
+zoom works in a Wayland session. Electron 33 reads
+`ELECTRON_OZONE_PLATFORM_HINT` (`--ozone-platform-hint=auto` does the same, and
+is what still works in Electron 38+), so a Wayland session gets a Wayland window
+with:
+
+```sh
+ELECTRON_OZONE_PLATFORM_HINT=auto bun run dev
+```
+
+The gesture is reviewable headlessly, real bundle and all, with
+`scripts/screenshot-pinch-zoom.sh` (see below).
+
 ## Toolchain notes
 
 - **Why Bun.** On Node 26, `npm audit` crashes (`semver.simplifyRange is not a
@@ -255,6 +293,26 @@ drawn zoomed out. The captions in the gif are
 painted by the capture script, because a held mouse button is invisible in a
 screencast (Chromium composites no cursor) and a right-drag would otherwise look
 exactly like a left one.
+
+`screenshot-pinch-zoom.sh` boots the real app for a fourth reason: **pinch zoom**
+is a property of a window the main process made, since `enableZoom`'s
+`setVisualZoomLevelLimits` is what permits it at all, and a static harness page
+(opened by Electron's own default app) never gets that call.
+
+```sh
+bash scripts/screenshot-pinch-zoom.sh out.gif   # + out-{normal,zoomed,panned}.png
+```
+
+It seeds a throwaway `HOME` (reusing `scripts/bench-startup-seed.mjs`, so the
+zoom has an inbox to magnify) and drives a real touchpad pinch with
+`Input.synthesizePinchGesture` and `gestureSourceType: 'mouse'`, which is
+Chromium's own touchpad-pinch synthesis: the gesture travels the same
+`GesturePinchUpdate` path a two-finger spread does, synthetic ctrl+wheel
+included. It prints the page scale and visual-viewport offset it measures at each
+step rather than leaving the gif as the only evidence, so a guard that starts
+swallowing the gesture again shows up as `1.00x` here. The one part no container
+supplies is a physical touchpad, and with it the platform question above: an X11
+window would report the same `1.00x` however correct the code is.
 
 ## Recording a UI animation (headless)
 

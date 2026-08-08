@@ -161,6 +161,9 @@ let devModeEnabled = false;
 // (trackpad/touchscreen) is disabled by default in Electron, so it's
 // explicitly re-enabled here too — for accessibility, since it's an OS-level
 // gesture users may rely on to zoom the whole window, not just page content.
+// That one is Chromium's own magnifier over the rendered pixels rather than the
+// reflowing zoom the chords below apply; the renderer has to let the gesture
+// past for it to happen at all (zoom-wheel.ts).
 //
 // Windows whose *page* has taken those chords over for the duration: an open
 // Excalidraw editor zooms its own canvas on all three, so zooming the window
@@ -169,9 +172,23 @@ let devModeEnabled = false;
 // window drops out of it on its own.
 const pageOwnsZoom = new WeakSet<Electron.WebContents>();
 
+// How far a pinch may magnify a window (1 = its own pixels, 3 = three times
+// them). Despite the API's name these are page *scale* factors, not zoom levels.
+const PINCH_MAX = 3;
+
+// Back to 1:1 from a pinch. Chromium keeps that magnification in the compositor
+// rather than in a zoom level, and Electron exposes no setter for it, so the way
+// back is the limits themselves: pinning the range to exactly 1 makes Blink
+// clamp the live scale into it, and widening it again leaves the window at 1:1.
+// Ctrl+0 is expected to undo *both* kinds of zoom, the way it does in a browser.
+function resetPinchZoom(wc: Electron.WebContents): void {
+  wc.setVisualZoomLevelLimits(1, 1);
+  wc.setVisualZoomLevelLimits(1, PINCH_MAX);
+}
+
 function enableZoom(win: BrowserWindow): void {
   const wc = win.webContents;
-  wc.setVisualZoomLevelLimits(1, 3);
+  wc.setVisualZoomLevelLimits(1, PINCH_MAX);
   // A reload takes the editor with it, so no page can leave the flag set.
   wc.on('did-start-loading', () => pageOwnsZoom.delete(wc));
   wc.on('before-input-event', (event, input) => {
@@ -186,6 +203,7 @@ function enableZoom(win: BrowserWindow): void {
       event.preventDefault();
     } else if (input.key === '0') {
       wc.setZoomLevel(0);
+      resetPinchZoom(wc);
       event.preventDefault();
     }
   });

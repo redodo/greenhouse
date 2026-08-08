@@ -14,25 +14,10 @@
 // view, whose long non-wrapping lines are the only horizontal overflow), so we
 // apply it ourselves against the nearest horizontally-scrollable ancestor.
 //
-// Device detection is a heuristic (the platform doesn't tag the source): a
-// classic mouse wheel reports coarse, vertical-only notches whose legacy
-// wheelDelta is a multiple of 120, while a touchpad reports fine-grained,
-// often fractional or horizontal, pixel deltas.
+// The device heuristic both of those rest on is wheel-device.ts's isTouchpad,
+// shared with zoom-wheel.ts.
 
-function isTouchpad(e: WheelEvent): boolean {
-  // Line/page granularity is only ever emitted by a mouse wheel.
-  if (e.deltaMode !== 0) return false;
-  // A horizontal component means a touchpad (tilt wheels are vanishingly rare).
-  if (e.deltaX !== 0) return true;
-  // Sub-pixel precision only comes from a touchpad.
-  if (!Number.isInteger(e.deltaY)) return true;
-  // Legacy wheelDelta of a real notch is a multiple of 120 → mouse wheel.
-  const wd = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
-  if (typeof wd === 'number' && wd !== 0 && Math.abs(wd) % 120 === 0) return false;
-  // Otherwise, a small integer step is a slow touchpad drag; a big one is a
-  // wheel notch on a mouse whose driver doesn't expose wheelDelta.
-  return Math.abs(e.deltaY) < 50;
-}
+import { isPinchZoomed, isTouchpad } from './wheel-device';
 
 // Nearest ancestor that can actually scroll along the needed axis.
 function scrollTarget(start: EventTarget | null, dx: number, dy: number): HTMLElement | null {
@@ -51,6 +36,14 @@ export function installTouchpadScroll(): void {
     'wheel',
     (e: WheelEvent) => {
       if (e.ctrlKey || e.defaultPrevented) return; // ctrl+wheel = zoom; leave it
+
+      // While the window is pinch-zoomed, every wheel event is how you pan the
+      // magnified view: Chromium scrolls what is under the pointer first and
+      // then moves the visual viewport itself, which is the only way to reach
+      // the parts of the window the zoom pushed off screen. Applying the scroll
+      // by hand here would keep it inside the content and pin the zoomed view
+      // in place, so stand down for as long as the zoom is up (zoom-wheel.ts).
+      if (isPinchZoomed()) return;
 
       // Shift+wheel scrolls horizontally, anywhere. Take whichever axis carries
       // the delta — some platforms pre-swap deltaY→deltaX under shift, others
