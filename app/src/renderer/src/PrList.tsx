@@ -4,6 +4,7 @@ import ListRow from './list-row';
 import { PR_STATE_COLORS } from './lifecycle';
 import { ChevronIcon } from './icons';
 import { isTypingTarget } from './typing-target';
+import { useScrollShadow } from './scroll-shadow';
 
 // The GitHub PRs page's sidebar list: the
 // same rows the request list has — state sections, title, timestamp — over `gh pr
@@ -61,6 +62,7 @@ export default function PrList({
   const [loading, setLoading] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const listRef = useRef<HTMLUListElement>(null);
+  useScrollShadow(listRef);
   const restored = useRef<string | null>(null);
 
   const load = useCallback(

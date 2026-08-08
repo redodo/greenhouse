@@ -2106,24 +2106,43 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* Scroll shadows on the sidebar's scrollable lists (requests + codebase tree):
    faint top/bottom fades that appear only when there's more content past that
    edge — deliberately soft, echoing the request header's shrink drop shadow
-   (styles.css ~2225) rather than a heavy pool. Pure CSS, no JS. Two "cover"
-   gradients in --panel (the list's own background) ride WITH the content
-   (background-attachment: local) and sit flush at the very top/bottom of it,
-   masking the shadow at rest; the two soft linear shadow gradients are pinned
-   to the element's edges (scroll), so scrolling slides a cover away and
-   reveals the shadow beneath it. All layers are full-width and symmetric, so
-   the scrollbar-flip mirror on these containers (above/below) doesn't affect
-   them. */
+   (styles.css ~2225) rather than a heavy pool. Both gradients are pinned to the
+   element's edges (background-attachment: scroll) and stay at zero height until
+   JS says otherwise: scroll-shadow.ts's useScrollShadow measures each edge and
+   sets data-shadow-top/-bottom on the element, so CSS paints only the edge it
+   is told about.
+   This used to be pure CSS — a second pair of "cover" gradients in --panel
+   riding WITH the content (background-attachment: local) masked the shadows at
+   rest. Chromium paints a `local` layer a scrollbar's width short of the
+   `scroll` layer on these scrollbar-mirrored containers, so a stub of shadow
+   stayed visible in the corner however the cover was sized or positioned. With
+   no cover layer there is nothing left to misalign. Both layers are full-width
+   and symmetric, so the scrollbar-flip mirror doesn't affect them either. */
 .task-list,
 .tree {
-  background-image: linear-gradient(var(--panel) 30%, transparent),
-    linear-gradient(transparent, var(--panel) 70%),
-    linear-gradient(to bottom, var(--scroll-shadow), transparent),
+  --scroll-shadow-top: 0px;
+  --scroll-shadow-bottom: 0px;
+  background-image: linear-gradient(to bottom, var(--scroll-shadow), transparent),
     linear-gradient(to top, var(--scroll-shadow), transparent);
-  background-position: center top, center bottom, center top, center bottom;
-  background-size: 100% 40px, 100% 40px, 100% 9px, 100% 9px;
+  background-position: center top, center bottom;
+  background-size: 100% var(--scroll-shadow-top), 100% var(--scroll-shadow-bottom);
   background-repeat: no-repeat;
-  background-attachment: local, local, scroll, scroll;
+  background-attachment: scroll;
+  transition: background-size 120ms ease;
+}
+.task-list[data-shadow-top='on'],
+.tree[data-shadow-top='on'] {
+  --scroll-shadow-top: 9px;
+}
+.task-list[data-shadow-bottom='on'],
+.tree[data-shadow-bottom='on'] {
+  --scroll-shadow-bottom: 9px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-list,
+  .tree {
+    transition: none;
+  }
 }
 .task-list .empty {
   color: var(--muted);

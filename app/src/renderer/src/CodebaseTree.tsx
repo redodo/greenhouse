@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronIcon, CodeIcon, FileIcon, FileImageIcon, FileTextIcon, FolderIcon, FolderOpenIcon } from './icons';
 import { langFor } from './highlight';
+import { useScrollShadow } from './scroll-shadow';
 import type { FileStats } from './env';
 import {
   addSums,
@@ -369,6 +370,7 @@ export default function CodebaseTree({
     return out;
   }, [statsByPath, metric]);
   const rootRef = useRef<HTMLDivElement>(null);
+  useScrollShadow(rootRef, files);
   // Row (file or dir) under the keyboard cursor. Distinct from the open file
   // (`selectedFile`) because the cursor can sit on a folder; it follows the
   // open file whenever that changes (click, search-hit) so entering the tree

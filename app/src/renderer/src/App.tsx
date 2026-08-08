@@ -21,6 +21,7 @@ import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
 import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
+import { useScrollShadow } from './scroll-shadow';
 import { useProjectDrag } from './project-drag';
 import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
@@ -1034,6 +1035,7 @@ export default function App(): React.ReactElement {
   );
   const renderedEntries = useAnimatedEntries(listEntries, selectedProject);
   useFlipMove(listRef, selectedProject);
+  useScrollShadow(listRef, projectPage);
   // Drag-and-drop reordering of the rail (project-drag.ts), the mouse
   // counterpart to the Ctrl/⌘+Shift+K/J handler below — it positions the rail's
   // items itself for the length of the gesture, hence the `hold` handed to
