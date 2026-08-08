@@ -133,6 +133,8 @@ const peek = (items: ActivityItem[]): HTMLElement =>
     .container;
 const lineOf = (c: HTMLElement): string | null =>
   c.querySelector('.connector-line')?.getAttribute('d') ?? null;
+const draws = (c: HTMLElement): boolean =>
+  !c.querySelector('.connector-line')?.classList.contains('no-anim');
 
 describe('the activity peek box', () => {
   it('draws the line belonging to the turn whose steps it is showing', () => {
@@ -145,5 +147,45 @@ describe('the activity peek box', () => {
     // nothing to peek at yet (building the image, launching): the row stands alone
     expect(lineOf(peek([]))).toBe(null);
     expect(lineOf(peek([step({ kind: 'text', text: 'thinking' })]))).not.toBe(null);
+  });
+
+  it('draws the line on only when the box appears, not when you arrive at it', () => {
+    // a step landing while you watch: the box appears, so the line runs on
+    expect(draws(peek([step({ turn: 'aabbccdd' })]))).toBe(true);
+
+    // opening a request whose agent is already working: the backfill paints
+    // before `settled` flips, and the line is simply there
+    const opened = render(
+      <ActivityPeek
+        items={[step({ turn: 'aabbccdd' })]}
+        status="Agent is working…"
+        spin
+        settled={false}
+        onOpen={() => {}}
+      />,
+    );
+    expect(draws(opened.container)).toBe(false);
+    // and flipping settled a couple of frames later doesn't set it off
+    opened.rerender(
+      <ActivityPeek
+        items={[step({ turn: 'aabbccdd' })]}
+        status="Agent is working…"
+        spin
+        settled
+        onOpen={() => {}}
+      />,
+    );
+    expect(draws(opened.container)).toBe(false);
+    // …while the next turn's line, generated once you're here, does draw
+    opened.rerender(
+      <ActivityPeek
+        items={[step({ turn: 'eeff0011' })]}
+        status="Agent is working…"
+        spin
+        settled
+        onOpen={() => {}}
+      />,
+    );
+    expect(draws(opened.container)).toBe(true);
   });
 });

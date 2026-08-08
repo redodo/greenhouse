@@ -16,13 +16,17 @@
 #     one's animation short);
 #   * `variety` as the second argument is the contact sheet instead: 30 generated
 #     routes over the reference geometry (bounds, node, box edge) they are vetted
-#     against, which is how you judge the spread and the rules in one still.
+#     against, which is how you judge the spread and the rules in one still;
+#   * `arrive` is the .gif of the same route in both of the ways the box reaches
+#     the screen, side by side on one cue: arriving at a request already working
+#     (the line is simply there) against the box appearing while you watch (the
+#     line is drawn on).
 #
 # The gif is a real-time screencast resampled onto one axis anchored on the
 # connector-draw animationstart (the same trick as screenshot-sheet-close.sh),
 # not a seeked pause — so what it shows is the production timing.
 #
-# Usage: scripts/screenshot-activity-connector.sh [output.png|output.gif] [variety]
+# Usage: scripts/screenshot-activity-connector.sh [output.png|output.gif] [variety|arrive]
 #        (needs `bun install`)
 #   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode (the
 #   harness html defaults to blue/dark).
@@ -55,8 +59,11 @@ const FROM = -160, TO = 1800, STEP = 40;
 await run(async (page) => {
   // The gif's frames come from a screencast, which grabs the viewport rather
   // than a clip — so the window itself has to be the frame.
+  // …so the viewport is cropped to the subject: `arrive` is two cells and no
+  // steps landing under them, which needs about half the height.
   await page.send('Emulation.setDeviceMetricsOverride', {
-    width: 960, height: 800, deviceScaleFactor: 1, mobile: false,
+    width: 960, height: process.env.FIXTURE === 'arrive' ? 410 : 800,
+    deviceScaleFactor: 1, mobile: false,
   });
   await page.wait(900); // let React mount + fonts settle
   await page.setTheme();
@@ -96,11 +103,16 @@ await run(async (page) => {
   const cast = await page.screencast();
   await page.wait(400); // idle frames: the working row, no box yet
   await page.evalJs('window.begin(), true'); // box appears → the line draws itself
-  await page.wait(700); // draw done (520ms) → the dot gate opens
-  await page.evalJs('window.land(), true'); // one step lands → one dot sets off
-  await page.wait(170); // …and a second while that one is still en route
-  await page.evalJs('window.land(), true');
-  await page.wait(900);
+  if (process.env.FIXTURE === 'arrive') {
+    // the two cells' arrival is the whole clip: no steps land on top of it
+    await page.wait(1500);
+  } else {
+    await page.wait(700); // draw done (520ms) → the dot gate opens
+    await page.evalJs('window.land(), true'); // one step lands → one dot sets off
+    await page.wait(170); // …and a second while that one is still en route
+    await page.evalJs('window.land(), true');
+    await page.wait(900);
+  }
   await cast.stop();
 
   const t0 = await page.evalJs('window.__t0');

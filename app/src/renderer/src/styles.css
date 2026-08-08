@@ -3815,6 +3815,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   stroke-dasharray: 100;
   animation: connector-draw 520ms var(--m3-emphasized-decelerate) both;
 }
+/* Opening a request whose agent is already working shows the line as it ends up,
+   with no draw-on: the box didn't appear, you arrived at it (ActivityConnector's
+   `draw`, the same call .peek-body's .no-anim makes for the box's resize). */
+.connector-line.no-anim {
+  stroke-dasharray: none;
+  animation: none;
+}
 @keyframes connector-draw {
   from {
     stroke-dashoffset: 100;

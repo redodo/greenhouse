@@ -70,12 +70,24 @@ const LANDING: ActivityItem[] = [
 // line, which is the range `?fixture=variety` shows all of.
 const TURNS = ['041308f0', 'f6d5c622', '91a3b8a1', '5e05f394'];
 
-function Cell({ turn, landed }: { turn: string; landed: number }): React.ReactElement {
-  const items =
-    landed > 0 ? [...SEED, ...LANDING.slice(0, landed - 1)].map((it) => ({ ...it, turn })) : [];
+// One cell of conversation with the working node's peek box hanging off it,
+// which is the place the connector lives. `peekKey` decides when the peek is
+// remounted rather than re-rendered, and `settled` is the flag the real
+// useActivity hook flips two frames after its backfill paints.
+function Cell({
+  label,
+  items,
+  peekKey,
+  settled = true,
+}: {
+  label: string;
+  items: ActivityItem[];
+  peekKey: string;
+  settled?: boolean;
+}): React.ReactElement {
   return (
     <div>
-      <p className="route-label">turn {turn}</p>
+      <p className="route-label">{label}</p>
       <div className="detail-body">
         <div className="tl-track">
           {/* a human message above, so the rail runs down into the working node
@@ -89,18 +101,14 @@ function Cell({ turn, landed }: { turn: string; landed: number }): React.ReactEl
             <div className="msg-card-body msg-md">Make the agent activity path more playful.</div>
           </div>
           <div className="msg-card agent live">
-            {/* Remounted (not just re-rendered) when the box appears, so the peek
-                starts its life already holding SEED — exactly like opening a
-                request whose turn is mid-flight, which fires no dots for steps
-                that were already there. Only what lands afterwards gets one. */}
             <ActivityPeek
-              key={landed > 0 ? 'live' : 'empty'}
+              key={peekKey}
               items={items}
               status="Agent is working…"
               spin
               tokens={12300}
               cost={0.08}
-              settled
+              settled={settled}
               activityKey="live"
               onOpen={() => {}}
             />
@@ -121,8 +129,56 @@ function InContext(): React.ReactElement {
       <h1>Live activity · a generated connector per turn</h1>
       <div className="routes">
         {TURNS.map((turn) => (
-          <Cell key={turn} turn={turn} landed={landed} />
+          <Cell
+            key={turn}
+            label={`turn ${turn}`}
+            // Remounted (not just re-rendered) when the box appears, so the peek
+            // starts its life already holding SEED — which fires no dots for the
+            // steps that were already there. Only what lands afterwards gets one.
+            peekKey={landed > 0 ? 'live' : 'empty'}
+            items={
+              landed > 0 ? [...SEED, ...LANDING.slice(0, landed - 1)].map((it) => ({ ...it, turn })) : []
+            }
+          />
         ))}
+      </div>
+    </div>
+  );
+}
+
+// ?fixture=arrive — the two ways the peek box comes to be on screen, on one
+// cue and sharing a turn id so the two cells hold the very same route: the box
+// *appearing* while you watch (right), which is what the draw-on is for, against
+// *arriving* at a request whose agent is already working (left), where the
+// backfill paints the box with its steps already in it and the line belongs
+// there just as much as they do. Both peeks mount at the same instant; the left
+// one mounts with `settled` still false and flips it two frames later, exactly
+// as useActivity does after its own backfill.
+function Arrive(): React.ReactElement {
+  const [begun, setBegun] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const w = window as unknown as { begin: () => void; land: () => void };
+  w.begin = () => {
+    setBegun(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => setSettled(true)));
+  };
+  w.land = () => {};
+  const items = SEED.map((it) => ({ ...it, turn: TURNS[0] }));
+  return (
+    <div className="harness">
+      <h1>Live activity · the line is drawn on when the box appears</h1>
+      <div className="routes">
+        <Cell
+          label="switching to a request already working — no draw-on"
+          peekKey="switch"
+          items={begun ? items : []}
+          settled={settled}
+        />
+        <Cell
+          label="the box appearing while you watch — drawn on"
+          peekKey="appear"
+          items={begun ? items : []}
+        />
       </div>
     </div>
   );
@@ -182,5 +238,7 @@ function Variety(): React.ReactElement {
   );
 }
 
-const variety = new URLSearchParams(location.search).get('fixture') === 'variety';
-createRoot(document.getElementById('root')!).render(variety ? <Variety /> : <InContext />);
+const fixture = new URLSearchParams(location.search).get('fixture');
+createRoot(document.getElementById('root')!).render(
+  fixture === 'variety' ? <Variety /> : fixture === 'arrive' ? <Arrive /> : <InContext />,
+);

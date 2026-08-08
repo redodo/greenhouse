@@ -156,16 +156,27 @@ const DOT_SPEED = 0.22;
 // a line that isn't there yet — ids queued in `dots` meanwhile all render once the
 // gate opens. Under reduced motion neither animation runs: the line is simply
 // there (see .connector-line) and the dots stay display:none.
+//
+// `draw` says whether this route gets its draw-on at all: it's for the box
+// *appearing*, so switching to a request whose agent is already mid-turn finds
+// the line simply there, the same way the peek box itself skips its resize
+// (ActivityPeek's `settled`). Read once per mount, since the flag flips true
+// right after the backfill paints and this instance's answer shouldn't change
+// under it; a later turn remounts the connector (see the `key`) and that mount
+// reads a true flag, so live starts still draw.
 function ActivityConnector({
   route,
   dots,
   onDotDone,
+  draw,
 }: {
   route: Route;
   dots: number[];
   onDotDone: (id: number) => void;
+  draw: boolean;
 }): React.ReactElement {
-  const [drawn, setDrawn] = useState(false);
+  const [drawOn] = useState(draw);
+  const [drawn, setDrawn] = useState(!draw);
   return (
     <div
       className="activity-connector"
@@ -178,7 +189,7 @@ function ActivityConnector({
         {/* pathLength normalises every route to 100 units so one dash pair in
             CSS draws them all, however long the route actually is */}
         <path
-          className="connector-line"
+          className={`connector-line ${drawOn ? '' : 'no-anim'}`}
           d={route.d}
           pathLength={100}
           onAnimationEnd={() => setDrawn(true)}
@@ -611,7 +622,13 @@ export function ActivityPeek({
           (building the image, launching, paused) show just the row above. */}
       {(lastThoughtIdx >= 0 || tail.length > 0) && (
         <>
-          <ActivityConnector key={route.d} route={route} dots={dots} onDotDone={onDotDone} />
+          <ActivityConnector
+            key={route.d}
+            route={route}
+            dots={dots}
+            onDotDone={onDotDone}
+            draw={settled}
+          />
           <button className="activity-peek-box" onClick={onOpen}>
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
             {tail.length > 0 && (
