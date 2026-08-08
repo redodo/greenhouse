@@ -89,7 +89,12 @@ framed *inside* a comment instead of a container-backed live preview — the
 measured reason it needs its own URL scheme rather than `srcdoc`, what a
 sandboxed widget can and cannot reach, the 828 × 300 px of real estate that has
 to be conveyed to the agent, and how many of this instance's own live demos
-would have been widgets; **built**, see its §9).
+would have been widgets; **built**, see its §9), and
+[`color-contrast-spike.md`](./color-contrast-spike.md) (WCAG contrast measured
+across all 14 themes x 2 modes with a real Chromium reading the real stylesheet:
+409 of 1652 graded pairs below their floor, why the sidebar's selected row is the
+weakest thing in the list on eight of the light themes, which failures are
+deliberate, and three escalating remediations with what each costs).
 
 ---
 
