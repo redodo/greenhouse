@@ -78,6 +78,12 @@ throws away; and which proposals are contract decisions rather than work), and
 and the human edit in turn — feasible mostly because a drawing is just a file
 attachment, what the embedded editor costs in bundle size, and the one piece of
 it that widens the attachment contract rather than using it), and
+[`deep-dive-spike.md`](./deep-dive-spike.md) (making a deep dive findable once
+its sheet closes, and taking it off the work agent's session: the measurement
+that a dive's cost tracks how long the reviewer paused rather than what they
+asked, the two start modes `--fork-session` gives for free, and the two contract
+changes, a suggested title and a way for the work agent to discover the dives,
+that are decisions rather than work), and
 [`widget-demos-spike.md`](./widget-demos-spike.md) (a self-contained HTML bundle
 framed *inside* a comment instead of a container-backed live preview — the
 measured reason it needs its own URL scheme rather than `srcdoc`, what a

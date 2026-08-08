@@ -407,6 +407,11 @@ reviewed clone can be asked about, because that's the tree the agent has — see
 
 ![One side question over time: the app sends the selection to the orchestrator, which anchors a chat and queues a side_question turn without touching the lifecycle; the agent reads, answers through the MCP server, and the signal comes back as an event the open sheet renders](./side-question-flow.svg)
 
+Two properties of the above are under review in
+[`deep-dive-spike.md`](./deep-dive-spike.md): that the only way back to a stored
+chat is re-selecting its exact anchor, and that the turn runs in the task's own
+work session. Nothing here has changed yet.
+
 ---
 
 ## 8. Suggested changes (a Markdown convention)

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="586" viewBox="0 0 940 586" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .state  { font-size: 12px; font-weight: 700; fill: #5b6472; letter-spacing: 0.3px; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .body   { font-size: 13px; fill: #24303d; }
+      .link   { font-size: 13px; font-weight: 700; fill: #2f6db0; }
+      .stamp  { font-size: 11px; fill: #8b95a1; }
+      .ghost  { font-size: 12px; fill: #9aa3ad; }
+      .row    { font-size: 12.5px; fill: #24303d; }
+      .loc    { font-size: 11px; fill: #6b7480; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .note   { font-size: 11px; fill: #5b6472; }
+    </style>
+  </defs>
+
+  <text x="40" y="38" class="title">Proposed: a run of deep dives as one timeline entry</text>
+  <text x="40" y="58" class="sub">A schematic of the layout, not a screenshot. Neighbouring entries are drawn as placeholders; only the deep-dive entry is the proposal.</text>
+
+  <!-- ========================= collapsed ========================= -->
+  <text x="40" y="98" class="state">COLLAPSED, THE DEFAULT</text>
+
+  <line x1="76" y1="114" x2="76" y2="234" stroke="#dfe4ea" stroke-width="2"/>
+
+  <circle cx="76" cy="128" r="5" fill="#e3e7ec" stroke="#c7cdd5" stroke-width="1.5"/>
+  <rect x="98" y="114" width="780" height="28" rx="6" fill="#f5f7f9" stroke="#e3e7ec" stroke-width="1"/>
+  <text x="114" y="132" class="ghost">Agent pushed 2 commits</text>
+
+  <circle cx="76" cy="178" r="6" fill="#ffffff" stroke="#2f6db0" stroke-width="2"/>
+  <text x="98" y="183" class="who">You</text>
+  <text x="127" y="183" class="body">deep-dived into the code</text>
+  <text x="284" y="183" class="link">3 times</text>
+  <line x1="284" y1="187" x2="331" y2="187" stroke="#2f6db0" stroke-width="1.2"/>
+  <text x="845" y="183" class="stamp">14:32</text>
+
+  <circle cx="76" cy="220" r="5" fill="#e3e7ec" stroke="#c7cdd5" stroke-width="1.5"/>
+  <rect x="98" y="206" width="780" height="28" rx="6" fill="#f5f7f9" stroke="#e3e7ec" stroke-width="1"/>
+  <text x="114" y="224" class="ghost">You submitted a review</text>
+
+  <text x="98" y="262" class="note">One line for a whole sitting. The count is the control, exactly as an auto-rebase's commit count already is.</text>
+
+  <!-- ========================= expanded ========================= -->
+  <text x="40" y="316" class="state">EXPANDED, AFTER CLICKING THE COUNT</text>
+
+  <line x1="76" y1="332" x2="76" y2="530" stroke="#dfe4ea" stroke-width="2"/>
+
+  <circle cx="76" cy="346" r="5" fill="#e3e7ec" stroke="#c7cdd5" stroke-width="1.5"/>
+  <rect x="98" y="332" width="780" height="28" rx="6" fill="#f5f7f9" stroke="#e3e7ec" stroke-width="1"/>
+  <text x="114" y="350" class="ghost">Agent pushed 2 commits</text>
+
+  <circle cx="76" cy="396" r="6" fill="#ffffff" stroke="#2f6db0" stroke-width="2"/>
+  <text x="98" y="401" class="who">You</text>
+  <text x="127" y="401" class="body">deep-dived into the code</text>
+  <text x="284" y="401" class="link">3 times</text>
+  <line x1="284" y1="405" x2="331" y2="405" stroke="#2f6db0" stroke-width="1.2"/>
+  <text x="845" y="401" class="stamp">14:32</text>
+
+  <rect x="98" y="416" width="780" height="102" rx="8" fill="#ffffff" stroke="#dfe4ea" stroke-width="1.2"/>
+
+  <text x="116" y="442" class="row">Why the scroll listener is passive</text>
+  <text x="560" y="442" class="loc">app/src/renderer/src/scroll-shadow.ts:48</text>
+  <line x1="98" y1="452" x2="878" y2="452" stroke="#eef1f4" stroke-width="1"/>
+
+  <text x="116" y="476" class="row">Where the shadow opacity is clamped</text>
+  <text x="560" y="476" class="loc">app/src/renderer/src/scroll-shadow.ts:71-78</text>
+  <line x1="98" y1="486" x2="878" y2="486" stroke="#eef1f4" stroke-width="1"/>
+
+  <text x="116" y="510" class="row">What ResizeObserver costs here</text>
+  <text x="560" y="510" class="loc">app/src/renderer/src/scroll-shadow.ts:50</text>
+
+  <text x="98" y="548" class="note">Each row is the agent's suggested title plus the code the dive was anchored to. Clicking one reopens that chat on the review's sheet stack, by id rather</text>
+  <text x="98" y="566" class="note">than by re-selecting the same span, so it still opens after the lines underneath have moved.</text>
+</svg>

@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="760" viewBox="0 0 1180 760" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .col    { font-size: 15px; font-weight: 700; fill: #1b2733; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; }
+      .mono   { font-size: 10.5px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .monod  { font-size: 10.5px; fill: #6b7480; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .badge  { font-size: 9.5px; font-weight: 700; fill: #ffffff; letter-spacing: 0.4px; }
+      .note   { font-size: 11px; fill: #5b6472; }
+      .legend { font-size: 11px; fill: #5b6472; }
+    </style>
+  </defs>
+
+  <text x="40" y="38" class="title">A task container under the proposal</text>
+  <text x="40" y="58" class="sub">The same podman run line as today: no new mount, no new port, no image change. Everything a deep dive adds sits inside the container, on the mount already there.</text>
+
+  <!-- ============================== HOST ============================== -->
+  <text x="40" y="96" class="col">Host</text>
+
+  <rect x="40" y="112" width="264" height="104" rx="8" fill="#ffffff" stroke="#8b95a1" stroke-width="1.2" stroke-dasharray="2 3"/>
+  <text x="56" y="134" class="where">what it binds into the container</text>
+  <text x="56" y="156" class="mono">&lt;host repo&gt;/.git</text>
+  <text x="56" y="176" class="mono">~/.greenhouse/tasks/&lt;id&gt;</text>
+  <text x="56" y="196" class="mono">orchestrator/sandbox/mcp-server</text>
+
+  <rect x="40" y="252" width="264" height="76" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="56" y="276" class="who">Orchestrator</text>
+  <text x="56" y="294" class="where">turn scheduler, one podman exec</text>
+  <text x="56" y="310" class="where">per turn, work or dive</text>
+
+  <rect x="40" y="556" width="264" height="76" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
+  <text x="56" y="580" class="who">SignalWatcher</text>
+  <text x="56" y="598" class="where">same process, tails one signal</text>
+  <text x="56" y="618" class="where">file per live session</text>
+
+  <!-- host -> container -->
+  <line x1="304" y1="164" x2="352" y2="164" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="304" y1="278" x2="352" y2="278" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M304,306 L328,306 L328,430 L352,430" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="352" y1="594" x2="308" y2="594" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ============================ CONTAINER ============================ -->
+  <rect x="358" y="90" width="782" height="580" rx="10" fill="#f4f6f9" stroke="#5b6472" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="374" y="112" class="who">task container · greenhouse-&lt;task id&gt;</text>
+  <text x="374" y="130" class="monod">podman run -d --init --privileged -p 127.0.0.1:&lt;base+n&gt;:3000n   (unchanged)</text>
+
+  <!-- mounts -->
+  <rect x="374" y="146" width="238" height="46" rx="8" fill="#ffffff" stroke="#8b95a1" stroke-width="1.2" stroke-dasharray="2 3"/>
+  <text x="388" y="165" class="mono">/origin.git</text>
+  <text x="388" y="182" class="where">host .git, read-only</text>
+
+  <rect x="626" y="146" width="238" height="46" rx="8" fill="#ffffff" stroke="#8b95a1" stroke-width="1.2" stroke-dasharray="2 3"/>
+  <text x="640" y="165" class="mono">/workspace</text>
+  <text x="640" y="182" class="where">the task dir, read-write</text>
+
+  <rect x="878" y="146" width="248" height="46" rx="8" fill="#ffffff" stroke="#8b95a1" stroke-width="1.2" stroke-dasharray="2 3"/>
+  <text x="892" y="165" class="mono">/opt/greenhouse-agent</text>
+  <text x="892" y="182" class="where">MCP server sources, read-only</text>
+
+  <!-- work session -->
+  <rect x="374" y="216" width="536" height="106" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="390" y="240" class="who">work session</text>
+  <text x="390" y="262" class="mono">claude -p --input-format stream-json --session-id &lt;task&gt;</text>
+  <text x="390" y="282" class="where">full tool set, commits the branch, kept warm across turns</text>
+  <text x="390" y="302" class="where">its MCP child appends  repo/.agent/signals.jsonl</text>
+
+  <!-- dive session, inside its namespaces -->
+  <rect x="374" y="346" width="736" height="172" rx="10" fill="#fbfcfe" stroke="#2f6db0" stroke-width="1.6" stroke-dasharray="7 4"/>
+  <rect x="392" y="358" width="46" height="16" rx="4" fill="#2f6db0"/>
+  <text x="401" y="370" class="badge">NEW</text>
+  <text x="450" y="370" class="where">private mount namespace, then a nested user namespace (unshare -m, unshare -U -r)</text>
+  <text x="392" y="391" class="where">/workspace remounted read-only for this process tree, its own dir bound back read-write</text>
+
+  <rect x="392" y="402" width="700" height="98" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="408" y="426" class="who">dive session · one per deep-dive chat</text>
+  <text x="408" y="448" class="mono">claude -p --session-id &lt;dive&gt;   or   --resume &lt;task&gt; --fork-session</text>
+  <text x="408" y="468" class="where">same tooling including Bash, and every write outside its own dir comes back EROFS</text>
+  <text x="408" y="488" class="where">its MCP child appends dives/&lt;id&gt;/signals.jsonl, named by SIGNAL_FILE on the exec</text>
+
+  <!-- workspace contents -->
+  <rect x="374" y="534" width="736" height="122" rx="8" fill="#ffffff" stroke="#8b95a1" stroke-width="1.2" stroke-dasharray="2 3"/>
+  <text x="390" y="554" class="where">what lives on /workspace</text>
+
+  <rect x="390" y="564" width="330" height="78" rx="6" fill="#f7f9fb" stroke="#c7cdd5" stroke-width="1"/>
+  <text x="404" y="582" class="mono">repo/</text>
+  <text x="404" y="600" class="where">the clone, branch task/&lt;id&gt;, hooks from /opt/git-hooks</text>
+  <text x="404" y="618" class="monod">.agent/signals.jsonl · turn.json · requests.json</text>
+  <text x="404" y="634" class="monod">.agent/deep-dives.json</text>
+  <rect x="592" y="624" width="46" height="15" rx="4" fill="#2f6db0"/>
+  <text x="601" y="636" class="badge">NEW</text>
+
+  <rect x="734" y="564" width="164" height="78" rx="6" fill="#f7f9fb" stroke="#c7cdd5" stroke-width="1"/>
+  <text x="748" y="582" class="mono">.home/</text>
+  <text x="748" y="600" class="where">the work session's</text>
+  <text x="748" y="616" class="where">Claude Code state</text>
+
+  <rect x="912" y="564" width="182" height="78" rx="6" fill="#f7f9fb" stroke="#c7cdd5" stroke-width="1"/>
+  <text x="926" y="582" class="mono">dives/&lt;id&gt;/</text>
+  <rect x="1030" y="570" width="46" height="15" rx="4" fill="#2f6db0"/>
+  <text x="1039" y="582" class="badge">NEW</text>
+  <text x="926" y="600" class="where">the dive's own HOME,</text>
+  <text x="926" y="616" class="where">signals.jsonl, turn.json</text>
+
+  <!-- ============================== LEGEND ============================== -->
+  <line x1="40" y1="692" x2="1140" y2="692" stroke="#dfe4ea" stroke-width="1"/>
+
+  <rect x="40" y="708" width="26" height="16" rx="4" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="74" y="721" class="legend">a Claude session and its stdio MCP child</text>
+
+  <rect x="352" y="708" width="26" height="16" rx="4" fill="#fbfcfe" stroke="#2f6db0" stroke-width="1.6" stroke-dasharray="7 4"/>
+  <text x="386" y="721" class="legend">a namespace boundary inside the container</text>
+
+  <rect x="676" y="708" width="26" height="16" rx="4" fill="#ffffff" stroke="#8b95a1" stroke-width="1.2" stroke-dasharray="2 3"/>
+  <text x="710" y="721" class="legend">a mount or a path on it</text>
+
+  <rect x="900" y="708" width="46" height="16" rx="4" fill="#2f6db0"/>
+  <text x="910" y="720" class="badge">NEW</text>
+  <text x="956" y="721" class="legend">what this proposal adds</text>
+</svg>
