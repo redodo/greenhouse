@@ -247,6 +247,19 @@ still read Ctrl — and prints the card's
 scrollHeight/clientHeight, so a shortcut added to `shortkeys.ts` that no longer
 fits shows up here instead of as a silently clipped last section.
 
+`screenshot-add-project.sh` boots it for the same reason one item further down
+that rail: the Add project button is deliberately *not* shaped like a project
+(`.rail-add`), so what there is to judge is how it reads beside real ones, and
+it seeds three scratch projects against a throwaway `HOME` to have them.
+
+```sh
+bash scripts/screenshot-add-project.sh out.png   # + out-rail.png (the rail at 3x), out-tip.png (the hover tip, 2x) and out.gif (pointer arrives → delay → tip)
+```
+
+The tip is waited out rather than forced open, and the capture fails if it never
+arrives, so a broken `useHoverTip` delay shows up here instead of as an empty
+frame. `MODE=light` shoots the other palette.
+
 `screenshot-media.sh` boots the real app too, and for the same kind of reason:
 its subject is an **audio/video attachment playing in a message**
 (`design/mcp-contract.md` §7 "Audio & video"), and the whole path worth checking

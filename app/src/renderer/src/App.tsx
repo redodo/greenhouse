@@ -23,6 +23,7 @@ import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
 import { useScrollShadow } from './scroll-shadow';
 import { useProjectDrag } from './project-drag';
+import { useHoverTip } from './hover-tip';
 import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
 import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, PullRequestIcon } from './icons';
@@ -1365,6 +1366,9 @@ export default function App(): React.ReactElement {
   }, [selectedProject]);
 
   const tokenOk = token?.present && token.validPrefix;
+  // Add project is the one rail item with no label under it (it is deliberately
+  // smaller than a project, see .rail-add), so its tip is what names it.
+  const addTip = useHoverTip('Add project');
   // The sidebar highlight tracks `selected` urgently; the detail pane renders
   // off a deferred copy so the (heavy) RequestDetail re-render doesn't block the
   // highlight paint. While they differ, we're mid-switch → show a loading hint.
@@ -1407,14 +1411,18 @@ export default function App(): React.ReactElement {
             </button>
           ))}
           <button
-            className="rail-item project-item"
-            title="Add project"
-            onClick={() => setShowNewProject(true)}
+            className="rail-item rail-add"
+            aria-label="Add project"
+            {...addTip.triggerProps}
+            onClick={() => {
+              addTip.hide();
+              setShowNewProject(true);
+            }}
           >
-            <span className="rail-avatar rail-avatar-add">
+            <span className="rail-avatar rail-avatar-add" ref={addTip.anchorRef}>
               <PlusIcon />
             </span>
-            <span className="rail-label">Add</span>
+            {addTip.tip}
           </button>
         </div>
         {/* The middle section's tail rather than a bottom item: pinning Shortkeys

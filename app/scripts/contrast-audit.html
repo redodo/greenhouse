@@ -63,6 +63,12 @@
         ['nav rail', 'project label, hovered', 'var(--muted)', 'var(--rail-hover)', 4.5, '.project-item:hover'],
         ['nav rail', 'unread project label', 'var(--text)', 'var(--nav-rail)', 4.5, '.rail-label.unread'],
         ['nav rail', 'label, active', 'var(--text)', 'var(--panel2)', 4.5, '.rail-item.active'],
+        ['nav rail', 'add-project plus', 'var(--muted)', 'var(--panel2)', 3, '.rail-avatar-add (non-text icon)'],
+        ['nav rail', 'add-project plus, hovered', 'var(--text)', 'var(--surface-hover)', 3, '.rail-add:hover .rail-avatar-add'],
+        // Reported, not graded: the Add disc is the same --panel2 step off the
+        // rail that every project's disc is, and what has to be legible on it
+        // is the plus above, which is graded.
+        ['nav rail', 'add-project disc vs rail', 'var(--panel2)', 'var(--nav-rail)', 0, '.rail-avatar-add fill'],
         ['nav rail', 'rail vs sidebar panel', 'var(--nav-rail)', 'var(--panel)', 0, 'does the strip read as separate'],
         // ---- sidebar: status dots (non-text, 3:1) --------------------------
         // Each dot is graded against every fill a row can have under it.

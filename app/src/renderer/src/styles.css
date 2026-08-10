@@ -1400,8 +1400,96 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
     animation: pulse 1.2s ease-in-out infinite;
   }
 }
+/* Add project is an action, not a project, so it deliberately looks like
+   neither: a smaller row, no label under it (its name comes from the hover tip
+   in hover-tip.tsx), and a quieter disc than the projects above it. Size and
+   silence are what set it apart here rather than colour: the accent belongs to
+   the selected project, so this stays in the theme's own surface/foreground
+   shades. The row keeps no hover fill of its own: lifting the disc is the whole
+   hover, which is what stops it from swelling into a sixth project the moment
+   the pointer lands on it. */
+.rail-add {
+  padding: 5px 2px;
+}
+.rail-add:hover:not(:disabled) {
+  background: none;
+}
 .rail-avatar-add {
+  width: 24px;
+  height: 24px;
+  /* No ring, and no accent: the disc is the theme's own raised surface (what a
+     project's disc is made of) and the plus is --muted, the colour the rail
+     already draws its labels and its other icons in. --muted-tint would be the
+     more purple answer, and it drops under 3:1 on the disc in three themes
+     (scripts/check-contrast.sh), so the quiet reads as quiet without going
+     illegible. */
   color: var(--muted);
+  background: var(--panel2);
+  transition:
+    background 120ms ease-out,
+    color 120ms ease-out;
+}
+.rail-add:hover .rail-avatar-add,
+.rail-add:focus-visible .rail-avatar-add {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+/* PlusIcon draws at the 20px every other rail icon uses; the smaller disc wants
+   a smaller glyph, and the icon is shared, so the size is set here. */
+.rail-avatar-add svg {
+  width: 14px;
+  height: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-avatar-add {
+    transition: none;
+  }
+}
+
+/* The hover tooltip useHoverTip portals to <body>. Read hover-tip.tsx for why
+   this exists rather than a `title`. Kept as plain as GitHub's: one line on a
+   flat raised chip, no arrow, no border, no second line. What it is for is
+   naming an icon-only control, and anything more elaborate competes with the
+   surface it is floating over. --surface-hover is the one step lighter than the
+   panels it can appear against, so the chip separates without a border. */
+.hover-tip {
+  position: fixed;
+  z-index: 70;
+  transform: translateY(-50%); /* `top` is the trigger's vertical middle */
+  pointer-events: none;
+  max-width: 250px;
+  background: var(--surface-hover);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  /* `translate` rather than a transform, so the slide composes with the
+     centering transform above instead of clobbering it. */
+  animation: hover-tip-in 120ms var(--m3-emphasized) both;
+}
+/* On light themes that same step-lighter surface sits too close to the panels
+   it floats over to read as a chip at all, so the tip inverts instead, the way
+   GitHub's does on light: the foreground colour becomes the fill. */
+[data-mode='light'] .hover-tip {
+  background: var(--text);
+  color: var(--bg);
+}
+@keyframes hover-tip-in {
+  from {
+    opacity: 0;
+    translate: -3px 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hover-tip {
+    animation: none;
+  }
 }
 .rail-spacer {
   flex: 1;
