@@ -8,14 +8,19 @@
 // and writing it makes the one property a widget must have — self-contained,
 // no external requests — visible in the source of the thing being captured.
 //
-// Usage: node scripts/screenshot-widget-seed.mjs <homeDir>
+// Usage: node scripts/screenshot-widget-seed.mjs <homeDir> [submission|clarify]
+//   submission (default) — the turn ended with submit_for_review
+//   clarify              — the same turn ended with ask_human instead, which is
+//                          the other half of the same rule: a widget served to
+//                          illustrate a question rides under the question.
 import fs from 'node:fs';
 import path from 'node:path';
 import { openDb } from '../../orchestrator/src/db.js';
 
 const home = process.argv[2];
-if (!home) {
-  console.error('usage: node scripts/screenshot-widget-seed.mjs <homeDir>');
+const mode = process.argv[3] || 'submission';
+if (!home || !['submission', 'clarify'].includes(mode)) {
+  console.error('usage: node scripts/screenshot-widget-seed.mjs <homeDir> [submission|clarify]');
   process.exit(1);
 }
 const dir = path.join(home, '.greenhouse');
@@ -123,15 +128,21 @@ db.prepare(
   `INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES (?,?,?,?,?)`,
 ).run(PROJECT, 'greenhouse', path.join(REPO, '.git'), now - 90_000, now - 90_000);
 
+const clarifying = mode === 'clarify';
+
 db.prepare(
   `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-     workspace_dir,lifecycle,run_state,head_commit,mergeability,created_at,updated_at)
-   VALUES (?,?,?,?,?,?,?,?, 'AWAITING_REVIEW', 'idle', ?, 'CLEAN', ?, ?)`,
+     workspace_dir,lifecycle,run_state,waiting_for,head_commit,mergeability,created_at,updated_at)
+   VALUES (?,?,?,?,?,?,?,?,?, 'idle', ?, ?, 'CLEAN', ?, ?)`,
 ).run(
   TASK, 'more expressive sounds',
   "Let's add a bunch more sounds. The current ones aren't super expressive (except for the jingle).",
   'main', path.join(REPO, '.git'), PROJECT, 'sess-w1',
-  path.join(home, 'tasks', TASK), 'deadbee', now - 80_000, now - 10_000,
+  path.join(home, 'tasks', TASK),
+  clarifying ? 'CLARIFYING' : 'AWAITING_REVIEW',
+  clarifying ? 'human' : null,
+  clarifying ? null : 'deadbee',
+  now - 80_000, now - 10_000,
 );
 
 db.prepare(
@@ -142,10 +153,19 @@ db.prepare(
   `INSERT INTO message (id,task_id,author,kind,body,payload,turn_id,created_at)
    VALUES (?,?,?,?,?,?,?,?)`,
 ).run(
-  'msg-w1', TASK, 'agent', 'submission',
-  'Widened the palette and gave each family its own shape. No need to launch anything — ' +
-    'the whole set is right here, click any of them.',
-  JSON.stringify({ reason: 'initial' }), TURN, now - 30_000,
+  'msg-w1', TASK, 'agent',
+  clarifying ? 'questions' : 'submission',
+  clarifying
+    ? 'Here are two families of sounds to pick from before I write any of them — ' +
+      'click through the palette below and tell me which direction you want.'
+    : 'Widened the palette and gave each family its own shape. No need to launch anything, ' +
+      'the whole set is right here, click any of them.',
+  JSON.stringify(
+    clarifying
+      ? { questions: [{ id: 'q1', text: 'Which family should the defaults come from?' }] }
+      : { reason: 'initial' },
+  ),
+  TURN, now - 30_000,
 );
 
 db.prepare(

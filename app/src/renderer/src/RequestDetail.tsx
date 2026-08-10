@@ -186,6 +186,15 @@ function parsePayload(msg?: Message): any {
   }
 }
 
+// A turn's previews and widgets hang off the agent message that ended it, so
+// they render under the reply that advertised them. Both ways a work turn can
+// end count: an agent may serve a widget to *show* what it is asking about and
+// then end the turn with ask_human, which is the whole point of asking with a
+// demo in hand rather than in prose.
+export function carriesDemos(msg: Message): boolean {
+  return Boolean((msg.kind === 'submission' || msg.kind === 'questions') && msg.turn_id);
+}
+
 // One time-stamped comment in the conversation. The activity that prepared an
 // agent's reply is its own standalone card in the timeline (see the 'activity'
 // branch in the render loop below), not nested in here; review messages still
@@ -1652,12 +1661,12 @@ export default function RequestDetail({
                           threads={meta?.threads ?? []}
                           threadCode={meta?.threadCode}
                           previews={
-                            entry.msg.kind === 'submission' && entry.msg.turn_id
+                            carriesDemos(entry.msg)
                               ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
                               : []
                           }
                           widgets={
-                            entry.msg.kind === 'submission' && entry.msg.turn_id
+                            carriesDemos(entry.msg)
                               ? widgets.filter((w) => w.turn_id === entry.msg.turn_id)
                               : []
                           }

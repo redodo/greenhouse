@@ -408,7 +408,7 @@ a clamp**. What that turned into:
 | --- | --- |
 | Contract | `serve_widget(label, bundle, height?)`, non-terminal ([`mcp-contract.md`](./mcp-contract.md) §4.3c). Pre-validated in-container: absolute path, `.html`, real file, ≤ 2 MB — plus the two mistakes the tool invites, a *directory* and a bare `.js` bundle, each named in the error. |
 | Copy-out | `extractWidget` (`attachments.js`), its own `attachment://widget/{uuid}.html` bucket and its own 2 MB ceiling. A copy-out failure yields null and the row is dropped, rather than storing a container path that means nothing host-side. |
-| Storage | a `widget` table beside `preview` (`db.js`), linked to the turn so it renders under that submission. Height clamped to 180–420 host-side, not trusted. |
+| Storage | a `widget` table beside `preview` (`db.js`), linked to the turn so it renders under the message that ended it — a submission, or the question an `ask_human` turn ended on, since a widget is as often what the agent is *asking about* as what it is delivering. Height clamped to 180–420 host-side, not trusted. |
 | Delivery | a second privileged scheme, `widget://{uuid}/index.html`, served by `protocol.handle` out of the same store with `WIDGET_CSP` as a response header (`app/src/main/`). The uuid is the *hostname*, so each widget is its own origin. `frame-src widget:` added to the renderer CSP. |
 | Frame | `WidgetCard.tsx`: `sandbox="allow-scripts"` (nothing else), `allow=""`, lazily mounted 400 px before it scrolls into view, under a caption strip that says "widget". |
 | Prompt | a rung between the clip and the live demo (`prompts.js`), and the box stated in the tool's own description — which is where an agent actually reads it. |

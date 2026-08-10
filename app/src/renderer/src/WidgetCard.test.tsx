@@ -6,7 +6,8 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { WidgetCard, WidgetStrip, widgetFrameUrl } from './WidgetCard';
-import { makeWidget } from './test-fixtures';
+import { carriesDemos } from './RequestDetail';
+import { makeMessage, makeWidget } from './test-fixtures';
 
 const uuid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
@@ -70,5 +71,22 @@ describe('WidgetCard', () => {
     expect(container.querySelectorAll('iframe')).toHaveLength(2);
     const empty = render(<WidgetStrip widgets={[]} />);
     expect(empty.container.querySelector('.widget-strip')).toBeNull();
+  });
+});
+
+// Which conversation message a turn's widgets and previews hang off. A widget
+// served to illustrate a question was being dropped on the floor: only a
+// submission claimed its turn's demos, so ending the turn with ask_human left
+// the human reading the question with no sign the demo existed.
+describe('carriesDemos (which message a turn’s demos attach to)', () => {
+  it('claims them for both ways an agent ends a work turn', () => {
+    expect(carriesDemos(makeMessage({ kind: 'submission', turn_id: 'tn1' }))).toBe(true);
+    expect(carriesDemos(makeMessage({ kind: 'questions', turn_id: 'tn1' }))).toBe(true);
+  });
+
+  it('claims nothing for a message with no turn, or one that never ended a turn', () => {
+    expect(carriesDemos(makeMessage({ kind: 'submission', turn_id: null }))).toBe(false);
+    expect(carriesDemos(makeMessage({ kind: 'request', author: 'human', turn_id: null }))).toBe(false);
+    expect(carriesDemos(makeMessage({ kind: 'commits', turn_id: 'tn1' }))).toBe(false);
   });
 });
