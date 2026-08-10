@@ -1,15 +1,27 @@
+// The lifecycle dot's colour per state, as a reference to the CSS token that
+// holds the actual value (styles.css `:root` for dark, `[data-mode='light']`
+// for light). Every call site drops these straight into a CSS property, so a
+// `var()` sits exactly where a hex used to.
+//
+// They are tokens rather than literals because they have to flip with the mode:
+// inside one section the dot is the only thing separating two states ("In
+// progress" holds QUEUED, WORKING, REBASING and AWAITING_REVIEW at once), so
+// WCAG SC 1.4.11 asks 3:1 of it, and the panels it lands on run from #000 on
+// charcoal dark to #fff on high-contrast light. No single set of nine hexes
+// clears 3:1 against both ends; a dark-mode set and a light-mode set do.
+// scripts/check-contrast.sh is what measures that.
 export const LIFECYCLE_COLORS: Record<string, string> = {
-  DRAFT: '#9aa0a6',
-  QUEUED: '#8a8a8a',
-  CLARIFYING: '#d19a2f',
-  WORKING: '#2f7fd1',
-  REBASING: '#2f7fd1',
-  AWAITING_REVIEW: '#38a169',
-  ADOPTED: '#6b46c1',
-  MERGED: '#6b46c1',
-  ABANDONED: '#8a8a8a',
-  FAILED: '#d13a3a',
-  BLOCKED: '#c05621',
+  DRAFT: 'var(--dot-draft)',
+  QUEUED: 'var(--dot-queued)',
+  CLARIFYING: 'var(--dot-clarifying)',
+  WORKING: 'var(--dot-working)',
+  REBASING: 'var(--dot-working)',
+  AWAITING_REVIEW: 'var(--dot-review)',
+  ADOPTED: 'var(--dot-merged)',
+  MERGED: 'var(--dot-merged)',
+  ABANDONED: 'var(--dot-abandoned)',
+  FAILED: 'var(--dot-failed)',
+  BLOCKED: 'var(--dot-blocked)',
 };
 
 // A GitHub pull request's state. GitHub's
@@ -17,8 +29,8 @@ export const LIFECYCLE_COLORS: Record<string, string> = {
 // isn't carrying the meaning on its own — every row sits under a state section
 // header that names it — so this is the second channel, not the only one.
 export const PR_STATE_COLORS: Record<string, string> = {
-  DRAFT: '#9aa0a6',
-  OPEN: '#38a169',
-  MERGED: '#6b46c1',
-  CLOSED: '#d13a3a',
+  DRAFT: 'var(--dot-draft)',
+  OPEN: 'var(--dot-review)',
+  MERGED: 'var(--dot-merged)',
+  CLOSED: 'var(--dot-failed)',
 };

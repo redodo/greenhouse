@@ -13,9 +13,13 @@
 #     chrome is small: 9-13px, so the 3:1 large-text allowance never applies)
 #   - non-text pairs that carry meaning >= 3:1 (SC 1.4.11): the selection bar,
 #     the lifecycle dots, control borders
-#   - pairs with a floor of 0 are reported but not graded: surface separation
-#     (panel vs page, hover fill vs panel) has no WCAG floor, it just wants to be
-#     visible.
+#   - the request list's own fills carry no WCAG floor but still have to be
+#     ORDERED and visible, so they are graded against the ladder's own targets:
+#     hover >= 1.16:1 off the panel, selected >= 1.38:1 off it and >= 1.18:1 off
+#     hover
+#   - pairs with a floor of 0 are reported but not graded (a decorative divider)
+#   - a pair marked `deliberate` is reported separately and never fails the run:
+#     the done-row fade is under AA because an earlier request asked for it
 #
 # Usage: scripts/check-contrast.sh [--verbose|--json|--tokens]  (needs `bun install`)
 #   --verbose  print every measured pair, not just the failures
@@ -51,8 +55,9 @@ await run(async (page) => {
     console.log(JSON.stringify(all));
     return;
   }
-  const graded = all.filter((p) => p.min > 0);
+  const graded = all.filter((p) => p.min > 0 && !p.deliberate);
   const fails = graded.filter((p) => p.ratio < p.min);
+  const known = all.filter((p) => p.deliberate && p.ratio < p.min);
   const shown = ARG === '--verbose' ? all : fails;
   console.table(
     shown.map((p) => ({
@@ -78,5 +83,7 @@ await run(async (page) => {
   } else {
     console.log(`\nall ${graded.length} graded pairs pass (${all.length} measured across ${THEMES.length} themes x 2 modes)`);
   }
+  if (known.length)
+    console.log(`${known.length} further pairs are under their floor on purpose: ${[...new Set(known.map((p) => p.what + ' — ' + p.deliberate))].join('; ')}`);
 });
 EOF

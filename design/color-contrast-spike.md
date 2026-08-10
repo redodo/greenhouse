@@ -1,9 +1,15 @@
-# Colour contrast across the 14 themes: a measurement
+# Colour contrast across the 14 themes
 
-**Spike.** Nothing in `app/src/renderer/src/styles.css` changes here. What lands
-is the tooling that produces the numbers below
-(`app/scripts/check-contrast.sh` + `app/scripts/contrast-audit.html`) and this
-write-up of what it found, so the remediation can be chosen rather than guessed.
+Started as a spike: measure every theme, present the options, let the human
+pick. They picked **option C** (§5), so this doc is now both halves: what the
+audit found, and what landed because of it.
+
+Three things are in the repo. `app/scripts/check-contrast.sh` +
+`app/scripts/contrast-audit.html` are the measurement, and they are the
+acceptance test for the rest: the script exits non-zero while any graded pair is
+under its floor. `app/src/renderer/src/styles.css` and `lifecycle.ts` carry the
+retuned palettes. Section 2 is the state it found, section 5 is the state it is
+in now.
 
 ## 1. How it was measured
 
@@ -148,77 +154,96 @@ too). The options widget has it as a toggle.
 The word-diff wash itself is fine: `check-word-diff-contrast.sh` already guards
 it, and it passes.
 
-## 5. Three ways to fix it
+## 5. What landed: option C
 
-All three share one mechanism, so they compose as levels rather than as
-alternatives: move a token in **OKLCH lightness only**, keeping hue and chroma,
-until it clears its floor against the worst surface it lands on. That is what a
-careful hand-tune does. Doing it as a computation means it is the *smallest*
-move that works, and it stays right for the next theme somebody adds.
+The three options put to the human were levels of one mechanism, so they
+composed rather than competed: move a token in **OKLCH lightness only**, keeping
+hue and chroma, until it clears its floor against the worst surface it lands on.
+A was the text tokens, B added the non-text ones WCAG also puts a floor under,
+and C added the request list's highlight ladder. They chose C, which is all
+three.
 
-| | What it touches | All 28 palettes | Sidebar | Visual cost |
-| --- | --- | --- | --- | --- |
-| **A: text to AA** | `--text`, `--muted`, `--accent`, `--status-*`, `--badge-fg`, `--diff-*`, `--activity-*` | 409 to 140 | 189 to 88 | 152 token values move, median 7.1 OKLCH-L points, under a tenth of the lightness range |
-| **B: + dots and boundaries** | A, plus the 9 lifecycle dots and `--border` | 409 to 0 | 189 to 0 | 26 more values. `--border` gets visibly stronger, which is the one change you cannot miss |
-| **C: + a highlight ladder** | B, plus `--row-hover`/`--row-selected` taken from the theme's own raised surfaces with only their lightness order corrected | 409 to 0 | 189 to 0 | selected-vs-panel is at least 1.38 (was as low as 1.07), selected-vs-hover at least 1.18 (was as low as 1.03). 9 of the 28 palettes already clear both and are left untouched |
+| | What it touches | Result |
+| --- | --- | --- |
+| **A: text to AA** | `--text`, `--muted`, `--accent`, `--status-*`, `--badge-fg`, `--diff-*`, `--activity-*` | 409 failures to 140 |
+| **B: + dots and control boundaries** | A, plus the 9 lifecycle dots and a new `--control-border` | 140 to 0 |
+| **C: + the highlight ladder** | B, plus `--row-hover`/`--row-selected` | selected sits 1.38-2.13:1 off the panel (was 1.07-2.13) and 1.18-1.48:1 off hover (was 1.03-1.48) |
 
-With the done-row fade kept (§3d), each figure above has 34 added to it, and
-those 34 stay below AA on purpose.
+**All 2240 graded pairs now pass**, up from 1652 graded because the audit gained
+pairs along the way (each dot against each of the three fills a row can have, the
+control boundary against three surfaces). 88 token literals moved, median 7.1
+OKLCH lightness points, which is under a tenth of the range. 34 pairs stay under
+AA on purpose (§3d) and are reported separately rather than failing the run.
 
-**B is the smallest thing that is actually AA.** A leaves every dot and every
-input boundary failing, which is half the remaining problem. C is not about
-compliance at all: it is the fix for §3a, the defect that is most visible and
-least measurable.
+### The four pieces
 
-### What C would look like in the stylesheet, and the trap in it
+**1. The foregrounds.** Per-theme literals, each lifted or darkened to clear 4.5:1
+on the worst surface it lands on. Two shared declarations needed help from one
+theme apiece rather than dragging their whole group: green is the one hue
+rotation whose surfaces land light enough to fail the shared `:root` foregrounds,
+and charcoal light is the one literal palette that inherits the generic light
+`--accent` onto much darker panels. Both get a small override in their own block.
 
-The obvious ladder is two steps off `--panel`'s own lightness. Do not build it
-that way: a relative colour keeps its origin's chroma, and **every ramp gains
-chroma as it rises**. Measured over the 28 palettes, `--panel2` carries about
-1.3x `--panel`'s chroma in dark mode and about 1.5x in light, and
-`--surface-hover` about 1.55x and 2.2x. A ladder stepped off `--panel` therefore
-paints the highlight at the *panel's* chroma, which reads as grey sitting on the
-tinted panel it is supposed to lift off.
+**2. The ladder, and the trap in it.** The obvious version is two steps off
+`--panel`'s own lightness. Do not build it that way: a relative colour keeps its
+origin's chroma, and **every ramp gains chroma as it rises** (over the 28
+palettes `--panel2` carries about 1.3x `--panel`'s chroma in dark mode and 1.5x
+in light, `--surface-hover` about 1.55x and 2.2x). Stepping `--panel` paints the
+highlight at the *panel's* chroma, and it reads as grey on the tinted panel it is
+meant to lift off. The first attempt did exactly that and was rejected in review
+on sight.
 
-So take hue and chroma from the theme's own highlight material and move only
-lightness, the way `--row-divider` is already derived from `--panel2` in
-`styles.css` ~2171:
+So hue and chroma come from the theme's own highlight material and only lightness
+moves:
 
 ```css
-.task-list {
-  /* Hover is the theme's raised surface as-is wherever that already clears the
-     panel; selected is its next stop up, nudged only far enough to sit clear of
-     hover. Hue and chroma come from those surfaces, never from --panel. */
+:root {
   --row-hover: var(--panel2);
-  --row-selected: oklch(from var(--surface-hover) calc(l + var(--row-sel-shift)) c h);
-  --row-sel-shift: 0;
+  --row-selected: var(--surface-hover);
 }
 ```
 
-That is a sketch rather than the patch. What the audit says about the shifts:
+Nine of the 28 palettes, including every dark hue rotation, inherit those two
+unchanged and their fills stay byte-identical. The other 19 restate one or both
+as a literal in their own block, because their `--surface-hover` sits almost on
+top of `--panel2` (gruvbox light, 1.01:1) or because the ramp's lightness order
+inverts (charcoal light). The generic light block gets its own two hsl stops for
+the same reason. `[data-mode='light'] .task-item.active`, the 83% stop eight
+themes inherited without having the surfaces it assumed, is gone.
 
-- 9 of the 28 palettes need none at all, including every dark hue theme, so for
-  them C is a no-op and the fills stay byte-identical.
-- `--row-selected` needs up to +0.05 OKLCH lightness in dark mode and down to
-  -0.092 in light, where the literal palettes put `--surface-hover` almost on top
-  of `--panel2` (Gruvbox light is 1.01:1 between them).
-- `--row-hover` needs a nudge on 13 palettes, between -0.028 and +0.030, where
-  `--panel2` itself is too close to `--panel` (Solarized light, 1.07:1).
+**3. The dots.** `LIFECYCLE_COLORS` in `lifecycle.ts` now holds `var(--dot-*)`
+references instead of hexes, and the values live in `styles.css` per mode. It has
+to be per mode: the panels a dot lands on run from `#000` on charcoal dark to
+`#fff` on high-contrast light, and no one set of nine hexes clears 3:1 against
+both ends. Dark mode wants them light (the lightest surface a dot sits on is
+nord's selected row), light mode wants them dark. They now run 3.20-9.29:1
+against every fill a row can have. `--dot-fg` came along for the lifecycle badge,
+which uses a dot colour as a *fill*, so its text has to flip with the mode too.
 
-Those are not one constant per mode, so the shift wants to be a small per-theme
-value next to each literal palette, defaulting to 0. Whatever is picked,
-`check-contrast.sh` is what signs it off.
+**4. The control boundary.** `--border` is a divider and stays quiet. A new
+`--control-border` carries the 3:1 SC 1.4.11 asks of an input's or a button's
+edge, derived rather than hand-picked per theme:
 
-## 6. Two things that are decisions, not work
+```css
+--control-border: color-mix(in oklab, var(--muted) 72%, var(--panel2));
+```
 
-Both are flagged rather than done, per [`asking-first.md`](./asking-first.md):
+`--muted` is already guaranteed 4.5:1 against every surface, so pulling most of
+the way there lands at 3.26-7.88:1 in every palette without turning every
+hairline in the app into a strong line.
 
-- **The done-row fade** (§3d) sits against an explicit earlier request. Somebody
-  has to say which one wins.
+## 6. What was deliberately not done
+
+- **The done-row fade stays.** `--muted-tint`/`--muted-tint-dim` are still under
+  AA (§3d) because an earlier request asked for exactly that. The audit marks those
+  two pairs `deliberate`: they are measured and printed, and they do not fail the
+  run. Flipping that decision is a one-line change to the probe list plus two
+  token values.
 - **A contrast floor as a setting.** "High Contrast" is a *theme* today, so
-  wanting AA costs you Gruvbox. A contrast floor (normal / AA / AAA) applied over
+  wanting more than AA costs you Gruvbox. A floor (normal / AA / AAA) applied over
   whichever palette you picked would be a better answer, and it is a new
-  configuration surface, so it is not this spike's to take.
+  configuration surface, so it is not this one's to take, per
+  [`asking-first.md`](./asking-first.md).
 
 ## 7. Caveats
 
@@ -227,8 +252,10 @@ Both are flagged rather than done, per [`asking-first.md`](./asking-first.md):
   surface nobody listed is a surface nobody measured. The probe list names the
   rule each pair comes from, so a pair can be checked against the CSS.
 - Syntax highlighting inside code is out of scope here (it has its own guard in
-  `check-word-diff-contrast.sh`), as is everything non-colour.
+  `check-word-diff-contrast.sh`, which still passes), as is everything
+  non-colour.
 - `--code-match-current-fg` is a fixed `#1b1b1b` on `--code-match-current-bg`,
-  which *is* `--status-warning`. Treating the two independently makes them fight:
-  darkening the warning for AA-as-text drags the match background under the fixed
-  dark text. Whichever option is chosen, that pair wants deciding together.
+  which *was* `--status-warning`. Darkening that warning for AA-as-text dragged
+  the match background under the fixed dark text, so light mode now gives the
+  current match its own light fill, `oklch(from var(--status-warning) 0.85 c h)`,
+  and the two are decided together instead of fighting.

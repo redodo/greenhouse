@@ -28,48 +28,35 @@
   <body>
     <div id="probe"></div>
     <script>
-      // The row fill a *selected* request row gets. Dark mode uses
-      // --surface-hover; light mode overrides it with its own ramp stop
-      // ([data-mode='light'] .task-item.active). Written the same way here so
-      // the measurement follows whatever the stylesheet does.
-      const ACTIVE_FILL_DARK = 'var(--surface-hover)';
-      const ACTIVE_FILL_LIGHT = 'hsl(var(--hue) calc(32% * var(--sat)) 83%)';
-
-      // Lifecycle dot colours are fixed literals in lifecycle.ts, NOT theme
-      // tokens: they are the same eight hexes on every theme and both modes.
-      const LIFECYCLE = {
-        DRAFT: '#9aa0a6',
-        QUEUED: '#8a8a8a',
-        CLARIFYING: '#d19a2f',
-        WORKING: '#2f7fd1',
-        AWAITING_REVIEW: '#38a169',
-        MERGED: '#6b46c1',
-        ABANDONED: '#8a8a8a',
-        FAILED: '#d13a3a',
-        BLOCKED: '#c05621',
-      };
+      // The nine lifecycle dots, as lifecycle.ts references them.
+      const LIFECYCLE = ['draft', 'queued', 'clarifying', 'working', 'review',
+        'merged', 'abandoned', 'failed', 'blocked'];
 
       // group: what part of the UI. what: the element. fg/bg: CSS colour
       // expressions resolved against the live stylesheet. min: WCAG floor.
-      // rule: where in styles.css this pair comes from.
+      // rule: where in styles.css this pair comes from. A 7th entry marks a pair
+      // that is KNOWINGLY under its floor: it is still measured and printed, and
+      // it does not fail the run.
       const PROBES = [
         // ---- sidebar: the request list -------------------------------------
         ['sidebar', 'request title, at rest', 'var(--text)', 'var(--panel)', 4.5, '.ti-title on .task-list'],
-        ['sidebar', 'request title, hovered', 'var(--text)', 'var(--panel2)', 4.5, '.task-item:hover --row-fill'],
-        ['sidebar', 'request title, selected', 'var(--text)', '@active', 4.5, '.task-item.active --row-fill'],
+        ['sidebar', 'request title, hovered', 'var(--text)', 'var(--row-hover)', 4.5, '.task-item:hover --row-fill'],
+        ['sidebar', 'request title, selected', 'var(--text)', 'var(--row-selected)', 4.5, '.task-item.active --row-fill'],
         ['sidebar', 'timestamp, at rest', 'var(--muted)', 'var(--panel)', 4.5, '.ti-date'],
-        ['sidebar', 'timestamp, hovered', 'var(--muted)', 'var(--panel2)', 4.5, '.ti-date on hover fill'],
-        ['sidebar', 'timestamp, selected', 'var(--muted)', '@active', 4.5, '.task-item.active .ti-date'],
+        ['sidebar', 'timestamp, hovered', 'var(--muted)', 'var(--row-hover)', 4.5, '.ti-date on hover fill'],
+        ['sidebar', 'timestamp, selected', 'var(--muted)', 'var(--row-selected)', 4.5, '.task-item.active .ti-date'],
         ['sidebar', 'section header', 'var(--muted)', 'var(--panel)', 4.5, '.task-group-header'],
         ['sidebar', 'draft placeholder', 'var(--muted)', 'var(--panel)', 4.5, '.ti-placeholder'],
-        ['sidebar', 'done request title', 'var(--muted-tint)', 'var(--panel)', 4.5, '.task-item.resolved .ti-title'],
-        ['sidebar', 'done request timestamp', 'var(--muted-tint-dim)', 'var(--panel)', 4.5, '.task-item.resolved .ti-date'],
+        // Both done-row tones are deliberately under AA: an earlier request asked
+        // for exactly that fade, so they are reported and not graded.
+        ['sidebar', 'done request title', 'var(--muted-tint)', 'var(--panel)', 4.5, '.task-item.resolved .ti-title', 'deliberate (asked for)'],
+        ['sidebar', 'done request timestamp', 'var(--muted-tint-dim)', 'var(--panel)', 4.5, '.task-item.resolved .ti-date', 'deliberate (asked for)'],
         ['sidebar', 'collapsed-section count', 'var(--muted)', 'var(--panel2)', 4.5, '.tgh-count'],
         ['sidebar', 'selection bar', 'var(--accent)', 'var(--panel)', 3, '.task-item.active::before (non-text)'],
         ['sidebar', 'row divider', 'var(--row-divider, var(--panel2))', 'var(--panel)', 0, '.task-item background stripe'],
-        ['sidebar', 'hover fill vs panel', 'var(--panel2)', 'var(--panel)', 0, 'is a hovered row visible at all'],
-        ['sidebar', 'selected fill vs panel', '@active', 'var(--panel)', 0, 'is a selected row visible at all'],
-        ['sidebar', 'selected fill vs hover fill', '@active', 'var(--panel2)', 0, 'selected vs merely hovered'],
+        ['sidebar', 'hover fill vs panel', 'var(--row-hover)', 'var(--panel)', 1.16, 'is a hovered row visible at all'],
+        ['sidebar', 'selected fill vs panel', 'var(--row-selected)', 'var(--panel)', 1.38, 'is a selected row visible at all'],
+        ['sidebar', 'selected fill vs hover fill', 'var(--row-selected)', 'var(--row-hover)', 1.18, 'selected vs merely hovered'],
         // ---- sidebar: the nav rail -----------------------------------------
         ['nav rail', 'project/section label', 'var(--muted)', 'var(--nav-rail)', 4.5, '.rail-item (9px)'],
         ['nav rail', 'label, hovered', 'var(--text)', 'var(--panel2)', 4.5, '.rail-item:hover'],
@@ -78,14 +65,13 @@
         ['nav rail', 'label, active', 'var(--text)', 'var(--panel2)', 4.5, '.rail-item.active'],
         ['nav rail', 'rail vs sidebar panel', 'var(--nav-rail)', 'var(--panel)', 0, 'does the strip read as separate'],
         // ---- sidebar: status dots (non-text, 3:1) --------------------------
-        ...Object.entries(LIFECYCLE).map(([k, v]) => [
-          'status dot',
-          `${k.toLowerCase()} dot`,
-          v,
-          'var(--panel)',
-          3,
-          'LIFECYCLE_COLORS in lifecycle.ts (non-text)',
-        ]),
+        // Each dot is graded against every fill a row can have under it.
+        ...LIFECYCLE.flatMap((k) =>
+          [['var(--panel)', ''], ['var(--row-hover)', ', hovered'], ['var(--row-selected)', ', selected']].map(
+            ([bg, where]) => ['status dot', `${k} dot${where}`, `var(--dot-${k})`, bg, 3, 'LIFECYCLE_COLORS (non-text)'],
+          ),
+        ),
+        ['status dot', 'lifecycle badge text', 'var(--dot-fg)', 'var(--dot-clarifying)', 4.5, '.badge on a --dot-* fill'],
         // ---- detail pane / general chrome ----------------------------------
         ['detail', 'body text', 'var(--text)', 'var(--bg)', 4.5, 'color: var(--text) on .detail'],
         ['detail', 'secondary text', 'var(--muted)', 'var(--bg)', 4.5, 'color: var(--muted) on .detail'],
@@ -96,8 +82,10 @@
         ['detail', 'accent link on a card', 'var(--accent)', 'var(--panel)', 4.5, 'color: var(--accent)'],
         ['detail', 'accent link on a raised surface', 'var(--accent)', 'var(--panel2)', 4.5, 'color: var(--accent)'],
         ['detail', 'badge text', 'var(--badge-fg)', 'var(--badge-bg)', 4.5, '.badge'],
-        ['detail', 'border vs panel', 'var(--border)', 'var(--panel)', 3, 'input/button outlines (non-text)'],
-        ['detail', 'border vs raised surface', 'var(--border)', 'var(--panel2)', 3, 'input/button outlines (non-text)'],
+        ['detail', 'control boundary on page', 'var(--control-border)', 'var(--bg)', 3, 'input/button border (non-text)'],
+        ['detail', 'control boundary on a card', 'var(--control-border)', 'var(--panel)', 3, 'input/button border (non-text)'],
+        ['detail', 'control boundary vs its own fill', 'var(--control-border)', 'var(--panel2)', 3, 'input/button border (non-text)'],
+        ['detail', 'divider vs panel', 'var(--border)', 'var(--panel)', 0, '--border is decoration, not a control edge'],
         ['detail', 'panel vs page', 'var(--panel)', 'var(--bg)', 0, 'surface separation'],
         ['detail', 'raised vs panel', 'var(--panel2)', 'var(--panel)', 0, 'surface separation'],
         // ---- semantic status colours ---------------------------------------
@@ -173,11 +161,9 @@
         document.documentElement.dataset.mode = mode;
         document.body.offsetHeight; // force a style recalc before reading back
         const page = resolve('var(--bg)');
-        const active = mode === 'light' ? ACTIVE_FILL_LIGHT : ACTIVE_FILL_DARK;
-        const sub = (e) => (e === '@active' ? active : e);
-        return PROBES.map(([group, what, fgExpr, bgExpr, min, rule]) => {
-          const bg = over(resolve(sub(bgExpr)), page);
-          const fg = over(resolve(sub(fgExpr)), bg);
+        return PROBES.map(([group, what, fgExpr, bgExpr, min, rule, deliberate]) => {
+          const bg = over(resolve(bgExpr), page);
+          const fg = over(resolve(fgExpr), bg);
           return {
             theme,
             mode,
@@ -185,6 +171,7 @@
             what,
             rule,
             min,
+            deliberate: deliberate || null,
             // The expressions as written, so a consumer of --json can tell
             // WHICH token a number belongs to without re-deriving it from the
             // resolved bytes.
@@ -206,6 +193,7 @@
         'diff-add-bg','diff-del-bg','activity-bg','activity-bg2','activity-text',
         'status-info','status-error','status-success','status-warning',
         'code-match-current-fg','code-match-current-bg','activity-mono-text',
+        'row-hover','row-selected','control-border','dot-fg',
       ];
       window.__tokens = (theme, mode) => {
         document.documentElement.dataset.theme = theme;
@@ -214,7 +202,7 @@
         const out = { theme, mode };
         for (const t of TOKENS) out[t] = hex(resolve(`var(--${t})`));
         out['row-divider'] = hex(resolve('var(--row-divider, var(--panel2))'));
-        out['active-fill'] = hex(resolve(mode === 'light' ? ACTIVE_FILL_LIGHT : ACTIVE_FILL_DARK));
+        for (const k of LIFECYCLE) out['dot-' + k] = hex(resolve(`var(--dot-${k})`));
         return out;
       };
       window.__ready = true;

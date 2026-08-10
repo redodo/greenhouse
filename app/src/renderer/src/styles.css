@@ -13,6 +13,16 @@
      ramp (see below); purple keeps its literals rather than a formula so it's
      guaranteed identical to how it always looked.
 
+     CONTRAST — every foreground token here and in the theme blocks below is
+     tuned so it clears WCAG 2.2 AA (4.5:1) against the worst surface it lands
+     on, and every non-text token that carries meaning on its own (the lifecycle
+     dots, a control's boundary) clears 3:1. That is not a property you can keep
+     by eye across 14 themes x 2 modes, so it is measured:
+     `bash scripts/check-contrast.sh` grades all 2240 pairs and fails on a
+     regression. The one deliberate exception is the done-row fade
+     (--muted-tint-dim), which an earlier request asked for. Design notes and the
+     before/after numbers: design/color-contrast-spike.md.
+
      Foreground text (--text, --muted), the accent, the activity-box, and
      selection colors are deliberately NOT rotated by the theme's hue — they
      must stay legible and carry fixed meaning across every theme. They DO
@@ -40,7 +50,7 @@
   --badge-bg: #3b2d5e; /* ADOPTED badge */
   --badge-fg: #c9b6f0;
   --text: #f2e5c2; /* gruvbox fg, slightly brighter */
-  --muted: #a6c197; /* brighter sage — readable secondary text */
+  --muted: #a7c398; /* brighter sage — readable secondary text */
   --accent: #fe8019; /* gruvbox orange (matches Visual #773300) */
   --activity-bg: #3a2414; /* dark faded orange — sets activity boxes apart from comment cards */
   --activity-bg2: #4d3018; /* raised: activity headers */
@@ -54,12 +64,12 @@
      [data-mode='light']) — a relative-color lightness shift instead of a
      color-mix toward white/black, which stayed true to the background's hue
      but washed out its saturation. */
-  --activity-mono-text: hsl(from var(--activity-bg) h s calc(l + 40));
+  --activity-mono-text: hsl(from var(--activity-bg) h s calc(l + 44));
   /* Diff/code-view text — separate from --text since the diff body has always
      used a slightly different gruvbox tone; kept as its own var (rather than
      just reusing --text) so dark mode stays byte-identical. */
   --diff-text: #ebdbb2;
-  --diff-ln: #7a7a9a; /* gutter line numbers */
+  --diff-ln: #7f7fa0; /* gutter line numbers */
   --diff-hunk: #9a9aaa; /* @@ hunk header text */
   --diff-add-bg: #0d2a1a;
   --diff-add-ln-bg: #09211a;
@@ -108,6 +118,43 @@
   --code-match-bg: color-mix(in srgb, var(--status-warning) 42%, transparent);
   --code-match-current-bg: var(--status-warning);
   --code-match-current-fg: #1b1b1b;
+  /* The request list's highlight ladder. Hover is the theme's raised surface
+     and selected its next stop up, so both carry the theme's own hue AND
+     chroma: every ramp GAINS chroma as it rises (--panel2 runs ~1.3x --panel's
+     chroma in dark mode and ~1.5x in light), so a ladder stepped off --panel
+     paints the highlight at the PANEL's chroma and reads as grey on the tinted
+     panel it sits on. A theme whose own stops are already ordered and visible
+     inherits these two unchanged; the rest restate them in their own block,
+     which is the whole per-theme cost. scripts/check-contrast.sh grades the
+     result: selected sits >= 1.38:1 off the panel and >= 1.18:1 off hover on
+     all 28 theme/mode pairs, where it used to reach as low as 1.07 and 1.03. */
+  --row-hover: var(--panel2);
+  --row-selected: var(--surface-hover);
+  /* Lifecycle dot colours; lifecycle.ts maps each state to one of these.
+     They live here rather than as literals in that file because no single set
+     can clear 3:1 (SC 1.4.11 — inside one section the dot is the only thing
+     separating two states) against panels running from #000 to #fff: the
+     [data-mode='light'] half below is the other half of the answer. Dark mode
+     wants them light, since the lightest surface a dot lands on is nord's
+     selected row. */
+  --dot-draft: #aeb4ba;
+  --dot-queued: #b3b3b3;
+  --dot-clarifying: #e1a942;
+  --dot-working: #6ab9ff;
+  --dot-review: #61c68c;
+  --dot-merged: #c1a3ff;
+  --dot-abandoned: #b3b3b3;
+  --dot-failed: #ff968c;
+  --dot-blocked: #ff9967;
+  /* Text that reads on any --dot-* used as a fill (the lifecycle badge). */
+  --dot-fg: #14141a;
+  /* The boundary of a control whose fill barely differs from the surface it
+     sits on: an input, a select, a button. --border is a divider and stays
+     quiet, but a control's edge is what identifies it, so SC 1.4.11 asks 3:1
+     of this one. Derived rather than picked per theme: --muted is already
+     guaranteed >= 4.5:1 against every surface, so pulling most of the way
+     there lands past 3:1 in every palette. */
+  --control-border: color-mix(in oklab, var(--muted) 72%, var(--panel2));
 }
 /* Non-purple themes — a hue rotation of the purple palette. The saturation and
    lightness of each stop are lifted straight from the purple values above (so
@@ -124,6 +171,11 @@
 [data-theme='green'] {
   --hue: 145;
   --sat: 0.95;
+  /* Green's surfaces sit lighter than the other rotations at the same HSL
+     stops, so the shared :root foregrounds land under AA on this one theme. */
+  --muted: #c0dbb0;
+  --accent: #ff9336;
+  --status-error: #f89191;
 }
 [data-theme='red'] {
   --hue: 356;
@@ -182,8 +234,10 @@
   --text: #e6e6e6; /* neutral, not the cream :root inherits from gruvbox */
   --muted: #9c9c9c;
   --diff-text: #dcdcdc;
-  --diff-ln: #6e6e6e;
+  --diff-ln: #757575;
   --diff-hunk: #8f8f8f;
+  --row-hover: #1e1e1e;
+  --row-selected: #2c2c2c;
 }
 /* Gruvbox (dark) — its own hand-tuned warm palette, NOT a hue rotation, so it
    overrides the :root purple surfaces with the real gruvbox backgrounds
@@ -214,22 +268,23 @@
   --badge-bg: #504945;
   --badge-fg: #ebdbb2;
   --text: #ebdbb2; /* fg1 */
-  --muted: #a89984; /* fg4 — readable gruvbox secondary text */
+  --muted: #beae99; /* fg4, lifted to clear AA on the row fills */
   --accent: #fe8019; /* gruvbox orange */
   --activity-bg: #3c2f1c;
   --activity-bg2: #4d3f26;
   --activity-border: #6a5a34;
   --diff-text: #ebdbb2;
-  --diff-ln: #928374; /* gruvbox gray */
-  --diff-hunk: #928374;
+  --diff-ln: #938474; /* gruvbox gray, a hair lighter for AA */
+  --diff-hunk: #938474;
   --diff-add-bg: #2b3018;
   --diff-add-ln-bg: #232711;
   --diff-del-bg: #3d211c;
   --diff-del-ln-bg: #331a17;
-  --status-info: #83a598; /* gruvbox blue */
-  --status-error: #fb4934; /* gruvbox red */
+  --status-info: #86a99b; /* gruvbox blue, lifted for AA */
+  --status-error: #ff7960; /* gruvbox red, lifted for AA */
   --status-success: #b8bb26; /* gruvbox green */
   --status-warning: #fabd2f; /* gruvbox yellow */
+  --row-selected: #49433d;
 }
 /* Solarized (dark) — Ethan Schoonover's base03→base01 teal surfaces with the
    fixed accent set (blue/red/green/yellow). Like gruvbox, its own literal
@@ -254,24 +309,25 @@
   --file-head-bg: #04333f;
   --stripe: #043039;
   --badge-bg: #0d4450;
-  --badge-fg: #93a1a1;
-  --text: #93a1a1; /* base1 — emphasized foreground */
-  --muted: #839496; /* base0 */
-  --accent: #268bd2; /* solarized blue */
+  --badge-fg: #9cabaa;
+  --text: #acbbba; /* base1, lifted: solarized's own band is too narrow for AA */
+  --muted: #a9bbbd; /* base0, lifted for AA */
+  --accent: #50aff8; /* solarized blue, lifted for AA */
   --activity-bg: #10303f;
   --activity-bg2: #123a4d;
   --activity-border: #235d78;
   --diff-text: #93a1a1;
-  --diff-ln: #586e75;
-  --diff-hunk: #657b83;
+  --diff-ln: #7a9198;
+  --diff-hunk: #7a9199;
   --diff-add-bg: #0d3524;
   --diff-add-ln-bg: #0a2c1d;
   --diff-del-bg: #3a151c;
   --diff-del-ln-bg: #300f16;
-  --status-info: #268bd2; /* blue */
-  --status-error: #dc322f; /* red */
-  --status-success: #859900; /* green */
-  --status-warning: #b58900; /* yellow */
+  --status-info: #50aff8; /* blue, lifted for AA */
+  --status-error: #ff8577; /* red, lifted for AA */
+  --status-success: #9cb231; /* green, lifted for AA */
+  --status-warning: #cea231; /* yellow, lifted for AA */
+  --row-selected: #16505d;
 }
 /* Dracula (dark) — the classic #282a36 surfaces, #f8f8f2 foreground and the
    purple/pink/cyan accent family. Light variant below is the official "Alucard"
@@ -297,22 +353,23 @@
   --badge-bg: #44475a; /* current line */
   --badge-fg: #f8f8f2;
   --text: #f8f8f2; /* foreground */
-  --muted: #9ea2c4;
-  --accent: #bd93f9; /* dracula purple */
+  --muted: #b2b7d9;
+  --accent: #c096fc; /* dracula purple, lifted for AA */
   --activity-bg: #33283f;
   --activity-bg2: #402f4f;
   --activity-border: #5b4275;
   --diff-text: #f8f8f2;
-  --diff-ln: #6272a4;
-  --diff-hunk: #7b83b0;
+  --diff-ln: #7788bb;
+  --diff-hunk: #7e87b4;
   --diff-add-bg: #22372b;
   --diff-add-ln-bg: #1c2f24;
   --diff-del-bg: #45222e;
   --diff-del-ln-bg: #3a1b26;
   --status-info: #8be9fd; /* cyan */
-  --status-error: #ff5555; /* red */
+  --status-error: #ff8680; /* red, lifted for AA */
   --status-success: #50fa7b; /* green */
   --status-warning: #f1fa8c; /* yellow */
+  --row-selected: #44495e;
 }
 /* Nord (dark) — the Polar Night surfaces (nord0→nord3) with Frost accents and
    the Aurora status colors. Light variant below uses the Snow Storm palette. */
@@ -337,22 +394,23 @@
   --badge-bg: #434c5e;
   --badge-fg: #eceff4;
   --text: #eceff4; /* nord6 */
-  --muted: #a3abbd;
-  --accent: #88c0d0; /* nord8 frost */
+  --muted: #c3ccde;
+  --accent: #8cc4d4; /* nord8 frost, lifted for AA */
   --activity-bg: #2f3a44;
   --activity-bg2: #384752;
   --activity-border: #4a6773;
   --diff-text: #e5e9f0; /* nord5 */
-  --diff-ln: #616e88;
-  --diff-hunk: #7b88a1;
+  --diff-ln: #8a97b3;
+  --diff-hunk: #8a98b1;
   --diff-add-bg: #333f36;
   --diff-add-ln-bg: #2c3730;
   --diff-del-bg: #402e33;
   --diff-del-ln-bg: #37282c;
-  --status-info: #81a1c1; /* nord9 */
-  --status-error: #bf616a; /* nord11 */
-  --status-success: #a3be8c; /* nord14 */
+  --status-info: #9ebfe0; /* nord9, lifted for AA */
+  --status-error: #ffa2a9; /* nord11, lifted for AA */
+  --status-success: #a8c491; /* nord14, lifted for AA */
   --status-warning: #ebcb8b; /* nord13 */
+  --row-selected: #4d576a;
 }
 /* Monokai (dark) — the Sublime #272822 surfaces and #f8f8f2 foreground. Accent
    is the warm orange so it stays distinct from the pink/green/red status set;
@@ -378,22 +436,23 @@
   --badge-bg: #49483e; /* selection */
   --badge-fg: #f8f8f2;
   --text: #f8f8f2;
-  --muted: #b0ac93;
+  --muted: #b9b59c;
   --accent: #fd971f; /* monokai orange */
   --activity-bg: #3a2e18;
   --activity-bg2: #4a3a1e;
   --activity-border: #6a5228;
   --diff-text: #f8f8f2;
-  --diff-ln: #75715e;
+  --diff-ln: #8a8672;
   --diff-hunk: #908b76;
   --diff-add-bg: #2c3a17;
   --diff-add-ln-bg: #243012;
   --diff-del-bg: #45182b;
   --diff-del-ln-bg: #3a1424;
   --status-info: #66d9ef; /* cyan */
-  --status-error: #f92672; /* pink/red */
+  --status-error: #ff79b0; /* pink/red, lifted for AA */
   --status-success: #a6e22e; /* green */
   --status-warning: #e6db74; /* yellow */
+  --row-selected: #46483d;
 }
 /* One Dark (dark) — Atom's #282c34 surfaces and #abb2bf foreground with the
    signature blue accent; light variant below is Atom's One Light palette. */
@@ -417,23 +476,24 @@
   --stripe: #24282f;
   --badge-bg: #3e4451;
   --badge-fg: #abb2bf;
-  --text: #abb2bf; /* foreground */
-  --muted: #7f8797;
-  --accent: #61afef; /* one dark blue */
+  --text: #b4bcc9; /* foreground, lifted for AA */
+  --muted: #b3bccd;
+  --accent: #64b3f3; /* one dark blue, lifted for AA */
   --activity-bg: #2b3540;
   --activity-bg2: #33404e;
   --activity-border: #3f5468;
   --diff-text: #abb2bf;
-  --diff-ln: #5c6370;
-  --diff-hunk: #767d8c;
+  --diff-ln: #848c99;
+  --diff-hunk: #848b9a;
   --diff-add-bg: #263528;
   --diff-add-ln-bg: #1f2c21;
   --diff-del-bg: #3b2529;
   --diff-del-ln-bg: #311e22;
-  --status-info: #61afef; /* blue */
-  --status-error: #e06c75; /* red */
+  --status-info: #64b3f3; /* blue, lifted for AA */
+  --status-error: #ff8991; /* red, lifted for AA */
   --status-success: #98c379; /* green */
   --status-warning: #e5c07b; /* yellow */
+  --row-selected: #454c59;
 }
 /* High Contrast (dark) — an accessibility-focussed palette, not a hue
    rotation: true black base with panels/borders spaced in large luminance
@@ -481,6 +541,8 @@
   --status-error: #ff6666;
   --status-success: #4ade80;
   --status-warning: #ffd400;
+  --row-hover: #212121;
+  --row-selected: #2f2f2f;
 }
 [data-theme='blue'],
 [data-theme='green'],
@@ -507,7 +569,7 @@
   --file-head-bg: hsl(var(--hue) calc(72% * var(--sat)) 8%);
   --stripe: hsl(var(--hue) calc(76% * var(--sat)) 8%);
   --badge-bg: hsl(var(--hue) calc(35% * var(--sat)) 27%);
-  --badge-fg: hsl(var(--hue) calc(66% * var(--sat)) 83%);
+  --badge-fg: hsl(var(--hue) calc(66% * var(--sat)) 85%);
 }
 /* Light mode — an independent axis from the theme picker above (main.tsx
    applies it as a separate `data-mode` attribute, not folded into
@@ -538,19 +600,19 @@
   --file-head-bg: hsl(var(--hue) calc(25% * var(--sat)) 93%);
   --stripe: hsl(var(--hue) calc(25% * var(--sat)) 94%);
   --badge-bg: hsl(var(--hue) calc(30% * var(--sat)) 84%);
-  --badge-fg: hsl(var(--hue) calc(60% * var(--sat)) 28%);
+  --badge-fg: hsl(var(--hue) calc(60% * var(--sat)) 27%);
   --text: #282018;
   /* Not green: dark mode's sage works because it's a deliberate accent against
      near-black surfaces, but the same hue read as an odd, muddy green on a
      white panel. Tie it to the theme hue instead, like the surface tokens
      above, so it reads as "quiet chrome" rather than a stray color. */
-  --muted: hsl(var(--hue) calc(18% * var(--sat)) 35%);
-  --accent: #af3a03;
+  --muted: hsl(var(--hue) calc(18% * var(--sat)) 29%);
+  --accent: #a73200;
   --activity-bg: #fbe4c8;
   --activity-bg2: #f7d5a8;
   --activity-border: #e0a860;
   --activity-text: #8a3a00; /* Material-style deep orange for activity copy */
-  --activity-mono-text: hsl(from var(--activity-bg) h s calc(l - 50));
+  --activity-mono-text: hsl(from var(--activity-bg) h s calc(l - 65));
   --diff-text: #2b2417;
   --diff-ln: #4d4d63;
   --diff-hunk: #4d4d63;
@@ -572,6 +634,27 @@
   --status-error: #96181e;
   --status-success: #1a5423;
   --status-warning: #6e3a0c;
+  /* Both row fills are their own stops here rather than --panel2/--surface-hover:
+     on this ramp those two sit close enough together (1.07:1 on solarized) that
+     a hovered and a selected row read as the same row. */
+  --row-hover: hsl(var(--hue) calc(35% * var(--sat)) 84%);
+  --row-selected: hsl(var(--hue) calc(38% * var(--sat)) 75%);
+  /* Light mode wants dark dots for the same reason dark mode wants light
+     ones: 3:1 against surfaces that reach #fff. */
+  --dot-draft: #53585e;
+  --dot-queued: #585858;
+  --dot-clarifying: #7f4c00;
+  --dot-working: #0058a7;
+  --dot-review: #006632;
+  --dot-merged: #643eb9;
+  --dot-abandoned: #585858;
+  --dot-failed: #b0101e;
+  --dot-blocked: #9d3500;
+  --dot-fg: #ffffff;
+  /* The current search match keeps a LIGHT fill here, decoupled from the
+     (now darker, for AA-as-text) --status-warning it used to be: the match
+     text is a fixed near-black, so those two have to be decided together. */
+  --code-match-current-bg: oklch(from var(--status-warning) 0.85 c h);
 }
 /* Charcoal (light) — the other half of "darkest theme in both modes": a dim
    graphite paper rather than the near-white the generic ramp above gives every
@@ -600,7 +683,7 @@
   --badge-bg: #bebebe;
   --badge-fg: #333333;
   --text: #171717;
-  --muted: #454545;
+  --muted: #424242;
   --activity-bg: #e3cdac;
   --activity-bg2: #d8bd93;
   --activity-border: #b8965c;
@@ -612,6 +695,11 @@
   --diff-add-ln-bg: #b4d1ba;
   --diff-del-bg: #e6c7cd;
   --diff-del-ln-bg: #dcb5bd;
+  /* Charcoal light inherits the generic light accent, whose panels are much
+     brighter than this graphite one, so it needs its own darker stop. */
+  --accent: #992400;
+  --row-hover: #bebebe;
+  --row-selected: #aeaeae;
 }
 /* Gruvbox (light) — the authentic gruvbox-light palette (bg0 → bg2 surfaces,
    fg0/fg1 text, the "faded" accent set). Two-attribute selector so it outranks
@@ -636,23 +724,25 @@
   --badge-bg: #d5c4a1;
   --badge-fg: #504945;
   --text: #282828; /* fg0 */
-  --muted: #665c54; /* fg3 */
-  --accent: #af3a03; /* gruvbox-light orange */
+  --muted: #5b5149; /* fg3, darkened for AA */
+  --accent: #ae3902; /* gruvbox-light orange, a hair darker for AA */
   --activity-bg: #f6e0b5;
   --activity-bg2: #efd39a;
   --activity-border: #d5a95f;
   --activity-text: #8a3a00;
   --diff-text: #3c3836; /* fg1 */
-  --diff-ln: #7c6f64;
-  --diff-hunk: #7c6f64;
+  --diff-ln: #7a6d63;
+  --diff-hunk: #7a6d63;
   --diff-add-bg: #dfe9b8;
   --diff-add-ln-bg: #d1e0a0;
   --diff-del-bg: #f6d5c4;
   --diff-del-ln-bg: #f0c3ab;
   --status-info: #076678; /* gruvbox-light blue */
   --status-error: #9d0006; /* gruvbox-light red */
-  --status-success: #79740e; /* gruvbox-light green */
-  --status-warning: #b57614; /* gruvbox-light yellow */
+  --status-success: #696300; /* gruvbox-light green, darkened for AA */
+  --status-warning: #8f5200; /* gruvbox-light yellow, darkened for AA */
+  --row-hover: #e7d7af;
+  --row-selected: #d6c69b;
 }
 /* Solarized (light) — base3→base2 surfaces, base00/base01 text, the same accent
    family as the dark variant (dialed slightly darker where needed to stay legible
@@ -675,25 +765,27 @@
   --file-head-bg: #f0e9d2;
   --stripe: #f4edd7;
   --badge-bg: #eee8d5;
-  --badge-fg: #586e75;
-  --text: #586e75; /* base01 */
-  --muted: #657b83; /* base00 */
-  --accent: #268bd2; /* blue */
+  --badge-fg: #576c73;
+  --text: #455b62; /* base01, darkened for AA */
+  --muted: #455b62; /* base00, darkened to base01's new tone for AA */
+  --accent: #006cb1; /* blue, darkened for AA */
   --activity-bg: #f0e6c8;
   --activity-bg2: #e9ddb8;
   --activity-border: #d3c391;
   --activity-text: #5c4a12;
-  --diff-text: #586e75;
-  --diff-ln: #93a1a1;
-  --diff-hunk: #839496;
+  --diff-text: #53686f;
+  --diff-ln: #667474;
+  --diff-hunk: #647476;
   --diff-add-bg: #e4ecc9;
   --diff-add-ln-bg: #d8e3b3;
   --diff-del-bg: #f6ddd6;
   --diff-del-ln-bg: #f0cabf;
-  --status-info: #268bd2; /* blue */
+  --status-info: #006cb1; /* blue, darkened for AA */
   --status-error: #c1272d; /* red, darkened */
-  --status-success: #6c7a00; /* green, darkened */
-  --status-warning: #9c6b00; /* yellow, darkened */
+  --status-success: #626f00; /* green, darkened */
+  --status-warning: #8f5f00; /* yellow, darkened */
+  --row-hover: #e4dfcc;
+  --row-selected: #d4cdb5;
 }
 /* Dracula (light) — the official "Alucard" palette: warm #fffbeb background,
    near-black foreground and the darkened purple/red/green accent set. */
@@ -716,23 +808,25 @@
   --badge-bg: #ece7d3;
   --badge-fg: #644ac9;
   --text: #1f1f1f; /* alucard foreground */
-  --muted: #6c664b;
+  --muted: #5c573c;
   --accent: #644ac9; /* alucard purple */
   --activity-bg: #ece4f6;
   --activity-bg2: #e0d5f0;
   --activity-border: #c3b4e6;
   --activity-text: #4a2f96;
   --diff-text: #1f1f1f;
-  --diff-ln: #8f8a70;
+  --diff-ln: #7a765c;
   --diff-hunk: #6c664b;
   --diff-add-bg: #dcefce;
   --diff-add-ln-bg: #cce4b8;
   --diff-del-bg: #f6d8d3;
   --diff-del-ln-bg: #f0c5bd;
   --status-info: #036a96; /* cyan */
-  --status-error: #cb3a2a; /* red */
+  --status-error: #c23122; /* red */
   --status-success: #14710a; /* green */
   --status-warning: #a34d14; /* orange */
+  --row-hover: #e6e2ce;
+  --row-selected: #d4cfbe;
 }
 /* Nord (light) — the Snow Storm palette (nord6→nord4 surfaces, nord0 text) with
    the Frost/Aurora accents darkened enough to read on the light background. */
@@ -755,23 +849,25 @@
   --badge-bg: #dbe1ec;
   --badge-fg: #3b4252;
   --text: #2e3440; /* nord0 */
-  --muted: #4c566a; /* nord3 */
-  --accent: #5e81ac; /* nord10 */
+  --muted: #4b5468; /* nord3, a hair darker for AA */
+  --accent: #446690; /* nord10, darkened for AA */
   --activity-bg: #e0e6f0;
   --activity-bg2: #d3ddec;
   --activity-border: #aebfda;
   --activity-text: #3b5178;
   --diff-text: #2e3440;
-  --diff-ln: #7b869c;
+  --diff-ln: #667086;
   --diff-hunk: #4c566a;
   --diff-add-bg: #dde8d3;
   --diff-add-ln-bg: #cddcbe;
   --diff-del-bg: #f0dadc;
   --diff-del-ln-bg: #e8c8cb;
-  --status-info: #5e81ac; /* nord10 */
+  --status-info: #446690; /* nord10, darkened for AA */
   --status-error: #a3454f; /* nord11, darkened */
-  --status-success: #5e7346; /* nord14, darkened */
-  --status-warning: #97701f; /* nord13, darkened */
+  --status-success: #566a3e; /* nord14, darkened */
+  --status-warning: #845d00; /* nord13, darkened */
+  --row-hover: #d4d9e4;
+  --row-selected: #c3c8d0;
 }
 /* Monokai (light) — a cream background with #272822 text and the accent family
    darkened from the dark variant so keywords/strings keep contrast on white. */
@@ -794,23 +890,25 @@
   --badge-bg: #e9e8d8;
   --badge-fg: #4a4636;
   --text: #272822;
-  --muted: #6b6754;
-  --accent: #c26a00; /* orange, darkened */
+  --muted: #5c5946;
+  --accent: #a65000; /* orange, darkened for AA */
   --activity-bg: #f7e7c8;
   --activity-bg2: #f0d9a8;
   --activity-border: #d8b46a;
   --activity-text: #8a5200;
   --diff-text: #272822;
-  --diff-ln: #9d9a82;
+  --diff-ln: #78755f;
   --diff-hunk: #6b6754;
   --diff-add-bg: #e2edc6;
   --diff-add-ln-bg: #d3e3ab;
   --diff-del-bg: #f7d6e0;
   --diff-del-ln-bg: #f0c0d0;
-  --status-info: #1c8bb0; /* cyan, darkened */
+  --status-info: #007094; /* cyan, darkened */
   --status-error: #c41e5a; /* pink/red, darkened */
-  --status-success: #5a8a0e; /* green, darkened */
-  --status-warning: #a67c00; /* yellow, darkened */
+  --status-success: #467400; /* green, darkened */
+  --status-warning: #896100; /* yellow, darkened */
+  --row-hover: #e2e1d2;
+  --row-selected: #d0cfc1;
 }
 /* One Dark → One Light — Atom's #fafafa surfaces, #383a42 text and the darkened
    blue/red/green accent family. */
@@ -833,23 +931,25 @@
   --badge-bg: #e5e5e6;
   --badge-fg: #383a42;
   --text: #383a42; /* one light foreground */
-  --muted: #696c77;
-  --accent: #4078f2; /* one light blue */
+  --muted: #555863;
+  --accent: #2a5fd6; /* one light blue, darkened for AA */
   --activity-bg: #e5edfd;
   --activity-bg2: #d5e2fb;
   --activity-border: #a9c2f6;
   --activity-text: #2f5bd0;
   --diff-text: #383a42;
-  --diff-ln: #a0a1a7;
+  --diff-ln: #74747a;
   --diff-hunk: #696c77;
   --diff-add-bg: #dcedd8;
   --diff-add-ln-bg: #cbe4c5;
   --diff-del-bg: #fadcdc;
   --diff-del-ln-bg: #f4c8c8;
-  --status-info: #4078f2; /* blue */
-  --status-error: #ca3431; /* red, darkened */
-  --status-success: #40883f; /* green */
-  --status-warning: #986801; /* one light yellow/orange */
+  --status-info: #2a5fd6; /* blue, darkened for AA */
+  --status-error: #c22c2b; /* red, darkened */
+  --status-success: #2d752d; /* green, darkened for AA */
+  --status-warning: #8d5d00; /* one light yellow/orange */
+  --row-hover: #dfdfdf;
+  --row-selected: #cecece;
 }
 /* High Contrast (light) — pure white base, pure black text/borders; the
    accent stays the same yellow but darkened so it still passes contrast on
@@ -891,6 +991,8 @@
   --status-error: #a00000;
   --status-success: #006400;
   --status-warning: #7a5c00;
+  --row-hover: #e4e4e4;
+  --row-selected: #d2d2d2;
 }
 ::selection {
   background: #773300; /* vim Visual */
@@ -2466,23 +2568,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   }
 }
 .task-item:hover {
-  --row-fill: var(--panel2);
+  --row-fill: var(--row-hover);
 }
 .task-item.active {
-  /* lighter than the hover (--panel2) so the selected row reads as distinct
-     from a hovered one, not just by its accent border */
-  --row-fill: var(--surface-hover);
+  /* a further step off the panel than the hover fill, so the selected row reads
+     as distinct from a hovered one and not only by its accent bar */
+  --row-fill: var(--row-selected);
 }
 .task-item.active::before {
   background: var(--accent);
-}
-/* Light mode inverts the dark-mode luminance order (there --surface-hover is
-   lighter than --panel2, here it's darker), so the selected row would read
-   darker than a hovered one. Give it its own tone slotted between the nav rail
-   (78%) and the request-item hover (--panel2, 86%): lighter than the rail,
-   darker than hover. */
-[data-mode='light'] .task-item.active {
-  --row-fill: hsl(var(--hue) calc(32% * var(--sat)) 83%);
 }
 .ti-row1 {
   display: flex;
@@ -7648,7 +7742,7 @@ input,
 textarea {
   width: 100%;
   background: var(--panel2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   color: var(--text);
   border-radius: 8px;
   padding: 9px 11px;
@@ -7675,7 +7769,7 @@ select:focus {
 }
 button {
   background: var(--panel2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   color: var(--text);
   border-radius: 8px;
   padding: 8px 14px;
@@ -7713,7 +7807,9 @@ button.primary {
 .badge {
   font-size: 11px;
   font-weight: 600;
-  color: white;
+  /* the fill is a --dot-* lifecycle colour, which flips light/dark with the
+     mode, so its text has to flip with it */
+  color: var(--dot-fg);
   padding: 2px 8px;
   border-radius: 20px;
 }
