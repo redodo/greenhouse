@@ -6,6 +6,7 @@ import ProjectConfigModal from './ProjectConfigModal';
 import { exitDelay, useClosing } from './exit-anim';
 import { parseContextDirs } from './drafts';
 import Backdrop from './backdrop';
+import ConfirmDialog from './confirm-dialog';
 
 // Per-project settings (opened from the gear next to the project title). Lets
 // the project be renamed and manages the extra context dirs new requests
@@ -229,39 +230,25 @@ export default function ProjectSettingsModal({
       </div>
 
       {confirmingDelete && (
-        <Backdrop
-          className="confirm-backdrop"
+        <ConfirmDialog
           closing={confirmClosing}
-          onEscape={() => !deleting && closeConfirm()}
-          onDismiss={(e) => {
-            e.stopPropagation();
-            if (!deleting) closeConfirm();
-          }}
+          title={`Delete “${project.name}”?`}
+          confirmLabel="Delete project"
+          busy={deleting}
+          busyLabel="Deleting…"
+          onConfirm={doDelete}
+          onCancel={closeConfirm}
         >
-          <div
-            className={`confirm${confirmClosing ? ' closing' : ''}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3>Delete “{project.name}”?</h3>
-            <p>
-              This permanently removes this project from Greenhouse
-              {requestCount > 0 &&
-                (requestCount === 1
-                  ? ', including its 1 request, container, workspace clone, and review comments'
-                  : `, including all ${requestCount} of its requests, their containers, workspace clones, and review comments`)}
-              . The repository at <code>{project.host_gitdir}</code> and every file in it are not
-              touched. This cannot be undone.
-            </p>
-            <div className="confirm-actions">
-              <button onClick={closeConfirm} disabled={deleting}>
-                Cancel
-              </button>
-              <button className="danger" onClick={doDelete} disabled={deleting}>
-                {deleting ? 'Deleting…' : 'Delete project'}
-              </button>
-            </div>
-          </div>
-        </Backdrop>
+          <p>
+            This permanently removes this project from Greenhouse
+            {requestCount > 0 &&
+              (requestCount === 1
+                ? ', including its 1 request, container, workspace clone, and review comments'
+                : `, including all ${requestCount} of its requests, their containers, workspace clones, and review comments`)}
+            . The repository at <code>{project.host_gitdir}</code> and every file in it are not
+            touched. This cannot be undone.
+          </p>
+        </ConfirmDialog>
       )}
 
       {showMemories && <ProjectMemoriesModal project={project} onClose={() => setShowMemories(false)} />}

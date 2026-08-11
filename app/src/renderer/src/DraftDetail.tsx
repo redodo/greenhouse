@@ -5,7 +5,7 @@ import CommentBox from './comment-box';
 import { splitAttachments, useAttachments } from './attachments';
 import { parseContextDirs } from './drafts';
 import { playActionSound } from './sounds';
-import Backdrop from './backdrop';
+import ConfirmDialog from './confirm-dialog';
 
 // Base-branch input with branch autocomplete against the project's repo. Same
 // widget as NewRequestWindow's, kept local to each compose surface (the two
@@ -524,28 +524,19 @@ export default function DraftDetail({
       </div>
 
       {confirmDelete && (
-        <Backdrop
-          className="confirm-backdrop"
-          onEscape={() => setConfirmDelete(false)}
-          onDismiss={() => setConfirmDelete(false)}
+        <ConfirmDialog
+          title={saved ? 'Delete this draft?' : 'Discard this request?'}
+          cancelLabel="Keep editing"
+          confirmLabel={saved ? 'Delete' : 'Discard'}
+          onConfirm={() => window.api.deleteTask(task.id)}
+          onCancel={() => setConfirmDelete(false)}
         >
-          <div className="confirm" onClick={(e) => e.stopPropagation()}>
-            <h3>{saved ? 'Delete this draft?' : 'Discard this request?'}</h3>
-            <p>
-              {saved
-                ? 'This draft and everything in it will be removed.'
-                : 'You have unsaved changes in this form. Discarding will lose them.'}
-            </p>
-            <div className="confirm-actions">
-              <button autoFocus onClick={() => setConfirmDelete(false)}>
-                Keep editing
-              </button>
-              <button className="danger" onClick={() => window.api.deleteTask(task.id)}>
-                {saved ? 'Delete' : 'Discard'}
-              </button>
-            </div>
-          </div>
-        </Backdrop>
+          <p>
+            {saved
+              ? 'This draft and everything in it will be removed.'
+              : 'You have unsaved changes in this form. Discarding will lose them.'}
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

@@ -30,7 +30,7 @@ import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
 import { saveComposerDraft } from './composer-draft';
 import ConversationComposer from './ConversationComposer';
-import Backdrop from './backdrop';
+import ConfirmDialog from './confirm-dialog';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -857,6 +857,11 @@ export default function RequestDetail({
   const answerAttach = useAttachments();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // The branch a base change is waiting to be confirmed for, or null. Held here
+  // rather than answered inline, because the question is asked in the app's own
+  // dialog now (confirm-dialog.tsx) instead of a native `window.confirm`. See
+  // app/README.md, "When typing stops working".
+  const [confirmingBase, setConfirmingBase] = useState<string | null>(null);
   // Which activity box the side sheet is showing, as a *key* rather than a
   // click-time copy of its steps: 'live' for the in-progress turn, or a
   // finished turn's entry key, or null when closed. The actual steps are
@@ -1453,21 +1458,25 @@ export default function RequestDetail({
   // A finished task reads its diff from a frozen base sha, so its base can't
   // change; everything else in flight can be retargeted.
   const canEditBase = !['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle);
-  const saveBase = async (next: string): Promise<void> => {
-    setEditingBase(false);
-    const b = next.trim();
-    if (!b || b === task.base_branch) return;
-    // Retargeting already-reviewed work re-runs the agent to rebase onto the new
-    // base — confirm before spending a turn. With nothing submitted yet there's
-    // no branch to move, so it just updates the target silently.
-    if (task.head_commit && !confirm(`Change base to ${b}? The agent will rebase its work onto ${b}.`)) {
-      return;
-    }
+  const applyBase = async (b: string): Promise<void> => {
+    setConfirmingBase(null);
     try {
       await window.api.changeBaseBranch(task.id, b);
     } catch (e: any) {
       alert('Change base failed: ' + (e?.message || e));
     }
+  };
+  const saveBase = async (next: string): Promise<void> => {
+    setEditingBase(false);
+    const b = next.trim();
+    if (!b || b === task.base_branch) return;
+    // Retargeting already-reviewed work re-runs the agent to rebase onto the new
+    // base, so confirm before spending a turn. With nothing submitted yet there's
+    // no branch to move, so it just updates the target silently. The branch has
+    // to be carried to the dialog, since the field it was typed in is gone by
+    // the time the answer comes back.
+    if (task.head_commit) setConfirmingBase(b);
+    else await applyBase(b);
   };
 
   const contextDirs: string[] = (() => {
@@ -1588,6 +1597,21 @@ export default function RequestDetail({
           layout height stays constant — prevents scroll feedback/jump-back */}
       <div className="head-spacer" ref={spacerRef} aria-hidden />
 
+      {confirmingBase !== null && (
+        <ConfirmDialog
+          tone="primary"
+          title={`Change base to ${confirmingBase}?`}
+          confirmLabel="Change base"
+          onConfirm={() => applyBase(confirmingBase)}
+          onCancel={() => setConfirmingBase(null)}
+        >
+          <p>
+            This work has already been submitted, so the agent takes a turn to rebase it onto{' '}
+            <code>{confirmingBase}</code>.
+          </p>
+        </ConfirmDialog>
+      )}
+
       {sheetItems && sheetKey && sheetHead && (
         <ActivitySheet
           items={sheetItems}
@@ -1598,28 +1622,19 @@ export default function RequestDetail({
       )}
 
       {confirmingDelete && (
-        <Backdrop
-          className="confirm-backdrop"
-          onEscape={() => !deleting && setConfirmingDelete(false)}
-          onDismiss={() => !deleting && setConfirmingDelete(false)}
+        <ConfirmDialog
+          title="Delete this request?"
+          confirmLabel="Delete request"
+          busy={deleting}
+          busyLabel="Deleting…"
+          onConfirm={doDelete}
+          onCancel={() => setConfirmingDelete(false)}
         >
-          <div className="confirm" onClick={(e) => e.stopPropagation()}>
-            <h3>Delete this request?</h3>
-            <p>
-              This permanently removes the task <code>{task.id}</code>, its container, its
-              workspace clone, and all review comments. The host repo is not affected. This
-              cannot be undone.
-            </p>
-            <div className="confirm-actions">
-              <button onClick={() => setConfirmingDelete(false)} disabled={deleting}>
-                Cancel
-              </button>
-              <button className="danger" onClick={doDelete} disabled={deleting}>
-                {deleting ? 'Deleting…' : 'Delete request'}
-              </button>
-            </div>
-          </div>
-        </Backdrop>
+          <p>
+            This permanently removes the task <code>{task.id}</code>, its container, its workspace
+            clone, and all review comments. The host repo is not affected. This cannot be undone.
+          </p>
+        </ConfirmDialog>
       )}
 
       <div className="detail-body">

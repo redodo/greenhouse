@@ -197,6 +197,15 @@ function reviewStateApi(): StubApi {
       broadcast();
       return threads[threads.length - 1].id;
     },
+    // The other half of addComment: a pending comment the human throws away
+    // again. Orchestrator#deleteThread's guard isn't needed here, since every
+    // thread this fixture makes is unsent, which is the only deletable kind.
+    deleteThread: async (_taskId, threadId) => {
+      const at = threads.findIndex((t) => t.id === threadId);
+      if (at >= 0) threads.splice(at, 1);
+      localStorage.setItem(THREAD_STORE, JSON.stringify(threads));
+      broadcast();
+    },
   };
 }
 

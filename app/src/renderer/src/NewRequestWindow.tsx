@@ -4,7 +4,7 @@ import PathAutocomplete from './PathAutocomplete';
 import CommentBox from './comment-box';
 import { useAttachments } from './attachments';
 import { playActionSound } from './sounds';
-import Backdrop from './backdrop';
+import ConfirmDialog from './confirm-dialog';
 
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
@@ -378,24 +378,15 @@ export default function NewRequestWindow({
       </div>
 
       {confirmClose && (
-        <Backdrop
-          className="confirm-backdrop"
-          onEscape={() => setConfirmClose(false)}
-          onDismiss={() => setConfirmClose(false)}
+        <ConfirmDialog
+          title="Discard this request?"
+          cancelLabel="Keep editing"
+          confirmLabel="Discard & close"
+          onConfirm={() => window.close()}
+          onCancel={() => setConfirmClose(false)}
         >
-          <div className="confirm" onClick={(e) => e.stopPropagation()}>
-            <h3>Discard this request?</h3>
-            <p>You have unsaved changes in this form. Closing the window will lose them.</p>
-            <div className="confirm-actions">
-              <button autoFocus onClick={() => setConfirmClose(false)}>
-                Keep editing
-              </button>
-              <button className="danger" onClick={() => window.close()}>
-                Discard &amp; close
-              </button>
-            </div>
-          </div>
-        </Backdrop>
+          <p>You have unsaved changes in this form. Closing the window will lose them.</p>
+        </ConfirmDialog>
       )}
     </div>
   );

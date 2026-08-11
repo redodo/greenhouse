@@ -106,14 +106,24 @@ Where this bites is developing Greenhouse itself: `--watch` reloads the window
 for you all day, and something about those automatic reloads is what provokes it
 in the first place.
 
+The other known provoker is a **native modal**: `window.alert`/`confirm`, which
+Electron puts up as a GTK dialog the input method has to hand focus back from
+([electron#20821](https://github.com/electron/electron/issues/20821) is that one:
+the page keeps the focus, the keyboard doesn't come back). So the app doesn't
+open one to *ask* anything. Every "are you sure?" is the app's own dialog
+(`src/renderer/src/confirm-dialog.tsx`), which never leaves the renderer, and
+`NativeDialogs.test.tsx` holds that line. What is still native is the handful of
+`alert()` calls on failure paths (adopt/merge/terminal errors); those only fire
+when something already went wrong, and they are the thing to convert next if
+this comes back.
+
 If a wedged input method survives even a restart, the standard Electron-on-Linux
 escape hatch is to take ibus out of the path for the app:
 `GTK_IM_MODULE=xim bun run dev` (at the cost of ibus-composed input, so it's a
 diagnosis, not a setting to keep). See
-[electron#20821](https://github.com/electron/electron/issues/20821) (a native
-modal leaving the page focused but the keyboard gone) and
 [claude-desktop-debian#545](https://github.com/aaddrick/claude-desktop-debian/issues/545)
-(ibus swallowing keys while paste keeps working) for the upstream write-ups.
+(ibus swallowing keys while paste keeps working) for the other upstream
+write-up.
 
 ## Zooming
 

@@ -55,7 +55,6 @@ describe('ThreadCard delete', () => {
   });
 
   it('offers Delete on an unsent pending comment and calls the API when confirmed', async () => {
-    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
     const onReload = vi.fn();
     render(
       <ThreadCard thread={makeThread()} taskId="t1" onReload={onReload} readOnly={false} />,
@@ -63,18 +62,48 @@ describe('ThreadCard delete', () => {
     const btn = screen.getByRole('button', { name: 'Delete' });
     await userEvent.click(btn);
     const api = (window as unknown as { api: { deleteThread: ReturnType<typeof vi.fn> } }).api;
+    // The Delete button only asks; the dialog's own button is what deletes.
+    expect(api.deleteThread).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete comment' }));
     await waitFor(() => expect(api.deleteThread).toHaveBeenCalledWith('t1', 'th1'));
     expect(onReload).toHaveBeenCalled();
   });
 
+  // The confirmation is the app's own dialog, not `window.confirm`: a native
+  // modal is one of the documented ways this window's fields stop taking
+  // characters (app/README.md, "When typing stops working"), and this one is
+  // asked in the middle of writing review comments.
+  it('asks in the app, never through a native modal', async () => {
+    const nativeConfirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('confirm', nativeConfirm);
+    const { container } = render(
+      <ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(nativeConfirm).not.toHaveBeenCalled();
+    expect(container.ownerDocument.querySelector('.confirm-backdrop')).toBeTruthy();
+  });
+
   it('does not delete when the confirm is dismissed', async () => {
-    vi.stubGlobal('confirm', vi.fn().mockReturnValue(false));
     render(
       <ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     const api = (window as unknown as { api: { deleteThread: ReturnType<typeof vi.fn> } }).api;
     expect(api.deleteThread).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Delete comment' })).toBeNull();
+  });
+
+  it('closes on Escape, leaving the comment alone', async () => {
+    render(
+      <ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.keyboard('{Escape}');
+    const api = (window as unknown as { api: { deleteThread: ReturnType<typeof vi.fn> } }).api;
+    expect(api.deleteThread).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Delete comment' })).toBeNull();
   });
 
   it('hides Delete once the thread has been submitted to the agent', () => {

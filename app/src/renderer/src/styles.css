@@ -3184,7 +3184,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-color: #8a2a2a;
   color: #fff;
 }
-.confirm-actions .danger:disabled {
+.confirm-actions .danger:disabled,
+.confirm-actions .primary:disabled {
   opacity: 0.5;
 }
 .detail-body {

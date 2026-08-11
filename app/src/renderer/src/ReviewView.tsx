@@ -31,6 +31,7 @@ import { hasSuggestion, type SuggestionBase } from './suggestion';
 import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
 import Backdrop from './backdrop';
+import ConfirmDialog from './confirm-dialog';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -683,6 +684,11 @@ export default function ReviewView({
     window.api.saveSettings({ diffLayout: l });
   };
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
+  // The two integrations that write into the human's own repo ask first, and
+  // both ask in the app (confirm-dialog.tsx) rather than through
+  // `window.confirm`: see app/README.md, "When typing stops working", for what
+  // a native dialog costs this window's keyboard.
+  const [confirmingIntegration, setConfirmingIntegration] = useState<'merge' | 'force' | null>(null);
   // Ctrl-F in-diff search: `searchOpen` toggles the search bar; the bar reads
   // the rendered diff DOM through `diffElRef` and Ctrl-F refocuses its input
   // through `searchInputRef` even when it's already open.
@@ -1128,7 +1134,7 @@ export default function ReviewView({
     }
   };
   const mergeToBase = async () => {
-    if (!confirm(`Merge this work into ${base} in your repo? This advances ${base} directly.`)) return;
+    setConfirmingIntegration(null);
     setBusy('merging');
     try {
       await window.api.mergeTask(taskId);
@@ -1139,15 +1145,7 @@ export default function ReviewView({
     }
   };
   const forceApply = async () => {
-    if (
-      !confirm(
-        `Force apply this work to ${base}, overwriting it in your repo?\n\n` +
-          `${base} is reset to exactly this work — any commits currently on ${base} that ` +
-          `aren't part of it are discarded (not a merge). Use this when the agent was told ` +
-          `to rework ${base} itself.`,
-      )
-    )
-      return;
+    setConfirmingIntegration(null);
     setBusy('force-applying');
     try {
       await window.api.forceApplyTask(taskId);
@@ -1329,8 +1327,8 @@ export default function ReviewView({
               busy={busy}
               working={working}
               mergeConflicts={review.mergeability === 'CONFLICTS'}
-              onMerge={mergeToBase}
-              onForceApply={forceApply}
+              onMerge={() => setConfirmingIntegration('merge')}
+              onForceApply={() => setConfirmingIntegration('force')}
               onAdopt={() => setAdoptBranch(`feature/${slug(task?.title ?? '')}`)}
             />
           </>
@@ -1370,6 +1368,39 @@ export default function ReviewView({
           </div>
         ) : null)}
       {review.diffError && <div className="banner">diff error: {review.diffError}</div>}
+
+      {confirmingIntegration === 'merge' && (
+        <ConfirmDialog
+          tone="primary"
+          title={`Merge this work into ${base}?`}
+          confirmLabel={`Merge to ${base}`}
+          busy={busy === 'merging'}
+          busyLabel="Merging…"
+          onConfirm={mergeToBase}
+          onCancel={() => setConfirmingIntegration(null)}
+        >
+          <p>
+            This advances <code>{base}</code> in your own repo directly: the work is rebased onto
+            its current tip and <code>{base}</code> fast-forwards onto the result.
+          </p>
+        </ConfirmDialog>
+      )}
+      {confirmingIntegration === 'force' && (
+        <ConfirmDialog
+          title={`Force apply this work to ${base}?`}
+          confirmLabel="Force apply"
+          busy={busy === 'force-applying'}
+          busyLabel="Applying…"
+          onConfirm={forceApply}
+          onCancel={() => setConfirmingIntegration(null)}
+        >
+          <p>
+            <code>{base}</code> is reset to exactly this work, so any commits currently on it that
+            aren&rsquo;t part of this work are discarded. This is not a merge.
+          </p>
+          <p>Use it when the agent was told to rework {base} itself.</p>
+        </ConfirmDialog>
+      )}
 
       <div className="rail-toggle-row">
         <button className="rail-toggle-mobile" onClick={() => setRailSheetOpen(true)} title="Show files changed">
@@ -2844,10 +2875,21 @@ export function ThreadCard({
     !thread.agent_action &&
     !thread.comments.some((c) => c.author === 'agent') &&
     thread.suggestions.length === 0;
+  // Asked in the app's own dialog (confirm-dialog.tsx), not `window.confirm`:
+  // a native modal is one of the documented ways this window's keyboard stops
+  // reaching its text fields (app/README.md, "When typing stops working"), and
+  // deleting a comment is done in the middle of writing more of them.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const deleteThread = async () => {
-    if (!window.confirm('Delete this pending comment? This cannot be undone.')) return;
-    await window.api.deleteThread(taskId, thread.id);
-    onReload();
+    setDeleting(true);
+    try {
+      await window.api.deleteThread(taskId, thread.id);
+    } finally {
+      setDeleting(false);
+      setConfirmingDelete(false);
+      onReload();
+    }
   };
   // The two actions that sit beside the reply box whether it's folded or open.
   const statusButton =
@@ -2857,9 +2899,26 @@ export function ThreadCard({
       <button onClick={() => setStatus('resolved')}>Resolve</button>
     );
   const deleteButton = deletable ? (
-    <button className="thread-delete" onClick={deleteThread}>
+    <button className="thread-delete" onClick={() => setConfirmingDelete(true)}>
       Delete
     </button>
+  ) : null;
+  // Portaled: the card renders inside a diff table cell, and that stacking
+  // context would otherwise trap the scrim under the review's sticky chrome.
+  const deleteConfirm = confirmingDelete ? (
+    <ConfirmDialog
+      portal
+      title="Delete this pending comment?"
+      confirmLabel="Delete comment"
+      busy={deleting}
+      busyLabel="Deleting…"
+      onConfirm={deleteThread}
+      onCancel={() => setConfirmingDelete(false)}
+    >
+      <p>
+        It has never been sent to the agent, so nothing else refers to it. This cannot be undone.
+      </p>
+    </ConfirmDialog>
   ) : null;
 
   // Resolved threads collapse to a single summary bar (GitHub-style) until
@@ -2967,6 +3026,7 @@ export function ThreadCard({
           )}
         </div>
       )}
+      {deleteConfirm}
     </div>
     </DrawingSinkProvider>
   );
