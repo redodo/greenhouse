@@ -55,6 +55,18 @@ describe('langFor', () => {
   it('maps svg to the xml grammar, like html', () => {
     expect(langFor('design/flow.svg')).toBe('xml');
   });
+  it('leaves prose in a Jinja template alone (no type refs between the tags)', () => {
+    const njk = highlightFencedCode('{% if tip %}\nFeature request: {{ title }}\n{% endif %}', 'django');
+    expect(njk).toContain('hljs-template-tag');
+    expect(njk).toContain('hljs-template-variable');
+    expect(njk).not.toContain('hljs-type-ref');
+    // ...while a real code grammar still gets them.
+    expect(highlightFencedCode('def f(m: Market): pass', 'python')).toContain('hljs-type-ref');
+  });
+  it('maps Jinja-family templates, nunjucks included, to the django grammar', () => {
+    expect(langFor('orchestrator/prompts/reasons/initial.njk')).toBe('django');
+    expect(langFor('roles/web/templates/nginx.conf.j2')).toBe('django');
+  });
 });
 
 describe('highlightFencedCode (hcl)', () => {

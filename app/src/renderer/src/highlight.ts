@@ -61,6 +61,11 @@ const EXT_LANG: Record<string, string> = {
   svg: 'xml',
   vue: 'xml',
   md: 'markdown',
+  // Jinja-family templates: hljs bundles the grammar as 'django'. Nunjucks
+  // (.njk) is this repo's own — orchestrator/prompts/ holds the turn prompts.
+  njk: 'django',
+  jinja: 'django',
+  j2: 'django',
   sql: 'sql',
   dockerfile: 'dockerfile',
 };
@@ -129,7 +134,14 @@ const TYPE_REF_SKIP_SCOPES = new Set([
 ]);
 const PASCAL_CASE = /\b[A-Z][A-Za-z0-9_]*\b/g;
 
-function markTypeRefs(html: string): string {
+// ...except where the untagged text is prose rather than code. A Jinja-family
+// template (the orchestrator's .njk turn prompts) is mostly English between its
+// tags, and every sentence-initial capital reading as a type reference makes the
+// file look randomly coloured instead of highlighted.
+const PROSE_LANGS = new Set(['django']);
+
+function markTypeRefs(html: string, lang: string): string {
+  if (PROSE_LANGS.has(lang)) return html;
   let out = '';
   let i = 0;
   const openClasses: string[] = []; // innermost open tag's `class` attr value, one per nesting level
@@ -161,7 +173,7 @@ function markTypeRefs(html: string): string {
 export function highlightLine(code: string, lang: string | null): string {
   if (!lang) return escapeHtml(code);
   try {
-    return markTypeRefs(hljs.highlight(code, { language: lang, ignoreIllegals: true }).value);
+    return markTypeRefs(hljs.highlight(code, { language: lang, ignoreIllegals: true }).value, lang);
   } catch {
     return escapeHtml(code);
   }
@@ -178,7 +190,7 @@ export function highlightAllLines(text: string, lang: string | null): string[] {
   if (!lang) return text.split('\n').map(escapeHtml);
   let html: string;
   try {
-    html = markTypeRefs(hljs.highlight(text, { language: lang, ignoreIllegals: true }).value);
+    html = markTypeRefs(hljs.highlight(text, { language: lang, ignoreIllegals: true }).value, lang);
   } catch {
     return text.split('\n').map(escapeHtml);
   }
