@@ -222,6 +222,15 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   The boundaries nest so a throw is contained to the pane that caused it. What
   they can't catch is an async throw (a rejected promise, a later listener) —
   there's no render to unwind — but those don't blank the window either.
+- The third one is the **renderer process itself dying**, which unmounts nothing
+  and throws nothing: main hears Electron's `render-process-gone` per window
+  (`enableCrashRecovery` in `app/src/main/index.ts`), reloads that window — a
+  renderer holds no state of its own — and hands the fresh page the reason, which
+  it says in the same card (`RendererCrashBanner.tsx`). A window whose
+  replacement dies just as fast gets a native dialog instead of an endless
+  reload, and a merely wedged one (`unresponsive`) gets the same offer.
+  `app/scripts/screenshot-renderer-crash.sh` captures the whole path from a real
+  kill.
 - `orchestrator/src/orchestrator.js` (`Orchestrator` class, ~1300 lines) is the
   center of gravity: task CRUD, the turn scheduler/semaphore (`tick()`), signal
   application (`applySignal`), review/comment plumbing, and the git-host

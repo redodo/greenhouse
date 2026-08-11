@@ -124,6 +124,10 @@ const api = {
   // How the orchestrator server died, if it did — for a window that opened (or
   // was reloaded) after the `server:exited` event had already been sent.
   serverExitInfo: () => ipcRenderer.invoke('server-exit-info'),
+  // How *this window's* previous renderer died, if it did — this page is the one
+  // main reloaded in its place, and the only thing that can say so on screen.
+  // Answered once per crash (see renderer-crash-info in the main process).
+  rendererCrashInfo: () => ipcRenderer.invoke('renderer-crash-info'),
   checkHostRepo: (hostGitDir: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'checkHostRepo', { hostGitDir }),
   listBranches: (hostGitDir: string) =>

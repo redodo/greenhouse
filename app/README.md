@@ -364,6 +364,7 @@ bash scripts/screenshot-image-file.sh out.png                        # an image 
 bash scripts/screenshot-dep-peek.sh out.png                          # peek on a symbol imported from a dependency, with and without node_modules
 bash scripts/screenshot-codebase-stats.sh out.png                    # the Codebase tree's statistic picker, its shading (on and off) and the hover breakdown
 bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root
+bash scripts/screenshot-renderer-crash.sh out.png                    # a real renderer *process* kill: the window main reloaded, saying why
 bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
 bash scripts/screenshot-review-submit.sh out.gif                     # "Submit review" → the note form it opens → submit (+ a comment card at 620px)
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
@@ -524,6 +525,19 @@ malformed LSP answer in a peek sheet, a missing `window.api.listTasks` — the
 dev-reload skew) and writes `-pane.png` / `-sheet.png` / `-window.png`, expanding
 each banner's stack disclosure first. Nothing about the banners is mocked: the
 throws come out of production components and `ErrorBoundary.tsx` catches them.
+
+`screenshot-renderer-crash.sh` is the only capture in the family that uses no
+harness and no CDP at all. It runs the built app against a throwaway seeded
+`HOME` (`bench-startup-seed.mjs`, as `bench-startup.sh` does), `kill -9`s the
+window's own render process, and grabs the display with `ffmpeg -f x11grab`
+before and after. Both departures are forced by the subject: a CDP socket dies
+with the renderer it is attached to, and a fresh client attaching to the page
+main reloaded in its place connects and then answers nothing; and of the ways to
+end a renderer, SIGKILL is the one that reliably reaches Electron (crashpad
+swallows SIGSEGV/SIGABRT, and CDP's `Page.crash` fires only sometimes). What it
+shows is `render-process-gone` handled end to end: the reloaded window, its state
+back, and `RendererCrashBanner.tsx` on top saying what happened. Captures in
+light mode by default; `MODE=dark` for the other one.
 
 `screenshot-review-state.sh` captures the review's per-file view state — the
 viewed marks, the folds and an expanded context section — surviving a comment and

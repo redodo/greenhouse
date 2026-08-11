@@ -6,6 +6,7 @@ import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import ErrorBoundary from './ErrorBoundary';
+import RendererCrashBanner from './RendererCrashBanner';
 import { installTouchpadScroll } from './touchpad-scroll';
 import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
@@ -109,9 +110,17 @@ const root = newMatch ? (
 //
 // The fallback is deliberately empty rather than a spinner: the route chunk is a
 // local file read away, and a spinner that flashes for one frame reads as jank.
+//
+// RendererCrashBanner sits beside the route, not inside it: it belongs to every
+// window (a popout is as able to lose its renderer as the main one is) and it
+// floats over the layout rather than joining it, so no route has to leave room
+// for a card that is almost never there. It sits *inside* the boundary so that a
+// throw of its own lands in the card that failure has, rather than in a blank
+// window — the very thing both of them exist to prevent.
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
+      <RendererCrashBanner />
       <Suspense fallback={null}>{root}</Suspense>
     </ErrorBoundary>
   </React.StrictMode>,

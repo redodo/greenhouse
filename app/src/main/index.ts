@@ -244,6 +244,124 @@ function enableForceReload(win: BrowserWindow): void {
   });
 }
 
+// The third fatal failure, and until now the silent one: the renderer *process*
+// itself dying. A render throw is caught per pane (ErrorBoundary.tsx) and a dead
+// orchestrator server is announced by ServerCrashBanner.tsx, but a renderer that
+// is gone unmounts nothing and throws nothing — the window just stands there
+// blank, with no way to tell it apart from a click that did nothing. Electron
+// reports it as `render-process-gone`, so take that as the cue: reload the window
+// (a renderer is stateless — everything on screen comes from the orchestrator)
+// and hand the fresh one the reason, which it says in the same crash card as the
+// other two (RendererCrashBanner.tsx).
+export type RendererCrash = {
+  reason: string; // Electron's own: 'crashed' | 'oom' | 'killed' | …
+  exitCode: number;
+  description: string; // that reason in words, shared with the native dialog below
+};
+
+// Reloading is only a way out while the failure was a one-off. A window whose
+// replacement renderer dies as fast as the one it replaced (a crash on load) would
+// otherwise spin forever, never on screen long enough to read, so a second death
+// inside this window of the first goes to a native dialog instead.
+const CRASH_LOOP_MS = 10_000;
+
+const RENDERER_GONE_WORDS: Record<string, string> = {
+  crashed: 'crashed',
+  oom: 'ran out of memory',
+  killed: 'was killed',
+  'abnormal-exit': 'exited abnormally',
+  'launch-failed': 'failed to start',
+  'integrity-failure': 'failed its integrity check',
+};
+
+// How each window's renderer last died, held for the renderer that replaces it —
+// which asks for it on mount (renderer-crash-info) rather than being sent it,
+// since it doesn't exist yet at the moment there is something to say.
+const rendererCrashes = new Map<number, RendererCrash>();
+
+function enableCrashRecovery(win: BrowserWindow): void {
+  let lastCrashAt = 0;
+  // Set while the human has asked for a reload out of a hung window below: that
+  // crash is one we caused on purpose, so it gets the reload without the card.
+  let deliberate = false;
+
+  const reloadWith = (crash: RendererCrash | null): void => {
+    if (crash) rendererCrashes.set(win.id, crash);
+    win.webContents.once('did-finish-load', () => resetInputFocus(win));
+    win.reload();
+  };
+
+  win.webContents.on('render-process-gone', (_e, details) => {
+    // A clean exit is the window on its way out, not a failure.
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    console.error(`[main] renderer gone (${details.reason}, exit code ${details.exitCode})`);
+    const now = Date.now();
+    const looping = now - lastCrashAt < CRASH_LOOP_MS;
+    lastCrashAt = now;
+    const crash: RendererCrash = {
+      reason: details.reason,
+      exitCode: details.exitCode,
+      description: RENDERER_GONE_WORDS[details.reason] ?? `stopped (${details.reason})`,
+    };
+    if (deliberate) {
+      deliberate = false;
+      reloadWith(null);
+      return;
+    }
+    if (!looping) {
+      reloadWith(crash);
+      return;
+    }
+    dialog
+      .showMessageBox(win, {
+        type: 'error',
+        title: 'Greenhouse',
+        message: `This window's renderer ${crash.description} twice in a row.`,
+        detail: `Reloading it landed straight back in the same failure (${crash.reason}, exit code ${crash.exitCode}). Try again, or close this window and keep working in another.`,
+        buttons: ['Reload', 'Close window'],
+        defaultId: 0,
+        cancelId: 1,
+      })
+      .then(({ response }) => {
+        if (win.isDestroyed()) return;
+        if (response === 0) {
+          lastCrashAt = 0; // the human asked for this one, so it starts the count over
+          reloadWith(crash);
+        } else {
+          win.close();
+        }
+      });
+  });
+
+  // A renderer that is merely wedged (Chromium calls it after ~30s of an
+  // unanswered input event) is the same blank-window experience for the human, so
+  // say so rather than leaving them to guess. Reloading goes through a forced
+  // crash because a reload request queues behind whatever is hanging the page.
+  win.on('unresponsive', () => {
+    dialog
+      .showMessageBox(win, {
+        type: 'warning',
+        title: 'Greenhouse',
+        message: 'This window has stopped responding.',
+        detail: 'Give it more time, or reload it — everything on screen is rebuilt from the orchestrator, so nothing is lost.',
+        buttons: ['Keep waiting', 'Reload'],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      .then(({ response }) => {
+        if (win.isDestroyed() || response !== 1) return;
+        if (win.webContents.isCrashed()) {
+          reloadWith(null);
+          return;
+        }
+        deliberate = true;
+        win.webContents.forcefullyCrashRenderer();
+      });
+  });
+
+  win.on('closed', () => rendererCrashes.delete(win.id));
+}
+
 // Ask for a destination and write those bytes there. A cancelled dialog and an
 // unwritable path are both just "no file saved" — the alternative is an error
 // dialog for something the human can see didn't happen.
@@ -456,6 +574,7 @@ function createWindow(): void {
   enableContextMenu(mainWin);
   enableDevToolsGuard(mainWin);
   enableForceReload(mainWin);
+  enableCrashRecovery(mainWin);
   loadRenderer(mainWin);
   mainWin.on('close', () => saveMainWindowState(mainWin!));
   // Closing the main window closes all spawned (popout/compose) windows too.
@@ -506,6 +625,7 @@ function spawnWindow(
   enableContextMenu(win);
   enableDevToolsGuard(win);
   enableForceReload(win);
+  enableCrashRecovery(win);
   win.once('ready-to-show', () => {
     win.show();
     win.focus();
@@ -701,6 +821,16 @@ app.whenReady().then(async () => {
   // (Ctrl+R) *because* the app had gone unresponsive. Every window asks for this
   // on mount (ServerCrashBanner).
   ipcMain.handle('server-exit-info', () => lastServerExit);
+  // The renderer half of the same question, asked by the page that replaced a
+  // dead one (RendererCrashBanner). Handed over once: whoever asks next is a
+  // window the human has reloaded themselves, which is a fresh start.
+  ipcMain.handle('renderer-crash-info', (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win) return null;
+    const crash = rendererCrashes.get(win.id) ?? null;
+    rendererCrashes.delete(win.id);
+    return crash;
+  });
   client.start();
   client
     .request('getConfig', {})

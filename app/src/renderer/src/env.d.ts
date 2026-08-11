@@ -589,6 +589,15 @@ export type ServerExit = {
   heapSnapshot: string | null;
 };
 
+// How this window's previous renderer process died (app/src/main/index.ts's
+// RendererCrash), handed to the page main reloaded in its place — see
+// RendererCrashBanner.
+export type RendererCrash = {
+  reason: string;
+  exitCode: number;
+  description: string;
+};
+
 // One voice narration can be set to, as the host reports it — see
 // app/src/main/narrate.ts, which owns the curated list these come from.
 export type NarrationVoice = {
@@ -703,6 +712,7 @@ declare global {
       removeNarrationVoice(voiceId: string): Promise<NarrationStatus>;
       narrate(text: string, opts?: { voice?: string; speed?: number }): Promise<Uint8Array | null>;
       serverExitInfo(): Promise<ServerExit | null>;
+      rendererCrashInfo(): Promise<RendererCrash | null>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
       listCodebaseFiles(projectId: string, revision?: string | null): Promise<string[]>;
