@@ -11,9 +11,11 @@ import { createPortal } from 'react-dom';
 // never cut it off. The default shape is one short line on a flat chip, the
 // GitHub tooltip shape, sitting to the right of its control and vertically
 // centered on it (`placement: 'right'`, the nav rail's shape); passing
-// `placement: 'below'` instead sits it under the control's left edge, for a
-// wider dl/dt/dd body such as a stat breakdown (and `estimatedHeight` flips it
-// above the control when there isn't room below).
+// `placement: 'below'` instead sits it under the control, for a wider dl/dt/dd
+// body such as a stat breakdown (and `estimatedHeight` flips it above the
+// control when there isn't room below). Such a card hangs off the control's
+// left edge; `align: 'center'` centers the tip on the control instead, which is
+// what a one-line chip under an icon button wants.
 export const HOVER_TIP_DELAY = 150;
 // The space between the control and the tip. Small on purpose for the default
 // chip shape, which has no arrow: what ties it to its control is sitting right
@@ -22,6 +24,7 @@ export const HOVER_TIP_GAP = 8;
 
 type Pos = { top: number; left: number };
 type Placement = 'right' | 'below';
+type Align = 'center' | 'start';
 
 // Returned by useHoverTip: spread `triggerProps` on the control, render `tip`
 // anywhere inside it (it portals to <body> regardless), and call `hide` from
@@ -57,17 +60,28 @@ export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends
     // would push it past the bottom of the viewport, flip it above the
     // control instead. Left undefined, the tip never flips.
     estimatedHeight,
+    // Only meaningful with `placement: 'below'`: 'start' (the default) hangs the
+    // tip off the control's left edge, 'center' centers it on the control.
+    align = 'start',
     // Extra class(es) on the portaled card, for a variant that needs its own
     // background/border tint (e.g. a stat card living in an orange-tinted vs.
     // a neutral panel).
     className,
-  }: { delay?: number; gap?: number; placement?: Placement; estimatedHeight?: number; className?: string } = {},
+  }: {
+    delay?: number;
+    gap?: number;
+    placement?: Placement;
+    estimatedHeight?: number;
+    align?: Align;
+    className?: string;
+  } = {},
 ): HoverTip<E, A> {
   const ref = useRef<E>(null);
   const anchorRef = useRef<A>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pos, setPos] = useState<Pos | null>(null);
   const g = gap ?? (placement === 'below' ? 6 : HOVER_TIP_GAP);
+  const centered = placement === 'below' && align === 'center';
 
   const hide = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -89,14 +103,17 @@ export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends
       if (placement === 'below') {
         const below = r.bottom + g;
         const flip = estimatedHeight != null && below + estimatedHeight > window.innerHeight;
-        setPos({ top: flip ? r.top - estimatedHeight! - g : below, left: r.left });
+        setPos({
+          top: flip ? r.top - estimatedHeight! - g : below,
+          left: align === 'center' ? r.left + r.width / 2 : r.left,
+        });
       } else {
         // To the control's right, centered on it: the default shape, for the
         // left nav rail, where there is nothing to the left to sit over.
         setPos({ top: r.top + r.height / 2, left: r.right + g });
       }
     }, delay);
-  }, [delay, g, placement, estimatedHeight]);
+  }, [delay, g, placement, estimatedHeight, align]);
 
   return {
     triggerProps: { ref, onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide },
@@ -106,7 +123,9 @@ export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends
       pos &&
       createPortal(
         <div
-          className={`hover-tip${placement === 'below' ? ' hover-tip-below' : ''}${className ? ` ${className}` : ''}`}
+          className={`hover-tip${placement === 'below' ? ' hover-tip-below' : ''}${
+            centered ? ' hover-tip-center' : ''
+          }${className ? ` ${className}` : ''}`}
           role="tooltip"
           style={{ top: pos.top, left: pos.left }}
         >

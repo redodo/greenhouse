@@ -1483,6 +1483,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .hover-tip-below {
   transform: none;
 }
+/* `align: 'center'` (a chip under an icon button): `left` is the control's own
+   middle, so the chip pulls itself half its width back over it. Its width is
+   its text's, which is why this is a transform rather than a measured left. */
+.hover-tip-center {
+  transform: translateX(-50%);
+}
 /* The two dl/dt/dd stat breakdowns (ActivityPane's token tooltip, CodebaseTree's
    per-row LOC tooltip) share this shape and only differ in the tint below, which
    each picks to match the surface it reports on. */

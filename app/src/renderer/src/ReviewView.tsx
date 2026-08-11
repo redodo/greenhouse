@@ -33,6 +33,7 @@ import { playActionSound } from './sounds';
 import Backdrop from './backdrop';
 import ConfirmDialog from './confirm-dialog';
 import { useActionError } from './action-error';
+import { useHoverTip } from './hover-tip';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -1563,19 +1564,45 @@ function BarSwitch<T extends string>({
   return (
     <div className="bar-switch" role="tablist" aria-label={label}>
       {options.map((o) => (
-        <button
+        <BarSwitchButton
           key={o.key}
-          className={`bar-switch-btn ${value === o.key ? 'active' : ''}`}
-          role="tab"
-          aria-selected={value === o.key}
-          aria-label={o.label}
-          title={o.label}
+          option={o}
+          active={value === o.key}
           onClick={() => onChange(o.key)}
-        >
-          {o.icon}
-        </button>
+        />
       ))}
     </div>
+  );
+}
+
+// One button of a BarSwitch, its own component because each needs its own
+// useHoverTip. The tip sits below rather than beside it: these buttons are
+// shoulder to shoulder in the bar, so a tip to the right would cover the next
+// option in the group.
+function BarSwitchButton<T extends string>({
+  option,
+  active,
+  onClick,
+}: {
+  option: { key: T; label: string; icon: React.ReactElement };
+  active: boolean;
+  onClick: () => void;
+}): React.ReactElement {
+  const tip = useHoverTip(option.label, { placement: 'below', align: 'center' });
+  return (
+    <button
+      className={`bar-switch-btn ${active ? 'active' : ''}`}
+      role="tab"
+      aria-selected={active}
+      aria-label={option.label}
+      {...tip.triggerProps}
+      // No hide() on click: the click opens nothing for the tip to hang over,
+      // and the pointer stays on the button it names.
+      onClick={onClick}
+    >
+      {option.icon}
+      {tip.tip}
+    </button>
   );
 }
 
