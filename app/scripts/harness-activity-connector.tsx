@@ -25,6 +25,7 @@ import {
   BOUNDS,
   NODE_CENTRE,
   PATH_END,
+  ROOM,
   TUNING,
   connectorPath,
   samplePath,
@@ -191,7 +192,7 @@ function Tile({ turn }: { turn: string }): React.ReactElement {
   const bend = tightestBend(samplePath(route.d));
   return (
     <div className="tile">
-      <svg viewBox="0 0 74 66" width="148" height="132">
+      <svg viewBox={`0 0 74 ${ROOM.maxY + 6}`} width={148} height={156}>
         <rect
           className="tile-bounds"
           x={BOUNDS.minX}
@@ -200,7 +201,7 @@ function Tile({ turn }: { turn: string }): React.ReactElement {
           height={BOUNDS.maxY - BOUNDS.minY}
         />
         <circle className="tile-node" cx={NODE_CENTRE.x} cy={NODE_CENTRE.y} r={14} />
-        <rect className="tile-box" x={PATH_END.x} y={36} width={74 - PATH_END.x} height={30} rx={8} />
+        <rect className="tile-box" x={PATH_END.x} y={36} width={74 - PATH_END.x} height={42} rx={8} />
         <path className="connector-line" d={route.d} />
       </svg>
       <p className="tile-label">

@@ -4043,9 +4043,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    positioned over the top-left of .activity-live so the generated path's
    coordinates land in the same px space as the layout: the node's bottom-centre
    at (26,28), the peek box's left edge at x=50. Taller than the row+gap it spans
-   (56×68) because a route is free to wander down past the box's top edge in the
-   gutter left of it — the <svg> would clip it otherwise, and the generator's
-   bounds are written against this box. z-index:2 keeps the stroke above the
+   because a route is free to wander down past the box's top edge in the gutter
+   left of it — the <svg> would clip it otherwise. Its width/height are set
+   inline from connector-path's VIEW (the generator's own room), which is why
+   they are absent here. z-index:2 keeps the stroke above the
    rail-cap (.activity-live::after, which paints --bg over this same gutter to
    end the timeline at the node) so it isn't painted over, and
    pointer-events:none lets clicks fall through to the row/box behind it.
@@ -4054,8 +4055,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   position: absolute;
   top: 0;
   left: 0;
-  width: 56px;
-  height: 68px;
   z-index: 2;
   pointer-events: none;
 }

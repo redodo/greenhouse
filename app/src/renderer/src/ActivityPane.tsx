@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { connectorPath, type Route } from './connector-path';
+import { VIEW, connectorPath, type Route } from './connector-path';
 import type { ActivityItem } from './env';
 import { Markdown } from './markdown';
 import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon, AgentIcon } from './icons';
@@ -134,7 +134,7 @@ function ThoughtCard({ it }: { it: ActivityItem }): React.ReactElement {
 // How fast the dot that delivers a step travels, in px/ms. Routes vary in length
 // (see connector-path.ts), so the dot's duration is derived per route rather than
 // fixed — otherwise the same 380ms would walk it down a short line and fling it
-// round a long one. This works out at roughly 210–420ms across the band.
+// round a long one. This works out at roughly 270–540ms across the band.
 const DOT_SPEED = 0.22;
 
 // The line linking the working node to the peek box below it — one accent stroke
@@ -182,10 +182,16 @@ function ActivityConnector({
       className="activity-connector"
       aria-hidden="true"
       style={
-        { '--connector-travel': `${Math.round(route.length / DOT_SPEED)}ms` } as React.CSSProperties
+        {
+          '--connector-travel': `${Math.round(route.length / DOT_SPEED)}ms`,
+          width: VIEW.w,
+          height: VIEW.h,
+        } as React.CSSProperties
       }
     >
-      <svg width="56" height="68" viewBox="0 0 56 68" fill="none">
+      {/* sized from the generator's own room rather than from a number in the
+          stylesheet, so opening that box up can't leave the <svg> clipping it */}
+      <svg width={VIEW.w} height={VIEW.h} viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} fill="none">
         {/* pathLength normalises every route to 100 units so one dash pair in
             CSS draws them all, however long the route actually is */}
         <path

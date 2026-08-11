@@ -107,6 +107,26 @@ describe('the generated activity-connector path', () => {
     expect(complain(bad, (c) => `${c.route.length}px`)).toEqual([]);
   });
 
+  it('draws in the box it is handed, not in the shipped one', () => {
+    // `bounds` is a dial like the rest of TUNING — the tuning widget opens and
+    // closes that box while you watch, so a route has to obey the one it was
+    // generated against rather than the default.
+    const squeezed = { ...TUNING, bounds: { minX: 14, maxX: 50, minY: 30, maxY: 58 } };
+    const outside = fuzz.slice(0, 60).flatMap(({ seed }) => {
+      const route = connectorPath(seed, squeezed);
+      if (route.d === FALLBACK.d) return []; // a box this tight isn't always solvable
+      const out = samplePath(route.d).filter(
+        (p) =>
+          p.x < squeezed.bounds.minX ||
+          p.x > squeezed.bounds.maxX ||
+          p.y < squeezed.bounds.minY ||
+          p.y > squeezed.bounds.maxY,
+      );
+      return out.length ? [`${seed}: ${out.length} points outside`] : [];
+    });
+    expect(outside.slice(0, 4)).toEqual([]);
+  });
+
   it('finds a real route for every seed, never the fallback', () => {
     // The fallback is there because rejection sampling has no ceiling on bad luck,
     // not because it is ever expected to show up.

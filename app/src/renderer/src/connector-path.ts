@@ -61,10 +61,25 @@ export const PATH_END: Pt = { x: 50, y: 55 };
 export const START_DIR = Math.PI / 2;
 export const END_DIR = 0;
 
-// Where the curve may wander: the gutter left of the indented peek box (which
-// paints over the connector, hence maxX at the box's own edge) and below the node
-// disc, down to the bottom of the .activity-connector box less the stroke's width.
-export const BOUNDS = { minX: 5, maxX: 50, minY: 28, maxY: 62 };
+// Where the curve may wander, and the widest that box may be opened: the gutter
+// left of the indented peek box (which paints over the connector, hence maxX at
+// the box's own edge) and, top to bottom, the strip beside the node disc down to
+// well under the box's top corner. How much of that room a route actually gets is
+// `TUNING.bounds`, which is a dial rather than a constant — the box being small
+// was what made every route look like the last one, since a line long enough to
+// snake had only one place to snake in.
+//
+// ROOM is the hard edge of what the layout can show: the connector's <svg> is
+// sized from it (see VIEW), x=0 is the pane's own left edge and maxY clears the
+// peek box's shortest height (a 36px thought card + border), so a route inside it
+// is drawn rather than clipped. The stroke is 2.5px wide, hence the 1.5px of
+// daylight kept off each side.
+export type Box = { minX: number; maxX: number; minY: number; maxY: number };
+export const ROOM: Box = { minX: 1.5, maxX: 50, minY: 14, maxY: 72 };
+
+// The <svg> (and the .activity-connector box) the routes are drawn in: ROOM plus
+// the stroke's own half-width, so a line running along an edge isn't clipped.
+export const VIEW = { w: ROOM.maxX + 6, h: ROOM.maxY + 6 };
 
 // Away from its two endpoints the curve keeps its distance: `NODE_CLEARANCE` from
 // the node's centre (its disc is r=14, so this is 2.5px of daylight around the rim)
@@ -99,25 +114,53 @@ export type Tuning = {
   /** rad/step — the biggest the wave's amplitude, and the localised bump's, get. */
   wave: number;
   curl: number;
+  /** how many ripples the wave may have over one route, at fewest and at most. */
+  ripples: { min: number; max: number };
   /** px — the band every route's total arc length has to land in. */
   length: { min: number; max: number };
+  /** px — the box the route may wander in, somewhere inside ROOM. */
+  bounds: Box;
 };
 
 // Dialled in on the widget rather than argued about in prose: a long, snaking
 // line (the length floor is what buys the snake — well above the ~46px a plain
 // swoop between these two points measures, so every route has to wander to reach
 // it) that still leaves and arrives square-on.
+//
+// The second pass over these numbers was about how *unalike* two turns' lines
+// are, which the first pass had quietly spent to make each one look tidy: these
+// are the values the human settled on at the sliders, and they buy the variety by
+// widening what a route may be rather than by letting one be untidy. Measured on
+// the widget as the average distance between two routes: 8.8px before, 10.3px
+// now, with the attachment held *tighter* than before rather than relaxed.
 export const TUNING: Tuning = {
   minRadius: 2,
-  tangentTol: (40 * Math.PI) / 180,
-  tangentRun: 7,
-  ends: 0.04,
-  wave: 1.1,
-  curl: 0.3,
+  // Square-on to within a few degrees, and read over a couple of px of stroke:
+  // the walk solves for its attachment rather than being vetted into it, so this
+  // costs no draws (measured: the worst of 150 routes is 1.9° off).
+  tangentTol: (4 * Math.PI) / 180,
+  tangentRun: 2,
+  // …and a good deal of each end runs straight, which is what lets the middle be
+  // as busy as `wave`, `ripples` and `curl` now allow without the joins reading
+  // as scribble.
+  ends: 0.15,
+  wave: 1.7,
+  curl: 2,
+  // From a long calm S (0.2 ripples over the whole line) to a run of small ones.
+  ripples: { min: 0.2, max: 5 },
   // Keeping every route in one band is what stops a turn's line from being a
-  // near-straight 40px one day and a 140px tangle the next.
-  length: { min: 68, max: 104 },
+  // near-straight 40px one day and a 140px tangle the next. It is a band and not
+  // a number, though: a floor with barely any ceiling over it was making every
+  // route reach for the same length, which is half of why they rhymed.
+  length: { min: 60, max: 150 },
+  // The whole of what the layout can draw: beside the node at the top, the pane's
+  // own edge at the left, past the peek box's top corner at the bottom.
+  bounds: { ...ROOM },
 };
+
+// The default box, as its own export: the tests and the harness draw it, and both
+// want the shipped one rather than whatever a widget's sliders are set to.
+export const BOUNDS: Box = TUNING.bounds;
 
 // ---------------------------------------------------------------------------
 // geometry — shared with the tests, which vet the generator's real output rather
@@ -232,13 +275,13 @@ export function vet(d: string, t: Tuning = TUNING): string | null {
   const last = pts.length - 1;
   for (let i = 0; i <= last; i++) {
     const p = pts[i];
-    if (p.x < BOUNDS.minX || p.x > BOUNDS.maxX || p.y < BOUNDS.minY || p.y > BOUNDS.maxY)
+    if (p.x < t.bounds.minX || p.x > t.bounds.maxX || p.y < t.bounds.minY || p.y > t.bounds.maxY)
       return 'out of bounds';
     // the keep-outs hold everywhere except right where the line is attaching
     const at = i / last;
     if (at > 0.2 && Math.hypot(p.x - NODE_CENTRE.x, p.y - NODE_CENTRE.y) < NODE_CLEARANCE)
       return 'grazes the node';
-    if (at < 0.88 && p.x > BOUNDS.maxX - EDGE_KEEPOUT) return 'hugs the box edge';
+    if (at < 0.88 && p.x > t.bounds.maxX - EDGE_KEEPOUT) return 'hugs the box edge';
   }
   const len = polylineLength(pts);
   if (len < t.length.min) return 'too short';
@@ -307,7 +350,7 @@ type Doodle = { taper: number[]; wiggle: number[] };
 
 function doodle(rnd: () => number, t: Tuning): Doodle {
   const amp = rnd() * t.wave;
-  const freq = 0.6 + rnd() * 2;
+  const freq = t.ripples.min + rnd() * (t.ripples.max - t.ripples.min);
   const phase = rnd() * Math.PI * 2;
   const curl = (rnd() * 2 - 1) * t.curl;
   const curlAt = 0.25 + rnd() * 0.5;
