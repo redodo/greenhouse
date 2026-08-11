@@ -63,6 +63,11 @@ describe('langFor', () => {
     // ...while a real code grammar still gets them.
     expect(highlightFencedCode('def f(m: Market): pass', 'python')).toContain('hljs-type-ref');
   });
+  it('leaves prose in a Markdown file alone (sentence capitals are not type refs)', () => {
+    const md = highlightFencedCode('## 5. Line migration\n\nThe anchor is immutable. Otherwise it drifts.', 'markdown');
+    expect(md).toContain('hljs-section');
+    expect(md).not.toContain('hljs-type-ref');
+  });
   it('maps Jinja-family templates, nunjucks included, to the django grammar', () => {
     expect(langFor('orchestrator/prompts/reasons/initial.njk')).toBe('django');
     expect(langFor('roles/web/templates/nginx.conf.j2')).toBe('django');

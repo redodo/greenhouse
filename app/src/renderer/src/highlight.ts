@@ -136,9 +136,14 @@ const PASCAL_CASE = /\b[A-Z][A-Za-z0-9_]*\b/g;
 
 // ...except where the untagged text is prose rather than code. A Jinja-family
 // template (the orchestrator's .njk turn prompts) is mostly English between its
-// tags, and every sentence-initial capital reading as a type reference makes the
-// file look randomly coloured instead of highlighted.
-const PROSE_LANGS = new Set(['django']);
+// tags, and a Markdown file (this repo's design docs) is prose almost
+// throughout, so every sentence-initial capital reading as a type reference
+// makes the file look randomly coloured instead of highlighted. The cost of
+// opting Markdown out is that a fenced code block inside a .md file (which the
+// markdown grammar tags as one hljs-code run, not as its own language) loses
+// its type refs too — a narrow loss next to colouring every "The" in a design
+// doc.
+const PROSE_LANGS = new Set(['django', 'markdown']);
 
 function markTypeRefs(html: string, lang: string): string {
   if (PROSE_LANGS.has(lang)) return html;

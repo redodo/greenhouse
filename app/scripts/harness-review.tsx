@@ -9,6 +9,7 @@
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
 // `?fixture=submit-review`, `?fixture=integrate`,
 // `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`,
+// `?fixture=markdown-prose`,
 // `?fixture=word-diff`, `?fixture=word-diff-block`.
 // This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
@@ -364,6 +365,126 @@ function pythonApi(): StubApi {
       lines: PY_LINES.slice(fromLine - 1, fromLine - 1 + count),
     }),
     lspQuery: async () => ({ status: 'no-server', ext: '.py' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// markdown-prose — a hunk in a **Markdown** file, the surface where the
+// type-reference heuristic (highlight.ts markTypeRefs) has no code to help:
+// every sentence-initial capital in a design doc is a bare PascalCase word, so
+// a .md diff came out speckled in the type colour. Real content, straight out
+// of this repo's design/review-view.md, and its getDiffContext/readSourceFile
+// serve the same lines, so the whole-file sheet the path opens reads the same
+// as the diff does.
+// ---------------------------------------------------------------------------
+
+const MD_PATH = 'design/review-view.md';
+// 1-based: MD_LINES[n - 1] is line n.
+const MD_LINES = [
+  "# Review View — Data Model",
+  "",
+  "The GitHub-PR-style review surface for an **Adoption Request** (AR): the diff of a",
+  "task branch against its base, plus threaded comments the human posts and the",
+  "agent responds to. This document defines the persistent data model and the",
+  "**live line-migration** algorithm that keeps comments anchored as commits land.",
+  "",
+  "> Companion to [`mcp-contract.md`](./mcp-contract.md). The review-reply tools there",
+  "> (`reply_to_comment` / `dispute_comment`) mutate the",
+  "> entities defined here — but none of them change `thread.status`; only the",
+  "> human can resolve a thread (§3).",
+  "",
+  "---",
+  "",
+  "## 1. Concepts",
+  "",
+  "- **Adoption Request (AR)** — one per task; the review artifact. Analogous to a",
+  "  PR, but Adopt advances/creates a branch in the host repo rather than merging to",
+  "  trunk.",
+  "- **Diff** — computed `git diff <base_tip>...<head_commit>` (three-dot: changes",
+  "  on the branch since it diverged from base). `<base_tip>` is resolved by",
+  "  `rev-parse <base>` against the **host repo directly** (then that exact commit",
+  "  is pulled into the clone by SHA), the same way mergeability resolves it — *not*",
+  "  from the clone's own `host/<base>`/local `<base>` ref, which is a mirror that",
+  "  can lag the real base after a sibling task advances it or a rebase moves head",
+  "  onto a newer tip than the mirror recorded. Using a stale mirror here is what",
+  "  made the diff show already-landed commits as if they were the task's own.",
+  "- **Thread** — an anchored conversation. Created by a human comment; replies",
+  "  (human or agent) append. Carries an **immutable anchor** and a derived",
+  "  **display position**. It renders in two places: inline under its line in the",
+  "  diff, and in the request's conversation timeline as part of the review that",
+  "  submitted it — there too with **the code it was left on** (line-numbered and",
+  "  syntax-highlighted), cut out of the same diff at the derived display position.",
+  "  Nothing stores that snippet: like the display position it is recomputed from",
+  "  the current diff, and falls back to reading the range from the task's clone",
+  "  when the diff doesn't carry those lines (a comment on expanded context).",
+  "  Highlighting runs over the whole containing hunk (the clone fallback: over a",
+  "  lead-in above the range) before the range is cut out of the result, so a",
+  "  snippet starting inside a template literal or block comment is coloured as the",
+  "  diff colours the very same lines — highlighting a bare window of a file in",
+  "  isolation is what gets that wrong. A **resolved** thread collapses in the",
+  "  timeline as it does in the diff (§5), and the snippet collapses with it:",
+  "  a closed conversation costs one summary bar, and expanding it shows the code",
+  "  again.",
+];
+const mdCtx = (no: number): DiffLine => ({ type: 'context', oldNo: no, newNo: no, text: MD_LINES[no - 1] });
+
+const MD_FILES: DiffFile[] = [
+  makeFile({
+    path: MD_PATH,
+    hunks: [
+      {
+        oldStart: 28,
+        oldCount: 15,
+        newStart: 28,
+        newCount: 17,
+        header: '## 1. Concepts',
+        lines: [
+          mdCtx(28),
+          mdCtx(29),
+          mdCtx(30),
+          mdCtx(31),
+          mdCtx(32),
+          mdCtx(33),
+          { type: 'del', oldNo: 34, newNo: null, text: '  Nothing stores that snippet: it is recomputed from the current diff.' },
+          { type: 'add', oldNo: null, newNo: 34, text: MD_LINES[33] },
+          { type: 'add', oldNo: null, newNo: 35, text: MD_LINES[34] },
+          { type: 'add', oldNo: null, newNo: 36, text: MD_LINES[35] },
+          mdCtx(37),
+          mdCtx(38),
+          mdCtx(39),
+          mdCtx(40),
+          mdCtx(41),
+          mdCtx(42),
+          mdCtx(43),
+          mdCtx(44),
+        ],
+      },
+    ],
+  }),
+];
+
+function markdownApi(): StubApi {
+  const whole = (from?: number, count?: number) =>
+    from == null
+      ? { path: MD_PATH, content: MD_LINES.join('\n'), totalLines: MD_LINES.length }
+      : { path: MD_PATH, fromLine: from, lines: MD_LINES.slice(from - 1, from - 1 + (count || 1)), totalLines: MD_LINES.length };
+  return {
+    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
+      lines: MD_LINES.slice(fromLine - 1, fromLine - 1 + count),
+    }),
+    readSourceFile: async (_source, _file, from, count) => whole(from, count),
+    // The Codebase tab's file view is the other surface that shows a .md file as
+    // highlighted *source* (a file sheet renders the Markdown instead), so the
+    // same content answers a project read too.
+    readCodebaseFile: async () => ({
+      path: MD_PATH,
+      size: MD_LINES.join('\n').length,
+      truncated: false,
+      binary: false,
+      content: MD_LINES.join('\n'),
+    }),
+    lspQuery: async () => ({ status: 'no-server', ext: '.md' }),
     listSideQuestions: async () => [],
   };
 }
@@ -1290,6 +1411,21 @@ const FIXTURES: Record<string, Fixture> = {
     files: PY_FILES,
     caption: 'Files changed',
     api: pythonApi,
+  },
+  'markdown-prose': {
+    task: { id: TASK_ID, title: 'prose capitals coloured as type references' },
+    subject: 'design: say where a review snippet’s code comes from',
+    files: MD_FILES,
+    caption: 'Files changed',
+    api: markdownApi,
+  },
+  'markdown-codebase': {
+    task: { id: TASK_ID, title: 'prose capitals coloured as type references' },
+    subject: 'design: say where a review snippet’s code comes from',
+    files: MD_FILES,
+    caption: 'Codebase',
+    api: markdownApi,
+    pane: () => <CodebaseFileView projectId={PROJECT_ID} filePath={MD_PATH} revision={null} />,
   },
   'sticky-hunks': {
     task: { id: TASK_ID, title: 'sticky hunk headers' },
