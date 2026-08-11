@@ -41,6 +41,20 @@ type LspQueryResult =
   | { status: 'no-server'; ext: string }
   | { status: 'error'; reason: string };
 
+// Node's EventEmitter warns once a channel passes ten listeners, on the theory
+// that a channel holding that many is accumulating them. This one legitimately
+// holds more, and every one of them is ours: each pane, sheet and popover that
+// wants orchestrator events subscribes through `onEvent` below, which is six
+// listeners for the window shell alone, four more for an open request and its
+// review, and one per open side sheet on top. All of them are released on
+// unmount, so the "possible EventEmitter memory leak detected" that fired at the
+// eleventh was counting healthy subscribers.
+//
+// Hence a ceiling above what the app can legitimately hold open, rather than no
+// ceiling at all (setMaxListeners(0)): a subscriber that forgets to unsubscribe
+// climbs past 50 in seconds, and that is the case this warning earns its keep on.
+ipcRenderer.setMaxListeners(50);
+
 // The only surface the renderer sees. Commands go over ipcRenderer.invoke;
 // orchestrator events are pushed on the 'orchestrator:event' channel.
 const api = {
@@ -384,6 +398,8 @@ const api = {
   updateClaudeCode: () => ipcRenderer.invoke('orchestrator:cmd', 'updateClaudeCode', {}),
   // Orchestrator events, plus the app-level `server:exited` main pushes down the
   // same channel when the orchestrator process dies (see ServerCrashBanner).
+  // Called from many panes at once, which is what the setMaxListeners above is
+  // about.
   onEvent: (cb: (evt: { name: string; data: any }) => void) => {
     const listener = (_e: IpcRendererEvent, evt: { name: string; data: any }) => cb(evt);
     ipcRenderer.on('orchestrator:event', listener);
