@@ -43,10 +43,9 @@ describe('splitAttachments', () => {
   });
 });
 
-// A file too big to attach used to say so in a `window.alert`, fired from
-// inside a compose box the human is mid-sentence in — which is the worst place
-// for a native modal (app/README.md, "When typing stops working"). It now says
-// so on the strip, where the chip would have gone.
+// A file too big to attach used to say so in a `window.alert`, modal over the
+// compose box the human is mid-sentence in. It now says so on the strip, where
+// the chip would have gone.
 describe('a file the strip refuses', () => {
   const oversized = (): File => {
     const f = new File(['x'], 'huge.zip', { type: 'application/zip' });

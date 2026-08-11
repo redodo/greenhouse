@@ -3,16 +3,10 @@ import { CrashBanner } from './crash-banner';
 
 // "That didn't work", as the app's own surface rather than the OS's.
 //
-// The counterpart to confirm-dialog.tsx, and it exists for the same reason: an
-// action that failed used to say so through `window.alert`, which is a native
-// modal, and a native modal is one of the two documented ways this window's
-// text-input client goes stale on Linux, after which the fields stop taking
-// characters while Ctrl-modified keys still arrive (app/README.md, "When typing
-// stops working"; electron#20821). An alert is the worse half of the two: it
-// fires from a `catch`, so it lands exactly when the human is least able to
-// tell a wedged keyboard apart from "the app is broken".
+// The counterpart to confirm-dialog.tsx: an action that failed used to say so
+// through `window.alert`, and now says so in the pane that asked for it.
 //
-// It is also just a better report. A native alert is modal over everything,
+// It is the better report. A native alert is modal over everything,
 // says only what fits in one string, and is gone the moment it is dismissed;
 // this stays put next to the button that failed, keeps the message selectable,
 // and leaves the rest of the window usable while it is read.

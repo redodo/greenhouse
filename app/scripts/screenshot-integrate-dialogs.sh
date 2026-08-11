@@ -5,10 +5,8 @@
 # merge that failed reported in the review's own bar.
 #
 # The pair exists because these two used to be `window.confirm` and
-# `window.alert`. A native modal is one of the documented ways this window's
-# text-input client goes stale and every field stops taking characters
-# (app/README.md, "When typing stops working"), which is why the app now opens
-# none: confirm-dialog.tsx asks, action-error.tsx reports.
+# `window.alert`, OS modals over the window. The app now opens none:
+# confirm-dialog.tsx asks, action-error.tsx reports.
 #
 # Usage: scripts/screenshot-integrate-dialogs.sh [output.png]
 #   writes <output>.png (the confirm) and <output>-failed.png (the report)

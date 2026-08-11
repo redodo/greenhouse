@@ -1,10 +1,8 @@
 // The app never opens a native dialog. Both halves of that are pinned here,
 // because both are easy to regress by writing the one-liner the platform hands
 // you (`confirm(...)`, `alert(...)`) instead of reaching for the app's own
-// surfaces: a native modal is one of the two documented ways this window's
-// text-input client goes stale, after which every field stops taking characters
-// while Ctrl-modified keys still arrive (app/README.md, "When typing stops
-// working"; electron#20821).
+// surfaces (confirm-dialog.tsx and action-error.tsx), which stay inside the
+// window, style the destructive answer, and keep the rest of the UI usable.
 //
 // The comment-delete confirmation, which is where this started, has its own
 // coverage in ThreadCard.test.tsx.

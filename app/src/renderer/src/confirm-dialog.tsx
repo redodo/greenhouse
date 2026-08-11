@@ -11,14 +11,9 @@ import Backdrop from './backdrop';
 // `window.confirm`. This is that card, on top of backdrop.tsx, which already
 // owns the scrim, the focus and Escape.
 //
-// Why it matters that the last one stopped being `window.confirm`: that opens a
-// *native* modal, and on Linux a native modal is one of the two documented ways
-// this window's text-input client goes stale, which is the state below the page
-// that makes every field stop accepting characters while Ctrl-modified keys
-// still work (app/README.md, "When typing stops working"; electron#20821).
-// Deleting a comment is something you do in the middle of writing more of them,
-// so it was the one native dialog on a path leading straight back to a compose
-// box. Nothing in here leaves the renderer, so there is no handshake to lose.
+// Asking in the app is also the better question: it can style the destructive
+// answer as destructive, name what will be lost in real markup rather than one
+// flat string, and stay inside the window the human is working in.
 export default function ConfirmDialog({
   title,
   children,

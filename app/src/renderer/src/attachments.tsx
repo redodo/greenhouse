@@ -110,10 +110,9 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
   );
   const seq = useRef(initial.length + 1);
   // Why a file wasn't attached, shown on the strip below the box (where the
-  // chip would have appeared) rather than in a native alert. A native modal is
-  // one of the documented ways this window's fields stop taking characters
-  // (app/README.md, "When typing stops working"), and this one fires from
-  // inside a compose box the human is mid-sentence in.
+  // chip would have appeared) rather than in a native alert: it fires from
+  // inside a compose box the human is mid-sentence in, so it belongs next to
+  // the strip instead of modal over the whole window.
   const [rejected, setRejected] = useState<string | null>(null);
   const addFiles = (files: File[] | FileList) => {
     setRejected(null);

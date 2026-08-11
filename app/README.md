@@ -73,58 +73,6 @@ Two consequences worth knowing:
   replacement without waiting for the old process to exit, so the new one has to
   outlast a corpse still holding the lock. See the comment there.
 
-## When typing stops working
-
-The fields go dead — clicks still focus them, the caret still blinks, the rest of
-the UI still reacts to the mouse — and there are **two unrelated causes** with the
-same look. Which one you have is decided by one question: does anything still get
-through the keyboard?
-
-**The test, no tooling needed:** click empty space so no field is focused, then
-press `j` / `k` in the request list (they step the selection) or `r` (opens a new
-request). Those are plain, unmodified letters going through the renderer's own
-shortcuts, so:
-
-| what happens                                    | where it is                     | what to do                                       |
-| ----------------------------------------------- | ------------------------------- | ------------------------------------------------ |
-| `j`/`k`/`r` do nothing either, while Ctrl+V and Ctrl+R still work | **below the page** — the window's text-input client / your Linux input method | restart the app (see below) |
-| `j`/`k`/`r` work, but fields still won't take characters | **in the renderer** — our bug   | report it: the keys arrive, so it's ours to find |
-
-"I can paste but I can't type" is the first row, and it's the confusing one: a
-paste is a *shortcut*, so it rides the same path as Ctrl+R while every
-text-producing key goes through the input method (ibus/fcitx via the GTK IM
-module) instead. When that handshake goes stale, the keys are swallowed before
-Chromium ever sees them — which is why **reloading the page doesn't fix it** and
-why clicking to another window and back sometimes does.
-
-**Restarting the app is the only reliable recovery.** Ctrl+R is not, despite
-being the one thing still getting through: its force-reload runs
-`resetInputFocus()` in `src/main/index.ts`, which blurs and re-focuses the web
-view precisely to re-do that handshake, and that was believed to be enough —
-observed in practice, the input method stays wedged and the fields stay dead.
-Where this bites is developing Greenhouse itself: `--watch` reloads the window
-for you all day, and something about those automatic reloads is what provokes it
-in the first place.
-
-The other known provoker is a **native modal**: `window.alert`/`confirm`, which
-Electron puts up as a GTK dialog the input method has to hand focus back from
-([electron#20821](https://github.com/electron/electron/issues/20821) is that one:
-the page keeps the focus, the keyboard doesn't come back). **The app opens
-none.** Every "are you sure?" is the app's own dialog
-(`src/renderer/src/confirm-dialog.tsx`) and every failed action reports in the
-pane that asked for it (`src/renderer/src/action-error.tsx`), so nothing here
-leaves the renderer. `NativeDialogs.test.tsx` holds that line for the review's
-integrations; keep it that way, and reach for those two rather than the
-one-liner the platform offers.
-
-If a wedged input method survives even a restart, the standard Electron-on-Linux
-escape hatch is to take ibus out of the path for the app:
-`GTK_IM_MODULE=xim bun run dev` (at the cost of ibus-composed input, so it's a
-diagnosis, not a setting to keep). See
-[claude-desktop-debian#545](https://github.com/aaddrick/claude-desktop-debian/issues/545)
-(ibus swallowing keys while paste keeps working) for the other upstream
-write-up.
-
 ## Zooming
 
 Two different zooms, both per window, and the difference is what reflows:

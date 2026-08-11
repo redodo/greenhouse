@@ -874,7 +874,6 @@ export default function RequestDetail({
   // rather than answered inline, because the question is asked in the app's own
   // dialog now (confirm-dialog.tsx) instead of a native `window.confirm`; the
   // header's failures land in one banner for the same reason (action-error.tsx).
-  // See app/README.md, "When typing stops working".
   const [confirmingBase, setConfirmingBase] = useState<string | null>(null);
   const failure = useActionError();
   // Which activity box the side sheet is showing, as a *key* rather than a

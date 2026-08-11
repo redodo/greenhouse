@@ -69,10 +69,9 @@ describe('ThreadCard delete', () => {
     expect(onReload).toHaveBeenCalled();
   });
 
-  // The confirmation is the app's own dialog, not `window.confirm`: a native
-  // modal is one of the documented ways this window's fields stop taking
-  // characters (app/README.md, "When typing stops working"), and this one is
-  // asked in the middle of writing review comments.
+  // The confirmation is the app's own dialog, not `window.confirm`: it is asked
+  // in the middle of writing review comments, so it stays inside the window
+  // (confirm-dialog.tsx) rather than becoming an OS modal over it.
   it('asks in the app, never through a native modal', async () => {
     const nativeConfirm = vi.fn().mockReturnValue(true);
     vi.stubGlobal('confirm', nativeConfirm);

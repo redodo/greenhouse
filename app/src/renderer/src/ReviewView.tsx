@@ -688,8 +688,8 @@ export default function ReviewView({
   // The two integrations that write into the human's own repo ask first. Both
   // ask in the app (confirm-dialog.tsx) rather than through `window.confirm`,
   // and both report a failure in the review's own bar (action-error.tsx)
-  // rather than through `window.alert`: see app/README.md, "When typing stops
-  // working", for what a native dialog costs this window's keyboard.
+  // rather than through `window.alert`, so the answer and the outcome both stay
+  // in the review.
   const [confirmingIntegration, setConfirmingIntegration] = useState<'merge' | 'force' | null>(null);
   const failure = useActionError();
   // Ctrl-F in-diff search: `searchOpen` toggles the search bar; the bar reads
@@ -2881,9 +2881,8 @@ export function ThreadCard({
     !thread.comments.some((c) => c.author === 'agent') &&
     thread.suggestions.length === 0;
   // Asked in the app's own dialog (confirm-dialog.tsx), not `window.confirm`:
-  // a native modal is one of the documented ways this window's keyboard stops
-  // reaching its text fields (app/README.md, "When typing stops working"), and
-  // deleting a comment is done in the middle of writing more of them.
+  // deleting a comment is done in the middle of writing more of them, so the
+  // question stays in the review instead of becoming an OS modal over it.
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deleteThread = async () => {

@@ -147,7 +147,7 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
     title: 'Window',
     keys: [
       { chords: ['Mod+W'], what: 'Close this window' },
-      { chords: ['Mod+R'], what: 'Reload the window', note: 'unwedges typing' },
+      { chords: ['Mod+R'], what: 'Reload the window', note: 'resets renderer state' },
       { chords: ['Mod+='], what: 'Zoom in' },
       { chords: ['Mod+-'], what: 'Zoom out' },
       { chords: ['Mod+0'], what: 'Reset zoom' },

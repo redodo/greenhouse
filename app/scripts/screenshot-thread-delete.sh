@@ -5,11 +5,9 @@
 # confirmation.
 #
 # The point of the capture is *where* that question is asked. It used to be
-# `window.confirm`, an OS dialog, which on Linux is one of the documented ways
-# the window's text-input client goes stale and every field stops taking
-# characters (app/README.md, "When typing stops working"). It is now the app's
-# own dialog (src/renderer/src/confirm-dialog.tsx), so the last frame shows the
-# composer accepting typing again right afterwards.
+# `window.confirm`, an OS dialog over the window; it is now the app's own dialog
+# (src/renderer/src/confirm-dialog.tsx), so the last frame shows the composer
+# carrying straight on right afterwards.
 #
 # Usage: scripts/screenshot-thread-delete.sh [output.gif|output.png]
 #   HARNESS_THEME=nord HARNESS_MODE=dark   capture in another theme/mode
@@ -108,8 +106,8 @@ await run(async (page) => {
   if (await page.rectOf('.thread')) throw new Error('the comment survived the delete');
   await still('deleted');
 
-  // 5. the point of the change: the very next comment still takes typing
-  await caption('5 · …and the next comment still takes typing');
+  // 5. the point of the change: the very next comment carries straight on
+  await caption('5 · …and the next comment carries straight on');
   await openComposer();
   await page.insertText('Typing works right after the delete.');
   await page.wait(900);
