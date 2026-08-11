@@ -219,11 +219,16 @@ export function parseDiff(raw) {
 
 // --- commit list (GitHub "Commits" tab) -------------------------------------
 // Commits on the task branch since it diverged from base, oldest first.
-export function commitList(repoDir, base, head) {
+// `exclude` drops further ancestries on top of `base` (each an extra `--not`),
+// which is how commitChangelog narrows a push's listing to what it introduced.
+export function commitList(repoDir, base, head, { exclude = [] } = {}) {
   const US = '\x1f'; // field separator
   const RS = '\x1e'; // record separator (bodies may contain newlines)
   const fmt = ['%H', '%h', '%s', '%an', '%ad', '%b'].join(US) + RS;
-  const r = git(repoDir, ['log', '--no-color', '--reverse', `--pretty=format:${fmt}`, '--date=short', `${base}..${head}`]);
+  if (!base) return []; // no base to diverge from: nothing to list (as `base..head` would have failed)
+  const args = ['log', '--no-color', '--reverse', `--pretty=format:${fmt}`, '--date=short', head, '--not', base];
+  for (const rev of exclude) if (rev) args.push(rev);
+  const r = git(repoDir, args);
   if (r.code !== 0 || !r.out) return [];
   return r.out.split(RS).map((s) => s.replace(/^\n+/, '')).filter(Boolean).map((rec) => {
     const [sha, shortSha, subject, author, date, body] = rec.split(US);
@@ -247,6 +252,10 @@ export function commitList(repoDir, base, head) {
 // old and new histories diverge (their merge-base) — the ones actually
 // rewritten/added — not the untouched commits below it (those already show under
 // the earlier push that introduced them, struck through there once orphaned).
+// `base` is excluded from every listing on top of that, because a push that
+// rebases onto a moved base makes the old base tip the merge-base, and everything
+// base itself grew meanwhile is then "after the divergence" without being the
+// task's work at all: the listing is always the task's own commits.
 export function commitChangelog(repoDir, base, prevHead, newHead) {
   if (!newHead || prevHead === newHead) return null;
   const short = (sha) => (sha ? git(repoDir, ['rev-parse', '--short', sha]).out || sha.slice(0, 7) : null);
@@ -259,7 +268,7 @@ export function commitChangelog(repoDir, base, prevHead, newHead) {
     : ff
       ? prevHead
       : git(repoDir, ['merge-base', prevHead, newHead]).out || base;
-  const commits = commitList(repoDir, from, newHead).map(({ sha, shortSha, subject }) => ({
+  const commits = commitList(repoDir, base, newHead, { exclude: [from] }).map(({ sha, shortSha, subject }) => ({
     sha,
     shortSha,
     subject,

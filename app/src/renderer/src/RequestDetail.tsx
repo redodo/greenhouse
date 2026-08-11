@@ -414,7 +414,9 @@ function TimelineAction({ msg, entering }: { msg: Message; entering?: boolean })
 // self-reports them — so this always reflects what actually landed.
 //
 // Each push lists only the commits it introduced (the orchestrator scopes a
-// force-push's list to the commits after the point history diverged), so a given
+// force-push's list to the commits after the point history diverged, and every
+// listing to the ones above base — a rebase onto a moved base moves the branch
+// over commits that are base's own work, not the task's), so a given
 // commit appears in exactly one listing. A commit later superseded by a rewrite
 // stays in the listing that first pushed it, rendered struck through in place
 // rather than hidden — that's how a dropped commit remains visible. Each commit
