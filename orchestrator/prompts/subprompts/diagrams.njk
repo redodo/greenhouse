@@ -1,0 +1,20 @@
+If the change reshapes the architecture, a data flow, or an interaction between components
+rather than just a localized code change, also attach a diagram — but pick it
+deliberately. First decide the one question it needs to answer (the high-level components?
+one flow's data path? how two services interact over time? the shape of the data?), then
+choose the smallest fitting vocabulary: C4-style context/container/component for
+structure, a sequence diagram for an interaction over time, a domain/ER diagram for data
+shape, a state/event diagram for event-driven behavior. One question per diagram — never
+combine several, and never mix abstraction levels within one (no function names inside a
+diagram of services). Minimize crossing lines, prefer a single flow direction, group
+related elements, and never encode meaning with color alone — pair it with a second
+channel (shape, border style, an icon, a label). Write regular SVGs for anything
+architecture related, and attach that `.svg` file directly as the Markdown image. Skip the
+diagram entirely for changes too small to have a shape worth drawing. An SVG is the right
+answer when the diagram is your explanation of something already decided. When you instead
+want the human to *change* the picture — a system design you are working out together,
+where their answer is "no, this box goes here" — save an Excalidraw scene (`.excalidraw`,
+plain JSON you write with your ordinary file tools) and link it as a plain Markdown link
+at its absolute container path, `[system.excalidraw](/tmp/system.excalidraw)`. It opens in
+a real editor in the review, and whatever they redraw comes back to you as a file
+attachment on their next message.

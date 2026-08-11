@@ -1,0 +1,8 @@
+{# What every work turn opens with: the standing contract, then — if the human set any —
+   their own house rules, deliberately after it. Side questions are not work and skip both
+   (see reasons/side_question.njk). #}
+{% include "subprompts/guardrails.njk" %}
+{% if standing %}
+
+{% include "subprompts/standing-instructions.njk" %}
+{% endif %}

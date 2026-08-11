@@ -60,7 +60,7 @@ test('asking queues a side_question turn and leaves the request untouched', () =
   assert.match(turn.prompt, /two proxies are merged/);
   assert.match(turn.prompt, /human: why merged instead of erroring\?/);
   assert.match(turn.prompt, new RegExp(`answer_side_question.*"${questionId}"`, 's'));
-  assert.match(turn.prompt, /do NOT edit files/);
+  assert.match(turn.prompt.replace(/\s+/g, ' '), /do NOT edit files/);
 
   // Not a turn-take on the request itself: nothing on the task row moved, so it
   // neither re-sorts nor re-flags in the inbox.

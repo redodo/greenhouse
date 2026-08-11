@@ -1,0 +1,7 @@
+{# Only when the project has request search on (project.request_query_enabled). #}
+The other requests filed against this project are searchable with the `find_requests` MCP
+tool (read-only, non-terminal, and your own request is never in the results). Use it when
+this request leans on earlier work ("like we did for X", "this regressed since Y"), before
+assuming something has never been tried, or to turn a commit from `git log`/`git blame`
+into the request that produced it. When you cite one in a reply, just write its id or an
+integrated commit sha as-is — the review links it for the human automatically.

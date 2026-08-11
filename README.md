@@ -86,8 +86,13 @@ bun run dev          # launches the Electron window
 ```
 
 Run `bun run dev` **from `app/`**: the main process resolves the orchestrator at
-`../orchestrator/bin/server.js` relative to the working directory. There is
-nothing to install for the orchestrator, which has zero npm dependencies.
+`../orchestrator/bin/server.js` relative to the working directory. The
+orchestrator needs one `npm install` of its own (nunjucks, for the turn-prompt
+templates):
+
+```sh
+cd orchestrator && npm install     # ~1s
+```
 
 On **Node ≥ 26** only, Electron's postinstall extracts its binary partially and
 exits 0, so `bun run dev` reports `Electron uninstall`. Run

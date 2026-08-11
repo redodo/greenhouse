@@ -1,0 +1,28 @@
+{# A side question (design/review-view.md §7) is the one turn that is NOT a work request:
+   the human selected a span of code while reviewing and wants it explained. It rides the same
+   long-lived session as every other turn, so it deliberately skips the guardrails — the agent
+   has already been told the rules, and repeating them here would only invite it to start
+   working. What it needs instead is a hard "answer, don't act" framing plus the one tool that
+   ends the turn. #}
+The human is reviewing your work and has a SIDE QUESTION about a specific piece of code.
+This is a question, not a work request.
+
+They selected this text in {{ location }}:
+
+```
+{{ snippet }}
+```
+
+Conversation so far (oldest first):
+{{ conversation }}
+
+Answer their latest message directly and briefly — a few sentences, a short code block only
+if it genuinely helps. Read whatever files you need to answer accurately, but do NOT edit
+files, run builds or tests, commit, rebase, or start any work: if answering surfaces
+something worth doing, say so and let them decide (or use suggest_task).
+
+When you have your answer, call the `answer_side_question` MCP tool with question_id
+"{{ questionId }}" and your answer. That tool is terminal: it ends your turn, so stop
+immediately after it returns. It is also the ONLY way to end this turn — submit_for_review
+and ask_human are rejected on a side-question turn (this is not part of the review round,
+and the request stays exactly where it is in the human's review).

@@ -13,6 +13,10 @@ import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.js';
 import { buildSideQuestionPrompt } from '../src/prompts.js';
 
+// A prompt is wrapped wherever its template in orchestrator/prompts/ is wrapped,
+// so assert on what it says, not on where a line happens to break.
+const flat = (s) => s.replace(/\s+/g, ' ');
+
 function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-uimode-test-'));
   const orch = new Orchestrator({
@@ -50,7 +54,7 @@ test('light by default; every work turn reason states the mode', () => {
     ['review_batch', { comments: 'fix it' }],
     ['rebase', {}],
   ]) {
-    const p = orch.turnPrompt(reason, task, extra);
+    const p = flat(orch.turnPrompt(reason, task, extra));
     assert.match(p, /right now in \*\*light mode\*\*/, reason);
     assert.match(p, /make yours suit light mode/, reason);
   }
@@ -59,10 +63,10 @@ test('light by default; every work turn reason states the mode', () => {
 test('flipping the setting steers the next turn, not the ones already built', () => {
   const orch = makeOrch();
   const task = seedTask(orch);
-  assert.match(orch.turnPrompt('initial', task), /right now in \*\*light mode\*\*/);
+  assert.match(flat(orch.turnPrompt('initial', task)), /right now in \*\*light mode\*\*/);
 
   orch.saveSettings({ mode: 'dark' });
-  const p = orch.turnPrompt('initial', task);
+  const p = flat(orch.turnPrompt('initial', task));
   assert.match(p, /right now in \*\*dark mode\*\*/);
   assert.match(p, /make yours suit dark mode/);
   assert.doesNotMatch(p, /light mode/);
@@ -72,15 +76,15 @@ test('an unknown mode reads as light rather than leaking into the sentence', () 
   const orch = makeOrch();
   const task = seedTask(orch);
   orch.saveSettings({ mode: 'sepia' });
-  const p = orch.turnPrompt('initial', task);
+  const p = flat(orch.turnPrompt('initial', task));
   assert.match(p, /right now in \*\*light mode\*\*/);
   assert.doesNotMatch(p, /sepia/);
 });
 
 test('a side question carries no mode nudge — it attaches nothing', () => {
-  const p = buildSideQuestionPrompt({
+  const p = flat(buildSideQuestionPrompt({
     question: { id: 'q1', file: 'a.js', start_line: 1, end_line: 1, snippet: 'x' },
     conversation: 'human: what is this?',
-  });
+  }));
   assert.doesNotMatch(p, /light mode|dark mode/);
 });

@@ -28,9 +28,10 @@ agent/orchestrator flow and adopted back in.
   the detailed companion docs. Read [`README.md`](./design/README.md) → the others.
 - **`orchestrator/`** — the real, running implementation of [`orchestrator.md`](./design/orchestrator.md):
   task lifecycle, turn scheduler, SQLite persistence, Podman driving, git ops
-  (mergeability/adopt/rebase). Plain ESM Node, **zero npm dependencies** (uses
+  (mergeability/adopt/rebase). Plain ESM Node with **one npm dependency**,
+  nunjucks, which renders the turn prompts in `orchestrator/prompts/`; storage is
   `node:sqlite`, not `better-sqlite3` as the design doc's schema comment
-  suggests — the doc's SQL is a reference shape, not the literal source).
+  suggests — the doc's SQL is a reference shape, not the literal source.
 - **`app/`** — the Electron + React + TypeScript desktop UI (inbox, clarify chat,
   review view, GitHub PRs). Talks to the orchestrator over a child-process stdio
   protocol, not by importing it directly (see Architecture below).
@@ -96,6 +97,7 @@ and the orchestrator CLI demo.
 
 ```sh
 cd orchestrator
+npm install                      # once: nunjucks, for the prompt templates
 node bin/demo.js                 # bin: greenhouse-demo; needs node >=22.5
 # or: npm run demo
 npm test                         # node:test suite (test/*.test.js), no podman needed
@@ -280,6 +282,15 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   within the same turn. A task waiting on a human still holds no concurrency slot
   (its container is frozen) — see [`mcp-contract.md`](./design/mcp-contract.md) §2 and
   `orchestrator/src/prompts.js` for how each turn's prompt is built per `reason`.
+  The prompt **text** is not in that file: it lives in `orchestrator/prompts/` as
+  **nunjucks** templates (`.njk`, which is also what gets them highlighted), one
+  per reason under `reasons/` plus the fragments they include (some of them
+  conditionally) under `subprompts/`. `prompts.js` works out the values and holds
+  the environment that renders them (`{{ var }}`,
+  `{% include "subprompts/x.njk" %}`, `{% if var %}`, `{# note #}`, with
+  `trimBlocks`/`lstripBlocks` on). A template is laid out the way the agent reads
+  it: text is wrapped where the file wraps it, so assert on what a prompt says
+  rather than on where a line breaks.
 - Every MCP tool call appends one JSON line to
   `<workspace>/repo/.agent/signals.jsonl`; the orchestrator's `SignalWatcher`
   (`orchestrator/src/signals.js`) tails it and calls `applySignal`. This file
@@ -453,8 +464,9 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   or subsystem touched — `app:`, `orchestrator:`, `conversation:`, `sandbox:`,
   `new-request:`, etc. — imperative mood, no period. Task branches are merged to
   `main` with `Merge branch '<topic>' into main`.
-- **Don't commit** `package-lock.json` (the app uses `bun.lock`; a stray
-  `package-lock.json` has been accidentally committed and reverted before) or
+- **Don't commit** a `package-lock.json` under `app/` (it uses `bun.lock`; a
+  stray `package-lock.json` has been accidentally committed and reverted before
+  — `orchestrator/package-lock.json` is npm's and does belong in git) or
   anything under a task's `.agent/` (`signals.jsonl`, `turn.json`,
   `requests.json`, `model.json`, attachments)
   / other `~/.greenhouse`- or `~/.adoption`-style runtime state.

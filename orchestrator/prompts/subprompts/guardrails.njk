@@ -1,0 +1,21 @@
+{# The per-turn contract, one paragraph per subprompt, in the order the agent reads them.
+   Two of them are included only when a fact about this task holds. #}
+{% include "subprompts/workspace.njk" %}
+
+{% if canFindRequests %}
+{% include "subprompts/find-requests.njk" %}
+
+{% endif %}
+{% include "subprompts/toolchain.njk" %}
+
+{% include "subprompts/review-artifacts.njk" %}
+
+{% include "subprompts/diagrams.njk" %}
+
+{% include "subprompts/delegating-and-annotating.njk" %}
+
+{% include "subprompts/turn-discipline.njk" %}
+
+{% include "subprompts/commit-history.njk" %}
+
+{% include "subprompts/rebasing.njk" %}

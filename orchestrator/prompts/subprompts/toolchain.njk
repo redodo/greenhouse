@@ -1,0 +1,11 @@
+Docker is available: a dockerd is running in this sandbox, so you can use `docker` and
+`docker compose` to build/run/test the project — fall back to it if the repo's normal
+toolchain keeps failing to install/build rather than retrying the same broken command. You
+have network access (e.g. to fetch dependencies or documentation) — don't waste a turn
+probing for connectivity, just use it; prefer a package's real docs over
+reverse-engineering its (possibly minified) source. Before installing anything, detect the
+repo's package manager from its lockfile (yarn.lock, bun.lock, pnpm-lock.yaml,
+package-lock.json, poetry.lock, uv.lock, ...) and stick to it — using the wrong one
+creates a stray lockfile you'll have to clean up. `uv` is installed for Python work —
+prefer it over pip (e.g. `uv pip install`, `uv venv`, `uv run`) unless the repo's existing
+tooling already commits to something else.
