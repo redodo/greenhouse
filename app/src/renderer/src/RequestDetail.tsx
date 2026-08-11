@@ -31,6 +31,7 @@ import { playActionSound } from './sounds';
 import { saveComposerDraft } from './composer-draft';
 import ConversationComposer from './ConversationComposer';
 import ConfirmDialog from './confirm-dialog';
+import { useActionError, type ActionError } from './action-error';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -638,15 +639,24 @@ export function hasLiveContainer(task: Task): boolean {
 // the container's forced commit identity, so a commit made from it looks like
 // the agent's — fine on a throwaway clone whose only route into the host repo is
 // still Adopt/Merge.
-export function TerminalButton({ task }: { task: Task }): React.ReactElement | null {
+export function TerminalButton({
+  task,
+  // Where a failure goes. These are header buttons with no room for a message
+  // of their own, so they hand it to the pane, which has one place for it
+  // (action-error.tsx) — a native alert is what this replaces.
+  onError,
+}: {
+  task: Task;
+  onError?: ActionError['report'];
+}): React.ReactElement | null {
   const [busy, setBusy] = useState(false);
   if (!hasLiveContainer(task)) return null;
   const open = async (): Promise<void> => {
     setBusy(true);
     try {
       await window.api.openTerminal(task.id);
-    } catch (e: any) {
-      alert('Terminal failed: ' + (e?.message || e));
+    } catch (e) {
+      onError?.('Opening the terminal', e);
     } finally {
       setBusy(false);
     }
@@ -675,9 +685,12 @@ export function TerminalButton({ task }: { task: Task }): React.ReactElement | n
 export function AbandonMenu({
   task,
   onDelete,
+  onError,
 }: {
   task: Task;
   onDelete: () => void;
+  /** See TerminalButton's, above. */
+  onError?: ActionError['report'];
 }): React.ReactElement {
   const [busy, setBusy] = useState(false);
   const abandoned = task.lifecycle === 'ABANDONED';
@@ -701,8 +714,8 @@ export function AbandonMenu({
       // lifecycle — there's no local state to flip.
       if (abandoned) await window.api.unabandonTask(task.id);
       else await window.api.abandonTask(task.id);
-    } catch (e: any) {
-      alert(`${abandoned ? 'Unabandon' : 'Abandon'} failed: ` + (e?.message || e));
+    } catch (e) {
+      onError?.(abandoned ? 'Unabandon' : 'Abandon', e);
     } finally {
       setBusy(false);
     }
@@ -859,9 +872,11 @@ export default function RequestDetail({
   const [deleting, setDeleting] = useState(false);
   // The branch a base change is waiting to be confirmed for, or null. Held here
   // rather than answered inline, because the question is asked in the app's own
-  // dialog now (confirm-dialog.tsx) instead of a native `window.confirm`. See
-  // app/README.md, "When typing stops working".
+  // dialog now (confirm-dialog.tsx) instead of a native `window.confirm`; the
+  // header's failures land in one banner for the same reason (action-error.tsx).
+  // See app/README.md, "When typing stops working".
   const [confirmingBase, setConfirmingBase] = useState<string | null>(null);
+  const failure = useActionError();
   // Which activity box the side sheet is showing, as a *key* rather than a
   // click-time copy of its steps: 'live' for the in-progress turn, or a
   // finished turn's entry key, or null when closed. The actual steps are
@@ -1462,8 +1477,8 @@ export default function RequestDetail({
     setConfirmingBase(null);
     try {
       await window.api.changeBaseBranch(task.id, b);
-    } catch (e: any) {
-      alert('Change base failed: ' + (e?.message || e));
+    } catch (e) {
+      failure.report('Change base', e);
     }
   };
   const saveBase = async (next: string): Promise<void> => {
@@ -1562,8 +1577,12 @@ export default function RequestDetail({
           {task.effort && <span className="base">effort: {task.effort}</span>}
           {accountLabel && <span className="base">account: {accountLabel}</span>}
           {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
-          <TerminalButton task={task} />
-          <AbandonMenu task={task} onDelete={() => setConfirmingDelete(true)} />
+          <TerminalButton task={task} onError={failure.report} />
+          <AbandonMenu
+            task={task}
+            onDelete={() => setConfirmingDelete(true)}
+            onError={failure.report}
+          />
         </div>
       </div>
 
@@ -1596,6 +1615,8 @@ export default function RequestDetail({
       {/* sized to (expanded − current) header height each frame so the total
           layout height stays constant — prevents scroll feedback/jump-back */}
       <div className="head-spacer" ref={spacerRef} aria-hidden />
+
+      {failure.node}
 
       {confirmingBase !== null && (
         <ConfirmDialog

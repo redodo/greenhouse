@@ -109,7 +109,14 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
     initial.map((a, i) => ({ id: i + 1, url: a.url, name: a.name })),
   );
   const seq = useRef(initial.length + 1);
+  // Why a file wasn't attached, shown on the strip below the box (where the
+  // chip would have appeared) rather than in a native alert. A native modal is
+  // one of the documented ways this window's fields stop taking characters
+  // (app/README.md, "When typing stops working"), and this one fires from
+  // inside a compose box the human is mid-sentence in.
+  const [rejected, setRejected] = useState<string | null>(null);
   const addFiles = (files: File[] | FileList) => {
+    setRejected(null);
     for (const f of Array.from(files)) {
       if (f.type.startsWith('image/')) {
         fileToDataUrl(f)
@@ -117,7 +124,7 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
           .catch(() => {});
       } else {
         if (f.size > MAX_FILE_BYTES) {
-          alert(
+          setRejected(
             `"${f.name}" is too large to attach (${Math.ceil(f.size / 1024 / 1024)} MB; ` +
               `limit ${MAX_FILE_BYTES / 1024 / 1024} MB).`,
           );
@@ -132,7 +139,10 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
     }
   };
   const remove = (id: number) => setAttachments((prev) => prev.filter((a) => a.id !== id));
-  const clear = () => setAttachments([]);
+  const clear = () => {
+    setAttachments([]);
+    setRejected(null);
+  };
   // Attach a file that is already in the store — the drawing editor's "Copy to
   // message" (drawing.tsx), which has done its own saveAttachment. `replaceId`
   // updates an entry in place instead of adding a second one, so re-opening a
@@ -164,6 +174,9 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
     remove,
     clear,
     withAttachments,
+    /** The last file the strip refused, and the way to dismiss that message. */
+    rejected,
+    dismissRejected: () => setRejected(null),
   };
 }
 
@@ -214,10 +227,19 @@ export function AttachmentStrip({
     Array.from(stripRef.current?.querySelectorAll<HTMLImageElement>('.attach-thumb img') ?? []);
   // Nothing attached, nothing to preview: the strip used to always hold the
   // "New drawing" button, so it was never empty — now that that lives on the
-  // toolbar, an empty strip is just a gap under the box.
-  if (attach.isEmpty) return null;
+  // toolbar, an empty strip is just a gap under the box. A refused file still
+  // has to say why, though, and this is where its chip would have gone.
+  if (attach.isEmpty && !attach.rejected) return null;
   return (
     <div className="attach-strip" ref={stripRef}>
+      {attach.rejected && (
+        <div className="attach-rejected" role="alert">
+          <span>{attach.rejected}</span>
+          <button type="button" title="Dismiss" onClick={attach.dismissRejected}>
+            ✕
+          </button>
+        </div>
+      )}
       {attach.attachments.map((a) =>
         a.name != null ? (
           <div

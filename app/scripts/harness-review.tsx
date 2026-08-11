@@ -7,7 +7,7 @@
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
-// `?fixture=submit-review`,
+// `?fixture=submit-review`, `?fixture=integrate`,
 // `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`,
 // `?fixture=word-diff`, `?fixture=word-diff-block`.
 // This used
@@ -1192,6 +1192,33 @@ const SUGGESTION_FILES: DiffFile[] = [
   }),
 ];
 
+// ---------------------------------------------------------------------------
+// integrate — the two surfaces that took over from the OS's own dialogs on the
+// review's integration path: the question "Merge to main" now asks in the app
+// (confirm-dialog.tsx), and the answer when it goes wrong, reported in the
+// review's own bar (action-error.tsx) instead of a native alert.
+// ---------------------------------------------------------------------------
+
+// The merge really fails, with the shape of message the orchestrator actually
+// raises when the host repo's working tree is in the way (git.js's mergeToBase).
+// A stub that quietly succeeded would capture the confirm and nothing else.
+function integrateApi(): StubApi {
+  return {
+    getReview: async () =>
+      makeReview({
+        task: makeTask(FIXTURES.integrate.task),
+        diff: { files: JSON.parse(JSON.stringify(REVIEW_STATE_FILES)) },
+        commits: [makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: FIXTURES.integrate.subject })],
+        headCommit: HEAD,
+      }),
+    mergeTask: async () => {
+      throw new Error(
+        'main is checked out in the host repo with uncommitted changes; commit or stash them first',
+      );
+    },
+  };
+}
+
 // Threads live for the page's lifetime only — the capture posts one comment and
 // wants it back on the reload the broadcast triggers, nothing more.
 function suggestionApi(review: () => Review): StubApi {
@@ -1300,6 +1327,13 @@ const FIXTURES: Record<string, Fixture> = {
     subject: 'sandbox: add an excalidraw skill to the base image',
     files: SUBMIT_FILES,
     api: submitReviewApi,
+  },
+  integrate: {
+    task: { id: TASK_ID, title: 'inputs break after deleting comment in review' },
+    subject: 'app: ask and report in the app, not in an OS dialog',
+    files: REVIEW_STATE_FILES,
+    caption: 'Files changed',
+    api: integrateApi,
   },
   suggestion: {
     task: { id: TASK_ID, title: 'orchestrator: read a comment’s anchored lines' },

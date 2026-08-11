@@ -1,9 +1,10 @@
-// The app never asks through a native dialog, which is easy to regress by
-// writing the one-liner the platform hands you (`confirm(...)`) instead of
-// reaching for the app's own: a native modal is one of the two documented ways
-// this window's text-input client goes stale, after which every field stops
-// taking characters while Ctrl-modified keys still arrive (app/README.md, "When
-// typing stops working"; electron#20821).
+// The app never opens a native dialog. Both halves of that are pinned here,
+// because both are easy to regress by writing the one-liner the platform hands
+// you (`confirm(...)`, `alert(...)`) instead of reaching for the app's own
+// surfaces: a native modal is one of the two documented ways this window's
+// text-input client goes stale, after which every field stops taking characters
+// while Ctrl-modified keys still arrive (app/README.md, "When typing stops
+// working"; electron#20821).
 //
 // The comment-delete confirmation, which is where this started, has its own
 // coverage in ThreadCard.test.tsx.
@@ -111,4 +112,24 @@ describe('integrating from the review', () => {
     await waitFor(() => expect(document.querySelector('.confirm-backdrop')).toBeNull());
   });
 
+  it('reports a failed merge in the review, never through a native alert', async () => {
+    const nativeAlert = vi.fn();
+    vi.stubGlobal('alert', nativeAlert);
+    installApi({ mergeTask: vi.fn().mockRejectedValue(new Error('base is not checked out cleanly')) });
+    renderReview();
+    await screen.findByText('src/foo.ts');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Merge to main' }));
+    await userEvent.click(confirmButton('Merge to main'));
+
+    const banner = await screen.findByRole('alert');
+    expect(banner.textContent).toContain('Merge failed.');
+    expect(banner.textContent).toContain('base is not checked out cleanly');
+    expect(nativeAlert).not.toHaveBeenCalled();
+
+    // And it can be put away again, unlike a native alert, which is gone the
+    // moment it is answered whether it has been read or not.
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

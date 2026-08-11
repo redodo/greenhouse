@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { splitAttachments } from './attachments';
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AttachmentStrip, splitAttachments, useAttachments } from './attachments';
 
 // splitAttachments re-seeds a reopened draft's attachment strip: it peels a
 // trailing block of attachment Markdown (screenshot images + file links) back
@@ -37,5 +40,49 @@ describe('splitAttachments', () => {
     const { text, attachments } = splitAttachments('see [docs](https://example.com)');
     expect(text).toBe('see [docs](https://example.com)');
     expect(attachments).toEqual([]);
+  });
+});
+
+// A file too big to attach used to say so in a `window.alert`, fired from
+// inside a compose box the human is mid-sentence in — which is the worst place
+// for a native modal (app/README.md, "When typing stops working"). It now says
+// so on the strip, where the chip would have gone.
+describe('a file the strip refuses', () => {
+  const oversized = (): File => {
+    const f = new File(['x'], 'huge.zip', { type: 'application/zip' });
+    Object.defineProperty(f, 'size', { value: 40 * 1024 * 1024 });
+    return f;
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('says why on the strip instead of in a native alert, and can be dismissed', async () => {
+    const nativeAlert = vi.fn();
+    vi.stubGlobal('alert', nativeAlert);
+
+    function Box(): React.ReactElement {
+      const attach = useAttachments();
+      return (
+        <>
+          <button onClick={() => attach.addFiles([oversized()])}>drop</button>
+          <AttachmentStrip attach={attach} onOpenDrawing={() => {}} />
+        </>
+      );
+    }
+    render(<Box />);
+    expect(document.querySelector('.attach-strip'), 'nothing attached yet').toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'drop' }));
+    const note = await screen.findByRole('alert');
+    expect(note.textContent).toContain('huge.zip');
+    expect(note.textContent).toContain('limit 15 MB');
+    expect(nativeAlert).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTitle('Dismiss'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.querySelector('.attach-strip'), 'and the empty strip goes away').toBeNull();
   });
 });

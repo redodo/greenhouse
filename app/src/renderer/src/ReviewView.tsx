@@ -32,6 +32,7 @@ import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
 import Backdrop from './backdrop';
 import ConfirmDialog from './confirm-dialog';
+import { useActionError } from './action-error';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -684,11 +685,13 @@ export default function ReviewView({
     window.api.saveSettings({ diffLayout: l });
   };
   const [adoptBranch, setAdoptBranch] = useState<string | null>(null); // non-null = adopt form open
-  // The two integrations that write into the human's own repo ask first, and
-  // both ask in the app (confirm-dialog.tsx) rather than through
-  // `window.confirm`: see app/README.md, "When typing stops working", for what
-  // a native dialog costs this window's keyboard.
+  // The two integrations that write into the human's own repo ask first. Both
+  // ask in the app (confirm-dialog.tsx) rather than through `window.confirm`,
+  // and both report a failure in the review's own bar (action-error.tsx)
+  // rather than through `window.alert`: see app/README.md, "When typing stops
+  // working", for what a native dialog costs this window's keyboard.
   const [confirmingIntegration, setConfirmingIntegration] = useState<'merge' | 'force' | null>(null);
+  const failure = useActionError();
   // Ctrl-F in-diff search: `searchOpen` toggles the search bar; the bar reads
   // the rendered diff DOM through `diffElRef` and Ctrl-F refocuses its input
   // through `searchInputRef` even when it's already open.
@@ -1127,8 +1130,8 @@ export default function ReviewView({
     try {
       await window.api.adoptTask(taskId, branch);
       setAdoptBranch(null);
-    } catch (e: any) {
-      alert('Adopt failed: ' + (e?.message || e));
+    } catch (e) {
+      failure.report('Adopt', e);
     } finally {
       setBusy('');
     }
@@ -1138,8 +1141,8 @@ export default function ReviewView({
     setBusy('merging');
     try {
       await window.api.mergeTask(taskId);
-    } catch (e: any) {
-      alert('Merge failed: ' + (e?.message || e));
+    } catch (e) {
+      failure.report('Merge', e);
     } finally {
       setBusy('');
     }
@@ -1149,8 +1152,8 @@ export default function ReviewView({
     setBusy('force-applying');
     try {
       await window.api.forceApplyTask(taskId);
-    } catch (e: any) {
-      alert('Force apply failed: ' + (e?.message || e));
+    } catch (e) {
+      failure.report('Force apply', e);
     } finally {
       setBusy('');
     }
@@ -1159,8 +1162,8 @@ export default function ReviewView({
     setBusy('refreshing');
     try {
       await window.api.refreshUpstream(taskId);
-    } catch (e: any) {
-      alert('Refresh failed: ' + (e?.message || e));
+    } catch (e) {
+      failure.report('Refresh', e);
     } finally {
       setBusy('');
       load();
@@ -1174,8 +1177,8 @@ export default function ReviewView({
     setBusy('running-checks');
     try {
       await window.api.runChecks(taskId);
-    } catch (e: any) {
-      alert('Running checks failed: ' + (e?.message || e));
+    } catch (e) {
+      failure.report('Running checks', e);
     } finally {
       setBusy('');
       load();
@@ -1198,8 +1201,8 @@ export default function ReviewView({
         projectId: task!.project_id,
       });
       window.api.openTaskWindow(id);
-    } catch (e: any) {
-      alert('Filing the request failed: ' + (e?.message || e));
+    } catch (e) {
+      failure.report('Filing the request', e);
     } finally {
       setBusy('');
     }
@@ -1277,6 +1280,7 @@ export default function ReviewView({
     if (!task) return <></>;
     return (
       <>
+        {failure.node}
         <ChecksTab
           review={{ ...review, task }}
           base={base}
@@ -1367,6 +1371,7 @@ export default function ReviewView({
             the current step.
           </div>
         ) : null)}
+      {failure.node}
       {review.diffError && <div className="banner">diff error: {review.diffError}</div>}
 
       {confirmingIntegration === 'merge' && (

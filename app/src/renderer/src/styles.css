@@ -3188,6 +3188,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .confirm-actions .primary:disabled {
   opacity: 0.5;
 }
+/* An action that failed, reported where it was asked for instead of in a native
+   alert (action-error.tsx). Same red card as the two crash banners, but it sits
+   inside a pane rather than at the top of a window, so it loses their bottom
+   margin's worth of separation and gains a top one. */
+.banner.action-error {
+  margin: 10px 0 14px;
+}
 .detail-body {
   padding-top: 14px;
 }
@@ -7261,6 +7268,32 @@ tr.hunk.gap-only td {
   align-items: center;
   gap: 8px;
   margin: 0 0 10px;
+}
+/* Why a dropped/pasted file didn't become a chip (attachments.tsx). Takes the
+   whole strip row so the reason reads as a sentence rather than as a very wide
+   chip, and pairs the red with an explicit ✕ to dismiss rather than carrying
+   "this went wrong" on the colour alone. */
+.attach-rejected {
+  flex-basis: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--status-error);
+  border: 1px solid var(--status-error);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.attach-rejected span {
+  flex: 1;
+}
+.attach-rejected button {
+  padding: 0 4px;
+  line-height: 1;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
 }
 .attach-thumb {
   position: relative;
