@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom';
 // styles.css, so a scrolling or clipping ancestor can never cut it off, but it
 // is deliberately plainer than either: one short line on a flat chip, the shape
 // GitHub's tooltips have. What it adds over those two is a delay we set.
-export const HOVER_TIP_DELAY = 400;
+export const HOVER_TIP_DELAY = 150;
 // The space between the control and the chip. Small on purpose: the tip has no
 // arrow, so what ties it to its control is sitting right next to it.
 export const HOVER_TIP_GAP = 8;
