@@ -2355,9 +2355,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    than the right one, but the padding inside the highlight reads as its own
    thing and looked lopsided when the two differed. */
 .task-list {
-  --row-rail-gap: 5px;
+  --row-rail-gap: 2px;
   --row-rail-width: 3px;
-  --row-rail-fill-gap: 4px;
+  --row-rail-fill-gap: 2px;
   --row-inset: calc(var(--row-rail-gap) + var(--row-rail-width) + var(--row-rail-fill-gap));
   /* no selection bar on this side, so the fill sits closer to the edge */
   --row-inset-right: 6px;
