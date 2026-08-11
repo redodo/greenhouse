@@ -104,12 +104,26 @@ test('a model released after this code still gets a name', () => {
   // The point of deriving instead of tabulating: an id we have never seen must
   // still be credited, and credited with its own version.
   assert.equal(modelDisplayName('claude-mythos-6-2'), 'Claude Mythos 6.2');
-  // An alias, with no version to name at all.
-  assert.equal(modelDisplayName('opus'), 'Claude Opus');
+  // A version that isn't purely numeric is still a version.
+  assert.equal(modelDisplayName('claude-opus-4o'), 'Claude Opus 4o');
+  // An id with no version to name at all.
+  assert.equal(modelDisplayName('claude-opus'), 'Claude Opus');
 });
 
-test('an id with no family word is not credited to a guess', () => {
-  for (const id of ['', null, undefined, 'claude', '20251001']) {
+test('an unrecognizable id is not credited to a guess', () => {
+  // Every id Claude Code reports carries the `claude` prefix, so a bare word like
+  // the `opus` alias is something else, and an id is taken exactly as it arrives:
+  // surrounding space or a different case is a different string.
+  for (const id of [
+    '',
+    null,
+    undefined,
+    'claude',
+    '20251001',
+    'opus',
+    ' claude-opus-5 ',
+    'Claude-Opus-5',
+  ]) {
     assert.equal(modelDisplayName(id), null, `expected no name for ${JSON.stringify(id)}`);
   }
 });

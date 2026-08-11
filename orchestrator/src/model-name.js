@@ -8,7 +8,7 @@
 // version (or nothing) for it. Every current id is `claude-<family>-<version…>`
 // with an optional dated snapshot suffix, and the pre-4 ids put the version
 // first (`claude-3-5-sonnet-20241022`) — so read the numbers as the version and
-// the words as the family, whichever order they came in:
+// the word as the family, whichever order they came in:
 //
 //   claude-opus-5              → Claude Opus 5
 //   claude-opus-4-8            → Claude Opus 4.8
@@ -17,21 +17,21 @@
 //
 // Returns null when there's no family word to name (an empty or unrecognizable
 // id) — the hook then leaves the message alone rather than crediting a guess.
+
+const NUM = String.raw`(?!\d{8}(?:-|$))\d+[a-z]*`;
+const VERSION = String.raw`${NUM}(?:-${NUM})*`;
+const FAMILY = String.raw`[a-z]+`;
+const MODEL_ID = new RegExp(
+  String.raw`^claude(?:-(?<early>${VERSION}))?-(?<family>${FAMILY})(?:-(?<late>${VERSION}))?(?:-(?<snapshot>\d{8}))?$`,
+);
+
 export function modelDisplayName(modelId) {
-  const parts = String(modelId || '')
-    .trim()
-    .toLowerCase()
-    .split(/[-_.]+/)
-    .filter(Boolean)
-    .filter((p) => p !== 'claude')
-    .filter((p) => !/^\d{8}$/.test(p)); // dated snapshot suffix, not part of the name
+  if (!modelId) return null;
 
-  const version = parts.filter((p) => /^\d+$/.test(p)).join('.');
-  const family = parts
-    .filter((p) => !/^\d+$/.test(p))
-    .map((p) => p[0].toUpperCase() + p.slice(1))
-    .join(' ');
-
+  const { early, family, late } = MODEL_ID.exec(modelId)?.groups ?? {};
   if (!family) return null;
-  return `Claude ${family}${version ? ` ${version}` : ''}`;
+
+  const version = (early || late || '').replaceAll('-', '.');
+  const name = family[0].toUpperCase() + family.slice(1);
+  return ['Claude', name, version].filter(Boolean).join(' ');
 }
