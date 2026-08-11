@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ShortkeysIcon } from './icons';
 import { SHORTKEY_SECTIONS, chordLabel, type Shortkey } from './shortkey-list';
 import { useClosing } from './exit-anim';
+import { useHoverTip } from './hover-tip';
 import Backdrop from './backdrop';
 
 // The nav rail's keyboard-map item and the modal behind it. Two ways in, kept as
@@ -136,17 +137,23 @@ export default function Shortkeys(): React.ReactElement {
     };
   }, []);
 
+  const tip = useHoverTip('Shortkeys — keyboard shortcuts (hold Ctrl+/ to peek)');
+
   return (
     <>
       <button
         className={`rail-item rail-half${pinned || held ? ' active' : ''}`}
-        title="Shortkeys — keyboard shortcuts (hold Ctrl+/ to peek)"
         aria-label="Shortkeys"
-        onClick={() => setPinned(true)}
+        {...tip.triggerProps}
+        onClick={() => {
+          tip.hide();
+          setPinned(true);
+        }}
       >
         <span className="rail-icon">
           <ShortkeysIcon />
         </span>
+        {tip.tip}
       </button>
 
       {(pinned || held) && (

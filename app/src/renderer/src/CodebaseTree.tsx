@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { ChevronIcon, CodeIcon, FileIcon, FileImageIcon, FileTextIcon, FolderIcon, FolderOpenIcon } from './icons';
 import { langFor } from './highlight';
 import { useScrollShadow } from './scroll-shadow';
+import { useHoverTip } from './hover-tip';
 import type { FileStats } from './env';
 import {
   addSums,
@@ -124,61 +124,47 @@ function StatBadge({
   // spelled out in words on the card so colour never carries it alone.
   rank: string;
 }): React.ReactElement {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const active = metricById(metric);
   const repeated = Math.max(0, stats.code - stats.uloc);
   const commentShare = stats.code + stats.comment ? (100 * stats.comment) / (stats.code + stats.comment) : 0;
+  const tip = useHoverTip(
+    <dl>
+      {isDir ? (
+        <>
+          <dt>Files</dt>
+          <dd>{stats.files.toLocaleString()}</dd>
+        </>
+      ) : (
+        <>
+          <dt>Language</dt>
+          <dd>{stats.language}</dd>
+        </>
+      )}
+      <dt>Code</dt>
+      <dd>{stats.code.toLocaleString()}</dd>
+      <dt>Comment</dt>
+      <dd>{stats.comment.toLocaleString()}</dd>
+      <dt>Blank</dt>
+      <dd>{stats.blank.toLocaleString()}</dd>
+      <dt>Total lines</dt>
+      <dd>{stats.lines.toLocaleString()}</dd>
+      <dt>Comment share</dt>
+      <dd>{formatMetric(commentShare, 'percent')}</dd>
+      <dt>Complexity</dt>
+      <dd>{stats.complexity.toLocaleString()}</dd>
+      <dt>Repeated</dt>
+      <dd>{repeated.toLocaleString()}</dd>
+      <dt>{active.label}</dt>
+      <dd>{rank}</dd>
+    </dl>,
+    // ~200px tall (8 rows) — the tree runs to the bottom of the window, so the
+    // last rows on screen need the tip flipped above instead of clipped below.
+    { placement: 'below', estimatedHeight: 200, className: 'hover-tip-metrics hover-tip-loc' },
+  );
   return (
-    <span
-      className="tree-loc"
-      ref={ref}
-      onMouseEnter={() => {
-        const r = ref.current?.getBoundingClientRect();
-        if (!r) return;
-        // Below the number, or above it for the last rows on screen — the card is
-        // ~200px tall (8 rows) and the tree runs to the bottom of the window.
-        const below = r.bottom + 6;
-        setPos({ top: below + 200 > window.innerHeight ? r.top - 206 : below, left: r.left });
-      }}
-      onMouseLeave={() => setPos(null)}
-    >
+    <span className="tree-loc" {...tip.triggerProps}>
       {formatMetric(active.value(stats), active.format)}
-      {pos &&
-        createPortal(
-          <div className="loc-tooltip" style={{ top: pos.top, left: pos.left }} role="tooltip">
-            <dl>
-              {isDir ? (
-                <>
-                  <dt>Files</dt>
-                  <dd>{stats.files.toLocaleString()}</dd>
-                </>
-              ) : (
-                <>
-                  <dt>Language</dt>
-                  <dd>{stats.language}</dd>
-                </>
-              )}
-              <dt>Code</dt>
-              <dd>{stats.code.toLocaleString()}</dd>
-              <dt>Comment</dt>
-              <dd>{stats.comment.toLocaleString()}</dd>
-              <dt>Blank</dt>
-              <dd>{stats.blank.toLocaleString()}</dd>
-              <dt>Total lines</dt>
-              <dd>{stats.lines.toLocaleString()}</dd>
-              <dt>Comment share</dt>
-              <dd>{formatMetric(commentShare, 'percent')}</dd>
-              <dt>Complexity</dt>
-              <dd>{stats.complexity.toLocaleString()}</dd>
-              <dt>Repeated</dt>
-              <dd>{repeated.toLocaleString()}</dd>
-              <dt>{active.label}</dt>
-              <dd>{rank}</dd>
-            </dl>
-          </div>,
-          document.body,
-        )}
+      {tip.tip}
     </span>
   );
 }

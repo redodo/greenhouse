@@ -1,10 +1,10 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { connectorPath, type Route } from './connector-path';
 import type { ActivityItem } from './env';
 import { Markdown } from './markdown';
 import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon, AgentIcon } from './icons';
 import Backdrop from './backdrop';
+import { useHoverTip } from './hover-tip';
 
 // Custom line icons (see icons.tsx), replacing the old unicode-emoji map.
 // 'text' (the agent's own prose) gets its own strong-contrast treatment in
@@ -287,14 +287,21 @@ function TokenTooltip({
   output: number;
   cacheCreation: number;
 }): React.ReactElement {
-  const triggerRef = useRef<HTMLSpanElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-
-  const show = (): void => {
-    const r = triggerRef.current?.getBoundingClientRect();
-    if (!r) return;
-    setPos({ top: r.bottom + 6, left: r.left });
-  };
+  const tip = useHoverTip(
+    <dl>
+      <dt>Input</dt>
+      <dd>{fmtTokens(input)}</dd>
+      <dt>Output</dt>
+      <dd>{fmtTokens(output)}</dd>
+      <dt>Cache creation</dt>
+      <dd>{fmtTokens(cacheCreation)}</dd>
+      <dt>Cache read</dt>
+      <dd>{fmtTokens(cacheRead)}</dd>
+      <dt>Total (excl. cache read)</dt>
+      <dd>{fmtTokens(tokens)}</dd>
+    </dl>,
+    { placement: 'below', className: 'hover-tip-metrics hover-tip-token' },
+  );
 
   // The token stat is underlined (on hover shows detailed stats), but if we concat
   // the string inline we get two fragments with their own dotted underline rendering.
@@ -303,31 +310,9 @@ function TokenTooltip({
   const tokenStat = `${fmtTokens(tokens)} tokens`;
 
   return (
-    <span
-      className="peek-stat token-stat"
-      ref={triggerRef}
-      onMouseEnter={show}
-      onMouseLeave={() => setPos(null)}
-    >
+    <span className="peek-stat token-stat" {...tip.triggerProps}>
       {tokenStat}
-      {pos &&
-        createPortal(
-          <div className="token-tooltip" style={{ top: pos.top, left: pos.left }} role="tooltip">
-            <dl>
-              <dt>Input</dt>
-              <dd>{fmtTokens(input)}</dd>
-              <dt>Output</dt>
-              <dd>{fmtTokens(output)}</dd>
-              <dt>Cache creation</dt>
-              <dd>{fmtTokens(cacheCreation)}</dd>
-              <dt>Cache read</dt>
-              <dd>{fmtTokens(cacheRead)}</dd>
-              <dt>Total (excl. cache read)</dt>
-              <dd>{fmtTokens(tokens)}</dd>
-            </dl>
-          </div>,
-          document.body,
-        )}
+      {tip.tip}
     </span>
   );
 }

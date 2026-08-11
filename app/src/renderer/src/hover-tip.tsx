@@ -7,16 +7,21 @@ import { createPortal } from 'react-dom';
 // second on most desktops, unannounced), and its box is the platform's, so it
 // lands as a pale system rectangle in the middle of a themed dark UI.
 //
-// It is portaled and position:fixed like .loc-tooltip / .token-tooltip in
-// styles.css, so a scrolling or clipping ancestor can never cut it off, but it
-// is deliberately plainer than either: one short line on a flat chip, the shape
-// GitHub's tooltips have. What it adds over those two is a delay we set.
+// It is portaled and position:fixed, so a scrolling or clipping ancestor can
+// never cut it off. The default shape is one short line on a flat chip, the
+// GitHub tooltip shape, sitting to the right of its control and vertically
+// centered on it (`placement: 'right'`, the nav rail's shape); passing
+// `placement: 'below'` instead sits it under the control's left edge, for a
+// wider dl/dt/dd body such as a stat breakdown (and `estimatedHeight` flips it
+// above the control when there isn't room below).
 export const HOVER_TIP_DELAY = 150;
-// The space between the control and the chip. Small on purpose: the tip has no
-// arrow, so what ties it to its control is sitting right next to it.
+// The space between the control and the tip. Small on purpose for the default
+// chip shape, which has no arrow: what ties it to its control is sitting right
+// next to it.
 export const HOVER_TIP_GAP = 8;
 
 type Pos = { top: number; left: number };
+type Placement = 'right' | 'below';
 
 // Returned by useHoverTip: spread `triggerProps` on the control, render `tip`
 // anywhere inside it (it portals to <body> regardless), and call `hide` from
@@ -40,16 +45,29 @@ export type HoverTip<E extends HTMLElement, A extends HTMLElement> = {
   hide: () => void;
 };
 
-// One line of plain text: a tip that wants a paragraph is a tip for a control
-// that wants a label.
+// A short line of text for the default `right` placement; a dl/dt/dd
+// breakdown (or anything else) is fine for `below`, which has room for it.
 export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends HTMLElement = HTMLElement>(
-  text: string,
-  { delay = HOVER_TIP_DELAY, gap = HOVER_TIP_GAP }: { delay?: number; gap?: number } = {},
+  content: React.ReactNode,
+  {
+    delay = HOVER_TIP_DELAY,
+    gap,
+    placement = 'right',
+    // Only meaningful with `placement: 'below'`: if the tip's actual height
+    // would push it past the bottom of the viewport, flip it above the
+    // control instead. Left undefined, the tip never flips.
+    estimatedHeight,
+    // Extra class(es) on the portaled card, for a variant that needs its own
+    // background/border tint (e.g. a stat card living in an orange-tinted vs.
+    // a neutral panel).
+    className,
+  }: { delay?: number; gap?: number; placement?: Placement; estimatedHeight?: number; className?: string } = {},
 ): HoverTip<E, A> {
   const ref = useRef<E>(null);
   const anchorRef = useRef<A>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pos, setPos] = useState<Pos | null>(null);
+  const g = gap ?? (placement === 'below' ? 6 : HOVER_TIP_GAP);
 
   const hide = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -67,11 +85,18 @@ export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends
       // Measured when the tip appears rather than when the pointer arrived: the
       // control may have moved (a rail reorder, a scroll) during the delay.
       const r = (anchorRef.current ?? ref.current)?.getBoundingClientRect();
-      // To the control's right, centered on it: every caller so far is in the
-      // left nav rail, where there is nothing to the left to sit over.
-      if (r) setPos({ top: r.top + r.height / 2, left: r.right + gap });
+      if (!r) return;
+      if (placement === 'below') {
+        const below = r.bottom + g;
+        const flip = estimatedHeight != null && below + estimatedHeight > window.innerHeight;
+        setPos({ top: flip ? r.top - estimatedHeight! - g : below, left: r.left });
+      } else {
+        // To the control's right, centered on it: the default shape, for the
+        // left nav rail, where there is nothing to the left to sit over.
+        setPos({ top: r.top + r.height / 2, left: r.right + g });
+      }
     }, delay);
-  }, [delay, gap]);
+  }, [delay, g, placement, estimatedHeight]);
 
   return {
     triggerProps: { ref, onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide },
@@ -80,8 +105,12 @@ export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends
     tip:
       pos &&
       createPortal(
-        <div className="hover-tip" role="tooltip" style={{ top: pos.top, left: pos.left }}>
-          {text}
+        <div
+          className={`hover-tip${placement === 'below' ? ' hover-tip-below' : ''}${className ? ` ${className}` : ''}`}
+          role="tooltip"
+          style={{ top: pos.top, left: pos.left }}
+        >
+          {content}
         </div>,
         document.body,
       ),

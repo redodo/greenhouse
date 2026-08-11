@@ -8,7 +8,10 @@ import { agoText, exactText } from './time-ago';
 // sandbox image's baked-in Claude Code CLI is behind npm's published `latest`
 // (orchestrator/src/claude-version.js) and, when it is, a button to rebuild
 // the image. Same hover-popover shape as UsageBars — a quiet rail icon at
-// rest, detail on hover — so the two widgets read as one family.
+// rest, detail on hover — so the two widgets read as one family. No `title`
+// alongside it: the popover already names and explains this control on the
+// same hover, and a browser tooltip stacked on top of it would just be a
+// second, slower-appearing one saying less.
 export default function ClaudeCodeUpdate(): React.ReactElement {
   const [status, setStatus] = useState<ClaudeUpdateStatus | null>(null);
   const [hover, setHover] = useState(false);
@@ -59,7 +62,6 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
     <div
       className={`rail-item rail-claude-update state-${railState}`}
       ref={ref}
-      title="Claude Code version"
       onMouseEnter={showPopover}
       onMouseLeave={hidePopover}
     >

@@ -1369,6 +1369,10 @@ export default function App(): React.ReactElement {
   // Add project is the one rail item with no label under it (it is deliberately
   // smaller than a project, see .rail-add), so its tip is what names it.
   const addTip = useHoverTip('Add project');
+  const logoTip = useHoverTip<HTMLDivElement>('Greenhouse');
+  const configTip = useHoverTip(
+    `${tokenOk ? 'Configuration' : 'No valid Claude token — open Claude login'} (Ctrl/⌘-click or middle-click to open in a new window)`,
+  );
   // The sidebar highlight tracks `selected` urgently; the detail pane renders
   // off a deferred copy so the (heavy) RequestDetail re-render doesn't block the
   // highlight paint. While they differ, we're mid-switch → show a loading hint.
@@ -1379,8 +1383,9 @@ export default function App(): React.ReactElement {
   return (
     <div className="layout">
       <nav className="nav-rail">
-        <div className="rail-logo" title="Greenhouse">
+        <div className="rail-logo" {...logoTip.triggerProps}>
           <LogoIcon />
+          {logoTip.tip}
         </div>
         <div className="rail-projects" ref={railProjectsRef}>
           {projectList.map((p) => (
@@ -1439,10 +1444,9 @@ export default function App(): React.ReactElement {
             same tinted-icon + dot treatment as ClaudeCodeUpdate's rail state. */}
         <button
           className={`rail-item rail-config${tokenOk ? '' : ' needs-login'}`}
-          title={`${
-            tokenOk ? 'Configuration' : 'No valid Claude token — open Claude login'
-          } (Ctrl/⌘-click or middle-click to open in a new window)`}
+          {...configTip.triggerProps}
           onClick={(e) => {
+            configTip.hide();
             if (e.ctrlKey || e.metaKey) window.api.openConfigWindow();
             else setShowConfig(true);
           }}
@@ -1455,6 +1459,7 @@ export default function App(): React.ReactElement {
             <GearIcon />
           </span>
           <span className="rail-label">Config</span>
+          {configTip.tip}
         </button>
       </nav>
 

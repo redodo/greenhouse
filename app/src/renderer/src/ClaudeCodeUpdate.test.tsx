@@ -15,15 +15,18 @@ function installApi(status: ClaudeUpdateStatus, updateResult?: ClaudeUpdateStatu
   return api;
 }
 
+function widget(): HTMLElement {
+  return document.querySelector('.rail-claude-update') as HTMLElement;
+}
+
 async function hoverWidget() {
-  const widget = screen.getByTitle('Claude Code version');
-  await userEvent.hover(widget);
+  await userEvent.hover(widget());
 }
 
 // The rail icon is decorative (aria-hidden), so assert the state class the
 // widget carries — it's what picks both the glyph and its color.
 function railState(): string | undefined {
-  return [...screen.getByTitle('Claude Code version').classList].find((c) => c.startsWith('state-'));
+  return [...widget().classList].find((c) => c.startsWith('state-'));
 }
 
 describe('ClaudeCodeUpdate', () => {

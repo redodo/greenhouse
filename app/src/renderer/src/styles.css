@@ -1471,10 +1471,54 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* On light themes that same step-lighter surface sits too close to the panels
    it floats over to read as a chip at all, so the tip inverts instead, the way
-   GitHub's does on light: the foreground colour becomes the fill. */
-[data-mode='light'] .hover-tip {
+   GitHub's does on light: the foreground colour becomes the fill. A metrics
+   card keeps its own tint below instead, since that's chosen to match the
+   surface it reports on, not to separate from it. */
+[data-mode='light'] .hover-tip:not(.hover-tip-metrics) {
   background: var(--text);
   color: var(--bg);
+}
+/* `placement: 'below'` (a stat breakdown under its trigger) isn't centered on
+   the trigger, so it doesn't want the right-placement centering transform. */
+.hover-tip-below {
+  transform: none;
+}
+/* The two dl/dt/dd stat breakdowns (ActivityPane's token tooltip, CodebaseTree's
+   per-row LOC tooltip) share this shape and only differ in the tint below, which
+   each picks to match the surface it reports on. */
+.hover-tip-metrics {
+  max-width: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.hover-tip-metrics dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 12px;
+  row-gap: 3px;
+}
+.hover-tip-metrics dt {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.hover-tip-metrics dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.hover-tip-token {
+  background: var(--activity-bg2);
+  border: 1px solid var(--activity-border);
+}
+.hover-tip-loc {
+  background: var(--panel2);
+  border: 1px solid var(--border);
 }
 @keyframes hover-tip-in {
   from {
@@ -4292,38 +4336,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-decoration: underline dotted var(--activity-border);
   text-underline-offset: 2px;
   cursor: default;
-}
-.token-tooltip {
-  position: fixed;
-  z-index: 70; /* above the activity sheet (50) / preview modal (60) */
-  pointer-events: none;
-  background: var(--activity-bg2);
-  border: 1px solid var(--activity-border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-}
-.token-tooltip dl {
-  margin: 0;
-  display: grid;
-  grid-template-columns: auto auto;
-  column-gap: 12px;
-  row-gap: 3px;
-}
-.token-tooltip dt {
-  font-size: 12px;
-  /* same color as the box's own "Agent worked" header text */
-  color: var(--text);
-  white-space: nowrap;
-}
-.token-tooltip dd {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  /* same color as "X tokens" and the other peek-open stats */
-  color: var(--muted);
-  text-align: right;
-  white-space: nowrap;
 }
 .peek-body {
   padding: 6px 12px 0; /* bottom gap comes from ::after (flex-end eats padding-bottom) */
@@ -8232,38 +8244,6 @@ code {
   color: var(--text);
 }
 
-/* Same portaled hover card as .token-tooltip, in the neutral panel palette
-   (this sits over the sidebar, not the activity box's orange chrome). */
-.loc-tooltip {
-  position: fixed;
-  z-index: 70;
-  pointer-events: none;
-  background: var(--panel2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-}
-.loc-tooltip dl {
-  margin: 0;
-  display: grid;
-  grid-template-columns: auto auto;
-  column-gap: 12px;
-  row-gap: 3px;
-}
-.loc-tooltip dt {
-  font-size: 12px;
-  color: var(--text);
-  white-space: nowrap;
-}
-.loc-tooltip dd {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--muted);
-  text-align: right;
-  white-space: nowrap;
-}
 
 /* Codebase tab: main-pane file viewer -------------------------------------- */
 .codebase-file {
