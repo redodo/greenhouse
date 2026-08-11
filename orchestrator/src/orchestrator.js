@@ -5659,6 +5659,45 @@ export class Orchestrator extends EventEmitter {
     return row;
   }
 
+  // Same shape as `listTasks().map(appTaskRow)`, but never reads the bytes
+  // appTaskRow throws away: activity_log isn't selected at all, and
+  // request_text/pending_payload are selected under the same CASE a row's
+  // lifecycle would keep them for, so SQLite skips the other rows' TEXT
+  // payloads on disk instead of materialising and then discarding them (the
+  // 26.8 MB of a 349-row/85.9 MB install that plain `SELECT *` was paying for
+  // on every listTasks call — see the request this landed for). The column
+  // list is built from PRAGMA table_info rather than hand-listed, because
+  // `SELECT *`'s order is the table's actual on-disk column order, and that
+  // is NOT the fresh CREATE TABLE text's order on any DB old enough to have
+  // picked up a column via the ALTER-TABLE migrations below (they always
+  // append) — e.g. `scroll_top`/`tip`, added after the columns around them
+  // in the schema comment. Reading it from the DB itself is the only way to
+  // reproduce `SELECT *`'s order on a real, migrated install. The delete loop
+  // below is appTaskRow's own off-lifecycle check (not a null check, since a
+  // conditional column can be legitimately null while still on its
+  // lifecycle, e.g. a CLARIFYING row whose pending_payload hasn't been
+  // written yet) so the two stay identical by construction.
+  listAppTaskRows() {
+    if (!this._appTaskRowsSql) {
+      const cols = this.db.prepare(`PRAGMA table_info(task)`).all().map((c) => c.name);
+      const selected = cols
+        .filter((c) => c !== 'activity_log')
+        .map((c) => {
+          if (c === 'request_text') return `CASE WHEN lifecycle = 'DRAFT' THEN request_text END AS request_text`;
+          if (c === 'pending_payload') return `CASE WHEN lifecycle = 'CLARIFYING' THEN pending_payload END AS pending_payload`;
+          return c;
+        });
+      this._appTaskRowsSql = `SELECT ${selected.join(', ')} FROM task ORDER BY created_at DESC`;
+    }
+    const rows = this.db.prepare(this._appTaskRowsSql).all();
+    for (const row of rows) {
+      for (const [field, lifecycle] of Object.entries(APP_ROW_LIFECYCLE)) {
+        if (row.lifecycle !== lifecycle) delete row[field];
+      }
+    }
+    return rows;
+  }
+
   // Every `task:updated` goes out through here, and it is a **partial row**: the
   // whole row minus the BULK_TASK_FIELDS columns that haven't changed since the
   // last one we sent for this task. Consumers merge it into the row they already

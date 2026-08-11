@@ -527,5 +527,9 @@ export function openDb(dbPath) {
   // request.created) was ripped out as unused — drop any table a
   // pre-existing DB already created for it.
   db.exec('DROP TABLE IF EXISTS metric_event;');
+  // Same proof-of-concept also created error_event; dropping it here was
+  // missed when the feature was ripped out, so a pre-existing DB has been
+  // carrying it ever since.
+  db.exec('DROP TABLE IF EXISTS error_event;');
   return db;
 }

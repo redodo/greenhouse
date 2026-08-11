@@ -4,7 +4,8 @@
 // each event into the row it already holds. Megabytes per event otherwise, to say
 // that `head_commit` moved.
 //
-// On top of that, appTaskRow decides what an app-facing row may contain at all:
+// On top of that, appTaskRow (and listAppTaskRows, its bulk-query sibling used
+// for the list itself) decides what an app-facing row may contain at all:
 // `activity_log` never (the app asks getActivity for it) and `request_text` only
 // for a DRAFT (the only surface that renders it). That's the launch path too —
 // `listTasks` is one reply holding every request in the install — so this pins the
@@ -88,7 +89,7 @@ test('what the app is handed drops the columns it cannot use, in the list and in
   orch.updateTask(working, { pending_payload: JSON.stringify({ reply: SHOT }) });
   orch.updateTask(asking, { pending_payload: JSON.stringify({ questions: [{ text: 'which?' }] }) });
 
-  const rows = orch.listTasks().map((t) => orch.appTaskRow(t));
+  const rows = orch.listAppTaskRows();
   const row = (id) => rows.find((r) => r.id === id);
   assert.equal('request_text' in row(working), false);
   assert.equal('activity_log' in row(working), false);
