@@ -11,7 +11,7 @@ import type { Account } from './env';
 // which setup-token account to run under at creation time (see
 // NewRequestWindow). A 'login' account (from "Sign in for real usage data"
 // below) is a full `claude auth login` — carries `user:profile`, so the usage
-// widget (UsageBars.tsx) can show real numbers instead of usage.js's
+// widget (UsageBars.tsx) can show real numbers instead of claude-usage.js's
 // SCOPE_ERROR message, but is never offered to a task (its broader-than-
 // inference scope has no business inside a sandboxed container).
 export default function ClaudeLogin(): React.ReactElement {

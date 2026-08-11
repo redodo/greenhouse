@@ -15,7 +15,7 @@ export type TokenStatus = {
 };
 
 // One subscription usage-limit bucket (5h session / weekly) —
-// see orchestrator/src/usage.js. null when the underlying data isn't
+// see orchestrator/src/claude-usage.js. null when the underlying data isn't
 // available (no matching bucket in the response, or the endpoint hasn't
 // been fetched yet).
 export type UsageBucket = { utilization: number; resetsAt: number | null };
@@ -41,9 +41,9 @@ export type ClaudeUpdateStatus = {
 // One authenticated Claude subscription. Never carries a raw token/accessToken/
 // refreshToken. `type` is 'setup-token' (a `claude setup-token`, inference-only —
 // the only kind that can run a task, see orchestrator's tokenForTask) or 'login'
-// (a full `claude auth login`, carries `user:profile` so usage.js can show real
-// numbers — see orchestrator/src/oauth.js). Older accounts predate the field and
-// are always 'setup-token'.
+// (a full `claude auth login`, carries `user:profile` so the usage endpoint can
+// show real numbers — see orchestrator/src/claude-usage.js). Older accounts
+// predate the field and are always 'setup-token'.
 export type Account = {
   id: string;
   label: string;
@@ -899,7 +899,7 @@ declare global {
       listAccounts(): Promise<Account[]>;
       addAccount(label: string, token: string): Promise<Account[]>;
       removeAccount(id: string): Promise<Account[]>;
-      usageStatus(): Promise<UsageStatus>;
+      usageStatus(): Promise<UsageStatus | null>;
       refreshUsage(): Promise<UsageStatus>;
       claudeUpdateStatus(): Promise<ClaudeUpdateStatus>;
       updateClaudeCode(): Promise<ClaudeUpdateStatus>;

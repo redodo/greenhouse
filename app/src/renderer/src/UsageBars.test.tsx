@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import UsageBars from './UsageBars';
 import type { UsageStatus } from './env';
 
-// Mirrors the exact string orchestrator/src/usage.js's fetchUsage() throws for a 403 —
+// Mirrors the exact string orchestrator/src/claude-usage.js's fetchUsage() throws for a 403 —
 // kept in sync manually since the two live in separate packages/processes.
 const SCOPE_ERROR = 'Usage limits require a full account login (not available with a setup-token)';
 

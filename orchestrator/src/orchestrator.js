@@ -23,9 +23,8 @@ import {
   extractUrl,
 } from './token.js';
 import { readAccounts, writeAccounts, newAccountId, publicAccount } from './accounts.js';
-import { fetchUsage } from './usage.js';
+import { usageAccount, usageForAccount } from './claude-usage.js';
 import { fetchLatestClaudeVersion } from './claude-version.js';
-import { refreshLogin } from './oauth.js';
 import { readSettings, writeSettings } from './settings.js';
 import { readChecksConfig, hasChecksConfig } from './checks.js';
 import { modelDisplayName } from './model-name.js';
@@ -527,12 +526,13 @@ export class Orchestrator extends EventEmitter {
     this._prLists = new Map();
     // Lazily set by mcpServerDir() the first time a container is started.
     this._mcpServerSnapshotDir = null;
-    // Cached subscription usage limits (5h/weekly) for the
-    // default account — see refreshUsage()/usage.js. Populated on start() and
-    // refreshed on a timer, so a fresh renderer window gets the last-known
-    // values immediately from getUsage() instead of waiting on a network round
-    // trip.
-    this.usage = { fetchedAt: null, session: null, week: null, error: null };
+    // Cached subscription usage limits (5h/weekly) for the default account —
+    // see refreshUsage()/claude-usage.js. Populated on start() and refreshed on
+    // a timer, so a fresh renderer window gets the last-known values
+    // immediately from getUsage() instead of waiting on a network round trip.
+    // `null` until the first fetch answers; UsageBars.tsx renders that as the
+    // same "not yet fetched" state it starts in.
+    this.usage = null;
     // Cached Claude Code CLI version-freshness check (installed-in-image vs.
     // npm's `latest`) — same cache-then-poll shape as `usage` above, see
     // refreshClaudeUpdate()/claude-version.js.
@@ -3545,56 +3545,20 @@ export class Orchestrator extends EventEmitter {
     this.refreshUsage(); // new/changed account → don't wait for the poll timer
   }
 
-  // ---- usage limits (subscription 5h/weekly, usage.js) --------------------
+  // ---- usage limits (subscription 5h/weekly, claude-usage.js) --------------
   //
   // Polled on a timer (start()/stop()) and refreshed on demand (accounts
-  // changing, or the sidebar's manual refresh). Prefers a 'login' account if
-  // one exists — it's the only kind that can actually return real numbers
-  // (see usage.js's SCOPE_ERROR) — else falls back to the first account (same
-  // "first account" convention as getTokenStatus()/tokenForTask(), just
-  // lower-priority here than a login account). A setup-token-only setup still
-  // hits SCOPE_ERROR, which is the correct, honest outcome. Never throws: a
-  // failure (no account, network, unrecognized response) is stored as
-  // `this.usage.error` and the last-known good buckets are kept as-is so the
-  // UI can show stale-but-real numbers rather than blanking out.
+  // changing, or the sidebar's manual refresh). Which account is asked, the
+  // token refresh that keeps a 'login' account usable and the never-throw
+  // contract all live in claude-usage.js; what stays here is the cached state
+  // and the event that carries it to the renderer. A token refreshed along the
+  // way is persisted quietly, without an accounts:updated on every poll.
   async refreshUsage() {
-    const account = this.accounts.find((a) => a.type === 'login') || this.accounts[0];
-    if (!account) {
-      this.usage = { ...this.usage, error: 'no Claude account configured' };
-      this.emit('usage:updated', this.usage);
-      return this.usage;
-    }
-    try {
-      const token = await this.getAccessToken(account);
-      this.usage = { ...(await fetchUsage(token)), error: null };
-    } catch (e) {
-      this.usage = { ...this.usage, error: (e && e.message) || String(e) };
-    }
+    this.usage = await usageForAccount(usageAccount(this.accounts), this.usage, {
+      onRefreshed: () => writeAccounts(this.config.accountsFile, this.accounts),
+    });
     this.emit('usage:updated', this.usage);
     return this.usage;
-  }
-
-  // A ready-to-use access token for `account`: a setup-token account's own
-  // stored token, unchanged (it's already long-lived); a 'login' account's
-  // accessToken, refreshed first via oauth.js's refreshLogin() if it's at/near
-  // expiry. Refreshed tokens are persisted back (quietly — no accounts:updated
-  // spam on every usage poll) so the next call reuses them rather than
-  // refreshing again. Throws LoginExpiredError (oauth.js) if the refresh_token
-  // itself is dead — refreshUsage surfaces that message as-is, distinct from a
-  // transient network failure.
-  async getAccessToken(account) {
-    if (!account) return '';
-    if ((account.type || 'setup-token') !== 'login') return account.token || '';
-    const EXPIRY_SKEW_MS = 60_000;
-    if (account.expiresAt && account.expiresAt - EXPIRY_SKEW_MS > now()) return account.accessToken || '';
-    const fresh = await refreshLogin({
-      refreshToken: account.refreshToken,
-      clientId: account.clientId,
-      scopes: account.scopes,
-    });
-    Object.assign(account, fresh);
-    writeAccounts(this.config.accountsFile, this.accounts);
-    return account.accessToken;
   }
 
   getUsage() {
@@ -3822,7 +3786,7 @@ export class Orchestrator extends EventEmitter {
   // the resulting {accessToken, refreshToken, expiresAt, scopes} straight out
   // of the scratch dir's .credentials.json (the same file+shape `claude auth
   // login` itself writes, under its `claudeAiOauth` key) and saves it as a new
-  // 'login'-type account (accounts.js) — oauth.js's refreshLogin() keeps it
+  // 'login'-type account (accounts.js) — claude-usage.js's refreshLogin() keeps it
   // alive going forward without ever spawning the CLI again. Emits
   // 'login:setup' events mirroring token:setup's phases.
   beginLogin({ label } = {}) {
