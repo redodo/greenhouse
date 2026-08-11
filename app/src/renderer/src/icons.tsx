@@ -459,6 +459,26 @@ export function IntegratedIcon(props: { className?: string }): React.ReactElemen
   );
 }
 
+// Compose box's "attach a file" glyph — a paperclip, for picking a file with the
+// file dialog instead of dropping or pasting one (comment-box.tsx).
+export function AttachIcon({ size = 15 }: { size?: number } = {}): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 11.5l-8.4 8.4a4.6 4.6 0 0 1-6.5-6.5l8.2-8.2a3 3 0 0 1 4.3 4.3l-8.2 8.2a1.5 1.5 0 0 1-2.1-2.1l7.4-7.4" />
+    </svg>
+  );
+}
+
 // Codebase tree's generic file glyph — a dog-eared page, for any file whose
 // extension doesn't map to a more specific icon below.
 export function FileIcon(): React.ReactElement {

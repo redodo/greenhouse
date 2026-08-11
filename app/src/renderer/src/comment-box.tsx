@@ -8,6 +8,7 @@ import { DrawingIcon } from './drawing';
 import { appendSuggestion, type SuggestionBase } from './suggestion';
 import { chordLabel } from './shortkey-list';
 import {
+  AttachIcon,
   BoldIcon,
   BulletListIcon,
   CodeIcon,
@@ -84,6 +85,9 @@ export default function CommentBox({
   const [tab, setTab] = useState<'write' | 'preview'>('write');
   const editor = useRef<RichTextCommands | null>(null);
   const drawing = useComposerDrawing(attach);
+  // The paperclip's file dialog: a hidden input the button clicks, so picking a
+  // file goes through the same addFiles a drop or a paste does.
+  const picker = useRef<HTMLInputElement | null>(null);
 
   const tools: Tool[] = [
     ...(suggestBase?.lines.length
@@ -154,6 +158,12 @@ export default function CommentBox({
       run: () => editor.current?.linePrefix('- [ ] '),
     },
     { sep: true },
+    {
+      id: 'attach',
+      title: 'Attach a file — an image or any file, alongside dropping or pasting one',
+      icon: <AttachIcon />,
+      run: () => picker.current?.click(),
+    },
     {
       id: 'drawing',
       title: 'Add a drawing — an Excalidraw scene attached to this message',
@@ -234,6 +244,17 @@ export default function CommentBox({
           </div>
         )}
       </div>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        className="cb-file-input"
+        // Reset the value so picking the same file twice in a row still fires.
+        onChange={(e) => {
+          attach.addFiles(e.target.files ?? []);
+          e.target.value = '';
+        }}
+      />
       <AttachmentStrip attach={attach} onOpenDrawing={drawing.open} />
       {drawing.modal}
     </>

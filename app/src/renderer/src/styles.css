@@ -7185,6 +7185,11 @@ tr.hunk.gap-only td {
   margin: 0 4px;
   background: var(--border);
 }
+/* The paperclip's file dialog is opened from the toolbar button, so its input is
+   never shown. */
+.cb-file-input {
+  display: none;
+}
 /* Preview: the same renderer a posted comment uses, so it isn't an
    approximation of the result — it is the result. */
 .cb-preview {

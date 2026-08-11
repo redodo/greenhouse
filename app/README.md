@@ -533,6 +533,11 @@ things its harness needs that a static one doesn't: Enter has to be dispatched
 the line, and its page links the same `@fontsource` faces `main.tsx` does —
 without them the emphasis the Preview half renders comes out at the fallback's
 only weight, so the capture couldn't show the two halves differing at all.
+`screenshot-attach-file.sh` reuses that same harness for the toolbar's
+**Attach a file** paperclip: since a native file dialog can't be driven
+headlessly, the pick is delivered the way Chromium delivers one, with
+`DOM.setFileInputFiles` on the box's own hidden input, and everything after it
+(the downscale, the attachment store, the strip) is the real path.
 `screenshot-file-rev.sh` drives one file sheet's own header — the
 revision selector on a task file (clone → the project's `main`) and the back
 control on the first sheet of a stack — writing `-open.png` / `-menu.png` /
