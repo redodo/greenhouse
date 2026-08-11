@@ -45,8 +45,16 @@ git -C "$HOSTREPO" add -A && git -C "$HOSTREPO" commit -q -m "second"
 echo "  host repo at $HOSTREPO ($(git -C "$HOSTREPO" rev-parse --short HEAD))"
 
 echo "== 2. run task container =="
+# `--userns keep-id` maps the container process to the host user's UID so it can
+# write $WORK, which a rootless podman just created as that user. It is
+# rootless-only ("keep-id is only supported in rootless mode"), and this script
+# also runs under the ROOTFUL podman nested inside a task container, which is
+# where an agent developing this repo runs it. There the process is already the
+# userns root that owns $WORK, so the mapping is both unavailable and needless.
+keepid=()
+[ "$(podman info --format '{{.Host.Security.Rootless}}')" = "true" ] && keepid=(--userns keep-id)
 podman run -d --name "$CTR" \
-  --userns keep-id \
+  "${keepid[@]}" \
   --network none \
   -e TASK_ID="$TASK_ID" -e BASE_BRANCH="$BASE" \
   -e AGENT_NAME="Greenhouse Agent" -e AGENT_EMAIL="agent@greenhouse.local" \

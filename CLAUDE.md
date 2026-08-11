@@ -158,6 +158,23 @@ sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
 podman system migrate
 ```
 
+**`podman` also works inside a task container**, so an agent developing this
+repo can really run the things this repo is about: `build.sh`, `demo.sh`, the
+`podman run`/`build`/`exec`/`pause` calls in `orchestrator/src/`, a project
+image. It comes from this repo's own
+[`.greenhouse/Containerfile`](./.greenhouse/Containerfile) (not the shared base
+image, which gives every project a dockerd instead) and needs nothing from the
+orchestrator: the task container is already `--privileged` for Docker-in-Docker,
+which covers nested podman too.
+
+It comes in **both modes**. As the agent (container-root) podman is **rootful**,
+which is the default and what most work wants. `podman unshare` and `--userns
+keep-id` are the two calls that mode declines, so anything about *rootless*
+behaviour, which is the mode the host runs, wants `su node -c 'podman …'`
+instead: the `node` user has the subuid/subgid grant and the fuse-overlayfs
+storage config for it. `demo.sh` runs under either, asking `podman info` which
+one it is in before passing `--userns keep-id`.
+
 ## Architecture
 
 ### Process topology

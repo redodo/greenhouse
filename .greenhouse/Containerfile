@@ -120,6 +120,84 @@ RUN npm install -g typescript@5 typescript-language-server bash-language-server@
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
+# podman, so a task working on this repo can run the thing this repo is about.
+# Greenhouse drives podman on the host (orchestrator/src/podman.js, lsp.js,
+# scc.js, and the scripts under orchestrator/sandbox/), and an agent asked to
+# verify any of that had nothing to run it with: an earlier task ended up pointing
+# a hand-installed podman at this sandbox's dockerd to exercise `countTree` at
+# all. Here rather than in the shared base image for the same reason as
+# everything else in this file: every project's agent already gets a dockerd it
+# is told about (prompts.js), so a second container runtime is this repo's own
+# toolchain rather than a general sandbox capability.
+#
+# Nested podman needs nothing from the orchestrator: the task container is
+# already `--privileged` for Docker-in-Docker (orchestrator.js's
+# ensureContainer), which covers it, and /dev/fuse is already there. Measured in
+# a task container: `podman run` 5.4s cold including the pull, `podman build`
+# 0.7s, the whole 2.01GB `greenhouse-agent` image built from
+# orchestrator/sandbox in 1m51s, plus exec/pause/unpause, `-p` publishing over
+# netavark, `--init`, bind mounts, and DNS + egress from a nested container.
+# Storage lands on the native `overlay` driver, overlay-on-overlay;
+# fuse-overlayfs is installed both as the fallback for a host whose own storage
+# won't allow that and as what the rootless mode below uses outright.
+#
+# What differs from the host: podman run as the agent is ROOTFUL, because the
+# agent is container-root, where the host's is rootless. Two corners of the API
+# answer differently there, `podman unshare` (which rootful has no use for: it is
+# already root in the only userns there is) and `--userns keep-id` (rejected
+# outright, so scripts/demo.sh asks which mode it is in first). The next block
+# sets the rootless mode up alongside it, for when that difference matters.
+#
+# Recommends are left out and the wanted ones named instead: netavark +
+# aardvark-dns are container networking and its DNS, catatonit backs `podman run
+# --init` (which this repo's own `podman run` passes), uidmap is
+# newuidmap/newgidmap and slirp4netns is rootless networking (see below). Of the
+# rest, `podman build` needs no buildah binary. 62MB all told (measured 61.6).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      podman netavark aardvark-dns catatonit fuse-overlayfs uidmap slirp4netns \
+    && rm -rf /var/lib/apt/lists/*
+
+# Rootless podman, as `su node -c 'podman …'`, for the parts of this repo that
+# only exist in that mode: `podman unshare` (podman.js's rmWorkspace), `--userns
+# keep-id` (scripts/demo.sh, orchestrator/src/scc.js's comment), and the
+# foreign-uid file ownership both of those are there to handle. It is the host's
+# own mode, so an agent can now check a change against it rather than reason
+# about it.
+#
+# This is the "userns setup" the host does once with `usermod --add-subuids`
+# (README.md): rootless podman maps its containers onto the subordinate UIDs
+# /etc/subuid grants. The image already inherits an entry from node:22-slim,
+# `node:100000:65536`, and it is exactly wrong here: those are HOST uids, and a
+# task container's own user namespace maps container uid 0 to the host user plus
+# container uids 1..65536 to that host user's subuid range. Asking for 100000+
+# inside it fails with `newuidmap: write to uid_map failed: Operation not
+# permitted`, so the grant has to name uids the namespace actually has.
+#
+# Which pins both ends of the range, and it is worth writing down because
+# neither failure names itself:
+#   * it has to reach 65534, or `apt-get` inside a rootless `podman build` dies
+#     with `setgroups 65534 failed - setgroups (22: Invalid argument)`: apt drops
+#     to `nobody` and that uid has to exist in the map. Anything shorter builds
+#     alpine images happily and fails on every debian one.
+#   * it may not contain node's own uid 1000, which podman rejects outright
+#     ("the specified mapping ... includes the user UID").
+# So: everything from 1 to 65536 except 1000, as the two lines /etc/subuid
+# already has the grammar for. It assumes the host granted the 65536 subuids
+# README.md asks for; a smaller grant wants a smaller range here, and says so
+# with that newuidmap error.
+#
+# The storage.conf is per-user on purpose: rootless can't have native overlay
+# here, and its own fallback is `vfs`, which copies every layer whole (a 2GB
+# image build becomes unusable). Naming fuse-overlayfs gets it overlay semantics
+# over /dev/fuse, which the task container already has. Rootful podman reads
+# /etc/containers/storage.conf instead and keeps native overlay.
+RUN printf 'node:1:999\nnode:1001:64536\n' > /etc/subuid \
+    && printf 'node:1:999\nnode:1001:64536\n' > /etc/subgid \
+    && install -d -o node -g node -m 0755 /home/node/.config/containers \
+    && printf '[storage]\ndriver = "overlay"\n\n[storage.options.overlay]\nmount_program = "/usr/bin/fuse-overlayfs"\n' \
+         > /home/node/.config/containers/storage.conf \
+    && chown node:node /home/node/.config/containers/storage.conf
+
 # app/'s own dependencies, installed here so that every task doesn't re-download
 # the same ~126MB of packages into its own clone. `bun install` in the clone
 # still has to run — /workspace is a bind mount created at container start, so

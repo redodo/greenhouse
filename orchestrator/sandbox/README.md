@@ -61,6 +61,16 @@ mount is writable), `--network none` (the stub needs no network), the host
 `.git` mounted `:ro` at `/origin.git`, and the workspace bind-mounted at
 `/workspace`.
 
+`demo.sh` also runs **inside a task container**, where an agent developing this
+repo can build the image and watch the guarantees hold without a host to run it
+on (podman comes from this repo's `.greenhouse/Containerfile`; see CLAUDE.md).
+Podman as the agent there is rootful, and rootful rejects `--userns keep-id`, so
+the script asks `podman info` which mode it is in and only passes the flag when
+rootless. It needs no equivalent when rootful, since the container process is
+already the user-namespace root that owns the bind mount. Running the script as
+`su node -c 'bash scripts/demo.sh'` takes the rootless branch instead, the same
+one a host takes.
+
 ## Real turn (`run-real-turn.sh`)
 
 Builds the image with Claude Code (`--build-arg INSTALL_CLAUDE=true`), mounts the
