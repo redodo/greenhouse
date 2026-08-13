@@ -52,6 +52,9 @@ describe('langFor', () => {
     expect(langFor('prod.tfvars')).toBe('hcl');
     expect(langFor('.terraform.lock.hcl')).toBe('hcl');
   });
+  it('maps .hurl files to the hurl grammar', () => {
+    expect(langFor('tests/api/happy_path.hurl')).toBe('hurl');
+  });
   it('maps svg to the xml grammar, like html', () => {
     expect(langFor('design/flow.svg')).toBe('xml');
   });
@@ -94,6 +97,43 @@ describe('highlightFencedCode (hcl)', () => {
     expect(out).toContain('hljs-subst'); // ${local.service_name}
     expect(out).toContain('hljs-number'); // 1
     expect(out).toContain('EOT'); // heredoc body survives
+  });
+});
+
+describe('highlightFencedCode (hurl)', () => {
+  const sample = [
+    '# a scenario',
+    'POST {{harness_url}}/test/status',
+    'Content-Type: application/json',
+    'X-Hub-Signature-256: sha256=6e36c45cbff7',
+    'file,fixtures/seed.json;',
+    'HTTP 202',
+    '[Captures]',
+    'id: jsonpath "$.id" toInt',
+    '[Asserts]',
+    'jsonpath "$[0].event" == "COMMENT"',
+    'header "Location" not exists',
+  ].join('\n');
+
+  it('highlights the request line, sections, captures and asserts', () => {
+    const out = highlightFencedCode(sample, 'hurl');
+    expect(out).toContain('hljs-comment');
+    expect(out).toContain('>POST<'); // method, its own keyword token
+    expect(out).toContain('hljs-link'); // the URL after it
+    expect(out).toContain('hljs-template-variable'); // {{harness_url}}
+    expect(out).toContain('hljs-section'); // [Captures] / [Asserts]
+    expect(out).toContain('hljs-attr'); // Content-Type: / id:
+    expect(out).toContain('hljs-built_in'); // jsonpath / header / toInt
+    expect(out).toContain('hljs-keyword'); // HTTP, not, exists
+    expect(out).toContain('hljs-meta'); // file,…; oneline body
+    expect(out).toContain('>202<'); // status number
+  });
+
+  it('leaves a header value alone rather than tokenising fragments of it', () => {
+    // `sha256` is a real Hurl query and `6e36` parses as a number, but inside a
+    // header value both are just literal text — the whole value is one string.
+    const out = highlightFencedCode(sample, 'hurl');
+    expect(out).toContain('<span class="hljs-string">sha256=6e36c45cbff7</span>');
   });
 });
 
