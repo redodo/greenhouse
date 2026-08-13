@@ -75,7 +75,7 @@ function makeTree() {
 
 // A container-mode manager (config.lspHost off) over a real tree, with `image`
 // supplied the way the Orchestrator supplies it: an async thunk.
-function makeManager(hostDir, image, { lspImageWaitMs } = {}) {
+function makeManager(hostDir, image) {
   const command = [process.execPath, STUB, '--serve', JSON.stringify({ refs: [['src/util.js', 0], ['src/main.js', 1]] })];
   const events = [];
   const orch = { getConfig: () => ({ settings: {} }), emit: (name, data) => events.push({ name, ...data }) };
@@ -83,7 +83,6 @@ function makeManager(hostDir, image, { lspImageWaitMs } = {}) {
     lspHost: false,
     image: 'greenhouse-agent:real',
     imageDir: null, // no Containerfile to hash → ensureImage skipped, like a packaged deploy
-    lspImageWaitMs,
   });
   const source = {
     key: 'task:t1',
@@ -147,28 +146,67 @@ test('the same image reuses the running container', async () => {
   await manager.close(source);
 });
 
-test('an image that is still building is reported, not substituted with the base image', async () => {
-  // Resolving can mean *building* the derived image, which takes minutes. A peek
-  // must never sit behind that — but it must not index with the base image
-  // either: no language server lives there, so the answer would be a wrong "not
-  // installed" about a project that installs one. Say what we're waiting on, once.
+test('a peek waits out an image that is still building, streaming its log', async () => {
+  // Resolving can mean *building* the derived image, which takes minutes. The
+  // peek waits for it rather than failing — the alternative is telling the human
+  // to click the same identifier again later — and it must not index with the base
+  // image either: no language server lives there, so the answer would be a wrong
+  // "not installed" about a project that installs one. While it waits, the build's
+  // own log goes to the sheet.
   ctl.reset();
   const hostDir = makeTree();
-  const building = new Promise((resolve) => setTimeout(() => resolve('greenhouse-agent:real-project-slow'), 2000));
-  const { manager, source, events } = makeManager(hostDir, () => building, { lspImageWaitMs: 50 });
+  let log;
+  const building = new Promise((resolve) => {
+    setTimeout(() => log('STEP 1/2: FROM greenhouse-agent:real'), 50);
+    setTimeout(() => log('STEP 2/2: RUN npm install -g pyright'), 100);
+    setTimeout(() => resolve('greenhouse-agent:real-project-slow'), 600);
+  });
+  const { manager, source, events } = makeManager(hostDir, ({ onLog }) => {
+    log = onLog;
+    return building;
+  });
 
   const res = await manager.query(source, QUERY);
-  assert.equal(res.status, 'error');
-  assert.match(res.reason, /image is still building/);
-  assert.equal(ctl.runs().length, 0, 'no container started against a serverless base image');
-  assert.ok(
-    events.some((e) => e.phase === 'image'),
-    'the sheet is told it is waiting on the image',
+  assert.equal(res.status, 'ok', res.reason);
+  assert.deepEqual(
+    ctl.runs().map((a) => a[a.length - 2]),
+    ['greenhouse-agent:real-project-slow'],
+    'the container runs the image the build produced, never the serverless base',
   );
-  // …and it gives up in one go: no second and third launch for the same answer.
+  const built = events.filter((e) => e.phase === 'image' && e.log);
+  assert.ok(built.length, events.map((e) => e.phase).join(','));
+  assert.match(built.at(-1).log, /RUN npm install -g pyright/);
+  // The build is not the lookup being slow, so it doesn't eat the lookup's own
+  // patience: no retry phase, and a real answer at the end of it.
   assert.ok(!events.some((e) => e.phase === 'retry'), events.map((e) => e.phase).join(','));
   await manager.close(source);
   await building;
+});
+
+test("the wait for a build comes off the lookup's deadline instead of out of it", async () => {
+  // A lookup is bounded (QUERY_DEADLINE_MS) so a pathological server can't spin
+  // the sheet forever — but a build is minutes of work that isn't the lookup being
+  // slow, so the container start and handshake that follow one keep the patience
+  // they'd have had on a warm image.
+  ctl.reset();
+  const hostDir = makeTree();
+  const { manager, source } = makeManager(
+    hostDir,
+    () => new Promise((resolve) => setTimeout(() => resolve('greenhouse-agent:real-project-slow'), 300)),
+  );
+  const extended = [];
+  const deadline = {
+    at: Date.now() + 90_000,
+    get passed() { return Date.now() > this.at; },
+    get left() { return this.at - Date.now(); },
+    extend(ms) { extended.push(ms); this.at += ms; },
+  };
+
+  await manager._resolveContainer(source, deadline);
+
+  assert.equal(extended.length, 1);
+  assert.ok(extended[0] >= 250, `extended by ${extended[0]}ms`);
+  await manager.close(source);
 });
 
 test('an image that cannot be built at all reports the build error', async () => {

@@ -9029,6 +9029,35 @@ code {
 .lsp-msg .spinner {
   margin-left: 0;
 }
+/* The image build a peek is waiting on, streamed live (BuildLog in lsp-peek.tsx).
+   Full width of the sheet, a fixed height rather than the panel's — a build
+   prints far more than fits, and the box is a terminal-shaped window on its tail
+   rather than the whole log. Monospace, unwrapped, scrolled horizontally when a
+   line is long, since build output is column-aligned. */
+.lsp-build-log {
+  margin: 0 16px 12px;
+  padding: 8px 10px;
+  height: 200px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: pre;
+  tab-size: 4;
+}
+/* the inner <code> is there for the semantics, not for the inline-code chrome
+   (`code` carries a raised background and padding of its own) */
+.lsp-build-log code {
+  background: none;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font-size: inherit;
+}
 /* "no language server" — the setup walkthrough that replaces the one-liner when
    the gap is a fixable configuration one (LspSetupHelp in lsp-peek.tsx). */
 .lsp-setup {

@@ -111,11 +111,6 @@ export const config = {
   // the `.greenhouse/lsp.json` it commits next to the Containerfile line that
   // installs the binary (git.js's readProjectLspServers, LspManager#_registry).
   //
-  // How long a peek waits for its source's image to resolve before reporting that
-  // it's still being built. Resolving means building the project's derived image
-  // when nothing has built it yet, which takes minutes — the build continues in
-  // the background and the next peek picks it up (LspManager#_resolveImage).
-  lspImageWaitMs: Number(process.env.GREENHOUSE_LSP_IMAGE_WAIT_MS || 10_000),
   // When set (GREENHOUSE_LSP_HOST=1), language servers are spawned directly on the
   // host over the clone instead of in a container. Safe only for the human's own
   // trusted base-side code; used in dev/tests. Default off — production uses the

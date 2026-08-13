@@ -145,6 +145,31 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 // QUERY_DEADLINE_MS so a pathological server can't leave the sheet spinning
 // forever — every retry loop re-checks it.
 const QUERY_DEADLINE_MS = 90_000;
+
+// One lookup's slice of that budget, passed down as an object rather than as a
+// number so a wait that is *not the lookup being slow* can be taken off its
+// clock: building the project's image takes minutes (_prepareImage), and the
+// container start, the initialize handshake and the query itself that follow it
+// each deserve the same patience they'd have had on a warm image. Every timeout
+// downstream reads `.at`, so extending it once covers all of them at any depth.
+class Deadline {
+  constructor(ms) {
+    this.at = Date.now() + ms;
+  }
+
+  get passed() {
+    return Date.now() > this.at;
+  }
+
+  get left() {
+    return this.at - Date.now();
+  }
+
+  extend(ms) {
+    this.at += ms;
+  }
+}
+
 // A query that fails outright (server died mid-request, container vanished) is
 // retried from scratch — fresh session, fresh container if needed. The UI shows
 // "Lookup failed. Retrying…" with the error in between.
@@ -181,15 +206,13 @@ function missingServerBinary(err, server) {
     /failed to start:.*\bENOENT\b/i.test(msg);
   return missing ? server.command[0] : null;
 }
-// How long a lookup waits for a source's image to resolve before saying so and
-// giving up on *this* lookup. Resolving can mean *building* a project's derived
-// image (a repo whose `.greenhouse/Containerfile` no task has built yet), which
-// takes minutes — a peek must never sit behind that. The build keeps running in
-// the background (the Orchestrator memoizes it), so the next lookup gets the
-// image. Deliberately NOT a fall back to the base image: since no language
-// server lives there any more, indexing with it would answer "not installed"
-// about a project that installs the server perfectly well.
-const IMAGE_WAIT_MS = 10_000;
+// How much of a running image build's log the sheet is shown, and how often that
+// tail is pushed to it. A build prints thousands of lines and the box it lands in
+// is a scrollback of a dozen or so, so what's worth keeping is the tail; a build
+// that prints fast (an `apt-get`, an `npm install`) sends one message per flush
+// instead of one per line.
+const IMAGE_LOG_TAIL_LINES = 400;
+const IMAGE_LOG_FLUSH_MS = 300;
 // How long a source's container may sit with nothing asking it anything before
 // it's torn down (_touchIdle), when the Orchestrator isn't there to supply the
 // human's own setting (config.lspIdleTimeoutSec, Configuration → LSP settings).
@@ -544,12 +567,16 @@ export class LspManager {
     // replaying the recorded phase to a late joiner is what lets that peek say
     // "Starting container…" instead of an unexplained "Looking up…".
     this.phases = new Map();
+    // source.key -> the tail of the image build it is waiting on, and the timer
+    // that pushes that tail to the sheet. See _imageLog.
+    this.imageLogs = new Map();
+    this.imageLogTimers = new Map();
   }
 
   // Tell the UI what this source is doing right now. `phase` is a stable enum
   // the renderer maps to copy (see app/src/renderer/src/lsp-peek.tsx); `detail`
-  // carries the error text for the retry phases. Fire-and-forget: status is a
-  // nicety and must never break a lookup.
+  // carries the error text for the retry phases, and the build log for 'image'.
+  // Fire-and-forget: status is a nicety and must never break a lookup.
   _status(source, phase, detail) {
     const status = { phase, ...(detail || {}) };
     this.phases.set(source.key, status);
@@ -606,40 +633,111 @@ export class LspManager {
     return JSX_LANGID_OVERRIDES[extOf(filePath)] || this._langIdFor(source, filePath) || 'plaintext';
   }
 
-  // The image this source's LSP container runs. A project installs the language
-  // servers it wants by committing them into `.greenhouse/Containerfile`
-  // (container-sandbox.md §3) — the base image ships none — so the peek runs the
-  // project's *derived* image, the same one its agent works in.
+  // The image this source's LSP container runs, built if it isn't built yet: the
+  // base sandbox image, then the project's own derived image on top of it. A
+  // project installs the language servers it wants by committing them into
+  // `.greenhouse/Containerfile` (container-sandbox.md §3) — the base image ships
+  // none — so the peek runs that *derived* image, the same one its agent works in.
   //
-  // Resolving it is the Orchestrator's job (git + `podman build`) and can take
-  // minutes the first time, so it's bounded by IMAGE_WAIT_MS. Past that we say
-  // what we're waiting on rather than substituting an image that has no servers
-  // in it: the build carries on in the background, and the next peek gets it.
-  async _resolveImage(source) {
-    if (typeof source.image !== 'function') return source.image || this.config.image;
+  // The first build of it is a real `podman build` and takes minutes, and the peek
+  // **waits it out**: the alternative would be answering about an image that has
+  // no server in it, or telling the reviewer to come back later and try the same
+  // click again. So the wait is made legible instead — narrated as the 'image'
+  // phase, with the build's own log streaming to the sheet (_imageLog) — and the
+  // time it takes comes off this lookup's deadline, since a container start and a
+  // handshake that happen to follow a build deserve their usual patience.
+  //
+  // Serialized with every other launch for this source (_ensureContainer's chain),
+  // so the two queries of one peek wait on one build, and the build itself is
+  // shared with whatever else asked for the image (Orchestrator#projectImageFor).
+  async _prepareImage(source, deadline) {
+    const started = Date.now();
+    this._resetImageLog(source);
     this._status(source, 'image');
-    let timer;
+    const onLog = (line) => this._imageLog(source, line);
     try {
-      const resolving = source.image().then((image) => ({ image }), (error) => ({ error }));
-      const waited = new Promise((resolve) => {
-        timer = setTimeout(() => resolve({ pending: true }), this.config.lspImageWaitMs ?? IMAGE_WAIT_MS);
-      });
-      const outcome = await Promise.race([resolving, waited]);
-      if (outcome.image) return outcome.image;
-      // Neither outcome improves by trying again right now — a build takes
-      // minutes (and is still running), a broken `.greenhouse/Containerfile`
-      // needs a human — so mark it fatal and let the peek report it instead of
-      // spending the retry budget on two more container launches.
-      const err = new Error(
-        outcome.pending
-          ? "this project's image is still building — the language servers it installs aren't there yet; try again in a moment"
-          : `could not prepare this project's image: ${outcome.error?.message || outcome.error}`,
-      );
+      // Rebuild the sandbox image if its sources changed since it was last built,
+      // the same guard the task-container path uses (Orchestrator#ensureContainer).
+      // The LSP container `podman exec`s servers out of the image; if the image
+      // predates the LSP-server layer in the Containerfile, that exec exits 127
+      // ("typescript-language-server not found in $PATH"). A task created before
+      // this feature landed keeps its old image — nothing on the review peek path
+      // rebuilds it — so ensure it here before we depend on the servers being
+      // present. Skipped when imageDir doesn't point at a real Containerfile
+      // (packaged deployments that pre-build the image), matching the task path.
+      // Must come before the project image: that one is built FROM this one, and
+      // its cache key folds in this one's labels.
+      // Pass the SAME Claude Code pin the task path passes (settings'
+      // claudeCodeVersion, Orchestrator#claudeCodeVersion): it goes into the build
+      // as CLAUDE_CODE_VERSION, so building from here without it would reinstall
+      // the CLI as an unpinned `latest` — a review peek quietly undoing the version
+      // the task containers are pinned to. Read, never resolved: filling in a
+      // missing pin means a network fetch, which belongs on the task/update paths,
+      // not on a peek.
+      if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+        await ensureImage(this.config.image, this.config.imageDir, {
+          claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
+          onLog,
+        });
+      }
+      if (typeof source.image !== 'function') return source.image || this.config.image;
+      return await source.image({ onLog });
+    } catch (e) {
+      // A build that fails needs a human (a broken `.greenhouse/Containerfile`),
+      // and nothing about a second and third container launch would fix it — so
+      // mark it fatal and let the peek report it rather than spending the retry
+      // budget on the same failure twice more.
+      const err = new Error(`could not prepare this project's image: ${e?.message || e}`);
       err.fatal = true;
       throw err;
     } finally {
-      clearTimeout(timer);
+      deadline.extend(Date.now() - started);
+      this._resetImageLog(source);
     }
+  }
+
+  // Push the build's log to whoever is watching this source, as the tail of the
+  // output so far — a whole box each time, so a peek that opens mid-build renders
+  // the same thing as one that watched it from the first line.
+  //
+  // The first line goes out at once, so the box appears as soon as the build has
+  // anything to say; the flood that follows is coalesced into one message per
+  // IMAGE_LOG_FLUSH_MS, since a build prints far more lines than a reviewer can
+  // read (an `npm install` alone is thousands).
+  _imageLog(source, line) {
+    const text = String(line).replace(/\s+$/, '');
+    if (!text) return;
+    let buf = this.imageLogs.get(source.key);
+    if (!buf) {
+      buf = { lines: [], count: 0 };
+      this.imageLogs.set(source.key, buf);
+    }
+    buf.lines.push(text);
+    buf.count++;
+    if (buf.lines.length > IMAGE_LOG_TAIL_LINES) buf.lines.splice(0, buf.lines.length - IMAGE_LOG_TAIL_LINES);
+    if (this.imageLogTimers.has(source.key)) return; // the pending flush carries this line
+    this._flushImageLog(source);
+    const sent = buf.count;
+    const timer = setTimeout(() => {
+      this.imageLogTimers.delete(source.key);
+      if (this.imageLogs.get(source.key)?.count !== sent) this._flushImageLog(source);
+    }, IMAGE_LOG_FLUSH_MS);
+    timer.unref?.(); // narrating a build is never a reason to hold the process open
+    this.imageLogTimers.set(source.key, timer);
+  }
+
+  _flushImageLog(source) {
+    const buf = this.imageLogs.get(source.key);
+    if (buf?.lines.length) this._status(source, 'image', { log: buf.lines.join('\n') });
+  }
+
+  // Drop a build's log once it's over (either way), so the next phase's status
+  // carries no log and the sheet's box goes away with the build it belonged to.
+  _resetImageLog(source) {
+    const timer = this.imageLogTimers.get(source.key);
+    if (timer) clearTimeout(timer);
+    this.imageLogTimers.delete(source.key);
+    this.imageLogs.delete(source.key);
   }
 
   // (Re)start a source's idle countdown, after which its server processes and
@@ -682,9 +780,9 @@ export class LspManager {
   // the same as being able to exec into it. Poll until an actual `exec … true`
   // succeeds so the first thing we run inside it isn't the language server
   // gambling on the container being up.
-  async _awaitContainerReady(name, deadline) {
+  async _awaitContainerReady(name, until) {
     let lastErr = '';
-    while (Date.now() < deadline) {
+    while (Date.now() < until) {
       if (await isRunning(name).catch(() => false)) {
         const { code, err } = await run(['exec', name, 'true']);
         if (code === 0) return;
@@ -696,7 +794,7 @@ export class LspManager {
   }
 
   // Dedicated read-only LSP container for a source (production path). Runs the
-  // source's image (_resolveImage: the project's derived image where it has one,
+  // source's image (_prepareImage: the project's derived image where it has one,
   // so it carries whatever servers the project installed, else the base image);
   // mounts the source's tree read-only at /workspace/repo (source.hostDir: a
   // task's reviewed clone/materialized checkout, or a project's working tree /
@@ -711,7 +809,7 @@ export class LspManager {
   // it into `podman run --name <same name>` — the first wins, the other crashes
   // with "container name ... is already in use". Chaining makes the second peek
   // wait for the first launch and then just re-verify it, one `podman inspect`.
-  _ensureContainer(source, deadline = Date.now() + QUERY_DEADLINE_MS) {
+  _ensureContainer(source, deadline = new Deadline(QUERY_DEADLINE_MS)) {
     const prev = this.containerOps.get(source.key);
     const next = (prev ? prev.catch(() => {}) : Promise.resolve()).then(() =>
       this._resolveContainer(source, deadline),
@@ -724,30 +822,7 @@ export class LspManager {
   }
 
   async _resolveContainer(source, deadline) {
-    // Rebuild the sandbox image if its sources changed since it was last built,
-    // the same guard the task-container path uses (Orchestrator#ensureContainer).
-    // The LSP container `podman exec`s servers out of the image; if the image
-    // predates the LSP-server layer in the Containerfile, that exec exits 127
-    // ("typescript-language-server not found in $PATH"). A task created before
-    // this feature landed keeps its old image — nothing on the review peek path
-    // rebuilds it — so ensure it here before we depend on the servers being
-    // present. Skipped when imageDir doesn't point at a real Containerfile
-    // (packaged deployments that pre-build the image), matching the task path.
-    // Must come before _resolveImage: a project's derived image is built FROM
-    // this one, and its cache key folds in this one's labels.
-    // Pass the SAME Claude Code pin the task path passes (settings'
-    // claudeCodeVersion, Orchestrator#claudeCodeVersion): it goes into the build
-    // as CLAUDE_CODE_VERSION, so building from here without it would reinstall
-    // the CLI as an unpinned `latest` — a review peek quietly undoing the version
-    // the task containers are pinned to. Read, never resolved: filling in a
-    // missing pin means a network fetch, which belongs on the task/update paths,
-    // not on a peek.
-    if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-      await ensureImage(this.config.image, this.config.imageDir, {
-        claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
-      });
-    }
-    const image = await this._resolveImage(source);
+    const image = await this._prepareImage(source, deadline);
     // Reuse the container we already have only if it is *actually still there*,
     // and still running the image we just resolved. The reuse used to be
     // unconditional, which turned any container that died behind our back —
@@ -804,12 +879,12 @@ export class LspManager {
       ]);
       try {
         if (code !== 0) throw new Error(err || `podman run exited ${code}`);
-        await this._awaitContainerReady(name, Math.min(deadline, Date.now() + CONTAINER_READY_TIMEOUT_MS));
+        await this._awaitContainerReady(name, Math.min(deadline.at, Date.now() + CONTAINER_READY_TIMEOUT_MS));
         this.containers.set(source.key, { name, image });
         return name;
       } catch (e) {
         lastErr = e?.message || String(e);
-        if (attempt === CONTAINER_START_ATTEMPTS || Date.now() > deadline) break;
+        if (attempt === CONTAINER_START_ATTEMPTS || deadline.passed) break;
       }
     }
     throw new Error(`could not start LSP container: ${lastErr}`);
@@ -817,7 +892,7 @@ export class LspManager {
 
   // Launch the language server process for a source+language. Container by
   // default; host-side spawn over the tree when config.lspHost (dev/base).
-  async _spawnServer(source, server, deadline = Date.now() + QUERY_DEADLINE_MS) {
+  async _spawnServer(source, server, deadline = new Deadline(QUERY_DEADLINE_MS)) {
     if (this.config.lspHost) {
       return spawn(server.command[0], server.command.slice(1), {
         cwd: source.hostDir,
@@ -841,7 +916,7 @@ export class LspManager {
   // The map holds the in-flight promise so they all await one server launch.
   // The launch itself is retried — a failed exec usually means a container that
   // vanished, which the next attempt recreates.
-  _ensureSession(source, langId, deadline = Date.now() + QUERY_DEADLINE_MS) {
+  _ensureSession(source, langId, deadline = new Deadline(QUERY_DEADLINE_MS)) {
     let byLang = this.sessions.get(source.key);
     if (!byLang) { byLang = new Map(); this.sessions.set(source.key, byLang); }
     const existing = byLang.get(langId);
@@ -903,7 +978,7 @@ export class LspManager {
               },
               workspaceFolders: [{ uri: rootUri, name: 'clone' }],
             },
-            Math.max(1000, Math.min(INITIALIZE_TIMEOUT_MS, deadline - Date.now())),
+            Math.max(1000, Math.min(INITIALIZE_TIMEOUT_MS, deadline.left)),
           );
           client.notify('initialized', {});
           return { client, opened: new Set(), rootDir: this._rootDir(source), preopened: false };
@@ -926,7 +1001,7 @@ export class LspManager {
           // The overwhelmingly likely reason an exec+handshake failed is that the
           // container isn't there any more, so don't reuse it on the next try.
           this._dropContainer(source);
-          if (attempt === SERVER_START_ATTEMPTS || Date.now() > deadline) break;
+          if (attempt === SERVER_START_ATTEMPTS || deadline.passed) break;
           await delay(SERVER_START_RETRY_MS);
         }
       }
@@ -1101,7 +1176,7 @@ export class LspManager {
         const why = await session.client.errorOnLine(
           ur.uri,
           ur.range.start.line,
-          Math.min(deadline ?? Infinity, Date.now() + DIAG_WAIT_MS),
+          Math.min(deadline?.at ?? Infinity, Date.now() + DIAG_WAIT_MS),
         );
         return { loc: current, why };
       }
@@ -1243,8 +1318,8 @@ export class LspManager {
       const coldAndThin =
         thorough && countLocations(best) <= 1 && Date.now() - client.startedAt < INDEX_WARMUP_MS;
       if (!overlapped && !coldAndThin) return best;
-      if (attempt === REF_ATTEMPTS - 1 || Date.now() > deadline) return best;
-      await client.awaitQuiet(deadline); // wait out the load, however long it says it needs
+      if (attempt === REF_ATTEMPTS - 1 || deadline.passed) return best;
+      await client.awaitQuiet(deadline.at); // wait out the load, however long it says it needs
       await delay(REF_RETRY_MS);
     }
     return best;
@@ -1392,7 +1467,9 @@ export class LspManager {
     }
     // Everything below is bounded by this one deadline, so no combination of
     // container/server/query retries can leave the sheet spinning indefinitely.
-    const deadline = Date.now() + QUERY_DEADLINE_MS;
+    // The one wait it excludes is an image *build* (_prepareImage extends it by
+    // however long that took), which is minutes of work the sheet narrates.
+    const deadline = new Deadline(QUERY_DEADLINE_MS);
     // Say something before the first `await`. On a warm source the honest first
     // (and only) phase is "looking up" and the sheet shouldn't flash a startup
     // message it isn't waiting on; on a cold one — including when the hover
@@ -1421,7 +1498,7 @@ export class LspManager {
           return await this._queryOnce(source, langId, params, deadline);
         } catch (e) {
           lastErr = e instanceof Error ? e : new Error(String(e));
-          if (lastErr.fatal || Date.now() > deadline) break;
+          if (lastErr.fatal || deadline.passed) break;
         }
       }
       return { status: 'error', reason: this._failureReason(lastErr, langId) };
@@ -1544,6 +1621,7 @@ export class LspManager {
     }
     this.sources.delete(source.key);
     this.phases.delete(source.key);
+    this._resetImageLog(source);
   }
 
   // Tear down every session whose key starts with `prefix` except `keepKey` (the

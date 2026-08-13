@@ -538,6 +538,51 @@ describe('peek sheet', () => {
     expect(screen.queryByText('Indexing project…')).toBeNull();
   });
 
+  it("shows a project image build's log while it waits for it", async () => {
+    // The one wait long enough to be worth watching: a peek on a project whose
+    // image nothing has built yet waits out a real `podman build`, and the build's
+    // own output is what says how far along it is.
+    let emit: ((evt: { name: string; data: unknown }) => void) | null = null;
+    const api = installApi({
+      onEvent: vi.fn().mockImplementation((cb: (evt: { name: string; data: unknown }) => void) => {
+        emit = cb;
+        return () => {};
+      }),
+    });
+    api.lspQuery.mockImplementation(() => new Promise<LspResult>(() => {}));
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
+    const queryId = api.lspQuery.mock.calls[0][1].queryId as string;
+
+    // Before the build has printed anything there is nothing to show, only the
+    // phase — the box arrives with the output.
+    emit!({ name: 'lsp:status', data: { queryId, phase: 'image' } });
+    expect(await screen.findByText('Preparing project image…')).toBeTruthy();
+    expect(document.querySelector('.lsp-build-log')).toBeNull();
+
+    emit!({ name: 'lsp:status', data: { queryId, phase: 'image', log: 'STEP 1/2: FROM base' } });
+    expect(await screen.findByText('Building project image…')).toBeTruthy();
+    const box = document.querySelector('.lsp-build-log');
+    expect(box?.textContent).toBe('STEP 1/2: FROM base');
+
+    // Each message carries the whole tail, so the box replaces its contents.
+    emit!({
+      name: 'lsp:status',
+      data: { queryId, phase: 'image', log: 'STEP 1/2: FROM base\nSTEP 2/2: RUN install' },
+    });
+    await waitFor(() =>
+      expect(document.querySelector('.lsp-build-log')?.textContent).toContain('RUN install'),
+    );
+
+    // …and it goes away with the build: the next phase carries no log.
+    emit!({ name: 'lsp:status', data: { queryId, phase: 'container' } });
+    expect(await screen.findByText('Starting container…')).toBeTruthy();
+    expect(document.querySelector('.lsp-build-log')).toBeNull();
+  });
+
   it('names the clicked file\'s own extension in the no-server state', async () => {
     // The engine's 'no-server' answer carries only the extension, and the UI
     // writes the sentence — so the sentence has to follow the file clicked.

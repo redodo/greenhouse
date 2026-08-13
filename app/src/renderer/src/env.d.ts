@@ -105,6 +105,11 @@ export type LspStatus = {
     | 'retry';
   attempt?: number;
   error?: string;
+  // The tail of the image build this lookup is waiting on ('image'), as newline-
+  // separated lines, re-sent whole as it grows (LspManager#_imageLog). Present
+  // only while a build is actually running, so the sheet shows the log box for
+  // exactly as long as there is a build to watch.
+  log?: string;
 };
 // A peek lookup's answer (orchestrator/src/lsp.js LspManager#query), tagged so
 // each case carries only its own fields — no reading a location off a failure, or
@@ -126,7 +131,7 @@ export type LspResult =
   // extension.
   | { status: 'no-server'; ext: string }
   // A lookup that should have worked didn't (server died, file unreadable, image
-  // still building); `reason` is the whole of what we know.
+  // build failed); `reason` is the whole of what we know.
   | { status: 'error'; reason: string };
 export type Comment = {
   id: string;

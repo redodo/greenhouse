@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LspLocation, LspResult, LspStatus } from './env';
 import { langFor, highlightLine } from './highlight';
@@ -1105,15 +1105,19 @@ function LocationRow({
 // each to copy. A cold peek walks container → server → indexing → query, and a
 // failure that's being retried says so, with the error, rather than silently
 // hanging or giving up.
-function statusLabel(phase: LspStatus['phase'], error?: string): string {
+// What the sheet keeps of the last `lsp:status` it saw: the phase plus whichever
+// of its details that phase carries.
+type Phase = { phase: LspStatus['phase']; error?: string; log?: string };
+
+function statusLabel({ phase, error, log }: Phase): string {
   const because = error ? ` (${error})` : '';
   switch (phase) {
     case 'image':
       // The project's own image (its .greenhouse/Containerfile) is what carries
       // the language servers, so a project whose image nothing has built yet
-      // waits on that build here — briefly: after a few seconds the lookup says
-      // the image is still building rather than waiting out a whole build.
-      return 'Preparing project image…';
+      // waits out that build here — minutes of it. Once the build is printing,
+      // the label says so and BuildLog below shows the output.
+      return log ? 'Building project image…' : 'Preparing project image…';
     case 'container':
       return 'Starting container…';
     case 'container-retry':
@@ -1131,6 +1135,34 @@ function statusLabel(phase: LspStatus['phase'], error?: string): string {
     default:
       return 'Starting language server…';
   }
+}
+
+// The build the sheet is waiting on, as the build itself tells it: `podman
+// build`'s own output, in a fixed-height monospace box that follows the tail the
+// way a terminal does. The height is deliberately not the panel's — a build
+// prints hundreds of lines and the sheet is also saying what it's waiting for —
+// and scrolling back up in it stops the auto-follow, so a line you stopped on to
+// read stays put.
+function BuildLog({ text }: { text: string }): React.ReactElement {
+  const box = useRef<HTMLPreElement | null>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    const el = box.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [text]);
+  return (
+    <pre
+      className="lsp-build-log"
+      ref={box}
+      aria-label="Image build log"
+      onScroll={() => {
+        const el = box.current;
+        if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+      }}
+    >
+      <code>{text}</code>
+    </pre>
+  );
 }
 
 let querySeq = 0;
@@ -1235,7 +1267,7 @@ export function PeekPanel({
   // Mirrors the engine's own three answers (LspManager#query): a hit, a language
   // nothing is configured for, or a lookup that failed with a reason.
   const [status, setStatus] = useState<'loading' | 'ok' | 'no-server' | 'error'>('loading');
-  const [phase, setPhase] = useState<{ phase: LspStatus['phase']; error?: string }>({ phase: 'starting' });
+  const [phase, setPhase] = useState<Phase>({ phase: 'starting' });
   const [reason, setReason] = useState<string>('');
   const [defNote, setDefNote] = useState<string>('');
 
@@ -1252,7 +1284,7 @@ export function PeekPanel({
       if (!live || evt.name !== 'lsp:status') return;
       const data = evt.data as LspStatus;
       if (data?.queryId !== queryId) return;
-      setPhase({ phase: data.phase, error: data.error });
+      setPhase({ phase: data.phase, error: data.error, log: data.log });
     });
     // Either query answering with something other than a hit decides the sheet:
     // both ask about the same position, so they agree on whether it's answerable.
@@ -1308,9 +1340,12 @@ export function PeekPanel({
     >
       {status === 'loading' && (
         <div className="lsp-msg">
-          <span className="spinner" /> {statusLabel(phase.phase, phase.error)}
+          <span className="spinner" /> {statusLabel(phase)}
         </div>
       )}
+      {/* An image being built is the one wait long enough to be worth watching,
+          so it shows the build rather than just naming it. */}
+      {status === 'loading' && phase.log && <BuildLog text={phase.log} />}
       {/* A fixable configuration gap gets the full walkthrough; a failed lookup
           (server died, unreadable file) is still its own one-liner. */}
       {status === 'no-server' && <LspSetupHelp file={target.file} source={source} />}

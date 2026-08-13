@@ -370,13 +370,18 @@ Two consequences worth knowing, both handled in `orchestrator/src/lsp.js`:
 
 - **A derived image that isn't built yet.** For a reviewed task it always is (its
   agent container built it), but the Codebase tab of a project no task has run
-  for, or a project whose extension changed, can need a real `podman build`. A
-  peek waits `lspImageWaitMs` (10s) for it — narrating *"Preparing project
-  image…"* — and then **reports that it's still building** rather than waiting the
-  build out. It deliberately does not substitute the base image: with no server in
-  there, that would answer "not installed" about a project that installs one. The
-  build carries on in the background, so the next lookup gets the image and
-  replaces the container.
+  for, or a project whose extension changed, can need a real `podman build`. The
+  peek **waits that build out**, however many minutes it takes, and shows it: the
+  phase is *"Building project image…"* and `podman build`'s own output streams
+  into a monospace box in the sheet (`LspManager#_imageLog` → `BuildLog`), tailing
+  the last 400 lines. The build is shared, so the two queries of one peek — and a
+  second peek that opens mid-build — watch the one build, joining on the tail so
+  far rather than mid-stream. The time it takes is added back to the lookup's
+  deadline (`Deadline#extend`), so the container start and handshake that follow a
+  build keep the patience they'd have had on a warm image. It deliberately does not
+  substitute the base image: with no server in there, that would answer "not
+  installed" about a project that installs one. A build that *fails* is reported
+  with its error and not retried — that one needs a human.
 - **A configured-but-not-installed server** (`podman exec` exits 127) is a
   configuration answer, not a transient failure: it is reported as *"gopls is not
   installed in this project's image — add it to .greenhouse/Containerfile"* and

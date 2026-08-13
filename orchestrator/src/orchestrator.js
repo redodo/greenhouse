@@ -379,6 +379,12 @@ const WORKTREE_REV = '@worktree';
 // before being re-read from git — see projectLspConfig for why it's cached at all.
 const PROJECT_LSP_TTL_MS = 10_000;
 
+// How much of a derived-image build's log the thunk keeps, so a caller that joins
+// a build already in flight opens on output rather than on the next line to
+// arrive (projectImageFor). A tail: the interesting part of a build log is its
+// end, and the UI showing it is a scrollback box, not an archive.
+const PROJECT_IMAGE_LOG_LINES = 400;
+
 // How many pull requests one `gh pr list` page holds. A list is a picker, not an
 // archive — "Load more" asks for a bigger page rather than silently truncating.
 const PR_PAGE_SIZE = 50;
@@ -2099,6 +2105,12 @@ export class Orchestrator extends EventEmitter {
   // outlived the lookup that started it is shared with — not restarted by — the
   // next one, including across the two features that share it (the review peek
   // and the Codebase tab's statistics).
+  //
+  // The thunk takes an optional `{ onLog }`, handed every line of the build's log
+  // so a caller waiting on it can show the build (the peek sheet does). It is a
+  // broadcast, because the build is shared: each waiter gets the lines from here
+  // on, preceded by the tail of what the build has printed already, so a peek
+  // that joins a build in flight still opens on a full box of output.
   projectImageFor(projectId, repoDir, ref) {
     // U+001F (unit separator), not a literal NUL: it has the same "can't appear
     // in a path or a git ref" property, but one raw NUL byte anywhere in a file
@@ -2109,29 +2121,47 @@ export class Orchestrator extends EventEmitter {
     let thunk = this._lspImageThunks.get(key);
     if (!thunk) {
       let inflight = null;
-      thunk = () => {
+      let log = [];
+      const listeners = new Set();
+      const emit = (line) => {
+        log.push(line);
+        if (log.length > PROJECT_IMAGE_LOG_LINES) log.splice(0, log.length - PROJECT_IMAGE_LOG_LINES);
+        for (const fn of listeners) {
+          try { fn(line); } catch { /* a log line never breaks a build */ }
+        }
+      };
+      thunk = ({ onLog = null } = {}) => {
         // A resolution in flight is shared; a settled one is re-run, so an edited
         // `.greenhouse/Containerfile` (or a base-image rebuild) is picked up on
         // the next container launch rather than being cached for the session.
-        if (inflight) return inflight;
-        inflight = (async () => {
-          const body = readProjectContainerfile(repoDir, ref, this.projectConfigOverlayDir(projectId));
-          if (!body) return this.config.image;
-          validateProjectContainerfile(body);
-          return ensureProjectImage(
-            this.config.image,
-            body,
-            readProjectDepManifests(repoDir, ref),
-            // Names the image; same triple → same tag. The projectId is in there
-            // because the overlay is per project: two projects on one repo can build
-            // different images from the same ref, and a shared name would leave one
-            // of them untagged (so `podman image prune`-collectable).
-            `${projectId} ${repoDir} ${ref}`,
-          );
-        })();
-        const done = () => { inflight = null; };
-        inflight.then(done, done);
-        return inflight;
+        const fresh = !inflight;
+        if (onLog) {
+          if (fresh) log = [];
+          else for (const line of log) onLog(line);
+          listeners.add(onLog);
+        } else if (fresh) log = [];
+        if (fresh) {
+          inflight = (async () => {
+            const body = readProjectContainerfile(repoDir, ref, this.projectConfigOverlayDir(projectId));
+            if (!body) return this.config.image;
+            validateProjectContainerfile(body);
+            return ensureProjectImage(
+              this.config.image,
+              body,
+              readProjectDepManifests(repoDir, ref),
+              // Names the image; same triple → same tag. The projectId is in there
+              // because the overlay is per project: two projects on one repo can build
+              // different images from the same ref, and a shared name would leave one
+              // of them untagged (so `podman image prune`-collectable).
+              `${projectId} ${repoDir} ${ref}`,
+              { onLog: emit },
+            );
+          })();
+          const done = () => { inflight = null; };
+          inflight.then(done, done);
+        }
+        const off = () => { if (onLog) listeners.delete(onLog); };
+        return inflight.then((image) => { off(); return image; }, (e) => { off(); throw e; });
       };
       this._lspImageThunks.set(key, thunk);
     }

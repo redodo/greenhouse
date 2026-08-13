@@ -64,8 +64,9 @@ adds them does nothing for its own review, and the peek starts working once you
 adopt or merge it.
 
 The next peek after that picks up the new `Containerfile` and rebuilds the
-project image, which takes minutes. While it does, the peek says the image is
-still building; try again in a moment.
+project image, which takes minutes. The peek waits for it and shows you the
+build: *"Building project image…"* with `podman build`'s output in a box in the
+sheet, so you can watch it get there. It answers as soon as the build is done.
 
 ## For a repo you can't commit to
 

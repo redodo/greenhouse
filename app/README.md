@@ -368,6 +368,7 @@ bash scripts/screenshot-renderer-crash.sh out.png                    # a real re
 bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
 bash scripts/screenshot-review-submit.sh out.gif                     # "Submit review" → the note form it opens → submit (+ a comment card at 620px)
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
+bash scripts/screenshot-lsp-build.sh out.gif                         # a peek waiting out its project image build, with the build's log streaming in the sheet
 bash scripts/screenshot-claude-update.sh out.png                      # the sidebar's Claude Code version rail glyph in each of its three states
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
@@ -439,6 +440,15 @@ one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
 button and captures what it opens (`<out>-request.png`) — the real
 `NewRequestWindow`, pre-filled, since spawning a window is the main process's job
 and a harness page has none.
+
+`screenshot-lsp-build.sh` is the third of that family, for the *wait*: a peek on a
+project whose derived image nothing has built yet, which waits the build out and
+shows it. Both halves are recordings — a verbatim `podman build` log (captured
+through `ensureProjectImage`'s own `onLog`, with the ms each line arrived at, so
+the box fills at the rate a build really prints) followed by the same recorded
+`LspManager` answer `harness-dep-peek.tsx` uses. `SPEED` (default 3) replays the
+19.3s build that many times faster; `SPEED=1` is real time. Stills at three points
+(`-build.png`, `-late.png`, `-answer.png`) plus the whole sequence as the gif.
 The ten that mount `ReviewView` — `screenshot-review-state.sh`,
 `screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
 `screenshot-diff-search.sh`,

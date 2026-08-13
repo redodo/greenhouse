@@ -28,19 +28,54 @@ const MAX_LINE = 64 * 1024;
 // execve() argument at MAX_ARG_STRLEN (128KiB), so one long argv string blows
 // past it with `spawn E2BIG` well before total argv/env size is a factor —
 // see callers passing `input` instead of an argv element.
+// onErrLine (optional): the same, for stderr — which is where `podman build`
+// prints its log, so it's how a build is narrated live (lsp.js's _prepareImage
+// streams it into the peek sheet).
 // maxOut (optional): how much of each stream to keep, overriding MAX_CAPTURE —
 // pass the caller's own cap when it only ever uses a bounded tail (the checks
 // runner keeps CHECK_OUTPUT_MAX). `out`/`err` are that tail, with `truncated`
 // set when anything ahead of it was dropped.
-export function run(args, { outFile, onLine, onSpawn, input, maxOut = MAX_CAPTURE } = {}) {
+export function run(args, { outFile, onLine, onErrLine, onSpawn, input, maxOut = MAX_CAPTURE } = {}) {
   return new Promise((resolve) => {
     const p = spawn('podman', args, { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     if (onSpawn) onSpawn(p);
     if (input != null) p.stdin.end(input);
     let out = '';
     let err = '';
-    let lineBuf = '';
     let truncated = false;
+    // One buffered line-splitter per stream that wants one. Kept as a factory so
+    // stdout and stderr each get their own buffer: interleaving two streams into
+    // one would splice a build's stderr into the middle of an stdout line.
+    const feeder = (sink) => {
+      let lineBuf = '';
+      return {
+        push(chunk) {
+          lineBuf += chunk.toString();
+          let i;
+          while ((i = lineBuf.indexOf('\n')) >= 0) {
+            const line = lineBuf.slice(0, i);
+            lineBuf = lineBuf.slice(i + 1);
+            if (line.trim()) sink(line);
+          }
+          // Output that never reaches a newline — a \r progress bar (npm, apt,
+          // curl, playwright) is the normal case — would otherwise grow this
+          // buffer for the whole run, and the indexOf above rescans it on every
+          // chunk, so the cost is quadratic as well as unbounded (measured: 32
+          // MiB of \r-separated output = 817 MiB of heap and 5s of pure rescan;
+          // 256 MiB never finished). Hand it over as a line and start fresh.
+          if (lineBuf.length > MAX_LINE) {
+            sink(lineBuf);
+            lineBuf = '';
+          }
+        },
+        flush() {
+          if (lineBuf.trim()) sink(lineBuf);
+          lineBuf = '';
+        },
+      };
+    };
+    const outFeeder = onLine ? feeder(onLine) : null;
+    const errFeeder = onErrLine ? feeder(onErrLine) : null;
     // Keep only the tail, trimmed lazily at 2×maxOut so a long stream pays one
     // slice per `maxOut` chars streamed rather than one per chunk.
     const capture = (buf, chunk) => {
@@ -53,31 +88,17 @@ export function run(args, { outFile, onLine, onSpawn, input, maxOut = MAX_CAPTUR
     p.stdout.on('data', (d) => {
       if (ws) ws.write(d);
       else out = capture(out, d);
-      if (onLine) {
-        lineBuf += d.toString();
-        let i;
-        while ((i = lineBuf.indexOf('\n')) >= 0) {
-          const line = lineBuf.slice(0, i);
-          lineBuf = lineBuf.slice(i + 1);
-          if (line.trim()) onLine(line);
-        }
-        // Output that never reaches a newline — a \r progress bar (npm, apt,
-        // curl, playwright) is the normal case — would otherwise grow this
-        // buffer for the whole run, and the indexOf above rescans it on every
-        // chunk, so the cost is quadratic as well as unbounded (measured: 32
-        // MiB of \r-separated output = 817 MiB of heap and 5s of pure rescan;
-        // 256 MiB never finished). Hand it over as a line and start fresh.
-        if (lineBuf.length > MAX_LINE) {
-          onLine(lineBuf);
-          lineBuf = '';
-        }
-      }
+      outFeeder?.push(d);
     });
-    p.stderr.on('data', (d) => (err = capture(err, d)));
+    p.stderr.on('data', (d) => {
+      err = capture(err, d);
+      errFeeder?.push(d);
+    });
     p.on('error', (e) => resolve({ code: -1, out: '', err: String(e), truncated: false }));
     p.on('close', (code) => {
       if (ws) ws.end();
-      if (onLine && lineBuf.trim()) onLine(lineBuf);
+      outFeeder?.flush();
+      errFeeder?.flush();
       resolve({ code, out: out.trim(), err: err.trim(), truncated });
     });
   });
@@ -215,7 +236,15 @@ export async function getInstalledClaudeVersion(image) {
 // resolved by Orchestrator#claudeCodeVersion); empty installs an unpinned
 // `latest`. Every caller must pass the SAME value it read from settings — one
 // passing a different one reinstalls the CLI underneath the pin on every launch.
-export async function ensureImage(image, imageDir, { installClaude = true, claudeVersion = '' } = {}) {
+//
+// onLog (optional): handed each line of the build's log as it arrives, for a
+// caller that shows the build to a human while they wait on it (the review
+// peek's side sheet).
+export async function ensureImage(
+  image,
+  imageDir,
+  { installClaude = true, claudeVersion = '', onLog = null } = {},
+) {
   const { code, err } = await run([
     'build',
     '--build-arg', `INSTALL_CLAUDE=${installClaude}`,
@@ -223,7 +252,10 @@ export async function ensureImage(image, imageDir, { installClaude = true, claud
     '-t', image,
     '-f', path.join(imageDir, 'Containerfile'),
     imageDir,
-  ]);
+    // A build's own narration (`STEP 2/9: RUN …`) goes to stdout and the commands
+    // it runs write to both, so a watcher gets both streams — in the order each
+    // arrives, which is the order the build printed them.
+  ], { onLine: onLog || undefined, onErrLine: onLog || undefined });
   if (code !== 0) throw new Error(`podman build failed (image ${image}): ${err}`);
 }
 
@@ -306,7 +338,13 @@ export function renderProjectContainerfile(baseImage, containerfileBody) {
 // which is the only way a name costs a rebuild at all — otherwise sharing one
 // just retags back and forth over cached layers), and `podman images` stays at one
 // entry per project instead of one per content version.
-export async function ensureProjectImage(baseImage, containerfileBody, deps = null, tagKey = '') {
+export async function ensureProjectImage(
+  baseImage,
+  containerfileBody,
+  deps = null,
+  tagKey = '',
+  { onLog = null } = {},
+) {
   const [repo, tag = 'latest'] = baseImage.split(':');
   const name = crypto.createHash('sha256').update(tagKey).digest('hex').slice(0, 12);
   const projectImage = `${repo}:${tag}-project-${name}`;
@@ -321,13 +359,16 @@ export async function ensureProjectImage(baseImage, containerfileBody, deps = nu
       renderProjectContainerfile(baseImage, containerfileBody),
     );
     // -q: the build's only output is the image ID (its log still goes to stderr,
-    // which is what a failure surfaces).
+    // which is what a failure surfaces). Dropped when someone is *watching* the
+    // build, because -q suppresses the whole `STEP n/m` narration — with a peek's
+    // sheet showing the log, five npm notices is not a build's story. Either way
+    // the ID is the last line of stdout, which is what's read back below.
     const { code, out, err } = await run([
-      'build', '-q',
+      'build', ...(onLog ? [] : ['-q']),
       '-t', projectImage,
       '-f', path.join(buildDir, 'Containerfile'),
       contextDir,
-    ]);
+    ], { onLine: onLog || undefined, onErrLine: onLog || undefined });
     if (code !== 0) throw new Error(`podman build failed (project image ${projectImage}): ${err}`);
     const id = out.trim().split('\n').pop() || '';
     return /^(sha256:)?[0-9a-f]{12,}$/.test(id) ? id : projectImage;
