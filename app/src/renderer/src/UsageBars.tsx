@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { UsageBucket, UsageStatus } from './env';
 import { isTypingTarget } from './typing-target';
+import { useHoverBridge } from './hover-bridge';
 import { agoText } from './time-ago';
 
 // Sidebar usage widget: two thin progress bars (5h session / weekly) in the
@@ -70,7 +71,11 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const open = hover || held;
+  // Crossing the 8px gap to the popover — and then reaching its refresh
+  // button — has to not count as leaving.
+  const bridge = useHoverBridge(ref, popRef, () => setHover(false));
 
   useEffect(() => {
     window.api.usageStatus().then(setUsage);
@@ -87,9 +92,10 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
     return true;
   };
   const showPopover = () => {
+    bridge.cancel();
     if (placePopover()) setHover(true);
   };
-  const hidePopover = () => setHover(false);
+  const hidePopover = (e: React.MouseEvent) => bridge.arm(e);
 
   // Hold `u` to peek at the details, release to dismiss — the keyboard analog of
   // hovering the rail item. A window blur is treated as a release, since the
@@ -158,8 +164,12 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
         createPortal(
           <div
             className="usage-popover"
+            ref={popRef}
             style={{ top: pos.top, left: pos.left }}
-            onMouseEnter={() => setHover(true)}
+            onMouseEnter={() => {
+              bridge.cancel();
+              setHover(true);
+            }}
             onMouseLeave={hidePopover}
           >
             <div className="usage-popover-head">Your usage limits</div>

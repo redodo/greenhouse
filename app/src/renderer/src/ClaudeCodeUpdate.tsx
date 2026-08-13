@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UpdateIcon, VersionCurrentIcon, VersionUnknownIcon } from './icons';
 import type { ClaudeUpdateStatus } from './env';
+import { useHoverBridge } from './hover-bridge';
 import { agoText, exactText } from './time-ago';
 
 // Sidebar nav-rail widget, sitting directly above UsageBars: shows whether the
@@ -18,6 +19,10 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [updating, setUpdating] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  // The pointer has to be able to cross the gap to the popover to reach its
+  // "Update and rebuild image" button — see hover-bridge.ts.
+  const bridge = useHoverBridge(ref, popRef, () => setHover(false));
 
   useEffect(() => {
     window.api.claudeUpdateStatus().then(setStatus);
@@ -27,13 +32,14 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
   }, []);
 
   const showPopover = () => {
+    bridge.cancel();
     const r = ref.current?.getBoundingClientRect();
     if (!r) return;
     const estHeight = 160;
     setPos({ top: Math.max(8, Math.min(r.top, window.innerHeight - estHeight - 12)), left: r.right + 8 });
     setHover(true);
   };
-  const hidePopover = () => setHover(false);
+  const hidePopover = (e: React.MouseEvent) => bridge.arm(e);
 
   const update = async () => {
     setUpdating(true);
@@ -75,8 +81,12 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
         createPortal(
           <div
             className="usage-popover"
+            ref={popRef}
             style={{ top: pos.top, left: pos.left }}
-            onMouseEnter={() => setHover(true)}
+            onMouseEnter={() => {
+              bridge.cancel();
+              setHover(true);
+            }}
             onMouseLeave={hidePopover}
           >
             <div className="usage-popover-head">

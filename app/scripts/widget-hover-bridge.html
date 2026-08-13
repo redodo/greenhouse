@@ -1,0 +1,369 @@
+<!doctype html>
+<!--
+  Widget demo for the rail popover's hover bridge, attached to the review with
+  serve_widget: two rail items side by side, one closing on mouseleave the way
+  they used to and one bridged, so the gesture can be tried rather than watched.
+
+  A widget is ONE self-contained file with no build and no imports, so the
+  bridge logic here is a hand port of src/renderer/src/hover-bridge.ts — the
+  same triangle test, slop and 400ms grace, deliberately kept side-by-side
+  readable with it. It is a demo of the behaviour, not the shipped component;
+  UsageBars/ClaudeCodeUpdate remain the only callers of the real hook, and
+  HoverBridge.test.tsx is what pins its geometry.
+
+  Laid out for the conversation column: ~828 x 400, no fixed-width columns.
+  Reads ?theme=light|dark off its frame URL, defaulting to dark.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Rail popover hover bridge</title>
+    <style>
+      :root {
+        --bg: #100b1b;
+        --panel: #1b1430;
+        --rail: #150f26;
+        --border: #3a2d5c;
+        --text: #ece7f6;
+        --dim: #a99cc4;
+        --accent: #8b7bd8;
+        --ok: #4ec98a;
+        --bad: #e06b6b;
+      }
+      html[data-theme='light'] {
+        --bg: #f6f4fb;
+        --panel: #fff;
+        --rail: #efeaf8;
+        --border: #d5cdea;
+        --text: #221b33;
+        --dim: #6b6187;
+        --accent: #6a55c7;
+        --ok: #1f8f5b;
+        --bad: #c23b3b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 10px 14px 12px;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      h1 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 0;
+      }
+      .hint {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      label.toggle {
+        margin-left: auto;
+        color: var(--dim);
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .panels {
+        display: flex;
+        gap: 14px;
+        align-items: stretch;
+      }
+      .panel {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        height: 320px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+        overflow: hidden;
+      }
+      .panel-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .tag {
+        font-weight: 400;
+        color: var(--dim);
+      }
+      /* Second channel next to the color: a dashed border means "no bridge". */
+      .panel.plain .panel-head {
+        border-bottom-style: dashed;
+      }
+      .rail {
+        position: absolute;
+        left: 0;
+        top: 32px;
+        bottom: 0;
+        width: 62px;
+        background: var(--rail);
+        border-right: 1px solid var(--border);
+      }
+      .rail-item {
+        margin: 18px 0 0;
+        padding: 8px 0 7px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        color: var(--dim);
+        cursor: default;
+      }
+      .rail-item.active,
+      .rail-item:hover {
+        color: var(--text);
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+      }
+      .disc {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 1.5px solid currentColor;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+      }
+      .rail-item .cap {
+        font-size: 10px;
+      }
+      .pop {
+        position: absolute;
+        left: 70px; /* the rail item's right edge + the same 8px gap the app has */
+        top: 44px;
+        width: 272px;
+        max-width: calc(100% - 78px);
+        padding: 10px 12px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        display: none;
+        z-index: 3;
+      }
+      .pop.open {
+        display: block;
+      }
+      .pop h2 {
+        font-size: 12px;
+        margin: 0 0 8px;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .pop h2 span:last-child {
+        font-weight: 400;
+        color: var(--dim);
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        color: var(--dim);
+        padding: 2px 0;
+      }
+      .row b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      button {
+        margin-top: 10px;
+        width: 100%;
+        padding: 6px 8px;
+        font: inherit;
+        font-size: 12px;
+        color: #fff;
+        background: var(--accent);
+        border: 0;
+        border-radius: 7px;
+        cursor: pointer;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      .score {
+        position: absolute;
+        left: 70px;
+        bottom: 10px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .score b {
+        color: var(--ok);
+      }
+      .score.none b {
+        color: var(--bad);
+      }
+      svg.tri {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 2;
+      }
+      svg.tri polygon {
+        fill: color-mix(in srgb, var(--accent) 32%, transparent);
+        stroke: var(--accent);
+        stroke-dasharray: 3 3;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Hover a rail item, then go press its popover's button.</h1>
+      <span class="hint">Left: the old behaviour.</span>
+      <label class="toggle"><input type="checkbox" id="show-tri" checked /> show safe triangle</label>
+    </header>
+
+    <div class="panels" id="panels"></div>
+
+    <script>
+      // ---- the port of hover-bridge.ts ------------------------------------
+      const GRACE_MS = 400;
+      const SLOP = 2;
+
+      const inRect = (el, p) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return p.x >= r.left - SLOP && p.x <= r.right + SLOP && p.y >= r.top - SLOP && p.y <= r.bottom + SLOP;
+      };
+      const side = (a, b, p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+      const inTriangle = (a, b, c, p) => {
+        const d1 = side(a, b, p),
+          d2 = side(b, c, p),
+          d3 = side(c, a, p);
+        return (d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0);
+      };
+      // The triangle from `from` to whichever vertical edge of `el` faces it.
+      const edgeOf = (el, from) => {
+        const r = el.getBoundingClientRect();
+        const x = from.x <= r.left ? r.left : r.right;
+        return [
+          { x, y: r.top },
+          { x, y: r.bottom },
+        ];
+      };
+      const towards = (el, from, p) => el && inTriangle(from, ...edgeOf(el, from), p);
+
+      // ---- one demo panel -------------------------------------------------
+      const PANELS = [
+        { key: 'plain', title: 'No bridge', tag: 'closes on mouseleave', bridge: false },
+        { key: 'bridge', title: 'Safe triangle', tag: 'hover-bridge.ts', bridge: true },
+      ];
+
+      const panelHtml = (p) => `
+        <section class="panel ${p.key}">
+          <div class="panel-head">${p.title} <span class="tag">— ${p.tag}</span></div>
+          <div class="rail">
+            <div class="rail-item"><span class="disc">↑</span><span class="cap">Claude</span></div>
+          </div>
+          <svg class="tri"><polygon points="" style="display:none" /></svg>
+          <div class="pop">
+            <h2><span>Claude Code</span><span>Checked 1 min ago</span></h2>
+            <div class="row"><span>Installed</span><b class="installed">2.1.200</b></div>
+            <div class="row"><span>Latest</span><b>2.1.220</b></div>
+            <button>Update and rebuild image</button>
+          </div>
+          <div class="score none">button reached <b>0</b>×</div>
+        </section>`;
+
+      document.getElementById('panels').innerHTML = PANELS.map(panelHtml).join('');
+      const showTri = document.getElementById('show-tri');
+
+      PANELS.forEach((cfg, i) => {
+        const panel = document.querySelectorAll('.panel')[i];
+        const item = panel.querySelector('.rail-item');
+        const pop = panel.querySelector('.pop');
+        const poly = panel.querySelector('polygon');
+        const score = panel.querySelector('.score');
+        const hits = panel.querySelector('.score b');
+        let timer = null,
+          onMove = null,
+          n = 0;
+
+        const paintTriangle = (from) => {
+          if (!cfg.bridge || !showTri.checked) return;
+          const box = panel.getBoundingClientRect();
+          const pts = [from, ...edgeOf(pop, from)]
+            .map((q) => `${q.x - box.left},${q.y - box.top}`)
+            .join(' ');
+          poly.setAttribute('points', pts);
+          poly.style.display = '';
+        };
+        const clearTriangle = () => {
+          poly.style.display = 'none';
+        };
+
+        const close = () => {
+          pop.classList.remove('open');
+          item.classList.remove('active');
+          clearTriangle();
+        };
+        const cancel = () => {
+          if (timer) clearTimeout(timer);
+          timer = null;
+          if (onMove) removeEventListener('mousemove', onMove);
+          onMove = null;
+          clearTriangle();
+        };
+        const open = () => {
+          cancel();
+          pop.classList.add('open');
+          item.classList.add('active');
+        };
+        const arm = (e) => {
+          if (!cfg.bridge) return close();
+          cancel();
+          const from = { x: e.clientX, y: e.clientY };
+          const done = () => {
+            cancel();
+            close();
+          };
+          timer = setTimeout(done, GRACE_MS);
+          onMove = (ev) => {
+            const p = { x: ev.clientX, y: ev.clientY };
+            const safe =
+              inRect(item, p) || inRect(pop, p) || towards(item, from, p) || towards(pop, from, p);
+            if (!safe) return done();
+            clearTimeout(timer);
+            timer = setTimeout(done, GRACE_MS);
+            paintTriangle(from);
+          };
+          addEventListener('mousemove', onMove);
+          paintTriangle(from);
+        };
+
+        item.addEventListener('mouseenter', open);
+        item.addEventListener('mouseleave', arm);
+        pop.addEventListener('mouseenter', open);
+        pop.addEventListener('mouseleave', arm);
+        panel.querySelector('button').addEventListener('click', () => {
+          hits.textContent = String(++n);
+          score.classList.remove('none');
+          panel.querySelector('.installed').textContent = '2.1.220';
+        });
+      });
+
+      const theme = new URLSearchParams(location.search).get('theme');
+      if (theme === 'light') document.documentElement.dataset.theme = 'light';
+    </script>
+  </body>
+</html>
