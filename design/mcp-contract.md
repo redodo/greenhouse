@@ -780,8 +780,7 @@ the container at signal time by `extractAttachments`/`extractLinkRefs`, so it ma
 sit anywhere (`/tmp` included), needs no commit, and is pre-validated
 in-container (absolute path, real file, ≤ 15 MB) like every other copy-out. The
 one thing that differs is the bucket — `attachment://media/{uuid}.{ext}` rather
-than `img`/`file` — so a glance at a stored message says which of the four kinds
-a URL is.
+than `img`/`file` — so a glance at a stored message says which kind a URL is.
 
 Renderer-side it is a **player**, not a chip: `markdown.tsx`'s `mediaHtml` emits
 a `<video controls preload="metadata">` or `<audio controls preload="metadata">`
@@ -804,6 +803,67 @@ into a compose box it goes to the store like any other regular file
 on the *extension*, not the bucket. The same `mountEmbeddedAttachments` leg then
 materializes it in the clone as a real file, so the agent can play it back with
 whatever it likes.
+
+**Terminal recordings.** What a clip is for a GUI, an **asciicast** is for a
+terminal program: the agent records the session it wants to show with
+`asciinema rec` (installed in the sandbox image, `orchestrator/sandbox/Containerfile`)
+and attaches the `.cast` file, in either of the two forms a clip takes:
+
+```
+The whole run: ![the demo](/tmp/demo.cast)
+Before the fix: [before.cast](/tmp/before.cast)
+```
+
+It records headlessly, which is what makes it usable from a turn that has no
+terminal of its own:
+
+```
+asciinema rec /tmp/demo.cast -c "<command>"
+```
+
+The file travels exactly like a clip — copied out at signal time, `/tmp` fine, no
+commit, pre-validated in-container — into its own `attachment://cast/{uuid}.cast`
+bucket. Its ceiling is **2 MB** rather than 15 MB, for the same reason a widget
+bundle's is: the review parses and replays the whole file rather than streaming
+it on demand.
+
+Renderer-side it is a **replay**, and that is the whole reason it is a kind of its
+own rather than a video of a terminal. The file holds the session's *own output*
+— the bytes the program wrote, escape sequences and all — so the review runs them
+through a terminal emulator and draws the result as text in the app's mono font:
+sharp at any zoom, selectable, and a fraction of the bytes the equivalent gif
+would cost.
+
+**asciinema-player** does that (`app/src/renderer/src/CastPlayer.tsx`), which is
+the same project as the recorder on the other end: it owns the format (both
+versions, the per-event timings, the header's `idle_time_limit`), the transport
+and the poster, so the component hands it the bytes and the look. Its VT is
+compiled to WebAssembly, which Chromium refuses to instantiate under a CSP naming
+`script-src` unless `'wasm-unsafe-eval'` is in it, so that allowance is in the
+renderer's CSP (`app/src/renderer/index.html`) and in `WIDGET_CSP`
+(`app/src/main/attachment-store.ts`). It permits WASM compilation and nothing
+else: a JS `eval` stays refused, and the bytes still have to come from code the
+app ships.
+
+A recording's box drawing and block elements come from whatever font the OS
+offers for them, since the app's mono is Plex Mono's latin subset: those glyphs
+land at that font's metrics rather than the terminal's cell, which shows as seams
+through a TUI's logo or a progress bar. Picking the font a replay draws with is
+the human's, the way it is in a terminal.
+
+**Recording an interactive program.** A turn has no terminal of its own, so
+driving a full-screen TUI takes a pty driver around the recorder — `expect`, or
+`uv run --with pexpect` — that spawns the program, types into it and echoes what
+it draws to stdout, with `asciinema rec` wrapped around *that*. Two things are
+worth knowing before recording one:
+
+* **Stop while the screen you want is up.** A TUI restores the terminal it took
+  over when it quits, so a recording that ends with `/exit` ends on a blank
+  screen — and the player's idle frame is the last frame. Killing the pty with
+  the result still on it gives the message a poster worth looking at.
+* **Give it the size you want to show.** `--window-size 92x16` fixes the
+  geometry, and the review scales that to the conversation column; a program that
+  resizes mid-session is replayed at the size the header declares.
 
 **Widget bundles.** The fifth thing the copy-out carries, and the only one that
 is *executed* rather than displayed: the single self-contained `.html` file

@@ -22,7 +22,11 @@ installed and is the tool for it — don't script a browser for that; the PNG is
 eyes only, the `.svg` is still what you attach. When the thing to show is *sound* — or
 motion a gif would butcher — attach a clip instead: `webm` video and `mp3`/`wav` audio go
 in exactly like an image (`![demo](/tmp/demo.webm)`) and play inline in the review with a
-real player. For an interactive demo small enough to live in a comment — a component, a
+real player. When what you are demoing is a **terminal** program, record the session
+rather than filming it: `asciinema rec /tmp/demo.cast -c "<command>"` is installed in your
+container, and the `.cast` attaches like an image (`![demo](/tmp/demo.cast)`) and replays
+in the conversation as real text — sharper and far smaller than a gif of the same
+terminal, and the human can pause and scrub it. For an interactive demo small enough to live in a comment — a component, a
 control, a palette, anything that is really just one page — use `serve_widget`
 (non-terminal, before submit_for_review): you build ONE self-contained HTML file (inline
 CSS + JS, no external requests) and it is framed directly in your comment, with nothing to

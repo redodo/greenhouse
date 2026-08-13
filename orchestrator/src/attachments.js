@@ -58,6 +58,21 @@ const MEDIA_SRC_RE = /\.(webm|mp3|wav)$/i;
 // can carry, and the bucket it lands in must not depend on which one it was.
 const MEDIA_OPTS = { bucket: 'media', kind: 'media file' };
 
+// A **terminal recording** (mcp-contract.md §7 "Terminal recordings"): an
+// asciicast file (`.cast`) the agent recorded with `asciinema rec` in its
+// container, referenced either way a clip can be — `![demo](/tmp/demo.cast)` or
+// `[demo.cast](/tmp/demo.cast)`.
+//
+// It travels like a clip (copied out verbatim, `/tmp` fine, no commit) into its
+// own `cast` bucket, and the two differences from one are both about what the
+// file *is*: it holds the session's own output rather than encoded pixels, so
+// the review replays it through a terminal emulator (app CastPlayer.tsx) instead
+// of handing it to a media element, and it is text, so the ceiling is the
+// 2 MB a player can parse and replay rather than the 15 MB a video may stream.
+const CAST_SRC_RE = /\.cast$/i;
+const CAST_MAX_BYTES = 2 * 1024 * 1024;
+const CAST_OPTS = { bucket: 'cast', kind: 'terminal recording', maxBytes: CAST_MAX_BYTES };
+
 const MAX_BYTES = 15 * 1024 * 1024; // generous ceiling; just a safety net, not a crop
 const CONTAINER_REPO_ROOT = '/workspace/repo';
 export const ATTACHMENT_SCHEME = 'attachment';
@@ -172,7 +187,8 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
 // Both syntaxes can carry a file that has to be copied out of the container,
 // which is why they share that one helper; what differs is which targets each
 // accepts and what a *non*-copy-out target means there — the image pass takes
-// images and clips, the link pass takes drawings and clips (copied out) plus
+// images, clips and terminal recordings, the link pass takes drawings, clips and
+// recordings (copied out) plus
 // `.md` docs, which are deliberately NOT copied out but rewritten to a live
 // `repo-file://` reference. The image pass runs first because the link pass
 // reads text the image pass has already rewritten.
@@ -184,7 +200,10 @@ export function extractAttachments(text, ctx) {
       if (!src || isPassthroughSrc(src)) return match;
       // An audio/video clip written in the image form — copied out the same way,
       // into its own bucket (see MEDIA_SRC_RE); the alt text stays the caption.
-      const r = storeContainerFile(src, ctx, MEDIA_SRC_RE.test(src) ? MEDIA_OPTS : {});
+      // A recording and a clip are both players rather than pictures, told apart
+      // from an image (and from each other) by the extension alone.
+      const opts = CAST_SRC_RE.test(src) ? CAST_OPTS : MEDIA_SRC_RE.test(src) ? MEDIA_OPTS : {};
+      const r = storeContainerFile(src, ctx, opts);
       return r.url ? `${prefix}${r.url}${suffix}` : `(attachment error: ${r.error})`;
     });
   }
@@ -221,11 +240,12 @@ function extractLinkRefs(text, ctx) {
       const r = storeContainerFile(src, ctx, { bucket: 'file', kind: 'drawing' });
       return r.url ? `${prefix}${r.url})` : `(drawing error: ${r.error})`;
     }
-    // A clip linked rather than embedded (`[demo.webm](/tmp/demo.webm)`): copied
-    // out like a drawing, and the renderer plays it either way — the link text
-    // becomes the player's label instead of a caption.
-    if (MEDIA_SRC_RE.test(src)) {
-      const r = storeContainerFile(src, ctx, MEDIA_OPTS);
+    // A clip or a terminal recording linked rather than embedded
+    // (`[demo.webm](/tmp/demo.webm)`): copied out like a drawing, and the
+    // renderer plays it either way — the link text becomes the player's label
+    // instead of a caption.
+    if (MEDIA_SRC_RE.test(src) || CAST_SRC_RE.test(src)) {
+      const r = storeContainerFile(src, ctx, CAST_SRC_RE.test(src) ? CAST_OPTS : MEDIA_OPTS);
       return r.url ? `${prefix}${r.url})` : `(attachment error: ${r.error})`;
     }
     if (!DOC_SRC_RE.test(src) || !ctx.commit) return match;
