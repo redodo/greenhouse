@@ -147,6 +147,13 @@ prompt text**, not as a tool return value.
   dropping the signal. The host applies the same table when signals land
   (`applySignal`) — that, not this, is the guarantee; the file is missing
   gates nothing, which keeps an older orchestrator's behaviour unchanged.
+- **Argument checking:** every call is checked against its tool's declared
+  `required` arguments before a signal is written, and a missing one (most often
+  a field named slightly off, e.g. `reply` where §4.5 says `text`) comes back as
+  a tool error naming the field, what was passed and what the tool takes. The
+  host reads payload fields tolerantly, so an unchecked call would land as a
+  signal with the text missing — a review thread whose agent reply has an empty
+  body. Refusing at the door keeps the correction inside the turn.
 
 ---
 

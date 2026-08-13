@@ -194,6 +194,36 @@ test('non-terminal tools are never gated, and an unknown turn gates nothing', as
   assert.deepEqual(signalTypes(), ['reply_to_comment', 'submit_for_review']);
 });
 
+// A call that misses a field the tool's schema requires — most easily by naming
+// it slightly differently — is refused with the field named, so the agent fixes
+// it inside the turn. Accepting it left the host applying a signal with no text
+// in it: a review thread whose agent reply had an empty body.
+test('a required argument that is missing (or misnamed) is refused, not accepted empty', async () => {
+  fs.rmSync(signalFile(), { force: true });
+  setTurn('initial');
+
+  const bad = [
+    ['reply_to_comment', { comment_id: 'c1', reply: 'a Nerd Font is a base font plus icons' }, /`text` is required/],
+    ['reply_to_comment', { comment_id: 'c1', text: '   ' }, /`text` is required/],
+    ['dispute_comment', { comment_id: 'c1' }, /`reasoning` is required/],
+    ['ask_human', { questions: [] }, /`questions` is required and must be a non-empty array/],
+    ['submit_for_review', { base_branch: 'main' }, /`reason` is required and must be one of/],
+    ['suggest_task', { title: 'Do the thing' }, /`request_text` is required/],
+  ];
+  for (const [name, args, re] of bad) {
+    const { error } = await callTool(name, args);
+    assert.ok(error, `${name} ${JSON.stringify(args)} must be refused`);
+    assert.match(error.message, re);
+    // The message names what was actually passed, so a near-miss is obvious.
+    for (const key of Object.keys(args)) assert.match(error.message, new RegExp(key));
+  }
+
+  // The well-formed call still goes through, and only it reached the host.
+  const ok = await callTool('reply_to_comment', { comment_id: 'c1', text: 'noted' });
+  assert.deepEqual(ok.result, { ok: true });
+  assert.deepEqual(signalTypes(), ['reply_to_comment']);
+});
+
 // add_comment (§4.8) — the agent's own note on its diff. Its anchor has to be
 // expressed the way the review's own anchors are, so the server refuses a
 // malformed one up front rather than letting the host coarsen it silently.

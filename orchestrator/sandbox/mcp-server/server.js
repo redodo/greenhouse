@@ -865,6 +865,40 @@ const TOOLS = [
 ];
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 
+// Every tool declares the arguments it requires, and until now nothing checked
+// them: a call that named a field slightly off — `reply` where reply_to_comment
+// says `text` — came back `{ok:true}` and left a signal the host applied as a
+// reply with an empty body, which the review renders as an "Agent" row with
+// nothing in it. Check the schema's own `required` list here so the agent sees
+// what it got wrong while the turn is still running (§3), and name the keys it
+// did pass so a near-miss is obvious from the message alone.
+function validateRequiredArgs(name, args) {
+  const schema = (TOOLS.find((t) => t.name === name) || {}).inputSchema || {};
+  const props = schema.properties || {};
+  const a = args && typeof args === 'object' ? args : {};
+  for (const key of schema.required || []) {
+    const v = a[key];
+    const present =
+      v != null &&
+      (typeof v === 'string' ? !!v.trim() : Array.isArray(v) ? v.length > 0 : true);
+    if (present) continue;
+    const prop = props[key] || {};
+    const wanted = prop.enum
+      ? `one of ${prop.enum.map((e) => JSON.stringify(e)).join(', ')}`
+      : prop.type === 'array'
+        ? 'a non-empty array'
+        : `a non-empty ${prop.type || 'value'}`;
+    const given = Object.keys(a);
+    throw {
+      code: -32602,
+      message:
+        `${name}: \`${key}\` is required and must be ${wanted}. ` +
+        (given.length ? `You passed: ${given.join(', ')}. ` : 'You passed no arguments. ') +
+        `This tool takes: ${Object.keys(props).join(', ')}.`,
+    };
+  }
+}
+
 function validateServePreview(args) {
   const port = args && args.port;
   if (!Number.isInteger(port) || port < PREVIEW_PORT_MIN || port > PREVIEW_PORT_MAX) {
@@ -982,6 +1016,7 @@ function callTool(name, args) {
     throw { code: -32602, message: `unknown tool: ${name}` };
   }
   checkToolAllowedInTurn(name);
+  validateRequiredArgs(name, args);
   if (name === 'serve_preview') validateServePreview(args);
   if (name === 'serve_widget') validateServeWidget(args);
   if (name === 'add_comment') validateAddComment(args);
