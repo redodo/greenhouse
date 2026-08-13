@@ -102,6 +102,14 @@ const REPO_ROOT = path.resolve(path.dirname(SIGNAL_FILE), '..');
 // says it's media, and the review plays it with a real player either way.
 const MEDIA_SRC_RE = /\.(webm|mp3|wav)$/i;
 
+// A terminal recording (an asciicast written by `asciinema rec`, which is
+// installed in the sandbox image) is the fifth, and behaves like a clip: copied
+// out, referenced either way, played in the review — the review replays it
+// through a terminal emulator rather than a media element, which is also why its
+// ceiling is smaller than a clip's.
+const CAST_SRC_RE = /\.cast$/i;
+const CAST_MAX_BYTES = 2 * 1024 * 1024;
+
 // The one sentence every free-text field below repeats about attaching an
 // image. Shared rather than copy-pasted per field so the wording can't drift —
 // in particular the part that keeps costing agents work: **`.svg` is a
@@ -122,7 +130,11 @@ const IMAGE_ATTACH_NOTE =
   'A **sound or a video** rides along the same way — `![demo](/tmp/demo.webm)` for video, ' +
   '`![clip](/tmp/clip.mp3)` or `.wav` for audio (a plain Markdown link to the same file works ' +
   'too) — and plays inline in the review with a real player, so a flow worth hearing or ' +
-  'watching does not have to become a gif.';
+  'watching does not have to become a gif. For a **terminal** demo, record the session ' +
+  'instead of filming it: `asciinema rec /tmp/demo.cast -c "<command>"` (installed in your ' +
+  'container) and attach the `.cast` the same way, `![demo](/tmp/demo.cast)` — the review ' +
+  'replays it as real text at any size, which beats a gif of a terminal on both sharpness ' +
+  'and size.';
 
 // A Markdown *document* reference travels differently from an image: the host
 // never copies it out — it reads the file live from the commit the agent's
@@ -224,7 +236,7 @@ function checkContainerImageFile(src) {
       code: -32602,
       message:
         `attachment error: unsupported image type "${src}" — use png, jpg, gif, webp, or svg ` +
-        '(audio/video: webm, mp3, wav)',
+        '(audio/video: webm, mp3, wav; terminal recording: cast)',
     };
   }
   checkContainerFile(src, {
@@ -257,6 +269,36 @@ function checkContainerDrawingFile(src) {
       `drawing not found "${src}" — write the .excalidraw JSON to that ` +
       'absolute path first, then link it',
   });
+}
+
+// Validate one referenced terminal recording — a clip's rules with a smaller
+// ceiling, since the review parses and replays the whole file rather than
+// streaming it.
+function checkContainerCastFile(src) {
+  if (/^(data|sandbox-file|attachment):/i.test(src)) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${src}" is not a terminal-recording reference — record one with ` +
+        '`asciinema rec /tmp/demo.cast -c "<command>"` and reference it by its absolute path',
+    };
+  }
+  checkContainerFile(src, {
+    absolute:
+      `recording path "${src}" must be absolute — give the full path to the file ` +
+      'in your container, e.g. /tmp/demo.cast',
+    missing:
+      `recording not found "${src}" — record it first with ` +
+      '`asciinema rec /tmp/demo.cast -c "<command>"`, then reference it',
+  });
+  if (fs.statSync(src).size > CAST_MAX_BYTES) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: terminal recording "${src}" is larger than 2 MB — record a shorter ` +
+        'session, or one that prints less',
+    };
+  }
 }
 
 // Validate one referenced audio/video clip — the same rules again (copied out,
@@ -345,7 +387,8 @@ function validateImages(args) {
         const src = rawSrc.replace(/^<|>$/g, '').trim();
         if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
         rejectReservedImageSrc(src);
-        if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
+        if (CAST_SRC_RE.test(src)) checkContainerCastFile(src);
+        else if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
         else checkContainerImageFile(src);
       }
     }
@@ -354,6 +397,7 @@ function validateImages(args) {
         const src = rawSrc.replace(/^<|>$/g, '').trim();
         if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
         if (DRAWING_SRC_RE.test(src)) checkContainerDrawingFile(src);
+        else if (CAST_SRC_RE.test(src)) checkContainerCastFile(src);
         else if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
         else if (DOC_SRC_RE.test(src)) checkContainerDocFile(src);
       }

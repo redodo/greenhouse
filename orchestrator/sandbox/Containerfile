@@ -52,9 +52,7 @@ RUN npm install -g playwright @playwright/test \
 # Playwright's 30s timeout, which is a turn's worth of tokens spent on nothing.
 # librsvg is the cheap end of the options (~16MB with its lib, vs ImageMagick's
 # ~30MB + delegates or a cairosvg venv) and needs no toolchain: one command,
-# `rsvg-convert -w 1200 x.svg -o x.png`. Base image, not a project's
-# `.greenhouse/Containerfile`, because the diagram nudge in prompts.js is
-# handed to every project's agent, not this repo's.
+# `rsvg-convert -w 1200 x.svg -o x.png`.
 #
 # `poppler-utils` is the same story for the other direction: Claude Code's Read
 # tool renders a PDF's pages by shelling out to `pdftoppm`, and without it every
@@ -93,6 +91,34 @@ RUN arch="$(dpkg --print-architecture)" \
     && install -m 0755 scc /usr/local/bin/scc \
     && rm -f "$asset" scc \
     && scc --version
+
+# asciinema (https://asciinema.org) — the terminal recorder behind a **terminal
+# recording** attachment (design/mcp-contract.md §7): the agent records a session
+# with `asciinema rec /tmp/demo.cast -c "<command>"` and attaches the `.cast`,
+# which the review replays in the conversation (app CastPlayer.tsx). It records
+# headlessly (no controlling tty needed), which is what makes it usable from a
+# non-interactive turn at all.
+#
+# A single static binary, so it costs a download and nothing else.
+#
+# Pinned by version and verified against a recorded sha256 per architecture —
+# this release publishes the binaries bare, without a checksums file to `-c`.
+ARG ASCIINEMA_VERSION=3.2.1
+RUN arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+         amd64) asset="asciinema-x86_64-unknown-linux-musl"; \
+                sum="bec9781bc8f297a9d3d74ff60205599507f2abba1183578b8b2f22be4c999214" ;; \
+         arm64) asset="asciinema-aarch64-unknown-linux-gnu"; \
+                sum="b516a6d896844c0ffbc96e0a55afe4cbcc79216abde0fc64fdda4e39bee421ea" ;; \
+         *) echo "no asciinema release for $arch" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL -o /tmp/asciinema \
+         "https://github.com/asciinema/asciinema/releases/download/v${ASCIINEMA_VERSION}/${asset}" \
+    && echo "${sum}  /tmp/asciinema" | sha256sum -c - \
+    && install -m 0755 /tmp/asciinema /usr/local/bin/asciinema \
+    && rm -f /tmp/asciinema \
+    && asciinema --version
+
 
 # NO language servers are installed here, on purpose. The review-view peek
 # ("click an identifier → definition/usages", design/lsp-review-spike.md) runs
