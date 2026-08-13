@@ -171,6 +171,49 @@ JSON`,
   await orch.stop();
 });
 
+test('an open PR older than the recency page is still listed', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-open-'));
+  const repo = path.join(home, 'repo');
+  seedRepo(repo);
+  const orch = makeOrch(home);
+  const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
+  // A repo that merges a lot: the newest-first page is all merges, and the human's
+  // own months-old draft and open PR sit far below its cap.
+  const bin = stubGh(
+    home,
+    `case "$*" in
+ *"--state open"*) cat <<'JSON'
+[
+ {"number":1,"title":"Old open","state":"OPEN","isDraft":false,"createdAt":"2026-01-01T00:00:00Z","baseRefName":"main"},
+ {"number":2,"title":"Old draft","state":"OPEN","isDraft":true,"createdAt":"2026-01-02T00:00:00Z","baseRefName":"main"}
+]
+JSON
+ ;;
+ *) cat <<'JSON'
+[
+ {"number":9,"title":"Merged nine","state":"MERGED","isDraft":false,"createdAt":"2026-08-01T00:00:00Z","baseRefName":"main"},
+ {"number":8,"title":"Merged eight","state":"MERGED","isDraft":false,"createdAt":"2026-07-01T00:00:00Z","baseRefName":"main"}
+]
+JSON
+ ;;
+esac`,
+  );
+  await withPath(bin, async () => {
+    const { prs, error, hasMore } = await orch.listProjectPrs({ projectId: project.id, limit: 2 });
+    assert.equal(error, null);
+    assert.deepEqual(prs.map((p) => [p.number, p.state]), [
+      [9, 'MERGED'],
+      [8, 'MERGED'],
+      [2, 'DRAFT'],
+      [1, 'OPEN'],
+    ]);
+    // The recency page came back full, so there is more history to ask for — the
+    // open and draft sections are complete whatever the limit.
+    assert.equal(hasMore, true);
+  });
+  await orch.stop();
+});
+
 test('a missing gh, and an unhappy one, report themselves instead of spinning', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-missing-'));
   const repo = path.join(home, 'repo');

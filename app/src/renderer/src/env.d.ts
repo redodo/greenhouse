@@ -392,12 +392,15 @@ export type PullRequest = {
 // A page of them. `enabled` false means the project has no GitHub remote or the
 // toggle is off (the page isn't offered); `error` is `gh`'s own words, and can
 // arrive alongside a cached `prs` list rather than instead of it. `stale` marks an
-// answer served from cache while a refresh runs.
+// answer served from cache while a refresh runs. `hasMore` says the newest-first
+// page came back full, so a bigger `limit` would reach further back — open and
+// draft PRs are always all there, whatever the limit.
 export type PrList = {
   prs: PullRequest[];
   limit: number;
   enabled: boolean;
   error?: string | null;
+  hasMore?: boolean;
   stale?: boolean;
 };
 

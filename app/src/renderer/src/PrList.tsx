@@ -59,6 +59,7 @@ export default function PrList({
   const [prs, setPrs] = useState<PullRequest[] | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const [error, setError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const listRef = useRef<HTMLUListElement>(null);
@@ -73,6 +74,7 @@ export default function PrList({
         setPrs(r.prs);
         setLimit(r.limit);
         setError(r.error ?? null);
+        setHasMore(!!r.hasMore);
         // A cached answer means a refresh is worth doing behind it — the page
         // paints from what we have and catches up.
         if (r.stale) {
@@ -80,6 +82,7 @@ export default function PrList({
           setPrs(live.prs);
           setLimit(live.limit);
           setError(live.error ?? null);
+          setHasMore(!!live.hasMore);
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -106,6 +109,7 @@ export default function PrList({
             .then((r) => {
               setPrs(r.prs);
               setError(r.error ?? null);
+              setHasMore(!!r.hasMore);
             })
             .catch(() => {});
         }
@@ -220,9 +224,10 @@ export default function PrList({
           </React.Fragment>
         ))}
         {/* A page, not an archive: `gh pr list` has no cursor, only a limit, so
-            asking for more re-runs with a bigger one. Offered whenever the page
-            came back full, since that's the only signal there may be more. */}
-        {prs != null && prs.length >= limit && (
+            asking for more re-runs with a bigger one. Offered whenever the
+            newest-first page came back full, since that's the only signal there
+            may be more — the open and draft sections are complete already. */}
+        {prs != null && hasMore && (
           <li className="pr-load-more">
             <button onClick={() => load({ limit: limit + PAGE, refresh: true })} disabled={loading}>
               {loading ? 'Loading…' : `Load more (${limit} shown)`}

@@ -109,6 +109,7 @@ it('offers Load more when the page came back full, asking for a longer one', asy
       limit: 50,
       enabled: true,
       error: null,
+      hasMore: true,
     }),
   });
   render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
@@ -118,7 +119,7 @@ it('offers Load more when the page came back full, asking for a longer one', asy
   expect(api.listProjectPrs).toHaveBeenLastCalledWith('p1', { limit: 100, refresh: true });
 });
 
-it('shows no Load more when the page came back short', async () => {
+it('shows no Load more when the newest-first page came back short', async () => {
   render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
   await waitFor(() => expect(screen.getByText('Rename two')).toBeTruthy());
   expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull();

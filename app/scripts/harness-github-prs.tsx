@@ -128,12 +128,22 @@ const stub: StubApi = {
   getConfig: async () => makeConfig(),
   listProjects: async () => [PROJECT],
   getProject: async () => PROJECT,
-  listProjectPrs: async (_projectId, opts) => ({
-    prs: PRS.slice(0, opts?.limit ?? 50),
-    limit: opts?.limit ?? 50,
-    enabled: true,
-    error: null,
-  }),
+  // `?prs=<url>` swaps the fixture list for a JSON one fetched at runtime — how
+  // scripts/screenshot-pr-order.sh feeds this page a real `listPullRequests`
+  // answer (stub `gh`, real orchestrator code) instead of the list above.
+  listProjectPrs: async (_projectId, opts) => {
+    const url = new URLSearchParams(location.search).get('prs');
+    if (url) {
+      const listed = (await (await fetch(url)).json()) as PullRequest[];
+      return { prs: listed, limit: opts?.limit ?? 50, enabled: true, error: null };
+    }
+    return {
+      prs: PRS.slice(0, opts?.limit ?? 50),
+      limit: opts?.limit ?? 50,
+      enabled: true,
+      error: null,
+    };
+  },
   savePrListScroll: async () => undefined,
   saveLastSelectedPr: async () => undefined,
   getReview: async (source) => reviewFor(source.kind === 'pr' ? source.number : 411, viewed),

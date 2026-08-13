@@ -2403,23 +2403,36 @@ export class Orchestrator extends EventEmitter {
     if (!project.github_prs_enabled) return { prs: [], limit, enabled: false };
     const cached = this._prLists.get(projectId);
     if (!refresh && cached && cached.limit >= limit) {
-      return { prs: cached.prs, limit: cached.limit, enabled: true, error: cached.error ?? null, stale: true };
+      return {
+        prs: cached.prs,
+        limit: cached.limit,
+        enabled: true,
+        error: cached.error ?? null,
+        hasMore: !!cached.hasMore,
+        stale: true,
+      };
     }
-    const { prs, error } = await listPullRequests({ repo: project.github, limit });
+    const { prs, hasMore, error } = await listPullRequests({ repo: project.github, limit });
     if (error) {
       // A `gh` that can't answer shouldn't blank a list we already have; say why
       // alongside whatever was cached. An auth failure gets `gh`'s own message,
       // which is the actionable one.
       const auth = /auth|login|credential|token/i.test(error) ? null : await ghAuthStatus(project.github.host);
       const detail = auth && !auth.ok ? auth.error : error;
-      const out = { prs: cached?.prs ?? this.cachedPrSnapshots(projectId), limit, enabled: true, error: detail };
-      this._prLists.set(projectId, { prs: out.prs, limit, error: detail });
+      const out = {
+        prs: cached?.prs ?? this.cachedPrSnapshots(projectId),
+        limit,
+        enabled: true,
+        error: detail,
+        hasMore: false,
+      };
+      this._prLists.set(projectId, { prs: out.prs, limit, error: detail, hasMore: false });
       return out;
     }
-    this._prLists.set(projectId, { prs, limit, error: null });
+    this._prLists.set(projectId, { prs, limit, error: null, hasMore });
     this.rememberPrs(projectId, prs);
     this.emit('github:pr_list_updated', { projectId });
-    return { prs, limit, enabled: true, error: null };
+    return { prs, limit, enabled: true, error: null, hasMore };
   }
 
   // Every PR this install has seen in this project, newest-opened first — what the

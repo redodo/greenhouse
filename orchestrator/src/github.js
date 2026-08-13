@@ -170,17 +170,18 @@ function normalizePr(raw) {
   };
 }
 
-// A page of a repo's pull requests, newest-opened first. `limit` is a hard cap
-// (`gh pr list` exposes no cursor, only `--limit`, and paginates internally up to
-// it), which is why "load more" re-runs with a larger limit rather than advancing
-// a cursor: wasteful but correct and trivially simple at these sizes. Returns
-// `{ prs, error }` — never throws.
-export async function listPullRequests({ repo, limit = 50 }) {
+// How many open PRs a page carries at minimum, regardless of how small the
+// recency page is. Open work is what a reviewer comes here for, and GitHub's own
+// list defaults to `is:open`, so this is the floor a "first 50" can't cut into.
+const OPEN_FLOOR = 100;
+
+// One `gh pr list` call, parsed into rows. Returns `{ prs, error }` — never throws.
+async function ghPrList({ repo, state, limit }) {
   const r = await runGh([
     'pr', 'list',
     '-R', repo.slug,
-    '--state', 'all',
-    '--limit', String(Math.max(1, Math.min(500, Number(limit) || 50))),
+    '--state', state,
+    '--limit', String(limit),
     '--json', PR_FIELDS,
   ]);
   if (r.error) return { prs: [], error: r.error };
@@ -191,12 +192,39 @@ export async function listPullRequests({ repo, limit = 50 }) {
     return { prs: [], error: `could not parse gh output: ${e.message}` };
   }
   if (!Array.isArray(parsed)) return { prs: [], error: 'gh returned an unexpected shape' };
-  const prs = parsed.map(normalizePr).filter(Boolean);
+  return { prs: parsed.map(normalizePr).filter(Boolean) };
+}
+
+// A page of a repo's pull requests, newest-opened first, **with every open and
+// draft one in it**. `limit` is a hard cap (`gh pr list` exposes no cursor, only
+// `--limit`, and paginates internally up to it), which is why "load more" re-runs
+// with a larger limit rather than advancing a cursor: wasteful but correct and
+// trivially simple at these sizes.
+//
+// The recency page alone answers by created-date across every state, so a repo
+// that merges a lot buries its own open PRs below the cap — the human's own
+// months-old draft falls off a page of 50 that a week of merges fills. GitHub
+// shows open work first and everything else behind a filter, so the list is two
+// calls: **every open PR** (drafts included; GitHub reports a draft as
+// `state: OPEN`) plus the newest-`limit` across all states, unioned by number.
+// `hasMore` is about the recency half — the only one a bigger limit adds to.
+// Returns `{ prs, hasMore, error }` — never throws.
+export async function listPullRequests({ repo, limit = 50 }) {
+  const capped = Math.max(1, Math.min(500, Number(limit) || 50));
+  const [recent, open] = await Promise.all([
+    ghPrList({ repo, state: 'all', limit: capped }),
+    ghPrList({ repo, state: 'open', limit: Math.min(500, Math.max(capped, OPEN_FLOOR)) }),
+  ]);
+  const error = recent.error || open.error;
+  if (error) return { prs: [], hasMore: false, error };
+  const byNumber = new Map();
+  for (const pr of [...open.prs, ...recent.prs]) byNumber.set(pr.number, pr);
+  const prs = [...byNumber.values()];
   // Sorted by the timestamp the row actually *shows*: a list ordered by an
   // invisible key reads as unsorted (the request list sorts on its own displayed
   // `updated_at` for the same reason).
   prs.sort((a, b) => b.createdAt - a.createdAt);
-  return { prs };
+  return { prs, hasMore: recent.prs.length >= capped };
 }
 
 // Bring a PR's objects into the human's own repo, under a ref that is not a
