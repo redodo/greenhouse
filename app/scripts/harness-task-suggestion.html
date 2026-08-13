@@ -1,0 +1,36 @@
+<!doctype html>
+<!--
+  Harness for a suggested follow-up as the conversation shows it
+  (TaskSuggestionStrip in src/renderer/src/TaskSuggestion.tsx). Mounts the REAL
+  component and loads the real production stylesheet
+  (src/renderer/src/styles.css), so the Markdown body's one-line collapse and its
+  View more / View less toggle can be screenshot without a live orchestrator or a
+  task under review. The referenced ./harness-task-suggestion.bundle.js is built
+  on the fly by scripts/screenshot-task-suggestion.sh (esbuild, gitignored
+  output); it is not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* The conversation column the strip really sits in, padded the way the
+         message body around it is. */
+      .harness-col {
+        width: 640px;
+        min-width: 0;
+        padding: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-task-suggestion.bundle.js"></script>
+  </body>
+</html>

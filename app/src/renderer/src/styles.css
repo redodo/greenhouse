@@ -8441,10 +8441,82 @@ code {
   color: var(--text);
   font-size: 13px;
 }
+/* Body + its View more/less toggle. Collapsed they share one line, with the
+   toggle pinned after the clipped text; expanded, the toggle drops below the
+   full body. */
+.ts-body-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
 .ts-body {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ts-body .md {
+  margin-top: 0;
+  font-size: 12px;
+}
+/* One line of rendered Markdown: every block the body renders is laid inline so
+   the whole thing forms a single line box, which is what `text-overflow` needs
+   to end in an ellipsis. Images and rules carry no text, so they sit this out. */
+.ts-body.collapsed {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ts-body.collapsed :is(.md, p, h1, h2, h3, h4, h5, h6, ul, ol, li, pre, blockquote, table, div) {
+  display: inline;
+  /* `.md` sets `white-space: normal` of its own, and a fenced block's `pre` sets
+     `pre-wrap`, so the line only stays one line if both are told again here. */
+  white-space: nowrap;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.ts-body.collapsed :is(img, hr) {
+  display: none;
+}
+/* Inline list items lose their bullets, so a body that opens with a list keeps
+   its item boundaries visible with a separator instead. */
+.ts-body.collapsed li + li::before {
+  content: '· ';
+  color: var(--muted);
+}
+.ts-more {
+  flex-shrink: 0;
+  align-self: baseline;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ts-more:hover {
+  color: var(--text);
+}
+/* Points down when there's more to reveal, up once it is (same rotate-one-glyph
+   trick as .tree-chevron). */
+.ts-more-caret {
+  transform: rotate(90deg);
+  transition: transform 120ms ease;
+}
+.ts-more-caret.open {
+  transform: rotate(-90deg);
+}
+.ts-body-row:has(.ts-body:not(.collapsed)) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 .ts-actions {
   display: flex;

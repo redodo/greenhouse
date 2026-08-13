@@ -1,6 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { TaskSuggestion } from './env';
-import { summarize } from './textPreview';
+import { ChevronIcon } from './icons';
+import { Markdown } from './markdown';
+
+// Whether the collapsed one-line body is actually cut off, which is what decides
+// whether the View more toggle is offered at all. Measured on the rendered
+// element (a Markdown body's width is only known once it's laid out) and
+// re-measured while the card can resize, since the card narrows with the window.
+function useClipped(ref: React.RefObject<HTMLElement | null>, active: boolean): boolean {
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !active) return;
+    const measure = (): void => setClipped(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, active]);
+  return clipped;
+}
 
 // A follow-up request the agent proposed (suggest_task, mcp-contract.md
 // §4.3b) but did NOT create — filing it is always the human's call. Shows a
@@ -16,6 +36,10 @@ import { summarize } from './textPreview';
 export function TaskSuggestionCard({ suggestion }: { suggestion: TaskSuggestion }): React.ReactElement {
   const [creating, setCreating] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const body = suggestion.request_text.trim();
+  const clipped = useClipped(bodyRef, !expanded);
 
   const create = async (): Promise<void> => {
     if (creating) return;
@@ -65,7 +89,24 @@ export function TaskSuggestionCard({ suggestion }: { suggestion: TaskSuggestion 
     <div className="task-suggestion">
       <span className="ts-label">Suggested follow-up</span>
       <div className="ts-title">{suggestion.title}</div>
-      {suggestion.request_text.trim() && <p className="ts-body">{summarize(suggestion.request_text, 140)}</p>}
+      {/* The proposed request's own body, rendered as the Markdown it is. It
+          reads as one line until the human asks for the rest: collapsed, the
+          rendered blocks are laid inline and clipped with an ellipsis (see
+          `.ts-body.collapsed` in styles.css), so what shows is the real
+          formatted text rather than a stripped-down preview of it. */}
+      {body && (
+        <div className="ts-body-row">
+          <div ref={bodyRef} className={`ts-body${expanded ? '' : ' collapsed'}`}>
+            <Markdown source={body} />
+          </div>
+          {clipped && (
+            <button className="ts-more" onClick={() => setExpanded(!expanded)}>
+              <ChevronIcon className={`ts-more-caret${expanded ? ' open' : ''}`} />
+              {expanded ? 'View less' : 'View more'}
+            </button>
+          )}
+        </div>
+      )}
       <div className="ts-actions">
         <button className="ts-create" onClick={create} disabled={creating}>
           {creating ? 'Creating…' : 'Create request'}
