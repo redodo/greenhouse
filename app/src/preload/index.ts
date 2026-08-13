@@ -112,8 +112,9 @@ const api = {
   // returning its `attachment://file/<uuid>.<ext>` URL (see main's handler).
   saveAttachment: (name: string, bytes: Uint8Array) =>
     ipcRenderer.invoke('save-attachment', name, bytes) as Promise<string>,
-  // Read a Markdown attachment (`attachment://doc/<uuid>.md`) back as text, for
-  // the doc side sheet a `[label](…)` doc reference opens (DocSheet.tsx).
+  // Read a text attachment back as a string, for the surfaces that render the
+  // bytes rather than pointing an element at a URL. Which kinds those are, and
+  // what each is opened by, is main's `read-attachment-text` handler.
   readAttachmentText: (url: string) =>
     ipcRenderer.invoke('read-attachment-text', url) as Promise<string>,
   // Reveal a crash artifact (the .heapsnapshot a dead server left behind) in the

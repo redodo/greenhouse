@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Marked, Renderer, type Tokens } from 'marked';
 import ImageModal from './ImageModal';
 import { parseRepoFileUrl, resolveRepoPath, type RenderMarkdown } from './FileSheet';
@@ -10,6 +11,7 @@ import { REQUEST_REF_TOKEN, useRequestPeek, useRequestRefs } from './request-ref
 import { IMAGE_EXT, peekImageFile, readImageFile, type ImageFileSource } from './image-file';
 import { isSuggestionFence, suggestionHtml, type SuggestionBase } from './suggestion';
 import { drawingChipHtml, isDrawingUrl, useDrawingModal, useDrawingPeek } from './drawing';
+import CastPlayer, { CAST_PLACEHOLDER, useCastMounts } from './CastPlayer';
 
 // What the render pass below takes: `anyExt` widens which links are openable (a
 // doc's own body, see AppRenderer.link), `refs` are the resolved request
@@ -118,6 +120,26 @@ const MEDIA_KIND: Record<string, 'audio' | 'video'> = {
   wav: 'audio',
 };
 const MEDIA_HREF = /^attachment:\/\/[^/]+\/[^/]+\.(webm|mp3|wav)$/i;
+
+// --- terminal recordings ----------------------------------------------------
+// A terminal recording (mcp-contract.md §7): a `.cast` file the agent recorded
+// with `asciinema rec` in its container, copied out into
+// `attachment://cast/<uuid>.cast`. It plays where it is written, like a clip —
+// but it is *replayed* rather than decoded, so it can't be an element the browser
+// knows: what goes into the HTML here is an empty placeholder, and the Markdown
+// component portals a real `CastPlayer` into each one (useCastMounts). That is
+// the one thing in this file that isn't finished by its own string of HTML, and
+// it's why: the player is React, and this pass produces text.
+const CAST_HREF = /^attachment:\/\/[^/]+\/[^/]+\.cast$/i;
+
+function castHtml(src: string, label: string): string {
+  const e = escapeHtml;
+  return (
+    `<span class="${CAST_PLACEHOLDER}" data-cast="${e(src)}"` +
+    (label ? ` data-cast-label="${e(label)}"` : '') +
+    `></span>`
+  );
+}
 
 function mediaHtml(src: string, label: string): string {
   const ext = src.slice(src.lastIndexOf('.') + 1).toLowerCase();
@@ -370,6 +392,9 @@ class AppRenderer extends Renderer {
     // first, since the attachment branch below would take it and render a
     // broken <img>.
     if (MEDIA_HREF.test(href)) return mediaHtml(href, text);
+    // A terminal recording, likewise: a player rather than an image, and the alt
+    // text names it.
+    if (CAST_HREF.test(href)) return castHtml(href, text);
     if (images && DOC_IMAGE_HREF.test(href)) return docImageHtml(href, text, images);
     if (/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(href) || href.startsWith('attachment://'))
       return imgHtml(href, text);
@@ -404,6 +429,9 @@ class AppRenderer extends Renderer {
     // written in (mediaHtml). Claimed before the inert file chip, which a
     // human's dropped `.mp3` would otherwise land in.
     if (MEDIA_HREF.test(href)) return mediaHtml(href, label.text);
+    // A terminal recording written as a link (`[demo.cast](…)`) plays the same
+    // way, with the link text as its label — claimed before the inert file chip.
+    if (CAST_HREF.test(href)) return castHtml(href, label.text);
     if (href.startsWith('data:') || href.startsWith('attachment://')) return fileChip(label);
     if (/^https?:\/\//i.test(href))
       return `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${label.html}</a>`;
@@ -601,12 +629,17 @@ export function Markdown({
   // opens the editor rather than the lightbox.
   const imgs = (): HTMLImageElement[] =>
     Array.from(bodyRef.current?.querySelectorAll('img') ?? []);
+  // The terminal-recording placeholders this text rendered, each of which gets a
+  // real player portaled into it (CastPlayer). The list is recomputed when the
+  // HTML changes and otherwise kept identical, so a player keeps playing across
+  // an unrelated re-render of the message.
   const html = mdToHtml(source, {
     anyExt: !!fileContext,
     refs,
     suggestBase,
     ...(fileContext ? { images } : {}),
   });
+  const casts = useCastMounts(bodyRef, html);
   return (
     <>
       <div
@@ -664,6 +697,9 @@ export function Markdown({
         }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
+      {casts.map((m, i) =>
+        createPortal(<CastPlayer url={m.url} label={m.label} />, m.el, `${i}:${m.url}`),
+      )}
       {peek.card}
       {drawPeek.card}
       {drawing.modal}

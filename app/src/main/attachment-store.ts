@@ -78,8 +78,13 @@ export function widgetFile(url: string): string | null {
 // reach off-box, or back into Greenhouse, is denied. It rides as a response
 // header on a scheme the agent cannot write to, so a bundle can only ever
 // intersect with it, never loosen it.
+//
+// `'wasm-unsafe-eval'` permits WebAssembly compilation and nothing else (a JS
+// `eval` stays refused): the terminal-recording widget bundles asciinema-player,
+// whose VT is WASM, and the same allowance is in the app's own CSP
+// (src/renderer/index.html).
 export const WIDGET_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+  "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; " +
   "img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; " +
   "form-action 'none'; base-uri 'none'";
 

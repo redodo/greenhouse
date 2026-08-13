@@ -453,6 +453,13 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   path such as `/tmp/screenshot.png` ([`mcp-contract.md`](./design/mcp-contract.md) §7). The
   orchestrator copies the file out of the container into its attachments store
   and rewrites the reference host-side. It must be a saved file, not a URL.
+- **Terminal-program changes** (a CLI, a TUI, `bin/demo.js`) are shown the same
+  way, as a **recording** rather than a screenshot: `asciinema rec /tmp/demo.cast
+  -c "<command>"` is in the sandbox image, and attaching the `.cast` like an
+  image (`![demo](/tmp/demo.cast)`) makes the review replay it in the
+  conversation as real text ([`mcp-contract.md`](./design/mcp-contract.md) §7
+  "Terminal recordings"; the player is `app/src/renderer/src/CastPlayer.tsx`,
+  which replays it through asciinema-player).
 - **Performance changes to `app/`** touching scroll/render jank should be
   measured the same headless way: `cd app && bash scripts/bench-scroll.sh`
   (~2s, same Xvfb + CDP mechanism as `screenshot.sh`, see [`app/README.md`](./app/README.md)'s

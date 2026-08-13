@@ -862,27 +862,35 @@ app.whenReady().then(async () => {
     else pageOwnsZoom.delete(e.sender);
   });
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
-  // Read a *text* attachment back as a string, for the two surfaces that need
+  // Read a *text* attachment back as a string, for the three surfaces that need
   // the bytes rather than a `src`: a Markdown attachment
   // (`attachment://doc/<uuid>.md`, written by the orchestrator's doc-reference
   // copy-out — see attachments.js) rendered in the doc side sheet
-  // (DocSheet.tsx), and a `.excalidraw` scene opened in the drawing editor
-  // (drawing.tsx). Not served over the `attachment:` protocol like an image:
+  // (DocSheet.tsx), a `.excalidraw` scene opened in the drawing editor
+  // (drawing.tsx), and a `.cast` terminal recording replayed in the conversation
+  // (CastPlayer.tsx — a recording is the program's output, so the player needs
+  // the text rather than a URL a media element could stream).
+  // Not served over the `attachment:` protocol like an image:
   // that scheme is only in the renderer's img-src CSP, and a fetch of it would
   // need connect-src too. Same `<uuid>.<ext>` name check as the protocol
   // handler, narrowed to those types so this can't be used to slurp any other
   // attachment's bytes as text.
+  // The ceiling this hands back: the largest copy-out any of these three kinds
+  // has (a terminal recording's 2 MB — orchestrator attachments.js), so nothing
+  // that was allowed in is unreadable here.
+  const MAX_TEXT_ATTACHMENT = 2 * 1024 * 1024;
   ipcMain.handle('read-attachment-text', async (_e, url: string) => {
-    const file = attachmentFile(url, /^[a-f0-9-]+\.(md|markdown|excalidraw)$/i);
+    const file = attachmentFile(url, /^[a-f0-9-]+\.(md|markdown|excalidraw|cast)$/i);
     if (!file) throw new Error('not a readable text attachment');
     const text = await fs.promises.readFile(file, 'utf8');
-    // The copy-out already caps a doc at 1 MB; belt-and-braces so a hand-placed
-    // file can't wedge the renderer with tens of MB of Markdown. A drawing is
-    // JSON, so the same clamp would hand back a scene that parses as garbage —
-    // it fails loudly instead, and the editor says the file couldn't be read.
-    if (text.length <= 1024 * 1024) return text;
-    if (/\.excalidraw$/i.test(file)) throw new Error('drawing is too large to open');
-    return text.slice(0, 1024 * 1024);
+    // The copy-out already caps a doc at 1 MB and a recording at 2 MB;
+    // belt-and-braces so a hand-placed file can't wedge the renderer with tens of
+    // MB of Markdown. A drawing and a recording are both parsed wholesale, so the
+    // same clamp would hand back something that reads as garbage — they fail
+    // loudly instead, and the editor/player says the file couldn't be read.
+    if (text.length <= MAX_TEXT_ATTACHMENT) return text;
+    if (/\.(excalidraw|cast)$/i.test(file)) throw new Error('this attachment is too large to open');
+    return text.slice(0, MAX_TEXT_ATTACHMENT);
   });
   // Persist a human-attached regular file into the same attachmentsDir store
   // the agent's copy-out writes to, returning an

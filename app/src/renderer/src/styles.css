@@ -7495,6 +7495,97 @@ tr.hunk.gap-only td {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A terminal recording playing in a message (CastPlayer.tsx, mcp-contract.md §7
+   "Terminal recordings"). Same card as a clip above, with the terminal itself on
+   its own dark surface in both modes: the recording's colors are the program's,
+   chosen against a dark terminal, and re-hosting them on a light panel is what
+   makes an ANSI palette illegible. The screen is text, so it scales with the
+   column (the font size is measured and set per player, see useFitFontSize)
+   instead of being letterboxed like a video. */
+.md-cast {
+  --cast-bg: #11151c;
+  --cast-fg: #c8ccd4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin: 6px 0;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel2);
+}
+.md-cast-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.md-cast-name {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* asciinema-player's own colours, named by the `theme: 'greenhouse'` it is
+   created with (CastPlayer.tsx). A program picks its palette expecting a dark
+   terminal, so the screen keeps one in both app modes; the values are the "one
+   dark"-ish set the app's code surfaces already read as, rather than the raw VGA
+   primaries, which look garish inside a conversation. */
+/* Three classes deep on purpose: the player's own defaults sit on
+   `div.ap-wrapper div.ap-player`, so a plain theme class would lose to them. */
+.md-cast .ap-wrapper .asciinema-player-theme-greenhouse {
+  --term-color-foreground: #c8ccd4;
+  --term-color-background: #11151c;
+  --term-color-0: #3b4048;
+  --term-color-1: #e06c75;
+  --term-color-2: #98c379;
+  --term-color-3: #e5c07b;
+  --term-color-4: #61afef;
+  --term-color-5: #c678dd;
+  --term-color-6: #56b6c2;
+  --term-color-7: #c8ccd4;
+  --term-color-8: #5c6370;
+  --term-color-9: #ff7b86;
+  --term-color-10: #a9d98a;
+  --term-color-11: #f0d399;
+  --term-color-12: #7cc0ff;
+  --term-color-13: #d89ae8;
+  --term-color-14: #6fd3de;
+  --term-color-15: #ffffff;
+}
+.md-cast-box {
+  display: block;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--cast-bg);
+}
+/* The element asciinema-player is created into. It sizes and paints its own
+   cells; what it takes from here is the font family, read off this element when
+   the player is created. */
+.md-cast-screen {
+  display: block;
+  color: var(--cast-fg);
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+/* The player's own chrome, sat in a conversation rather than on a page: the
+   card around it carries the border, and its control bar reads as part of that
+   card rather than as a video player's. */
+.md-cast .ap-wrapper .ap-player {
+  padding: 9px 10px 0;
+  border-radius: 6px;
+  font-family: var(--font-sans);
+}
+.md-cast .ap-wrapper .ap-control-bar {
+  color: var(--muted);
+}
+.md-cast .ap-control-bar .ap-progressbar .ap-bar .ap-gutter-full {
+  background: var(--accent);
+}
 /* A Markdown doc reference in a message (markdown.tsx's docRef): reads as an
    ordinary inline link (same `.md a` accent + underline) with a doc icon in
    front of it, not as a chip or a button — clicking it opens the doc rendered in
