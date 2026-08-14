@@ -21,12 +21,10 @@ export function LogoIcon(): React.ReactElement {
     >
       {/* glasshouse pane */}
       <path d="M12 2.5 21 8v13H3V8Z" />
-      {/* roof ridge / center mullion */}
-      <path d="M12 2.5V9" />
       {/* sprout: stem + two curling leaves */}
-      <path d="M12 21v-8" />
-      <path d="M12 15c0-2.2 1.8-4 4-4-0.4 2.4-2 4-4 4Z" />
-      <path d="M12 17c0-2.2-1.8-4-4-4 0.4 2.4 2 4 4 4Z" />
+      <path d="M12 21v-8.8" />
+      <path d="M12 14.2c0-2.64 2.16-4.8 4.8-4.8-0.48 2.88-2.4 4.8-4.8 4.8Z" />
+      <path d="M12 16.2c0-2.97-2.43-5.4-5.4-5.4 0.54 3.24 2.7 5.4 5.4 5.4Z" />
     </svg>
   );
 }
