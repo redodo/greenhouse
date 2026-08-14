@@ -12,8 +12,7 @@ import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
 import { installSounds } from './sounds';
 import { THEME_KEYS } from './themes';
-import { resolveMonoFont } from './monoFonts';
-import { resolveMainFont } from './mainFonts';
+import { resolveMainFont, resolveMonoFont } from './fonts';
 import type { Config } from './env';
 import './styles.css';
 

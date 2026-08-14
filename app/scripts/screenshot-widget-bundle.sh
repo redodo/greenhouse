@@ -12,17 +12,24 @@
 # same way and framed at the same width — scripts/screenshot-connector-widget.sh
 # and scripts/screenshot-cast-widget.sh are both one line over this.
 #
-# Usage: scripts/screenshot-widget-bundle.sh <build-script> [out.png] [height] [light|dark] [settle-ms]
+# A widget whose subject only appears once something is pressed (a dropdown, a
+# tab) takes that as a 6th argument: a CSS selector clicked after the settle,
+# before the shot. It is what shows whether the thing that opens fits the box,
+# which is the part a resting-state still can't answer.
+#
+# Usage: scripts/screenshot-widget-bundle.sh <build-script> [out.png] [height] [light|dark] [settle-ms] [click-selector] [query]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
 source scripts/lib/harness.sh
 
-BUILD="${1:?usage: screenshot-widget-bundle.sh <build-script> [out.png] [height] [theme] [settle-ms]}"
+BUILD="${1:?usage: screenshot-widget-bundle.sh <build-script> [out.png] [height] [theme] [settle-ms] [click-selector] [query]}"
 OUT="${2:-$REPO_ROOT/.agent/attachments/widget.png}"
 HEIGHT="${3:-420}"
 THEME="${4:-dark}"
 SETTLE="${5:-600}"
+CLICK="${6:-}"
+QUERY="${7:-}"
 mkdir -p "$(dirname "$OUT")"
 
 HTML="$(mktemp /tmp/widget-bundle.XXXXXX.html)"
@@ -34,9 +41,9 @@ harness_atexit "rm -f '$HTML'"
 harness_setup widget-bundle "900x$((HEIGHT + 120))"
 # a file:// URL, not a bare path — Electron's default app reads a path argument
 # as an app directory to run, and a `?theme=` on the end of one as part of it
-harness_start "file://$HTML?theme=$THEME"
+harness_start "file://$HTML?theme=$THEME$QUERY"
 
-CDP_PORT="$PORT" OUT_PATH="$OUT" BOX_H="$HEIGHT" SETTLE_MS="$SETTLE" node --input-type=module <<'EOF'
+CDP_PORT="$PORT" OUT_PATH="$OUT" BOX_H="$HEIGHT" SETTLE_MS="$SETTLE" CLICK_SEL="$CLICK" node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
 await run(async (page) => {
@@ -61,6 +68,10 @@ await run(async (page) => {
   // would otherwise keep the numbers it took before the override landed.
   await page.reload();
   await page.wait(Number(process.env.SETTLE_MS));
+  if (process.env.CLICK_SEL) {
+    await page.clickSel(process.env.CLICK_SEL);
+    await page.wait(500);
+  }
   await page.shot(process.env.OUT_PATH, { clip: { x: 0, y: 0, width: 828, height, scale: 2 } });
   console.log(`wrote ${process.env.OUT_PATH} (828x${height})`);
 });

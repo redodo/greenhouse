@@ -377,6 +377,7 @@ bash scripts/screenshot-composer-draft.sh out.gif                    # type a re
 bash scripts/screenshot-task-suggestion.sh out.gif                   # a suggested follow-up's Markdown body: one line → View more → View less
 bash scripts/screenshot-sounds.sh out.png                            # Configuration → Sounds and narrator: the three per-action switches, one switched off, and the live demo's poster
 bash scripts/screenshot-narration.sh out.png                         # the narration row in each state of its voice download (ready / missing / downloading / failed), and the live demo's poster
+bash scripts/screenshot-font-picker.sh out.gif                       # Configuration → Fonts: the machine's own installed fonts listed, one picked, and a stack typed by hand
 bash scripts/screenshot-activity-connector.sh out.gif                # four turns' generated live-activity connectors drawn on, then a dot sent down each per step
 bash scripts/screenshot-activity-connector.sh out.png variety        # …and a contact sheet of 30 generated routes, over the bounds/keep-outs they are vetted against
 HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.png

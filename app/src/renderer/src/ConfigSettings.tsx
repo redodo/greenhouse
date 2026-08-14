@@ -3,8 +3,7 @@ import type { Config, NarrationStatus } from './env';
 import ClaudeLogin from './ClaudeLogin';
 import PathAutocomplete from './PathAutocomplete';
 import { useClosing } from './exit-anim';
-import { MONO_FONTS, resolveMonoFont } from './monoFonts';
-import { MAIN_FONTS, resolveMainFont } from './mainFonts';
+import FontField from './FontField';
 import { THEME_OPTIONS, themeSwatch } from './themes';
 import {
   DEFAULT_SOUND_PREFS,
@@ -659,43 +658,19 @@ function ConfigForm({
 
               <label className="field-label">Main font</label>
               <p className="hint">
-                Font for all interface text outside code and diffs. Uses fonts already installed on
-                your system — falls back to the default if the chosen one isn&apos;t available.
-                Applies immediately.
+                Font for all interface text outside code and diffs. Pick from the fonts installed on
+                this computer, or type any CSS font-family list to name one yourself. Applies
+                immediately.
               </p>
-              <label className="field">
-                <select
-                  value={mainFont}
-                  onChange={(e) => chooseMainFont(e.target.value)}
-                  style={{ fontFamily: resolveMainFont(mainFont) }}
-                >
-                  {MAIN_FONTS.map((f) => (
-                    <option key={f.label} value={f.stack} style={{ fontFamily: resolveMainFont(f.stack) }}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <FontField value={mainFont} onChange={chooseMainFont} mono={false} label="Main font" />
 
               <label className="field-label">Monospace font</label>
               <p className="hint">
-                Font for code, diffs, paths, and other monospace text. Uses fonts already installed
-                on your system — falls back to the default if the chosen one isn&apos;t available.
-                Applies immediately.
+                Font for code, diffs, paths, and other monospace text. The list holds the fixed-pitch
+                fonts installed on this computer. Install the one you like (a Nerd Font, JetBrains
+                Mono, whatever your terminal uses) and it shows up here. Applies immediately.
               </p>
-              <label className="field">
-                <select
-                  value={monoFont}
-                  onChange={(e) => chooseMonoFont(e.target.value)}
-                  style={{ fontFamily: resolveMonoFont(monoFont) }}
-                >
-                  {MONO_FONTS.map((f) => (
-                    <option key={f.label} value={f.stack} style={{ fontFamily: resolveMonoFont(f.stack) }}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <FontField value={monoFont} onChange={chooseMonoFont} mono label="Monospace font" />
 
               <label className="checkbox-field">
                 <input

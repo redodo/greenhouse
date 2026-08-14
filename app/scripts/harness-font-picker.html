@@ -1,0 +1,79 @@
+<!doctype html>
+<!--
+  Harness for Configuration → "Fonts and theme": the REAL Configuration popout
+  (ConfigSettings.tsx's ConfigWindow) on a stubbed IPC layer, opened on that
+  section; see harness-font-picker.tsx. The font list is not stubbed; the picker
+  reads the machine's own installed fonts through queryLocalFonts().
+  ./harness-font-picker.bundle.js is built on the fly by
+  scripts/screenshot-font-picker.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-sans);
+      }
+      /* Same furniture as harness-narration.html: the config window at its real
+         popout size, with the specimen panel beside it. Nothing here styles
+         anything the app ships. */
+      .harness-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 20px;
+        padding: 16px;
+        height: 100%;
+        box-sizing: border-box;
+      }
+      .harness-row > .config-window {
+        width: 600px;
+        height: 560px;
+        flex: none;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .harness-specimen {
+        width: 340px;
+        flex: none;
+        color: var(--text);
+        font-family: var(--font-sans);
+      }
+      .harness-specimen h3 {
+        margin: 0 0 6px;
+        font-size: 13px;
+      }
+      .harness-specimen p {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .harness-specimen pre {
+        margin: 0;
+        padding: 12px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font-family: var(--font-mono);
+        font-variant-ligatures: var(--mono-ligatures);
+        font-size: 12px;
+        line-height: 1.6;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-font-picker.bundle.js"></script>
+  </body>
+</html>

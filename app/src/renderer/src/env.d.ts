@@ -692,6 +692,13 @@ export type Config = {
 
 declare global {
   interface Window {
+    // Chromium's Local Font Access API, which the Configuration font pickers
+    // enumerate installed families with (see fonts.ts). Declared here because
+    // TypeScript's DOM lib doesn't carry it yet; it's present on desktop
+    // Chromium and absent elsewhere, hence optional.
+    queryLocalFonts?: () => Promise<
+      { family: string; fullName: string; postscriptName: string; style: string }[]
+    >;
     api: {
       listTasks(): Promise<Task[]>;
       getTask(id: string): Promise<Task | undefined>;
