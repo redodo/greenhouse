@@ -250,6 +250,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'listProjectConfig', { projectId }) as Promise<
       { name: string; local: { size: number; modified: number } | null; committed: boolean }[]
     >,
+  getProjectConfigDir: (projectId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'getProjectConfigDir', { projectId }) as Promise<string>,
   readProjectConfig: (projectId: string, name: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'readProjectConfig', { projectId, name }) as Promise<{
       name: string;

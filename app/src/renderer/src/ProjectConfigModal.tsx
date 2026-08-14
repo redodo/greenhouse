@@ -46,6 +46,7 @@ export default function ProjectConfigModal({
 }): React.ReactElement {
   const [closing, requestClose] = useClosing(onClose);
   const [files, setFiles] = useState<ProjectConfigFile[] | null>(null);
+  const [dir, setDir] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
   // null while a file's content is still being fetched — distinct from '' (an
   // override that really is empty).
@@ -65,6 +66,9 @@ export default function ProjectConfigModal({
   };
 
   useEffect(load, [project.id]);
+  useEffect(() => {
+    window.api.getProjectConfigDir(project.id).then(setDir).catch(() => setDir(null));
+  }, [project.id]);
 
   const open = async (name: string): Promise<void> => {
     setError(null);
@@ -142,6 +146,11 @@ export default function ProjectConfigModal({
           the repo — for a repo you can’t (or don’t want to) commit these to. A file here replaces
           the repo’s version of it outright; the others still come from the repo.
         </p>
+        {dir && (
+          <p className="hint">
+            These files live at <code>{dir}</code>
+          </p>
+        )}
 
         {error && <div className="repo-check bad">✕ {error}</div>}
 

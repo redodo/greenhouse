@@ -30,6 +30,7 @@ const local: Record<string, string> = {
 };
 
 const stub: StubApi = {
+  getProjectConfigDir: async (projectId) => `/home/user/.greenhouse/projects/${projectId}/greenhouse`,
   listProjectConfig: async () =>
     ['Containerfile', 'lsp.json', 'checks.yaml'].map((name) => ({
       name,

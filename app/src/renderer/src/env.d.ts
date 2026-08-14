@@ -806,6 +806,7 @@ declare global {
       ): Promise<{ file: string; content: string }>;
       deleteProjectMemory(projectId: string, file: string): Promise<boolean>;
       listProjectConfig(projectId: string): Promise<ProjectConfigFile[]>;
+      getProjectConfigDir(projectId: string): Promise<string>;
       readProjectConfig(
         projectId: string,
         name: string,

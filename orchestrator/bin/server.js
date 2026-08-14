@@ -114,6 +114,7 @@ const handlers = {
   writeProjectMemory: ({ projectId, file, content }) => orch.writeProjectMemory(projectId, file, content),
   deleteProjectMemory: ({ projectId, file }) => orch.deleteProjectMemory(projectId, file),
   listProjectConfig: ({ projectId }) => orch.listProjectConfig(projectId),
+  getProjectConfigDir: ({ projectId }) => orch.projectConfigOverlayDir(projectId),
   readProjectConfig: ({ projectId, name }) => orch.readProjectConfig(projectId, name),
   writeProjectConfig: ({ projectId, name, content }) => orch.writeProjectConfig(projectId, name, content),
   deleteProjectConfig: ({ projectId, name }) => orch.deleteProjectConfig(projectId, name),
