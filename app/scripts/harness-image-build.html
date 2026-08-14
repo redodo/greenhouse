@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Harness for a request showing the container image build it is waiting on
+  (harness-image-build.tsx): the REAL live-activity row and the REAL hook that
+  follows the build, fed a real `podman build` log, so the conversation can be
+  captured without a live orchestrator or podman. Everything visual is production
+  code, including the real stylesheet. ./harness-image-build.bundle.js is built on
+  the fly by scripts/screenshot-image-build.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* the conversation column's own width, so the box wraps where it really does */
+      .harness {
+        padding: 24px 28px;
+        max-width: 860px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-image-build.bundle.js"></script>
+  </body>
+</html>

@@ -4038,6 +4038,21 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-peek-box:hover {
   border-color: var(--accent);
 }
+/* The container image being built for this request, under "Building podman
+   container…" — the same indent as the peek box above, so whichever of the two is
+   on screen sits in the same column, and the same distance below the row, which
+   is .activity-live's own `gap` and nothing else (hence margin: 0 on the other
+   three sides — a <pre> brings 1em of its own top and bottom margin, which put
+   this box 19px under the row against the peek box's 8px). Shorter than the peek
+   sheet's copy of it (.lsp-build-log): this one is in the conversation, with the
+   timeline carrying on below it. The box chrome is the terminal one (.build-log),
+   not the orange activity one: this is podman's output, not the agent's steps. */
+.activity-build-log {
+  margin: 0 0 0 50px;
+  width: calc(100% - 50px);
+  height: 132px;
+  z-index: 3;
+}
 /* The playful line linking the working node to the peek box (drawn by
    ActivityConnector, generated per turn — see connector-path.ts). Absolutely
    positioned over the top-left of .activity-live so the generated path's
@@ -9120,15 +9135,15 @@ code {
 .lsp-msg .spinner {
   margin-left: 0;
 }
-/* The image build a peek is waiting on, streamed live (BuildLog in lsp-peek.tsx).
-   Full width of the sheet, a fixed height rather than the panel's — a build
-   prints far more than fits, and the box is a terminal-shaped window on its tail
-   rather than the whole log. Monospace, unwrapped, scrolled horizontally when a
-   line is long, since build output is column-aligned. */
-.lsp-build-log {
-  margin: 0 16px 12px;
+/* An image build something is waiting on, streamed live (BuildLog in
+   build-log.tsx — a peek's project image, a request's container image). A fixed
+   height rather than the surface's — a build prints far more than fits, and the
+   box is a terminal-shaped window on its tail rather than the whole log.
+   Monospace, unwrapped, scrolled horizontally when a line is long, since build
+   output is column-aligned. Placement and height are the caller's (below), which
+   includes owning all four margins: a <pre> carries 1em of its own. */
+.build-log {
   padding: 8px 10px;
-  height: 200px;
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--code-bg);
@@ -9142,12 +9157,18 @@ code {
 }
 /* the inner <code> is there for the semantics, not for the inline-code chrome
    (`code` carries a raised background and padding of its own) */
-.lsp-build-log code {
+.build-log code {
   background: none;
   padding: 0;
   border: 0;
   color: inherit;
   font-size: inherit;
+}
+/* in a peek sheet: the full width of the panel, under the "Building project
+   image…" line */
+.lsp-build-log {
+  margin: 0 16px 12px;
+  height: 200px;
 }
 /* "no language server" — the setup walkthrough that replaces the one-liner when
    the gap is a fixable configuration one (LspSetupHelp in lsp-peek.tsx). */

@@ -379,11 +379,17 @@ const WORKTREE_REV = '@worktree';
 // before being re-read from git — see projectLspConfig for why it's cached at all.
 const PROJECT_LSP_TTL_MS = 10_000;
 
-// How much of a derived-image build's log the thunk keeps, so a caller that joins
-// a build already in flight opens on output rather than on the next line to
-// arrive (projectImageFor). A tail: the interesting part of a build log is its
-// end, and the UI showing it is a scrollback box, not an archive.
+// How much of an image build's log is kept, so a caller that joins a build
+// already in flight opens on output rather than on the next line to arrive
+// (projectImageFor's thunk, and the tail a task's own build carries to the
+// conversation — appendImageBuildLog). A tail: the interesting part of a build
+// log is its end, and the UI showing it is a scrollback box, not an archive.
 const PROJECT_IMAGE_LOG_LINES = 400;
+// How often that tail goes out as a `task:image_build` event while a task's
+// container image builds. A build prints far more lines than anyone can read (an
+// `npm install` alone is thousands), so they're coalesced into one snapshot per
+// interval — the same reason emitUsage throttles the token counters.
+const IMAGE_BUILD_EVENT_INTERVAL_MS = 300;
 
 // How many pull requests one `gh pr list` page holds. A list is a picker, not an
 // archive — "Load more" asks for a bigger page rather than silently truncating.
@@ -509,6 +515,11 @@ export class Orchestrator extends EventEmitter {
     // emitUsage: the counters move a few hundred times a turn and nobody can
     // read that, so they go out at USAGE_EVENT_INTERVAL_MS.
     this.usageEmits = new Map();
+    // taskId -> {lines, count, sent, timer} — the tail of the `podman build` a
+    // task is currently waiting on, how many lines it has printed, how many the
+    // last event carried, and the throttle in between. An entry exists only while
+    // a build runs (see appendImageBuildLog / resetImageBuildLog).
+    this.imageBuilds = new Map();
     // taskId -> {rev, sent} per BULK_TASK_FIELDS column: `rev` counts writes to
     // it (bumped by updateTask), `sent` is the rev the last `task:updated` we
     // emitted carried. A column whose two numbers agree is one every consumer
@@ -4760,51 +4771,64 @@ export class Orchestrator extends EventEmitter {
       if (!token) {
         throw new Error('no Claude token configured — set one in Settings (Get token / paste)');
       }
-      // Rebuild the sandbox image first if its sources (Containerfile, hooks,
-      // stub MCP server, ...) changed since it was last built, so a new task
-      // never runs against a stale image. Skipped when imageDir doesn't point
-      // at a real Containerfile (e.g. a packaged deployment that pre-builds
-      // the image and doesn't ship sandbox/ alongside the orchestrator).
-      // The Claude Code pin must always come from settings here (not from a
-      // default): it goes into the build as CLAUDE_CODE_VERSION, so passing a
-      // stale one would reinstall the CLI back onto the older version, undoing
-      // whatever an earlier Update click pinned. This is also the path that
-      // resolves the very first pin (claudeCodeVersion), so a fresh install
-      // records which CLI its first image was built with.
-      if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-        this.updateTask(task.id, { phase: 'building_image' });
-        this.emitTask(task.id);
-        await ensureImage(this.config.image, this.config.imageDir, {
-          claudeVersion: await this.claudeCodeVersion(),
-        });
-      }
-
-      // Projects can pre-install their own packages on top of the shared base
-      // image via a `.greenhouse/Containerfile` — read from the BASE branch tip
-      // only (git.js's readProjectContainerfile), never the task branch, so the
-      // agent can't alter its own sandbox without a human merging the change
-      // into base first, or from the project's developer-local overlay, which
-      // replaces the committed one outright (project-config.js) and is likewise
-      // nothing the agent can reach. Falls back to the plain base image when
-      // neither has one.
-      // Alongside it goes the repo's own dependency manifests (same ref, same
-      // reason), so that Containerfile can pre-install the project's
-      // dependencies — and so podman rebuilds that install step when one of
-      // those manifests is edited, and not on every commit.
+      // Both builds below narrate themselves into the request while the human
+      // waits on them: `podman build`'s own output streams to the conversation as
+      // `task:image_build` snapshots, under the "Building podman container…" the
+      // activity box is already showing (appendImageBuildLog). Cleared in the
+      // `finally`, so the box goes away with the build — including when a broken
+      // `.greenhouse/Containerfile` ends the turn here.
+      const onLog = (line) => this.appendImageBuildLog(task.id, line);
       let image = this.config.image;
       const hostRepoDir = this.hostRepoDir(task);
-      const overlayDir = this.projectConfigOverlayDir(task.project_id);
-      const projectContainerfile = readProjectContainerfile(hostRepoDir, task.base_branch, overlayDir);
-      if (projectContainerfile) {
-        validateProjectContainerfile(projectContainerfile);
-        this.updateTask(task.id, { phase: 'building_image' });
-        this.emitTask(task.id);
-        image = await ensureProjectImage(
-          this.config.image,
-          projectContainerfile,
-          readProjectDepManifests(hostRepoDir, task.base_branch),
-          `${task.project_id} ${hostRepoDir} ${task.base_branch}`, // names the image; same triple → same tag
-        );
+      try {
+        // Rebuild the sandbox image first if its sources (Containerfile, hooks,
+        // stub MCP server, ...) changed since it was last built, so a new task
+        // never runs against a stale image. Skipped when imageDir doesn't point
+        // at a real Containerfile (e.g. a packaged deployment that pre-builds
+        // the image and doesn't ship sandbox/ alongside the orchestrator).
+        // The Claude Code pin must always come from settings here (not from a
+        // default): it goes into the build as CLAUDE_CODE_VERSION, so passing a
+        // stale one would reinstall the CLI back onto the older version, undoing
+        // whatever an earlier Update click pinned. This is also the path that
+        // resolves the very first pin (claudeCodeVersion), so a fresh install
+        // records which CLI its first image was built with.
+        if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+          this.updateTask(task.id, { phase: 'building_image' });
+          this.emitTask(task.id);
+          await ensureImage(this.config.image, this.config.imageDir, {
+            claudeVersion: await this.claudeCodeVersion(),
+            onLog,
+          });
+        }
+
+        // Projects can pre-install their own packages on top of the shared base
+        // image via a `.greenhouse/Containerfile` — read from the BASE branch tip
+        // only (git.js's readProjectContainerfile), never the task branch, so the
+        // agent can't alter its own sandbox without a human merging the change
+        // into base first, or from the project's developer-local overlay, which
+        // replaces the committed one outright (project-config.js) and is likewise
+        // nothing the agent can reach. Falls back to the plain base image when
+        // neither has one.
+        // Alongside it goes the repo's own dependency manifests (same ref, same
+        // reason), so that Containerfile can pre-install the project's
+        // dependencies — and so podman rebuilds that install step when one of
+        // those manifests is edited, and not on every commit.
+        const overlayDir = this.projectConfigOverlayDir(task.project_id);
+        const projectContainerfile = readProjectContainerfile(hostRepoDir, task.base_branch, overlayDir);
+        if (projectContainerfile) {
+          validateProjectContainerfile(projectContainerfile);
+          this.updateTask(task.id, { phase: 'building_image' });
+          this.emitTask(task.id);
+          image = await ensureProjectImage(
+            this.config.image,
+            projectContainerfile,
+            readProjectDepManifests(hostRepoDir, task.base_branch),
+            `${task.project_id} ${hostRepoDir} ${task.base_branch}`, // names the image; same triple → same tag
+            { onLog },
+          );
+        }
+      } finally {
+        this.resetImageBuildLog(task.id);
       }
 
       this.updateTask(task.id, { phase: 'launching' });
@@ -4882,7 +4906,7 @@ export class Orchestrator extends EventEmitter {
       // GIT_COMMITTER_* vars (author == committer). Falls back to the agent
       // identity when the host repo has no user configured (entrypoint.sh mirrors
       // this default).
-      const hostAuthor = hostGitAuthor(this.hostRepoDir(task));
+      const hostAuthor = hostGitAuthor(hostRepoDir);
       const gitName = hostAuthor?.name || this.config.agentName;
       const gitEmail = hostAuthor?.email || this.config.agentEmail;
       // --init: without it PID 1 in the container is entrypoint.sh's closing
@@ -5801,6 +5825,61 @@ export class Orchestrator extends EventEmitter {
     const since = now() - st.last;
     if (since >= USAGE_EVENT_INTERVAL_MS) return emit();
     if (!st.timer) st.timer = setTimeout(emit, USAGE_EVENT_INTERVAL_MS - since);
+  }
+
+  // One line of the `podman build` a task's next turn is waiting on
+  // (ensureContainer's 'building_image' phase), appended to that build's tail and
+  // pushed to the conversation as a `task:image_build` snapshot — the whole tail
+  // each time, so a window that opens mid-build renders the same box as one that
+  // watched it from the first line.
+  //
+  // The first line goes out at once, so the box appears as soon as the build has
+  // anything to say; the flood that follows is coalesced into one event per
+  // IMAGE_BUILD_EVENT_INTERVAL_MS.
+  appendImageBuildLog(taskId, line) {
+    const text = String(line).replace(/\s+$/, '');
+    if (!text) return;
+    let st = this.imageBuilds.get(taskId);
+    if (!st) {
+      st = { lines: [], count: 0, sent: -1, timer: null };
+      this.imageBuilds.set(taskId, st);
+    }
+    st.lines.push(text);
+    st.count++;
+    if (st.lines.length > PROJECT_IMAGE_LOG_LINES) {
+      st.lines.splice(0, st.lines.length - PROJECT_IMAGE_LOG_LINES);
+    }
+    if (st.timer) return; // the pending flush carries this line
+    this.emitImageBuild(taskId);
+    st.timer = setTimeout(() => {
+      st.timer = null;
+      if (st.count !== st.sent) this.emitImageBuild(taskId);
+    }, IMAGE_BUILD_EVENT_INTERVAL_MS);
+    st.timer.unref?.(); // narrating a build is never a reason to hold the process open
+  }
+
+  emitImageBuild(taskId) {
+    const st = this.imageBuilds.get(taskId);
+    if (!st) return;
+    st.sent = st.count;
+    this.emit('task:image_build', { taskId, log: st.lines.join('\n') });
+  }
+
+  // The tail of the build a task is waiting on right now, or '' when it isn't
+  // waiting on one. Read by the app to seed its box (a window opened mid-build
+  // has missed every event so far), and to recover if the event stream shed one.
+  imageBuildLog(taskId) {
+    return this.imageBuilds.get(taskId)?.lines.join('\n') || '';
+  }
+
+  // Drop a build's tail once it's over (either way), and say so, so the box goes
+  // away with the build it belonged to and the next build starts on an empty one.
+  resetImageBuildLog(taskId) {
+    const st = this.imageBuilds.get(taskId);
+    if (!st) return;
+    if (st.timer) clearTimeout(st.timer);
+    this.imageBuilds.delete(taskId);
+    this.emit('task:image_build', { taskId, log: '' });
   }
 
   // Note: does NOT touch `updated_at` — that only advances on a turn-take

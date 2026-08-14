@@ -13,9 +13,17 @@ import type {
 } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import ErrorBoundary from './ErrorBoundary';
-import { useActivity, ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel, fmtTokens } from './ActivityPane';
+import {
+  useActivity,
+  useImageBuildLog,
+  ActivityPeek,
+  ActivitySheet,
+  TurnActivity,
+  WorkedLabel,
+  fmtTokens,
+} from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
-import { agentStatus } from './agent-status';
+import { agentStatus, buildingImage } from './agent-status';
 import { countComments, hasNoDiff, hasReviewableHead, shouldShowLiveActivity } from './request-derived';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
@@ -911,6 +919,9 @@ export default function RequestDetail({
     setTab('files');
   };
   const { items: activity, ready: activityReady } = useActivity(task.id);
+  // Empty unless this turn is waiting on a container image build, in which case
+  // it's that build's output so far (shown under the live row below).
+  const buildLog = useImageBuildLog(task.id, buildingImage(task));
   const {
     messages,
     previews,
@@ -1746,6 +1757,7 @@ export default function RequestDetail({
                         items={looseActivity}
                         status={status.label}
                         spin={status.spin}
+                        buildLog={buildLog}
                         tokens={task.current_turn_tokens_used ?? 0}
                         cached={task.current_turn_cache_read_tokens ?? 0}
                         input={task.current_turn_input_tokens ?? 0}

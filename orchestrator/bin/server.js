@@ -46,6 +46,7 @@ const { send } = createEventWriter(process.stdout, {
 for (const ev of [
   'task:updated',
   'task:usage',
+  'task:image_build',
   'task:needs_clarification',
   'task:ready_for_review',
   'task:blocked',
@@ -156,6 +157,7 @@ const handlers = {
   setFileViewed: (args) => orch.setFileViewed(args),
   setHunkViewed: (args) => orch.setHunkViewed(args),
   getActivity: (args) => orch.getActivity(args),
+  taskImageBuildLog: ({ taskId }) => ({ log: orch.imageBuildLog(taskId) }),
   getConversation: ({ taskId }) => orch.getConversation(taskId),
   resolveRequestRefs: ({ tokens }) => orch.resolveRequestRefs(tokens),
   addComment: (args) => orch.addComment(args),

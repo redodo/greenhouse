@@ -33,3 +33,10 @@ export function agentStatus(task: Task): AgentStatus {
   if (task.waiting_for === 'human') return { label: 'Waiting for your answer', spin: false };
   return { label: LIFECYCLE_LABELS[task.lifecycle] ?? 'Idle', spin: false };
 }
+
+// Is this task's turn waiting on a `podman build` right now — i.e. is the status
+// above the 'building_image' one? Same precedence as agentStatus, so a task the
+// human paused reads as paused rather than as building.
+export function buildingImage(task: Task): boolean {
+  return !task.paused && task.run_state === 'running' && task.phase === 'building_image';
+}

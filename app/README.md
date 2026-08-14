@@ -369,6 +369,7 @@ bash scripts/screenshot-review-state.sh out.gif                      # expand a 
 bash scripts/screenshot-review-submit.sh out.gif                     # "Submit review" → the note form it opens → submit (+ a comment card at 620px)
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
 bash scripts/screenshot-lsp-build.sh out.gif                         # a peek waiting out its project image build, with the build's log streaming in the sheet
+bash scripts/screenshot-image-build.sh out.gif                       # a request waiting out its container image build, the log streaming under "Building podman container…"
 bash scripts/screenshot-claude-update.sh out.png                      # the sidebar's Claude Code version rail glyph in each of its three states
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
@@ -449,6 +450,16 @@ the box fills at the rate a build really prints) followed by the same recorded
 `LspManager` answer `harness-dep-peek.tsx` uses. `SPEED` (default 3) replays the
 19.3s build that many times faster; `SPEED=1` is real time. Stills at three points
 (`-build.png`, `-late.png`, `-answer.png`) plus the whole sequence as the gif.
+
+`screenshot-image-build.sh` is the same wait in the *conversation* — the container
+image a starting turn is being built, under the activity row's "Building podman
+container…" — and is built the same way: the real `ActivityPeek` driven by the real
+`useImageBuildLog` hook, fed a verbatim 22.1s `podman build` log recorded through
+`ensureImage`'s own `onLog` (`harness-image-build.rec.ts` says what it built), and
+replayed on the orchestrator's own 300ms snapshot throttle. It runs past the end of
+the build too, because the box going away with it is as much the behaviour as the
+box: `-early.png` (filling), `-late.png` (the tail at `Successfully tagged`),
+`-agent.png` (the agent engaged, peek box in its place). Same `SPEED` dial.
 The ten that mount `ReviewView` — `screenshot-review-state.sh`,
 `screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
 `screenshot-diff-search.sh`,

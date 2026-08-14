@@ -54,10 +54,12 @@ export const STREAM_DROPPED = 'stream:dropped';
 // marks the delete itself, `droppable` marks an event the byte ceiling may shed —
 // only ones the app can recover by refetching: an activity item is also a line in
 // the task's activity.jsonl, a check's output snapshot is also a column
-// `getReview` returns.
+// `getReview` returns, an image build's log tail is also what
+// `taskImageBuildLog` answers.
 export const EVENT_BEHAVIOR = {
   'task:updated': { key: (d) => d?.id, scope: (d) => d?.id, merge: true },
   'task:usage': { key: (d) => d?.taskId, scope: (d) => d?.taskId },
+  'task:image_build': { key: (d) => d?.taskId, scope: (d) => d?.taskId, droppable: true },
   'task:deleted': { scope: (d) => d?.taskId, tombstone: true },
   'thread:updated': { key: (d) => `${d?.taskId}/${d?.threadId ?? ''}`, scope: (d) => d?.taskId },
   'side_question:updated': {

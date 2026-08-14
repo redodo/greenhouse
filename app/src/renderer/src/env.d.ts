@@ -511,6 +511,12 @@ export type TaskUsage = { taskId: string } & Pick<
   | 'current_turn_cost_usd'
 >;
 
+// Payload of the throttled 'task:image_build' event: the tail of the `podman
+// build` a task's turn is waiting on, as the build prints it (the orchestrator's
+// appendImageBuildLog). The whole tail each time, so the box renders whatever
+// arrived last; an empty `log` means the build is over.
+export type TaskImageBuild = { taskId: string; log: string };
+
 export type CodebaseFile = {
   path: string;
   size: number;
@@ -846,6 +852,7 @@ declare global {
       setFileViewed(source: ReviewSource, file: string, hash: string | null): Promise<void>;
       setHunkViewed(source: ReviewSource, file: string, hash: string, viewed: boolean): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
+      taskImageBuildLog(taskId: string): Promise<{ log: string }>;
       getConversation(
         taskId: string,
       ): Promise<{

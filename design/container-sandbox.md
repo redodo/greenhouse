@@ -140,6 +140,27 @@ takes the intermediate layers with it, the next launch pays a real rebuild rathe
 than reusing the tagged image already on disk. Both accepted: correct-by-default
 beats a cache we have to keep honest.
 
+#### A build is shown while it runs
+
+A build is minutes of waiting on a human's own machine, and both of the places
+that wait on one **show it**: `podman build`'s output streams to whoever is
+waiting, as the tail of the log so far.
+
+For a **request**, that is the turn its container is being built for. The
+activity row in the conversation already said `Building podman container…`
+(`phase='building_image'`); under it now sits the build's own output, arriving as
+throttled `task:image_build` snapshots — the whole tail each time, so a window
+opened mid-build renders the same box as one that watched from the first line, and
+`taskImageBuildLog` answers with that tail for the seed
+([`orchestrator.md`](./orchestrator.md) §10). It goes away with the build. For a
+**review peek**, it is the sheet's own wait on the project image
+([`lsp-review-spike.md`](./lsp-review-spike.md)); same box, same tail, one
+component (`app/src/renderer/src/build-log.tsx`).
+
+Both builds take an `onLog` for it (`podman.js`), and `ensureProjectImage` drops
+its `-q` when handed one: that flag suppresses the whole `STEP n/m` narration,
+which is the part of a build log worth watching.
+
 #### Which Claude Code version a task runs
 
 The CLI is **pinned**: settings' `claudeCodeVersion` names the exact version the
@@ -231,10 +252,10 @@ line in the project's own extension, at the version that project wants
 (`typescript-language-server` for a TS repo, `gopls` for a Go one, …), and no
 project pays for another's toolchain. This repo's own
 [`.greenhouse/Containerfile`](../.greenhouse/Containerfile) is the worked example.
-`orchestrator/src/lsp.js` bounds the wait: if the derived image still needs
-building, the peek says so after ~10s rather than sitting behind a `podman build`
-— it does *not* substitute the base image, which would answer "server not
-installed" about a project that installs one perfectly well.
+A peek whose derived image still needs building **waits it out**, showing the
+build (above), and that wait comes off the lookup's own deadline
+(`orchestrator/src/lsp.js`). It does *not* substitute the base image, which would
+answer "server not installed" about a project that installs one perfectly well.
 
 The **mapping** from a language to that server's launch command is declared the
 same way, in a second sibling manifest: **`.greenhouse/lsp.json`** —

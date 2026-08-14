@@ -405,6 +405,9 @@ Orchestrator → renderer (push), so the inbox and review view stay live:
 - `task:failed` (error detail)
 - `checks:updated` (a CI check's status changed; §12)
 - `checks:output` (a running check's output grew; §12)
+- `task:image_build` (the tail of the `podman build` a starting turn is waiting
+  on, throttled the way `task:usage` is; empty once the build is over — see
+  [`container-sandbox.md`](./container-sandbox.md) "A build is shown while it runs")
 
 Renderer → orchestrator (commands): create task, answer clarification, submit
 review, rebase-with-agent, adopt, abandon, prune, run-checks (§12).

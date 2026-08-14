@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LspLocation, LspResult, LspStatus } from './env';
 import { langFor, highlightLine } from './highlight';
+import { BuildLog } from './build-log';
 import CodeView, { type CodeCellLsp, type CodeMark } from './CodeView';
 import { SearchIcon } from './icons';
 import AddToRequest from './snippet-request';
@@ -1137,34 +1138,6 @@ function statusLabel({ phase, error, log }: Phase): string {
   }
 }
 
-// The build the sheet is waiting on, as the build itself tells it: `podman
-// build`'s own output, in a fixed-height monospace box that follows the tail the
-// way a terminal does. The height is deliberately not the panel's — a build
-// prints hundreds of lines and the sheet is also saying what it's waiting for —
-// and scrolling back up in it stops the auto-follow, so a line you stopped on to
-// read stays put.
-function BuildLog({ text }: { text: string }): React.ReactElement {
-  const box = useRef<HTMLPreElement | null>(null);
-  const follow = useRef(true);
-  useEffect(() => {
-    const el = box.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [text]);
-  return (
-    <pre
-      className="lsp-build-log"
-      ref={box}
-      aria-label="Image build log"
-      onScroll={() => {
-        const el = box.current;
-        if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-      }}
-    >
-      <code>{text}</code>
-    </pre>
-  );
-}
-
 let querySeq = 0;
 
 // Is `loc` the exact spot the reviewer clicked? Used to mark "you are here" in
@@ -1345,7 +1318,7 @@ export function PeekPanel({
       )}
       {/* An image being built is the one wait long enough to be worth watching,
           so it shows the build rather than just naming it. */}
-      {status === 'loading' && phase.log && <BuildLog text={phase.log} />}
+      {status === 'loading' && phase.log && <BuildLog text={phase.log} className="lsp-build-log" />}
       {/* A fixable configuration gap gets the full walkthrough; a failed lookup
           (server died, unreadable file) is still its own one-liner. */}
       {status === 'no-server' && <LspSetupHelp file={target.file} source={source} />}

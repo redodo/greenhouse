@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VIEW, connectorPath, type Route } from './connector-path';
-import type { ActivityItem } from './env';
+import type { ActivityItem, TaskImageBuild } from './env';
 import { Markdown } from './markdown';
 import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon, AgentIcon } from './icons';
+import { BuildLog } from './build-log';
 import Backdrop from './backdrop';
 import { useHoverTip } from './hover-tip';
 
@@ -89,6 +90,37 @@ export function useActivity(taskId: string): { items: ActivityItem[]; ready: boo
     };
   }, [taskId]);
   return { items, ready };
+}
+
+// The `podman build` a task's turn is waiting on, while it is waiting on one:
+// the tail of the build's output, seeded from the orchestrator (a window opened
+// mid-build has missed every event so far) and then followed live through
+// `task:image_build` snapshots. '' whenever no build is running, which is what
+// takes the box off screen the moment the build ends.
+export function useImageBuildLog(taskId: string, building: boolean): string {
+  const [log, setLog] = useState('');
+  useEffect(() => {
+    setLog('');
+    if (!building) return;
+    let alive = true;
+    const seed = (): void => {
+      window.api.taskImageBuildLog(taskId).then((r) => alive && setLog(r?.log ?? ''));
+    };
+    seed();
+    const off = window.api.onEvent(({ name, data }) => {
+      const build = data as TaskImageBuild;
+      if (name === 'task:image_build' && build.taskId === taskId) setLog(build.log ?? '');
+      // The orchestrator shed events to keep its outbound queue bounded
+      // (event-stream.js) and this one is droppable, so re-read the tail rather
+      // than sit on a stale box.
+      else if (name === 'stream:dropped') seed();
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [taskId, building]);
+  return log;
 }
 
 export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
@@ -531,6 +563,7 @@ export function ActivityPeek({
   items,
   status,
   spin,
+  buildLog = '',
   tokens = 0,
   cached = 0,
   input = 0,
@@ -544,6 +577,10 @@ export function ActivityPeek({
   items: ActivityItem[];
   status: string;
   spin: boolean;
+  // The image build the turn is waiting on, if it is waiting on one
+  // (useImageBuildLog): shown under the row in place of the steps there aren't
+  // any of yet, so "Building podman container…" says what the build is doing.
+  buildLog?: string;
   tokens?: number;
   cached?: number;
   input?: number;
@@ -609,6 +646,12 @@ export function ActivityPeek({
         count={items.length}
         onOpen={onOpen}
       />
+      {/* Before the agent is engaged there are no steps, and the one wait long
+          enough to need saying more than "Building podman container…" is the
+          build itself — so it gets the row's box, printing as it goes. */}
+      {buildLog && (
+        <BuildLog text={buildLog} className="activity-build-log" label="Container image build log" />
+      )}
       {/* Only shown once there are steps to peek at — states with no activity
           (building the image, launching, paused) show just the row above. */}
       {(lastThoughtIdx >= 0 || tail.length > 0) && (

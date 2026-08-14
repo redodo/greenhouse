@@ -309,6 +309,11 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'setHunkViewed', { source, file, hash, viewed }),
   getActivity: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getActivity', { taskId }),
+  // The tail of the `podman build` this task is waiting on right now (empty when
+  // it isn't waiting on one), so a window that opens mid-build shows the box
+  // without waiting for the next `task:image_build` event.
+  taskImageBuildLog: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'taskImageBuildLog', { taskId }),
   // Which request ids / commit shas in a rendered message point at a real
   // request (mcp-contract.md §4.7) — batched per message, absent for the tokens
   // that resolve to nothing.
