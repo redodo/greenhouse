@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="700" viewBox="0 0 1180 700" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <style>
+      .title { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub   { font-size: 12px; fill: #5b6472; }
+      .lane  { font-size: 11.5px; font-weight: 700; fill: #6b7480; }
+      .who   { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where { font-size: 10.5px; fill: #6b7480; }
+      .mono  { font-size: 11.5px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .chip  { font-size: 10px; font-weight: 700; }
+    </style>
+  </defs>
+
+  <text x="30" y="38" class="title">One press of "Live Revision", step by step — and which steps already exist</text>
+  <text x="30" y="58" class="sub">Solid border = the mechanism is already written and used elsewhere. Dashed border + ✚ = new. Every arrow is a plain function call; nothing here is asynchronous between steps except the build.</text>
+
+  <text x="30" y="96" class="lane">THE LAUNCH</text>
+  <text x="600" y="96" class="lane">WHAT IT REUSES TODAY</text>
+
+  <!-- 1 -->
+  <rect x="30" y="110" width="360" height="58" rx="8" fill="#fdf6ec" stroke="#b07a2f" stroke-width="1.8" stroke-dasharray="5 3"/>
+  <text x="46" y="132" class="who">✚ A revision, from one of two buttons</text>
+  <text x="46" y="151" class="where">a request's head_commit · the Codebase tab's revision picker</text>
+  <rect x="600" y="110" width="550" height="58" rx="8" fill="#f7f9fb" stroke="#c3ccd6" stroke-width="1.2"/>
+  <text x="616" y="132" class="mono">task.head_commit · project.codebase_revision</text>
+  <text x="616" y="151" class="where">both already stored; the buttons and their disabled state are the new part</text>
+  <path d="M210,168 L210,190" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 2 -->
+  <rect x="30" y="196" width="360" height="58" rx="8" fill="#fdf6ec" stroke="#b07a2f" stroke-width="1.8" stroke-dasharray="5 3"/>
+  <text x="46" y="218" class="who">✚ Resolve the Containerfile</text>
+  <text x="46" y="237" class="mono">.greenhouse/live-revision/ · then the local overlay</text>
+  <rect x="600" y="196" width="550" height="58" rx="8" fill="#f7f9fb" stroke="#c3ccd6" stroke-width="1.2"/>
+  <text x="616" y="218" class="mono">resolveProjectConfigFile(repo, ref, name, overlayDir)</text>
+  <text x="616" y="237" class="where">reads one FILE at a ref with an overlay override — a directory is new (§2)</text>
+  <path d="M210,254 L210,276" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 3 -->
+  <rect x="30" y="282" width="360" height="58" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="46" y="304" class="who">Materialize that revision to a tree</text>
+  <text x="46" y="323" class="where">content-only checkout, cached behind a sha marker</text>
+  <rect x="600" y="282" width="550" height="58" rx="8" fill="#f7f9fb" stroke="#c3ccd6" stroke-width="1.2"/>
+  <text x="616" y="304" class="mono">materializeRevision() · materializeCodebaseRevision()</text>
+  <text x="616" y="323" class="where">git archive → tar, already used by the peek and the code counter</text>
+  <path d="M210,340 L210,362" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 4 -->
+  <rect x="30" y="368" width="360" height="72" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="46" y="390" class="who">Build it — that tree IS the build context</text>
+  <text x="46" y="409" class="where">log streamed line by line to the waiting loader</text>
+  <text x="46" y="428" class="where">podman's layer cache decides what a rebuild costs</text>
+  <rect x="600" y="368" width="550" height="72" rx="8" fill="#f7f9fb" stroke="#c3ccd6" stroke-width="1.2"/>
+  <text x="616" y="390" class="mono">run(['build', …], {onLine, onErrLine}) · ensureProjectImage</text>
+  <text x="616" y="409" class="where">the build and its log plumbing are there; what changes is the</text>
+  <text x="616" y="428" class="where">context (whole tree, not dependency manifests) and the cache key (§3)</text>
+  <path d="M210,440 L210,462" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 5 -->
+  <rect x="30" y="468" width="360" height="72" rx="8" fill="#fdf6ec" stroke="#b07a2f" stroke-width="1.8" stroke-dasharray="5 3"/>
+  <text x="46" y="490" class="who">✚ Run it on a loopback host port</text>
+  <text x="46" y="509" class="mono">podman run -d -p 127.0.0.1:&lt;host&gt;:&lt;port&gt;</text>
+  <text x="46" y="528" class="where">no task owns it, so the port and the lifetime need an owner</text>
+  <rect x="600" y="468" width="550" height="72" rx="8" fill="#f7f9fb" stroke="#c3ccd6" stroke-width="1.2"/>
+  <text x="616" y="490" class="mono">ensureContainer's -p block · allocateHostPortBase</text>
+  <text x="616" y="509" class="where">the publish is the same; the allocator scans the task table only, so</text>
+  <text x="616" y="528" class="where">a project-scoped container would collide with it as tasks march up (§4)</text>
+  <path d="M210,540 L210,562" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 6 -->
+  <rect x="30" y="568" width="360" height="58" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="46" y="590" class="who">Wait for the port to answer</text>
+  <text x="46" y="609" class="where">a real HTTP probe, not a bare connect</text>
+  <rect x="600" y="568" width="550" height="58" rx="8" fill="#f7f9fb" stroke="#c3ccd6" stroke-width="1.2"/>
+  <text x="616" y="590" class="mono">waitForPort(hostPort, timeoutMs)</text>
+  <text x="616" y="609" class="where">rootless podman accepts the handshake before dialling the container</text>
+  <path d="M210,626 L210,648" stroke="#5b6472" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- 7 -->
+  <rect x="30" y="654" width="360" height="34" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="46" y="676" class="who">Frame it, interactively</text>
+  <rect x="600" y="654" width="550" height="34" rx="8" fill="#f7f9fb" stroke="#c3ccd6" stroke-width="1.2"/>
+  <text x="616" y="676" class="mono">PreviewModal · CSP frame-src http://127.0.0.1:*</text>
+
+  <!-- legend -->
+  <rect x="420" y="110" width="150" height="34" rx="6" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.8"/>
+  <text x="436" y="131" class="chip" fill="#2f6db0">EXISTS — reuse it</text>
+  <rect x="420" y="152" width="150" height="34" rx="6" fill="#fdf6ec" stroke="#b07a2f" stroke-width="1.8" stroke-dasharray="5 3"/>
+  <text x="436" y="173" class="chip" fill="#b07a2f">✚ NEW</text>
+  <text x="420" y="212" class="where">Three of the four new</text>
+  <text x="420" y="228" class="where">steps are contract</text>
+  <text x="420" y="244" class="where">decisions rather than</text>
+  <text x="420" y="260" class="where">code: what the config</text>
+  <text x="420" y="276" class="where">surface is, what goes</text>
+  <text x="420" y="292" class="where">in the context, and</text>
+  <text x="420" y="308" class="where">who owns the port.</text>
+</svg>

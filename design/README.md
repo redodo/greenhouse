@@ -91,6 +91,14 @@ measured reason it needs its own URL scheme rather than `srcdoc`, what a
 sandboxed widget can and cannot reach, the 828 × 300 px of real estate that has
 to be conveyed to the agent, and how many of this instance's own live demos
 would have been widgets; **built**, see its §9), and
+[`live-revision-spike.md`](./live-revision-spike.md) (a whole revision built and
+served from a `.greenhouse/live-revision/Containerfile`, launched from a request,
+the Codebase tab or a GitHub PR: which seven mechanisms it already has, the measured cost of
+a build per revision and what layer ordering does to it, the working Live
+Revision of Greenhouse itself over noVNC with fabricated data and a login the
+human does from inside it, and the measurement that a nested container runtime
+wants one device node rather than `--privileged`; **contract settled in
+review**, see its §10), and
 [`color-contrast-spike.md`](./color-contrast-spike.md) (WCAG contrast measured
 across all 14 themes x 2 modes with a real Chromium reading the real stylesheet:
 409 of 1652 graded pairs were below their floor, why the sidebar's selected row

@@ -1,0 +1,62 @@
+# Live Revision image for Greenhouse itself, PROTOTYPE, written to measure the
+# feasibility of design/live-revision-spike.md. Nothing reads this path yet.
+#
+# Unlike `.greenhouse/Containerfile` this is a STANDALONE Containerfile: it
+# declares its own FROM, its own CMD, and it is not an agent sandbox, it is the
+# product, built and served for a human to click through.
+#
+# Greenhouse is an Electron desktop app, so "serve the application on a port"
+# means serving its *window*: Xvfb holds the display, x11vnc exports it, and
+# websockify serves the noVNC web client on the published port. A browser is
+# then the whole client.
+FROM node:22-slim
+
+# The display stack, plus the shared libraries Electron needs on a slim base.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      xvfb x11vnc novnc websockify \
+      git ca-certificates curl unzip procps \
+      libgtk-3-0 libnss3 libxss1 libxtst6 libasound2 libgbm1 libdrm2 \
+      libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV BUN_INSTALL=/usr/local
+RUN curl -fsSL https://bun.sh/install | bash
+
+# Claude Code, so the human can run the "Get token" flow from inside the Live
+# Revision instead of pasting a token from their own machine. The CLI is what
+# `beginTokenSetup` spawns; it contains no credential of its own, so the image
+# stays secret-free.
+RUN npm install -g @anthropic-ai/claude-code
+
+# Dependencies BEFORE the source, keyed on the lockfiles alone. This is the one
+# piece of layer ordering that decides what a Live Revision of the next commit
+# costs: with it, editing a source file rebuilds the app and nothing else.
+COPY app/package.json app/bun.lock /src/app/
+RUN cd /src/app && bun install --frozen-lockfile
+COPY orchestrator/package.json orchestrator/package-lock.json /src/orchestrator/
+RUN cd /src/orchestrator && npm ci --omit=dev
+
+# The revision itself. The build context IS the tree at the requested revision,
+# so a plain `COPY .` is the whole source. This is the one thing that makes the
+# image *of* a revision rather than of a checkout somebody arranged by hand.
+COPY . /src
+RUN cd /src/app && bun install --frozen-lockfile && bun run build
+
+# podman, so this Live Revision can run the thing Greenhouse is about: building
+# the sandbox image and starting a task container. Same package set this repo's
+# own `.greenhouse/Containerfile` installs, plus two things a container runtime
+# needs when it is itself inside a container:
+#   * `iptables`, which netavark's firewall driver executes to set up a bridge;
+#     without it every nested run ends at "netavark: No such file or directory".
+#   * `default_sysctls = []`, because podman's defaults include
+#     `net.ipv4.ping_group_range`, and `/proc/sys` arrives read-only here.
+# The container also wants `--device /dev/fuse --cap-add=sys_admin,net_admin
+# --security-opt unmask=/sys/fs/cgroup` at launch. See the spike's §0 and §4.4.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      podman netavark aardvark-dns catatonit fuse-overlayfs uidmap slirp4netns iptables \
+    && rm -rf /var/lib/apt/lists/* \
+    && printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf \
+    && printf '[containers]\ndefault_sysctls = []\n' > /etc/containers/containers.conf
+
+ENV LIVE_REVISION_PORT=30000
+CMD ["bash", "/src/.greenhouse/live-revision/start.sh"]
