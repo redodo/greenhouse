@@ -13,10 +13,17 @@
 <html data-theme="blue" data-mode="dark">
   <head>
     <meta charset="utf-8" />
-    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
-    <!-- built alongside the bundle by screenshot-convo-thread.sh: the CSS the
-         renderer's own modules import, highlight.js's token palette above all -->
+    <!-- The bundle's CSS is what the renderer's own modules import (highlight.js's
+         token palette above all), built alongside the bundle by
+         screenshot-convo-thread.sh. It is linked FIRST so the production
+         stylesheet has the last word on the vars they share:
+         @excalidraw/excalidraw's own :root block, pulled in through the compose
+         box, sets --sat, which the theme ramp in styles.css reads as a
+         saturation multiplier. At equal specificity the later sheet wins, so
+         linking it after painted every themed surface at a
+         `calc(68% * 0px)` saturation. -->
     <link rel="stylesheet" href="./harness-convo-thread.bundle.css" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
     <style>
       body {
         margin: 0;

@@ -77,7 +77,10 @@ harness_bundle() {
   local common=(--bundle --format=iife --jsx=automatic --conditions=production)
   [ -x node_modules/.bin/esbuild ] || { echo "esbuild not installed; run 'bun install' first" >&2; exit 1; }
   if [ "$css" = --css ]; then
-    node_modules/.bin/esbuild "$src" "${common[@]}" --outfile="$out" "${@:3}"
+    # The emitted CSS pulls in @excalidraw/excalidraw's own stylesheet, whose
+    # @font-face rules point at .woff2 files esbuild has no loader for; inlining
+    # them keeps the bundle self-contained the way the harness pages expect.
+    node_modules/.bin/esbuild "$src" "${common[@]}" --loader:.woff2=dataurl --outfile="$out" "${@:3}"
     harness_atexit "rm -f '${out%.js}.css'"
   else
     node_modules/.bin/esbuild "$src" "${common[@]}" --loader:.css=empty --outfile="$out" "${@:3}"
