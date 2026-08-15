@@ -1,7 +1,22 @@
 # Spike: Live Revisions
 
-**Status:** feasibility investigation, **not built**; the contract is **settled
-in review**, see §10 for the seven answers and the sections they changed.
+**Status: built.** This was the feasibility investigation; the contract it
+settled in review (§10) is now implemented, and this document is its rationale
+layer. Where the two differ, `orchestrator/src/live-revision.js` and
+`app/src/renderer/src/LiveRevision.tsx` are the source of truth. What shipped, in
+one place:
+
+| The spike said | Where it is now |
+| --- | --- |
+| a project-config surface that is a directory | `.greenhouse/live-revision/`, `LOCAL_CONFIG_ENTRIES` in `orchestrator/src/project-config.js` |
+| a standalone-Containerfile validator | `validateLiveRevisionContainerfile` (`live-revision.js`) — requires a `FROM` where the sibling forbids one |
+| the build context is the revision tree | `stageLiveRevisionContext`, with the overlay's bundle written over it |
+| one port, from one pool | the `host_port` table (`db.js`) and `Orchestrator#reserveHostPorts` |
+| a button on three surfaces | `LIVE_REVISION_SOURCE_KINDS` (`orchestrator.js`) and `LiveRevisionButton` |
+| a shared build-log broadcaster | `orchestrator/src/build-log.js`, used by the task build, the peek and this |
+| a Configuration → Containers section | `ConfigSettings.tsx`, holding all four timeouts |
+| an overlay UI that points at files | `ProjectConfigModal.tsx`, which opens the folder instead of editing it |
+
 Written in response to the request:
 
 > I want to look into the feasibility of the 'Live Revision' feature I thought
@@ -20,11 +35,11 @@ idle-stop machinery this reuses), [`container-sandbox.md`](./container-sandbox.m
 
 Every number below came from a prototype that really ran: a
 `.greenhouse/live-revision/` bundle for **this** repo, built and served in this
-task's own container. §9 says how to reproduce it, and the four files are
-committed beside this doc under
-[`live-revision-prototype/`](./live-revision-prototype/) so the reproduction is
-inspectable. They are a prototype rather than the contract: nothing reads that
-path yet, and §10 records what the contract became.
+task's own container. §9 says how to reproduce it. Those four files are now this
+repo's real bundle, at [`.greenhouse/live-revision/`](../.greenhouse/live-revision/)
+— they were written as a prototype at a path nothing read, and the
+implementation reads exactly that path, so pressing the button on a Greenhouse
+request builds them.
 
 ![One press of Live Revision, step by step](./live-revision-launch.svg)
 
@@ -709,12 +724,10 @@ From a checkout of this branch, in a container with podman (this repo's own
 `.greenhouse/Containerfile` provides it, so a task agent has it):
 
 ```sh
-# 1. Materialize a revision and drop the prototype into it, exactly as the
-#    feature would: the tree is the build context.
+# 1. Materialize the revision, which is exactly what the launcher stages: the
+#    tree is the build context, bundle included (stageLiveRevisionContext).
 rm -rf /tmp/lr && mkdir -p /tmp/lr/tree
 git archive HEAD | tar -x -C /tmp/lr/tree
-mkdir -p /tmp/lr/tree/.greenhouse/live-revision
-cp design/live-revision-prototype/* /tmp/lr/tree/.greenhouse/live-revision/
 
 # 2. Build it (2m03s cold, 0.74s unchanged, 35.1s after a source edit).
 cd /tmp/lr
@@ -722,7 +735,8 @@ time podman build --format docker -t greenhouse-live-revision:proto \
   -f tree/.greenhouse/live-revision/Containerfile tree/
 
 # 3. Run it on a published port and watch it answer.
-podman run -d --name lr-test -p 127.0.0.1:30005:30000 greenhouse-live-revision:proto
+podman run -d --name lr-test -e LIVE_REVISION_PORT=30000 \
+  -p 127.0.0.1:30005:30000 greenhouse-live-revision:proto
 time curl -s -o /dev/null -w '%{http_code}\n' --retry 30 --retry-all-errors http://127.0.0.1:30005/
 podman stats --no-stream lr-test
 ```

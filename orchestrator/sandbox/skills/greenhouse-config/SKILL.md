@@ -1,6 +1,6 @@
 ---
 name: greenhouse-config
-description: The `.greenhouse/` project-config contract of Greenhouse, the tool this agent runs inside — `Containerfile` (the sandbox image extension), `lsp.json` (language servers for the review's code peek), `checks.yaml` (per-request CI). Use when asked to add or change LSP/language-server support, a derived container image, project dependencies preinstalled for tasks, or CI checks for a repo, and whenever you are about to write a file under `.greenhouse/` (or `.adoption/`) — the formats are not guessable and nothing else documents them.
+description: The `.greenhouse/` project-config contract of Greenhouse, the tool this agent runs inside — `Containerfile` (the sandbox image extension), `lsp.json` (language servers for the review's code peek), `checks.yaml` (per-request CI), `live-revision/` (the whole revision, built and served on a port for the human to click through). Use when asked to add or change LSP/language-server support, a derived container image, project dependencies preinstalled for tasks, CI checks, or a Live Revision for a repo, and whenever you are about to write a file under `.greenhouse/` (or `.adoption/`) — the formats are not guessable and nothing else documents them.
 ---
 
 # The `.greenhouse/` project config
@@ -15,6 +15,7 @@ to treat it through a small committed directory:
 | `Containerfile` | extends the sandbox base image for this repo (installs toolchains, language servers, warms caches) | the **base branch tip** |
 | `lsp.json` | maps a language to the server command that answers the review's code peek | the **base branch tip** |
 | `checks.yaml` | shell commands run against each submission, shown in the review's Checks tab | the clone's **working tree** at head |
+| `live-revision/` | a directory: builds the whole revision into one image and serves it on one port, for the review's **Live Revision** button | the **revision being reviewed** |
 
 None of these exist by default and none is required. Everything below is the
 real contract — don't invent fields; unknown ones are silently ignored, not
@@ -38,6 +39,10 @@ commit here do nothing until the human merges/adopts this request, so **don't
 promise the reviewer that the peek now works**; say it takes effect once merged,
 and show your verification instead (below). `checks.yaml` is the exception: it
 is read from the clone's working tree, so it applies to this very submission.
+So is `live-revision/`, for a different reason: it is read from the revision
+being launched, because the point of a Live Revision is to run *that* revision —
+so a bundle you add here works on this request as soon as a human presses the
+button, and what protects them is that pressing it is theirs to do.
 
 (The human can also drop these same files into an uncommitted per-project
 overlay in the app, which replaces the committed file whole. That is host-side
@@ -174,9 +179,74 @@ checks:
 `checks.yml` is accepted as an alternative spelling. Generating one from an
 existing Cloud Build config has its own skill: **generate-checks**.
 
+## `live-revision/` — the whole revision, running
+
+A directory, not a file. `live-revision/Containerfile` builds an image of the
+revision and its `CMD` serves the application on one port; anything else in the
+directory (a start script, a seed script, a landing page) rides along in the
+build context. The human presses **Live Revision** on a request, a codebase
+revision or a pull request, and gets that image running in a frame.
+
+Five things here are the opposite of the `Containerfile` two sections up, and
+carrying that file's rules across is the mistake to avoid:
+
+1. **It is standalone.** Its own `FROM`, its own `CMD`, no synthesized base and
+   none of the `RUN/COPY/ENV/ARG/LABEL` restriction. The only rule is that it
+   starts with a `FROM` (an `ARG` before it is fine).
+2. **The build context is the revision's whole tree**, so `COPY . /src` is
+   available here and unavailable there. The image *is* the revision.
+3. **Dependencies before source.** With the install ahead of `COPY .`, the Live
+   Revision of the next commit costs 35.1s; behind it, 58.2s, and on a cold
+   package cache far more. Same revision again is 0.74s, from the layer cache.
+4. **Fabricate enough dummy data that every feature can be tested.** This is the
+   requirement least likely to be invented: an empty application is a login
+   screen, and what the human wants is to *use* the change. Seed it at container
+   start, cover the states rather than one happy row, and check the result by
+   opening it.
+5. **No secrets in the image**, ever. An account is the human's to add from
+   inside the running Live Revision, so install whatever CLI that login flow
+   shells out to and leave the credential out.
+
+The port arrives as `$LIVE_REVISION_PORT` and the server must bind `0.0.0.0` (a
+localhost bind is unreachable through the publish). One port: an API beside a UI
+goes behind the same one. The container is unprivileged, with network access and
+`/dev/fuse`, and gets no mount of the human's repository.
+
+```dockerfile
+FROM node:22-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Dependencies first, keyed on the lockfile alone (point 3).
+COPY package.json package-lock.json /src/
+RUN cd /src && npm ci
+
+# …then the revision itself, which is the whole build context (point 2).
+COPY . /src
+RUN cd /src && npm run build
+
+ENV LIVE_REVISION_PORT=30000
+CMD ["bash", "/src/.greenhouse/live-revision/start.sh"]
+```
+
+### Verify before you commit
+
+Same trap as `lsp.json`: this file only takes effect where somebody launches it.
+Build it and curl it in your own container, and report what answered:
+
+```sh
+rm -rf /tmp/lr && mkdir -p /tmp/lr/tree && git archive HEAD | tar -x -C /tmp/lr/tree
+podman build --format docker -t lr:test -f /tmp/lr/tree/.greenhouse/live-revision/Containerfile /tmp/lr/tree
+podman run -d --name lr -p 127.0.0.1:30005:30000 -e LIVE_REVISION_PORT=30000 lr:test
+curl -s -o /dev/null -w '%{http_code}\n' --retry 30 --retry-all-errors http://127.0.0.1:30005/
+```
+
+A screenshot of what that serves is the thing to attach — the port answering is
+not the application being ready.
+
 ## What is not configurable
 
-`.greenhouse/` holds these three files and nothing else. There is no
+`.greenhouse/` holds these four surfaces and nothing else. There is no
 `settings.json`, no `agent.md`, no hooks or env file there — if a request seems
 to need a new file in this directory, that is a change to a contract every
 project inherits, so **ask the human** (or `suggest_task`) rather than inventing

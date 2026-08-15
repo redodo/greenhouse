@@ -1,5 +1,6 @@
-# Live Revision image for Greenhouse itself, PROTOTYPE, written to measure the
-# feasibility of design/live-revision-spike.md. Nothing reads this path yet.
+# This repo's own Live Revision (design/live-revision-spike.md): press the button
+# on a request, a codebase revision or a pull request and this is what gets built
+# and served, so Greenhouse can be clicked through at that revision.
 #
 # Unlike `.greenhouse/Containerfile` this is a STANDALONE Containerfile: it
 # declares its own FROM, its own CMD, and it is not an agent sandbox, it is the

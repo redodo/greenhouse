@@ -1,4 +1,4 @@
-// Dummy data for the Live Revision, PROTOTYPE (design/live-revision-spike.md).
+// Dummy data for this repo's own Live Revision (design/live-revision-spike.md).
 //
 // Everything a human needs to exercise the app is fabricated here, on first
 // boot, from nothing: a git repository to be the project, a clone with a task

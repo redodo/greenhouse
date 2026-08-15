@@ -365,11 +365,25 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   machine at image-build time.
 - A project's `.greenhouse/` files can also come from an **uncommitted overlay**
   under `~/.greenhouse/projects/<id>/greenhouse/` (`orchestrator/src/project-config.js`,
-  edited in Project settings → Local configuration) — how a repo nobody has
-  onboarded still gets a language server, a derived image or checks. Whole-file,
-  per file, never a merge, and it applies everywhere a `.greenhouse/` file is read,
-  task containers included. It is **never mounted into a container**, which is what
-  keeps the base-tip gating's rationale intact.
+  pointed at by Project settings → Local configuration, which opens that folder in
+  the OS file manager rather than editing the files itself) — how a repo nobody has
+  onboarded still gets a language server, a derived image, checks or a Live
+  Revision. Whole-file, per file, never a merge, and it applies everywhere a
+  `.greenhouse/` file is read, task containers included. It is **never mounted into
+  a container**, which is what keeps the base-tip gating's rationale intact.
+- A **Live Revision** (`orchestrator/src/live-revision.js`,
+  [`live-revision-spike.md`](./design/live-revision-spike.md)) is the fourth
+  `.greenhouse/` surface and the only one that is a **directory**: a *standalone*
+  `live-revision/Containerfile` (its own `FROM`, its own `CMD`) plus whatever it
+  copies in, built with **the revision's whole tree as the build context** — the
+  deliberate opposite of the manifests-only context the derived project image gets
+  — and run unprivileged on one published loopback port handed to it as
+  `$LIVE_REVISION_PORT`. It is offered wherever a revision is shown (a request, the
+  Codebase tab's picked revision, a GitHub PR — `LIVE_REVISION_SOURCE_KINDS`), it
+  is read from *that* revision rather than from the base tip, and its container and
+  image are reclaimed on the timers in Configuration → Containers. This repo has
+  its own, at [`.greenhouse/live-revision/`](./.greenhouse/live-revision/), so
+  Greenhouse can be launched from inside Greenhouse.
 
 ### Review view
 
@@ -493,7 +507,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `orchestrator/src/git.js`, dead since commits-as-user).
 - **A new project-config surface is a decision, not an implementation detail.**
   The files a project commits for this tool to read (`.greenhouse/Containerfile`,
-  `lsp.json`, `checks.yaml`) are a contract every project inherits — adding to
+  `lsp.json`, `checks.yaml`, `live-revision/`) are a contract every project inherits — adding to
   it, or adding a protocol field or lifecycle state, is something to ask about or
   `suggest_task` first, however clear the request was. Same for a request that
   turns out to be a question: answer it, and don't promote the symptom to a
