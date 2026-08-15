@@ -3,7 +3,8 @@
 <title>Greenhouse, Live Revision</title>
 <style>html,body{margin:0;height:100%;background:#14161a;color:#c9d1d9;font:14px system-ui}</style>
 <script>
-  // Straight into the noVNC client, connected, scaled to the frame it is in.
-  location.replace('vnc.html?autoconnect=true&resize=remote&reconnect=true&show_dot=true');
+  // Straight into the noVNC client, connected, with the remote desktop scaled
+  // locally to fit the frame it is in (noVNC's "Local Scaling" mode).
+  location.replace('vnc.html?autoconnect=true&resize=scale&reconnect=true&show_dot=true');
 </script>
 <body>Starting Greenhouse…</body>

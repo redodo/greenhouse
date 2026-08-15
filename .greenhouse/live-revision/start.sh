@@ -28,7 +28,7 @@ x11vnc -display :99 -forever -shared -nopw -noxdamage -quiet -rfbport 5900 \
 
 # `/` has to be the app, not a file listing: the review frames whatever the port
 # serves at the path it was given, so the landing page redirects into the noVNC
-# client with autoconnect and remote resizing already on.
+# client with autoconnect and local scaling already on.
 cp /src/.greenhouse/live-revision/index.html /usr/share/novnc/index.html
 
 echo "[live-revision] serving noVNC on 0.0.0.0:${PORT}"
