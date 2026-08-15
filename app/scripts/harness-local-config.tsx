@@ -1,14 +1,13 @@
 // Harness for Project settings → Local configuration (the REAL
-// ProjectConfigModal, src/renderer/src/ProjectConfigModal.tsx): the editor for a
-// project's *uncommitted* `.greenhouse/` files, which is how a repo nobody has
-// onboarded onto Greenhouse still gets a language server, a derived image or checks
-// (design/configuration.md §1's "Project — developer" scope).
+// ProjectConfigModal, src/renderer/src/ProjectConfigModal.tsx): a project's
+// *uncommitted* `.greenhouse/` files, which is how a repo nobody has onboarded
+// onto Greenhouse still gets a language server, a derived image, checks — or a
+// Live Revision (design/configuration.md §1's "Project — developer" scope).
 //
 // Stubbed `window.api` only — everything visual is production code. The stub is
-// behavioural, not canned: it really holds the local override it's handed, and it
-// really answers with the validation warnings the orchestrator's
-// validateLocalConfigFile produces for a dropped `lsp.json` entry, so the capture
-// shows what the human would actually see rather than a mock-up of it.
+// behavioural, not canned: "Open folder" really flips the row to `local`, the way
+// dropping a file into the folder it opens does, so the capture shows what the
+// human would actually see rather than a mock-up of it.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import ProjectConfigModal from '../src/renderer/src/ProjectConfigModal';
@@ -18,44 +17,39 @@ import { installStubApi, type StubApi } from './lib/stub-api';
 const PROJECT = makeProject({ id: 'p1', name: 'acme-platform' });
 
 // The repo commits a Containerfile but no lsp.json — the exact case the overlay
-// exists for, since a language server needs both.
-const COMMITTED: Record<string, string | null> = {
-  Containerfile: 'RUN apt-get update && apt-get install -y postgresql-client\n',
-  'lsp.json': null,
-  'checks.yaml': null,
+// exists for, since a language server needs both. Nothing commits a
+// `live-revision/` bundle, and this install has one of its own.
+const COMMITTED: Record<string, boolean> = {
+  Containerfile: true,
+  'lsp.json': false,
+  'checks.yaml': false, // neither layer has one: the row reads "not configured"
+  'live-revision': false,
 };
-const local: Record<string, string> = {
-  'lsp.json':
-    '{\n  "typescript": {\n    "command": ["typescript-language-server", "--stdio"],\n    "extensions": [".ts", ".tsx"]\n  },\n  "python": {\n    "command": ["pyright-langserver", "--stdio"]\n  }\n}\n',
+const local: Record<string, { size: number; modified: number } | { files: string[] }> = {
+  'lsp.json': { size: 214, modified: Date.parse('2026-08-04T12:00:00Z') },
+  'live-revision': { files: ['Containerfile', 'seed.mjs', 'start.sh'] },
 };
 
 const stub: StubApi = {
   getProjectConfigDir: async (projectId) => `/home/user/.greenhouse/projects/${projectId}/greenhouse`,
   listProjectConfig: async () =>
-    ['Containerfile', 'lsp.json', 'checks.yaml'].map((name) => ({
+    (
+      [
+        ['Containerfile', 'file'],
+        ['lsp.json', 'file'],
+        ['checks.yaml', 'file'],
+        ['live-revision', 'dir'],
+      ] as [string, 'file' | 'dir'][]
+    ).map(([name, kind]) => ({
       name,
-      local: local[name] ? { size: local[name].length, modified: Date.parse('2026-08-04T12:00:00Z') } : null,
-      committed: COMMITTED[name] != null,
+      kind,
+      local: local[name] ?? null,
+      committed: COMMITTED[name],
     })),
-  readProjectConfig: async (_projectId, name) => ({
-    name,
-    content: local[name] ?? null,
-    committed: COMMITTED[name] ?? null,
-  }),
-  // The same warning the orchestrator answers with: an entry without `extensions`
-  // parses fine and then never matches a file, which is worth saying at save time
-  // rather than leaving as a peek that mysteriously never appears.
-  writeProjectConfig: async (_projectId, name, content) => {
-    local[name] = content;
-    return {
-      name,
-      warnings: /"python":\s*\{\s*"command"/.test(content)
-        ? ['"python" has no "extensions", so it will never match a file.']
-        : [],
-    };
-  },
-  deleteProjectConfig: async (_projectId, name) => {
-    delete local[name];
+  // The real one creates the folder and hands it to the OS file manager; here it
+  // stands in for the human coming back having put a file in it.
+  openConfigFolder: async (_projectId, name) => {
+    if (!local[name]) local[name] = { size: 0, modified: Date.now() };
     return true;
   },
 };

@@ -925,6 +925,17 @@ app.whenReady().then(async () => {
     shell.showItemInFolder(resolved);
     return true;
   });
+  // Open a project's local-configuration folder in the OS file manager (Project
+  // settings → Local configuration). The path comes from the orchestrator rather
+  // than the renderer — it is the one side that knows where a project's overlay
+  // lives and confines the name to it (project-config.js's localConfigPath) — so
+  // what arrives here is already ours, the way show-in-folder above confines a
+  // crash artifact to the diagnostics dir.
+  ipcMain.handle('open-config-folder', async (_e, projectId: string, name: string) => {
+    const dir = (await client!.request('projectConfigEditDir', { projectId, name })) as string;
+    const err = await shell.openPath(dir);
+    return err ? false : true;
+  });
   // Open a shell in a request's container in the human's own terminal emulator.
   // Thawing and re-freezing are the orchestrator's (it owns the container's
   // frozen state); the spawn is ours, the way show-in-folder above hands a path

@@ -5,29 +5,25 @@ import userEvent from '@testing-library/user-event';
 import ProjectConfigModal from './ProjectConfigModal';
 import { makeProject } from './test-fixtures';
 
-// The developer-local `.greenhouse/` overlay's editing surface (design/
-// configuration.md §1's "Project — developer" scope). What matters here is that
-// the human can tell *which layer is winning* for each file, and that the
-// orchestrator's save-time validation is surfaced rather than swallowed — a
-// dropped `lsp.json` entry is otherwise indistinguishable from a language that
-// just has no server.
+// The developer-local `.greenhouse/` overlay's surface (design/configuration.md
+// §1's "Project — developer" scope). What matters here is that the human can tell
+// *which layer is winning* for each surface, and that every one of them — the
+// three files and the `live-revision/` bundle — opens the folder its override
+// lives in, since that is where the editing happens now
+// (design/live-revision-spike.md §2.1, decision 2).
 
 afterEach(cleanup);
 
 function installApi(over: Record<string, unknown> = {}): Record<string, ReturnType<typeof vi.fn>> {
   const api = {
     listProjectConfig: vi.fn().mockResolvedValue([
-      { name: 'Containerfile', local: null, committed: true },
-      { name: 'lsp.json', local: { size: 12, modified: 1 }, committed: false },
-      { name: 'checks.yaml', local: null, committed: false },
+      { name: 'Containerfile', kind: 'file', local: null, committed: true },
+      { name: 'lsp.json', kind: 'file', local: { size: 12, modified: 1 }, committed: false },
+      { name: 'checks.yaml', kind: 'file', local: null, committed: false },
+      { name: 'live-revision', kind: 'dir', local: { files: ['Containerfile', 'start.sh'] }, committed: false },
     ]),
-    readProjectConfig: vi.fn().mockResolvedValue({
-      name: 'lsp.json',
-      content: '{"ts":{"cmd":["x"]}}',
-      committed: null,
-    }),
-    writeProjectConfig: vi.fn().mockResolvedValue({ name: 'lsp.json', warnings: [] }),
-    deleteProjectConfig: vi.fn().mockResolvedValue(true),
+    getProjectConfigDir: vi.fn().mockResolvedValue('/home/u/.greenhouse/projects/p1/greenhouse'),
+    openConfigFolder: vi.fn().mockResolvedValue(true),
     ...over,
   } as Record<string, ReturnType<typeof vi.fn>>;
   (window as unknown as { api: unknown }).api = api;
@@ -36,7 +32,7 @@ function installApi(over: Record<string, unknown> = {}): Record<string, ReturnTy
 
 beforeEach(() => installApi());
 
-it('says which layer each file comes from', async () => {
+it('says which layer each surface comes from', async () => {
   render(<ProjectConfigModal project={makeProject()} onClose={() => {}} />);
   // A local override is marked as such; the file the repo carries is not.
   await waitFor(() => expect(screen.getByText('lsp.json')).toBeTruthy());
@@ -45,54 +41,32 @@ it('says which layer each file comes from', async () => {
   expect(rows[1].querySelector('.local-config-pill')).toBeTruthy();
   expect(rows[2].textContent).toContain('not configured');
   // An override that doesn't exist yet is offered as an addition, not an edit.
-  expect(screen.getAllByRole('button', { name: 'Add override' }).length).toBe(2);
-  expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'Add override…' }).length).toBe(2);
+  expect(screen.getAllByRole('button', { name: 'Open folder' }).length).toBe(2);
 });
 
-it('surfaces the warnings a save came back with instead of just reporting success', async () => {
-  const api = installApi({
-    writeProjectConfig: vi.fn().mockResolvedValue({
-      name: 'lsp.json',
-      warnings: ['"ts" will be ignored — it needs a non-empty "command" array of strings.'],
-    }),
-  });
-  render(<ProjectConfigModal project={makeProject({ id: 'p9' })} onClose={() => {}} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-  await waitFor(() => expect(screen.getByRole('textbox')).toBeTruthy());
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.getByText(/"ts" will be ignored/)).toBeTruthy());
-  expect(api.writeProjectConfig).toHaveBeenCalledWith('p9', 'lsp.json', '{"ts":{"cmd":["x"]}}');
-  expect(screen.queryByText('✓ Saved')).toBeNull();
-});
-
-it('a rejected file reports the reason and leaves the editor open', async () => {
-  installApi({
-    writeProjectConfig: vi.fn().mockRejectedValue(new Error('lsp.json is not valid JSON: bad')),
-  });
+it('shows the live-revision bundle as a directory, with the files it holds', async () => {
   render(<ProjectConfigModal project={makeProject()} onClose={() => {}} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-  await waitFor(() => expect(screen.getByRole('textbox')).toBeTruthy());
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.getByText(/not valid JSON/)).toBeTruthy());
-  expect(screen.getByRole('textbox')).toBeTruthy();
+  await waitFor(() => expect(screen.getByText('live-revision/')).toBeTruthy());
+  const row = document.querySelectorAll('.ctx-row')[3];
+  expect(row.textContent).toContain('Containerfile, start.sh');
 });
 
-it('a new override starts from what the repo commits, not from blank', async () => {
-  const api = installApi({
-    readProjectConfig: vi.fn().mockResolvedValue({
-      name: 'Containerfile',
-      content: null,
-      committed: 'RUN apt-get install -y zig\n',
-    }),
-  });
-  render(<ProjectConfigModal project={makeProject() } onClose={() => {}} />);
-  const [addFirst] = await screen.findAllByRole('button', { name: 'Add override' });
+it('opens the folder an override lives in, and re-reads the list on the way back', async () => {
+  const api = installApi();
+  render(<ProjectConfigModal project={makeProject({ id: 'p9' })} onClose={() => {}} />);
+  await waitFor(() => expect(screen.getByText('live-revision/')).toBeTruthy());
+  const rows = document.querySelectorAll('.ctx-row');
+  await userEvent.click(rows[3].querySelector('button') as HTMLButtonElement);
+  expect(api.openConfigFolder).toHaveBeenCalledWith('p9', 'live-revision');
+  // Whatever the human did in there is what the list should then show.
+  await waitFor(() => expect(api.listProjectConfig.mock.calls.length).toBeGreaterThan(1));
+});
+
+it('reports a folder that would not open instead of looking like it did', async () => {
+  installApi({ openConfigFolder: vi.fn().mockResolvedValue(false) });
+  render(<ProjectConfigModal project={makeProject()} onClose={() => {}} />);
+  const [addFirst] = await screen.findAllByRole('button', { name: 'Add override…' });
   await userEvent.click(addFirst);
-  await waitFor(() =>
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('RUN apt-get install -y zig\n'),
-  );
-  // Nothing is written until Save — opening the editor must not create the file.
-  expect(api.writeProjectConfig).not.toHaveBeenCalled();
-  // And with no override yet there is nothing to remove.
-  expect(screen.queryByRole('button', { name: 'Remove override' })).toBeNull();
+  await waitFor(() => expect(screen.getByText(/Could not open that folder/)).toBeTruthy());
 });

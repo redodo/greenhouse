@@ -3,8 +3,9 @@
 # (harness-local-config.tsx: the real ProjectConfigModal), the same Xvfb + Electron
 # + CDP way the other screenshot-*.sh scripts work.
 #
-# Two stills: <out> is the file list, saying which layer each file comes from, and
-# <out>-edit.png the editor open on a local override with a save-time warning.
+# One still: the list of `.greenhouse/` surfaces, saying which layer each one comes
+# from and opening the folder its override lives in
+# (design/live-revision-spike.md §2.1, decision 2).
 #
 # Usage: scripts/screenshot-local-config.sh [output.png]  (needs `bun install`)
 set -euo pipefail
@@ -28,23 +29,15 @@ await run(async (page) => {
   await page.setTheme();
   await page.wait(300);
 
-  // Each file says which layer is winning for it — that's the whole point of the list.
+  // Each surface says which layer is winning for it — that's the whole point of
+  // the list — and the directory one lists the bundle it holds.
   const rows = await page.evalJs("document.querySelector('.modal')?.textContent || ''");
   if (!/local/.test(rows)) throw new Error('no local override marked: ' + JSON.stringify(rows.slice(0, 300)));
   if (!/from the repo/.test(rows)) throw new Error('no committed file marked');
   if (!/not configured/.test(rows)) throw new Error('no unconfigured file marked');
+  if (!/live-revision\//.test(rows)) throw new Error('the live-revision bundle is missing');
+  if (!/start\.sh/.test(rows)) throw new Error("the bundle's own files are not listed");
   await page.shot(process.env.OUT_PATH);
   console.log('wrote', process.env.OUT_PATH);
-
-  // …then the editor, and the warning a save comes back with.
-  await page.evalJs("[...document.querySelectorAll('button')].find(b => b.textContent === 'Edit').click()");
-  await page.wait(400);
-  await page.evalJs("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save').click()");
-  await page.wait(500);
-  const warned = await page.evalJs("document.querySelector('.repo-check.warn')?.textContent || ''");
-  if (!/never match a file/.test(warned)) throw new Error('the save-time warning is missing: ' + JSON.stringify(warned));
-  const out2 = process.env.OUT_PATH.replace(/\.png$/, '-edit.png');
-  await page.shot(out2);
-  console.log('wrote', out2);
 });
 EOF
