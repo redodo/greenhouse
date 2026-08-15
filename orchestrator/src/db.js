@@ -302,6 +302,24 @@ CREATE TABLE IF NOT EXISTS chalkboard (
   data       TEXT NOT NULL,        -- JSON {v, strokes, view}
   updated_at INTEGER NOT NULL
 );
+
+-- The host-port pool (design/live-revision-spike.md §4.1): one row per block of
+-- host ports reserved for something that publishes a container port. The
+-- reservation is what is recorded, rather than the owner, because two different
+-- kinds of thing allocate from one range and neither can see the other's
+-- bookkeeping: a task's preview block is on the task row, and a Live Revision
+-- belongs to a project and a revision instead. task.host_port_base stays as the
+-- task's own copy of its block (everything from the container's -p flags to the
+-- legacy-container check reads it there); this table is the pool both
+-- allocators consult and release into (Orchestrator#reserveHostPorts).
+CREATE TABLE IF NOT EXISTS host_port (
+  port       INTEGER PRIMARY KEY,  -- first host port of the block
+  count      INTEGER NOT NULL,     -- how many consecutive ports it holds
+  owner_kind TEXT NOT NULL,        -- 'task' | 'live_revision'
+  owner_key  TEXT NOT NULL,        -- task id, or a live-revision source key
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS host_port_owner ON host_port (owner_kind, owner_key);
 `;
 
 // Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS
@@ -514,7 +532,21 @@ function migrateProjectOrder(db) {
   rows.forEach((row, i) => stmt.run(i, row.id));
 }
 
-export function openDb(dbPath) {
+// One-time data migration: every task that already holds a host-port block took
+// it from a pool that only it could see, so seed the shared table with those
+// blocks — otherwise the first Live Revision allocates a port straight into a
+// live task's published range.
+function migrateHostPorts(db, blockSize) {
+  const rows = db
+    .prepare(`SELECT id, host_port_base FROM task WHERE host_port_base IS NOT NULL`)
+    .all();
+  const stmt = db.prepare(
+    `INSERT OR IGNORE INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,'task',?,?)`,
+  );
+  for (const row of rows) stmt.run(row.host_port_base, blockSize, row.id, Date.now());
+}
+
+export function openDb(dbPath, { hostPortBlockSize = 11 } = {}) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
@@ -523,6 +555,7 @@ export function openDb(dbPath) {
   migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
   migrateProjects(db);
   migrateProjectOrder(db);
+  migrateHostPorts(db, hostPortBlockSize);
   // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
   // request.created) was ripped out as unused — drop any table a
   // pre-existing DB already created for it.

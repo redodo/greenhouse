@@ -90,6 +90,14 @@ export const config = {
   // holding memory for nothing. Default 2h: the 1h cache ceiling plus an hour of
   // margin for a human who stepped away mid-review.
   containerIdleTimeoutSec: Number(process.env.GREENHOUSE_CONTAINER_IDLE_TIMEOUT_SEC || 7200),
+  // How long a closed Live Revision's image is kept before it is collected
+  // (design/live-revision-spike.md §3.3). Its container goes first, on the live-
+  // demo timeout above; this bounds the disk, which is the part that lasts — one
+  // image per (project, revision) anyone has launched, 2.12 GB for Greenhouse's
+  // own. Default 2h: long enough that reopening a revision during a review round
+  // is the 0.74s cache hit rather than the whole build, short enough that an
+  // afternoon of launching different revisions doesn't fill a disk.
+  liveRevisionImageTimeoutSec: Number(process.env.GREENHOUSE_LIVE_REVISION_IMAGE_TIMEOUT_SEC || 7200),
   // The same bound for a review peek's LSP container (lsp.js), which is a
   // separate lifetime deliberately: a human can browse a request's code long
   // after its agent container was reclaimed, so the peek keeps its own clock,

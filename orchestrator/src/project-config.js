@@ -3,6 +3,7 @@ import path from 'node:path';
 import { validateProjectContainerfile } from './podman.js';
 import { parseChecks } from './checks.js';
 import { parseLspServers } from './git.js';
+import { LIVE_REVISION_CONTAINERFILE, validateLiveRevisionContainerfile } from './live-revision.js';
 
 // Developer-local, uncommitted `.greenhouse/` files — design/configuration.md §1's
 // "Project - developer" scope, which the config model already reserved and named
@@ -41,11 +42,28 @@ import { parseLspServers } from './git.js';
 // teammate's for the same repo at the same commit), which the app's "local config"
 // marker exists to mitigate.
 
-// The files we actually read, in the order the settings UI lists them. `checks.yml`
-// is accepted as an alternative spelling on read (checks.js takes both) but never
-// the one we write.
-export const LOCAL_CONFIG_FILES = ['Containerfile', 'lsp.json', 'checks.yaml'];
-const READABLE_CONFIG_FILES = new Set([...LOCAL_CONFIG_FILES, 'checks.yml']);
+// Every `.greenhouse/` surface the overlay can hold, in the order the settings UI
+// lists them. `checks.yml` is accepted as an alternative spelling on read
+// (checks.js takes both) but never the one we write.
+//
+// `live-revision/` is a **directory** rather than a file, and the only one
+// (design/live-revision-spike.md §2.1): its Containerfile has siblings — a start
+// script, a seed script, a landing page — that ride along in the build context, so
+// what the overlay replaces is a bundle. Everything below therefore takes one
+// optional directory segment, still confined to the overlay dir by the same
+// containment check a bare filename gets.
+export const LOCAL_CONFIG_ENTRIES = [
+  { name: 'Containerfile', kind: 'file' },
+  { name: 'lsp.json', kind: 'file' },
+  { name: 'checks.yaml', kind: 'file' },
+  { name: 'live-revision', kind: 'dir' },
+];
+export const LOCAL_CONFIG_FILES = LOCAL_CONFIG_ENTRIES.filter((e) => e.kind === 'file').map((e) => e.name);
+const READABLE_CONFIG_FILES = new Set([
+  ...LOCAL_CONFIG_FILES,
+  'checks.yml',
+  'live-revision/Containerfile',
+]);
 
 // `greenhouse/` without the leading dot: it isn't hidden inside a repo, it's a
 // normal directory in our own state dir, and the dot would only invite confusion
@@ -54,17 +72,33 @@ export function projectConfigDir(projectsDir, projectId) {
   return path.join(projectsDir, projectId, 'greenhouse');
 }
 
-// Confine a filename to the overlay dir — these arrive from the renderer as plain
-// strings, so guard the same way resolveMemoryPath does for a memory note.
+// Confine a name to the overlay dir — these arrive from the renderer as plain
+// strings, so guard the same way resolveMemoryPath does for a memory note. One
+// directory segment is allowed (`live-revision/Containerfile`), and the resolved
+// path is checked to still be inside the overlay dir rather than trusting the
+// allowlist to have covered every way of writing `..`.
 export function localConfigPath(projectsDir, projectId, name) {
-  const base = String(name || '');
-  if (!base || base !== path.basename(base) || base === '.' || base === '..') {
+  const rel = String(name || '');
+  if (!READABLE_CONFIG_FILES.has(rel)) {
+    throw new Error(
+      `not a project config file: ${name} (expected one of ${[...READABLE_CONFIG_FILES].join(', ')})`,
+    );
+  }
+  const dir = projectConfigDir(projectsDir, projectId);
+  const abs = path.resolve(dir, rel);
+  if (abs !== dir && !abs.startsWith(dir + path.sep)) {
     throw new Error(`not a project config filename: ${name}`);
   }
-  if (!READABLE_CONFIG_FILES.has(base)) {
-    throw new Error(`not a project config file: ${base} (expected one of ${LOCAL_CONFIG_FILES.join(', ')})`);
-  }
-  return path.join(projectConfigDir(projectsDir, projectId), base);
+  return abs;
+}
+
+// The overlay's own `live-revision/` bundle directory, whether or not it exists —
+// what the settings UI opens in the file manager, since a directory of arbitrary
+// siblings is a thing to edit with a file manager rather than in a textarea.
+export function localConfigDir(projectsDir, projectId, name) {
+  const entry = LOCAL_CONFIG_ENTRIES.find((e) => e.name === name && e.kind === 'dir');
+  if (!entry) throw new Error(`not a project config directory: ${name}`);
+  return path.join(projectConfigDir(projectsDir, projectId), entry.name);
 }
 
 // Reject a local config file the readers would silently ignore, at the moment it's
@@ -78,6 +112,12 @@ export function validateLocalConfigFile(name, text) {
   if (name === 'Containerfile') {
     validateProjectContainerfile(body); // throws with the offending line number
     if (!body.trim()) warnings.push('Empty — the project will use the plain base image.');
+    return warnings;
+  }
+  // The opposite validator, for the opposite kind of file: a Live Revision's is
+  // standalone, so it must declare a FROM where the one above may not (§2.1).
+  if (name === LIVE_REVISION_CONTAINERFILE) {
+    validateLiveRevisionContainerfile(body);
     return warnings;
   }
   if (name === 'lsp.json') {

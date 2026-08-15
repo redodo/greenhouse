@@ -1,0 +1,311 @@
+// Live Revisions (design/live-revision-spike.md): a whole revision built from the
+// `.greenhouse/live-revision/Containerfile` a project commits and served on one
+// port.
+//
+// What's pinned here is the contract rather than the plumbing: the standalone
+// Containerfile's validator (the inverse of the sibling file's, and the thing
+// that made the prototype fail today's), which layer wins and what the button
+// therefore says, that the build context really is the revision's tree with the
+// overlay's own bundle written over it, and that one host-port pool now serves
+// both a task's preview block and a live revision's single port.
+//
+// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+//
+// podman is mocked, so this drives the real control flow with no container.
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const ctl = {
+  argv: [],
+  serving: true, // does the published port answer once the container is up?
+  buildCode: 0,
+  reset() {
+    this.argv = [];
+    this.serving = true;
+    this.buildCode = 0;
+  },
+};
+
+const podmanUrl = new URL('../src/podman.js', import.meta.url).href;
+mock.module(podmanUrl, {
+  namedExports: {
+    run: async (args, opts) => {
+      ctl.argv.push(args);
+      if (args[0] === 'build') {
+        opts?.onLine?.('STEP 1/3: FROM node:22-slim');
+        opts?.onLine?.('COMMIT greenhouse-live-revision');
+        return { code: ctl.buildCode, out: '', err: ctl.buildCode ? 'boom' : '' };
+      }
+      return { code: 0, out: '', err: '' };
+    },
+    rm: async () => {},
+    rmWorkspace: async () => {},
+    isRunning: async () => true,
+    isPaused: async () => false,
+    unpause: async () => true,
+    pause: async () => true,
+    stop: async () => {},
+    start: async () => ({ ok: true }),
+    execRepo: async () => '',
+    execDetached: async () => ({ code: 0, err: '' }),
+    publishedPort: async () => 20000,
+    spawnPodman: () => {
+      throw new Error('no session should be spawned here');
+    },
+    ensureImage: async () => {},
+    ensureProjectImage: async () => 'img',
+    validateProjectContainerfile: () => {},
+    getInstalledClaudeVersion: async () => null,
+  },
+});
+
+const { Orchestrator } = await import('../src/orchestrator.js');
+const { validateLiveRevisionContainerfile, stageLiveRevisionContext } = await import(
+  '../src/live-revision.js'
+);
+
+const CONTAINERFILE = 'FROM node:22-slim\nCOPY . /src\nCMD ["bash", "/src/.greenhouse/live-revision/start.sh"]\n';
+
+// A repo with a live-revision bundle committed on main.
+function repoWith(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-repo-'));
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  fs.writeFileSync(path.join(dir, 'README.md'), '# app\n');
+  for (const [name, content] of Object.entries(files)) {
+    const abs = path.join(dir, name);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  }
+  git('add', '-A');
+  git('commit', '-qm', 'app');
+  return { dir, sha: git('rev-parse', 'HEAD').trim() };
+}
+
+function makeOrch() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-home-'));
+  const orch = new Orchestrator({
+    dbPath: path.join(home, 'db.sqlite'),
+    tasksRoot: path.join(home, 'tasks'),
+    projectsDir: path.join(home, 'projects'),
+    imageDir: path.join(home, 'image-no-containerfile'),
+    attachmentsDir: path.join(home, 'attachments'),
+    settingsFile: path.join(home, 'settings.json'),
+  });
+  orch.watcher.watch = () => {};
+  // The port probe is the one thing a mocked podman can't answer for.
+  orch.waitForPort = async () => ctl.serving;
+  return orch;
+}
+
+function seedProject(orch, hostGitDir) {
+  const t = Date.now();
+  orch.db
+    .prepare(
+      `INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES ('p1','app',?,?,?)`,
+    )
+    .run(hostGitDir, t, t);
+  return orch.getProject('p1');
+}
+
+test('the standalone validator wants a FROM, where the sibling one forbids it', () => {
+  validateLiveRevisionContainerfile(CONTAINERFILE);
+  validateLiveRevisionContainerfile('ARG NODE=22\nFROM node:$NODE\nCMD ["node", "s.js"]\n');
+  validateLiveRevisionContainerfile('# a comment\n\nFROM alpine\n');
+  // The extension file's own body — which is what a project would reach for by
+  // habit, and which would build nothing at all here.
+  assert.throws(
+    () => validateLiveRevisionContainerfile('RUN npm install -g typescript\n'),
+    /the first instruction must be FROM/,
+  );
+  assert.throws(() => validateLiveRevisionContainerfile(''), /no FROM/);
+});
+
+test('the build context is the revision tree, with the overlay bundle written over it', () => {
+  const { dir, sha } = repoWith({
+    '.greenhouse/live-revision/Containerfile': CONTAINERFILE,
+    '.greenhouse/live-revision/start.sh': 'echo committed\n',
+    'src/index.js': 'console.log(1)\n',
+  });
+  const overlay = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-overlay-'));
+  fs.mkdirSync(path.join(overlay, 'live-revision'));
+  fs.writeFileSync(path.join(overlay, 'live-revision', 'start.sh'), 'echo local\n');
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-ctx-'));
+
+  const { containerfile } = stageLiveRevisionContext(dest, { repoDir: dir, sha, overlayDir: overlay });
+  // The whole tree, which is what makes `COPY . /src` mean the revision.
+  assert.equal(fs.readFileSync(path.join(dest, 'src/index.js'), 'utf8'), 'console.log(1)\n');
+  // …and the overlay's own sibling over the committed one, so a local
+  // Containerfile's `COPY .greenhouse/live-revision/start.sh` finds the local one.
+  assert.equal(fs.readFileSync(path.join(dest, '.greenhouse/live-revision/start.sh'), 'utf8'), 'echo local\n');
+  assert.match(fs.readFileSync(containerfile, 'utf8'), /^FROM node:22-slim/);
+});
+
+test('availability answers per surface, and says which layer the Containerfile came from', () => {
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+
+  const codebase = orch.liveRevisionAvailability({ kind: 'codebase', projectId: 'p1', revision: sha });
+  assert.equal(codebase.available, true);
+  assert.equal(codebase.local, false);
+  assert.equal(codebase.revision, sha);
+
+  // Decision 3: the tab's default is the working tree, which is not a revision.
+  const worktree = orch.liveRevisionAvailability({ kind: 'codebase', projectId: 'p1', revision: null });
+  assert.equal(worktree.available, false);
+  assert.match(worktree.reason, /pick a revision/);
+
+  // Decision 1: the overlay wins, and the button's tooltip is told so.
+  const overlayDir = orch.projectConfigOverlayDir('p1');
+  fs.mkdirSync(path.join(overlayDir, 'live-revision'), { recursive: true });
+  fs.writeFileSync(path.join(overlayDir, 'live-revision', 'Containerfile'), 'FROM alpine\nCMD ["true"]\n');
+  const local = orch.liveRevisionAvailability({ kind: 'codebase', projectId: 'p1', revision: sha });
+  assert.equal(local.local, true);
+  orch.stop().catch(() => {});
+});
+
+test('a project with no bundle at that revision disables the button rather than hiding it', () => {
+  const { dir, sha } = repoWith({ 'src/index.js': '1\n' });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+  const status = orch.liveRevisionAvailability({ kind: 'codebase', projectId: 'p1', revision: sha });
+  assert.equal(status.available, false);
+  assert.match(status.reason, /live-revision\/Containerfile/);
+  orch.stop().catch(() => {});
+});
+
+test('launching builds the revision and publishes one loopback port', async () => {
+  ctl.reset();
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+  const source = { kind: 'codebase', projectId: 'p1', revision: sha };
+
+  const { url, hostPort } = await orch.launchLiveRevision(source);
+  assert.equal(url, `http://127.0.0.1:${hostPort}/`);
+
+  const build = ctl.argv.find((a) => a[0] === 'build');
+  const run = ctl.argv.find((a) => a[0] === 'run');
+  assert.ok(build, 'the revision is built');
+  // One port, published to host loopback, and the container told which one to
+  // serve on (decision 4).
+  assert.ok(run.includes('--device') && run.includes('/dev/fuse'), 'decision 5: everyone gets the device');
+  assert.ok(!run.includes('--privileged'), 'and nothing beyond it');
+  assert.ok(run.includes(`127.0.0.1:${hostPort}:30000`), 'published to loopback only');
+  assert.ok(run.includes('LIVE_REVISION_PORT=30000'));
+  // No credential and no repo mount: the image is the whole revision (§7).
+  assert.ok(!run.includes('--env-file'), 'no token is handed to a Live Revision');
+  assert.ok(!run.some((a) => String(a).includes(':/workspace')), 'nothing of the human’s repo is mounted');
+
+  // Reopening the same revision re-attaches instead of building again.
+  ctl.argv = [];
+  await orch.launchLiveRevision(source);
+  assert.equal(ctl.argv.filter((a) => a[0] === 'build').length, 0);
+  orch.stop().catch(() => {});
+});
+
+test('a port that never answers reports what to fix rather than framing a blank page', async () => {
+  ctl.reset();
+  ctl.serving = false;
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+  await assert.rejects(
+    orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha }),
+    /bound to 0\.0\.0\.0/,
+  );
+  const status = orch.liveRevisionAvailability({ kind: 'codebase', projectId: 'p1', revision: sha });
+  assert.equal(status.phase, 'error');
+  orch.stop().catch(() => {});
+});
+
+test('a request whose head moved collects the image it just superseded', async () => {
+  ctl.reset();
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+  const t = Date.now();
+  orch.db
+    .prepare(
+      `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+         workspace_dir,head_commit,lifecycle,run_state,created_at,updated_at)
+       VALUES ('t1','t','r','main',?, 'p1','00000000-0000-4000-8000-000000000001',?,?, 'AWAITING_REVIEW','idle',?,?)`,
+    )
+    .run(dir, path.join(orch.config.tasksRoot, 't1'), sha, t, t);
+  const source = { kind: 'task', taskId: 't1' };
+  const first = await orch.launchLiveRevision(source);
+
+  // The agent pushes: same request, same key, a different revision.
+  execFileSync('git', ['-C', dir, 'commit', '-q', '--allow-empty', '-m', 'another commit']);
+  const sha2 = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  orch.updateTask('t1', { head_commit: sha2 });
+  ctl.argv = [];
+  const second = await orch.launchLiveRevision(source);
+
+  assert.notEqual(second.image, first.image, 'a new revision is a new image');
+  assert.ok(
+    ctl.argv.some((a) => a[0] === 'rmi' && a.includes(first.image)),
+    'and the one it replaced is collected rather than left on the disk',
+  );
+  orch.stop().catch(() => {});
+});
+
+test('collecting a live revision hands its host port back to the pool', async () => {
+  ctl.reset();
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+  const source = { kind: 'codebase', projectId: 'p1', revision: sha };
+  const { hostPort } = await orch.launchLiveRevision(source);
+  const key = orch.liveRevisionAvailability(source).key;
+  assert.equal(orch.db.prepare(`SELECT COUNT(*) c FROM host_port WHERE owner_kind='live_revision'`).get().c, 1);
+
+  ctl.argv = [];
+  await orch.liveRevisions.reap(key);
+  assert.ok(ctl.argv.some((a) => a[0] === 'rmi'), 'the image is collected, which is the disk');
+  assert.equal(orch.db.prepare(`SELECT COUNT(*) c FROM host_port WHERE owner_kind='live_revision'`).get().c, 0);
+  // …and the freed number is handed to the next thing that asks.
+  assert.equal(orch.reserveHostPorts('live_revision', 'someone-else', 1), hostPort);
+  orch.stop().catch(() => {});
+});
+
+test('a task and a live revision allocate from one host-port pool', () => {
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+  const t = Date.now();
+  orch.db
+    .prepare(
+      `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+         workspace_dir,lifecycle,run_state,created_at,updated_at)
+       VALUES ('t1','t','r','main',?, 'p1','00000000-0000-4000-8000-000000000001',?, 'WORKING','idle',?,?)`,
+    )
+    .run(dir, path.join(orch.config.tasksRoot, 't1'), t, t);
+
+  const taskBase = orch.allocateHostPortBase(orch.getTask('t1'));
+  const revPort = orch.reserveHostPorts('live_revision', `codebase:p1:${sha}`, 1);
+  const blockSize = orch.config.previewPortMax - orch.config.previewPortMin + 1;
+  assert.equal(taskBase, orch.config.hostPreviewPortBase);
+  // Outside the task's whole published block, not merely different from its base
+  // — the task publishes previewPortMin..Max onto [base, base+blockSize).
+  assert.ok(revPort >= taskBase + blockSize, `${revPort} is clear of the task's block`);
+
+  // …and a task created afterwards steps over the live revision's port too.
+  orch.db
+    .prepare(
+      `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+         workspace_dir,lifecycle,run_state,created_at,updated_at)
+       VALUES ('t2','t','r','main',?, 'p1','00000000-0000-4000-8000-000000000002',?, 'WORKING','idle',?,?)`,
+    )
+    .run(dir, path.join(orch.config.tasksRoot, 't2'), t, t);
+  const secondBase = orch.allocateHostPortBase(orch.getTask('t2'));
+  assert.ok(secondBase > revPort, `${secondBase} is clear of the live revision's port`);
+  orch.stop().catch(() => {});
+});

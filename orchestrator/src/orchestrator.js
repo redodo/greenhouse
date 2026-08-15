@@ -83,11 +83,18 @@ import {
   prHeadRef,
 } from './github.js';
 import {
-  LOCAL_CONFIG_FILES,
+  LOCAL_CONFIG_ENTRIES,
+  localConfigDir,
   localConfigPath,
   projectConfigDir,
   validateLocalConfigFile,
 } from './project-config.js';
+import { BuildLogFeed } from './build-log.js';
+import {
+  LIVE_REVISION_CONTAINERFILE,
+  LiveRevisionManager,
+  resolveLiveRevisionContainerfile,
+} from './live-revision.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -468,6 +475,67 @@ const REVIEW_SOURCE_KINDS = {
   },
 };
 
+// The kinds of thing a Live Revision can be *of* (design/live-revision-spike.md
+// §5.1), and how each one names the revision it would build. The same
+// one-entry-per-kind table as REVIEW_SOURCE_KINDS above, and for the same reason —
+// but a wider union: a Live Revision is offered on the Codebase tab too, which is
+// a tree rather than a review.
+//
+// Each entry answers with a `sha` and the repository holding it, which is all the
+// launcher needs: the build context is that revision's whole tree
+// (live-revision.js's stageLiveRevisionContext) and the Containerfile is read at
+// that same revision. An entry returns `{ reason }` instead when there is nothing
+// to launch yet — the button stays visible and disabled, saying that (§5.1).
+const LIVE_REVISION_SOURCE_KINDS = {
+  task(orch, s) {
+    const task = orch.getTask(s.taskId);
+    if (!task) throw new Error('no such task');
+    const sha = task.adopted_sha || task.head_commit;
+    if (!sha) return { key: `task:${task.id}`, projectId: task.project_id, reason: 'this request has no commit yet' };
+    // The clone while there is one, the host repo once the request is integrated
+    // and its workspace has been reclaimed — the same fallback taskRepoDir makes,
+    // and what lets an adopted request still be launched.
+    const clone = orch.cloneRepoDir(task);
+    const repoDir =
+      !['ADOPTED', 'MERGED'].includes(task.lifecycle) && fs.existsSync(clone)
+        ? clone
+        : orch.hostRepoDir(task);
+    return { key: `task:${task.id}`, label: task.title || task.id, projectId: task.project_id, repoDir, sha };
+  },
+  codebase(orch, s) {
+    const project = orch.getProject(s.projectId);
+    if (!project) throw new Error('no such project');
+    const key = `codebase:${project.id}`;
+    // Decision 3 (§2.3): the tab's default is the working tree, which is a tree
+    // rather than a revision — so a Live Revision of it would be of something
+    // nobody can name, reproduce or share. Pick a revision first.
+    if (!s.revision) return { key, projectId: project.id, reason: 'pick a revision to launch one of' };
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    const sha = resolveCommitish(repoDir, s.revision);
+    if (!sha) return { key, projectId: project.id, reason: `no such revision: ${s.revision}` };
+    return { key: `${key}:${sha}`, label: s.revision, projectId: project.id, repoDir, sha };
+  },
+  pr(orch, s) {
+    const project = orch.getProject(s.projectId);
+    if (!project) throw new Error('no such project');
+    const number = Number(s.number);
+    const pr = orch.knownPr(project.id, number);
+    if (!pr) throw new Error(`pull request #${number} has not been listed yet`);
+    const key = `pr:${project.id}:${number}`;
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    // Fetches the PR's objects into the human's own repo if they aren't there yet
+    // (refs/greenhouse/pr/<n>), exactly as opening its diff does.
+    orch.ensurePrObjects(project, repoDir, pr);
+    const sha = resolveCommitish(repoDir, pr.headRefOid || prHeadRef(number));
+    if (!sha) return { key, projectId: project.id, reason: `#${number}'s head is not in the repo` };
+    // The PR's HEAD, deliberately — unlike its `.greenhouse/` config, which the
+    // review reads from the base tip so that *browsing* a PR runs nothing of the
+    // author's. Launching is the explicit act, and it rests on trusting whoever
+    // opened the pull request rather than on containment (§7, decision 6).
+    return { key: `${key}:${sha}`, label: `#${number}`, projectId: project.id, repoDir, sha };
+  },
+};
+
 // Lifecycle a turn moves the task into when it starts. A `side_question` turn
 // is deliberately absent: it's a side channel that answers a reviewer's
 // question without touching the branch, so the task stays exactly where it was
@@ -486,7 +554,9 @@ export class Orchestrator extends EventEmitter {
   constructor(cfg = {}) {
     super();
     this.config = { ...defaultConfig, ...cfg };
-    this.db = openDb(this.config.dbPath);
+    this.db = openDb(this.config.dbPath, {
+      hostPortBlockSize: this.config.previewPortMax - this.config.previewPortMin + 1,
+    });
     this.accounts = [];
     this.loadAccounts(); // tolerant: empty until the user configures a subscription
     this.watcher = new SignalWatcher({
@@ -515,11 +585,29 @@ export class Orchestrator extends EventEmitter {
     // emitUsage: the counters move a few hundred times a turn and nobody can
     // read that, so they go out at USAGE_EVENT_INTERVAL_MS.
     this.usageEmits = new Map();
-    // taskId -> {lines, count, sent, timer} — the tail of the `podman build` a
-    // task is currently waiting on, how many lines it has printed, how many the
-    // last event carried, and the throttle in between. An entry exists only while
-    // a build runs (see appendImageBuildLog / resetImageBuildLog).
-    this.imageBuilds = new Map();
+    // The tail of the `podman build` each task is currently waiting on, coalesced
+    // into one `task:image_build` snapshot per interval (build-log.js, shared with
+    // the review peek's build box and the Live Revision's). An entry exists only
+    // while a build runs — see appendImageBuildLog / resetImageBuildLog.
+    this.imageBuildLogs = new BuildLogFeed({
+      maxLines: PROJECT_IMAGE_LOG_LINES,
+      intervalMs: IMAGE_BUILD_EVENT_INTERVAL_MS,
+      emit: (taskId, log) => this.emit('task:image_build', { taskId, log }),
+    });
+    // Live Revisions (design/live-revision-spike.md): a revision built into one
+    // image and served on one port for a human to click through. Owns its own
+    // containers and images, and the countdowns that reclaim both after a close.
+    this.liveRevisions = new LiveRevisionManager({
+      config: this.config,
+      emit: (status) => this.emit('live_revision:status', status),
+      waitForPort: (port, timeout) => this.waitForPort(port, timeout),
+      release: (key) => this.releaseHostPorts('live_revision', key),
+    });
+    // No Live Revision survives this process (their containers are removed on
+    // shutdown, and anything left behind is an orphan nothing can reach), so
+    // their host-port reservations are session-scoped: drop them at boot rather
+    // than letting a restart per launched revision creep up the range.
+    this.releaseHostPorts('live_revision');
     // taskId -> {rev, sent} per BULK_TASK_FIELDS column: `rev` counts writes to
     // it (bumped by updateTask), `sent` is the rev the last `task:updated` we
     // emitted carried. A column whose two numbers agree is one every consumer
@@ -705,6 +793,10 @@ export class Orchestrator extends EventEmitter {
     // Their index caches are kept: the volume is disk, and re-indexing from
     // scratch is exactly what makes the first peek after a restart slow.
     await this.lsp.closeAll({ keepCache: true }).catch(() => {});
+    // Same argument for a Live Revision's container: it holds nothing of ours and
+    // nothing would reach it again, so it goes rather than outliving the app. Its
+    // image stays — that is what makes relaunching it after a restart cheap.
+    await this.liveRevisions.stopAll().catch(() => {});
 
     const containers = this.db
       .prepare(`SELECT id, container FROM task WHERE container IS NOT NULL AND paused=0`)
@@ -938,9 +1030,13 @@ export class Orchestrator extends EventEmitter {
     return projectId ? projectConfigDir(this.config.projectsDir, projectId) : null;
   }
 
-  // Every file the overlay can hold, whether this project overrides it locally,
-  // and whether the repo commits one at the project's HEAD — enough for the
-  // settings UI to say which layer is currently winning for each file.
+  // Every surface the overlay can hold, whether this project overrides it
+  // locally, and whether the repo commits one at the project's HEAD — enough for
+  // the settings UI to say which layer is currently winning for each of them.
+  //
+  // `live-revision` is a directory rather than a file, so what "overridden" means
+  // for it is "the overlay holds a bundle": its own files are listed instead of a
+  // size, since that is what the human edits in their file manager.
   listProjectConfig(projectId) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
@@ -948,16 +1044,26 @@ export class Orchestrator extends EventEmitter {
     try {
       repoDir = resolveHostRepoDir(project.host_gitdir);
     } catch { /* repo moved/unmounted — report local-only state rather than fail */ }
-    return LOCAL_CONFIG_FILES.map((name) => {
-      const abs = localConfigPath(this.config.projectsDir, projectId, name);
+    return LOCAL_CONFIG_ENTRIES.map(({ name, kind }) => {
+      const readAt = kind === 'dir' ? `${name}/Containerfile` : name;
+      const abs = localConfigPath(this.config.projectsDir, projectId, readAt);
       let local = null;
       try {
-        const stat = fs.statSync(abs);
-        local = { size: stat.size, modified: stat.mtimeMs };
-      } catch { /* no local override for this file */ }
+        if (kind === 'dir') {
+          const files = fs
+            .readdirSync(path.dirname(abs), { withFileTypes: true })
+            .filter((e) => e.isFile())
+            .map((e) => e.name)
+            .sort();
+          if (files.length) local = { files };
+        } else {
+          const stat = fs.statSync(abs);
+          local = { size: stat.size, modified: stat.mtimeMs };
+        }
+      } catch { /* no local override for this one */ }
       const committed =
-        repoDir != null && readProjectConfigFile(repoDir, 'HEAD', name) != null;
-      return { name, local, committed };
+        repoDir != null && readProjectConfigFile(repoDir, 'HEAD', readAt) != null;
+      return { name, kind, local, committed };
     });
   }
 
@@ -991,6 +1097,22 @@ export class Orchestrator extends EventEmitter {
     this.invalidateProjectConfigCaches(projectId);
     this.emit('project:updated', this.getProject(projectId));
     return { name, warnings };
+  }
+
+  // The directory the human edits this surface's override in, created if it isn't
+  // there yet so "Open folder" always lands somewhere they can drop a file. The
+  // app opens it in the OS file manager (decision 2): the overlay holds a whole
+  // `live-revision/` bundle now, and a file manager is the file manager we don't
+  // then have to build.
+  projectConfigEditDir(projectId, name) {
+    if (!this.getProject(projectId)) throw new Error('no such project');
+    const entry = LOCAL_CONFIG_ENTRIES.find((e) => e.name === name);
+    const dir =
+      entry?.kind === 'dir'
+        ? localConfigDir(this.config.projectsDir, projectId, name)
+        : this.projectConfigOverlayDir(projectId);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
   }
 
   // Drop a local override, falling back to whatever the repo commits (or to
@@ -1630,6 +1752,7 @@ export class Orchestrator extends EventEmitter {
       defaultPreviewIdleTimeoutSec: this.config.previewIdleTimeoutSec,
       defaultContainerIdleTimeoutSec: this.config.containerIdleTimeoutSec,
       defaultLspIdleTimeoutSec: this.config.lspIdleTimeoutSec,
+      defaultLiveRevisionImageTimeoutSec: this.config.liveRevisionImageTimeoutSec,
       settings: readSettings(this.config.settingsFile),
       accounts: this.listAccounts().filter((a) => a.type !== 'login'),
     };
@@ -1654,6 +1777,16 @@ export class Orchestrator extends EventEmitter {
   containerIdleTimeoutMs() {
     const n = Number(readSettings(this.config.settingsFile).containerIdleTimeoutSec);
     return (Number.isFinite(n) && n > 0 ? n : this.config.containerIdleTimeoutSec) * 1000;
+  }
+
+  // ...and for how long a closed Live Revision's *image* is kept before it is
+  // collected. The image is the one thing about this feature that costs real disk
+  // (2.12 GB for Greenhouse's own, and the usual pattern is a different revision
+  // each time), and keeping it is what makes reopening the same revision the
+  // measured 0.74s rebuild instead of the whole build (§3.3).
+  liveRevisionImageTimeoutMs() {
+    const n = Number(readSettings(this.config.settingsFile).liveRevisionImageTimeoutSec);
+    return (Number.isFinite(n) && n > 0 ? n : this.config.liveRevisionImageTimeoutSec) * 1000;
   }
 
   // ...and for a review peek's own container, which keeps a separate clock
@@ -4716,17 +4849,45 @@ export class Orchestrator extends EventEmitter {
   allocateHostPortBase(task) {
     if (task.host_port_base != null) return task.host_port_base;
     const range = this.config.previewPortMax - this.config.previewPortMin + 1;
-    const used = this.db
-      .prepare(`SELECT host_port_base AS b FROM task WHERE host_port_base IS NOT NULL AND id != ?`)
-      .all(task.id)
-      .map((r) => r.b);
-    // A candidate base collides if its [base, base+range) window touches any
-    // reserved block's window — robust even if two blocks aren't range-aligned.
-    const collides = (p) => used.some((u) => Math.abs(u - p) < range);
-    let base = this.config.hostPreviewPortBase;
-    while (collides(base)) base += range;
+    const base = this.reserveHostPorts('task', task.id, range);
     this.updateTask(task.id, { host_port_base: base });
     return base;
+  }
+
+  // The host-port pool itself, one row per reservation (db.js's `host_port`).
+  // Everything that publishes a container port to the host allocates from here —
+  // a task's preview block and a Live Revision's single port — because they share
+  // one range and neither can see the other's bookkeeping otherwise: a Live
+  // Revision belongs to a project and a revision rather than to a task, so the
+  // per-task scan this replaced was blind to it, and a fixed range of its own
+  // would eventually be reached by the tasks marching up (spike §4.1).
+  //
+  // Idempotent per owner: an owner that already holds a block keeps it, so a
+  // recreated container re-binds the exact same host ports.
+  reserveHostPorts(ownerKind, ownerKey, count) {
+    const held = this.db
+      .prepare(`SELECT port FROM host_port WHERE owner_kind=? AND owner_key=?`)
+      .get(ownerKind, ownerKey);
+    if (held) return held.port;
+    const used = this.db.prepare(`SELECT port, count FROM host_port`).all();
+    // A candidate collides if its [port, port+count) window touches a reserved
+    // one's — robust for blocks of different widths sharing the range.
+    const collides = (p) => used.some((u) => p < u.port + u.count && u.port < p + count);
+    let port = this.config.hostPreviewPortBase;
+    while (collides(port)) port++;
+    this.db
+      .prepare(`INSERT INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,?,?,?)`)
+      .run(port, count, ownerKind, ownerKey, now());
+    return port;
+  }
+
+  // Release one owner's block, or (with no key) every block of that kind.
+  releaseHostPorts(ownerKind, ownerKey = null) {
+    if (ownerKey == null) {
+      this.db.prepare(`DELETE FROM host_port WHERE owner_kind=?`).run(ownerKind);
+      return;
+    }
+    this.db.prepare(`DELETE FROM host_port WHERE owner_kind=? AND owner_key=?`).run(ownerKind, ownerKey);
   }
 
   async ensureContainer(task, { recreate = false } = {}) {
@@ -5446,6 +5607,69 @@ export class Orchestrator extends EventEmitter {
     this.previewIdleTimers.delete(taskId);
   }
 
+  // ---- Live Revisions (design/live-revision-spike.md) -----------------------
+  //
+  // A live demo is a server an *agent* advertised inside its own task container;
+  // a Live Revision is the whole revision, built from a Containerfile the
+  // *project* commits and served on one port, launched by a human from any of the
+  // three surfaces that show a revision. Everything specific to that lives in
+  // live-revision.js — this is the resolution of "which revision" and the settings
+  // that bound its container and its image.
+
+  // Take a live-revision source apart, once, and hand back the revision it names
+  // plus the reservations and overlay a launch needs (LIVE_REVISION_SOURCE_KINDS).
+  resolveLiveRevisionSource(source) {
+    const s = source || {};
+    const make = LIVE_REVISION_SOURCE_KINDS[s.kind];
+    if (!make) throw new Error(`unknown live revision source: ${s.kind || JSON.stringify(source)}`);
+    const src = make(this, s);
+    return { ...src, overlayDir: this.projectConfigOverlayDir(src.projectId) };
+  }
+
+  // Can this revision be launched, and what does the button say if not? One cheap
+  // call per (source, revision): a `git cat-file` for the committed Containerfile
+  // and a stat for the overlay's. `local` is what puts "this came from your local
+  // configuration" in the button's tooltip (decision 1).
+  liveRevisionAvailability(source) {
+    const src = this.resolveLiveRevisionSource(source);
+    if (src.reason) return { key: src.key, available: false, reason: src.reason };
+    const found = resolveLiveRevisionContainerfile(src.repoDir, src.sha, src.overlayDir);
+    return {
+      key: src.key,
+      available: !!found,
+      local: found?.source === 'local',
+      revision: src.sha,
+      reason: found ? null : `this project commits no .greenhouse/${LIVE_REVISION_CONTAINERFILE}`,
+      ...this.liveRevisions.status(src.key),
+    };
+  }
+
+  // Build the revision and serve it. Returns once the port answers — which is not
+  // the same as the product being ready (§4.3), so the frame is shown from here
+  // and the loader stays up until it has loaded.
+  async launchLiveRevision(source) {
+    const src = this.resolveLiveRevisionSource(source);
+    if (src.reason) throw new Error(src.reason);
+    // One port per live revision, reserved here rather than at resolve time —
+    // from the same pool as a task's preview block, so the two can never land on
+    // each other (§4.1) — so merely *looking* at a revision reserves nothing.
+    return this.liveRevisions.launch({
+      ...src,
+      hostPort: this.reserveHostPorts('live_revision', src.key, 1),
+    });
+  }
+
+  // The human closed it: start both countdowns (container first, image after the
+  // retention window). Reopening inside either one cancels them.
+  closeLiveRevision(source) {
+    const src = this.resolveLiveRevisionSource(source);
+    this.liveRevisions.close(src.key, {
+      containerMs: this.previewIdleTimeoutMs(),
+      imageMs: this.liveRevisionImageTimeoutMs(),
+    });
+    return { key: src.key };
+  }
+
   // ---- the container idle-stop ---------------------------------------------
   //
   // Between turns a task's container is frozen with `podman pause` rather than
@@ -5580,6 +5804,7 @@ export class Orchestrator extends EventEmitter {
     // Release the task's host preview-port block back to the pool — its
     // container is gone, so a future task can reuse the block.
     if (task.host_port_base != null) this.updateTask(taskId, { host_port_base: null });
+    this.releaseHostPorts('task', taskId);
     await rmWorkspace(task.workspace_dir);
     // Drop any materialized done-task LSP tree. Nothing to remove at Adopt/Merge
     // (it's built lazily on the first post-adopt review peek); this cleans it up
@@ -5837,48 +6062,21 @@ export class Orchestrator extends EventEmitter {
   // anything to say; the flood that follows is coalesced into one event per
   // IMAGE_BUILD_EVENT_INTERVAL_MS.
   appendImageBuildLog(taskId, line) {
-    const text = String(line).replace(/\s+$/, '');
-    if (!text) return;
-    let st = this.imageBuilds.get(taskId);
-    if (!st) {
-      st = { lines: [], count: 0, sent: -1, timer: null };
-      this.imageBuilds.set(taskId, st);
-    }
-    st.lines.push(text);
-    st.count++;
-    if (st.lines.length > PROJECT_IMAGE_LOG_LINES) {
-      st.lines.splice(0, st.lines.length - PROJECT_IMAGE_LOG_LINES);
-    }
-    if (st.timer) return; // the pending flush carries this line
-    this.emitImageBuild(taskId);
-    st.timer = setTimeout(() => {
-      st.timer = null;
-      if (st.count !== st.sent) this.emitImageBuild(taskId);
-    }, IMAGE_BUILD_EVENT_INTERVAL_MS);
-    st.timer.unref?.(); // narrating a build is never a reason to hold the process open
-  }
-
-  emitImageBuild(taskId) {
-    const st = this.imageBuilds.get(taskId);
-    if (!st) return;
-    st.sent = st.count;
-    this.emit('task:image_build', { taskId, log: st.lines.join('\n') });
+    this.imageBuildLogs.append(taskId, line);
   }
 
   // The tail of the build a task is waiting on right now, or '' when it isn't
   // waiting on one. Read by the app to seed its box (a window opened mid-build
   // has missed every event so far), and to recover if the event stream shed one.
   imageBuildLog(taskId) {
-    return this.imageBuilds.get(taskId)?.lines.join('\n') || '';
+    return this.imageBuildLogs.text(taskId);
   }
 
   // Drop a build's tail once it's over (either way), and say so, so the box goes
   // away with the build it belonged to and the next build starts on an empty one.
   resetImageBuildLog(taskId) {
-    const st = this.imageBuilds.get(taskId);
-    if (!st) return;
-    if (st.timer) clearTimeout(st.timer);
-    this.imageBuilds.delete(taskId);
+    if (!this.imageBuildLogs.text(taskId)) return;
+    this.imageBuildLogs.reset(taskId);
     this.emit('task:image_build', { taskId, log: '' });
   }
 
