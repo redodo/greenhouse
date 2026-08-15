@@ -3,23 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TaskSuggestionCard, TaskSuggestionStrip } from './TaskSuggestion';
-import type { TaskSuggestion } from './env';
-
-function makeSuggestion(overrides: Partial<TaskSuggestion> = {}): TaskSuggestion {
-  return {
-    id: 's1',
-    task_id: 't1',
-    turn_id: 'turn1',
-    comment_id: null,
-    title: 'Add rate limiting',
-    request_text: 'The login endpoint should be rate-limited per IP.',
-    base_branch: 'main',
-    created_task_id: null,
-    dismissed: 0,
-    created_at: 0,
-    ...overrides,
-  };
-}
+import { makeSuggestion } from './test-fixtures';
 
 function installApi() {
   const api = {

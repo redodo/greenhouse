@@ -24,11 +24,17 @@ import {
 } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { agentStatus, buildingImage } from './agent-status';
-import { countComments, hasNoDiff, hasReviewableHead, shouldShowLiveActivity } from './request-derived';
+import {
+  countComments,
+  hasNoDiff,
+  hasReviewableHead,
+  shouldShowLiveActivity,
+  suggestionsFor,
+} from './request-derived';
+import { TaskSuggestionStrip } from './TaskSuggestion';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
 import { WidgetStrip } from './WidgetCard';
-import { TaskSuggestionStrip } from './TaskSuggestion';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { useAttachments } from './attachments';
 import { DrawingSinkProvider } from './drawing';
@@ -1379,17 +1385,6 @@ export default function RequestDetail({
       }),
   ].sort((a, b) => a.ts - b.ts);
 
-  // General (non-comment) suggestions attach to their turn's own message
-  // (above), but a turn can end without ever producing one — e.g. it crashes
-  // mid-turn after already calling suggest_task, landing the task in FAILED
-  // with no questions/submission message at all. Anything whose turn_id isn't
-  // claimed by some message still needs to render somewhere, so it gets a
-  // trailing spot at the end of the timeline instead of silently vanishing.
-  const claimedTurnIds = new Set(messages.filter((m) => m.turn_id).map((m) => m.turn_id));
-  const orphanedSuggestions = suggestions.filter(
-    (s) => !s.comment_id && !claimedTurnIds.has(s.turn_id),
-  );
-
   // Which timeline entries just arrived live (agent posted, human replied, a
   // commit push landed) so only those ease in — not the whole track on initial
   // load or when switching back to this tab/task. Keys mirror the map below.
@@ -1718,11 +1713,7 @@ export default function RequestDetail({
                               ? widgets.filter((w) => w.turn_id === entry.msg.turn_id)
                               : []
                           }
-                          suggestions={
-                            entry.msg.turn_id
-                              ? suggestions.filter((s) => s.turn_id === entry.msg.turn_id && !s.comment_id)
-                              : []
-                          }
+                          suggestions={suggestionsFor(entry.msg, suggestions)}
                           taskId={task.id}
                           readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
                           onOpenFiles={() => setTab('files')}
@@ -1772,8 +1763,6 @@ export default function RequestDetail({
                   )}
                 </div>
               )}
-
-              {orphanedSuggestions.length > 0 && <TaskSuggestionStrip suggestions={orphanedSuggestions} />}
 
               {task.error && (
                 <section className="status-line">

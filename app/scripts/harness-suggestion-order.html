@@ -1,0 +1,66 @@
+<!doctype html>
+<!--
+  Harness for where a suggested follow-up lands in the conversation
+  (orphanedSuggestions in src/renderer/src/request-derived.ts, placing the REAL
+  TaskSuggestionStrip beside the REAL live-activity box and MessageCard). Loads
+  the real production stylesheet (src/renderer/src/styles.css), so the two
+  placements can be screenshot without a live orchestrator or a running turn.
+  The referenced ./harness-suggestion-order.bundle.{js,css} are built on the fly
+  by scripts/screenshot-suggestion-order.sh (esbuild, gitignored output); they
+  are not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The bundle's CSS is what the renderer's own modules import (highlight.js's
+         token palette above all), built alongside the bundle by
+         screenshot-suggestion-order.sh. It is linked FIRST so the production
+         stylesheet has the last word on the vars they share:
+         @excalidraw/excalidraw's own :root block, pulled in through the compose
+         box, sets --sat, which the theme ramp in styles.css reads as a
+         saturation multiplier. At equal specificity the later sheet wins, so
+         linking it after painted every themed surface at a
+         `calc(68% * 0px)` saturation. -->
+    <link rel="stylesheet" href="./harness-suggestion-order.bundle.css" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* The capture clips to .harness, so it carries the page background
+         itself — clipping to an element with none gives a PNG whose every
+         translucent surface (the follow-up card above all) composites onto
+         transparency instead of the conversation behind it. */
+      .harness {
+        display: flex;
+        align-items: flex-start;
+        gap: 24px;
+        padding: 20px;
+        background: var(--bg);
+      }
+      /* min-width: 0 so a column keeps the conversation's own width instead of
+         growing to its content's min-content width in this row flex. */
+      .harness-col {
+        width: 620px;
+        min-width: 0;
+      }
+      .harness-caption {
+        padding: 0 0 10px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .harness-caption.then {
+        padding-top: 18px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-suggestion-order.bundle.js"></script>
+  </body>
+</html>

@@ -22,6 +22,7 @@ import type {
   Project,
   Review,
   Task,
+  TaskSuggestion,
   Thread,
   Widget,
 } from './env';
@@ -177,6 +178,23 @@ export function makeMessage(overrides: Partial<Message> = {}): Message {
     body: 'hello',
     payload: null,
     turn_id: null,
+    created_at: 0,
+    ...overrides,
+  };
+}
+
+// A general (turn-linked) task suggestion, as suggest_task stores it.
+export function makeSuggestion(overrides: Partial<TaskSuggestion> = {}): TaskSuggestion {
+  return {
+    id: 's1',
+    task_id: 't1',
+    turn_id: 'turn1',
+    comment_id: null,
+    title: 'Add rate limiting',
+    request_text: 'The login endpoint should be rate-limited per IP.',
+    base_branch: 'main',
+    created_task_id: null,
+    dismissed: 0,
     created_at: 0,
     ...overrides,
   };

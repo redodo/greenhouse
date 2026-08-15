@@ -4,8 +4,15 @@ import {
   hasNoDiff,
   hasReviewableHead,
   shouldShowLiveActivity,
+  suggestionsFor,
 } from './request-derived';
-import { makeMessage, makeReviewMeta, makeTask, makeThread } from './test-fixtures';
+import {
+  makeMessage,
+  makeReviewMeta,
+  makeSuggestion,
+  makeTask,
+  makeThread,
+} from './test-fixtures';
 
 // RequestDetail's derived-state rules. Each has an edge case its comment calls
 // out and nothing previously asserted: a diff that failed to compute is not an
@@ -132,5 +139,27 @@ describe('shouldShowLiveActivity', () => {
         referencedCount: 2,
       }),
     ).toBe(false);
+  });
+});
+
+describe('suggestionsFor', () => {
+  const suggestion = makeSuggestion({ turn_id: 'turn1' });
+  const reply = makeMessage({ kind: 'submission', turn_id: 'turn1' });
+
+  it('hands a turn\'s suggestion to the message that ended it', () => {
+    expect(suggestionsFor(reply, [suggestion])).toEqual([suggestion]);
+  });
+
+  it('leaves another turn\'s suggestion alone', () => {
+    expect(suggestionsFor(makeMessage({ turn_id: 'turn2' }), [suggestion])).toEqual([]);
+  });
+
+  it('gives a message with no turn nothing to carry', () => {
+    expect(suggestionsFor(makeMessage({ turn_id: null }), [suggestion])).toEqual([]);
+  });
+
+  it('leaves comment-anchored suggestions to their review thread', () => {
+    const onComment = makeSuggestion({ comment_id: 'c1', turn_id: 'turn1' });
+    expect(suggestionsFor(reply, [onComment])).toEqual([]);
   });
 });

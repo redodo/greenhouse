@@ -7,7 +7,7 @@
 // each one is a plain function of its inputs, and the edge cases the comments
 // below describe are only assertable if reaching them doesn't mean mounting the
 // whole pane with `window.api` stubbed.
-import type { Message, Task } from './env';
+import type { Message, Task, TaskSuggestion } from './env';
 import type { ReviewMeta } from './ReviewView';
 
 // The review is shown once the task has produced a reviewable head, and it
@@ -78,4 +78,22 @@ export function shouldShowLiveActivity(
     task.lifecycle === 'FAILED' ||
     (turn.looseCount > 0 && turn.referencedCount === 0)
   );
+}
+
+// The general (non-comment) suggestions one message carries. A suggested
+// follow-up is only ever shown as part of a comment: hanging it off the message
+// its turn ended with, the same way that turn's previews and widgets hang off
+// it, is what keeps the card in a place the human has the reply to read it
+// with. suggest_task lands the moment the agent calls it, minutes ahead of the
+// reply, so this is also what makes it wait for that reply instead of appearing
+// beneath a live "agent is working" box on its own.
+//
+// A suggestion whose turn ended without ever posting a message (it crashed
+// mid-turn) therefore stays out of the conversation, where it used to take a
+// trailing spot of its own. That is the deliberate trade: a card the human can
+// act on belongs with the reply that motivates it, and the row keeps sitting in
+// the database for whatever wants to read it.
+export function suggestionsFor(msg: Message, suggestions: TaskSuggestion[]): TaskSuggestion[] {
+  if (!msg.turn_id) return [];
+  return suggestions.filter((s) => !s.comment_id && s.turn_id === msg.turn_id);
 }
