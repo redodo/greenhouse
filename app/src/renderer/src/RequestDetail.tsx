@@ -34,6 +34,7 @@ import {
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
+import { LiveRevisionButton } from './LiveRevision';
 import { WidgetStrip } from './WidgetCard';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { useAttachments } from './attachments';
@@ -907,6 +908,10 @@ export default function RequestDetail({
   // Memoized so ReviewView's data-fetch effects — and the sheet sources it hands
   // down — don't re-trigger on every unrelated re-render of this header.
   const reviewSource = useMemo(() => ({ kind: 'task' as const, taskId: task.id }), [task.id]);
+  // Same triple, for the header's Live Revision button. Its own memo because that
+  // union is a different one (it reaches the Codebase tab, which is no review) and
+  // because re-identifying it would re-run the availability check.
+  const liveRevisionSource = useMemo(() => ({ kind: 'task' as const, taskId: task.id }), [task.id]);
   // Kept in sync so the scroll handler below (defined in an effect keyed only
   // on task.id, so it doesn't get recreated on every tab switch) can read the
   // tab that's current *at scroll time* rather than the one at mount time.
@@ -1584,7 +1589,18 @@ export default function RequestDetail({
           {task.effort && <span className="base">effort: {task.effort}</span>}
           {accountLabel && <span className="base">account: {accountLabel}</span>}
           {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
-          <TerminalButton task={task} onError={failure.report} />
+          {/* The two container actions, grouped so `.terminal-btn`'s
+              margin-left:auto belongs to the group rather than to whichever of
+              them happens to render first (a Live Revision button stays visible
+              and disabled where the Terminal one returns null). */}
+          <span className="header-actions">
+            <TerminalButton task={task} onError={failure.report} />
+            <LiveRevisionButton
+              source={liveRevisionSource}
+              label={task.title || task.id}
+              onError={failure.report}
+            />
+          </span>
           <AbandonMenu
             task={task}
             onDelete={() => setConfirmingDelete(true)}

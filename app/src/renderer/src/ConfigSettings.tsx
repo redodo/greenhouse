@@ -88,7 +88,7 @@ const SECTIONS: { key: string; label: string }[] = [
   { key: 'project', label: 'Project settings' },
   { key: 'agent', label: 'Agent settings' },
   { key: 'review', label: 'Code review' },
-  { key: 'lsp', label: 'LSP settings' },
+  { key: 'containers', label: 'Containers' },
   { key: 'fonts', label: 'Fonts and theme' },
   { key: 'sounds', label: 'Sounds and narrator' },
   { key: 'development', label: 'Development' },
@@ -97,7 +97,7 @@ const SECTIONS: { key: string; label: string }[] = [
 // The only sections holding fields that wait for an explicit Save — everything
 // else (and Claude login's own buttons) applies as soon as it's touched, so a
 // Save button there would only be a second, unrelated primary action.
-const SAVE_SECTIONS = new Set(['project', 'agent', 'lsp']);
+const SAVE_SECTIONS = new Set(['project', 'agent', 'containers']);
 
 // Shared form content for the Configuration modal/popout: app-level defaults
 // that prefill (but never lock in) fields on the new-request form.
@@ -116,6 +116,7 @@ function ConfigForm({
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
   const [containerIdleTimeoutSec, setContainerIdleTimeoutSec] = useState('');
   const [lspIdleTimeoutSec, setLspIdleTimeoutSec] = useState('');
+  const [liveRevisionImageTimeoutSec, setLiveRevisionImageTimeoutSec] = useState('');
   const [additionalPrompt, setAdditionalPrompt] = useState('');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
@@ -159,6 +160,7 @@ function ConfigForm({
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
       setContainerIdleTimeoutSec(c.settings.containerIdleTimeoutSec);
       setLspIdleTimeoutSec(c.settings.lspIdleTimeoutSec);
+      setLiveRevisionImageTimeoutSec(c.settings.liveRevisionImageTimeoutSec);
       setAdditionalPrompt(c.settings.additionalPrompt || '');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
@@ -225,6 +227,7 @@ function ConfigForm({
       previewIdleTimeoutSec,
       containerIdleTimeoutSec,
       lspIdleTimeoutSec,
+      liveRevisionImageTimeoutSec,
       additionalPrompt,
     });
     setConfig(c);
@@ -508,21 +511,16 @@ function ConfigForm({
                 onChange={(e) => setMaxConcurrent(e.target.value)}
                 placeholder={`default${config ? ` (${config.defaultMaxConcurrent})` : ''}`}
               />
+            </>
+          )}
 
-              <label className="field-label">Live demo idle timeout (seconds)</label>
-              <p className="hint">
-                How long a launched live demo&apos;s container stays running with the demo closed
-                before it&apos;s automatically stopped. Reopening the demo resets the timer.
-              </p>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={previewIdleTimeoutSec}
-                onChange={(e) => setPreviewIdleTimeoutSec(e.target.value)}
-                placeholder={`default${config ? ` (${config.defaultPreviewIdleTimeoutSec})` : ''}`}
-              />
-
+          {/* Every "how long does this stick around" in one place — three
+              containers and one image. They used to be split between Agent
+              settings and a section called "LSP settings" that was one field and
+              never really about language servers
+              (design/live-revision-spike.md §3.3). */}
+          {section === 'containers' && (
+            <>
               <label className="field-label">Container idle timeout (seconds)</label>
               <p className="hint">
                 How long a request&apos;s container stays frozen between turns before it&apos;s
@@ -539,11 +537,23 @@ function ConfigForm({
                 onChange={(e) => setContainerIdleTimeoutSec(e.target.value)}
                 placeholder={`default${config ? ` (${config.defaultContainerIdleTimeoutSec})` : ''}`}
               />
-            </>
-          )}
 
-          {section === 'lsp' && (
-            <>
+              <label className="field-label">Live demo idle timeout (seconds)</label>
+              <p className="hint">
+                How long a launched live demo&apos;s container stays running with the demo closed
+                before it&apos;s automatically stopped. Reopening the demo resets the timer. A
+                closed <strong>Live Revision</strong>&apos;s container is stopped on this same
+                clock.
+              </p>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={previewIdleTimeoutSec}
+                onChange={(e) => setPreviewIdleTimeoutSec(e.target.value)}
+                placeholder={`default${config ? ` (${config.defaultPreviewIdleTimeoutSec})` : ''}`}
+              />
+
               <label className="field-label">Language server idle timeout (seconds)</label>
               <p className="hint">
                 How long the container running a project&apos;s language servers stays up after the
@@ -559,6 +569,23 @@ function ConfigForm({
                 value={lspIdleTimeoutSec}
                 onChange={(e) => setLspIdleTimeoutSec(e.target.value)}
                 placeholder={`default${config ? ` (${config.defaultLspIdleTimeoutSec})` : ''}`}
+              />
+
+              <label className="field-label">Live Revision image retention (seconds)</label>
+              <p className="hint">
+                How long a closed Live Revision&apos;s <em>image</em> is kept before it&apos;s
+                deleted. The container above goes first; this is the disk. Keeping it is what makes
+                reopening the same revision take a second instead of a whole rebuild — at the cost
+                of one image per revision you launched (a couple of GB each, for an app the size of
+                this one).
+              </p>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={liveRevisionImageTimeoutSec}
+                onChange={(e) => setLiveRevisionImageTimeoutSec(e.target.value)}
+                placeholder={`default${config ? ` (${config.defaultLiveRevisionImageTimeoutSec})` : ''}`}
               />
             </>
           )}

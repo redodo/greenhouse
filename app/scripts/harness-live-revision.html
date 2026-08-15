@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Harness for the Live Revision launcher: the REAL App on a stubbed IPC layer —
+  see harness-live-revision.tsx. `?port=<port>` names a container the capture
+  script really built and published on host loopback, so the modal's frame holds a
+  Live Revision rather than a picture of one.
+  ./harness-live-revision.bundle.js is built on the fly by
+  scripts/screenshot-live-revision.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-live-revision.bundle.js"></script>
+  </body>
+</html>

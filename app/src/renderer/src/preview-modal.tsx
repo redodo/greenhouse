@@ -1,0 +1,97 @@
+import React, { useEffect, useRef, useState } from 'react';
+import Backdrop from './backdrop';
+
+// The fullscreen frame a running container is shown in — a real sandboxed iframe
+// filling a modal, with whatever the caller wants said while it is still coming
+// up. Shared by the two things that serve a human something on a host port: an
+// agent's live demo (PreviewCard) and a whole Live Revision (LiveRevision.tsx).
+//
+// The iframe origin (127.0.0.1:<hostPort>) is never the app's own, so
+// `allow-same-origin` only grants the demo access to itself, not to Greenhouse.
+const IFRAME_SANDBOX =
+  'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock';
+
+// Portaled to document.body: PreviewCard mounts inside `.tl-track > .msg-card`
+// (the timeline card), which sets `position: relative` + `z-index: 1` and so
+// establishes its own stacking context — same as ImageModal's — which caps this
+// backdrop's z-index inside it and lets the sticky request header
+// (`.detail-sticky`, z-index 40, outside that stacking context) paint over the
+// "fullscreen" demo instead of being covered by it.
+export default function PreviewModal({
+  url,
+  label,
+  loading,
+  onClose,
+}: {
+  url?: string;
+  label: string;
+  /** Shown in place of the frame until there is a URL — a spinner, a build log. */
+  loading?: React.ReactNode;
+  onClose: () => void;
+}): React.ReactElement {
+  const [closing, setClosing] = useState(false);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  // Play the exit transition before actually unmounting, mirroring the
+  // activity side sheet's enter/exit pattern.
+  const requestClose = (): void => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(onClose, 140);
+  };
+  // The modal holds the focus while it's up (Backdrop's `onEscape`), so Escape
+  // closes the demo and stops there rather than also reaching the request
+  // behind it.
+
+  // Once the demo is actually up, focus moves on into it — still inside this
+  // overlay — so keystrokes meant for the demo reach the demo instead of
+  // Greenhouse. (Escape is then the iframe's too: the way out is the ✕, the
+  // backdrop, or Escape after clicking back out of the demo.)
+  useEffect(() => {
+    if (url) iframeRef.current?.focus();
+  }, [url]);
+  return (
+    <Backdrop
+      className="preview-modal-backdrop"
+      closing={closing}
+      portal
+      onEscape={requestClose}
+      onDismiss={requestClose}
+    >
+      <div
+        className={`preview-modal${closing ? ' closing' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="preview-modal-head">
+          <span className="preview-modal-label">{label}</span>
+          {url && (
+            <code className="preview-modal-url" title={url}>
+              {url}
+            </code>
+          )}
+          <span className="preview-modal-actions">
+            {url && (
+              <button onClick={() => window.api.openExternal(url)} title="Open in your browser">
+                Open in browser
+              </button>
+            )}
+            <button onClick={requestClose} title="Close (Esc)">
+              Close
+            </button>
+          </span>
+        </div>
+        {url ? (
+          <iframe
+            ref={iframeRef}
+            className="preview-modal-frame"
+            src={url}
+            sandbox={IFRAME_SANDBOX}
+            title={label}
+            onLoad={() => iframeRef.current?.focus()}
+          />
+        ) : (
+          <div className="preview-modal-loading">{loading}</div>
+        )}
+      </div>
+    </Backdrop>
+  );
+}

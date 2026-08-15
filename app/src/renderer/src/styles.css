@@ -3151,14 +3151,104 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* Terminal (icon only) sits immediately left of the Abandon pair, so it takes
    over the auto margin that pins the group right — two auto margins in one flex
    row would split the free space and leave a gap between them. */
-.terminal-btn {
+/* The header's container actions (Terminal, Live Revision), grouped so the
+   push-to-the-right belongs to the group: a Live Revision button stays visible
+   and disabled where the Terminal one renders nothing at all, so hanging
+   `margin-left: auto` off whichever came first moved with the lifecycle. */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
+  /* The row ahead of these is badges that grow (a long base branch, a model, an
+     account); squeezing an action instead breaks its label onto two lines. */
+  flex-shrink: 0;
+}
+.header-actions > button {
+  white-space: nowrap;
+}
+.terminal-btn {
   font-size: 12px;
   padding: 4px 8px;
   font-family: var(--font-mono);
 }
-.terminal-btn + .abandon-menu {
+.header-actions + .abandon-menu {
   margin-left: 0;
+}
+.live-revision-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+  /* Two words, one line: the subhead is a flex row of badges that will happily
+     break a label in half to fit one more of them in. */
+  white-space: nowrap;
+}
+.live-revision-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* On the PR page the subhead is a plain row of badges, so the group needs the
+   same push it gets in a request header. */
+.detail-subhead .header-actions {
+  margin-left: auto;
+}
+/* The Codebase tab's revision row: the picker and the button that acts on
+   whatever it names, side by side above the search box. */
+.codebase-revision-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.codebase-revision-row .live-revision-btn {
+  flex-shrink: 0;
+}
+/* The Live Revision loader: what it is doing now, and the build's own log under
+   it — the build is the long wait, so it fills the modal rather than sitting in a
+   strip under a spinner. */
+.live-revision-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  width: min(880px, 84%);
+}
+.live-revision-phase {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 18px;
+  color: var(--muted);
+}
+.live-revision-log {
+  height: 340px;
+}
+.live-revision-error {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(880px, 84%);
+  font-size: 14px;
+}
+.live-revision-error-head {
+  color: var(--status-error);
+  font-weight: 600;
+  font-size: 16px;
+}
+.live-revision-error-body {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 46vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 .abandon-menu .abandon-btn {
   font-size: 12px;

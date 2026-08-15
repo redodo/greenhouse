@@ -47,6 +47,14 @@ function installApi(over: Record<string, unknown> = {}): Record<string, ReturnTy
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     openExternal: vi.fn(),
     onEvent: vi.fn(() => () => {}),
+    // The PR header's Live Revision button (decision 6) — nothing to launch for
+    // a project whose PR head commits no live-revision bundle.
+    liveRevisionAvailability: vi.fn().mockResolvedValue({
+      key: 'pr:p1:7',
+      available: false,
+      reason: 'this project commits no .greenhouse/live-revision/Containerfile',
+      phase: 'idle',
+    }),
     ...over,
   } as Record<string, ReturnType<typeof vi.fn>>;
   (window as unknown as { api: unknown }).api = api;

@@ -24,6 +24,15 @@ type DraftPatch = {
 // The renderer's own copy is `ReviewSource` in app/src/renderer/src/sheets.tsx.
 type ReviewSource = { kind: 'task'; taskId: string } | { kind: 'pr'; projectId: string; number: number };
 
+// What a Live Revision can be *of* (design/live-revision-spike.md §5.1): the two
+// review sources above, plus the Codebase tab's selected revision — which is a
+// tree rather than a review, and so is not a `ReviewSource`, but is a revision
+// somebody is looking at and might want to run. Mirrors the orchestrator's
+// LIVE_REVISION_SOURCE_KINDS.
+type LiveRevisionSource =
+  | ReviewSource
+  | { kind: 'codebase'; projectId: string; revision: string | null };
+
 // What an LSP peek lookup answers with (orchestrator/src/lsp.js LspManager#query).
 // One type for both query commands — they answer identically, and spelling the
 // shape out twice inline is how it went stale before. The renderer's own copy is
@@ -121,6 +130,10 @@ const api = {
   // OS file manager, so it can be dragged into DevTools without retyping a path
   // out of the crash banner. Restricted main-side to the diagnostics dir.
   showInFolder: (file: string) => ipcRenderer.invoke('show-in-folder', file) as Promise<boolean>,
+  // …and open a project's local-configuration folder in it, which is where an
+  // override is written now that one of them is a whole directory.
+  openConfigFolder: (projectId: string, name: string) =>
+    ipcRenderer.invoke('open-config-folder', projectId, name) as Promise<boolean>,
   // Open a shell in a request's container in the human's terminal emulator.
   openTerminal: (taskId: string) => ipcRenderer.invoke('open-terminal', taskId) as Promise<boolean>,
   // The emulator command this platform defaults to, for the Configuration hint.
@@ -248,8 +261,19 @@ const api = {
   // counterpart; a local file replaces the committed one outright.
   listProjectConfig: (projectId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listProjectConfig', { projectId }) as Promise<
-      { name: string; local: { size: number; modified: number } | null; committed: boolean }[]
+      {
+        name: string;
+        kind: 'file' | 'dir';
+        // A file's override is its size/mtime; a directory's is the bundle of
+        // files it holds (`live-revision/`, design/live-revision-spike.md §2.1).
+        local: { size: number; modified: number } | { files: string[] } | null;
+        committed: boolean;
+      }[]
     >,
+  // Where this surface's override is edited, created if it isn't there yet. The
+  // app opens it in the OS file manager rather than editing it in-app.
+  projectConfigEditDir: (projectId: string, name: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'projectConfigEditDir', { projectId, name }) as Promise<string>,
   getProjectConfigDir: (projectId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getProjectConfigDir', { projectId }) as Promise<string>,
   readProjectConfig: (projectId: string, name: string) =>
@@ -368,6 +392,32 @@ const api = {
     }>,
   closePreview: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'closePreview', { taskId }),
+  // Live Revisions (design/live-revision-spike.md): the whole revision, built from
+  // the `.greenhouse/live-revision/Containerfile` the project commits and served
+  // on one port. Keyed on a source — a request, a revision of the codebase, a
+  // pull request — because all three show a revision, and the launcher is the
+  // same for each. The renderer's own copy of the union is `LiveRevisionSource`
+  // in app/src/renderer/src/LiveRevision.tsx.
+  liveRevisionAvailability: (source: LiveRevisionSource) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'liveRevisionAvailability', { source }) as Promise<{
+      key: string;
+      available: boolean;
+      /** The Containerfile came from the human's local configuration, not the repo. */
+      local?: boolean;
+      revision?: string;
+      /** Why it can't be launched — what the disabled button's tooltip says. */
+      reason: string | null;
+      phase: 'idle' | 'building' | 'starting' | 'live' | 'error';
+      url?: string | null;
+      log?: string;
+    }>,
+  launchLiveRevision: (source: LiveRevisionSource) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'launchLiveRevision', { source }) as Promise<{
+      url: string;
+      hostPort: number;
+    }>,
+  closeLiveRevision: (source: LiveRevisionSource) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'closeLiveRevision', { source }),
   createTaskFromSuggestion: (suggestionId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'createTaskFromSuggestion', { suggestionId }) as Promise<string>,
   setTaskSuggestionDismissed: (suggestionId: string, dismissed: boolean) =>

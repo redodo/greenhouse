@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { Project, PullRequest } from './env';
 import ReviewView, { type ReviewMeta, type ReviewTab } from './ReviewView';
 import ErrorBoundary from './ErrorBoundary';
+import { LiveRevisionButton } from './LiveRevision';
 import { PR_STATE_COLORS } from './lifecycle';
 
 // The PR view: a cut-down request view for
@@ -88,6 +89,14 @@ export default function PrDetail({
               Open on GitHub ↗
             </button>
           )}
+          {/* Offered here too (decision 6): a Live Revision of a pull request
+              builds its HEAD, which rests on trusting whoever opened it rather
+              than on containment — the review's own base-tip rule for reading a
+              PR's `.greenhouse/` config is untouched. Read-only still holds:
+              this writes nothing back to GitHub. */}
+          <span className="header-actions">
+            <LiveRevisionButton source={source} label={`#${number}`} />
+          </span>
         </div>
 
         <nav className="req-tabs">

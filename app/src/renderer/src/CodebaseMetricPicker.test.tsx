@@ -14,6 +14,13 @@ function installApi() {
   const api = {
     searchCodebase: vi.fn().mockResolvedValue({ results: [], fileMatches: [] }),
     listCodebaseRevisions: vi.fn().mockResolvedValue([]),
+    // The revision row's Live Revision button asks whether this revision has one
+    // (design/live-revision-spike.md §5.1); the tab's default is the working
+    // tree, where the answer is "pick a revision first".
+    liveRevisionAvailability: vi
+      .fn()
+      .mockResolvedValue({ key: 'codebase:p1', available: false, reason: 'pick a revision to launch one of', phase: 'idle' }),
+    onEvent: vi.fn(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = api;
   Element.prototype.scrollIntoView = vi.fn();

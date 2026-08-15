@@ -3,6 +3,7 @@ import type { CodebaseSearchResponse } from './env';
 import { SearchIcon } from './icons';
 import SearchResults, { fileMatchKey, hitKey } from './search-results';
 import CodebaseRevisionPicker from './CodebaseRevisionPicker';
+import { LiveRevisionButton } from './LiveRevision';
 import { METRICS, metricById, type MetricId } from './codebase-metrics';
 
 // The Codebase tab's search header (a home for more scope/filter controls
@@ -44,6 +45,12 @@ export default function CodebaseSearch({
   onOpen: (path: string, line: number) => void;
   children: React.ReactNode;
 }): React.ReactElement {
+  // Memoized so switching a metric or typing in the box doesn't re-run the Live
+  // Revision availability check; the revision is the only thing it depends on.
+  const liveRevisionSource = useMemo(
+    () => ({ kind: 'codebase' as const, projectId: projectId ?? '', revision }),
+    [projectId, revision],
+  );
   const [query, setQuery] = useState('');
   const [committed, setCommitted] = useState('');
   const [result, setResult] = useState<CodebaseSearchResponse | null>(null);
@@ -177,8 +184,20 @@ export default function CodebaseSearch({
     <>
       <div className="codebase-search">
         {/* Revision selector sits on top of search — both scope the same tree
-            (working tree by default, or a branch/commit). */}
-        <CodebaseRevisionPicker projectId={projectId} revision={revision} onChange={onRevisionChange} />
+            (working tree by default, or a branch/commit) — and the Live Revision
+            button beside it acts on that same choice, which is why it lives here
+            rather than in the tab's header (design/live-revision-spike.md §5.1).
+            It stays disabled until a revision is picked: the default is the
+            working tree, and a Live Revision is always of something nameable. */}
+        <div className="codebase-revision-row">
+          <CodebaseRevisionPicker projectId={projectId} revision={revision} onChange={onRevisionChange} />
+          {projectId && (
+            <LiveRevisionButton
+              source={liveRevisionSource}
+              label={revision ?? 'working tree'}
+            />
+          )}
+        </div>
         {/* A <label> so clicking anywhere in the field — icon, padding, not
             just the input's own box — focuses the input. */}
         <label className="codebase-search-field">

@@ -409,10 +409,44 @@ export type PrList = {
   stale?: boolean;
 };
 
+// One `.greenhouse/` surface the developer-local overlay can hold. All of them are
+// single files except `live-revision/`, which is a directory of siblings (its
+// Containerfile plus whatever that copies into the image) and so reports the files
+// it holds rather than a size — design/live-revision-spike.md §2.1.
 export type ProjectConfigFile = {
   name: string;
-  local: { size: number; modified: number } | null;
+  kind: 'file' | 'dir';
+  local: { size: number; modified: number } | { files: string[] } | null;
   committed: boolean;
+};
+
+// What a Live Revision can be *of* (design/live-revision-spike.md §5.1) — the two
+// review sources, plus the Codebase tab's selected revision. Its own union rather
+// than `LspSource` (sheets.tsx), which is the same three kinds answering a
+// different question; this one is mirrored in the preload and in the
+// orchestrator's LIVE_REVISION_SOURCE_KINDS.
+export type LiveRevisionSource =
+  | { kind: 'task'; taskId: string }
+  | { kind: 'pr'; projectId: string; number: number }
+  | { kind: 'codebase'; projectId: string; revision: string | null };
+
+// Where a Live Revision is between the press and the frame. `building` is the long
+// one (a first build is minutes, an unchanged revision is under a second), and the
+// only one with a log worth showing.
+export type LiveRevisionPhase = 'idle' | 'building' | 'starting' | 'live' | 'error';
+
+export type LiveRevisionStatus = {
+  key: string;
+  available: boolean;
+  /** The Containerfile came from the human's local configuration, not the repo. */
+  local?: boolean;
+  revision?: string;
+  /** Why it can't be launched — what the disabled button's tooltip says. */
+  reason: string | null;
+  phase: LiveRevisionPhase;
+  url?: string | null;
+  log?: string;
+  error?: string | null;
 };
 
 export type Task = {
@@ -644,6 +678,7 @@ export type AppSettings = {
   previewIdleTimeoutSec: string;
   containerIdleTimeoutSec: string;
   lspIdleTimeoutSec: string;
+  liveRevisionImageTimeoutSec: string;
   additionalPrompt: string;
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
@@ -686,6 +721,7 @@ export type Config = {
   defaultPreviewIdleTimeoutSec: number;
   defaultContainerIdleTimeoutSec: number;
   defaultLspIdleTimeoutSec: number;
+  defaultLiveRevisionImageTimeoutSec: number;
   settings: AppSettings;
   accounts: Account[];
 };
@@ -814,6 +850,7 @@ declare global {
       deleteProjectMemory(projectId: string, file: string): Promise<boolean>;
       listProjectConfig(projectId: string): Promise<ProjectConfigFile[]>;
       getProjectConfigDir(projectId: string): Promise<string>;
+      openConfigFolder(projectId: string, name: string): Promise<boolean>;
       readProjectConfig(
         projectId: string,
         name: string,
@@ -902,6 +939,9 @@ declare global {
         previewId: string,
       ): Promise<{ url: string; hostPort: number; port: number }>;
       closePreview(taskId: string): Promise<void>;
+      liveRevisionAvailability(source: LiveRevisionSource): Promise<LiveRevisionStatus>;
+      launchLiveRevision(source: LiveRevisionSource): Promise<{ url: string; hostPort: number }>;
+      closeLiveRevision(source: LiveRevisionSource): Promise<{ key: string }>;
       createTaskFromSuggestion(suggestionId: string): Promise<string>;
       setTaskSuggestionDismissed(suggestionId: string, dismissed: boolean): Promise<void>;
       openExternal(url: string): Promise<boolean>;
