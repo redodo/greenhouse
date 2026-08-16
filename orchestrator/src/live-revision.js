@@ -96,19 +96,26 @@ export function resolveLiveRevisionContainerfile(repoDir, ref, overlayDir = null
   return resolveProjectConfigFile(repoDir, ref, LIVE_REVISION_CONTAINERFILE, overlayDir);
 }
 
-// Every file the overlay's own `live-revision/` directory holds. Flat: the
-// directory is a bundle of siblings (a start script, a seed script, a landing
-// page), and a project wanting a tree of its own commits one.
-function overlayBundleFiles(overlayDir) {
+// Every file the overlay's own `live-revision/` directory holds, as paths
+// relative to it. The bundle is whatever the human put in that folder — a start
+// script, a seed script, a landing page, a `wheels/` directory of prebuilt
+// dependencies — so subdirectories come along with the same names they have on
+// the host, and `COPY .greenhouse/live-revision/wheels /wheels` resolves.
+function overlayBundleFiles(overlayDir, prefix = '') {
   if (!overlayDir) return [];
+  let entries;
   try {
-    return fs
-      .readdirSync(path.join(overlayDir, LIVE_REVISION_DIR), { withFileTypes: true })
-      .filter((e) => e.isFile())
-      .map((e) => e.name);
+    entries = fs.readdirSync(path.join(overlayDir, LIVE_REVISION_DIR, prefix), { withFileTypes: true });
   } catch {
     return []; // no overlay bundle for this project
   }
+  const files = [];
+  for (const entry of entries) {
+    const rel = path.join(prefix, entry.name);
+    if (entry.isDirectory()) files.push(...overlayBundleFiles(overlayDir, rel));
+    else if (entry.isFile()) files.push(rel);
+  }
+  return files;
 }
 
 // Stage the build context: the revision's whole tree, then the overlay's own
@@ -122,8 +129,9 @@ export function stageLiveRevisionContext(destDir, { repoDir, sha, overlayDir }) 
   const bundleDir = path.join(destDir, resolveProjectConfigDir(repoDir, sha), LIVE_REVISION_DIR);
   const staged = [];
   for (const name of overlayBundleFiles(overlayDir)) {
-    fs.mkdirSync(bundleDir, { recursive: true });
-    fs.copyFileSync(path.join(overlayDir, LIVE_REVISION_DIR, name), path.join(bundleDir, name));
+    const dest = path.join(bundleDir, name);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(overlayDir, LIVE_REVISION_DIR, name), dest);
     staged.push(name);
   }
   return { containerfile: path.join(bundleDir, 'Containerfile'), overlayFiles: staged };

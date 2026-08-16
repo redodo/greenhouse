@@ -268,6 +268,9 @@ whose sibling files live on the host rather than in the tree. The clean rule is
 to stage the tree, then write the overlay directory's files over
 `.greenhouse/live-revision/` in the context, so `COPY
 .greenhouse/live-revision/start.sh` resolves the same way whichever source won.
+That copy walks the overlay bundle recursively and keeps each path relative to
+it, so a directory the human put there — a `wheels/` of prebuilt dependencies, a
+`seed/` of fixtures — arrives under the name its `COPY` names.
 
 ### 3.2 What a rebuild costs, measured
 

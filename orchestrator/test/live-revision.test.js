@@ -136,14 +136,25 @@ test('the build context is the revision tree, with the overlay bundle written ov
   const overlay = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-overlay-'));
   fs.mkdirSync(path.join(overlay, 'live-revision'));
   fs.writeFileSync(path.join(overlay, 'live-revision', 'start.sh'), 'echo local\n');
+  // A bundle is whatever the human put in that folder, subdirectories included —
+  // a `wheels/` of prebuilt dependencies is the case that found this.
+  fs.mkdirSync(path.join(overlay, 'live-revision', 'wheels'));
+  fs.writeFileSync(path.join(overlay, 'live-revision', 'wheels', 'app-1.0.whl'), 'wheel\n');
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-ctx-'));
 
-  const { containerfile } = stageLiveRevisionContext(dest, { repoDir: dir, sha, overlayDir: overlay });
+  const { containerfile, overlayFiles } = stageLiveRevisionContext(dest, { repoDir: dir, sha, overlayDir: overlay });
   // The whole tree, which is what makes `COPY . /src` mean the revision.
   assert.equal(fs.readFileSync(path.join(dest, 'src/index.js'), 'utf8'), 'console.log(1)\n');
   // …and the overlay's own sibling over the committed one, so a local
   // Containerfile's `COPY .greenhouse/live-revision/start.sh` finds the local one.
   assert.equal(fs.readFileSync(path.join(dest, '.greenhouse/live-revision/start.sh'), 'utf8'), 'echo local\n');
+  // …and a directory in the bundle keeps its name in the context, so
+  // `COPY .greenhouse/live-revision/wheels /wheels` finds it.
+  assert.equal(
+    fs.readFileSync(path.join(dest, '.greenhouse/live-revision/wheels/app-1.0.whl'), 'utf8'),
+    'wheel\n',
+  );
+  assert.deepEqual(overlayFiles.sort(), ['start.sh', 'wheels/app-1.0.whl']);
   assert.match(fs.readFileSync(containerfile, 'utf8'), /^FROM node:22-slim/);
 });
 
