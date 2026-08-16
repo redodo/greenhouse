@@ -118,6 +118,34 @@ function overlayBundleFiles(overlayDir, prefix = '') {
   return files;
 }
 
+// A `.dockerignore` the revision committed for the project's *own* image builds
+// applies to this build too, and its patterns are written about the tree rather
+// than about us: a `**/wheels` meant for build output also matches the
+// `wheels/` a human put in their bundle, and podman then reports a `COPY
+// .greenhouse/live-revision/wheels` as "no items matching glob … (1 filtered out
+// using /…/.dockerignore)" even though the directory is right there in the
+// context. Since the bundle is ours to promise — "anything else in that directory
+// rides along" — the last word about it is ours too: dockerignore's last match
+// wins, so appending a negation for the bundle keeps the project's patterns
+// intact over the tree and exempts the one directory this contract is about (§3.1).
+function exemptBundleFromDockerignore(contextDir, bundlePath) {
+  const file = path.join(contextDir, '.dockerignore');
+  let current;
+  try {
+    current = fs.readFileSync(file, 'utf8');
+  } catch {
+    return false; // nothing filters the context
+  }
+  const pattern = bundlePath.split(path.sep).join('/');
+  fs.appendFileSync(
+    file,
+    `${current.endsWith('\n') || !current ? '' : '\n'}` +
+      `# Greenhouse: a Live Revision's bundle always rides along in its context.\n` +
+      `!${pattern}\n!${pattern}/**\n`,
+  );
+  return true;
+}
+
 // Stage the build context: the revision's whole tree, then the overlay's own
 // `live-revision/` files written over `<config dir>/live-revision/` in it (§3.1).
 // That second step is what makes `COPY .greenhouse/live-revision/start.sh` resolve
@@ -126,7 +154,8 @@ function overlayBundleFiles(overlayDir, prefix = '') {
 // version of its own start script.
 export function stageLiveRevisionContext(destDir, { repoDir, sha, overlayDir }) {
   materializeRevision(repoDir, sha, destDir);
-  const bundleDir = path.join(destDir, resolveProjectConfigDir(repoDir, sha), LIVE_REVISION_DIR);
+  const bundlePath = path.join(resolveProjectConfigDir(repoDir, sha), LIVE_REVISION_DIR);
+  const bundleDir = path.join(destDir, bundlePath);
   const staged = [];
   for (const name of overlayBundleFiles(overlayDir)) {
     const dest = path.join(bundleDir, name);
@@ -134,6 +163,7 @@ export function stageLiveRevisionContext(destDir, { repoDir, sha, overlayDir }) 
     fs.copyFileSync(path.join(overlayDir, LIVE_REVISION_DIR, name), dest);
     staged.push(name);
   }
+  exemptBundleFromDockerignore(destDir, bundlePath);
   return { containerfile: path.join(bundleDir, 'Containerfile'), overlayFiles: staged };
 }
 

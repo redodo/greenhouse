@@ -156,6 +156,31 @@ test('the build context is the revision tree, with the overlay bundle written ov
   );
   assert.deepEqual(overlayFiles.sort(), ['start.sh', 'wheels/app-1.0.whl']);
   assert.match(fs.readFileSync(containerfile, 'utf8'), /^FROM node:22-slim/);
+  // A tree with no `.dockerignore` is handed none.
+  assert.equal(fs.existsSync(path.join(dest, '.dockerignore')), false);
+});
+
+test('the revision’s own .dockerignore keeps its patterns, and exempts the bundle', () => {
+  // `**/wheels` is the project's pattern for its own build output, and it also
+  // matches the `wheels/` a human put in their bundle — podman then filters the
+  // staged directory out and the COPY fails with "no items matching glob".
+  const { dir, sha } = repoWith({
+    '.greenhouse/live-revision/Containerfile': CONTAINERFILE,
+    '.dockerignore': '**/wheels\nnode_modules\n',
+  });
+  const overlay = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-overlay-'));
+  fs.mkdirSync(path.join(overlay, 'live-revision', 'wheels'), { recursive: true });
+  fs.writeFileSync(path.join(overlay, 'live-revision', 'wheels', 'app-1.0.whl'), 'wheel\n');
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-ctx-'));
+
+  stageLiveRevisionContext(dest, { repoDir: dir, sha, overlayDir: overlay });
+  const ignore = fs.readFileSync(path.join(dest, '.dockerignore'), 'utf8');
+  // The project's own patterns still apply to the tree…
+  assert.match(ignore, /^\*\*\/wheels$/m);
+  assert.match(ignore, /^node_modules$/m);
+  // …and the bundle is exempted after them, which is what dockerignore's
+  // last-match-wins rule reads.
+  assert.match(ignore, /!\.greenhouse\/live-revision\n!\.greenhouse\/live-revision\/\*\*\n$/);
 });
 
 test('availability answers per surface, and says which layer the Containerfile came from', () => {

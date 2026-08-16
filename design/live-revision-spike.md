@@ -272,6 +272,15 @@ That copy walks the overlay bundle recursively and keeps each path relative to
 it, so a directory the human put there — a `wheels/` of prebuilt dependencies, a
 `seed/` of fixtures — arrives under the name its `COPY` names.
 
+A revision that committed a `.dockerignore` writes it about its own image builds,
+and podman applies it to this build as well. Its patterns are about the tree, so
+one meant for build output (`**/wheels`) also matches a bundle's `wheels/`, and
+the failure reads as a directory that is missing while sitting right there in the
+context: *no items matching glob "…/.greenhouse/live-revision/wheels" copied (1
+filtered out using …/.dockerignore)*. The bundle is the part of the context this
+contract promises, so staging appends a negation for it — dockerignore's last
+match wins — leaving the project's patterns to govern the rest of the tree.
+
 ### 3.2 What a rebuild costs, measured
 
 The prototype, built in this task's container (16 cores, podman 4.3.1, native
