@@ -288,6 +288,7 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     mainFont: '',
     monoFont: '',
     terminalCommand: '',
+    editorCommand: '',
     monoLigatures: false,
     soundNewRequest: '',
     soundNewRequestEnabled: false,

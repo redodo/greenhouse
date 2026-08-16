@@ -475,6 +475,24 @@ const REVIEW_SOURCE_KINDS = {
   },
 };
 
+// Where each kind of code surface's tree sits on disk, for the one thing that
+// wants the path itself rather than the bytes: "Open in editor" (see
+// Orchestrator#sourceFilePath). The two review sources answer with the treeDir
+// they already resolve; the Codebase tab is the human's own repo, and a revision
+// picked there is materialized the same way that tab's language server
+// materializes it — so every surface that renders code has a real path to hand
+// over.
+const SOURCE_TREE_DIRS = {
+  task: (orch, s) => orch.resolveReviewSource(s).treeDir(),
+  pr: (orch, s) => orch.resolveReviewSource(s).treeDir(),
+  codebase: (orch, s) => {
+    const project = orch.getProject(s.projectId);
+    if (!project) throw new Error('no such project');
+    const rev = orch.resolveCodebaseRev(project, s.revision);
+    return rev ? orch.materializeCodebaseRevision(project, rev) : resolveHostRepoDir(project.host_gitdir);
+  },
+};
+
 // The kinds of thing a Live Revision can be *of* (design/live-revision-spike.md
 // §5.1), and how each one names the revision it would build. The same
 // one-entry-per-kind table as REVIEW_SOURCE_KINDS above, and for the same reason —
@@ -2440,6 +2458,29 @@ export class Orchestrator extends EventEmitter {
     const start = Math.max(1, fromLine);
     const end = Math.min(all.length, start + (count || 1) - 1);
     return { path: filePath, fromLine: start, lines: all.slice(start - 1, end), totalLines: all.length };
+  }
+
+  // The absolute host path of a file in the tree a code surface is showing, for
+  // the app to hand to the human's editor (app/src/main/editor.ts). The path is
+  // resolved here rather than in the renderer for the same reason
+  // projectConfigEditDir is: this side is the one that knows where each tree
+  // lives, and confines a renderer-supplied name to it.
+  sourceFilePath(source, filePath) {
+    const dir = this.sourceTreeDir(source);
+    const abs = path.resolve(dir, String(filePath || ''));
+    // Reachable from the renderer with an arbitrary string — confine to the tree.
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes tree');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    return abs;
+  }
+
+  // Where each kind of code surface's tree is on disk (SOURCE_TREE_DIRS).
+  sourceTreeDir(source) {
+    const s = source || {};
+    const dir = SOURCE_TREE_DIRS[s.kind];
+    if (!dir) throw new Error(`unknown source: ${s.kind || JSON.stringify(source)}`);
+    return dir(this, s);
   }
 
   // An image file in a review source's reviewed tree, as a `data:` URI —

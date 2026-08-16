@@ -6678,6 +6678,28 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   white-space: nowrap;
   display: block;
 }
+/* "Open in editor", beside the path on every header that names a file — a diff
+   file header, a file sheet, the Codebase tab. Quiet until hovered, like the
+   file-comment button it shares a header with. */
+.open-in-editor {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 3px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.open-in-editor:hover:not(:disabled) {
+  background: var(--panel2);
+  color: var(--text);
+}
+.open-in-editor:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 /* per-file and summary diffstats */
 .fstat {
   display: flex;

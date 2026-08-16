@@ -8,6 +8,8 @@ import ImageFilePreview, { isImagePath } from './image-file';
 import SheetStack from './sheet-stack';
 import { renderSheetMarkdown } from './markdown';
 import type { LspSource, SheetEntry } from './sheets';
+import { useActionError } from './action-error';
+import { OpenInEditorButton } from './open-in-editor';
 
 const FIND_HL = 'code-find';
 
@@ -48,6 +50,8 @@ export default function CodebaseFileView({
 }): React.ReactElement {
   const [data, setData] = useState<CodebaseFile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Where "Open in editor" reports a failure — this pane, below its file header.
+  const failure = useActionError();
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollMemory = useRef<Map<string, number>>(new Map());
 
@@ -251,7 +255,9 @@ export default function CodebaseFileView({
           <span className="codebase-file-path" title={filePath}>
             {filePath}
           </span>
+          <OpenInEditorButton source={source} path={filePath} onError={failure.report} />
         </div>
+        {failure.node}
         <div className="codebase-file-body">
           <ImageFilePreview source={{ kind: 'codebase', projectId, revision }} path={filePath} />
         </div>
@@ -271,6 +277,10 @@ export default function CodebaseFileView({
         <span className="codebase-file-path" title={filePath}>
           {filePath}
         </span>
+        {/* This file in the human's own editor: the working tree's real file, or
+            the checkout of whichever revision the tab is pointed at
+            (open-in-editor.tsx). */}
+        <OpenInEditorButton source={source} path={filePath} onError={failure.report} />
         {findOpen && (
           <div className="codebase-find">
             <input
@@ -309,6 +319,7 @@ export default function CodebaseFileView({
           </div>
         )}
       </div>
+      {failure.node}
       <div className="codebase-file-body" onMouseUp={onMouseUp}>
         <CodeView
           lines={lines}

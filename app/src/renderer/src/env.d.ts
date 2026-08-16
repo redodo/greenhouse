@@ -3,8 +3,8 @@ export {};
 // Where a review reads its code from — defined next to the sheet vocabulary that
 // shares it (sheets.tsx), re-exported through the type surface every component
 // already imports from here.
-import type { ReviewSource } from './sheets';
-export type { ReviewSource };
+import type { LspSource, ReviewSource } from './sheets';
+export type { LspSource, ReviewSource };
 
 export type TokenStatus = {
   present: boolean;
@@ -695,6 +695,7 @@ export type AppSettings = {
   mainFont: string;
   monoFont: string;
   terminalCommand: string;
+  editorCommand: string;
   monoLigatures: boolean;
   // Per-action UI sounds — see sounds.ts's SOUND_ACTIONS, which names these
   // keys; the ids are SoundId values ('bubble', 'ping', …).
@@ -771,6 +772,7 @@ declare global {
       readAttachmentText(url: string): Promise<string>;
       showInFolder(file: string): Promise<boolean>;
       openTerminal(taskId: string): Promise<boolean>;
+      openInEditor(source: LspSource, filePath: string, line?: number | null): Promise<boolean>;
       defaultTerminalCommand(): Promise<string>;
       narrationStatus(voiceId?: string): Promise<NarrationStatus>;
       installNarration(voiceId?: string): Promise<NarrationStatus>;

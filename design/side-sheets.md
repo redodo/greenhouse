@@ -160,6 +160,21 @@ tree the surface already reads, and every source kind has one — a task's clone
 an integrated request's materialized revision) via `searchSource`, a project
 revision via `searchCodebase`.
 
+**One trigger leaves the app instead of opening a sheet.** Every header that
+names a file — a diff's file header, a file sheet's own header, the Codebase
+tab's file view — carries **Open in editor** (`open-in-editor.tsx`), which hands
+that file to the human's editor: where reading turns into editing, or into
+running something on it. It follows the source exactly as the gestures above do,
+so what opens is the file on screen — a request's clone, a PR head, the Codebase
+tab's revision — and a file sheet moved onto another revision opens that
+revision's copy. The renderer only ever names the source and the repo-relative
+path; the orchestrator resolves the tree and confines the path to it
+(`sourceFilePath`, one entry per source kind in `SOURCE_TREE_DIRS`), and the main
+process spawns the editor from the command template in Configuration → Code review
+(`app/src/main/editor.ts`), the same split as the Terminal action on a request.
+With no template set the file goes to the platform's own handler for its type. A
+deleted file is the one case with nothing to open.
+
 ## 3. Stacking
 
 One stack, holding entries of any kind. Opening a sheet from a sheet pushes onto

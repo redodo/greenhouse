@@ -147,6 +147,7 @@ const handlers = {
   readSourceFile: ({ source, filePath, fromLine, count }) =>
     orch.readSourceFile(source, filePath, fromLine, count),
   readSourceImage: ({ source, filePath }) => orch.readSourceImage(source, filePath),
+  sourceFilePath: ({ source, filePath }) => orch.sourceFilePath(source, filePath),
   renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
   changeBaseBranch: ({ taskId, baseBranch }) => orch.changeBaseBranch(taskId, baseBranch),
   markTaskRead: ({ taskId }) => orch.markTaskRead(taskId),

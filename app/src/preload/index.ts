@@ -33,6 +33,12 @@ type LiveRevisionSource =
   | ReviewSource
   | { kind: 'codebase'; projectId: string; revision: string | null };
 
+// The same three kinds asked a different question: "which tree on disk is this
+// code in", which is what an LSP lookup and "Open in editor" want. The renderer
+// calls it `LspSource` (sheets.tsx); structurally it is the union above, so this
+// is an alias rather than a second spelling.
+type CodeSource = LiveRevisionSource;
+
 // What an LSP peek lookup answers with (orchestrator/src/lsp.js LspManager#query).
 // One type for both query commands — they answer identically, and spelling the
 // shape out twice inline is how it went stale before. The renderer's own copy is
@@ -136,6 +142,11 @@ const api = {
     ipcRenderer.invoke('open-config-folder', projectId, name) as Promise<boolean>,
   // Open a shell in a request's container in the human's terminal emulator.
   openTerminal: (taskId: string) => ipcRenderer.invoke('open-terminal', taskId) as Promise<boolean>,
+  // Open one file of a code surface's tree — a request's clone, a PR head, the
+  // Codebase tab's revision — in the human's editor, at `line` where there is
+  // one. The path behind it is the orchestrator's to resolve (sourceFilePath).
+  openInEditor: (source: CodeSource, filePath: string, line?: number | null) =>
+    ipcRenderer.invoke('open-in-editor', source, filePath, line) as Promise<boolean>,
   // The emulator command this platform defaults to, for the Configuration hint.
   defaultTerminalCommand: () => ipcRenderer.invoke('default-terminal-command') as Promise<string>,
   // Spoken narration, synthesized host-side by Piper (app/src/main/narrate.ts)

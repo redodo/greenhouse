@@ -127,6 +127,7 @@ function ConfigForm({
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
   const [terminalCommand, setTerminalCommand] = useState('');
+  const [editorCommand, setEditorCommand] = useState('');
   const [defaultTerminal, setDefaultTerminal] = useState('');
   const [monoLigatures, setMonoLigatures] = useState(true);
   const [animateProjectIcon, setAnimateProjectIcon] = useState(true);
@@ -173,6 +174,7 @@ function ConfigForm({
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
       setTerminalCommand(c.settings.terminalCommand || '');
+      setEditorCommand(c.settings.editorCommand || '');
       setMonoLigatures(c.settings.monoLigatures !== false);
       setSounds(readSoundPrefs(c.settings));
       setNarration(c.settings.narrationEnabled === true);
@@ -261,6 +263,12 @@ function ConfigForm({
   // blur/Enter rather than needing this section's (absent) Save button.
   const saveTerminalCommand = async (v: string) => {
     const c = await window.api.saveSettings({ terminalCommand: v });
+    setConfig(c);
+  };
+
+  // Same for the editor "Open in editor" launches, saved the same way.
+  const saveEditorCommand = async (v: string) => {
+    const c = await window.api.saveSettings({ editorCommand: v });
     setConfig(c);
   };
 
@@ -677,6 +685,27 @@ function ConfigForm({
                 onBlur={() => saveTerminalCommand(terminalCommand)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') saveTerminalCommand(terminalCommand);
+                }}
+              />
+
+              <label className="field-label">Editor</label>
+              <p className="hint">
+                Command the <strong>Open in editor</strong> button on a file uses — in a diff&apos;s
+                file header, a file sheet, and the Codebase tab. <code>{'{file}'}</code> stands for
+                the file&apos;s path and <code>{'{line}'}</code> for the line to land on, e.g.{' '}
+                <code>code -g {'{file}:{line}'}</code>, <code>subl {'{file}:{line}'}</code>,{' '}
+                <code>idea --line {'{line}'} {'{file}'}</code>. A command naming neither gets the
+                path appended, which is what <code>zed</code> or <code>gedit</code> want. Leave
+                empty to hand the file to this platform&apos;s own handler for its type.
+              </p>
+              <input
+                type="text"
+                value={editorCommand}
+                placeholder="this platform's default application"
+                onChange={(e) => setEditorCommand(e.target.value)}
+                onBlur={() => saveEditorCommand(editorCommand)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') saveEditorCommand(editorCommand);
                 }}
               />
             </>

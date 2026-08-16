@@ -18,6 +18,8 @@ import {
   type SheetFrameProps,
 } from './sheets';
 import { treeFor } from './source-tree';
+import { useActionError } from './action-error';
+import { OpenInEditorButton } from './open-in-editor';
 import type { CodebaseFile } from './env';
 
 // The file sheet: one whole file, read live and shown on the stack. Opened from
@@ -285,6 +287,10 @@ export function FilePanel({
   // when the sheet is wide enough and behind a header button when it isn't.
   const { button: tocButton, toc, docked: tocDocked } = useDocToc(rootRef, mdSource != null, mdSource);
 
+  // Where "Open in editor" reports a failure — this sheet's own header, since a
+  // sheet is as far as the surface that opened it goes.
+  const failure = useActionError();
+
   return (
     <SheetPanel
       kind="file"
@@ -310,11 +316,17 @@ export function FilePanel({
               />
             </div>
           ) : null}
+          {/* The file this sheet is reading, in the human's own editor — out of
+              the very tree the sheet shows, which is what `source` already
+              stands for (open-in-editor.tsx). An attachment is a snapshot with
+              no tree behind it, and resolves to no source at all. */}
+          <OpenInEditorButton source={source} path={path} line={line} onError={failure.report} />
           {tocButton}
         </>
       }
       {...frame}
     >
+      {failure.node}
       <div
         className={`doc-sheet-content${tocDocked ? ' with-toc' : ''}`}
         ref={rootRef}

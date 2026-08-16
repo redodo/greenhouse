@@ -32,8 +32,9 @@ import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
 import Backdrop from './backdrop';
 import ConfirmDialog from './confirm-dialog';
-import { useActionError } from './action-error';
+import { useActionError, type ActionError } from './action-error';
 import { useHoverTip } from './hover-tip';
+import { OpenInEditorButton } from './open-in-editor';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -1483,6 +1484,7 @@ export default function ReviewView({
               eager={eagerPaths.has(f.path)}
               registerReveal={registerReveal}
               split={diffLayout === 'split'}
+              onError={failure.report}
             />
           ))}
         </div>
@@ -1674,6 +1676,7 @@ const FileDiff = React.memo(function FileDiff({
   eager,
   registerReveal,
   split,
+  onError,
 }: {
   file: DiffFile;
   source: ReviewSource; // which review's code this file's diff came from
@@ -1695,6 +1698,7 @@ const FileDiff = React.memo(function FileDiff({
   eager: boolean;
   registerReveal: (path: string, reveal: () => void) => () => void;
   split: boolean; // render side-by-side (split) instead of unified
+  onError?: ActionError['report']; // where "Open in editor" reports a failure (the review's bar)
 }): React.ReactElement {
   // Lazily mount this file's line table: `visible` starts true only for
   // files near the top of a large diff (`eager`, computed once by the
@@ -2316,6 +2320,15 @@ const FileDiff = React.memo(function FileDiff({
         >
           <code>{renamed ? `${file.oldPath} → ${file.path}` : file.path}</code>
         </button>
+        {/* …and the same file in the human's own editor, out of whichever tree
+            this review reads (open-in-editor.tsx). A deleted file has nothing
+            on disk to open. */}
+        <OpenInEditorButton
+          source={source}
+          path={file.path}
+          disabled={file.status === 'deleted'}
+          onError={onError}
+        />
         <span className="fstat" title={`${stat.add} addition(s), ${stat.del} deletion(s)`}>
           {stat.add > 0 && <span className="adds">+{stat.add}</span>}
           {stat.del > 0 && <span className="dels">−{stat.del}</span>}

@@ -57,6 +57,12 @@ const DEFAULTS = {
   // default" — resolved in the app, which is the side that knows the platform
   // and does the spawning (app/src/main/terminal.ts).
   terminalCommand: '',
+  // Editor the app launches for "Open in editor" on a file (a diff's file
+  // header, a file sheet, the Codebase tab), as a command template with `{file}`
+  // and `{line}` placeholders — `code -g {file}:{line}`, `subl {file}:{line}`.
+  // Empty means the platform's own handler for that file type, opened by the app
+  // (app/src/main/editor.ts), which is the side that does the spawning.
+  editorCommand: '',
   monoLigatures: true,
   // UI sounds, one pair per action (app/src/renderer/src/sounds.ts): whether it
   // makes a sound, and which of the synthesized set it plays. Two keys rather

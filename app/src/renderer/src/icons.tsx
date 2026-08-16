@@ -283,6 +283,29 @@ export function AddToRequestIcon(): React.ReactElement {
   );
 }
 
+// "Open in editor", on a file header anywhere code is shown (open-in-editor.tsx):
+// the arrow leaving the frame, which every desktop reads as "this opens outside
+// the app" — here, in the human's own editor rather than in a sheet.
+export function OpenExternalIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 4h6v6" />
+      <path d="M20 4l-8 8" />
+      <path d="M19 14.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4.5" />
+    </svg>
+  );
+}
+
 // Review affordance for a comment on something coarser than a line — a whole
 // file, a whole commit (review-view.md §2). A speech bubble rather than the
 // line gutter's bare "+", since it sits among labelled controls (the file

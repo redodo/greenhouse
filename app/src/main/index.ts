@@ -29,6 +29,7 @@ import {
   parseRange,
   widgetFile,
 } from './attachment-store';
+import { launchEditor } from './editor';
 import { defaultTerminalCommand, launchTerminal } from './terminal';
 import { isAllowedExternalUrl, previewOrigin } from './external-url';
 import {
@@ -972,6 +973,27 @@ app.whenReady().then(async () => {
   // The emulator default this platform falls back to, for the Configuration
   // field's placeholder — the renderer has no business knowing the platform.
   ipcMain.handle('default-terminal-command', () => defaultTerminalCommand());
+  // Open a file from a code surface in the human's own editor. Which tree the
+  // file is in is the orchestrator's to say (sourceFilePath, which confines the
+  // renderer's path to that tree), the spawn is ours — the same split as
+  // open-terminal above. With no editor configured the platform's own handler
+  // for that file type gets it, the way open-config-folder hands a directory to
+  // the file manager.
+  ipcMain.handle(
+    'open-in-editor',
+    async (_e, source: unknown, filePath: string, line?: number | null) => {
+      const abs = (await client!.request('sourceFilePath', { source, filePath })) as string;
+      const config = (await client!.request('getConfig', {})) as { settings: { editorCommand?: string } };
+      const template = (config.settings.editorCommand || '').trim();
+      if (!template) {
+        const err = await shell.openPath(abs);
+        if (err) throw new Error(err);
+        return true;
+      }
+      await launchEditor(template, abs, line);
+      return true;
+    },
+  );
   // Spoken narration (narrate.ts): the host half — is Piper installed, install
   // it, and synthesize one line. The renderer decides what is said and plays it,
   // since the audio output is a window's, not ours.
