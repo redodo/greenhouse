@@ -16,11 +16,41 @@ import { createPortal } from 'react-dom';
 // control when there isn't room below). Such a card hangs off the control's
 // left edge; `align: 'center'` centers the tip on the control instead, which is
 // what a one-line chip under an icon button wants.
-export const HOVER_TIP_DELAY = 150;
+// Instant: the tip is what names an icon-only control, so it appears the moment
+// the pointer arrives rather than after a rest. A zero delay is shown
+// synchronously, without a timer, so it lands in the same frame as the hover.
+export const HOVER_TIP_DELAY = 0;
 // The space between the control and the tip. Small on purpose for the default
 // chip shape, which has no arrow: what ties it to its control is sitting right
 // next to it.
 export const HOVER_TIP_GAP = 8;
+
+// A focus the human tabbed onto is a reason to show the tip; a focus handed back
+// to a control is not. Closing a modal returns the focus to the button that
+// opened it (Backdrop → overlay-escape.ts), which left the Config tip hanging
+// over the app with the pointer nowhere near the rail. `:focus-visible` doesn't
+// separate those two: Chromium counts the Escape that closed the modal as
+// keyboard modality and marks the restored focus visible, and the mouse paths
+// (the ✕, the scrim) were measured showing the tip as well.
+//
+// So the tip answers to the press instead: a focus that lands right after a Tab
+// or an arrow key is one the human navigated to. Any other focus (a restore, a
+// click, a programmatic `.focus()`) leaves the tip alone, and hovering is
+// unaffected.
+let lastNavKey = 0;
+const NAV_WINDOW = 300;
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Tab' || e.key.startsWith('Arrow')) lastNavKey = Date.now();
+    },
+    true,
+  );
+}
+function tabbedHere(): boolean {
+  return Date.now() - lastNavKey < NAV_WINDOW;
+}
 
 type Pos = { top: number; left: number };
 type Placement = 'right' | 'below';
@@ -92,31 +122,45 @@ export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends
   // component, so the unmount cancels it.
   useEffect(() => hide, [hide]);
 
+  const reveal = useCallback(() => {
+    // Measured when the tip appears rather than when the pointer arrived: the
+    // control may have moved (a rail reorder, a scroll) during the delay.
+    const r = (anchorRef.current ?? ref.current)?.getBoundingClientRect();
+    if (!r) return;
+    if (placement === 'below') {
+      const below = r.bottom + g;
+      const flip = estimatedHeight != null && below + estimatedHeight > window.innerHeight;
+      setPos({
+        top: flip ? r.top - estimatedHeight! - g : below,
+        left: align === 'center' ? r.left + r.width / 2 : r.left,
+      });
+    } else {
+      // To the control's right, centered on it: the default shape, for the
+      // left nav rail, where there is nothing to the left to sit over.
+      setPos({ top: r.top + r.height / 2, left: r.right + g });
+    }
+  }, [g, placement, estimatedHeight, align]);
+
   const show = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (delay <= 0) {
+      reveal();
+      return;
+    }
     timer.current = setTimeout(() => {
       timer.current = null;
-      // Measured when the tip appears rather than when the pointer arrived: the
-      // control may have moved (a rail reorder, a scroll) during the delay.
-      const r = (anchorRef.current ?? ref.current)?.getBoundingClientRect();
-      if (!r) return;
-      if (placement === 'below') {
-        const below = r.bottom + g;
-        const flip = estimatedHeight != null && below + estimatedHeight > window.innerHeight;
-        setPos({
-          top: flip ? r.top - estimatedHeight! - g : below,
-          left: align === 'center' ? r.left + r.width / 2 : r.left,
-        });
-      } else {
-        // To the control's right, centered on it: the default shape, for the
-        // left nav rail, where there is nothing to the left to sit over.
-        setPos({ top: r.top + r.height / 2, left: r.right + g });
-      }
+      reveal();
     }, delay);
-  }, [delay, g, placement, estimatedHeight, align]);
+  }, [delay, reveal]);
+
+  // See tabbedHere above: only a focus the human tabbed onto shows the tip.
+  const onFocus = useCallback(() => {
+    if (tabbedHere()) show();
+  }, [show]);
 
   return {
-    triggerProps: { ref, onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide },
+    triggerProps: { ref, onMouseEnter: show, onMouseLeave: hide, onFocus, onBlur: hide },
     anchorRef,
     hide,
     tip:

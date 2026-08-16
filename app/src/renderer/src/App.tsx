@@ -1369,7 +1369,6 @@ export default function App(): React.ReactElement {
   // Add project is the one rail item with no label under it (it is deliberately
   // smaller than a project, see .rail-add), so its tip is what names it.
   const addTip = useHoverTip('Add project');
-  const logoTip = useHoverTip<HTMLDivElement>('Greenhouse');
   const configTip = useHoverTip(
     `${tokenOk ? 'Configuration' : 'No valid Claude token — open Claude login'} (Ctrl/⌘-click or middle-click to open in a new window)`,
   );
@@ -1383,9 +1382,8 @@ export default function App(): React.ReactElement {
   return (
     <div className="layout">
       <nav className="nav-rail">
-        <div className="rail-logo" {...logoTip.triggerProps}>
+        <div className="rail-logo">
           <LogoIcon />
-          {logoTip.tip}
         </div>
         <div className="rail-projects" ref={railProjectsRef}>
           {projectList.map((p) => (

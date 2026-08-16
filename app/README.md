@@ -211,12 +211,12 @@ that rail: the Add project button is deliberately *not* shaped like a project
 it seeds three scratch projects against a throwaway `HOME` to have them.
 
 ```sh
-bash scripts/screenshot-add-project.sh out.png   # + out-rail.png (the rail at 3x), out-tip.png (the hover tip, 2x) and out.gif (pointer arrives → delay → tip)
+bash scripts/screenshot-add-project.sh out.png   # + out-rail.png (the rail at 3x), out-tip.png (the hover tip, 2x) and out.gif (pointer arrives → tip)
 ```
 
-The tip is waited out rather than forced open, and the capture fails if it never
-arrives, so a broken `useHoverTip` delay shows up here instead of as an empty
-frame. `MODE=light` shoots the other palette.
+The tip comes from a real hover rather than a forced state, and the capture fails
+if it never arrives, so a broken `useHoverTip` shows up here instead of as an
+empty frame. `MODE=light` shoots the other palette.
 
 `screenshot-media.sh` boots the real app too, and for the same kind of reason:
 its subject is an **audio/video attachment playing in a message**

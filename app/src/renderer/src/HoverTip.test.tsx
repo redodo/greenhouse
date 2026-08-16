@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render } from '@testing-library/react';
 import React from 'react';
-import { HOVER_TIP_DELAY, useHoverTip } from './hover-tip';
+import { useHoverTip } from './hover-tip';
 
 // The nav rail's Add project button in miniature: an icon-only control whose
 // tip is what names it.
@@ -18,17 +18,21 @@ const tipText = (): string | null => document.querySelector('.hover-tip')?.textC
 const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 
 describe('hover tip', () => {
-  beforeEach(() => vi.useFakeTimers());
+  // The "did the human just tab here" window is module state, so each test runs
+  // on a clock well past the previous one's presses.
+  let clock = Date.now();
+  beforeEach(() => {
+    vi.useFakeTimers();
+    clock += 60_000;
+    vi.setSystemTime(clock);
+  });
   afterEach(() => vi.useRealTimers());
 
-  it('appears only after the pointer has rested for the delay', () => {
+  it('appears the moment the pointer arrives', () => {
     const { getByTestId } = render(<Trigger />);
     fireEvent.mouseEnter(getByTestId('add'));
 
-    advance(HOVER_TIP_DELAY - 50);
-    expect(tipText()).toBe(null);
-
-    advance(50);
+    // No timer to run out: the default delay is instant.
     expect(tipText()).toBe('Add project');
   });
 
@@ -36,25 +40,25 @@ describe('hover tip', () => {
     const { getByTestId } = render(<Trigger delay={900} />);
     fireEvent.mouseEnter(getByTestId('add'));
 
-    advance(HOVER_TIP_DELAY + 10);
+    advance(100);
     expect(tipText()).toBe(null);
 
     advance(900);
     expect(tipText()).toBe('Add project');
   });
 
-  it('never appears for a pointer that passes through, and leaves on the way out', () => {
-    const { getByTestId } = render(<Trigger />);
+  it('leaves on the way out, pending or shown', () => {
+    const { getByTestId } = render(<Trigger delay={900} />);
     const btn = getByTestId('add');
 
     fireEvent.mouseEnter(btn);
     advance(100);
     fireEvent.mouseLeave(btn);
-    advance(HOVER_TIP_DELAY * 2);
+    advance(900 * 2);
     expect(tipText()).toBe(null);
 
     fireEvent.mouseEnter(btn);
-    advance(HOVER_TIP_DELAY);
+    advance(900);
     expect(tipText()).toBe('Add project');
     fireEvent.mouseLeave(btn);
     expect(tipText()).toBe(null);
@@ -63,7 +67,6 @@ describe('hover tip', () => {
   it('is dismissed by the click it explains, so it cannot hang over what opens', () => {
     const { getByTestId } = render(<Trigger />);
     fireEvent.mouseEnter(getByTestId('add'));
-    advance(HOVER_TIP_DELAY);
     expect(tipText()).toBe('Add project');
 
     fireEvent.click(getByTestId('add'));
@@ -71,11 +74,36 @@ describe('hover tip', () => {
   });
 
   it('drops a pending tip when the control unmounts', () => {
-    const { getByTestId, unmount } = render(<Trigger />);
+    const { getByTestId, unmount } = render(<Trigger delay={900} />);
     fireEvent.mouseEnter(getByTestId('add'));
     advance(100);
     unmount();
-    advance(HOVER_TIP_DELAY * 2);
+    advance(900 * 2);
+    expect(tipText()).toBe(null);
+  });
+
+  // The Config button's bug: it opens the Configuration modal, and closing that
+  // hands the focus back to the button (Backdrop, overlay-escape.ts). The
+  // pointer is long gone by then, so that focus is no reason to show the tip.
+  it('stays away for a focus handed back by a closing modal', () => {
+    const { getByTestId } = render(<Trigger />);
+    fireEvent.focus(getByTestId('add'));
+    expect(tipText()).toBe(null);
+  });
+
+  it('still appears for a focus the human tabbed onto', () => {
+    const { getByTestId } = render(<Trigger />);
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    fireEvent.focus(getByTestId('add'));
+    expect(tipText()).toBe('Add project');
+  });
+
+  // The Escape that closes a modal is a keypress too, so it has to be the wrong
+  // kind of press: only the ones that move the focus around count.
+  it('stays away for a focus that follows an Escape', () => {
+    const { getByTestId } = render(<Trigger />);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    fireEvent.focus(getByTestId('add'));
     expect(tipText()).toBe(null);
   });
 });

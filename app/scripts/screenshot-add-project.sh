@@ -9,7 +9,7 @@
 #   <out>            the whole window, Add at rest
 #   <out>-rail.png   a 3x crop of just the rail, where a 24px disc is legible
 #   <out>-tip.png    a 2x crop of the rail plus the tip, held open
-#   <out>.gif        the pointer arriving, the delay passing, the tip appearing
+#   <out>.gif        the pointer arriving and the tip appearing under it
 #
 # HOME points at a temp dir, so nothing touches your real ~/.greenhouse.
 #
@@ -68,9 +68,9 @@ await run(async (page) => {
   const railClip = await page.clipOf('.rail-projects', { pad: 10, scale: 3 });
   await page.shot(process.env.RAIL_PATH, { clip: railClip });
 
-  // Then the tip, on the app's own delay: the capture waits it out rather than
-  // forcing the state, so a regression in the timing shows up here as an
-  // empty frame instead of quietly passing.
+  // Then the tip, from a real hover rather than a forced state, so a regression
+  // in when it appears shows up here as an empty frame instead of quietly
+  // passing.
   const add = await page.centerOf('.rail-add');
   const glide = async (from, to, steps = 16) => {
     for (let i = 1; i <= steps; i++) {
@@ -83,7 +83,7 @@ await run(async (page) => {
     }
   };
   const awaitTip = async () => {
-    await sleep(1200); // the 400ms delay, then the tip on screen
+    await sleep(1200); // the tip is instant, so this is the frame it paints in
     const shown = await page.evalJs(`document.querySelector('.hover-tip')?.textContent ?? null`);
     if (!shown) throw new Error('the hover tip never appeared');
     return shown;
