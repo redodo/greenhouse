@@ -70,20 +70,38 @@ describe('the conversation composer remembers what was typed', () => {
   });
 
   // The point of the debounce: a keystroke costs a Map.set, never a store
-  // write, so the draft can't be what makes typing slower.
+  // write, so the draft can't be what makes typing slower. Counted here rather
+  // than asserted as zero, because zero is a claim about the *machine*: that
+  // it got all 31 keystrokes in inside composer-draft.ts's FLUSH_MS, which a
+  // busy one doesn't. What the composer owes us is that the writes stay far
+  // below the keystrokes; the case below pins the exact count synchronously.
   it('keeps the storage write off the keystroke', async () => {
     installApi();
     await openRequest('t1');
 
+    const typed = 'a hundred keystrokes of context';
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
-    await userEvent.type(box(), 'a hundred keystrokes of context');
-    expect(setItem, 'nothing written while typing').not.toHaveBeenCalled();
-    expect(loadComposerDraft('t1'), 'yet the draft reads back at once').toBe(
-      'a hundred keystrokes of context',
-    );
+    await userEvent.type(box(), typed);
+    expect(setItem.mock.calls.length, 'coalesced, not a write per keystroke').toBeLessThan(3);
+    expect(loadComposerDraft('t1'), 'yet the draft reads back at once').toBe(typed);
 
     flushComposerDrafts();
-    expect(localStorage.getItem('composerDraft:t1')).toBe('a hundred keystrokes of context');
+    expect(localStorage.getItem('composerDraft:t1')).toBe(typed);
+  });
+
+  // The same coalescing with the component (and so the clock) out of the way:
+  // nothing can fire between synchronous statements, so the counts are exact
+  // however loaded the machine is.
+  it('coalesces a burst of edits into one store write', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const typed = 'a hundred keystrokes of context';
+    for (let i = 1; i <= typed.length; i++) saveComposerDraft('t1', typed.slice(0, i));
+
+    expect(setItem, 'nothing written while typing').not.toHaveBeenCalled();
+    expect(loadComposerDraft('t1'), 'yet the draft reads back at once').toBe(typed);
+
+    flushComposerDrafts();
+    expect(localStorage.getItem('composerDraft:t1')).toBe(typed);
     expect(setItem, 'one write for the burst').toHaveBeenCalledTimes(1);
   });
 
