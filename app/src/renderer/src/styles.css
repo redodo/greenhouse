@@ -2502,7 +2502,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   width: var(--row-rail-width);
   border-radius: 999px;
   background: transparent;
-  transition: background-color 120ms var(--m3-emphasized-decelerate);
 }
 .task-group-header {
   /* ChevronIcon's stroke doesn't fill its box: in a 9px one the ink starts
