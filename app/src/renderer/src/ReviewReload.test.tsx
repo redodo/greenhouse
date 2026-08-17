@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import ReviewView from './ReviewView';
 import type { DiffFile, Review, Task } from './env';
@@ -100,11 +100,6 @@ function installDomStubs() {
 describe('review reloads while the agent works', () => {
   beforeEach(() => {
     installDomStubs();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    delete (window as any).api;
   });
 
   it('ignores task:updated events that only move the usage counters', async () => {

@@ -60,8 +60,6 @@ beforeAll(() => {
 });
 
 afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
   document.getSelection()?.removeAllRanges();
 });
 

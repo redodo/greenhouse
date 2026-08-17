@@ -62,7 +62,6 @@ const marked = () =>
 describe('nav rail unread projects', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
-    vi.restoreAllMocks();
     localStorage.clear();
   });
 

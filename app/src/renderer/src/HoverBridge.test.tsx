@@ -46,7 +46,6 @@ describe('rail popover hover bridge', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
-    vi.restoreAllMocks();
   });
 
   it('stays open while the pointer crosses the gap towards it', async () => {

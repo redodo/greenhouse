@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
@@ -60,10 +60,6 @@ describe('mark-as-viewed scroll behavior', () => {
   beforeEach(() => {
     installApi();
     installDomStubs();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
   // ReviewView itself doesn't render the `.detail` scroller (that's its

@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ServerCrashBanner from './ServerCrashBanner';
@@ -44,10 +44,6 @@ const exited = (patch: Partial<ServerExit> = {}): ServerExit => ({
 });
 
 describe('ServerCrashBanner', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('renders nothing while the server is alive', () => {
     installApi();
     const { container } = render(<ServerCrashBanner />);

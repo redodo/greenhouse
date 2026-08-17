@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import CheckOutputSheet from './CheckOutputSheet';
 import type { CheckRun } from './env';
@@ -39,11 +39,6 @@ function installApi() {
     },
   };
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
-});
 
 describe('CheckOutputSheet', () => {
   it('seeds from the check.output prop before any live event arrives', () => {

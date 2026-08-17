@@ -59,3 +59,18 @@ if (typeof HTMLCanvasElement !== 'undefined') {
 afterEach(() => {
   cleanup();
 });
+
+// A note on the teardown a test file writes itself, since this is where the
+// shared hooks live: a `window.api` stub installed per case wants no teardown at
+// all, and no file in this suite has one. Each `beforeEach` hands out a fresh
+// stub, the environment above is rebuilt per file, and the stubs are plain
+// `vi.fn()`s rather than spies, so `restoreAllMocks` has nothing to restore and
+// instead leaves every method with no implementation. A tree that is still
+// committing when the case returns (the review mounts its files over several
+// commits) then reaches a preload method on the way out and finds
+// `undefined.then`, failing a case that had already passed, on exactly the busy
+// machines that push that commit past teardown. The `cleanup()` above unmounts
+// what a case rendered, and it runs after the file's own hooks, so a teardown
+// there gets to keep only the parts that undo something: `unstubAllGlobals()`
+// where a global really is stubbed, `useRealTimers()`, `localStorage.clear()`, a
+// document selection. design/test-suite-cost.md has the measured flake rates.

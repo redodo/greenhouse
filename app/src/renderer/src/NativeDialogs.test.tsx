@@ -63,9 +63,7 @@ const renderReview = () =>
 describe('integrating from the review', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
-    vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    delete (window as any).api;
     localStorage.clear();
   });
 

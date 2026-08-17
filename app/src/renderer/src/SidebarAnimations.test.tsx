@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Config, Project, Task } from './env';
@@ -108,11 +108,6 @@ describe('grouped-density sidebar animations', () => {
     installLayoutStubs();
     installDomStubs();
     localStorage.clear();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    delete (window as any).api;
   });
 
   it('does not replay the collapsed-section arrival pop on an unrelated tab switch', async () => {

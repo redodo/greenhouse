@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ClaudeCodeUpdate from './ClaudeCodeUpdate';
@@ -30,10 +30,6 @@ function railState(): string | undefined {
 }
 
 describe('ClaudeCodeUpdate', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('shows "Up to date" and no button when installed matches latest', async () => {
     installApi({ installed: '2.1.212', latest: '2.1.212', updateAvailable: false, error: null, fetchedAt: 1 });
     render(<ClaudeCodeUpdate />);

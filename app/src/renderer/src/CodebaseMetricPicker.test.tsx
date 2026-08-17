@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CodebaseSearch from './CodebaseSearch';
@@ -47,10 +47,6 @@ function renderSearch(onMetricChange = vi.fn(), onShadingChange = vi.fn(), shadi
 
 describe('Codebase statistic picker', () => {
   beforeEach(installApi);
-  afterEach(() => {
-    vi.restoreAllMocks();
-    delete (window as any).api;
-  });
 
   it('offers every statistic, with the current one selected', () => {
     renderSearch();

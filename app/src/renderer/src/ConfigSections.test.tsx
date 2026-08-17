@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ConfigSettings from './ConfigSettings';
 import type { Account, Config } from './env';
@@ -32,11 +32,6 @@ function installApi(accounts: Account[] = []) {
   (window as unknown as { api: typeof api }).api = api;
   return api;
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
-});
 
 describe('Configuration sections', () => {
   it('opens on Claude login and shows the configured accounts', async () => {

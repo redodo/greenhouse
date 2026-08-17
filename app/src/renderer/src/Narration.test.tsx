@@ -6,7 +6,7 @@
 // which voices are already on disk, speak the one being *chosen* rather than the
 // one installed, and let an auditioned one be given back.
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ConfigSettings from './ConfigSettings';
 import type { NarrationStatus, NarrationVoice } from './env';
@@ -104,11 +104,6 @@ const play = () => screen.getByRole('button', { name: 'Play a sample narration' 
 const voicePicker = () => screen.getByRole('combobox', { name: 'Narration voice' });
 const speedPicker = () => screen.getByRole('combobox', { name: 'Narration speed' });
 const volumeSlider = () => screen.getByRole('slider', { name: 'Narration volume' });
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as unknown as { api?: unknown }).api;
-});
 
 describe('Configuration → Sounds and narrator → narration', () => {
   it('states the one-time download, and cannot be played before it happened', async () => {

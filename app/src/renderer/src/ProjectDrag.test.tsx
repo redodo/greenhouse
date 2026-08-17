@@ -2,7 +2,7 @@
 // lands, the two limits on where it can be dragged at all, and the handoff from
 // the drag's own offsets to the real order arriving from the orchestrator.
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Config, Project } from './env';
@@ -142,11 +142,6 @@ describe('nav rail drag-and-drop reordering', () => {
     installLayoutStubs();
     installDomStubs();
     localStorage.clear();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    delete (window as any).api;
   });
 
   it('drops a project at the slot it was dragged over, shifting the ones it passed', async () => {

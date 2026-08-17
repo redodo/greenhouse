@@ -3,7 +3,7 @@
 // does, so an integrated request (whose container Adopt/Merge destroyed) doesn't
 // offer one.
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TerminalButton } from './RequestDetail';
@@ -18,11 +18,6 @@ function installApi(): Record<string, ReturnType<typeof vi.fn>> {
 }
 
 describe('TerminalButton', () => {
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-  });
-
   it('opens a terminal on the request under review', async () => {
     const api = installApi();
     render(<TerminalButton task={makeTask({ id: 't1', lifecycle: 'AWAITING_REVIEW' })} />);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Markdown, mdToHtml } from './markdown';
@@ -11,11 +11,6 @@ function installApi(read: (url: string) => Promise<string>) {
   (window as unknown as { api: typeof api }).api = api;
   return api;
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
-});
 
 const REPLY =
   'Shipped it — details in [Design notes](attachment://doc/abc-123.md "design/notes.md").';

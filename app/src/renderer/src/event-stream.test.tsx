@@ -5,7 +5,7 @@
 // 'stream:dropped' notice means the orchestrator shed events to stay bounded, so
 // the feed re-reads its authoritative source.
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { MAX_ACTIVITY_ITEMS, useActivity } from './ActivityPane';
 import { withUsage } from './task-usage';
@@ -43,11 +43,6 @@ function Probe({ taskId }: { taskId: string }): React.ReactElement {
     </span>
   );
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
-});
 
 describe('activity feed memory bound', () => {
   it('keeps the newest MAX_ACTIVITY_ITEMS as live items arrive', async () => {

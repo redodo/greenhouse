@@ -50,7 +50,6 @@ describe('ThreadCard delete', () => {
     installApi();
   });
   afterEach(() => {
-    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -141,9 +140,6 @@ describe('ThreadCard resolved collapse', () => {
   beforeEach(() => {
     installApi();
   });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it('collapses a resolved thread by default, hiding its reply box', () => {
     render(
@@ -198,9 +194,6 @@ describe('ThreadCard reply skeleton', () => {
   beforeEach(() => {
     installApi();
   });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it('shows only the folded reply field, not the editor, until it is clicked', async () => {
     render(<ThreadCard thread={makeThread()} taskId="t1" onReload={vi.fn()} readOnly={false} />);
@@ -246,9 +239,6 @@ describe('ThreadCard reply skeleton', () => {
 describe('ThreadCard status tag', () => {
   beforeEach(() => {
     installApi();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   it('names no status on an open thread — the Resolve button is the status', () => {
@@ -319,9 +309,6 @@ function makeSuggestion(overrides: Partial<import('./env').TaskSuggestion> = {})
 describe('ThreadCard suggested follow-up', () => {
   beforeEach(() => {
     installApi();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   it('renders nothing extra when the thread has no suggestion', () => {

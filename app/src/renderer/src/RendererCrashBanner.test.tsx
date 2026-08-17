@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RendererCrashBanner from './RendererCrashBanner';
@@ -23,10 +23,6 @@ const crashed = (patch: Partial<RendererCrash> = {}): RendererCrash => ({
 });
 
 describe('RendererCrashBanner', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('stays out of the way of a window that started normally', async () => {
     const api = installApi(null);
     const { container } = render(<RendererCrashBanner />);

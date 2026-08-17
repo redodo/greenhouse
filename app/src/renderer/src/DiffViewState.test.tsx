@@ -105,8 +105,6 @@ describe('diff view state', () => {
     installDomStubs();
   });
   afterEach(() => {
-    vi.restoreAllMocks();
-    delete (window as any).api;
     localStorage.clear();
   });
 

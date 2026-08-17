@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CodebaseFileView from './CodebaseFileView';
@@ -47,11 +47,6 @@ const frame = {
   onCloseAll: () => {},
   onActivate: () => {},
 };
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
-});
 
 describe('Codebase tab: an image file', () => {
   it('previews it at the selected revision instead of reading it as text', async () => {

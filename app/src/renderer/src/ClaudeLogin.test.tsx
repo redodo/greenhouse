@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ClaudeLogin from './ClaudeLogin';
@@ -25,10 +25,6 @@ function installApi(accounts: Account[]) {
 }
 
 describe('ClaudeLogin — sign in for real usage data', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('renders a login-type account distinctly from a setup-token account', async () => {
     installApi([
       { id: 'a1', label: 'Personal', type: 'setup-token', present: true, validPrefix: true, prefix: 'sk-ant-oat01-a', savedAt: Date.now() },

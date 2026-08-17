@@ -6,7 +6,7 @@
 // peek, one that doesn't is left as the plain text it was, and the tokens that
 // live inside an attachment URL are never touched at all.
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Markdown, mdToHtml } from './markdown';
@@ -37,9 +37,6 @@ function installApi(resolve = vi.fn().mockResolvedValue({ '218f64a': REF })) {
 
 beforeEach(() => {
   installApi();
-});
-afterEach(() => {
-  vi.restoreAllMocks();
 });
 
 describe('request references', () => {

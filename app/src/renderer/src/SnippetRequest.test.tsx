@@ -129,7 +129,6 @@ async function openPicker(from = 1, to = 2): Promise<void> {
 describe('add a selected snippet to a request', () => {
   beforeEach(() => installDomStubs());
   afterEach(() => {
-    vi.restoreAllMocks();
     document.getSelection()?.removeAllRanges();
   });
 
@@ -237,8 +236,6 @@ describe('a draft whose text grew underneath its compose form', () => {
     (window as unknown as { api: typeof api }).api = api;
     return api;
   }
-
-  afterEach(() => vi.restoreAllMocks());
 
   it('adopts an appended snippet and persists the merged text', async () => {
     const api = installDraftApi();

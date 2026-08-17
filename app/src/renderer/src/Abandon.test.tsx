@@ -6,8 +6,8 @@
 // attention — it sinks to its own section below Done even when it was abandoned
 // mid-question, with `waiting_for` still set on the row.
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import { AbandonMenu } from './RequestDetail';
@@ -40,12 +40,6 @@ function installApi(tasks: Task[] = [], projects: Project[] = []) {
 }
 
 describe('AbandonMenu', () => {
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-    delete (window as any).api;
-  });
-
   it('makes Abandon the default and keeps Delete behind the caret', async () => {
     const api = installApi();
     const onDelete = vi.fn();
@@ -97,12 +91,6 @@ describe('the sidebar’s Abandoned section', () => {
     };
     window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
   });
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-    delete (window as any).api;
-  });
-
   it('sorts below Done and takes precedence over “needs you”', async () => {
     const tasks = [
       makeTask({ id: 't-active', title: 'still working', project_id: 'p1', lifecycle: 'WORKING' }),

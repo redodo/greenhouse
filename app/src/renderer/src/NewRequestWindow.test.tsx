@@ -48,7 +48,6 @@ describe('NewRequestWindow — instant close', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.restoreAllMocks();
   });
 
   it('closes without the discard prompt when Cancel is clicked on a pristine form', async () => {

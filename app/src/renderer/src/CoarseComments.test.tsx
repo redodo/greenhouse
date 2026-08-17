@@ -77,8 +77,6 @@ const fileEl = () => screen.getByText('src/foo.ts').closest('.file') as HTMLElem
 describe('file- and commit-level comments', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
-    vi.restoreAllMocks();
-    delete (window as any).api;
     localStorage.clear();
   });
 

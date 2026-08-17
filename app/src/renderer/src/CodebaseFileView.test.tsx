@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CodebaseFileView from './CodebaseFileView';
@@ -46,10 +46,6 @@ describe('Codebase find-in-file (Ctrl-F)', () => {
     installApi('const needle = 1;\nconst other = 2;\nreturn needle;');
     highlights = installDomStubs();
   });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
 
   it('opens on Ctrl-F, counts + highlights matches, and steps with Enter', async () => {
     const user = userEvent.setup();
@@ -88,10 +84,6 @@ describe('Codebase find-in-file (Ctrl-F)', () => {
 
 describe('Codebase no-newline-at-EOF indicator', () => {
   beforeEach(() => installDomStubs());
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
 
   it('marks the last line when the file has no trailing newline', async () => {
     installApi('const a = 1;\nconst b = 2;');
@@ -126,10 +118,6 @@ describe('Codebase string search from a selection', () => {
   beforeEach(() => {
     installApi('const needle = 1;\nconst other = 2;\n');
     installDomStubs();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
   it('offers the search (and only the search), and stacks a hit as a file sheet', async () => {

@@ -45,8 +45,6 @@ function installApi() {
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
-  delete (window as any).api;
 });
 
 describe('config popup exit animations', () => {

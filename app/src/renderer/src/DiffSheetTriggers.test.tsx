@@ -108,7 +108,6 @@ async function renderFilesTab(): Promise<void> {
 describe('sheet triggers on the diff itself', () => {
   beforeEach(() => installDomStubs());
   afterEach(() => {
-    vi.restoreAllMocks();
     document.getSelection()?.removeAllRanges();
   });
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SheetStack from './sheet-stack';
@@ -55,7 +55,6 @@ describe('search sheet', () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
   });
-  afterEach(() => vi.restoreAllMocks());
 
   it('searches the task clone for the selected string and lists the hits', async () => {
     const api = installApi();

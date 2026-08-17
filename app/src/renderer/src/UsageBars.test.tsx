@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import UsageBars from './UsageBars';
@@ -28,10 +28,6 @@ async function hoverWidget() {
 }
 
 describe('UsageBars error states', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('renders a clean explanation for the usage-scope error instead of the raw message', async () => {
     installApi({ fetchedAt: 1, session: null, week: null, error: SCOPE_ERROR });
     render(<UsageBars />);
@@ -66,9 +62,6 @@ describe('UsageBars error states', () => {
 describe('UsageBars hold-u shortcut', () => {
   beforeEach(() => {
     installApi({ fetchedAt: 1, session: { utilization: 42, resetsAt: null }, week: null, error: null });
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   it('shows the details while u is held and hides them on release, highlighting the rail item', async () => {

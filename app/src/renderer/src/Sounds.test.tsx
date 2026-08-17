@@ -4,7 +4,7 @@
 // button — which is the part worth pinning: a row that only updated local state
 // would look right and sound like nothing changed.
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ConfigSettings from './ConfigSettings';
 import { makeConfig, makeSettings } from './test-fixtures';
@@ -38,11 +38,6 @@ async function openSounds() {
   fireEvent.click(screen.getByRole('tab', { name: 'Sounds and narrator' }));
   return api;
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
-});
 
 describe('Configuration → Sounds', () => {
   it('shows a switch and a picker per action, reflecting the saved settings', async () => {

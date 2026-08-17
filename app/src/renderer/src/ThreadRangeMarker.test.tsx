@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import ReviewView from './ReviewView';
 import { makeComment, makeFile, makeReviewOf, makeThread } from './test-fixtures';
@@ -65,9 +65,6 @@ describe('range thread gutter marker', () => {
   beforeEach(() => {
     installApi();
     installDomStubs();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   it('marks every line of the range, its end line included', async () => {

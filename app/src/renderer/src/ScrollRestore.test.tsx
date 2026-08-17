@@ -170,8 +170,6 @@ describe('a request comes back where it was left', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    delete (window as any).api;
   });
 
   it('keeps chasing the remembered offset through a conversation that fills in stages', async () => {

@@ -106,8 +106,6 @@ describe('mark a hunk as viewed', () => {
     installDomStubs();
   });
   afterEach(() => {
-    vi.restoreAllMocks();
-    delete (window as any).api;
     localStorage.clear();
   });
 

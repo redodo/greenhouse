@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CodebaseTree from './CodebaseTree';
@@ -61,10 +61,6 @@ function renderTree(metric: MetricId = 'code', shading = true, expanded: string[
 
 describe('Codebase tree statistics', () => {
   beforeEach(() => installApi(STATS));
-  afterEach(() => {
-    vi.restoreAllMocks();
-    delete (window as any).api;
-  });
 
   const numberOn = (label: string): string | undefined =>
     screen.getByText(label).parentElement?.querySelector('.tree-loc')?.textContent ?? undefined;

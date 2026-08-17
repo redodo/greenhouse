@@ -55,7 +55,6 @@ const rightClick = (title: string) =>
 describe('request row context menu', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
-    vi.restoreAllMocks();
     localStorage.clear();
   });
 

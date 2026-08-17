@@ -61,8 +61,6 @@ const openButton = () => document.querySelector('.review-submit-open') as HTMLEl
 describe('finishing a review', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
-    vi.restoreAllMocks();
-    delete (window as any).api;
     localStorage.clear();
   });
 

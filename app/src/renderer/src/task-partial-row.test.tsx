@@ -10,7 +10,7 @@
 // only ever carries it for a DRAFT, the one lifecycle that renders it (appTaskRow
 // in orchestrator.js). So its absence is only news for a draft.
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import { mergeTaskUpdate } from './task-merge';
@@ -152,10 +152,6 @@ describe('the request list merges partial rows', () => {
       disconnect() {}
     };
     window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    delete (window as any).api;
   });
 
   it('keeps a draft that only its request text makes non-empty', async () => {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Config, Project } from './env';
@@ -38,10 +38,6 @@ describe('the selected project page is remembered per project', () => {
     Element.prototype.scrollIntoView = vi.fn();
     window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
     localStorage.clear();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    delete (window as any).api;
   });
 
   it('restores each project’s own page on switch, and Requests for one never visited', async () => {

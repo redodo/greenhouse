@@ -44,8 +44,6 @@ async function openDoc(text: string): Promise<void> {
 const DOC = '# Title\n\nintro\n\n## First part\n\nbody\n\n### Detail\n\nbody\n\n## Second part\n\nbody\n';
 
 afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
   delete (globalThis as any).ResizeObserver;
 });
 

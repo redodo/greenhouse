@@ -1,6 +1,6 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Chalkboard from './Chalkboard';
 import { CHALK_W, ERASER_R, parseBoard, serializeBoard, type Board } from './chalkboard-model';
 
@@ -61,14 +61,6 @@ const LINE = serializeBoard({
 });
 
 describe('project chalkboard', () => {
-  afterEach(() => {
-    // Unmount before the stub goes: the board flushes an unsaved doodle on the
-    // way out, so tearing `window.api` down first would only ever fail here.
-    cleanup();
-    vi.restoreAllMocks();
-    delete (window as { api?: unknown }).api;
-  });
-
   it('carries the pane’s own guidance until something is chalked on it', async () => {
     const api = installApi();
     render(<Chalkboard projectId="p1" />);

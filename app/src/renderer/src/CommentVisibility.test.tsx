@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
@@ -70,9 +70,6 @@ describe('comment visibility switch', () => {
   beforeEach(() => {
     installApi();
     installDomStubs();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   async function renderFilesTab() {

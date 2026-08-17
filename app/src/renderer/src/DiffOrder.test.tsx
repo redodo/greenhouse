@@ -60,14 +60,8 @@ describe('diff section order matches the file-tree order', () => {
     installApi();
     installDomStubs();
   });
-  // No teardown of the stubs on purpose. `beforeEach` hands out fresh ones per
-  // case and the environment is per-file, so there is nothing here for
-  // `restoreAllMocks`/`unstubAllGlobals` to undo, and they did do harm: these
-  // are plain `vi.fn()`s rather than spies, so restoring them leaves them with
-  // no implementation, and this diff's remaining files mount in a React commit
-  // after the case has returned. Those reach `getDiffContext` on the way out and
-  // find `undefined.then`, which failed the case roughly one run in five,
-  // whenever the machine was busy enough to push that commit past teardown.
+  // No teardown of the stubs on purpose, here and in every other file that
+  // renders the review: see the note at the end of test/setup.ts.
 
   it('renders FileDiff sections in the same directories-first, alphabetical order as the sidebar tree', async () => {
     const { container } = render(

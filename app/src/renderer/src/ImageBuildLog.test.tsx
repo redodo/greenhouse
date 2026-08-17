@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { ActivityPeek, useImageBuildLog } from './ActivityPane';
 import { buildingImage } from './agent-status';
@@ -36,11 +36,6 @@ function Probe({ taskId, building }: { taskId: string; building: boolean }): Rea
 }
 
 const box = (): HTMLElement | null => document.querySelector('.activity-build-log');
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  delete (window as any).api;
-});
 
 describe('buildingImage', () => {
   it('is the running turn waiting on a build, and nothing else', () => {
