@@ -269,8 +269,8 @@ function requestRefHtml(token: string, refs?: Record<string, RequestRef>): strin
   const ref = refs?.[token];
   if (!ref) return escapeHtml(token);
   return (
-    `<button type="button" class="md-request-ref" data-request="${escapeHtml(ref.id)}" ` +
-    `title="${escapeHtml(ref.title)}">${REQUEST_REF_ICON}` +
+    `<button type="button" class="md-request-ref" data-request="${escapeHtml(ref.id)}">` +
+    `${REQUEST_REF_ICON}` +
     `<span class="md-request-token">${escapeHtml(token)}</span></button>`
   );
 }
