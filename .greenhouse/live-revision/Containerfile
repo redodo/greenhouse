@@ -10,6 +10,13 @@
 # means serving its *window*: Xvfb holds the display, x11vnc exports it, and
 # websockify serves the noVNC web client on the published port. A browser is
 # then the whole client.
+#
+# Every instruction below is ordered by how often it changes, slowest first:
+# the distribution packages, then the toolchain, then the dependencies keyed on
+# the lockfiles, and the revision's own source last. A Live Revision is built
+# once per commit anyone opens, so what a step costs is decided by how much of
+# the file sits above it: everything above the first changed line is a cache
+# hit. Keep new steps in that order.
 FROM node:22-slim
 
 # The display stack, plus the shared libraries Electron needs on a slim base.
@@ -19,29 +26,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libgtk-3-0 libnss3 libxss1 libxtst6 libasound2 libgbm1 libdrm2 \
       libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 \
     && rm -rf /var/lib/apt/lists/*
-
-ENV BUN_INSTALL=/usr/local
-RUN curl -fsSL https://bun.sh/install | bash
-
-# Claude Code, so the human can run the "Get token" flow from inside the Live
-# Revision instead of pasting a token from their own machine. The CLI is what
-# `beginTokenSetup` spawns; it contains no credential of its own, so the image
-# stays secret-free.
-RUN npm install -g @anthropic-ai/claude-code
-
-# Dependencies BEFORE the source, keyed on the lockfiles alone. This is the one
-# piece of layer ordering that decides what a Live Revision of the next commit
-# costs: with it, editing a source file rebuilds the app and nothing else.
-COPY app/package.json app/bun.lock /src/app/
-RUN cd /src/app && bun install --frozen-lockfile
-COPY orchestrator/package.json orchestrator/package-lock.json /src/orchestrator/
-RUN cd /src/orchestrator && npm ci --omit=dev
-
-# The revision itself. The build context IS the tree at the requested revision,
-# so a plain `COPY .` is the whole source. This is the one thing that makes the
-# image *of* a revision rather than of a checkout somebody arranged by hand.
-COPY . /src
-RUN cd /src/app && bun install --frozen-lockfile && bun run build
 
 # podman, so this Live Revision can run the thing Greenhouse is about: building
 # the sandbox image and starting a task container. Same package set this repo's
@@ -58,6 +42,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf \
     && printf '[containers]\ndefault_sysctls = []\n' > /etc/containers/containers.conf
+
+ENV BUN_INSTALL=/usr/local
+RUN curl -fsSL https://bun.sh/install | bash
+
+# Claude Code, so the human can run the "Get token" flow from inside the Live
+# Revision instead of pasting a token from their own machine. The CLI is what
+# `beginTokenSetup` spawns; it contains no credential of its own, so the image
+# stays secret-free.
+RUN npm install -g @anthropic-ai/claude-code
+
+# Dependencies BEFORE the source, keyed on the lockfiles alone, so editing a
+# source file leaves both installs cached and rebuilds the app alone.
+COPY app/package.json app/bun.lock /src/app/
+RUN cd /src/app && bun install --frozen-lockfile
+COPY orchestrator/package.json orchestrator/package-lock.json /src/orchestrator/
+RUN cd /src/orchestrator && npm ci --omit=dev
+
+# The revision itself. The build context IS the tree at the requested revision,
+# so a plain `COPY .` is the whole source. This is the one thing that makes the
+# image *of* a revision rather than of a checkout somebody arranged by hand.
+# `COPY` merges into /src, so `app/node_modules` from the install above is still
+# there and the build is all that is left to do.
+COPY . /src
+RUN cd /src/app && bun run build
 
 ENV LIVE_REVISION_PORT=30000
 CMD ["bash", "/src/.greenhouse/live-revision/start.sh"]
