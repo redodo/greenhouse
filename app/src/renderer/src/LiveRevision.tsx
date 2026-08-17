@@ -155,8 +155,10 @@ export function LiveRevisionButton({
                   <span className="spinner" /> {PHASE_TEXT[phase]}
                 </div>
                 {/* The build is what fills the genuinely long wait (§4.3), so its
-                    log is the loader rather than an afterthought below one. */}
-                {log && <BuildLog text={log} className="live-revision-log" label="Live Revision build log" />}
+                    log is the loader rather than an afterthought below one. The
+                    started container's own output continues in the same box,
+                    below a separator, until the port answers. */}
+                {log && <BuildLog text={log} className="live-revision-log" label="Live Revision log" />}
               </div>
             )
           }

@@ -23,10 +23,12 @@ const ctl = {
   argv: [],
   serving: true, // does the published port answer once the container is up?
   buildCode: 0,
+  logStreamKilled: 0,
   reset() {
     this.argv = [];
     this.serving = true;
     this.buildCode = 0;
+    this.logStreamKilled = 0;
   },
 };
 
@@ -39,6 +41,13 @@ mock.module(podmanUrl, {
         opts?.onLine?.('STEP 1/3: FROM node:22-slim');
         opts?.onLine?.('COMMIT greenhouse-live-revision');
         return { code: ctl.buildCode, out: '', err: ctl.buildCode ? 'boom' : '' };
+      }
+      if (args[0] === 'logs' && args.includes('-f')) {
+        // What a start script says while it seeds its data, as `podman logs -f`
+        // streams it. The caller kills this child rather than waiting for it.
+        opts?.onSpawn?.({ kill: () => ctl.logStreamKilled++ });
+        opts?.onLine?.('seeding demo data');
+        return { code: 0, out: '', err: '' };
       }
       return { code: 0, out: '', err: '' };
     },
@@ -244,6 +253,33 @@ test('launching builds the revision and publishes one loopback port', async () =
   ctl.argv = [];
   await orch.launchLiveRevision(source);
   assert.equal(ctl.argv.filter((a) => a[0] === 'build').length, 0);
+  orch.stop().catch(() => {});
+});
+
+test('the starting container’s own output continues the build log, until the port answers', async () => {
+  ctl.reset();
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+  // A start script that seeds data is the wait this shows, so hold the port long
+  // enough for the feed's throttled snapshot to go out.
+  orch.waitForPort = async () => {
+    await new Promise((res) => setTimeout(res, 400));
+    return ctl.serving;
+  };
+  const seen = [];
+  orch.on('live_revision:status', (s) => seen.push(s));
+
+  await orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha });
+
+  const starting = seen.filter((s) => s.phase === 'starting' && s.log?.includes('seeding demo data'));
+  assert.ok(starting.length, 'the container narrates itself into the same box');
+  // One box: the build's own lines are still above it, under a separator.
+  assert.match(starting.at(-1).log, /COMMIT greenhouse-live-revision\n.+\nseeding demo data$/);
+  // …and it goes away with the wait it was filling.
+  assert.equal(seen.at(-1).phase, 'live');
+  assert.equal(seen.at(-1).log, '');
+  assert.equal(ctl.logStreamKilled, 1, 'the follow ends with the wait');
   orch.stop().catch(() => {});
 });
 

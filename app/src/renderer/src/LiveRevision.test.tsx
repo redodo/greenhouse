@@ -95,8 +95,23 @@ it('shows the build log while it builds, then frames the running revision', asyn
       data: { key: 'task:t1', phase: 'building', log: 'STEP 3/9: RUN bun install' },
     }),
   );
-  await waitFor(() => expect(screen.getByLabelText('Live Revision build log')).toBeTruthy());
-  expect(screen.getByLabelText('Live Revision build log').textContent).toContain('bun install');
+  await waitFor(() => expect(screen.getByLabelText('Live Revision log')).toBeTruthy());
+  expect(screen.getByLabelText('Live Revision log').textContent).toContain('bun install');
+
+  // …and the started container keeps narrating into the same box while it seeds
+  // its data, below the separator the orchestrator appended.
+  act(() =>
+    emit?.({
+      name: 'live_revision:status',
+      data: {
+        key: 'task:t1',
+        phase: 'starting',
+        log: 'STEP 3/9: RUN bun install\n──── container output ────\nseeding 200 requests',
+      },
+    }),
+  );
+  await waitFor(() => expect(screen.getByText(/Starting the container/)).toBeTruthy());
+  expect(screen.getByLabelText('Live Revision log').textContent).toContain('seeding 200 requests');
 
   await act(async () => resolveLaunch?.({ url: 'http://127.0.0.1:20011/', hostPort: 20011 }));
   await waitFor(() => expect(document.querySelector('.preview-modal-frame')).toBeTruthy());

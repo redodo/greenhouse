@@ -74,6 +74,20 @@ const BUILD_LOG = [
   'COMMIT greenhouse-live-revision:6f1b0c8d4a92',
 ];
 
+// …and what the started container itself says while it gets ready, which the
+// orchestrator follows out of `podman logs -f` into the same box, under one
+// separator, until the port answers.
+const RUN_LOG_SEPARATOR = '──────── container output ────────';
+const RUN_LOG = [
+  '> acme-platform@1.4.0 start',
+  '> node /src/server.js',
+  'seeding the demo catalogue…',
+  '  · 42 products',
+  '  · 6 carts, one of them the one under review',
+  'seeded in 3.2s',
+  'listening on 0.0.0.0:30000',
+];
+
 type EventCb = (evt: { name: string; data: unknown }) => void;
 const listeners = new Set<EventCb>();
 const emit = (name: string, data: unknown): void => listeners.forEach((cb) => cb({ name, data }));
@@ -120,8 +134,15 @@ installStubApi({
       });
       await new Promise((r) => setTimeout(r, 90));
     }
-    emit('live_revision:status', { key: KEY, phase: 'starting', log: '' });
-    await new Promise((r) => setTimeout(r, 600));
+    const tail = [...BUILD_LOG, RUN_LOG_SEPARATOR];
+    for (let i = 0; i <= RUN_LOG.length; i++) {
+      emit('live_revision:status', {
+        key: KEY,
+        phase: 'starting',
+        log: [...tail, ...RUN_LOG.slice(0, i)].join('\n'),
+      });
+      await new Promise((r) => setTimeout(r, 220));
+    }
     return { url: LIVE_URL, hostPort: Number(new URL(LIVE_URL).port) };
   },
   closeLiveRevision: async () => ({ key: KEY }),

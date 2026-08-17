@@ -379,6 +379,13 @@ frame should be shown as soon as the port answers so the human watches the
 application start rather than a spinner. The build log above it (§5) is what
 fills the genuinely long wait, which is the build and not the boot.
 
+**Amended as built:** the boot is its own long wait for a revision whose `CMD`
+seeds dummy data or compiles first, and it has as much to say as the build does.
+So the same box keeps going: once the container is up, `podman logs -f` is
+followed into the same feed under one separator line, and the whole box goes away
+when the port answers, exactly as it did before. One box rather than two, since
+what a human is reading is one wait.
+
 ### 4.4 Isolation, and what a nested container runtime really costs
 
 A Live Revision runs a `CMD` a repository wrote, so it should be the most boring

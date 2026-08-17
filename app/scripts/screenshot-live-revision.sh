@@ -14,6 +14,7 @@
 # the running state. Always also writes, from the same captured frames:
 #   <out>-header.png    the header, Live Revision beside Terminal
 #   <out>-building.png  the loader, with podman's own build log under it
+#   <out>-starting.png  the same box, continuing with the container's own output
 #   <out>-live.png      the revision running in the frame
 #   <out>-codebase.png  the Codebase tab, where it waits for a revision to be picked
 #   <out>-settings.png  Configuration → Containers, holding all four timeouts
@@ -112,7 +113,16 @@ await run(async (page) => {
   const tBuilding = Date.now();
   await page.wait(1400);
 
-  // 2. …and the revision itself, once the port answers
+  // 2. the start: the same box continues with what the container says while it
+  //    seeds its data, under one separator
+  await page.waitFor(
+    `document.querySelector('.live-revision-log')?.textContent.includes('container output')`,
+    { what: 'the container’s own output in the same box' },
+  );
+  const tStarting = Date.now();
+  await page.wait(1600);
+
+  // 3. …and the revision itself, once the port answers
   const tLive = Date.now();
   await page.waitFor(`!!document.querySelector('.preview-modal-frame')`, {
     what: 'the running revision’s frame',
@@ -120,7 +130,7 @@ await run(async (page) => {
   });
   await page.wait(2000);
 
-  // 3. the Codebase tab: the same button on a revision picker, disabled until
+  // 4. the Codebase tab: the same button on a revision picker, disabled until
   //    that picker names a revision
   await page.pressEscape();
   await page.wait(500);
@@ -133,7 +143,7 @@ await run(async (page) => {
   });
   await page.wait(1200);
 
-  // 4. and the timeouts that reclaim what a launch left behind
+  // 5. and the timeouts that reclaim what a launch left behind
   const tSettings = Date.now();
   await page.clickSel('.rail-config');
   await page.waitFor(`!!document.querySelector('.config-nav')`, { what: 'the Configuration modal' });
@@ -153,6 +163,7 @@ await run(async (page) => {
   // pushes a frame when something recomposites (see cdp.mjs).
   cast.save(`${process.env.OUTBASE}-header.png`, cast.at(tHeader + 500));
   cast.save(`${process.env.OUTBASE}-building.png`, cast.at(tBuilding + 1100));
+  cast.save(`${process.env.OUTBASE}-starting.png`, cast.at(tStarting + 1300));
   cast.save(`${process.env.OUTBASE}-live.png`, cast.at(tLive + 1700));
   cast.save(`${process.env.OUTBASE}-codebase.png`, cast.at(tCodebase + 900));
   cast.save(`${process.env.OUTBASE}-settings.png`, cast.at(tSettings + 1100));
@@ -162,7 +173,7 @@ EOF
 
 if [ "$MODE" = "gif" ]; then
   harness_gif "$FRAMEDIR" "$OUT" 24 1000
-  echo "wrote $OUT (+ ${OUTBASE}-header/-building/-live/-codebase/-settings.png)"
+  echo "wrote $OUT (+ ${OUTBASE}-header/-building/-starting/-live/-codebase/-settings.png)"
 else
   cp "${OUTBASE}-live.png" "$OUT"
   echo "wrote $OUT (+ the other -*.png states)"

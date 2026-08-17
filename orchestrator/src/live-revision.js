@@ -51,6 +51,13 @@ const CONTAINER_PORT = 30000;
 // not "your image is slower than our patience".
 const PORT_TIMEOUT_MS = 120_000;
 
+// The one line between the build log and the started container's own output,
+// which continue in the same box (§4.3): a project whose CMD seeds a database or
+// compiles something before it binds the port has a wait as long as the build's,
+// and the same box is where a human is already looking. Both halves go away
+// together once the port answers.
+const RUN_LOG_SEPARATOR = '──────── container output ────────';
+
 // A Live Revision Containerfile is the whole file, not an extension of ours, so
 // the validator's job is the opposite of validateProjectContainerfile's: instead
 // of forbidding the instructions that would redefine an image we synthesized, it
@@ -274,6 +281,7 @@ export class LiveRevisionManager {
 
     this.logs.reset(src.key);
     this._set(src.key, { phase: 'building', url: null, error: null, image, container });
+    const onLine = (line) => this.logs.append(src.key, line);
     const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-live-revision-'));
     try {
       const contextDir = path.join(buildDir, 'context');
@@ -288,7 +296,6 @@ export class LiveRevisionManager {
       // the project's whole image rather than an extension of ours. Every build
       // runs and podman's layer cache decides what it costs, same as ensureImage
       // and ensureProjectImage — an unchanged revision is the measured 0.74s.
-      const onLine = (line) => this.logs.append(src.key, line);
       const { code, err } = await run(
         ['build', '--format', 'docker', '-t', image, '-f', containerfile, contextDir],
         { onLine, onErrLine: onLine },
@@ -302,6 +309,7 @@ export class LiveRevisionManager {
     }
 
     this._set(src.key, { phase: 'starting' });
+    let logStream = null;
     try {
       // Recreated rather than restarted: the port publish is fixed at `run` time,
       // and a container from a previous launch may hold a stale image.
@@ -320,6 +328,15 @@ export class LiveRevisionManager {
         image,
       ]);
       if (code !== 0) throw new Error(`podman run failed: ${err || out || 'no output'}`);
+      // Follow what the container says while it gets itself ready, into the same
+      // box the build just filled. Detached, since it ends when we kill it rather
+      // than when it has said everything.
+      this.logs.append(src.key, RUN_LOG_SEPARATOR);
+      run(['logs', '-f', container], {
+        onLine,
+        onErrLine: onLine,
+        onSpawn: (p) => { logStream = p; },
+      }).catch(() => {});
       const up = await this.waitForPort(src.hostPort, PORT_TIMEOUT_MS);
       if (!up) {
         const logs = await run(['logs', '--tail', '20', container]);
@@ -333,6 +350,7 @@ export class LiveRevisionManager {
       this._set(src.key, { phase: 'error', error: (e && e.message) || String(e) });
       throw e;
     } finally {
+      try { logStream?.kill(); } catch { /* it already exited with its container */ }
       this.logs.reset(src.key);
     }
 
