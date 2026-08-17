@@ -25,6 +25,10 @@ function installApi(over: Record<string, unknown> = {}): Record<string, ReturnTy
     launchLiveRevision: vi.fn().mockResolvedValue({ url: 'http://127.0.0.1:20011/', hostPort: 20011 }),
     closeLiveRevision: vi.fn().mockResolvedValue({ key: 'task:t1' }),
     openExternal: vi.fn(),
+    // The frame waits on this: the origin it is about to load is a recycled host
+    // port, so what the previous occupant left in Chromium's cache goes first
+    // (preview-modal.tsx).
+    forgetPreviewOrigin: vi.fn().mockResolvedValue(true),
     onEvent: vi.fn(() => () => {}),
     ...over,
   } as Record<string, ReturnType<typeof vi.fn>>;
@@ -118,6 +122,33 @@ it('shows the build log while it builds, then frames the running revision', asyn
   expect(document.querySelector('.preview-modal-frame')?.getAttribute('src')).toBe(
     'http://127.0.0.1:20011/',
   );
+});
+
+it('forgets the recycled origin before framing it, and waits for that', async () => {
+  let forgotten: ((v: boolean) => void) | null = null;
+  const api = installApi({
+    forgetPreviewOrigin: vi.fn(() => new Promise((res) => (forgotten = res as typeof forgotten))),
+  });
+  render(<LiveRevisionButton source={SOURCE} label="Rename two" />);
+  const btn = await screen.findByRole('button', { name: 'Live Revision' });
+  await waitFor(() => expect(btn).not.toBeDisabled());
+  await userEvent.click(btn);
+
+  await waitFor(() => expect(api.forgetPreviewOrigin).toHaveBeenCalledWith('http://127.0.0.1:20011/'));
+  // Still no frame: loading it now is what let another project's cached app
+  // answer for this revision on the same host port.
+  expect(document.querySelector('.preview-modal-frame')).toBeNull();
+  await act(async () => forgotten?.(true));
+  await waitFor(() => expect(document.querySelector('.preview-modal-frame')).toBeTruthy());
+});
+
+it('frames the revision even when the origin could not be cleared', async () => {
+  installApi({ forgetPreviewOrigin: vi.fn().mockRejectedValue(new Error('no such session')) });
+  render(<LiveRevisionButton source={SOURCE} label="Rename two" />);
+  const btn = await screen.findByRole('button', { name: 'Live Revision' });
+  await waitFor(() => expect(btn).not.toBeDisabled());
+  await userEvent.click(btn);
+  await waitFor(() => expect(document.querySelector('.preview-modal-frame')).toBeTruthy());
 });
 
 it('reports a failed build in the modal, with the failure itself and a retry', async () => {

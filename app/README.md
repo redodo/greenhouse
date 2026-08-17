@@ -706,6 +706,24 @@ on bare code isn't something a backdrop can rescue. Run it after touching any
 every theme and mode (harness-review.tsx's `word-diff` fixture), tiled into one
 contact sheet.
 
+## Checking a framed preview's origin (headless)
+
+```sh
+bash scripts/check-preview-origin.sh    # needs podman; ~30s
+```
+
+Every live demo and Live Revision is framed at `http://127.0.0.1:<host port>`,
+and those ports come from one recycled pool (`reserveHostPorts` in
+`orchestrator/src/orchestrator.js`) — so one origin is shared by revisions of
+different projects, one after another, while Chromium keys its HTTP cache, its
+storage and its service workers on exactly that string. A frame that just loads
+the URL therefore shows whichever app held the port before, out of the cache,
+with no request reaching the container that was launched. `preview-modal.tsx`
+clears the origin first (`forget-preview-origin` in `src/main/index.ts`), and
+this is what holds that in place: two real containers take turns on one real
+port in a real Electron, and it fails unless the second frame shows the second
+container. `scripts/check-preview-origin.ts` is its Electron half.
+
 ## Claude login (subscription auth)
 
 The nav rail's **⚙ Config** item opens Configuration on its first section,

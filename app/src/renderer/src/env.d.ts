@@ -945,6 +945,7 @@ declare global {
       createTaskFromSuggestion(suggestionId: string): Promise<string>;
       setTaskSuggestionDismissed(suggestionId: string, dismissed: boolean): Promise<void>;
       openExternal(url: string): Promise<boolean>;
+      forgetPreviewOrigin(url: string): Promise<boolean>;
       refreshUpstream(taskId: string): Promise<{ mergeability: string; baseRemote: string | null }>;
       rebaseWithAgent(taskId: string): Promise<void>;
       runChecks(taskId: string): Promise<{ checks: CheckRun[] }>;

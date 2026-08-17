@@ -8,6 +8,7 @@ import {
   Notification,
   protocol,
   screen,
+  session,
   shell,
 } from 'electron';
 import { join } from 'path';
@@ -29,7 +30,7 @@ import {
   widgetFile,
 } from './attachment-store';
 import { defaultTerminalCommand, launchTerminal } from './terminal';
-import { isAllowedExternalUrl } from './external-url';
+import { isAllowedExternalUrl, previewOrigin } from './external-url';
 import {
   installNarration,
   narrationStatus,
@@ -913,6 +914,18 @@ app.whenReady().then(async () => {
   ipcMain.handle('open-external', async (_e, url: string) => {
     if (!isAllowedExternalUrl(url, await projectGitHubHosts())) return false;
     shell.openExternal(url);
+    return true;
+  });
+  // Drop everything Chromium remembers about a loopback preview origin, so the
+  // frame about to load it shows what is serving there now rather than what the
+  // cache kept from the app that held the port before (external-url.ts's
+  // previewOrigin says why an origin here is shared, preview-modal.tsx is the one
+  // caller). One origin at a time, and only ever one of ours: nothing of the
+  // app's own or of a project's real site is in the filter.
+  ipcMain.handle('forget-preview-origin', async (_e, url: string) => {
+    const origin = previewOrigin(url);
+    if (!origin) return false;
+    await session.defaultSession.clearData({ origins: [origin] });
     return true;
   });
   // Reveal a crash artifact in the OS file manager, for the crash banner's

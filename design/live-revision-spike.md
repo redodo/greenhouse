@@ -347,6 +347,16 @@ Publishing itself needs nothing new. The constraint that shaped live previews
 gain them on thaw") does not bite here, because a Live Revision container is
 created fresh at launch rather than thawed.
 
+One pool has one consequence for the *frame*, found later from a launched
+Greenhouse revision that rendered another project's app: a recycled port means a
+recycled **origin**, and everything Chromium keys on an origin (its HTTP cache
+first of all) outlives the container that held the port. A revision serving its
+shell with any `Cache-Control` at all, or with none, is then answered out of the
+previous occupant's cache and the new container is never asked. So the frame
+clears that one origin before it loads (`forget-preview-origin` in
+`app/src/main/index.ts`, awaited by `preview-modal.tsx`, checked by
+`app/scripts/check-preview-origin.sh`).
+
 **Decided in review: a single port**, which is what the prototype already does:
 one container port, handed to the image as `LIVE_REVISION_PORT` so its `CMD` can
 read it, published to one host port. That keeps the contract a sentence long

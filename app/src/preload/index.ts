@@ -423,6 +423,12 @@ const api = {
   setTaskSuggestionDismissed: (suggestionId: string, dismissed: boolean) =>
     ipcRenderer.invoke('orchestrator:cmd', 'setTaskSuggestionDismissed', { suggestionId, dismissed }),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url) as Promise<boolean>,
+  // Forget the cache, storage and service workers of one loopback preview origin,
+  // whose port is recycled between requests, revisions and projects. Called by
+  // preview-modal.tsx before it frames a URL; see main/external-url.ts's
+  // previewOrigin.
+  forgetPreviewOrigin: (url: string) =>
+    ipcRenderer.invoke('forget-preview-origin', url) as Promise<boolean>,
   refreshUpstream: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'refreshUpstream', { taskId }),
   rebaseWithAgent: (taskId: string) =>

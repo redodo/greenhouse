@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAllowedExternalUrl } from './external-url';
+import { isAllowedExternalUrl, previewOrigin } from './external-url';
 
 const HOSTS = new Set(['github.com', 'github.acme-corp.com']);
 
@@ -26,5 +26,20 @@ describe('isAllowedExternalUrl', () => {
 
   it('refuses GitHub outright when no project has a GitHub remote', () => {
     expect(isAllowedExternalUrl('https://github.com/acme/widgets/pull/7', new Set())).toBe(false);
+  });
+});
+
+describe('previewOrigin', () => {
+  it('is the origin alone, so a path or a query clears the same shared port', () => {
+    expect(previewOrigin('http://127.0.0.1:20957/')).toBe('http://127.0.0.1:20957');
+    expect(previewOrigin('http://127.0.0.1:20957/app?x=1#top')).toBe('http://127.0.0.1:20957');
+    expect(previewOrigin('http://localhost:30003/app')).toBe('http://localhost:30003');
+  });
+
+  it('names nothing off loopback, so a clear only ever reaches a port of ours', () => {
+    expect(previewOrigin('https://github.com/acme/widgets')).toBeNull();
+    expect(previewOrigin('attachment://file/a.png')).toBeNull();
+    expect(previewOrigin('file:///etc/passwd')).toBeNull();
+    expect(previewOrigin('not a url')).toBeNull();
   });
 });

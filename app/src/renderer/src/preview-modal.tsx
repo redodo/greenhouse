@@ -42,13 +42,31 @@ export default function PreviewModal({
   // closes the demo and stops there rather than also reaching the request
   // behind it.
 
+  // The URL this frames, once its origin has been forgotten. Loopback host ports
+  // are recycled between requests, revisions and projects (main/external-url.ts's
+  // previewOrigin), and everything Chromium keys on an origin, its HTTP cache
+  // first of all, outlives the app that held the port: a Live Revision framed at
+  // an origin some other project's revision served before renders *that* one, out
+  // of the cache, without a request reaching the container we just started. So the
+  // origin is cleared first and the frame waits for it, which takes milliseconds
+  // and lands inside the wait the loader is already filling. Best effort: a
+  // failure still frames the URL, since a stale page beats no page at all.
+  const [framed, setFramed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!url) return void setFramed(null);
+    let cancelled = false;
+    const show = (): void => void (cancelled || setFramed(url));
+    window.api.forgetPreviewOrigin(url).then(show, show);
+    return () => void (cancelled = true);
+  }, [url]);
+
   // Once the demo is actually up, focus moves on into it — still inside this
   // overlay — so keystrokes meant for the demo reach the demo instead of
   // Greenhouse. (Escape is then the iframe's too: the way out is the ✕, the
   // backdrop, or Escape after clicking back out of the demo.)
   useEffect(() => {
-    if (url) iframeRef.current?.focus();
-  }, [url]);
+    if (framed) iframeRef.current?.focus();
+  }, [framed]);
   return (
     <Backdrop
       className="preview-modal-backdrop"
@@ -79,11 +97,11 @@ export default function PreviewModal({
             </button>
           </span>
         </div>
-        {url ? (
+        {framed && framed === url ? (
           <iframe
             ref={iframeRef}
             className="preview-modal-frame"
-            src={url}
+            src={framed}
             sandbox={IFRAME_SANDBOX}
             title={label}
             onLoad={() => iframeRef.current?.focus()}
