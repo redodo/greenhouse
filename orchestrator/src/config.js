@@ -53,6 +53,10 @@ export const config = {
   projectsDir: process.env.GREENHOUSE_PROJECTS_DIR || path.join(homeDir, 'projects'),
   dbPath: process.env.GREENHOUSE_DB || path.join(homeDir, 'orchestrator.db'),
   maxConcurrent: Number(process.env.GREENHOUSE_MAX_CONCURRENT || 2),
+  // Default CPU allowance for one agent container, as podman's `--cpus` figure.
+  // 0 means "every core the host has". The Configuration -> Agent settings field
+  // (settings.js's agentCpus) is what usually sets this.
+  agentCpus: Number(process.env.GREENHOUSE_AGENT_CPUS || 0),
   // How often bin/server.js writes an rss/heapUsed line to stderr (src/mem-log.js
   // adds extra lines under heap pressure regardless). A heartbeat, not a metric:
   // its only job is to leave a visible ramp around a "JavaScript heap out of

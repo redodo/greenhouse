@@ -675,6 +675,9 @@ export type AppSettings = {
   model: string;
   effort: string;
   maxConcurrent: string;
+  // Cores one agent container may use, as podman's `--cpus` figure (fractions
+  // allowed). Empty resolves to every core the host has.
+  agentCpus: string;
   previewIdleTimeoutSec: string;
   containerIdleTimeoutSec: string;
   lspIdleTimeoutSec: string;
@@ -718,6 +721,7 @@ export type Config = {
   models: string[];
   efforts: string[];
   defaultMaxConcurrent: number;
+  hostCpuCount: number;
   defaultPreviewIdleTimeoutSec: number;
   defaultContainerIdleTimeoutSec: number;
   defaultLspIdleTimeoutSec: number;

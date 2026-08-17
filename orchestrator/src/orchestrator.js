@@ -1749,6 +1749,9 @@ export class Orchestrator extends EventEmitter {
       models: ['opus', 'sonnet', 'haiku', 'fable'],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       defaultMaxConcurrent: this.config.maxConcurrent,
+      // How many cores the host has, so the CPU-allowance field can say what
+      // leaving it empty means on this machine.
+      hostCpuCount: os.cpus().length,
       defaultPreviewIdleTimeoutSec: this.config.previewIdleTimeoutSec,
       defaultContainerIdleTimeoutSec: this.config.containerIdleTimeoutSec,
       defaultLspIdleTimeoutSec: this.config.lspIdleTimeoutSec,
@@ -1763,6 +1766,26 @@ export class Orchestrator extends EventEmitter {
   maxConcurrent() {
     const n = Number(readSettings(this.config.settingsFile).maxConcurrent);
     return Number.isInteger(n) && n > 0 ? n : this.config.maxConcurrent;
+  }
+
+  // Effective CPU allowance for one agent container, as the figure podman's
+  // `--cpus` takes: the Configuration-modal override when it's a positive
+  // number, else the configured default, else every core the host has.
+  //
+  // An unset allowance resolves to the host's core count rather than to "no
+  // flag at all", so every container gets an explicit quota. That is what makes
+  // the setting live in both directions: `podman update --cpus` can tighten and
+  // loosen an existing container's quota, but (through podman 4.3, measured) it
+  // cannot clear one, so a container created with no quota could only gain the
+  // human's limit by being recreated. A quota of exactly the host's cores is the
+  // same allowance the hardware already imposes.
+  agentCpus() {
+    const n = Number(readSettings(this.config.settingsFile).agentCpus);
+    if (Number.isFinite(n) && n > 0) return n;
+    if (Number.isFinite(this.config.agentCpus) && this.config.agentCpus > 0) {
+      return this.config.agentCpus;
+    }
+    return os.cpus().length;
   }
 
   // Same override pattern as maxConcurrent(), for the idle-timeout before an
@@ -4927,6 +4950,12 @@ export class Orchestrator extends EventEmitter {
       if (!(await isRunning(name))) {
         return this.ensureContainer(task, { recreate: true });
       }
+      // Re-apply the CPU allowance, so editing it in Configuration reaches the
+      // next turn of a task whose container already exists instead of waiting
+      // for that container to be recreated. Best-effort: a host whose cgroup
+      // setup declines a cpu quota keeps running the turn on whatever it has,
+      // which is the same thing `run` does with the flag there.
+      await run(['update', '--cpus', String(this.agentCpus()), name]).catch(() => {});
     } else {
       const token = this.tokenForTask(task);
       if (!token) {
@@ -5033,6 +5062,12 @@ export class Orchestrator extends EventEmitter {
       // userns, NOT host root), with dockerd started by the entrypoint.
       // IS_SANDBOX lets Claude run --dangerously-skip-permissions as root.
       const isolation = ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1'];
+      // The human's CPU allowance for an agent (Configuration → Agent settings),
+      // as a cgroup cpu.max quota. Everything the agent starts inside the
+      // container, its own nested podman included, sits in this cgroup's subtree,
+      // so the allowance covers the whole task rather than just the claude
+      // process.
+      const cpuLimit = ['--cpus', String(this.agentCpus())];
       // Publish the live-preview port range (design/live-preview.md) to host
       // loopback. Ports can only be mapped at `run` time — a frozen container
       // can't gain them on thaw — so we always reserve the range even if this
@@ -5080,7 +5115,7 @@ export class Orchestrator extends EventEmitter {
       // Costs no memory and fixes no memory — a zombie is a PID and a task_struct,
       // so this is a correctness/PID-exhaustion fix, not a footprint one.
       const { code, err } = await run([
-        'run', '-d', '--name', name, '--init', ...isolation, '--env-file', envFile,
+        'run', '-d', '--name', name, '--init', ...isolation, ...cpuLimit, '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `TIP=${task.tip || ''}`,
         '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,

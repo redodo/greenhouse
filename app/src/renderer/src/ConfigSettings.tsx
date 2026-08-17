@@ -113,6 +113,7 @@ function ConfigForm({
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
+  const [agentCpus, setAgentCpus] = useState('');
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
   const [containerIdleTimeoutSec, setContainerIdleTimeoutSec] = useState('');
   const [lspIdleTimeoutSec, setLspIdleTimeoutSec] = useState('');
@@ -157,6 +158,7 @@ function ConfigForm({
       setModel(c.settings.model);
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
+      setAgentCpus(c.settings.agentCpus);
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
       setContainerIdleTimeoutSec(c.settings.containerIdleTimeoutSec);
       setLspIdleTimeoutSec(c.settings.lspIdleTimeoutSec);
@@ -224,6 +226,7 @@ function ConfigForm({
       model,
       effort,
       maxConcurrent,
+      agentCpus,
       previewIdleTimeoutSec,
       containerIdleTimeoutSec,
       lspIdleTimeoutSec,
@@ -510,6 +513,23 @@ function ConfigForm({
                 value={maxConcurrent}
                 onChange={(e) => setMaxConcurrent(e.target.value)}
                 placeholder={`default${config ? ` (${config.defaultMaxConcurrent})` : ''}`}
+              />
+
+              <label className="field-label">CPU cores per agent</label>
+              <p className="hint">
+                How much CPU one request&apos;s container may use, as a number of cores.
+                Fractions are allowed, so <code>1.5</code> gives it one and a half cores&apos;
+                worth of runtime. The allowance covers everything the agent starts, its own
+                containers included. Applies when a request&apos;s container is created, and to the next turn
+                of one that is already running.
+              </p>
+              <input
+                type="number"
+                min={0.1}
+                step="any"
+                value={agentCpus}
+                onChange={(e) => setAgentCpus(e.target.value)}
+                placeholder={`all cores${config ? ` (${config.hostCpuCount})` : ''}`}
               />
             </>
           )}

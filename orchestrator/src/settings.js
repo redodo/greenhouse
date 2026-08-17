@@ -13,6 +13,13 @@ const DEFAULTS = {
   model: '',
   effort: '',
   maxConcurrent: '',
+  // How many CPUs one agent container may use, as podman's own `--cpus` figure
+  // (a cgroup cpu.max quota, so fractions are allowed: '1.5' means one and a
+  // half cores' worth of runtime, spread over whatever cores the scheduler
+  // picks). Empty resolves to every core the host has. Applied when a task's
+  // container is created and re-applied on each turn with `podman update`, so an
+  // edit reaches the next turn of a task that already has a container.
+  agentCpus: '',
   previewIdleTimeoutSec: '',
   containerIdleTimeoutSec: '',
   lspIdleTimeoutSec: '',

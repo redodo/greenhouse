@@ -313,11 +313,17 @@ in general:
   unlike a one-off command in a turn.
 
 Separately, worth being explicit that neither this build nor the pre-existing
-base-image build (`ensureImage`) apply a network egress allowlist or CPU/
-memory caps — G6 (§8) and the resource caps in §4 are this design doc's
-intent for the running *task* container, not something implemented in the
-current code for either container or build (no `--network`/`--cpus`/
-`--memory` flags exist yet anywhere in `orchestrator/src/`). This isn't a gap
+base-image build (`ensureImage`) apply a network egress allowlist or resource
+caps — G6 (§8) is this design doc's intent for the running *task* container,
+not something implemented in the current code for either container or build
+(no `--network`/`--memory` flags exist yet anywhere in `orchestrator/src/`).
+Of §4's resource caps only the CPU one is real: `ensureContainer` passes
+`--cpus`, from Configuration → Agent settings (`settings.js`'s `agentCpus`,
+`Orchestrator#agentCpus`), and re-applies it to an existing container with
+`podman update` at the start of each turn. An unset allowance resolves to the
+host's core count rather than to no flag at all, because `podman update
+--cpus` can tighten and loosen a quota but (through podman 4.3) cannot clear
+one. This isn't a gap
 this feature introduces, but it does extend who can trigger an unrestricted
 build (any project repo, not just this repo's own maintainers) — a
 supply-chain consideration (who can merge to `base_branch`) no different
