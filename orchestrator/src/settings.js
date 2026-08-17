@@ -20,6 +20,21 @@ const DEFAULTS = {
   // container is created and re-applied on each turn with `podman update`, so an
   // edit reaches the next turn of a task that already has a container.
   agentCpus: '',
+  // GPUs handed to an agent container and to a Live Revision container, as the
+  // values podman's own `--device` takes, separated by commas or whitespace:
+  // `nvidia.com/gpu=all` for a CDI device (which injects the driver libraries
+  // too, so a container can really run CUDA), `/dev/dri` for the render nodes an
+  // AMD or Intel GPU uses. Empty means neither container asks for a GPU.
+  //
+  // Nothing here invents a syntax: these strings go to podman verbatim, and the
+  // `nvidia.com/gpu=<all|0|1:0>` form is the Container Device Interface name
+  // nvidia-container-toolkit writes into /etc/cdi (NVIDIA's own docs give
+  // `podman run --device nvidia.com/gpu=all` as the example), which is why the
+  // field is free text rather than a checkbox: the vendor and the machine decide
+  // what a GPU is called there.
+  // Applied when the container is created, so switching it on reaches a task
+  // whose container already exists once that container is recreated.
+  gpuDevices: '',
   previewIdleTimeoutSec: '',
   containerIdleTimeoutSec: '',
   lspIdleTimeoutSec: '',

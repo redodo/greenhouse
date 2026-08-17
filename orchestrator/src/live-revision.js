@@ -190,10 +190,14 @@ function tagFor(key) {
 // derived project image is kept forever this one is collected on a timer (§4.2,
 // §3.3).
 export class LiveRevisionManager {
-  constructor({ config, emit, waitForPort, release = () => {} }) {
+  constructor({ config, emit, waitForPort, release = () => {}, gpuDevices = () => [] }) {
     this.config = config;
     this.emitStatus = emit;
     this.waitForPort = waitForPort;
+    // The `--device` values the human passed through in Configuration → Agent
+    // settings, read per launch (a function, not a snapshot) so switching a GPU
+    // on reaches the next launch.
+    this.gpuDevices = gpuDevices;
     // Hand the host port back to the pool when a live revision is collected —
     // the reservation outlives the container by design (so reopening keeps its
     // port), but not the image it belonged to.
@@ -321,6 +325,11 @@ export class LiveRevisionManager {
         // and it is what lets a project whose Live Revision runs containers of its
         // own — Greenhouse's own does — work without asking for privilege.
         '--device', '/dev/fuse',
+        // Any GPU the human passed through (Configuration → Agent settings),
+        // which a Live Revision needs stated explicitly since it stays
+        // unprivileged: `nvidia.com/gpu=all` or `/dev/dri`, the same devices the
+        // agent that wrote the revision worked with.
+        ...this.gpuDevices().flatMap((d) => ['--device', d]),
         '-e', `LIVE_REVISION_PORT=${CONTAINER_PORT}`,
         // Host loopback, exactly as a live demo publishes: reachable from the
         // app's frame and the human's browser, and from nowhere else.

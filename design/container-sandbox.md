@@ -323,7 +323,18 @@ Of §4's resource caps only the CPU one is real: `ensureContainer` passes
 `podman update` at the start of each turn. An unset allowance resolves to the
 host's core count rather than to no flag at all, because `podman update
 --cpus` can tighten and loosen a quota but (through podman 4.3) cannot clear
-one. This isn't a gap
+one. The same settings section also decides which **GPUs** the container is
+given (`settings.js`'s `gpuDevices`, `Orchestrator#gpuDevices`): a list of
+podman `--device` values, empty by default, spliced into the same `podman run`
+and into a Live Revision's (`live-revision.js`) as well. A privileged container
+already sees the host's device nodes, so what stating them adds for an agent is
+the CDI case — `nvidia.com/gpu=all` mounts the NVIDIA driver libraries beside
+the nodes, which is what a CUDA program needs — while a Live Revision, which
+stays unprivileged, needs them stated to see a GPU at all. The strings reach
+podman verbatim and the `nvidia.com/gpu=<all|0|1:0>` form is the Container
+Device Interface name nvidia-container-toolkit writes into `/etc/cdi` on the
+host, so the field stays free text: the vendor and the machine own that
+vocabulary. This isn't a gap
 this feature introduces, but it does extend who can trigger an unrestricted
 build (any project repo, not just this repo's own maintainers) — a
 supply-chain consideration (who can merge to `base_branch`) no different

@@ -57,6 +57,11 @@ export const config = {
   // 0 means "every core the host has". The Configuration -> Agent settings field
   // (settings.js's agentCpus) is what usually sets this.
   agentCpus: Number(process.env.GREENHOUSE_AGENT_CPUS || 0),
+  // Default GPU passthrough for an agent container and a Live Revision container,
+  // as `--device` values separated by commas or whitespace (`nvidia.com/gpu=all`,
+  // `/dev/dri`). Empty asks for no GPU. The Configuration -> Agent settings field
+  // (settings.js's gpuDevices) is what usually sets this.
+  gpuDevices: process.env.GREENHOUSE_GPU_DEVICES || '',
   // How often bin/server.js writes an rss/heapUsed line to stderr (src/mem-log.js
   // adds extra lines under heap pressure regardless). A heartbeat, not a metric:
   // its only job is to leave a visible ramp around a "JavaScript heap out of

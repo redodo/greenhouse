@@ -602,6 +602,7 @@ export class Orchestrator extends EventEmitter {
       emit: (status) => this.emit('live_revision:status', status),
       waitForPort: (port, timeout) => this.waitForPort(port, timeout),
       release: (key) => this.releaseHostPorts('live_revision', key),
+      gpuDevices: () => this.gpuDevices(),
     });
     // No Live Revision survives this process (their containers are removed on
     // shutdown, and anything left behind is an orphan nothing can reach), so
@@ -1786,6 +1787,28 @@ export class Orchestrator extends EventEmitter {
       return this.config.agentCpus;
     }
     return os.cpus().length;
+  }
+
+  // The GPUs an agent container and a Live Revision container are given, as the
+  // list of values podman's `--device` takes (Configuration → Agent settings,
+  // settings.js's gpuDevices; commas or whitespace separate them). An empty list
+  // means the flag is left off entirely, which is the default.
+  //
+  // Whichever value a host wants is the host's to know: `nvidia.com/gpu=all` is
+  // the CDI device an NVIDIA machine with nvidia-container-toolkit exposes, and
+  // it also injects the driver libraries a CUDA program needs; `/dev/dri` is the
+  // render node an AMD or Intel GPU uses. Passing them through means the same
+  // flag for both containers, so a Live Revision serving a model and the agent
+  // that wrote it see the same hardware.
+  gpuDevices() {
+    const raw = String(readSettings(this.config.settingsFile).gpuDevices || '').trim()
+      || String(this.config.gpuDevices || '').trim();
+    return raw.split(/[\s,]+/).filter(Boolean);
+  }
+
+  // The above as `run` argv, ready to splice into a `podman run`.
+  gpuDeviceArgs() {
+    return this.gpuDevices().flatMap((d) => ['--device', d]);
   }
 
   // Same override pattern as maxConcurrent(), for the idle-timeout before an
@@ -5068,6 +5091,11 @@ export class Orchestrator extends EventEmitter {
       // so the allowance covers the whole task rather than just the claude
       // process.
       const cpuLimit = ['--cpus', String(this.agentCpus())];
+      // The GPUs the human passed through (Configuration → Agent settings). A
+      // privileged container already sees the host's device nodes, so what this
+      // adds for an agent is the CDI case: `nvidia.com/gpu=all` mounts the driver
+      // libraries alongside the nodes, which is what a CUDA program needs.
+      const gpuDevices = this.gpuDeviceArgs();
       // Publish the live-preview port range (design/live-preview.md) to host
       // loopback. Ports can only be mapped at `run` time — a frozen container
       // can't gain them on thaw — so we always reserve the range even if this
@@ -5115,7 +5143,8 @@ export class Orchestrator extends EventEmitter {
       // Costs no memory and fixes no memory — a zombie is a PID and a task_struct,
       // so this is a correctness/PID-exhaustion fix, not a footprint one.
       const { code, err } = await run([
-        'run', '-d', '--name', name, '--init', ...isolation, ...cpuLimit, '--env-file', envFile,
+        'run', '-d', '--name', name, '--init', ...isolation, ...cpuLimit, ...gpuDevices,
+        '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `TIP=${task.tip || ''}`,
         '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,

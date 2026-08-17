@@ -515,6 +515,15 @@ podman inside a container. Set against what a Live Revision already runs (a
 network), one device node is a small increment, and it stays well short of
 `--privileged`.
 
+**Amended: a GPU is the other device a Live Revision can get**, and for the
+same reason the decision above turned out that way — it comes from the human's
+own Configuration (Agent settings → GPU passthrough, `settings.js`'s
+`gpuDevices`), so the project contract still has no field for a project to ask
+for a device. The values there (`nvidia.com/gpu=all`, `/dev/dri`) go to every
+Live Revision and to every agent container alike, which is what lets a revision
+serving a model run on the hardware the agent that wrote it worked with. The
+container stays unprivileged.
+
 `CAP_SYS_ADMIN` stays out of that grant, which makes **rootless-inside the
 supported mode** for a project that runs containers in its Live Revision. It is
 the smaller ask, it matches how the host runs podman, and it needs nothing

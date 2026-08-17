@@ -274,6 +274,7 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     effort: '',
     maxConcurrent: '',
     agentCpus: '',
+    gpuDevices: '',
     previewIdleTimeoutSec: '',
     containerIdleTimeoutSec: '',
     lspIdleTimeoutSec: '',

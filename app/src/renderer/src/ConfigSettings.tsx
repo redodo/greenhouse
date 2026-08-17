@@ -114,6 +114,7 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [agentCpus, setAgentCpus] = useState('');
+  const [gpuDevices, setGpuDevices] = useState('');
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
   const [containerIdleTimeoutSec, setContainerIdleTimeoutSec] = useState('');
   const [lspIdleTimeoutSec, setLspIdleTimeoutSec] = useState('');
@@ -159,6 +160,7 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setAgentCpus(c.settings.agentCpus);
+      setGpuDevices(c.settings.gpuDevices);
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
       setContainerIdleTimeoutSec(c.settings.containerIdleTimeoutSec);
       setLspIdleTimeoutSec(c.settings.lspIdleTimeoutSec);
@@ -227,6 +229,7 @@ function ConfigForm({
       effort,
       maxConcurrent,
       agentCpus,
+      gpuDevices,
       previewIdleTimeoutSec,
       containerIdleTimeoutSec,
       lspIdleTimeoutSec,
@@ -530,6 +533,24 @@ function ConfigForm({
                 value={agentCpus}
                 onChange={(e) => setAgentCpus(e.target.value)}
                 placeholder={`all cores${config ? ` (${config.hostCpuCount})` : ''}`}
+              />
+
+              <label className="field-label">GPU passthrough</label>
+              <p className="hint">
+                GPUs to hand to a request&apos;s container and to a Live Revision, as the
+                devices podman takes, separated by commas. <code>nvidia.com/gpu=all</code>{' '}
+                passes every NVIDIA GPU through with its driver libraries, and{' '}
+                <code>nvidia.com/gpu=0</code> one of them (those are the CDI names
+                nvidia-container-toolkit writes on the host); <code>/dev/dri</code> is
+                the render node an AMD or Intel GPU uses. Applies when a container is
+                created, so a request that is already running picks it up once its container
+                is recreated.
+              </p>
+              <input
+                type="text"
+                value={gpuDevices}
+                onChange={(e) => setGpuDevices(e.target.value)}
+                placeholder="no GPU"
               />
             </>
           )}
