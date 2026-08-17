@@ -40,6 +40,11 @@ function installApi() {
       }),
     ),
     getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
+    // A range thread with no snippet of its own reads the lines from the tree
+    // (thread-code.tsx). Without this the effect throws `undefined.then` out of
+    // the render, which vitest reports against whichever test is running when it
+    // lands — a flake in this file rather than an error in it.
+    readSourceFile: vi.fn().mockResolvedValue({ path: 'src/foo.ts', fromLine: 1, lines: [], totalLines: 4 }),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     saveSettings: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),
