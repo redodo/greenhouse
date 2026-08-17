@@ -27,6 +27,35 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 \
     && rm -rf /var/lib/apt/lists/*
 
+# A desktop on that display, and an editor on that desktop, so "Open in editor"
+# is a feature the human can press here: gedit opens in a real window, placed,
+# decorated, focused and listed on a panel.
+#
+# This is GNOME Flashback's session — metacity as the window manager, gnome-panel
+# as the desktop shell — which is the GNOME that runs on a GPU-less Xvfb, where
+# gnome-shell wants GL. A window manager also fixes something older than this
+# feature: with none, the app window never took X input focus and clicks landed
+# nowhere (live-revision-spike.md §6.3).
+#
+# `gio` (libglib2.0-bin) plus a system-wide default per MIME type is what makes
+# the *unconfigured* editor work too: with `editorCommand` empty the app hands
+# the file to `shell.openPath`, which goes through xdg-open → gio open → these
+# defaults. `.ts` is in the list because shared-mime-info reads it as an MPEG
+# transport stream, and here it is TypeScript.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      dbus-x11 metacity gnome-panel gedit \
+      xdg-utils libglib2.0-bin desktop-file-utils x11-xserver-utils \
+      adwaita-icon-theme gnome-themes-extra fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && { echo '[Default Applications]'; \
+         for m in text/plain text/markdown text/x-markdown text/javascript \
+                  application/javascript application/json application/x-yaml \
+                  text/css text/html text/x-python application/x-shellscript \
+                  text/x-csrc video/mp2t; do \
+           echo "$m=org.gnome.gedit.desktop"; \
+         done; } > /usr/share/applications/mimeapps.list \
+    && update-desktop-database
+
 # podman, so this Live Revision can run the thing Greenhouse is about: building
 # the sandbox image and starting a task container. Same package set this repo's
 # own `.greenhouse/Containerfile` installs, plus two things a container runtime

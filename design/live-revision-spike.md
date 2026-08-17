@@ -607,6 +607,14 @@ holding a display, `x11vnc` exporting it, and `websockify` serving the noVNC web
 client on the published port, so a browser is the whole client and the contract
 is satisfied unchanged.
 
+**On that display there is now a desktop**, added when "Open in editor" arrived:
+metacity places, decorates and focuses windows, gnome-panel supplies the menu and
+the window list, and gedit is installed as an editor for the app to launch (the
+seed points `editorCommand` at it, and the image also makes it the desktop's
+handler for a source file, which is the path the unconfigured setting takes).
+This is GNOME Flashback's session rather than gnome-shell, which wants a GPU that
+Xvfb has none of. A window manager also settled §6.3's finding.
+
 **It works, and it is fully interactive.** The screenshot is the real thing:
 this repo's app, running in a Live Revision container, reached over a published
 port from a browser, with a request open on the Files changed tab.
@@ -617,7 +625,7 @@ Measured:
 
 | | |
 | --- | --- |
-| Image | **2.12 GB** |
+| Image | **2.12 GB** (**2.49 GB** since the desktop above) |
 | `podman run` to the port answering | **0.74s** |
 | `podman run` to a rendered UI in the browser | **within 6.5s** (observed, screenshotted at that mark) |
 | Resident memory, whole container (Electron, the orchestrator server, Xvfb, x11vnc, websockify) | **202 MB** |
@@ -679,7 +687,17 @@ One incidental finding worth recording, since anything serving a desktop
 application over a port will meet it: with no window manager on the display, the
 application window never takes X input focus, and clicks land nowhere. One
 `xdotool windowactivate` at start is enough, and a small window manager is the
-tidier answer. A separate quirk belongs to my instrumentation rather than to the
+tidier answer, which is the one the bundle now takes (§6 above).
+
+A window manager brings its own version of the same lesson. Chromium tracks
+whether its window is occluded and stops painting one it believes is covered, so
+with an editor over the app the client keeps showing the last painted frame until
+the next input wakes it: over VNC, a UI that looks frozen while the application
+is fine. `--disable-renderer-backgrounding
+--disable-backgrounding-occluded-windows` at launch keeps the picture live, and
+is what `start.sh` passes.
+
+A separate quirk belongs to my instrumentation rather than to the
 feature: a browser-side click with a 0 ms hold did not register through noVNC,
 while a 250 ms hold did, which is why §9's script holds the button.
 

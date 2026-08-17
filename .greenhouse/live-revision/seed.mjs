@@ -414,20 +414,31 @@ task({
   created_at: now - 1.7e8, updated_at: now - 1.6e8,
 });
 
+// `editorCommand` is set because this image has an editor to name (gedit, on the
+// GNOME session start.sh brings up), so "Open in editor" on a file header opens
+// a real window here. Clearing the field in Configuration → Code review is worth
+// trying too: the file then goes to the desktop's own handler for its type,
+// which the image points at gedit as well.
 fs.writeFileSync(
   path.join(STATE, 'settings.json'),
-  JSON.stringify({ maxConcurrent: 2, theme: 'blue', mode: 'dark' }, null, 2),
+  JSON.stringify(
+    { maxConcurrent: 2, theme: 'blue', mode: 'dark', editorCommand: 'gedit {file}' },
+    null,
+    2,
+  ),
 );
 
 // Open filling the display rather than at the 1100x780 default, since the
-// "display" here is whatever the human's browser frame is.
+// "display" here is whatever the human's browser frame is. Maximized, so the
+// window manager fits it to the work area the panels leave rather than sliding
+// its bottom edge under the window list.
 // `Greenhouse`, not the package name: app/src/main/index.ts calls
 // app.setName('Greenhouse'), and that is what userData is keyed on.
 const userData = path.join(HOME, '.config', 'Greenhouse');
 fs.mkdirSync(userData, { recursive: true });
 fs.writeFileSync(
   path.join(userData, 'window-state.json'),
-  JSON.stringify({ x: 0, y: 0, width: 1600, height: 1000, isMaximized: false, isMinimized: false }),
+  JSON.stringify({ x: 0, y: 0, width: 1600, height: 1000, isMaximized: true, isMinimized: false }),
 );
 
 console.log(

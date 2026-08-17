@@ -6,6 +6,10 @@ set -euo pipefail
 PORT="${LIVE_REVISION_PORT:-30000}"
 export DISPLAY=:99
 export HOME=/root
+# What xdg-open keys its "which desktop am I on" answer off, and so what makes it
+# use `gio open` (and the image's MIME defaults) rather than hunting for a
+# browser. This is the path "Open in editor" takes with no editor configured.
+export XDG_CURRENT_DESKTOP=GNOME
 
 echo "[live-revision] seeding dummy data"
 node --experimental-sqlite /src/.greenhouse/live-revision/seed.mjs
@@ -14,12 +18,30 @@ echo "[live-revision] starting Xvfb"
 Xvfb :99 -screen 0 1600x1000x24 >/tmp/xvfb.log 2>&1 &
 for _ in $(seq 1 60); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
 
+# The desktop: a session bus for the GNOME pieces to talk over, metacity to place,
+# decorate and focus windows, gnome-panel for the menu, the clock and the window
+# list along the bottom. An editor launched from the app (gedit, see the
+# Containerfile) arrives as a window on this desktop, which is the point.
+echo "[live-revision] starting the GNOME session"
+eval "$(dbus-launch --sh-syntax)"
+xsetroot -solid '#1d2027'
+metacity --sm-disable >/tmp/metacity.log 2>&1 &
+gnome-panel >/tmp/gnome-panel.log 2>&1 &
+
 echo "[live-revision] starting Greenhouse"
 cd /src/app
 # --no-sandbox because PID 1 here is container-root and there is no setuid
 # helper; --disable-gpu because Xvfb has no GPU. Same flags the repo's own
 # headless capture harness uses (app/scripts/lib/harness.sh).
-setsid node_modules/electron/dist/electron --no-sandbox --disable-gpu . \
+#
+# The two backgrounding flags belong to this desktop rather than to the app: with
+# a window manager on the display, Chromium tracks occlusion, and a window it
+# believes is covered (an editor over it, a panel menu) stops painting until the
+# next input. Over VNC that reads as a frozen UI, since the client only ever sees
+# painted frames. Keeping the renderer awake costs a little CPU and keeps the
+# picture honest.
+setsid node_modules/electron/dist/electron --no-sandbox --disable-gpu \
+  --disable-renderer-backgrounding --disable-backgrounding-occluded-windows . \
   >/tmp/greenhouse.log 2>&1 &
 
 echo "[live-revision] exporting the display"
