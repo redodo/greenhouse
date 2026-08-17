@@ -108,7 +108,8 @@ git repo + a real `Orchestrator`, creates a task against the real
 `greenhouse-agent:real` container image, and asserts the task reaches
 `AWAITING_REVIEW` with the agent's commit landed under its own identity. On top
 of that there's a **`node:test` suite** under `orchestrator/test/` (`npm test`,
-which is `node --experimental-sqlite --experimental-test-module-mocks --test`) —
+which is `node --experimental-sqlite --experimental-test-module-mocks
+--test-concurrency=6 --test`) —
 it drives a real `Orchestrator` against a temp SQLite DB with podman mocked out
 via `mock.module`, so control flow is exercised without a container. The `app/`
 renderer has a **Vitest + jsdom + Testing Library** suite (`cd app && bun run
@@ -118,6 +119,14 @@ process or orchestrator involved; their `Task`/`Review`/`DiffFile` fixtures come
 from `app/src/renderer/src/test-fixtures.ts`, shared with the capture harnesses
 under `app/scripts/` — see `bun run typecheck` above. There is still **no
 lint/format config** (no eslint/prettier).
+
+**Both suites cap their own concurrency**, because both runners default to one
+worker per logical CPU and on an SMT laptop that is two per real core:
+`maxWorkers: '25%'` in `app/vitest.config.ts`, `--test-concurrency=6` in the
+orchestrator's `npm test`. Those are the numbers to move if a run leaves the
+machine unusable (or if a CI box wants the wall time back). The measured sweep
+behind each, and what it would take to make the suite genuinely cheaper, is
+[`test-suite-cost.md`](./design/test-suite-cost.md).
 
 Requires: system `node` on PATH (the orchestrator server is spawned by the app
 under system Node, not Electron's bundled one, because it needs `node:sqlite`),
