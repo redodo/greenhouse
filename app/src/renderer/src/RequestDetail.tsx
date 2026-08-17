@@ -1016,6 +1016,26 @@ export default function RequestDetail({
     requestAnimationFrame(() => {
       trusted = true;
     });
+    // Past that window our own restore writes keep coming: the re-chase below
+    // re-applies the remembered offset on every content resize, and one the
+    // scroller has no room for yet lands clamped, dispatching a 'scroll' event
+    // that reports the clamped position. Recording that as a human scroll
+    // replaces the offset still being chased with the one reachable so far, and
+    // the re-chase from then on re-applies *that*, so the pane settles wherever
+    // the half-filled conversation happened to end: a request left near the
+    // bottom comes back short by however much its screenshots had left to
+    // measure, and the 500ms save below writes the short value onto the row, so
+    // it comes back short after a restart too. (Measured on a seeded 26-message
+    // conversation: left at 3893, reopened at 3267, and scroll_top on the row
+    // rewritten to 3267 with the wheel untouched.) So each restore records where
+    // it actually landed, and the one 'scroll' event reporting exactly that is
+    // read as its echo. The reading is cleared as it is consumed, so a human
+    // scroll that later lands on the same pixel is recorded normally.
+    let echo: number | null = null;
+    const restore = (top: number): void => {
+      scroller.scrollTop = top;
+      echo = scroller.scrollTop; // post-clamp: what the 'scroll' event will report
+    };
 
     // Restore this task's remembered scroll offset before the first
     // measure/apply below, so the sticky header's shrink amount matches
@@ -1026,7 +1046,7 @@ export default function RequestDetail({
     // this session.
     const mem0 = scrollMemory.get(task.id) ?? task.scroll_top ?? null;
     if (mem0 != null) {
-      scroller.scrollTop = mem0;
+      restore(mem0);
       // Seed the in-session cache too — not just applied here, but read again
       // by the ResizeObserver re-chase below whenever the conversation (still
       // loading at this point) grows the pane further.
@@ -1129,7 +1149,9 @@ export default function RequestDetail({
     // the time the app quits.
     let saveTimer: ReturnType<typeof setTimeout> | null = null;
     const onScroll = () => {
-      if (trusted) {
+      const ours = scroller.scrollTop === echo;
+      echo = null;
+      if (trusted && !ours) {
         scrollMemory.set(task.id, scroller.scrollTop);
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => window.api.saveTaskScroll(task.id, scroller.scrollTop), 500);
@@ -1165,7 +1187,7 @@ export default function RequestDetail({
     // pane's box size didn't change.
     const contentRo = new ResizeObserver(() => {
       const mem = scrollMemory.get(task.id);
-      if (mem != null) scroller.scrollTop = mem;
+      if (mem != null && scroller.scrollTop !== mem) restore(mem);
     });
     contentRo.observe(pane);
     contentRo.observe(sticky);
