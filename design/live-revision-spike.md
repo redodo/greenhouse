@@ -603,11 +603,18 @@ a Live Revision left running is cheaper than a request left frozen.
 ### 6.1 Dummy data, fabricated from nothing
 
 `seed.mjs` runs at container start and builds a whole world: a git repository to
-be the project (two commits, a handful of files), a clone with a `task/<id>`
-branch carrying one commit so a review has a real diff to render, and the rows
+be the project (two commits, a handful of files), two clones with a `task/<id>`
+branch of one commit each so a review has a real diff to render, and the rows
 that make them requests in four different lifecycles with their conversation.
 The screenshot's diff, its `+7 −2` counts and its syntax highlighting are all
 computed by the real orchestrator from that fabricated clone.
+
+The second of those requests is there to be **scrolled**: 22 messages and 18
+screenshots, which is the shape a scroll position has to be restored across
+(the images take their height only once their bytes have been read, well after
+the pane has mounted). This base image ships no image tool, so the screenshots
+are painted in `seed.mjs` itself, straight into the attachments store the app
+serves `attachment://` URLs from.
 
 This is the part the skill has to insist on, because it is what makes a Live
 Revision "complete" rather than "started". An empty Greenhouse is a project

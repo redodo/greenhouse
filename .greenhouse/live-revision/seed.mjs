@@ -1,15 +1,19 @@
 // Dummy data for this repo's own Live Revision (design/live-revision-spike.md).
 //
 // Everything a human needs to exercise the app is fabricated here, on first
-// boot, from nothing: a git repository to be the project, a clone with a task
-// branch so a review has a real diff to render, and the rows that make them
-// requests. There are no secrets in it and none is needed: the Claude account
-// is the human's to add from inside the running Live Revision (Configuration →
-// Claude login), which is the one thing this deliberately leaves empty.
+// boot, from nothing: a git repository to be the project, two clones with a
+// task branch each so a review has a real diff to render, the screenshots one
+// of them talks in (painted below, since this base ships no image tool), and
+// the rows that make them requests. There are no secrets in it and none is
+// needed: the Claude account is the human's to add from inside the running Live
+// Revision (Configuration → Claude login), which is the one thing this
+// deliberately leaves empty.
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 import { openDb } from '/src/orchestrator/src/db.js';
 
@@ -102,6 +106,37 @@ git(clone, 'add', '-A');
 git(clone, 'commit', '-qm', 'cart: apply a discount code to the total');
 const head = git(clone, 'rev-parse', 'HEAD');
 
+// ---- a second branch, for the long request further down --------------------
+const scrolling = 'e5f60718';
+const scrollClone = path.join(STATE, 'tasks', scrolling, 'repo');
+fs.mkdirSync(path.dirname(scrollClone), { recursive: true });
+execFileSync('git', ['clone', '-q', repo, scrollClone]);
+git(scrollClone, 'config', 'user.email', 'dev@acme.example');
+git(scrollClone, 'config', 'user.name', 'Acme Developer');
+git(scrollClone, 'checkout', '-qb', `task/${scrolling}`);
+fs.writeFileSync(path.join(scrollClone, 'src/basket.js'), `import { itemCount, subtotal } from './cart.js';
+
+// One line of the basket, as the page renders it.
+export function line(item) {
+  return { name: item.name, qty: item.qty, amount: item.price * item.qty };
+}
+
+export function summary(items) {
+  return { lines: items.map(line), count: itemCount(items), subtotal: subtotal(items) };
+}
+`);
+fs.writeFileSync(path.join(scrollClone, 'test/basket.test.js'), `import { summary } from '../src/basket.js';
+
+test('the summary counts every line', () => {
+  const items = [{ name: 'Mug', price: 8, qty: 2 }, { name: 'Tote', price: 14, qty: 1 }];
+  expect(summary(items).count).toBe(3);
+  expect(summary(items).subtotal).toBe(30);
+});
+`);
+git(scrollClone, 'add', '-A');
+git(scrollClone, 'commit', '-qm', 'basket: summarise a basket in one place');
+const scrollHead = git(scrollClone, 'rev-parse', 'HEAD');
+
 // ---- the rows -------------------------------------------------------------
 fs.mkdirSync(STATE, { recursive: true });
 const db = openDb(path.join(STATE, 'orchestrator.db'));
@@ -142,6 +177,217 @@ message(reviewing, 'agent', 'submission',
   'Added `discountFor` and threaded the code through `total`, so the discount lands before tax rather than after. The existing subtotal test still passes.',
   now - 6e5);
 
+// ---- fabricated screenshots ------------------------------------------------
+// The long request below is here to be scrolled, so its messages hold real
+// images rather than prose alone: an <img> takes up its height only once its
+// bytes have been read, and that late growth is what a restored scroll position
+// has to survive. This base ships no image tool, so the PNGs are painted here
+// (zlib plus a CRC is the whole format for an unfiltered truecolour image) and
+// written straight into the attachments store the app serves `attachment://`
+// URLs from, the same place the orchestrator copies an agent's screenshot to.
+const attachments = path.join(STATE, 'attachments');
+fs.mkdirSync(attachments, { recursive: true });
+
+const crc32 = (() => {
+  const table = new Int32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c;
+  }
+  return (buf) => {
+    let c = -1;
+    for (const b of buf) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ -1) >>> 0;
+  };
+})();
+
+const chunk = (type, body) => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(body.length);
+  const typed = Buffer.concat([Buffer.from(type, 'ascii'), body]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(typed));
+  return Buffer.concat([len, typed, crc]);
+};
+
+// A painter over one 8-bit truecolour bitmap: `fill` paints a rectangle, `save`
+// deflates the scanlines into a PNG in the attachments store and answers the
+// URL a message body references it by.
+const canvas = (w, h, bg) => {
+  const stride = w * 3 + 1; // each scanline is prefixed with its filter type (0)
+  const raw = Buffer.alloc(stride * h);
+  const fill = (x0, y0, cw, ch, [r, g, b]) => {
+    for (let y = Math.max(0, y0); y < Math.min(h, y0 + ch); y++) {
+      for (let x = Math.max(0, x0); x < Math.min(w, x0 + cw); x++) {
+        const i = y * stride + 1 + x * 3;
+        raw[i] = r;
+        raw[i + 1] = g;
+        raw[i + 2] = b;
+      }
+    }
+  };
+  fill(0, 0, w, h, bg);
+  const save = () => {
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(w, 0);
+    ihdr.writeUInt32BE(h, 4);
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 2; // colour type: truecolour
+    const id = randomUUID();
+    fs.writeFileSync(path.join(attachments, `${id}.png`), Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', zlib.deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]));
+    return `attachment://img/${id}.png`;
+  };
+  return { fill, save };
+};
+
+// One mock of the acme-web basket page: window chrome, a column of basket rows
+// and a totals panel. `n` picks the accent and the number of rows, so
+// consecutive shots read as different screens at a glance.
+const ACCENTS = [[228, 126, 60], [86, 150, 224], [110, 186, 128], [198, 118, 192], [214, 178, 74]];
+const shot = (n) => {
+  const [W, H] = [1180, 720];
+  const accent = ACCENTS[n % ACCENTS.length];
+  const c = canvas(W, H, [15, 18, 23]);
+  c.fill(0, 0, W, 54, [26, 31, 39]); // window chrome
+  for (let i = 0; i < 3; i++) c.fill(24 + i * 26, 22, 14, 14, [58, 66, 78]);
+  c.fill(120, 20, 420, 18, [36, 42, 52]); // address bar
+  c.fill(0, 54, 240, H - 54, [20, 24, 31]); // sidebar
+  for (let i = 0; i < 7; i++) {
+    c.fill(28, 92 + i * 44, 184, 12, i === n % 7 ? accent : [45, 52, 63]);
+  }
+  c.fill(288, 96, 520, 34, [58, 66, 80]); // page heading
+  const rows = 4 + (n % 3);
+  for (let i = 0; i < rows; i++) {
+    const y = 168 + i * 96;
+    c.fill(288, y, 520, 76, [24, 29, 37]); // basket row
+    c.fill(304, y + 16, 44, 44, [40, 47, 58]); // thumbnail
+    c.fill(364, y + 20, 260, 14, [70, 80, 95]); // product name
+    c.fill(364, y + 44, 150, 10, [46, 53, 65]); // variant line
+    c.fill(700, y + 30, 92, 16, accent); // price
+  }
+  c.fill(852, 96, 300, 260, [24, 29, 37]); // totals panel
+  c.fill(876, 128, 180, 16, [70, 80, 95]);
+  for (let i = 0; i < 4; i++) c.fill(876, 172 + i * 34, 252 - i * 40, 12, [46, 53, 65]);
+  c.fill(876, 312, 252, 32, accent); // checkout button
+  return c.save();
+};
+
+// ---- a long request, for scrolling through ---------------------------------
+// Long conversations are where the app's own scroll handling shows: leave this
+// one half way down, open another request, come back, and it belongs exactly
+// where it was left even though the messages and every screenshot in them land
+// after the pane has already mounted.
+task({
+  id: scrolling,
+  title: 'Redesign the basket page',
+  request_text: 'The basket page is a wall of small text. Give each line room, keep the totals in view while scrolling, and show what a discount code took off.',
+  head_commit: scrollHead,
+  tokens_used: 214_657, cost_usd: 1.83,
+  created_at: now - 2.4e5 * 30, updated_at: now - 4e5,
+});
+
+const para = (...sentences) => sentences.join(' ');
+const talk = [
+  ['human', 'request', para(
+    'The basket page is a wall of small text: every line, the quantity stepper and the totals are all the same size, and on a laptop the totals sit below the fold so the number you care about is the one you cannot see.',
+    'Give each line room to breathe, keep the totals panel in view while the list scrolls, and show what a discount code actually took off rather than only the final figure.',
+    'Anything that changes the arithmetic belongs in `src/cart.js`; the page should read it, not repeat it.',
+  )],
+  ['agent', 'reply', para(
+    'Reading `src/cart.js` and `src/checkout.js` first: `subtotal` and `total` already answer everything the page needs, and `itemCount` is only used by the header badge.',
+    'So the page can stay presentational and the one new piece is a summary that names the lines, which is what I would put in `src/basket.js`.',
+    'Here is the page as it stands today, for the before shot.',
+  ), 1],
+  ['human', 'answer', para(
+    'That matches how I think about it. One thing to hold onto: the discount line should read as money taken off, not as a smaller total, so please keep the gross figure visible above it.',
+  )],
+  ['agent', 'reply', para(
+    'Done. The summary panel now lists gross, discount and tax as their own rows, and the total sits under a rule at the bottom.',
+    'The rows themselves went from 48px to 76px, which is enough for the product name, the variant and the stepper without any of them wrapping at 1280px.',
+  ), 2],
+  ['agent', 'reply', para(
+    'The sticky part took a second attempt. Pinning the panel to the viewport left it overlapping the footer on short baskets, so it is pinned inside its own column instead and releases when the column ends.',
+    'Both states below: a long basket mid-scroll, then the same basket scrolled to the end.',
+  ), 3, 4],
+  ['human', 'answer', para(
+    'Better. The discount row is doing the right thing, though on my screen the panel and the last basket line end up sharing an edge, which reads as one block.',
+  )],
+  ['agent', 'reply', para(
+    'That was the column gap collapsing under 1100px. It is a fixed 24px gutter now, so the panel keeps its own edge at every width I tried.',
+    'While I was in there I gave the empty basket a state of its own rather than an empty panel with a total of zero.',
+  ), 5, 6],
+  ['human', 'answer', para(
+    'Good catch on the empty state. Can the quantity stepper keep the row height it has when a line goes to two digits?',
+  )],
+  ['agent', 'reply', para(
+    'It can: the stepper has a fixed width sized for three digits, so 1, 12 and 120 all leave the row exactly where it is.',
+    'The screenshot has one of each so the alignment is visible without counting pixels.',
+  ), 7],
+  ['human', 'answer', para(
+    'Nice. Now the prices: they are set in the markup as plain numbers, and a basket in GBP shows the euro sign anyway.',
+    'Since the currency switcher is already someone else\'s request, please leave the picker alone and just take the symbol from the amount you are handed.',
+  )],
+  ['agent', 'reply', para(
+    'The line renders whatever `checkout` reports, so a basket in GBP reads in GBP and the switcher stays out of this branch.',
+    'Amounts are right-aligned on a tabular figure width, which keeps the column straight when one line runs to four digits.',
+  ), 8, 9],
+  ['human', 'answer', para(
+    'The alignment is exactly it. What happens to the keyboard here: can I get from a quantity field to the checkout button without collecting every link on the page on the way?',
+  )],
+  ['agent', 'reply', para(
+    'The panel comes after the list in the DOM as well as on screen, so tabbing runs line by line and then lands on checkout.',
+    'The remove buttons sit after their own quantity field, which is the order somebody reading the row expects.',
+    'Focus rings are drawn on the row rather than on the control alone, so the line you are editing is obvious at a glance.',
+  ), 10],
+  ['agent', 'reply', para(
+    'Test pass: `test/basket.test.js` covers the summary, and the existing `test/cart.test.js` still passes untouched, which is the point of leaving the arithmetic where it was.',
+    'The diff is `src/basket.js` (new), `test/basket.test.js` (new) and nothing else.',
+  )],
+  ['human', 'answer', para(
+    'Good. One thing I want to see before we call it: a basket with a lot in it, since that is the case the totals panel exists for.',
+  )],
+  ['agent', 'reply', para(
+    'Thirty lines, which is the most anyone has had in a basket here, at two widths.',
+    'The panel stays put for the whole scroll and releases at the end of the column, and the list keeps its rhythm the whole way down.',
+  ), 11, 12],
+  ['human', 'answer', para(
+    'That is the behaviour I wanted. The discount row reads well at thirty lines too.',
+    'Last question and then I will stop: how does the page feel while the basket is still loading?',
+  )],
+  ['agent', 'reply', para(
+    'The list holds its own height while the lines are on the way, so the panel does not jump once they land.',
+    'Placeholders are drawn at the real row height rather than a thin bar, which is the same trick that keeps the totals in place.',
+  ), 13, 14],
+  ['human', 'answer', para(
+    'Perfect. Wrap it up whenever you are ready.',
+  )],
+  ['agent', 'reply', para(
+    'One more pass over the states nobody asks for: a line whose stock ran out while the basket sat open, and a basket where the discount covers the whole amount.',
+    'Both are the panel doing its ordinary job, which is what I wanted to check rather than special-case.',
+  ), 15, 16],
+  ['human', 'answer', para(
+    'Both look right. Ship it.',
+  )],
+  ['agent', 'submission', para(
+    'The basket page now gives each line 76px, keeps the totals in their own sticky column beside the list, and spells the discount out as its own row above the total.',
+    'The arithmetic is still `src/cart.js`; `src/basket.js` only names the lines and hands them over.',
+    'Before and after, at the same basket and the same width:',
+  ), 17, 18],
+];
+
+let at = now - 2.4e5 * 30;
+for (const [author, kind, text, ...shots] of talk) {
+  at += 2.4e5;
+  const images = shots.map((n) => `![basket](${shot(n)})`).join('\n');
+  message(scrolling, author, kind, images ? `${text}\n\n${images}\n` : text, at);
+}
+
 task({
   id: 'b2c3d4e5',
   title: 'Speed up the basket page',
@@ -172,7 +418,6 @@ fs.writeFileSync(
   path.join(STATE, 'settings.json'),
   JSON.stringify({ maxConcurrent: 2, theme: 'blue', mode: 'dark' }, null, 2),
 );
-fs.mkdirSync(path.join(STATE, 'attachments'), { recursive: true });
 
 // Open filling the display rather than at the 1100x780 default, since the
 // "display" here is whatever the human's browser frame is.
@@ -185,4 +430,7 @@ fs.writeFileSync(
   JSON.stringify({ x: 0, y: 0, width: 1600, height: 1000, isMaximized: false, isMinimized: false }),
 );
 
-console.log(`[seed] ${os.hostname()}: project acme-web + 4 requests, review head ${head.slice(0, 8)}`);
+console.log(
+  `[seed] ${os.hostname()}: project acme-web + 5 requests, review head ${head.slice(0, 8)}, ` +
+    `${fs.readdirSync(attachments).length} screenshots`,
+);
