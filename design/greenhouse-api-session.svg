@@ -52,7 +52,7 @@
     <path d="M 452 168 L 500 168 L 500 186 L 456 186" fill="none" stroke="#9aa6b5" stroke-width="1.6" marker-end="url(#call)"/>
     <text x="596" y="181" text-anchor="start" fill="#8290a1" font-size="11.5">an unknown verb is a reply, never a throw</text>
     <line x1="448" y1="208" x2="134" y2="208" stroke="#7f8b9a" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#reply)"/>
-    <text x="289" y="201">{"ok":true,"data":{"api":0,"verbs":[…9…]}}</text>
+    <text x="289" y="201">{"ok":true,"data":{"api":0,"verbs":[…11…]}}</text>
   </g>
 
   <!-- episode 2 -->

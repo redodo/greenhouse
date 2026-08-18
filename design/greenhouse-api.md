@@ -52,7 +52,7 @@ supported state rather than an error.
 
 | Verb | Args | Answers |
 | --- | --- | --- |
-| `hello` | `{api?}` | `{api, verbs}` — refuses a client naming another `api` |
+| `hello` | `{api?}` | `{api, verbs, events}` — refuses a client naming another `api` |
 | `list_projects` | — | `[{id, name}]` |
 | `list_requests` | `{projectId?, since?, limit?}` | `[request]`, newest first — **every project** unless one is named, and only what changed at or after `since` |
 | `get_request` | `{id}` | `request` |
@@ -60,6 +60,8 @@ supported state rather than an error.
 | `update_request` | `{id, title?, text?}` | the updated `request` |
 | `submit_request` | `{id}` | the started `request` — a DRAFT only |
 | `request_activity` | `{id, limit?}` | `{id, lifecycle, steps}` |
+| `watch` | `{events?, id?, projectId?}` | `{watching}` — then a frame per thing that happens, until it is stopped |
+| `unwatch` | — | `{watching: null}` |
 | `delete_request` | `{id}` | `{id, deleted}` |
 
 A `request` is a **projection**, never a task row:
@@ -86,6 +88,83 @@ activity peek box renders (`orchestrator/src/activity.js`), newest last:
 `kind` is `text` (the agent's own prose — a *thought*), `tool`, `result` or `done`.
 `limit` defaults to 12 and is capped at 200: this is a tail, not a log — an
 unbounded one would put a task's entire tool log on a socket.
+
+### Streaming with `watch`
+
+Every other verb *samples*; `watch` **follows**. A client that calls it keeps its
+connection open, and everything happening in the install arrives on it as its own
+unsolicited frame — the same `{type:'event', name, data}` shape the app's own
+protocol streams, so a reply and a frame are told apart by `type` and nothing else
+about the framing changes:
+
+```
+-> {"id":1,"cmd":"watch","args":{}}
+<- {"type":"reply","id":1,"ok":true,"data":{"watching":{"events":[…],"id":null,"projectId":null}}}
+<- {"type":"event","name":"request","data":{"id":"0a9b87c6","projectId":"5773fc98",
+     "title":"tidy up the sidebar","lifecycle":"WORKING","baseBranch":"main",
+     "createdAt":1786988059851,"updatedAt":1786988061204}}
+<- {"type":"event","name":"activity","data":{"id":"0a9b87c6","projectId":"5773fc98",
+     "step":{"kind":"tool","tool":"Bash","text":"npm test","error":false}}}
+```
+
+Five kinds of frame, which is the whole vocabulary (`hello` lists it under
+`events`, and `STREAM_FRAMES` in `api-server.js` is the whole of the mapping from
+the orchestrator's own events onto it):
+
+| Frame | `data` | Sent when |
+| --- | --- | --- |
+| `activity` | `{id, projectId, step}` | the agent working on a request takes a step |
+| `request` | the `request` projection **without** `text` | a request is filed, started, commits, moves lifecycle, is rebased… |
+| `request_deleted` | `{id, projectId}` | a request is deleted |
+| `project` | `{id, name}` | a project is created or renamed |
+| `project_deleted` | `{id}` | a project is deleted |
+
+- **The stream says nothing the verbs cannot already answer.** It carries the
+  API's own world — requests, projects, and the activity of the agents working on
+  them — as it happens; it is not a second, wider read surface. So there is no
+  frame for containers, tokens, usage, checks or config: those are absent from the
+  verbs on purpose (§5), and a subscription is not the way to add them.
+- **A `request` frame leaves the text out.** It is immutable once the request is
+  filed and can be megabytes of pasted screenshots, so re-sending it on every
+  commit is the one thing this stream must not do; `get_request` answers it once.
+  Everything that actually *moves* is in the frame.
+- **The filters narrow, and compose.** `events` picks which kinds to send (all by
+  default); `id` follows one request — its activity, its moves, its deletion, and
+  nothing that isn't about it, its project's own frames included; `projectId`
+  follows one project's requests and that project. Neither `id` nor `projectId`
+  means the whole install, the same widening default `list_requests` has (a client
+  holds an install, not a project). Calling `watch` again *replaces* the filter, so
+  following whatever the human just picked is one call rather than a reconnect.
+- **`request_deleted` is the one thing polling could never tell a client**: a
+  `since` delta has no row left to answer with (see below). Its `projectId` is
+  whatever this connection last saw the request under — the row is gone by the time
+  the frame is built — so a request never streamed before is reported with a null
+  one.
+- **There is no backfill.** `watch` streams what happens after it is called;
+  `list_requests` and `request_activity` answer what happened before it. A client
+  showing a feed calls both on the same connection — the tail once, the stream from
+  then on — and an `activity` frame's `step` is deliberately the same shape
+  `request_activity` answers with so the two concatenate.
+- **A step is not a lifecycle change, and a `request` frame is not a message.**
+  Lifecycle arrives as a `request` frame; the conversation (the agent's replies,
+  the human's clarifications) has no verb here and so no frame either.
+- **It ends from either side**: `unwatch` (keeping the connection for ordinary
+  calls), the socket closing, or Greenhouse quitting — which for a client is the
+  same *connected-is-a-state* rule as §2, now with a stream attached to it.
+- **A client that stops reading is dropped**, not queued for: one megabyte of
+  unwritten frames and the connection goes, the same ceiling the inbound buffer
+  has. Nothing a client does may grow the heap of the process that is also the
+  app's server.
+
+![How something that happens reaches a watching client](./greenhouse-api-streaming.svg)
+
+Cost, against the polling it replaces: following one agent by asking
+`request_activity` every 500 ms is ~2 calls/s, each a task read plus an
+`activity.jsonl` tail, and still shows a step up to half a second late; following a
+whole install adds a `list_requests {since}` on top. Watching is one listener per
+event in the table shared by every watcher, a `JSON.stringify` per frame, and a
+frame reaches the client as the orchestrator writes it. A `request` frame is built
+from the `task:updated` payload with no query of its own.
 
 ### Polling with `since`
 
@@ -144,8 +223,8 @@ presses send with the text in front of them. `update_request` can only touch a
 draft at all — a started request's text is immutable, and `updateDraft` refuses
 with "task is not a draft".
 
-So seven of the nine verbs cannot do anything a human would not undo with a click.
-Two are sharp, in different ways.
+So nine of the eleven verbs cannot do anything a human would not undo with a click
+(and two of those nine only read). Two are sharp, in different ways.
 
 `delete_request` is `deleteTask`: it takes the container and the workspace with it,
 and it is final. The mitigation cannot live here — a socket cannot ask "are you
@@ -171,22 +250,31 @@ do not control.
 ## 5. What is deliberately absent
 
 Abandoning, adopting, merging, commenting, reviewing, anything about containers,
-tokens, usage, checks or config, any verb taking or returning a filesystem path,
-and any subscription. A client that wants to know whether something changed asks
-again, with `since` (§3) so the ask is a delta; against a local SQLite query that
-is cheaper than a protocol for it would be.
+tokens, usage, checks or config, and any verb taking or returning a filesystem
+path.
 
-Adding a verb here is a contract change. That is the point of this table being in
-a design doc rather than only in `apiVerbs()`.
+**Subscriptions were on that list, and `watch` (§3) is now here.** A client that
+mirrors an install renders it *as it happens* — a worker's screen, a status bar, a
+board of requests — and polling for that is both late and, at a useful interval,
+the most expensive thing such a client does. What did not change is the *surface*:
+the stream's five frames are projections of what the verbs already answer, so
+watching tells a client nothing it could not have asked for. `list_requests
+{since}` stays, for catching up and for a client that would rather poll.
+
+Adding a verb here — or a frame to the stream's vocabulary — is a contract change.
+That is the point of these tables being in a design doc rather than only in
+`apiVerbs()` and `STREAM_FRAMES`.
 
 ## 6. Writing a client
 
 Two properties are worth building in from the start:
 
 - **Keep the calls at the edge.** A client whose own logic records *what the user
-  did* and drains it through one place that opens the socket is a client that can
-  be tested, and run, with nothing listening. The absence of Greenhouse is a
-  supported state (§2), and that is where it is either cheap or expensive.
+  did* and drains it through one place that opens the socket — and whose view of
+  the install is fed from one place that reads replies and `watch` frames alike —
+  is a client that can be tested, and run, with nothing listening. The absence of
+  Greenhouse is a supported state (§2), and that is where it is either cheap or
+  expensive.
 - **Keep your own world.** Anything the API does not answer — where a request sits
   in your UI, what you have shown the user, your own ordering — is yours to store.
   Greenhouse has nowhere to put it and never will. The one place the two have to

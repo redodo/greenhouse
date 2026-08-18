@@ -16,6 +16,11 @@
 //   out : {"type":"reply","id":<n>,"ok":true,"data":...}
 //         {"type":"reply","id":<n>,"ok":false,"error":"..."}
 //
+// A connection that called `watch` also gets unsolicited frames, told apart from
+// a reply by `type` — the same shape the app's protocol streams:
+//
+//         {"type":"event","name":"activity","data":{...}}
+//
 // The socket's mode is the authorization: connecting takes write permission on
 // it, so it is this uid or nobody. There is no token to leak and — unlike a
 // loopback port — nothing else on the machine, browser pages included, can reach
@@ -29,6 +34,26 @@ import path from 'node:path';
 export const API_VERSION = 0;
 
 /**
+ * A request as the API describes one, without its text: the seven fields that are
+ * cheap, and the ones that actually move as work happens.
+ *
+ * Reads a task row or a `task:updated` payload interchangeably — both are
+ * snake_case task columns — which is what lets a `request` stream frame be built
+ * from an event with no query of its own.
+ */
+function requestFacts(task) {
+  return {
+    id: task.id,
+    projectId: task.project_id,
+    title: task.title || '',
+    lifecycle: task.lifecycle,
+    baseBranch: task.base_branch,
+    createdAt: task.created_at,
+    updatedAt: task.updated_at,
+  };
+}
+
+/**
  * A request as the API describes one: no diff, no conversation, no payloads.
  *
  * `task.text` is the filed text when the row came from `listRequestRows`, which
@@ -36,14 +61,8 @@ export const API_VERSION = 0;
  */
 function requestView(orch, task) {
   return {
-    id: task.id,
-    projectId: task.project_id,
-    title: task.title || '',
+    ...requestFacts(task),
     text: task.text != null ? task.text : requestText(orch, task),
-    lifecycle: task.lifecycle,
-    baseBranch: task.base_branch,
-    createdAt: task.created_at,
-    updatedAt: task.updated_at,
   };
 }
 
@@ -66,8 +85,95 @@ function requestText(orch, task) {
 const ACTIVITY_STEPS = 12;
 const ACTIVITY_STEPS_MAX = 200;
 
+// How much unwritten stream may pile up for one watching client before the
+// connection goes. Same ceiling, and same answer, as the inbound buffer's: a
+// client that has stopped reading must not grow the heap of the process that is
+// also the app's server.
+const WATCH_QUEUE_BYTES = 1_000_000;
+
 /**
- * The verb table. Each entry takes `(orch, args)` and answers plain data.
+ * One activity step as the API describes one: the four fields the distilled feed
+ * itself carries (orchestrator/src/activity.js), and none of the internals it
+ * also stamps on an item (`ts`, `turn`).
+ *
+ * Shared by `request_activity` and the stream's `activity` frame on purpose — a
+ * client renders one feed out of both, so the tail and the live steps must be the
+ * same shape.
+ */
+function stepView(it) {
+  return {
+    kind: String(it.kind ?? ''),
+    tool: String(it.tool ?? ''),
+    text: String(it.text ?? ''),
+    error: Boolean(it.error),
+  };
+}
+
+/**
+ * The stream's vocabulary: what `watch` (§3 of design/greenhouse-api.md) can send,
+ * and the whole of the mapping from the orchestrator's own events onto it.
+ *
+ * Two rules keep this table honest, and both are the reason it is a table:
+ *
+ *   - **A frame is named and shaped by the API, not by the orchestrator.** The
+ *     ~30 events `bin/server.js` relays to the app are the app's protocol and stay
+ *     ours to rename; `on` is the only place their names appear here.
+ *   - **The stream says nothing the verbs cannot already answer.** It carries the
+ *     API's own world — requests, projects, and the activity of the agents working
+ *     on them — as it happens, rather than opening a second, wider read surface
+ *     through the back door. So there is no frame for containers, tokens, usage,
+ *     checks or config: those are absent from the verbs on purpose (§5).
+ *
+ * `subject` is what a `watch` filter matches on — the request and project a frame
+ * is *about*, so "follow this one request" drops everything else, project frames
+ * included. `data` is the frame's payload; it may return null to send nothing.
+ */
+const STREAM_FRAMES = {
+  // What the agent working on a request is doing, step by step: the same distilled
+  // feed `request_activity` answers the tail of.
+  activity: {
+    on: ['agent:activity'],
+    subject: (orch, { taskId }, projectOf) => ({ id: taskId, projectId: projectOf(taskId) }),
+    data: (orch, { item }, subject) => ({ ...subject, step: stepView(item) }),
+  },
+  // A request moved: filed, started, a commit landed, a lifecycle change, a
+  // mergeability recompute. Everything `list_requests` answers **except the
+  // text**, which is immutable once the request is filed and can be megabytes of
+  // pasted screenshots — re-sending it per commit is the one thing this stream
+  // must not do. A client that wants it asks `get_request` once.
+  request: {
+    on: ['task:updated'],
+    subject: (orch, task) => ({ id: task.id, projectId: task.project_id }),
+    data: (orch, task) => requestFacts(task),
+  },
+  // …and a request that is gone, which a `list_requests {since}` delta can never
+  // report (there is no row left to answer with). Its project is whatever this
+  // connection last saw the request under: the row is already deleted by the time
+  // this fires, so a request never streamed before is reported with a null one.
+  request_deleted: {
+    on: ['task:deleted'],
+    subject: (orch, { taskId }, projectOf) => ({ id: taskId, projectId: projectOf(taskId) }),
+    data: (orch, ev, subject) => subject,
+  },
+  // A project appeared or was renamed — the same two fields `list_projects` has.
+  project: {
+    on: ['project:created', 'project:updated'],
+    subject: (orch, project) => ({ id: null, projectId: project?.id ?? null }),
+    data: (orch, project) => (project ? { id: project.id, name: project.name } : null),
+  },
+  project_deleted: {
+    on: ['project:deleted'],
+    subject: (orch, { projectId }) => ({ id: null, projectId }),
+    data: (orch, { projectId }) => ({ id: projectId }),
+  },
+};
+
+export const STREAM_FRAME_NAMES = Object.keys(STREAM_FRAMES);
+
+/**
+ * The verb table. Each entry takes `(orch, args, ctx)` and answers plain data —
+ * `ctx` is the calling connection, which only the streaming verbs need (it is how
+ * `watch` subscribes the socket it was called on).
  *
  * Adding to this is a contract change, not an implementation detail — see
  * design/greenhouse-api.md §"What is deliberately absent" before you do.
@@ -80,7 +186,7 @@ export function apiVerbs() {
       if (api != null && Number(api) !== API_VERSION) {
         throw new Error(`this client speaks api ${api}, this Greenhouse speaks ${API_VERSION}`);
       }
-      return { api: API_VERSION, verbs: Object.keys(apiVerbs()) };
+      return { api: API_VERSION, verbs: Object.keys(apiVerbs()), events: STREAM_FRAME_NAMES };
     },
 
     // Which projects exist, so a client can name one. Just enough to pick from.
@@ -171,14 +277,69 @@ export function apiVerbs() {
       return {
         id: task.id,
         lifecycle: task.lifecycle,
-        // one shape per step, and only the four fields the feed itself carries
-        steps: items.map((it) => ({
-          kind: String(it.kind ?? ''),
-          tool: String(it.tool ?? ''),
-          text: String(it.text ?? ''),
-          error: Boolean(it.error),
-        })),
+        steps: items.map(stepView),
       };
+    },
+
+    // Everything that happens, as it happens. A client that wants to *follow* an
+    // install rather than sample it holds this connection open, and each thing
+    // the filter matches arrives on it as its own frame:
+    //
+    //   {"type":"event","name":"activity","data":{id, projectId, step}}
+    //   {"type":"event","name":"request","data":{id, projectId, lifecycle, …}}
+    //
+    // Replies keep coming back on the same connection, so a client tells the two
+    // apart by `type` — the framing the app's protocol already uses. The frames
+    // are STREAM_FRAMES above, which is also what `hello` lists under `events`.
+    //
+    // Three optional filters, all narrowing:
+    //   - `events`: which frames to send; every kind by default.
+    //   - `id`: one request — its activity, its moves, its deletion, nothing else
+    //     (project frames included, since those are not about it).
+    //   - `projectId`: one project's requests, and that project.
+    // Neither `id` nor `projectId` means the whole install — the same widening
+    // default `list_requests` has, for the same reason (a client holds an install,
+    // not a project). Calling `watch` again replaces the filter, so following
+    // whatever the human just picked is one call rather than a reconnect;
+    // `unwatch`, or just closing the socket, ends it.
+    //
+    // There is deliberately **no backfill**: this streams what happens after it
+    // is called, and `request_activity`/`list_requests` answer what happened
+    // before it. A client that wants both calls both — on this same connection,
+    // in either order — and an `activity` frame's `step` is deliberately the same
+    // shape `request_activity` answers with, so the tail and the stream
+    // concatenate.
+    watch: (orch, { events, id, projectId } = {}, ctx) => {
+      if (!ctx?.watch) throw new Error('this transport cannot stream');
+      let names = null;
+      if (events != null) {
+        names = (Array.isArray(events) ? events : [events]).map(String);
+        const unknown = names.filter((n) => !STREAM_FRAMES[n]);
+        if (unknown.length || !names.length) {
+          throw new Error(`events must name some of: ${STREAM_FRAME_NAMES.join(', ')}`);
+        }
+      }
+      let taskId = null;
+      if (id != null && String(id) !== '') {
+        const task = orch.getTask(String(id));
+        if (!task) throw new Error('no such request');
+        taskId = task.id;
+      }
+      let pid = null;
+      if (projectId != null && String(projectId) !== '') {
+        const project = orch.getProject(String(projectId));
+        if (!project) throw new Error('no such project');
+        pid = project.id;
+      }
+      ctx.watch({ id: taskId, projectId: pid, events: names });
+      return { watching: { events: names ?? STREAM_FRAME_NAMES, id: taskId, projectId: pid } };
+    },
+
+    // Stop streaming, keeping the connection for ordinary calls. Not watching is
+    // not an error: this is what a client calls to be sure it isn't.
+    unwatch: (orch, args, ctx) => {
+      ctx?.unwatch?.();
+      return { watching: null };
     },
 
     // Delete one, whatever lifecycle it is in — the destructive verb, and the
@@ -203,6 +364,54 @@ export function apiVerbs() {
  */
 export function startApiServer({ orch, socketPath, log = () => {} }) {
   const verbs = apiVerbs();
+
+  // The connections that asked to be streamed (`watch`), each with the filter it
+  // asked for. One listener per orchestrator event fans out to all of them,
+  // rather than one set of listeners per connection: a client is free to open
+  // several, and EventEmitter starts warning about a leak at eleven.
+  const watchers = new Set();
+  // Which project a request belongs to, for the frames whose event does not say:
+  // an activity step carries only its taskId, and a deletion fires once the row is
+  // already gone. A task's project never changes, so this is cached — and dropped
+  // wholesale once nobody is watching, which is also what keeps a deleted task's
+  // entry from outliving it.
+  const projects = new Map();
+  const projectOf = (taskId) => {
+    if (!projects.has(taskId)) projects.set(taskId, orch.getTask(taskId)?.project_id ?? null);
+    return projects.get(taskId);
+  };
+
+  const emit = (name, spec, ev) => {
+    if (!watchers.size) return;
+    const subject = spec.subject(orch, ev ?? {}, projectOf);
+    const targets = [];
+    for (const w of watchers) {
+      if (w.events && !w.events.includes(name)) continue;
+      if (w.id && w.id !== subject.id) continue;
+      if (w.projectId && w.projectId !== subject.projectId) continue;
+      targets.push(w);
+    }
+    if (!targets.length) return;
+    const data = spec.data(orch, ev ?? {}, subject);
+    if (!data) return;
+    // Remember the project of a request we have just spoken about, so its
+    // deletion — whose event carries nothing but an id — can still name one.
+    if (subject.id && subject.projectId) projects.set(subject.id, subject.projectId);
+    const frame = `${JSON.stringify({ type: 'event', name, data })}\n`;
+    for (const w of targets) w.write(frame);
+  };
+
+  // One listener per (event, frame) pair in the table, and nothing else in here
+  // knows the orchestrator's event names.
+  const listeners = [];
+  for (const [name, spec] of Object.entries(STREAM_FRAMES)) {
+    for (const event of spec.on) {
+      const fn = (ev) => emit(name, spec, ev);
+      orch.on(event, fn);
+      listeners.push([event, fn]);
+    }
+  }
+
   fs.mkdirSync(path.dirname(socketPath), { recursive: true });
   // A socket file left behind by a killed server would make bind fail with
   // EADDRINUSE; nobody is listening on it, so it is ours to clear.
@@ -214,6 +423,34 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
 
   const server = net.createServer((socket) => {
     socket.on('error', () => socket.destroy()); // a client that vanished mid-reply
+    // This connection's subscription, and the two calls the watch verbs reach it
+    // through. It is only in `watchers` while it is actually watching.
+    const watcher = {
+      id: null,
+      projectId: null,
+      events: null, // null: every kind of frame
+      destroy() {
+        socket.destroy();
+      },
+      write(line) {
+        if (socket.writableLength > WATCH_QUEUE_BYTES) {
+          socket.destroy(); // stopped reading: 'close' below takes it out of the set
+          return;
+        }
+        socket.write(line);
+      },
+    };
+    const ctx = {
+      watch(filter) {
+        Object.assign(watcher, filter);
+        watchers.add(watcher);
+      },
+      unwatch() {
+        watchers.delete(watcher);
+        if (!watchers.size) projects.clear();
+      },
+    };
+    socket.on('close', () => ctx.unwatch());
     let buffer = '';
     socket.on('data', async (chunk) => {
       buffer += chunk.toString('utf8');
@@ -243,7 +480,7 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
           continue;
         }
         try {
-          const data = await fn(orch, args || {});
+          const data = await fn(orch, args || {}, ctx);
           socket.write(`${JSON.stringify({ type: 'reply', id, ok: true, data })}\n`);
         } catch (e) {
           const error = String(e && e.message ? e.message : e);
@@ -267,6 +504,13 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
 
   return {
     close() {
+      for (const [event, fn] of listeners) orch.off(event, fn);
+      // A streaming client is by definition still connected, and server.close()
+      // only stops accepting — it waits for the open ones. Ours is going away
+      // with the process, so end them rather than leave a client reading a socket
+      // nobody serves.
+      for (const w of watchers) w.destroy();
+      watchers.clear();
       server.close();
       try {
         fs.unlinkSync(socketPath);

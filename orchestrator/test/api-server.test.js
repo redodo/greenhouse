@@ -24,7 +24,7 @@ const podman = await import(podmanUrl);
 mock.module(podmanUrl, { namedExports: { ...podman, rmWorkspace: async () => {} } });
 
 const { Orchestrator } = await import('../src/orchestrator.js');
-const { startApiServer, API_VERSION } = await import('../src/api-server.js');
+const { startApiServer, API_VERSION, STREAM_FRAME_NAMES } = await import('../src/api-server.js');
 
 function makeApi() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-api-test-'));
@@ -60,6 +60,55 @@ function call(socketPath, cmd, args = {}) {
       resolve(JSON.parse(buffer.split('\n')[0]));
     });
   });
+}
+
+/**
+ * A connection held open, for `watch`: replies and frames both arrive on it, so
+ * this queues every line and hands them over one at a time.
+ */
+function connect(socketPath) {
+  const socket = net.createConnection(socketPath);
+  const queue = [];
+  const waiting = [];
+  let buffer = '';
+  let n = 0;
+  socket.on('error', () => {});
+  socket.on('data', (chunk) => {
+    buffer += chunk.toString('utf8');
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      if (waiting.length) waiting.shift()(msg);
+      else queue.push(msg);
+    }
+  });
+  return {
+    send(cmd, args = {}) {
+      socket.write(`${JSON.stringify({ id: ++n, cmd, args })}\n`);
+    },
+    /** The next line, whatever it is. */
+    next() {
+      return queue.length
+        ? Promise.resolve(queue.shift())
+        : new Promise((resolve) => waiting.push(resolve));
+    },
+    /** Nothing arrived within `ms` — how "this step was filtered out" is asserted. */
+    async silentFor(ms) {
+      await new Promise((r) => setTimeout(r, ms));
+      return queue.length === 0;
+    },
+    close: () => socket.destroy(),
+  };
+}
+
+/** The next frame, asserting it is the kind expected, and answering its data. */
+async function frameOf(client, name) {
+  const msg = await client.next();
+  assert.equal(msg.type, 'event');
+  assert.equal(msg.name, name);
+  return msg.data;
 }
 
 /** A raw line, for the things a well-behaved client would never send. */
@@ -327,6 +376,164 @@ test('request_activity is the tail of the same feed the peek box shows', async (
     ['ok. 12 passed'],
   );
   assert.equal((await call(socketPath, 'request_activity', { id: 'nope' })).ok, false);
+});
+
+test('watch streams every kind of frame, from the calls that really cause them', async (t) => {
+  const { api, socketPath, orch, projectId, home } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+
+  const client = connect(socketPath);
+  t.after(() => client.close());
+  client.send('watch');
+  assert.deepEqual((await client.next()).data.watching, {
+    events: STREAM_FRAME_NAMES,
+    id: null,
+    projectId: null,
+  });
+
+  // a project appearing, and being renamed — the two fields list_projects has
+  const repo = path.join(home, 'other');
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['-C', repo, 'init', '-q']);
+  const other = orch.createProject({ name: 'other', hostGitDir: path.join(repo, '.git') });
+  assert.deepEqual(await frameOf(client, 'project'), { id: other.id, name: 'other' });
+  orch.updateProject(other.id, { name: 'renamed' });
+  assert.deepEqual(await frameOf(client, 'project'), { id: other.id, name: 'renamed' });
+
+  // a request being filed, then moving
+  const id = orch.createDraft({ projectId });
+  const filed = await frameOf(client, 'request');
+  assert.deepEqual(Object.keys(filed).sort(), [
+    'baseBranch',
+    'createdAt',
+    'id',
+    'lifecycle',
+    'projectId',
+    'title',
+    'updatedAt',
+  ]);
+  assert.equal(filed.id, id);
+  assert.equal(filed.projectId, projectId);
+  assert.equal(filed.lifecycle, 'DRAFT');
+  // deliberately not the text: it is immutable once filed and can be megabytes of
+  // pasted screenshots, so the stream never re-sends it (get_request does)
+  assert.equal('text' in filed, false);
+  orch.updateDraft(id, { title: 'Fix the printer', requestText: 'It eats sheets.', saved: true });
+  assert.equal((await frameOf(client, 'request')).title, 'Fix the printer');
+
+  // what its agent is doing, step by step
+  orch.emit('agent:activity', {
+    taskId: id,
+    // orchestrator.js stamps ts/turn on each item; the API's projection carries
+    // neither
+    item: { kind: 'tool', tool: 'Bash', text: 'npm test', ts: 1, turn: 'turn-1' },
+  });
+  assert.deepEqual(await frameOf(client, 'activity'), {
+    id,
+    projectId,
+    step: { kind: 'tool', tool: 'Bash', text: 'npm test', error: false },
+  });
+
+  // …and both of them going away, which no `since` delta could ever report
+  await orch.deleteTask(id);
+  assert.deepEqual(await frameOf(client, 'request_deleted'), { id, projectId });
+  await orch.deleteProject(other.id);
+  assert.deepEqual(await frameOf(client, 'project_deleted'), { id: other.id });
+});
+
+test('a watch filter narrows by request, by project and by kind of frame', async (t) => {
+  const { api, socketPath, orch, projectId, home } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+
+  // A second project, so "one project's requests" is a real filter and not the
+  // only project there is.
+  const repo = path.join(home, 'other');
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['-C', repo, 'init', '-q']);
+  const otherProjectId = orch.createProject({ name: 'other', hostGitDir: path.join(repo, '.git') }).id;
+  const mine = orch.createDraft({ projectId });
+  const theirs = orch.createDraft({ projectId: otherProjectId });
+  const step = (text) => ({ kind: 'tool', tool: 'Bash', text, ts: 1, turn: 'turn-1' });
+
+  const client = connect(socketPath);
+  t.after(() => client.close());
+
+  // no filter: every request in the install, whichever project it is in
+  client.send('watch');
+  await client.next();
+  orch.emit('agent:activity', { taskId: mine, item: step('npm test') });
+  assert.equal((await client.next()).data.projectId, projectId);
+  orch.emit('agent:activity', { taskId: theirs, item: step('cargo test') });
+  assert.equal((await client.next()).data.projectId, otherProjectId);
+
+  // one project: the other's steps stop, and so does the other project's own frame
+  client.send('watch', { projectId: otherProjectId });
+  assert.deepEqual((await client.next()).data.watching, {
+    events: STREAM_FRAME_NAMES,
+    id: null,
+    projectId: otherProjectId,
+  });
+  orch.emit('agent:activity', { taskId: mine, item: step('npm test') });
+  orch.updateProject(projectId, { name: 'toolbox II' });
+  assert.ok(await client.silentFor(30));
+  orch.emit('agent:activity', { taskId: theirs, item: step('cargo build') });
+  assert.equal((await client.next()).data.step.text, 'cargo build');
+
+  // one request: nothing that isn't about it, its project included
+  client.send('watch', { id: mine });
+  await client.next();
+  orch.emit('agent:activity', { taskId: theirs, item: step('cargo test') });
+  orch.updateProject(projectId, { name: 'toolbox III' });
+  assert.ok(await client.silentFor(30));
+  orch.updateDraft(mine, { title: 'mine' });
+  assert.equal((await frameOf(client, 'request')).title, 'mine');
+
+  // one kind of frame: a client rendering only a feed asks for only activity
+  client.send('watch', { events: ['activity'] });
+  assert.deepEqual((await client.next()).data.watching, {
+    events: ['activity'],
+    id: null,
+    projectId: null,
+  });
+  orch.updateDraft(mine, { title: 'still mine' });
+  assert.ok(await client.silentFor(30));
+  orch.emit('agent:activity', { taskId: mine, item: step('npm test') });
+  assert.equal((await client.next()).name, 'activity');
+
+  // unwatch keeps the connection, loses the stream
+  client.send('unwatch');
+  assert.deepEqual((await client.next()).data, { watching: null });
+  orch.emit('agent:activity', { taskId: mine, item: step('npm test') });
+  assert.ok(await client.silentFor(30));
+  client.send('hello');
+  assert.equal((await client.next()).ok, true);
+
+  // an unwatched connection is not subscribed, and a closed one unsubscribes
+  // itself — an event with nobody listening must not throw in here
+  orch.emit('agent:activity', { taskId: mine, item: step('npm test') });
+  assert.equal((await call(socketPath, 'hello')).ok, true);
+});
+
+test('watch refuses a request, project or frame that is not there', async (t) => {
+  const { api, socketPath, orch } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+  assert.match((await call(socketPath, 'watch', { id: 'nope' })).error, /no such request/);
+  assert.match((await call(socketPath, 'watch', { projectId: 'nope' })).error, /no such project/);
+  // and an unknown frame name says what the vocabulary is rather than going quiet
+  const bad = await call(socketPath, 'watch', { events: ['activity', 'everything'] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /events must name some of: activity, request/);
+  // hello advertises that same vocabulary, so a client need not guess it
+  assert.deepEqual((await call(socketPath, 'hello')).data.events, STREAM_FRAME_NAMES);
 });
 
 test('nothing a client sends can throw in here', async (t) => {

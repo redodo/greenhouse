@@ -253,13 +253,16 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 ### The Greenhouse API (per install)
 
 - A **second, much smaller protocol** sits beside the app's stdio one:
-  `orchestrator/src/api-server.js` serves nine verbs over a **0600 unix socket**
+  `orchestrator/src/api-server.js` serves eleven verbs over a **0600 unix socket**
   at `~/.greenhouse/api.sock` (`config.apiSocket`; `GREENHOUSE_API_SOCKET=''`
   serves none), started by `bin/server.js` and dying with it. It exists so a
   program that is *not* the app — a launcher, a status bar, an editor plugin, a
   script; nothing in this repo consumes it — can list, read, create, edit, submit
   and delete the install's requests, and follow what the agent working on one is
-  doing — **across all projects**, since a client is not expected to think in
+  doing — by asking for the tail of its activity, or by holding the connection open
+  and being *streamed* each thing that happens as it happens (`watch`: activity
+  steps, requests moving, requests and projects appearing and going) —
+  **across all projects**, since a client is not expected to think in
   projects; each request carries its `projectId`, and only `create_request` needs
   one named. The socket's mode is the whole of the authorization; there is no
   token.
