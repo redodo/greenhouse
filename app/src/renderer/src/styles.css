@@ -1545,8 +1545,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    it floats over to read as a chip at all, so the tip inverts instead, the way
    GitHub's does on light: the foreground colour becomes the fill. A metrics
    card keeps its own tint below instead, since that's chosen to match the
-   surface it reports on, not to separate from it. */
-[data-mode='light'] .hover-tip:not(.hover-tip-metrics) {
+   surface it reports on, not to separate from it — and so does the picture card,
+   whose fill is the mount a screenshot sits on rather than a chip's background. */
+[data-mode='light'] .hover-tip:not(.hover-tip-metrics):not(.hover-tip-image) {
   background: var(--text);
   color: var(--bg);
 }
@@ -1596,6 +1597,32 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .hover-tip-loc {
   background: var(--panel2);
+  border: 1px solid var(--border);
+}
+/* The picture behind a **visual image read**'s path in the activity feed
+   (ActivityPane's ActImagePath): the screenshot or frame the agent looked at,
+   shown as itself. Bigger than any other tip, so it drops the one-line chip's
+   width cap; the padding is a thin mount around the image, and the neutral
+   panel tint keeps the picture's own colours from being read as the tip's. */
+.hover-tip-image {
+  max-width: none;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.act-image-shot {
+  display: block;
+  /* Fits the widest screenshot an agent takes (the app's own 1280x800 captures)
+     into a card that still leaves the feed behind it visible. */
+  max-width: 420px;
+  max-height: 260px;
+  width: auto;
+  height: auto;
+  border-radius: 4px;
+  /* A screenshot of a dark UI on a dark card needs its own edge to read as a
+     picture rather than as part of the tip. */
   border: 1px solid var(--border);
 }
 @keyframes hover-tip-in {
@@ -4858,6 +4885,24 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--activity-text);
+}
+/* A path whose picture the feed has: the glyph rides at the end of the path,
+   on the same line, and the whole thing is the hover target. `inline` (not
+   inline-flex) so a long path still wraps like the plain text it replaces. */
+.act-image {
+  cursor: help;
+}
+.act-image-badge {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-left: 6px;
+  /* The same quieted accent the step icons carry (.act-icon), so it reads as
+     part of the feed's chrome rather than as an alert — and the un-quieted
+     accent under the pointer, which is what says it does something. */
+  color: color-mix(in srgb, var(--accent) 55%, var(--activity-bg) 45%);
+}
+.act-image:hover .act-image-badge {
+  color: var(--accent);
 }
 .act-time {
   flex: 0 0 auto;

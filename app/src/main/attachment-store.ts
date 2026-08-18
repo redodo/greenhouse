@@ -30,11 +30,14 @@ export const ATTACHMENT_MIME: Record<string, string> = {
 };
 
 // Resolve an `attachment://<kind>/<name>` URL to the file it names in the store,
-// or null if it doesn't name one. Names are only ever `<uuid>.<ext>`, so require
-// exactly that shape (`allow` narrows the extension further for a caller that
-// only serves some types): no path separators, no `..`, nothing to traverse
-// with. (URL parsing already collapses `../` and basename() strips any leading
-// path; the containment check is the explicit guarantee.)
+// or null if it doesn't name one. A name is only ever hex-and-dashes plus an
+// extension — a uuid for anything copied out of a container or saved by the
+// human, a content hash for a picture the agent *looked at* (the orchestrator's
+// storeActivityImage) — so require exactly that shape (`allow` narrows the
+// extension further for a caller that only serves some types): no path
+// separators, no `..`, nothing to traverse with. (URL parsing already collapses
+// `../` and basename() strips any leading path; the containment check is the
+// explicit guarantee.)
 export function attachmentFile(url: string, allow = /^[a-f0-9-]+\.[a-z0-9]+$/i): string | null {
   let name: string;
   try {

@@ -2,7 +2,14 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { VIEW, connectorPath, type Route } from './connector-path';
 import type { ActivityItem, TaskImageBuild } from './env';
 import { Markdown } from './markdown';
-import { ThoughtIcon, ToolActivityIcon, ResultActivityIcon, DoneActivityIcon, AgentIcon } from './icons';
+import {
+  ThoughtIcon,
+  ToolActivityIcon,
+  ResultActivityIcon,
+  DoneActivityIcon,
+  AgentIcon,
+  FileImageIcon,
+} from './icons';
 import { BuildLog } from './build-log';
 import Backdrop from './backdrop';
 import { useHoverTip } from './hover-tip';
@@ -48,6 +55,65 @@ const fmtTime = (ts?: number): string =>
 // is lost.
 export const MAX_ACTIVITY_ITEMS = 4000;
 
+// A **visual image read** — the agent looking at a picture rather than reading a
+// file — reaches the feed as *two* steps: the `Read` naming the file, then its
+// result carrying the picture the model was shown (orchestrator activity.js,
+// which stores the bytes and stamps `image` on that result). The picture belongs
+// on the first of those: the path is what a human recognises and points at, and
+// the result step is otherwise a duplicate of it.
+//
+// So the two are folded into one row here, once, where the feed is assembled —
+// the peek box, the side sheet and each finished turn's card all read the same
+// merged array, and none of them has to know a read is two steps.
+const READ_TOOL = 'Read';
+// How far back a picture looks for the path it belongs to. A result follows its
+// own call within a few steps even when a dozen reads were issued in parallel;
+// the bound is what keeps a long feed's append O(1) rather than O(n).
+const MERGE_LOOKBACK = 64;
+
+// Does this picture belong on that `Read` step? Same file, and that step hasn't
+// already been given one — so re-reading the same path after changing it puts
+// each picture on its own row rather than both on the first.
+function pairsWith(step: ActivityItem | undefined, picture: ActivityItem): boolean {
+  return (
+    !!step && step.kind === 'tool' && step.tool === READ_TOOL && !step.image && step.text === picture.text
+  );
+}
+
+// One arriving step, merged into the feed: a picture patches the `Read` row it
+// belongs to (a new array — React state is never mutated), anything else lands
+// at the end.
+export function appendActivityItem(items: ActivityItem[], item: ActivityItem): ActivityItem[] {
+  if (item.kind === 'result' && item.image && item.text) {
+    for (let i = items.length - 1; i >= Math.max(0, items.length - MERGE_LOOKBACK); i--) {
+      if (pairsWith(items[i], item)) {
+        const next = items.slice();
+        next[i] = { ...items[i], image: item.image };
+        return next;
+      }
+    }
+  }
+  return [...items, item];
+}
+
+// The same fold over a whole feed at once (the backfill), in one pass: a path
+// maps to the row still waiting for its picture, so a long history stays linear.
+export function mergeImageReads(items: ActivityItem[]): ActivityItem[] {
+  const out: ActivityItem[] = [];
+  const waiting = new Map<string, number>();
+  for (const it of items) {
+    if (it.kind === 'tool' && it.tool === READ_TOOL && it.text) waiting.set(it.text, out.length);
+    const at = it.kind === 'result' && it.image && it.text ? waiting.get(it.text) : undefined;
+    if (at !== undefined && pairsWith(out[at], it)) {
+      out[at] = { ...out[at], image: it.image };
+      waiting.delete(it.text);
+      continue;
+    }
+    out.push(it);
+  }
+  return out;
+}
+
 // Shared activity feed for a task: backfills from getActivity, then appends
 // 'agent:activity' events. Used by both the peek box and the side sheet.
 // `ready` flips true only once the initial backfill has painted, so the peek
@@ -61,7 +127,7 @@ export function useActivity(taskId: string): { items: ActivityItem[]; ready: boo
     setReady(false);
     window.api.getActivity(taskId).then((r) => {
       if (!alive) return;
-      setItems(r.items.slice(-MAX_ACTIVITY_ITEMS));
+      setItems(mergeImageReads(r.items.slice(-MAX_ACTIVITY_ITEMS)));
       // Enable the peek box's max-height transition only after this initial
       // backfill has committed and painted (two frames), so opening a task
       // that already has steps shows the box at its natural height instead of
@@ -70,11 +136,13 @@ export function useActivity(taskId: string): { items: ActivityItem[]; ready: boo
       requestAnimationFrame(() => requestAnimationFrame(() => alive && setReady(true)));
     });
     const backfill = () =>
-      window.api.getActivity(taskId).then((r) => alive && setItems(r.items.slice(-MAX_ACTIVITY_ITEMS)));
+      window.api
+        .getActivity(taskId)
+        .then((r) => alive && setItems(mergeImageReads(r.items.slice(-MAX_ACTIVITY_ITEMS))));
     const off = window.api.onEvent(({ name, data }) => {
       if (name === 'agent:activity' && data.taskId === taskId) {
         setItems((prev) => {
-          const next = [...prev, data.item as ActivityItem];
+          const next = appendActivityItem(prev, data.item as ActivityItem);
           return next.length > MAX_ACTIVITY_ITEMS ? next.slice(next.length - MAX_ACTIVITY_ITEMS) : next;
         });
       } else if (name === 'stream:dropped') {
@@ -123,6 +191,31 @@ export function useImageBuildLog(taskId: string, building: boolean): string {
   return log;
 }
 
+// Roughly how tall the picture tip is, so a row near the bottom of the feed
+// flips it above itself instead of hanging it off the screen (useHoverTip's
+// `estimatedHeight`) — .hover-tip-image's own max-height plus its padding.
+const IMAGE_TIP_HEIGHT = 268;
+
+// The path of a step whose picture we have (see mergeImageReads): the path
+// itself, a glyph saying there is something behind it, and the picture on hover.
+// The <img> only exists while the tip is up, so a feed full of image reads costs
+// nothing until one is actually hovered.
+function ActImagePath({ it }: { it: ActivityItem }): React.ReactElement {
+  const tip = useHoverTip<HTMLSpanElement>(
+    <img className="act-image-shot" src={it.image} alt={it.text || 'the image the agent read'} />,
+    { placement: 'below', className: 'hover-tip-image', estimatedHeight: IMAGE_TIP_HEIGHT },
+  );
+  return (
+    <span className="act-text act-image" {...tip.triggerProps}>
+      {it.text}
+      <span className="act-image-badge">
+        <FileImageIcon />
+      </span>
+      {tip.tip}
+    </span>
+  );
+}
+
 export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
   const Icon = ICON[it.kind];
   return (
@@ -135,6 +228,8 @@ export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
           <div className="act-text act-md">
             <Markdown source={it.text} />
           </div>
+        ) : it.image ? (
+          <ActImagePath it={it} />
         ) : (
           <span className="act-text">{it.text}</span>
         )}

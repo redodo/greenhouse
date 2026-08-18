@@ -249,6 +249,12 @@ export type ActivityItem = {
   error?: boolean;
   ts?: number;
   turn?: string; // the turn that produced it (groups activity under the agent's reply)
+  // A picture the agent *looked at* — a visual image read, whose bytes the
+  // orchestrator kept out of the stream and into the attachments store
+  // (`attachment://img/<hash>.<ext>`, activity.js + attachments.js). Set on the
+  // read's result step as it arrives; the feed then folds it onto the `Read`
+  // step's path, which is where it's shown (ActivityPane's mergeImageReads).
+  image?: string;
 };
 
 // One entry in the task's linear conversation (Conversation tab).

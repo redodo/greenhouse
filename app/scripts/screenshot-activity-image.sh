@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Headless capture *and* verification of a **visual image read** in the activity
+# feed: the agent looked at a picture, and hovering the path shows it.
+#
+# Like scripts/screenshot-cast.sh next to it, this runs the REAL built app
+# (`bun run build` first) against a throwaway HOME, because the leg worth proving
+# is the one no component harness reaches: the orchestrator storing the bytes
+# Claude Code streamed, the main process serving them back over the
+# `attachment://` scheme, and Chromium decoding them into the hover card.
+#
+# The picture the fixture agent "read" is a real capture of the app itself, taken
+# by scripts/screenshot.sh in the first half of this script — the case the
+# feature is for (an agent screenshots what it built and reads the PNG back), and
+# no baked-in fixture bytes.
+#
+# It doesn't only shoot a still: it reads the loaded image's natural size back off
+# the DOM, so a card that silently failed to decode (or that leaked a `file://`
+# path instead of an attachment URL) fails the script rather than looking fine.
+#
+# No podman and no host clone needed: the seeded request is idle and this only
+# ever opens its conversation.
+#
+# Both stills are captured at 1x. A 2x capture of a box this size (`scale: 2`, or
+# a 2x deviceScaleFactor) wedges the renderer where the GL is software —
+# a container, this repo's own task sandbox included — and Page.captureScreenshot
+# then never answers; the sheet is ~1400px wide at 1x, which is already sharper
+# than the column a review shows it in.
+#
+# Usage: scripts/screenshot-activity-image.sh [output.png]   (needs `bun run build`)
+#   writes <output>.png            the feed with the picture up
+#         <output>-feed.png        the same feed with nothing hovered
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO_ROOT="$(cd .. && pwd)"
+source scripts/lib/harness.sh
+
+OUT="${1:-$REPO_ROOT/.agent/attachments/activity-image.png}"
+mkdir -p "$(dirname "$OUT")"
+[ -d out ] || { echo "no build output; run 'bun run build' first" >&2; exit 1; }
+
+harness_setup screenshot-activity-image 1500x1000
+SEED_HOME="$(mktemp -d /tmp/gh-actimg-home.XXXXXX)"
+harness_atexit "rm -rf '$SEED_HOME'"
+
+# 1. The request, with no picture in its feed yet…
+node scripts/screenshot-activity-image-seed.mjs "$SEED_HOME"
+# 2. …screenshot the app showing it, which is the picture the agent then reads…
+PICTURE="$SEED_HOME/agent-screenshot.png"
+HARNESS_ENV="HOME=$SEED_HOME" scripts/screenshot.sh "$PICTURE" >/dev/null
+echo "captured the picture the agent reads: $(du -h "$PICTURE" | cut -f1)"
+# 3. …and re-seed with that read in the feed, through the real distiller + store.
+node scripts/screenshot-activity-image-seed.mjs "$SEED_HOME" "$PICTURE"
+
+harness_xvfb
+HARNESS_ENV="HOME=$SEED_HOME" harness_electron .
+
+CDP_PORT="$PORT" OUT="$OUT" node --input-type=module <<'EOF'
+import { run, wait } from './scripts/lib/cdp.mjs';
+import { POINTER_ECHO } from './scripts/lib/pointer-echo.mjs';
+
+// What the hover card is showing, read off the <img> the tip mounted: the URL it
+// was given and the size Chromium actually decoded it to (0x0 = it failed).
+const CARD = `JSON.stringify((() => {
+  const img = document.querySelector('.hover-tip-image img');
+  if (!img) return null;
+  const r = img.getBoundingClientRect();
+  return { src: img.currentSrc || img.src, natural: [img.naturalWidth, img.naturalHeight],
+           shown: [Math.round(r.width), Math.round(r.height)], complete: img.complete };
+})())`;
+
+await run(async (page) => {
+  await page.setViewport({ width: 1400, height: 940 });
+  await page.waitFor("document.querySelector('.task-item') !== null", { what: 'the seeded request' });
+
+  // The finished turn's activity card in the conversation, opened into the feed.
+  await page.waitFor("document.querySelector('.activity-live .activity-action') !== null", {
+    what: "the finished turn's activity row",
+  });
+  await page.clickSel('.activity-live .activity-action');
+  await page.waitFor("document.querySelectorAll('.activity-feed .act').length > 3", {
+    what: 'the feed to open',
+  });
+  await wait(700); // past the open morph
+
+  const steps = JSON.parse(
+    await page.evalJs(`JSON.stringify([...document.querySelectorAll('.activity-feed .act')]
+      .map((el) => el.textContent.replace(/\\s+/g, ' ').trim().slice(0, 72)))`),
+  );
+  steps.forEach((s) => console.log('  ·', s));
+  const badges = Number(await page.evalJs(`document.querySelectorAll('.activity-feed .act-image').length`));
+  console.log(`paths carrying a picture: ${badges}`);
+  if (badges !== 1) throw new Error(`expected exactly one path with a picture, found ${badges}`);
+  await page.shot(`${process.env.OUT.replace(/\.png$/, '')}-feed.png`, {
+    clip: await page.clipOf('.activity-sheet', { pad: 8 }),
+  });
+
+  // The pointer ring, so the hovered still says *where* the picture came up rather
+  // than leaving it floating: it echoes the real mousemove dispatched below (and
+  // is injected after the still above, which is of nothing being hovered).
+  await page.evalJs(POINTER_ECHO);
+
+  // Hover the path. Nothing is fetched until now — the <img> doesn't exist yet.
+  if (await page.evalJs(`!!document.querySelector('.hover-tip-image')`))
+    throw new Error('the picture was up before anything was hovered');
+  const at = JSON.parse(
+    await page.evalJs(`JSON.stringify((() => {
+      const r = document.querySelector('.activity-feed .act-image').getBoundingClientRect();
+      return { x: Math.round(r.left + 40), y: Math.round(r.top + r.height / 2) };
+    })())`),
+  );
+  // Arrive the way a pointer does — a couple of moves ending on the path — so the
+  // ring lands on it rather than teleporting there.
+  for (const step of [0.5, 0.8, 1]) {
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(at.x * step), y: at.y });
+    await wait(60);
+  }
+  await page.waitFor(`!!document.querySelector('.hover-tip-image img')`, { what: 'the picture' });
+  await page.waitFor(`document.querySelector('.hover-tip-image img').naturalWidth > 0`, {
+    what: 'the picture to decode',
+  });
+  await wait(300); // the tip's own 120ms fade
+
+  const card = JSON.parse(await page.evalJs(CARD));
+  console.log('hover card:', JSON.stringify(card));
+  if (!card.src.startsWith('attachment://img/')) {
+    throw new Error(`the card loaded ${card.src}, not an attachment:// URL`);
+  }
+  if (card.natural[0] < 100) throw new Error('the picture decoded to nothing');
+  if (card.shown[0] > 430) throw new Error(`the card is ${card.shown[0]}px wide, past its cap`);
+
+  // Both boxes in one frame: the tip is portaled to <body> and positioned fixed,
+  // so a clip of the sheet alone would cut off whatever hangs past its edge.
+  await page.shot(process.env.OUT, {
+    clip: await page.clipOfAll(['.activity-sheet', '.hover-tip-image'], { pad: 10 }),
+  });
+  console.log(`wrote ${process.env.OUT}`);
+});
+EOF
