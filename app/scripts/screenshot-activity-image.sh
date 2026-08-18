@@ -4,9 +4,10 @@
 #
 # Like scripts/screenshot-cast.sh next to it, this runs the REAL built app
 # (`bun run build` first) against a throwaway HOME, because the leg worth proving
-# is the one no component harness reaches: the orchestrator storing the bytes
-# Claude Code streamed, the main process serving them back over the
-# `attachment://` scheme, and Chromium decoding them into the hover card.
+# is the one no component harness reaches: the orchestrator keeping the bytes
+# Claude Code streamed in the request's own workspace, the main process serving
+# them back out of it over the `attachment://` scheme, and Chromium decoding them
+# into the hover card.
 #
 # The picture the fixture agent "read" is a real capture of the app itself, taken
 # by scripts/screenshot.sh in the first half of this script — the case the
@@ -48,7 +49,7 @@ node scripts/screenshot-activity-image-seed.mjs "$SEED_HOME"
 PICTURE="$SEED_HOME/agent-screenshot.png"
 HARNESS_ENV="HOME=$SEED_HOME" scripts/screenshot.sh "$PICTURE" >/dev/null
 echo "captured the picture the agent reads: $(du -h "$PICTURE" | cut -f1)"
-# 3. …and re-seed with that read in the feed, through the real distiller + store.
+# 3. …and re-seed with that read in the feed, through the real distiller.
 node scripts/screenshot-activity-image-seed.mjs "$SEED_HOME" "$PICTURE"
 
 harness_xvfb
@@ -122,7 +123,7 @@ await run(async (page) => {
 
   const card = JSON.parse(await page.evalJs(CARD));
   console.log('hover card:', JSON.stringify(card));
-  if (!card.src.startsWith('attachment://img/')) {
+  if (!card.src.startsWith('attachment://act/')) {
     throw new Error(`the card loaded ${card.src}, not an attachment:// URL`);
   }
   if (card.natural[0] < 100) throw new Error('the picture decoded to nothing');

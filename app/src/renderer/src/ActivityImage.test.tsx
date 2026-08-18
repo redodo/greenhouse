@@ -6,10 +6,11 @@ import type { ActivityItem } from './env';
 
 // A **visual image read** arrives as two steps — the `Read` naming the file, then
 // the result carrying the picture the model was shown (orchestrator activity.js
-// stores its bytes and stamps `image` on that result). The feed folds the two
-// into one row, so the picture hangs off the *path*, which is the row a human
-// recognises; the result step, which for a visual read says nothing else, goes.
-const SHOT = 'attachment://img/aa11bb22.png';
+// keeps its bytes in the request's workspace and stamps `image` on that result).
+// The feed folds the two into one row, so the picture hangs off the *path*, which
+// is the row a human recognises; the result step, which for a visual read says
+// nothing else, goes.
+const SHOT = 'attachment://act/a1b2c3d4/aa11bb22.png';
 const read = (file: string, ts = 1): ActivityItem => ({ kind: 'tool', tool: 'Read', text: file, ts });
 const picture = (file: string, image = SHOT): ActivityItem => ({ kind: 'result', text: file, image });
 
@@ -39,17 +40,17 @@ describe('a visual image read in the activity feed', () => {
     const items = mergeImageReads([
       read('/tmp/a.png'),
       read('/tmp/b.png'),
-      picture('/tmp/b.png', 'attachment://img/b.png'),
-      picture('/tmp/a.png', 'attachment://img/a.png'),
+      picture('/tmp/b.png', 'attachment://act/a1b2c3d4/b.png'),
+      picture('/tmp/a.png', 'attachment://act/a1b2c3d4/a.png'),
       // the same file looked at again after a change: its own picture, its own row
       read('/tmp/a.png'),
-      picture('/tmp/a.png', 'attachment://img/a2.png'),
+      picture('/tmp/a.png', 'attachment://act/a1b2c3d4/a2.png'),
     ]);
 
     expect(items.map((i) => [i.text, i.image])).toEqual([
-      ['/tmp/a.png', 'attachment://img/a.png'],
-      ['/tmp/b.png', 'attachment://img/b.png'],
-      ['/tmp/a.png', 'attachment://img/a2.png'],
+      ['/tmp/a.png', 'attachment://act/a1b2c3d4/a.png'],
+      ['/tmp/b.png', 'attachment://act/a1b2c3d4/b.png'],
+      ['/tmp/a.png', 'attachment://act/a1b2c3d4/a2.png'],
     ]);
   });
 

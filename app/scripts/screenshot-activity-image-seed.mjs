@@ -6,9 +6,9 @@
 // (orchestrator/src/activity.js) over the stream-json events a turn emits —
 // including a **visual image read**, whose `tool_result` carries the picture as
 // base64 exactly as Claude Code sends it — with the real `storeActivityImage`
-// behind it. So the PNG lands in the attachments store, and the item gets its
-// `attachment://img/<hash>.png`, through the same two functions a live turn uses;
-// the only thing replaced is Claude Code itself.
+// behind it. So the PNG lands in the request's own workspace, and the item gets
+// its `attachment://act/<taskId>/<hash>.png`, through the same two functions a
+// live turn uses; the only thing replaced is Claude Code itself.
 //
 // Usage: node scripts/screenshot-activity-image-seed.mjs <homeDir> [picture.png]
 //   Without a picture it seeds just the DB (so the app can be screenshotted for
@@ -25,12 +25,10 @@ if (!home) {
   process.exit(1);
 }
 const dir = path.join(home, '.greenhouse');
-const attachments = path.join(dir, 'attachments');
 const REPO = path.resolve(import.meta.dirname, '..', '..');
-const TASK = 'task-actimg';
+const TASK = 'ac71a9e0'; // shaped like a real request id: that is the URL's first half
 const TURN = 'turn-actimg';
 const workspace = path.join(dir, 'tasks', TASK);
-fs.mkdirSync(attachments, { recursive: true });
 fs.mkdirSync(workspace, { recursive: true });
 
 const now = Date.parse('2026-08-18T14:20:00Z');
@@ -129,7 +127,7 @@ events.push(
   toolResult('t9', '[task/f2031550 1a2b3c4] app: show a visual image read on hover of its path\n 7 files changed, 214 insertions(+), 9 deletions(-)'),
 );
 
-const ctx = distillCtx({ saveImage: (data, mime) => storeActivityImage(data, mime, attachments) });
+const ctx = distillCtx({ saveImage: (data, mime) => storeActivityImage(data, mime, workspace, TASK) });
 const items = [];
 for (const ev of events) {
   for (const item of distillEvent(ev, ctx)) {

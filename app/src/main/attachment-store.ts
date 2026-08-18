@@ -12,6 +12,12 @@ import { resolveHomeDir } from './home-dir';
 export const attachmentsDir =
   process.env.GREENHOUSE_ATTACHMENTS_DIR || path.join(resolveHomeDir(), 'attachments');
 
+// Where each request's workspace lives — the orchestrator's `config.tasksRoot`,
+// same default and same override so the two cannot drift apart. Exactly one kind
+// of file under it is ever served: the pictures a **visual image read** kept
+// (see activityImageDir below).
+export const tasksRoot = process.env.GREENHOUSE_TASKS_ROOT || path.join(resolveHomeDir(), 'tasks');
+
 // What the `attachment:` protocol handler serves each stored file as. The media
 // types are here for the same reason the image ones are — a player takes the URL
 // as a `src` and reads the type off the response (`<video>`/`<audio>` in
@@ -29,8 +35,30 @@ export const ATTACHMENT_MIME: Record<string, string> = {
   '.wav': 'audio/wav',
 };
 
-// Resolve an `attachment://<kind>/<name>` URL to the file it names in the store,
-// or null if it doesn't name one. A name is only ever hex-and-dashes plus an
+// A **visual image read**'s picture — `attachment://act/<taskId>/<sha256>.<ext>`
+// — is the one attachment that is NOT in the store: the orchestrator keeps it in
+// that request's own workspace, so Adopt/Merge wipe it with everything else
+// rather than the install collecting a screenshot per read forever (orchestrator
+// attachments.js's storeActivityImage). It rides the same privileged scheme so
+// the renderer still just puts the URL in an <img>; only which directory the
+// name is resolved in differs, which is what this answers.
+//
+// The request id is checked rather than trusted, like the name: an id shape with
+// no dot and no separator in it, so it can name a directory under tasksRoot and
+// nothing else. (`attachmentFile` then applies the same containment check it
+// applies to the store.)
+const ACTIVITY_BUCKET = 'act';
+const TASK_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+function activityImageDir(u: URL): string | null {
+  const [taskId, name, ...rest] = u.pathname.replace(/^\//, '').split('/');
+  if (rest.length || !name || !TASK_ID_RE.test(taskId || '')) return null;
+  return path.join(tasksRoot, taskId, 'activity-images');
+}
+
+// Resolve an `attachment://<kind>/<name>` URL to the file it names — in the
+// store, or (the bucket above) in the workspace of the request it belongs to —
+// or null if it names neither. A name is only ever hex-and-dashes plus an
 // extension — a uuid for anything copied out of a container or saved by the
 // human, a content hash for a picture the agent *looked at* (the orchestrator's
 // storeActivityImage) — so require exactly that shape (`allow` narrows the
@@ -39,15 +67,21 @@ export const ATTACHMENT_MIME: Record<string, string> = {
 // `../` and basename() strips any leading path; the containment check is the
 // explicit guarantee.)
 export function attachmentFile(url: string, allow = /^[a-f0-9-]+\.[a-z0-9]+$/i): string | null {
-  let name: string;
+  let u: URL;
   try {
-    name = path.basename(new URL(url).pathname);
+    u = new URL(url);
   } catch {
     return null;
   }
+  // One bucket does not live in the store at all (activityImageDir): a picture
+  // the agent *looked at* is kept with the request that read it and dies with
+  // it. Everything else resolves in the store, as it always did.
+  const dir = u.hostname === ACTIVITY_BUCKET ? activityImageDir(u) : attachmentsDir;
+  if (!dir) return null;
+  const name = path.basename(u.pathname);
   if (!allow.test(name)) return null;
-  const file = path.join(attachmentsDir, name);
-  if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) return null;
+  const file = path.join(dir, name);
+  if (path.dirname(path.resolve(file)) !== path.resolve(dir)) return null;
   return file;
 }
 
@@ -118,10 +152,10 @@ export function parseRange(
 
 // The bytes behind an <img> in the app, for the context menu's "Save image as…".
 // The two schemes the renderer's img-src CSP allows are the only ones that can
-// be here: an agent's copied-out attachment (read back off disk) and a human's
-// pasted screenshot (decoded from the inline data: URI). Anything else — an
-// http(s) image is never even rendered (markdown.tsx) — yields null, and the
-// menu leaves the entry out.
+// be here: an `attachment://` URL (read back off disk, wherever attachmentFile
+// resolves it) and a human's pasted screenshot (decoded from the inline data:
+// URI). Anything else — an http(s) image is never even rendered (markdown.tsx)
+// — yields null, and the menu leaves the entry out.
 const DATA_IMAGE = /^data:image\/([a-zA-Z0-9.+-]+);base64,(.*)$/s;
 
 export async function imageBytes(src: string): Promise<{ data: Buffer; ext: string } | null> {

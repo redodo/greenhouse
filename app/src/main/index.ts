@@ -748,11 +748,13 @@ app.whenReady().then(async () => {
   // bundle), so set it explicitly for dev/unpackaged runs.
   app.dock?.setIcon(icon);
 
-  // Serve attachment://img/<name> from the attachments store (attachmentFile
-  // above is what keeps `<name>` from escaping it), streamed off disk and
-  // honouring a byte range — which is what an audio/video attachment's player
-  // needs to know a clip's duration and to seek in it (parseRange). An <img>
-  // never sends a Range and just gets the whole file, as it always did.
+  // Serve attachment://<bucket>/<name> off disk — out of the attachments store,
+  // or out of a request's workspace for the one bucket kept there (attachmentFile
+  // resolves either, and is what keeps a URL from escaping what it resolved to),
+  // streamed and honouring a byte range — which is what an audio/video
+  // attachment's player needs to know a clip's duration and to seek in it
+  // (parseRange). An <img> never sends a Range and just gets the whole file, as
+  // it always did.
   protocol.handle('attachment', async (request) => {
     try {
       const file = attachmentFile(request.url);

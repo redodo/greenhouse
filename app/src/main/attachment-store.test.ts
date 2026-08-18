@@ -9,13 +9,18 @@ import { beforeAll, describe, expect, it } from 'vitest';
 let store: typeof import('./attachment-store');
 let dir: string;
 
+let tasks: string;
+
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-attach-'));
+  tasks = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-tasks-'));
   process.env.GREENHOUSE_ATTACHMENTS_DIR = dir;
+  process.env.GREENHOUSE_TASKS_ROOT = tasks;
   store = await import('./attachment-store');
 });
 
 const uuid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const shot = 'a'.repeat(64); // a picture's name is its content hash
 
 describe('attachmentFile', () => {
   it('resolves a <uuid>.<ext> name into the store', () => {
@@ -38,6 +43,41 @@ describe('attachmentFile', () => {
     const docs = /^[a-f0-9-]+\.(md|markdown|excalidraw)$/i;
     expect(store.attachmentFile(`attachment://doc/${uuid}.md`, docs)).not.toBeNull();
     expect(store.attachmentFile(`attachment://img/${uuid}.png`, docs)).toBeNull();
+  });
+});
+
+// The `act` bucket is the one attachment that is NOT in the store: a picture the
+// agent *looked at* lives in the workspace of the request that read it, so
+// Adopt/Merge wipe it along with the clone instead of the install keeping a
+// screenshot per read for good (orchestrator attachments.js).
+describe('attachmentFile, for a visual image read', () => {
+  it("resolves it under that request's workspace, not the store", () => {
+    expect(store.attachmentFile(`attachment://act/a1b2c3d4/${shot}.png`)).toBe(
+      path.join(tasks, 'a1b2c3d4', 'activity-images', `${shot}.png`),
+    );
+  });
+
+  it('refuses anything but a request id and a name', () => {
+    for (const url of [
+      `attachment://act/a1b2c3d4/nested/${shot}.png`,
+      `attachment://act/a1b2.c3d4/${shot}.png`,
+      `attachment://act/${shot}.png`, // no request at all
+      'attachment://act/a1b2c3d4/',
+    ]) {
+      expect(store.attachmentFile(url), url).toBeNull();
+    }
+  });
+
+  it('cannot be walked out of the tasks root', () => {
+    // URL parsing collapses `../` before any of this reads it, and neither
+    // segment may hold a separator — so the worst a crafted URL reaches is a
+    // request directory that does not exist.
+    const file = store.attachmentFile(`attachment://act/../../etc/${shot}.png`);
+    expect(file?.startsWith(path.join(tasks, path.sep))).toBe(true);
+  });
+
+  it('leaves every other bucket in the store', () => {
+    expect(store.attachmentFile(`attachment://img/${uuid}.png`)).toBe(path.join(dir, `${uuid}.png`));
   });
 });
 
