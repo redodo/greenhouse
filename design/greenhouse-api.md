@@ -89,6 +89,15 @@ activity peek box renders (`orchestrator/src/activity.js`), newest last:
 `limit` defaults to 12 and is capped at 200: this is a tail, not a log — an
 unbounded one would put a task's entire tool log on a socket.
 
+A **visual image read** — the agent looking at a screenshot or a frame rather than
+reading a file — is the one step whose result is a picture instead of text, and its
+`text` is the path of the picture (it used to be the empty string, which is what a
+result with no text distills to). The app shows that picture on the path; a client
+here gets the path only. Handing over the bytes as well would be a contract
+change either way it could be done — a field carrying them inline, or a verb
+reading the store — and one of them collides with §5's "no verb taking or
+returning a filesystem path", so it is a question rather than a default.
+
 ### Streaming with `watch`
 
 Every other verb *samples*; `watch` **follows**. A client that calls it keeps its

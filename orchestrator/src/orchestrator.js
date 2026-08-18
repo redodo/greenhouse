@@ -73,13 +73,14 @@ import {
   baseRemote,
 } from './git.js';
 import { countTree } from './scc.js';
-import { distillEvent, distillLog } from './activity.js';
+import { distillCtx, distillEvent, distillLog } from './activity.js';
 import {
   ATTACHMENT_SCHEME,
   extractAttachments,
   extractPoster,
   extractWidget,
   mountEmbeddedAttachments,
+  storeActivityImage,
 } from './attachments.js';
 import { buildRequestIndex, excerpt } from './request-index.js';
 import {
@@ -4351,6 +4352,16 @@ export class Orchestrator extends EventEmitter {
       // stream distilled activity to the UI as the agent works; host-stamp each
       // event and persist it so timestamps survive reloads/backfill.
       const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
+      // The distiller's state for this turn (activity.js): what pairs a **visual
+      // image read**'s two halves, and where the picture it carries is kept. The
+      // bytes arrive in the stream itself — nothing is copied out of the
+      // container for this — but they have to leave the stream log, which the
+      // workspace takes with it on Adopt/Merge, for the store the renderer can
+      // load from.
+      const distill = distillCtx({
+        saveImage: (data, mediaType) =>
+          storeActivityImage(data, mediaType, this.config.attachmentsDir),
+      });
 
       // Reuse this task's long-lived session if it's still alive (the frozen
       // process from its previous turn); otherwise the loop below spawns a
@@ -4458,7 +4469,7 @@ export class Orchestrator extends EventEmitter {
           if (session) session.lastCost = total;
           if (delta > 0) addUsage({}, delta);
         }
-        for (const base of distillEvent(ev)) {
+        for (const base of distillEvent(ev, distill)) {
           // stamp the turn so the UI can attach this activity to the agent's
           // conversation reply for that turn
           const item = { ...base, ts: now(), turn: turn.id };

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { git } from './git.js';
 
 // mcp-contract.md §7: an agent attaches a screenshot by saving it to a file and
@@ -33,6 +33,12 @@ const EXT_MIME = {
   // data: CSP blocks any network access regardless.
   '.svg': 'image/svg+xml',
 };
+// The same table read the other way, for the two places that start from a MIME
+// type rather than from a filename: a human's inline `data:image/...` screenshot
+// (mountEmbeddedAttachments) and a visual image read's `image` content block
+// (storeActivityImage). `.jpeg` is what an `image/jpeg` becomes; both spellings
+// resolve back to it above.
+const MIME_EXT = Object.fromEntries(Object.entries(EXT_MIME).map(([ext, mime]) => [mime, ext]));
 
 // **Media** (mcp-contract.md §7): an audio or video file the agent saved in its
 // container — a screen recording of the change, a clip of whatever the project
@@ -171,6 +177,47 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
     /* stat failure is non-fatal — the file was written, keep the reference */
   }
   return { url: `${ATTACHMENT_SCHEME}://${bucket}/${name}` };
+}
+
+// A **visual image read**: the agent pointed its own `Read` tool at a picture —
+// a screenshot it just captured, a rendered frame, a diagram — and Claude Code
+// answered the call with an `image` content block instead of text, carrying the
+// exact bytes it showed the model (activity.js's 'user' branch finds it). So
+// unlike everything above, nothing has to be copied *out* of the container:
+// the bytes are already in the stream the orchestrator is parsing line by line,
+// and this only has to put them somewhere the renderer can load them from.
+//
+// That somewhere is the same store, because the feed outlives the container: the
+// item is snapshotted into the DB (`activity_log`) and the workspace is wiped on
+// Adopt/Merge, so an image left in the stream log would go with it.
+//
+// It is **content-addressed** rather than given a uuid, which is what keeps a
+// feature that fires on every read from growing the store per read: an agent
+// looking at the same screenshot after each tweak, a re-run turn, a re-distilled
+// log all resolve to the one file. The name still matches the `<hex>.<ext>` shape
+// the store serves (main/attachment-store.ts), so nothing app-side needs to know
+// this bucket is filled a second way.
+//
+// Returns the `attachment://img/…` URL, or null for anything unusable (an
+// unknown media type, undecodable base64, a write that failed) — a step without
+// its picture is the fallback, never a failed turn.
+const ACTIVITY_IMAGE_MAX_BYTES = 8 * 1024 * 1024; // safety net: Claude Code's own read limit is well under this
+export function storeActivityImage(base64, mediaType, attachmentsDir) {
+  if (!base64 || !attachmentsDir) return null;
+  const ext = MIME_EXT[String(mediaType || '').toLowerCase()];
+  if (!ext) return null;
+  const buf = Buffer.from(String(base64), 'base64');
+  if (!buf.length || buf.length > ACTIVITY_IMAGE_MAX_BYTES) return null;
+  const name = `${createHash('sha256').update(buf).digest('hex')}${ext}`;
+  const dest = path.join(attachmentsDir, name);
+  try {
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    // Content-addressed, so a file that is already there is already right.
+    if (!fs.existsSync(dest)) fs.writeFileSync(dest, buf);
+  } catch {
+    return null;
+  }
+  return `${ATTACHMENT_SCHEME}://img/${name}`;
 }
 
 // Rewrite every Markdown image in `text` that points at a container file: copy
@@ -327,7 +374,6 @@ const FILE_STORE_RE = /\[([^\]]*)\]\((attachment:\/\/file\/[^)\s]+)\)/gi;
 // mint them). Enforce that before reading, so a crafted src can't traverse out
 // of the store.
 const STORE_NAME_RE = /^[a-f0-9-]+\.[a-z0-9]+$/i;
-const MIME_EXT = Object.fromEntries(Object.entries(EXT_MIME).map(([ext, mime]) => [mime, ext]));
 const REVIEW_ATTACHMENTS_DIR = path.join('.agent', 'review-attachments');
 
 export function mountEmbeddedAttachments(text, repoRoot, keyPrefix, attachmentsDir) {

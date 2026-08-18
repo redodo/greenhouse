@@ -99,6 +99,14 @@ const WATCH_QUEUE_BYTES = 1_000_000;
  * Shared by `request_activity` and the stream's `activity` frame on purpose — a
  * client renders one feed out of both, so the tail and the live steps must be the
  * same shape.
+ *
+ * A step's `image` is deliberately **not** among them. When the agent looks at a
+ * picture, the item carries where its bytes were stored — an `attachment://` URL,
+ * which resolves inside the app and nowhere else, i.e. a filesystem path in
+ * disguise, and §5 answers no verb with one. The step still *names* the file it
+ * looked at (`text`), where it used to be blank; handing a client the picture
+ * itself is a contract question (a field carrying it inline? a verb reading the
+ * store?), so it is asked rather than assumed — design/greenhouse-api.md §3.
  */
 function stepView(it) {
   return {
