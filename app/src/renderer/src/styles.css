@@ -1216,6 +1216,7 @@ samp {
   color: var(--muted);
   user-select: none;
 }
+
 .rail-item {
   position: relative;
   display: flex;

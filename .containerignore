@@ -1,0 +1,11 @@
+# What a container build has no use for from this tree.
+#
+# A Live Revision's build context is the revision itself
+# (design/live-revision-spike.md), so on that path these paths are absent anyway.
+# Building the same Containerfile by hand from a working checkout is the case this
+# file is for: sending a built tree makes the build slower and the image bigger
+# while the image builds its own.
+.git
+app/node_modules
+app/out
+orchestrator/node_modules
