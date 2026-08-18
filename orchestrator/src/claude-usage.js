@@ -24,6 +24,8 @@ const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 // won't hit this; usageForAccounts() prefers one when present. Surface the
 // setup-token case plainly instead of a raw HTTP dump; UsageBars.tsx matches
 // this exact string to render it without the generic wrapper.
+import { defaultAccountId } from './accounts.js';
+
 export const SCOPE_ERROR =
   'Usage limits require a full account login (not available with a setup-token)';
 
@@ -146,15 +148,17 @@ export async function accessTokenFor(account, { onRefreshed } = {}) {
 // Which of the configured accounts to ask about the limits: *every* 'login'
 // account, since each is its own subscription with its own limits and the UI
 // shows them side by side — and they're the only kind that can actually return
-// real numbers (see SCOPE_ERROR). If there are none, the first account (same
-// "first account" convention as getTokenStatus()/tokenForTask(), just
-// lower-priority here than a login account): a setup-token-only setup still
-// hits SCOPE_ERROR, which is the correct, honest outcome, and showing that once
-// beats repeating it per account. Empty when there are no accounts at all.
+// real numbers (see SCOPE_ERROR). If there are none, the default account (the
+// same one getTokenStatus()/tokenForTask() answer with, just lower-priority
+// here than a login account): a setup-token-only setup still hits SCOPE_ERROR,
+// which is the correct, honest outcome, and showing that once beats repeating
+// it per account. Empty when there are no accounts at all.
 export function usageAccounts(accounts) {
   const logins = accounts.filter((a) => a.type === 'login');
   if (logins.length) return logins;
-  return accounts.length ? [accounts[0]] : [];
+  const id = defaultAccountId(accounts);
+  const fallback = accounts.find((a) => a.id === id) || accounts[0];
+  return fallback ? [fallback] : [];
 }
 
 // Fetch one account's limits. `previous` is the caller's last-known usage (or

@@ -22,7 +22,14 @@ import {
   extractToken,
   extractUrl,
 } from './token.js';
-import { readAccounts, writeAccounts, newAccountId, publicAccount } from './accounts.js';
+import {
+  readAccounts,
+  writeAccounts,
+  newAccountId,
+  publicAccount,
+  isRunnable,
+  defaultAccountId,
+} from './accounts.js';
 import { usageAccounts, usageForAccount } from './claude-usage.js';
 import { fetchLatestClaudeVersion } from './claude-version.js';
 import { readSettings, writeSettings } from './settings.js';
@@ -4003,7 +4010,8 @@ export class Orchestrator extends EventEmitter {
   }
 
   listAccounts() {
-    return this.accounts.map(publicAccount);
+    const defaultId = defaultAccountId(this.accounts);
+    return this.accounts.map((a) => publicAccount(a, defaultId));
   }
 
   // The raw token a task should run under: its selected account if set (and
@@ -4012,23 +4020,28 @@ export class Orchestrator extends EventEmitter {
   // beginLogin) — its broader-than-inference scope has no business inside a
   // sandboxed container, so it's skipped here even if explicitly selected.
   tokenForTask(task) {
-    const runnable = (a) => (a.type || 'setup-token') === 'setup-token';
     if (task && task.account_id) {
       const a = this.accounts.find((x) => x.id === task.account_id);
-      if (a && runnable(a)) return a.token;
+      if (a && isRunnable(a)) return a.token;
       // account was removed, or isn't runnable — fall back to the default so
       // the task can still run rather than hard-failing.
     }
-    const def = this.accounts.find(runnable);
-    return def ? def.token : '';
+    return this.defaultAccount()?.token || '';
+  }
+
+  // The runnable account a task without one of its own runs under — the human's
+  // pick (setDefaultAccount) or the first runnable one. Undefined when none.
+  defaultAccount() {
+    const id = defaultAccountId(this.accounts);
+    return this.accounts.find((a) => a.id === id);
   }
 
   // Backward-compatible single-token status (App's "no token → tasks can't
-  // run" banner): reports the first runnable (setup-token) account — a
+  // run" banner): reports the default runnable (setup-token) account — a
   // 'login'-only setup correctly still shows "no token", since tasks can't
   // run under one (see tokenForTask).
   getTokenStatus() {
-    const a = this.accounts.find((x) => (x.type || 'setup-token') === 'setup-token');
+    const a = this.defaultAccount();
     if (!a) return { present: false };
     const p = publicAccount(a);
     return { present: true, validPrefix: p.validPrefix, prefix: p.prefix, length: p.length, savedAt: p.savedAt };
@@ -4050,6 +4063,31 @@ export class Orchestrator extends EventEmitter {
 
   removeAccount({ id }) {
     this.accounts = this.accounts.filter((a) => a.id !== id);
+    this.persistAccounts();
+    return this.listAccounts();
+  }
+
+  // Rename an account (either kind). The label is all that changes — tasks
+  // reference accounts by id, so nothing that picked this one is disturbed.
+  renameAccount({ id, label }) {
+    const a = this.accounts.find((x) => x.id === id);
+    if (!a) throw new Error(`no such account: ${id}`);
+    a.label = String(label || '').trim() || 'Untitled';
+    this.persistAccounts();
+    return this.listAccounts();
+  }
+
+  // Pick which account tasks run under when they name none. Only a runnable
+  // (setup-token) account can be it — a 'login' account can't run a task at
+  // all, so offering it as the fallback would be a silently-overridden choice.
+  setDefaultAccount({ id }) {
+    const target = this.accounts.find((x) => x.id === id);
+    if (!target) throw new Error(`no such account: ${id}`);
+    if (!isRunnable(target)) throw new Error('a full-login account cannot run tasks');
+    for (const a of this.accounts) {
+      if (a === target) a.default = true;
+      else delete a.default;
+    }
     this.persistAccounts();
     return this.listAccounts();
   }

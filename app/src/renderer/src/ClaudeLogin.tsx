@@ -14,6 +14,8 @@ import type { Account } from './env';
 // widget (UsageBars.tsx) can show real numbers instead of claude-usage.js's
 // SCOPE_ERROR message, but is never offered to a task (its broader-than-
 // inference scope has no business inside a sandboxed container).
+// Both kinds can be renamed here, and one setup-token account is the default a
+// request runs under when it picks none (accounts.js's defaultAccountId).
 export default function ClaudeLogin(): React.ReactElement {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [phase, setPhase] = useState<string>('idle'); // idle|started|url|done|failed
@@ -86,9 +88,6 @@ export default function ClaudeLogin(): React.ReactElement {
     await window.api.removeAccount(id);
   };
 
-  const ago = (savedAt?: number) =>
-    savedAt ? `${Math.round((Date.now() - savedAt) / 60000)} min ago` : '';
-
   return (
     <>
       <label className="field-label">Accounts</label>
@@ -97,20 +96,7 @@ export default function ClaudeLogin(): React.ReactElement {
           <span className="warn">⚠ no accounts configured — add one below</span>
         ) : (
           accounts.map((a) => (
-            <div className="account-row" key={a.id}>
-              {a.type === 'login' ? (
-                <span className="ok">
-                  ✓ <b>{a.label}</b> (full login, saved {ago(a.savedAt)})
-                </span>
-              ) : (
-                <span className={a.validPrefix ? 'ok' : 'warn'}>
-                  {a.validPrefix ? '✓' : '⚠'} <b>{a.label}</b> ({a.prefix}…, saved {ago(a.savedAt)})
-                </span>
-              )}
-              <button title="Remove account" onClick={() => remove(a.id)}>
-                ✕
-              </button>
-            </div>
+            <AccountRow key={a.id} account={a} onRemove={() => remove(a.id)} />
           ))
         )}
       </div>
@@ -191,5 +177,85 @@ export default function ClaudeLogin(): React.ReactElement {
 
       {loginNote && <p className={loginPhase === 'failed' ? 'note err' : 'note'}>{loginNote}</p>}
     </>
+  );
+}
+
+const ago = (savedAt?: number) =>
+  savedAt ? `${Math.round((Date.now() - savedAt) / 60000)} min ago` : '';
+
+// One configured account: its kind and freshness, and the three things that can
+// be done to it — rename (either kind), make it the default requests run under
+// (setup-token accounts only, since a 'login' one can't run a task at all), and
+// remove. Renaming is inline: the label becomes an input, Enter/blur saves,
+// Escape puts it back.
+function AccountRow({
+  account: a,
+  onRemove,
+}: {
+  account: Account;
+  onRemove: () => void;
+}): React.ReactElement {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(a.label);
+
+  const startEdit = () => {
+    setDraft(a.label);
+    setEditing(true);
+  };
+
+  const save = async () => {
+    if (!editing) return; // blur after Escape, or after Enter already saved
+    setEditing(false);
+    const next = draft.trim();
+    if (next && next !== a.label) await window.api.renameAccount(a.id, next);
+  };
+
+  return (
+    <div className="account-row">
+      {editing ? (
+        <input
+          className="account-rename"
+          autoFocus
+          aria-label={`Rename ${a.label}`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+            else if (e.key === 'Escape') setEditing(false);
+          }}
+        />
+      ) : a.type === 'login' ? (
+        <span className="ok">
+          ✓ <b>{a.label}</b> (full login, saved {ago(a.savedAt)})
+        </span>
+      ) : (
+        <span className={a.validPrefix ? 'ok' : 'warn'}>
+          {a.validPrefix ? '✓' : '⚠'} <b>{a.label}</b> ({a.prefix}…, saved {ago(a.savedAt)})
+        </span>
+      )}
+      <div className="account-row-actions">
+        {a.type !== 'login' &&
+          (a.isDefault ? (
+            <span className="account-default" title="Requests that don’t pick an account use this one">
+              default
+            </span>
+          ) : (
+            <button
+              className="account-make-default"
+              title="Use this account for requests that don’t pick one"
+              onClick={() => window.api.setDefaultAccount(a.id)}
+            >
+              Make default
+            </button>
+          ))}
+        <button title="Rename account" onClick={startEdit}>
+          ✎
+        </button>
+        <button title="Remove account" onClick={onRemove}>
+          ✕
+        </button>
+      </div>
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import CommentBox from './comment-box';
 import { useAttachments } from './attachments';
 import { playActionSound } from './sounds';
 import ConfirmDialog from './confirm-dialog';
+import { defaultAccountSuffix } from './accounts';
 
 // Base-branch input: autocompletes against the branches of whatever repo is
 // currently entered in the host path field. Needs the path first — until it
@@ -324,7 +325,7 @@ export default function NewRequestWindow({
               className={accountId === '' ? 'active' : ''}
               onClick={() => setAccountId('')}
             >
-              Default{config.accounts[0] ? ` (${config.accounts[0].label})` : ''}
+              Default{defaultAccountSuffix(config.accounts)}
             </button>
             {config.accounts.map((a) => (
               <button

@@ -9,6 +9,8 @@ function installApi(accounts: Account[]) {
   let emit: ((evt: { name: string; data: any }) => void) | null = null;
   const api = {
     listAccounts: vi.fn().mockResolvedValue(accounts),
+    renameAccount: vi.fn().mockResolvedValue(accounts),
+    setDefaultAccount: vi.fn().mockResolvedValue(accounts),
     beginTokenSetup: vi.fn().mockResolvedValue({ started: true }),
     beginLogin: vi.fn().mockResolvedValue({ started: true }),
     addAccount: vi.fn().mockResolvedValue(accounts),
@@ -27,8 +29,8 @@ function installApi(accounts: Account[]) {
 describe('ClaudeLogin — sign in for real usage data', () => {
   it('renders a login-type account distinctly from a setup-token account', async () => {
     installApi([
-      { id: 'a1', label: 'Personal', type: 'setup-token', present: true, validPrefix: true, prefix: 'sk-ant-oat01-a', savedAt: Date.now() },
-      { id: 'a2', label: 'Work', type: 'login', present: true, scopes: ['user:profile'], savedAt: Date.now() },
+      { id: 'a1', label: 'Personal', type: 'setup-token', isDefault: true, present: true, validPrefix: true, prefix: 'sk-ant-oat01-a', savedAt: Date.now() },
+      { id: 'a2', label: 'Work', type: 'login', isDefault: false, present: true, scopes: ['user:profile'], savedAt: Date.now() },
     ]);
     render(<ClaudeLogin />);
 
@@ -59,5 +61,58 @@ describe('ClaudeLogin — sign in for real usage data', () => {
 
     fire('login:setup', { phase: 'failed', error: 'login expired — sign in again' });
     expect(await screen.findByText('login expired — sign in again')).toBeInTheDocument();
+  });
+});
+
+describe('ClaudeLogin — renaming and the default account', () => {
+  const twoTokens: Account[] = [
+    { id: 'a1', label: 'Personal', type: 'setup-token', isDefault: true, present: true, validPrefix: true, prefix: 'sk-ant-oat01-a', savedAt: Date.now() },
+    { id: 'a2', label: 'Work', type: 'setup-token', isDefault: false, present: true, validPrefix: true, prefix: 'sk-ant-oat01-b', savedAt: Date.now() },
+  ];
+
+  it('renames an account inline', async () => {
+    const { api } = installApi(twoTokens);
+    render(<ClaudeLogin />);
+
+    await userEvent.click((await screen.findAllByTitle('Rename account'))[1]);
+    const input = screen.getByLabelText('Rename Work');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Work laptop{Enter}');
+
+    expect(api.renameAccount).toHaveBeenCalledWith('a2', 'Work laptop');
+  });
+
+  it('leaves the label alone when the rename is cancelled with Escape', async () => {
+    const { api } = installApi(twoTokens);
+    render(<ClaudeLogin />);
+
+    await userEvent.click((await screen.findAllByTitle('Rename account'))[1]);
+    const input = screen.getByLabelText('Rename Work');
+    await userEvent.type(input, ' laptop{Escape}');
+
+    expect(api.renameAccount).not.toHaveBeenCalled();
+    expect(screen.getByText('Work')).toBeInTheDocument();
+  });
+
+  it('marks the default account and lets another be made the default', async () => {
+    const { api } = installApi(twoTokens);
+    render(<ClaudeLogin />);
+
+    expect(await screen.findByText('default')).toBeInTheDocument();
+    const make = screen.getAllByRole('button', { name: 'Make default' });
+    expect(make).toHaveLength(1); // only the one that isn't already
+    await userEvent.click(make[0]);
+
+    expect(api.setDefaultAccount).toHaveBeenCalledWith('a2');
+  });
+
+  it('offers no default button for a full-login account, which cannot run tasks', async () => {
+    installApi([
+      { id: 'a2', label: 'Work', type: 'login', isDefault: false, present: true, scopes: ['user:profile'], savedAt: Date.now() },
+    ]);
+    render(<ClaudeLogin />);
+
+    expect(await screen.findByTitle('Rename account')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make default' })).toBeNull();
   });
 });

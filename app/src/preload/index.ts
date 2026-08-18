@@ -468,6 +468,10 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'addAccount', { label, token }),
   removeAccount: (id: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'removeAccount', { id }),
+  renameAccount: (id: string, label: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'renameAccount', { id, label }),
+  setDefaultAccount: (id: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'setDefaultAccount', { id }),
   usageStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'usageStatus', {}),
   refreshUsage: () => ipcRenderer.invoke('orchestrator:cmd', 'refreshUsage', {}),
   claudeUpdateStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'claudeUpdateStatus', {}),

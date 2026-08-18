@@ -5378,6 +5378,34 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: none;
   cursor: pointer;
 }
+.account-row-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* The default badge and the button that makes another account it read as the
+   same small pill, so the row doesn't shift when the default moves. */
+.account-default,
+.account-row button.account-make-default {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.account-default {
+  color: var(--text);
+  background: var(--panel2);
+}
+.account-row button.account-make-default:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+.account-rename {
+  flex: 1;
+  min-width: 0;
+}
 .account-add-head {
   margin: 16px 0 4px;
   font-size: 13px;

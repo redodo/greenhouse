@@ -47,6 +47,7 @@ import { saveComposerDraft } from './composer-draft';
 import ConversationComposer from './ConversationComposer';
 import ConfirmDialog from './confirm-dialog';
 import { useActionError, type ActionError } from './action-error';
+import { defaultAccount } from './accounts';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -947,7 +948,7 @@ export default function RequestDetail({
     window.api.getConfig().then((c) => setAccounts(c.accounts));
   }, []);
   const accountLabel = accounts.length
-    ? (accounts.find((a) => a.id === task.account_id) ?? accounts[0])?.label
+    ? (accounts.find((a) => a.id === task.account_id) ?? defaultAccount(accounts))?.label
     : null;
 
   // Fetched for the base-branch editor's branch autocomplete (it needs the

@@ -6,6 +6,7 @@ import { splitAttachments, useAttachments } from './attachments';
 import { parseContextDirs } from './drafts';
 import { playActionSound } from './sounds';
 import ConfirmDialog from './confirm-dialog';
+import { defaultAccountSuffix } from './accounts';
 
 // Base-branch input with branch autocomplete against the project's repo. Same
 // widget as NewRequestWindow's, kept local to each compose surface (the two
@@ -449,7 +450,7 @@ export default function DraftDetail({
                 save({ accountId: '' });
               }}
             >
-              Default{config.accounts[0] ? ` (${config.accounts[0].label})` : ''}
+              Default{defaultAccountSuffix(config.accounts)}
             </button>
             {config.accounts.map((a) => (
               <button

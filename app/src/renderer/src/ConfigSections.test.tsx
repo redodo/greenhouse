@@ -40,6 +40,7 @@ describe('Configuration sections', () => {
         id: 'a1',
         label: 'Personal',
         type: 'setup-token',
+        isDefault: true,
         present: true,
         validPrefix: true,
         prefix: 'sk-ant-oat01-a',

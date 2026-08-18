@@ -54,6 +54,9 @@ export type Account = {
   id: string;
   label: string;
   type: 'setup-token' | 'login';
+  // The setup-token account a request runs under when it names none — the
+  // human's pick, else the first one. Never true for a 'login' account.
+  isDefault: boolean;
   present: boolean;
   validPrefix?: boolean;
   prefix?: string;
@@ -980,6 +983,8 @@ declare global {
       listAccounts(): Promise<Account[]>;
       addAccount(label: string, token: string): Promise<Account[]>;
       removeAccount(id: string): Promise<Account[]>;
+      renameAccount(id: string, label: string): Promise<Account[]>;
+      setDefaultAccount(id: string): Promise<Account[]>;
       usageStatus(): Promise<AccountUsage[] | null>;
       refreshUsage(): Promise<AccountUsage[]>;
       claudeUpdateStatus(): Promise<ClaudeUpdateStatus>;
