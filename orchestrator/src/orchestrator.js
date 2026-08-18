@@ -27,7 +27,7 @@ import { usageAccount, usageForAccount } from './claude-usage.js';
 import { fetchLatestClaudeVersion } from './claude-version.js';
 import { readSettings, writeSettings } from './settings.js';
 import { readChecksConfig, hasChecksConfig } from './checks.js';
-import { modelDisplayName } from './model-name.js';
+import { modelDisplayName, FAST_MODE_MODEL, claudeModelArgs } from './model-name.js';
 import {
   git,
   structuredDiff,
@@ -1765,7 +1765,7 @@ export class Orchestrator extends EventEmitter {
   getConfig() {
     return {
       defaultModel: readClaudeDefaultModel(),
-      models: ['opus', 'sonnet', 'haiku', 'fable'],
+      models: ['opus', 'sonnet', 'haiku', 'fable', FAST_MODE_MODEL],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       defaultMaxConcurrent: this.config.maxConcurrent,
       // How many cores the host has, so the CPU-allowance field can say what
@@ -4240,7 +4240,7 @@ export class Orchestrator extends EventEmitter {
         'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', t.container,
         'claude', '-p',
         ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
-        ...(t.model ? ['--model', t.model] : []),
+        ...claudeModelArgs(t.model),
         ...(t.effort ? ['--effort', t.effort] : []),
         '--input-format', 'stream-json',
         '--output-format', 'stream-json', '--verbose',

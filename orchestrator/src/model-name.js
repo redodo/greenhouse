@@ -35,3 +35,18 @@ export function modelDisplayName(modelId) {
   const name = family[0].toUpperCase() + family.slice(1);
   return ['Claude', name, version].filter(Boolean).join(' ');
 }
+
+// A task's `model` field isn't always a bare Claude Code alias/id: this one
+// value stands for 'opus' with `/fast` mode's setting pre-enabled (Opus-only —
+// see CLAUDE.md). It's offered as its own entry in the model picker rather
+// than a separate toggle, since a task's model is a one-shot choice made at
+// creation time with no later UI to flip it. Translates a stored `model` into
+// the `claude` CLI args that actually produce it.
+export const FAST_MODE_MODEL = 'opus (fast mode)';
+
+export function claudeModelArgs(model) {
+  if (model === FAST_MODE_MODEL) {
+    return ['--model', 'opus', '--settings', JSON.stringify({ fastMode: true })];
+  }
+  return model ? ['--model', model] : [];
+}
