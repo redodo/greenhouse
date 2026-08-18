@@ -14,6 +14,7 @@
 import readline from 'node:readline';
 import { Orchestrator, config } from '../src/index.js';
 import { createEventWriter } from '../src/event-stream.js';
+import { startApiServer } from '../src/api-server.js';
 import { startMemoryLog } from '../src/mem-log.js';
 
 // First line out names the process, its pid and the diagnostics it was armed with
@@ -205,6 +206,14 @@ const handlers = {
   updateClaudeCode: () => orch.updateClaudeCode(),
 };
 
+// The Greenhouse API (src/api-server.js): the same Orchestrator, a much smaller
+// verb table, over a unix socket other local programs can open. Its own table, so
+// the 110 commands above stay ours to change. Nothing else in this process
+// depends on it starting.
+const api = config.apiSocket
+  ? startApiServer({ orch, socketPath: config.apiSocket, log: (line) => process.stderr.write(line) })
+  : null;
+
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async (line) => {
   const s = line.trim();
@@ -232,6 +241,7 @@ rl.on('line', async (line) => {
 const shutdown = () => {
   mem.log('exit');
   mem.stop();
+  api?.close(); // and take the socket file with it, so no client waits on a dead one
   orch.stop().finally(() => process.exit(0));
 };
 process.on('SIGTERM', shutdown);

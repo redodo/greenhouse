@@ -250,6 +250,28 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   the concrete implementation (columns and states mostly match 1:1, with some
   implementation-only extras like `pending_payload`, `tokens_used`, `paused`).
 
+### The Greenhouse API (per install)
+
+- A **second, much smaller protocol** sits beside the app's stdio one:
+  `orchestrator/src/api-server.js` serves nine verbs over a **0600 unix socket**
+  at `~/.greenhouse/api.sock` (`config.apiSocket`; `GREENHOUSE_API_SOCKET=''`
+  serves none), started by `bin/server.js` and dying with it. It exists so a
+  program that is *not* the app — a launcher, a status bar, an editor plugin, a
+  script; nothing in this repo consumes it — can list, read, create, edit, submit
+  and delete the install's requests, and follow what the agent working on one is
+  doing — **across all projects**, since a client is not expected to think in
+  projects; each request carries its `projectId`, and only `create_request` needs
+  one named. The socket's mode is the whole of the authorization; there is no
+  token.
+- It has **its own verb table on purpose** (`apiVerbs()`), so the ~110 commands
+  `bin/server.js` exposes to the app stay ours to change, and every reply is a
+  projection rather than a task row. `create_request` lands a *saved DRAFT* — the
+  human still presses send — and `delete_request` is the one destructive verb.
+  Adding to that table is a contract change: read
+  [`greenhouse-api.md`](./design/greenhouse-api.md) §5 first.
+- `node orchestrator/bin/api-probe.js <verb> '<json>'` is a client for driving it
+  by hand.
+
 ### The sandbox contract (per task)
 
 - Each task gets **one container**, running its own full clone. The host repo's

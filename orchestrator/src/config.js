@@ -69,6 +69,15 @@ export const config = {
   // terminal.
   memLogIntervalMs: Number(process.env.GREENHOUSE_MEM_LOG_MS || 60_000),
   signalPollMs: Number(process.env.GREENHOUSE_SIGNAL_POLL_MS || 200),
+  // The Greenhouse API's unix socket (src/api-server.js, design/greenhouse-api.md):
+  // the local surface another program on this machine drives an install's requests
+  // through. Lives beside the rest of the runtime state so a client finds it the
+  // same way it finds this directory; set GREENHOUSE_API_SOCKET='' to serve no API
+  // at all.
+  apiSocket:
+    process.env.GREENHOUSE_API_SOCKET === undefined
+      ? path.join(homeDir, 'api.sock')
+      : process.env.GREENHOUSE_API_SOCKET,
   // Live previews (design/live-preview.md): the inclusive container port range
   // an agent may serve a demo on. Published to host loopback at container
   // creation (ensureContainer) so a thawed container's demo is reachable from

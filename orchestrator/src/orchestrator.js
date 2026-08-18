@@ -2162,6 +2162,20 @@ export class Orchestrator extends EventEmitter {
     return t ? t.id : null;
   }
 
+  // The request as the human filed it, whatever lifecycle the task is in now:
+  // `request_text` while it is a DRAFT, and the conversation's opening message
+  // after that (startDraft/createTask write it there and clear nothing). One row,
+  // no payloads — unlike getConversation, which assembles the whole timeline.
+  filedRequestText(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) return '';
+    if (task.lifecycle === 'DRAFT') return task.request_text || '';
+    const first = this.db
+      .prepare(`SELECT body FROM message WHERE task_id=? AND kind='request' ORDER BY created_at, rowid`)
+      .get(taskId);
+    return first?.body || task.request_text || '';
+  }
+
   // The task's conversation, oldest first. Tasks created before the message
   // table existed get their request synthesized from the task row so the
   // conversation always opens with the first human message.
