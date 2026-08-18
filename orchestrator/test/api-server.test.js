@@ -184,6 +184,53 @@ test('requests come back across every project unless one is named', async (t) =>
   );
 });
 
+test('list_requests since a watermark answers only what changed after it', async (t) => {
+  const { api, socketPath, orch, projectId } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+  orch.tick = () => {}; // no scheduler, no container
+
+  const old = orch.createTask({ projectId, title: 'last week', requestText: 'go', baseBranch: 'main' });
+  orch.updateTask(old, { updated_at: 1000 });
+  const fresh = orch.createTask({ projectId, title: 'just now', requestText: 'go', baseBranch: 'main' });
+  orch.updateTask(fresh, { updated_at: 5000 });
+
+  // no watermark: the whole install, as before
+  assert.deepEqual(
+    (await call(socketPath, 'list_requests')).data.map((r) => r.title).sort(),
+    ['just now', 'last week'],
+  );
+
+  // a watermark past the older one: only the request that moved since
+  const delta = await call(socketPath, 'list_requests', { since: 2000 });
+  assert.deepEqual(
+    delta.data.map((r) => [r.id, r.updatedAt]),
+    [[fresh, 5000]],
+  );
+  // …and the text is still the filed text, resolved in the same query
+  assert.equal(delta.data[0].text, 'go');
+
+  // inclusive at the boundary: polling with the newest updatedAt it holds gets
+  // that request back rather than risking a same-millisecond update going missing
+  assert.deepEqual(
+    (await call(socketPath, 'list_requests', { since: 5000 })).data.map((r) => r.id),
+    [fresh],
+  );
+  // caught up: an empty answer, not an error
+  assert.deepEqual((await call(socketPath, 'list_requests', { since: 5001 })).data, []);
+
+  // `since` composes with the other two args rather than replacing them
+  assert.deepEqual(
+    (await call(socketPath, 'list_requests', { projectId, since: 2000, limit: 1 })).data.map((r) => r.id),
+    [fresh],
+  );
+  assert.deepEqual((await call(socketPath, 'list_requests', { projectId: 'nope', since: 2000 })).data, []);
+  // junk is ignored the way limit's is, rather than answering nothing at all
+  assert.equal((await call(socketPath, 'list_requests', { since: 'yesterday' })).data.length, 2);
+});
+
 test('a started request is readable but not writable', async (t) => {
   const { api, socketPath, orch, projectId } = makeApi();
   t.after(() => {

@@ -5,6 +5,7 @@
 //   node bin/api-probe.js hello
 //   node bin/api-probe.js list_projects
 //   node bin/api-probe.js list_requests '{"projectId":"ab12cd34"}'
+//   node bin/api-probe.js list_requests '{"since":1786988059851}'   # only what moved
 //   node bin/api-probe.js create_request '{"projectId":"ab12cd34","title":"t","text":"…"}'
 //   node bin/api-probe.js delete_request '{"id":"0a9b87c6"}'
 //

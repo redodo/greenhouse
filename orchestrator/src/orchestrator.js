@@ -161,6 +161,17 @@ const BULK_TASK_FIELDS = ['request_text', 'pending_payload'];
 // two biggest columns in the table — and every launch was sending all of both.
 const APP_ROW_LIFECYCLE = { request_text: 'DRAFT', pending_payload: 'CLARIFYING' };
 
+// The request as it was filed, as one SQL expression over `task` — the single
+// definition `filedRequestText` and `listRequestRows` both read it through, so a
+// one-row read and a whole-page read can't drift apart on what "the request" is.
+const FILED_REQUEST_TEXT_SQL = `
+  COALESCE(
+    CASE WHEN task.lifecycle = 'DRAFT' THEN task.request_text
+         ELSE (SELECT body FROM message
+                WHERE message.task_id = task.id AND message.kind = 'request'
+                ORDER BY message.created_at, message.rowid LIMIT 1) END,
+    task.request_text, '')`;
+
 // Request references (resolveRequestRefs): how many candidate tokens one rendered
 // message may ask about — a bound on the work a pasted wall of shas can cost —
 // and how much of the referenced request's own text its hovercard carries.
@@ -2165,15 +2176,50 @@ export class Orchestrator extends EventEmitter {
   // The request as the human filed it, whatever lifecycle the task is in now:
   // `request_text` while it is a DRAFT, and the conversation's opening message
   // after that (startDraft/createTask write it there and clear nothing). One row,
-  // no payloads — unlike getConversation, which assembles the whole timeline.
+  // no payloads — unlike getConversation, which assembles the whole timeline, and
+  // unlike getTask, whose whole row plus running-turn subqueries this deliberately
+  // does not pay for (FILED_REQUEST_TEXT_SQL is the same expression
+  // listRequestRows selects for a whole page of requests in one statement).
   filedRequestText(taskId) {
-    const task = this.getTask(taskId);
-    if (!task) return '';
-    if (task.lifecycle === 'DRAFT') return task.request_text || '';
-    const first = this.db
-      .prepare(`SELECT body FROM message WHERE task_id=? AND kind='request' ORDER BY created_at, rowid`)
+    const row = this.db
+      .prepare(`SELECT ${FILED_REQUEST_TEXT_SQL} AS text FROM task WHERE id=?`)
       .get(taskId);
-    return first?.body || task.request_text || '';
+    return row?.text || '';
+  }
+
+  /**
+   * The rows behind the Greenhouse API's `list_requests` (src/api-server.js),
+   * newest-filed first: only the columns that projection reads, the filed text
+   * resolved in the same statement, and `since`/`limit` applied by SQLite rather
+   * than by filtering a full `SELECT *` of every task in the install afterwards.
+   *
+   * `since` is an `updated_at` watermark in epoch ms and is **inclusive**: a
+   * client polls with the newest `updatedAt` it has seen, and so always gets that
+   * one boundary request back again. Exclusive would be one row leaner per poll
+   * and would silently lose a request updated in the same millisecond as the
+   * watermark; re-sending a row a client can match by id is the cheaper mistake.
+   */
+  listRequestRows({ projectId = null, since = null, limit = null } = {}) {
+    const where = [];
+    const params = [];
+    if (projectId) {
+      where.push('project_id = ?');
+      params.push(String(projectId));
+    }
+    if (Number.isFinite(since)) {
+      where.push('updated_at >= ?');
+      params.push(Number(since));
+    }
+    let sql = `SELECT id, project_id, title, lifecycle, base_branch, created_at, updated_at,
+                      ${FILED_REQUEST_TEXT_SQL} AS text
+                 FROM task
+                ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+                ORDER BY created_at DESC`;
+    if (Number.isFinite(limit)) {
+      sql += ' LIMIT ?';
+      params.push(Math.max(0, Math.trunc(limit)));
+    }
+    return this.db.prepare(sql).all(...params);
   }
 
   // The task's conversation, oldest first. Tasks created before the message

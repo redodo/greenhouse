@@ -54,7 +54,7 @@ supported state rather than an error.
 | --- | --- | --- |
 | `hello` | `{api?}` | `{api, verbs}` — refuses a client naming another `api` |
 | `list_projects` | — | `[{id, name}]` |
-| `list_requests` | `{projectId?, limit?}` | `[request]`, newest first — **every project** unless one is named |
+| `list_requests` | `{projectId?, since?, limit?}` | `[request]`, newest first — **every project** unless one is named, and only what changed at or after `since` |
 | `get_request` | `{id}` | `request` |
 | `create_request` | `{projectId, title, text}` | the new `request` |
 | `update_request` | `{id, title?, text?}` | the updated `request` |
@@ -86,6 +86,51 @@ activity peek box renders (`orchestrator/src/activity.js`), newest last:
 `kind` is `text` (the agent's own prose — a *thought*), `tool`, `result` or `done`.
 `limit` defaults to 12 and is capped at 200: this is a tail, not a log — an
 unbounded one would put a task's entire tool log on a socket.
+
+### Polling with `since`
+
+A client that follows an install asks `list_requests` again and again, and almost
+every answer is the one it already had. `since` is the watermark that makes that
+cheap: the newest `updatedAt` the client holds, and requests below it are not
+answered at all.
+
+```
+list_requests {}                     -> every request, each with its updatedAt
+list_requests {since: 1786988059851} -> only the ones that moved at or after that
+```
+
+It is **inclusive**, so the one request whose `updatedAt` *is* the watermark comes
+back on every poll. Exclusive would be one row leaner and would silently lose a
+request updated in the same millisecond as the watermark; re-sending a row the
+client can match by id is the cheaper mistake. `since` composes with `projectId`
+and `limit` rather than replacing them, and junk (a non-number) is ignored the way
+a junk `limit` is.
+
+Two things a delta cannot tell a client, both deliberate:
+
+- **A deleted request has no row to answer with.** A client that has to know what
+  is gone re-lists without `since` (or notices the `get_request` failure).
+- **An in-app edit to a draft does not bump `updated_at`.** `updateDraft` leaves it
+  alone on purpose — autosaving a draft's text must not reshuffle the app's
+  sidebar under the cursor — so a draft's text can change without appearing in a
+  delta. `update_request` here goes through the same call, so it is the client's
+  own edits too.
+
+The cost, measured over a synthetic 350-request / 37 MB install
+(`node --experimental-sqlite scripts/bench-list-requests.js`, which is also the
+reproduction):
+
+| Call | Before | After |
+| --- | --- | --- |
+| `list_requests {}` | 80 ms | 6.4 ms |
+| `list_requests {limit: 20}` | 45 ms | 5.9 ms |
+| `list_requests {since}`, 3 requests moved | — | 0.022 ms |
+| `list_requests {since}`, nothing moved | — | 0.013 ms |
+
+The whole-list numbers come from the same change: the projection is one SQL
+statement selecting the seven columns it answers with — plus the filed text, which
+used to be a `getTask` (whole row, running-turn subqueries) *per request* — instead
+of `SELECT *` over every task in the install and a per-row read after it.
 
 `api` is **0**. It is bumped only for a breaking change to those shapes, and both
 ends refuse a mismatch rather than guessing — adding a verb, or filling a field in
@@ -128,8 +173,8 @@ do not control.
 Abandoning, adopting, merging, commenting, reviewing, anything about containers,
 tokens, usage, checks or config, any verb taking or returning a filesystem path,
 and any subscription. A client that wants to know whether something changed asks
-again; against a local SQLite query that is cheaper than a protocol for it would
-be.
+again, with `since` (§3) so the ask is a delta; against a local SQLite query that
+is cheaper than a protocol for it would be.
 
 Adding a verb here is a contract change. That is the point of this table being in
 a design doc rather than only in `apiVerbs()`.

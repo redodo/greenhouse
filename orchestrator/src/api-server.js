@@ -28,13 +28,18 @@ import path from 'node:path';
 // first and refuses a major it does not know; so do we, if it names one.
 export const API_VERSION = 0;
 
-/** A request as the API describes one: no diff, no conversation, no payloads. */
+/**
+ * A request as the API describes one: no diff, no conversation, no payloads.
+ *
+ * `task.text` is the filed text when the row came from `listRequestRows`, which
+ * resolves it in SQL; a plain task row hasn't got one, so it is read per row.
+ */
 function requestView(orch, task) {
   return {
     id: task.id,
     projectId: task.project_id,
     title: task.title || '',
-    text: requestText(orch, task),
+    text: task.text != null ? task.text : requestText(orch, task),
     lifecycle: task.lifecycle,
     baseBranch: task.base_branch,
     createdAt: task.created_at,
@@ -86,12 +91,27 @@ export function apiVerbs() {
     // install's requests, not one project's). Each answer carries its `projectId`,
     // which is all `create_request` needs to file alongside it.
     //
+    // `since` is the polling client's whole optimisation: an `updatedAt` watermark
+    // (epoch ms, as this projection hands them out) below which requests are not
+    // answered at all, so a client following an install asks for the delta rather
+    // than for every request it already holds every few seconds. It is inclusive,
+    // so the one request whose `updatedAt` *is* the watermark comes back each time
+    // — see `Orchestrator#listRequestRows` for why that beats losing one.
+    //
+    // Two things a delta cannot tell a client, both by design: a request that was
+    // *deleted* has no row left to answer with, and an in-app edit to a draft
+    // deliberately does not bump `updated_at` (`updateDraft` leaves the sidebar's
+    // ordering alone). A client that has to be sure asks without `since`.
+    //
     // The caller keeps its own idea of where each request *is* in its own UI —
     // Greenhouse has no place to store that and will never answer it.
-    list_requests: (orch, { projectId, limit } = {}) => {
-      const rows = orch.listTasks().filter((t) => !projectId || t.project_id === projectId);
-      const capped = Number.isFinite(Number(limit)) ? rows.slice(0, Math.max(0, Number(limit))) : rows;
-      return capped.map((task) => requestView(orch, task));
+    list_requests: (orch, { projectId, since, limit } = {}) => {
+      const rows = orch.listRequestRows({
+        projectId,
+        since: Number.isFinite(Number(since)) ? Number(since) : null,
+        limit: Number.isFinite(Number(limit)) ? Number(limit) : null,
+      });
+      return rows.map((task) => requestView(orch, task));
     },
 
     get_request: (orch, { id } = {}) => {

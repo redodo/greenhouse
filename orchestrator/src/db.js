@@ -256,6 +256,12 @@ CREATE TABLE IF NOT EXISTS task_suggestion (
   created_at      INTEGER NOT NULL
 );
 
+-- The Greenhouse API's list_requests delta (Orchestrator#listRequestRows): without
+-- this, answering "what changed since <ms>" scans every task row — and a task row
+-- is the widest one in the install (36 MB across 350 requests, mostly
+-- activity_log).
+CREATE INDEX IF NOT EXISTS idx_task_updated ON task(updated_at);
+
 CREATE INDEX IF NOT EXISTS idx_message_task ON message(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
 CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
