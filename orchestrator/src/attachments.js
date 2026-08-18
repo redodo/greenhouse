@@ -220,6 +220,63 @@ export function storeActivityImage(base64, mediaType, attachmentsDir) {
   return `${ATTACHMENT_SCHEME}://img/${name}`;
 }
 
+// The two halves of handing a stored activity image to something that is *not*
+// the app: the Greenhouse API's `read_activity_image`
+// (design/greenhouse-api.md §3). The app resolves the `attachment://img/…` URL
+// above through its own store (main/attachment-store.ts) and needs neither.
+//
+// What a client is given is an **id, not a path**: the `<sha256>.<ext>` half of
+// that URL, no scheme and no directory. It is the store's own content address, so
+// it is stable, it survives the store moving, and it names nothing a client could
+// walk — which is what lets bytes cross the socket without §5's "no verb taking
+// or returning a filesystem path" having to be relaxed.
+//
+// The 64-hex shape is also the scoping: `storeActivityImage` is the only thing
+// that names a file that way, so a *message* attachment (`{uuid}.{ext}`, sitting
+// in the very same directory) is unreachable through here by shape alone rather
+// than by a check that could be forgotten.
+const ATTACHMENT_IMG_PREFIX = `${ATTACHMENT_SCHEME}://img/`;
+const ACTIVITY_IMAGE_NAME_RE = /^[a-f0-9]{64}(\.[a-z0-9]+)$/;
+
+/** The MIME an activity image id claims, or null if it isn't one at all. */
+function activityImageMime(id) {
+  const m = ACTIVITY_IMAGE_NAME_RE.exec(String(id ?? ''));
+  return m ? (EXT_MIME[m[1]] ?? null) : null;
+}
+
+/**
+ * The id for the URL `storeActivityImage` returned, or '' for anything else —
+ * an item with no picture, or one whose picture came from some other bucket.
+ */
+export function activityImageId(url) {
+  const s = String(url ?? '');
+  if (!s.startsWith(ATTACHMENT_IMG_PREFIX)) return '';
+  const id = s.slice(ATTACHMENT_IMG_PREFIX.length);
+  return activityImageMime(id) ? id : '';
+}
+
+/**
+ * Read one back: `{imageId, mediaType, bytes (base64), size}`, or null for an id
+ * that is not an activity image's or names nothing in the store (a picture from
+ * an install that has since been cleared, say). Never throws — this is called
+ * from the socket that must not take the app's server down with it.
+ */
+export function readActivityImage(id, attachmentsDir) {
+  const mediaType = activityImageMime(id);
+  if (!mediaType || !attachmentsDir) return null;
+  const file = path.join(attachmentsDir, String(id));
+  // The shape above already forbids a separator and a dot-segment; this is the
+  // belt to that regex's braces, and matches what attachment-store.ts does.
+  if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) return null;
+  let buf;
+  try {
+    buf = fs.readFileSync(file);
+  } catch {
+    return null; // gone, unreadable, or never there
+  }
+  return { imageId: String(id), mediaType, bytes: buf.toString('base64'), size: buf.length };
+}
+
 // Rewrite every Markdown image in `text` that points at a container file: copy
 // the file out into `attachmentsDir` as `{uuid}.{ext}` and swap the src for an
 // `attachment://` URL the renderer resolves. Runs host-side in applySignal

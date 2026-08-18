@@ -253,7 +253,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 ### The Greenhouse API (per install)
 
 - A **second, much smaller protocol** sits beside the app's stdio one:
-  `orchestrator/src/api-server.js` serves eleven verbs over a **0600 unix socket**
+  `orchestrator/src/api-server.js` serves twelve verbs over a **0600 unix socket**
   at `~/.greenhouse/api.sock` (`config.apiSocket`; `GREENHOUSE_API_SOCKET=''`
   serves none), started by `bin/server.js` and dying with it. It exists so a
   program that is *not* the app — a launcher, a status bar, an editor plugin, a

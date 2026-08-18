@@ -25,6 +25,7 @@ mock.module(podmanUrl, { namedExports: { ...podman, rmWorkspace: async () => {} 
 
 const { Orchestrator } = await import('../src/orchestrator.js');
 const { startApiServer, API_VERSION, STREAM_FRAME_NAMES } = await import('../src/api-server.js');
+const { storeActivityImage } = await import('../src/attachments.js');
 
 function makeApi() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-api-test-'));
@@ -365,9 +366,9 @@ test('request_activity is the tail of the same feed the peek box shows', async (
 
   const all = await call(socketPath, 'request_activity', { id });
   assert.deepEqual(all.data.steps, [
-    { kind: 'text', tool: '', text: 'Looking at the printer driver first.', error: false },
-    { kind: 'tool', tool: 'Bash', text: 'npm test', error: false },
-    { kind: 'result', tool: '', text: 'ok. 12 passed', error: false },
+    { kind: 'text', tool: '', text: 'Looking at the printer driver first.', error: false, imageId: '' },
+    { kind: 'tool', tool: 'Bash', text: 'npm test', error: false, imageId: '' },
+    { kind: 'result', tool: '', text: 'ok. 12 passed', error: false, imageId: '' },
   ]);
   // `limit` is a tail, so the newest steps survive it
   const one = await call(socketPath, 'request_activity', { id, limit: 1 });
@@ -376,6 +377,68 @@ test('request_activity is the tail of the same feed the peek box shows', async (
     ['ok. 12 passed'],
   );
   assert.equal((await call(socketPath, 'request_activity', { id: 'nope' })).ok, false);
+});
+
+test('read_activity_image hands over the picture a visual image read looked at', async (t) => {
+  const { api, socketPath, orch, projectId, home } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+  orch.tick = () => {};
+  const id = orch.createTask({ projectId, title: 'look', requestText: 'go', baseBranch: 'main' });
+
+  // the picture goes into the store exactly as a turn puts it there — the id a
+  // client is handed is that store's own content address, so it is derived, never
+  // invented here
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  const url = storeActivityImage(png.toString('base64'), 'image/png', path.join(home, 'attachments'));
+  assert.match(url, /^attachment:\/\/img\/[a-f0-9]{64}\.png$/);
+  const imageId = url.slice('attachment://img/'.length);
+
+  const workspace = orch.getTask(id).workspace_dir;
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(
+    path.join(workspace, 'activity.jsonl'),
+    [
+      { kind: 'tool', tool: 'Read', text: '/tmp/shot.png', ts: 1 },
+      { kind: 'result', text: '/tmp/shot.png', error: false, image: url, ts: 2 },
+    ]
+      .map((s) => JSON.stringify(s))
+      .join('\n') + '\n',
+  );
+
+  // the step names the picture and nothing more: the tail stays cheap, and the
+  // `attachment://` URL — which resolves inside the app and nowhere else — does
+  // not cross the socket
+  const steps = (await call(socketPath, 'request_activity', { id })).data.steps;
+  assert.deepEqual(
+    steps.map((s) => s.imageId),
+    ['', imageId],
+  );
+  assert.equal(steps[1].text, '/tmp/shot.png');
+
+  // one round trip for the bytes themselves
+  const got = await call(socketPath, 'read_activity_image', { imageId });
+  assert.deepEqual(got.data, {
+    imageId,
+    mediaType: 'image/png',
+    bytes: png.toString('base64'),
+    size: png.length,
+  });
+
+  // a message attachment lives in that same directory under a uuid, and is not
+  // reachable through this verb — the 64-hex shape is the scoping
+  const uuid = '11111111-2222-4333-8444-555555555555.png';
+  fs.writeFileSync(path.join(home, 'attachments', uuid), png);
+  for (const bad of [uuid, '', 'nope.png', `../${uuid}`, `${imageId}x`, imageId.replace('.png', '.exe')]) {
+    const refused = await call(socketPath, 'read_activity_image', { imageId: bad });
+    assert.equal(refused.ok, false, bad);
+    assert.match(refused.error, /no such image/);
+  }
+  // …and so is an id of the right shape naming nothing
+  const missing = imageId.replace(/^./, (c) => (c === 'a' ? 'b' : 'a'));
+  assert.equal((await call(socketPath, 'read_activity_image', { imageId: missing })).ok, false);
 });
 
 test('watch streams every kind of frame, from the calls that really cause them', async (t) => {
@@ -434,7 +497,7 @@ test('watch streams every kind of frame, from the calls that really cause them',
   assert.deepEqual(await frameOf(client, 'activity'), {
     id,
     projectId,
-    step: { kind: 'tool', tool: 'Bash', text: 'npm test', error: false },
+    step: { kind: 'tool', tool: 'Bash', text: 'npm test', error: false, imageId: '' },
   });
 
   // …and both of them going away, which no `since` delta could ever report

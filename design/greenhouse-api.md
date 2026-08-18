@@ -60,6 +60,7 @@ supported state rather than an error.
 | `update_request` | `{id, title?, text?}` | the updated `request` |
 | `submit_request` | `{id}` | the started `request` — a DRAFT only |
 | `request_activity` | `{id, limit?}` | `{id, lifecycle, steps}` |
+| `read_activity_image` | `{imageId}` | `{imageId, mediaType, bytes, size}` — the picture behind one step, base64 |
 | `watch` | `{events?, id?, projectId?}` | `{watching}` — then a frame per thing that happens, until it is stopped |
 | `unwatch` | — | `{watching: null}` |
 | `delete_request` | `{id}` | `{id, deleted}` |
@@ -82,7 +83,7 @@ A `step` in `request_activity` is one entry of the same distilled feed the app's
 activity peek box renders (`orchestrator/src/activity.js`), newest last:
 
 ```json
-{ "kind": "tool", "tool": "Bash", "text": "npm test", "error": false }
+{ "kind": "tool", "tool": "Bash", "text": "npm test", "error": false, "imageId": "" }
 ```
 
 `kind` is `text` (the agent's own prose — a *thought*), `tool`, `result` or `done`.
@@ -90,13 +91,34 @@ activity peek box renders (`orchestrator/src/activity.js`), newest last:
 unbounded one would put a task's entire tool log on a socket.
 
 A **visual image read** — the agent looking at a screenshot or a frame rather than
-reading a file — is the one step whose result is a picture instead of text, and its
+reading a file — is the one step whose result is a picture instead of text. Its
 `text` is the path of the picture (it used to be the empty string, which is what a
-result with no text distills to). The app shows that picture on the path; a client
-here gets the path only. Handing over the bytes as well would be a contract
-change either way it could be done — a field carrying them inline, or a verb
-reading the store — and one of them collides with §5's "no verb taking or
-returning a filesystem path", so it is a question rather than a default.
+result with no text distills to), and its `imageId` names the picture itself; every
+other step's `imageId` is `""`.
+
+That id is **the store's content address, not a path**: the `<sha256>.<ext>` half
+of the `attachment://img/…` URL the orchestrator stored the bytes under
+(`storeActivityImage`), with no scheme and no directory. `read_activity_image`
+takes it back and answers the bytes:
+
+```
+read_activity_image {imageId: "3f6a…c1.png"}
+  -> {imageId: "3f6a…c1.png", mediaType: "image/png", bytes: "iVBORw0…", size: 20416}
+```
+
+**One round trip per picture a client actually shows**, which is the whole reason
+the bytes are not on the step: the tail is 12 steps by default and a picture is
+~100 KB to a few MB, and this is a surface that must never re-send megabytes
+(see `watch` below). A client that only renders a feed never calls it.
+
+The id is what keeps this inside §5. It is stable (the same picture is one file
+however many reads looked at it), it survives the store moving, and there is
+nothing in it for a client to walk. It also scopes the verb by shape: only
+`storeActivityImage` names a file `<64 hex>.<ext>`, so the *message* attachments
+sitting in that same directory — screenshots in a request or a reply, named
+`{uuid}.{ext}` — are not reachable through it. A picture outlives the request
+whose feed named it; nothing prunes the store, so an id a client wrote down keeps
+answering. An unknown one is an error, not empty bytes.
 
 ### Streaming with `watch`
 
@@ -232,8 +254,8 @@ presses send with the text in front of them. `update_request` can only touch a
 draft at all — a started request's text is immutable, and `updateDraft` refuses
 with "task is not a draft".
 
-So nine of the eleven verbs cannot do anything a human would not undo with a click
-(and two of those nine only read). Two are sharp, in different ways.
+So ten of the twelve verbs cannot do anything a human would not undo with a click
+(and eight of those ten only read). Two are sharp, in different ways.
 
 `delete_request` is `deleteTask`: it takes the container and the workspace with it,
 and it is final. The mitigation cannot live here — a socket cannot ask "are you
@@ -261,6 +283,16 @@ do not control.
 Abandoning, adopting, merging, commenting, reviewing, anything about containers,
 tokens, usage, checks or config, and any verb taking or returning a filesystem
 path.
+
+**`read_activity_image` (§3) is the closest call there, and it stays on the right
+side of that last one.** A client that wants the picture the agent looked at could
+have been handed the file it is stored in — same machine, same uid, almost no code
+— and that is the one thing this list rules out; a path is a foothold in Greenhouse's
+storage and turns where we keep things into part of the contract. What it takes and
+answers instead is a content id and the bytes, which name nothing on disk. The
+alternative that avoided a verb entirely — the bytes inline on every step, behind
+an opt-in — was refused for the other rule: this surface samples and streams, and
+must not re-send megabytes.
 
 **Subscriptions were on that list, and `watch` (§3) is now here.** A client that
 mirrors an install renders it *as it happens* — a worker's screen, a status bar, a

@@ -28,6 +28,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { activityImageId, readActivityImage } from './attachments.js';
 
 // Bumped only for a breaking change to the shapes below. A client asks `hello`
 // first and refuses a major it does not know; so do we, if it names one.
@@ -92,21 +93,24 @@ const ACTIVITY_STEPS_MAX = 200;
 const WATCH_QUEUE_BYTES = 1_000_000;
 
 /**
- * One activity step as the API describes one: the four fields the distilled feed
- * itself carries (orchestrator/src/activity.js), and none of the internals it
- * also stamps on an item (`ts`, `turn`).
+ * One activity step as the API describes one: the five fields worth handing over
+ * of what the distilled feed carries (orchestrator/src/activity.js), and none of
+ * the internals it also stamps on an item (`ts`, `turn`).
  *
  * Shared by `request_activity` and the stream's `activity` frame on purpose — a
  * client renders one feed out of both, so the tail and the live steps must be the
  * same shape.
  *
- * A step's `image` is deliberately **not** among them. When the agent looks at a
- * picture, the item carries where its bytes were stored — an `attachment://` URL,
- * which resolves inside the app and nowhere else, i.e. a filesystem path in
- * disguise, and §5 answers no verb with one. The step still *names* the file it
- * looked at (`text`), where it used to be blank; handing a client the picture
- * itself is a contract question (a field carrying it inline? a verb reading the
- * store?), so it is asked rather than assumed — design/greenhouse-api.md §3.
+ * `imageId` is the picture a **visual image read** looked at (the agent looking
+ * at a screenshot or a frame rather than reading a file), and it is an *id*
+ * rather than the item's own `attachment://` URL, which resolves inside the app
+ * and nowhere else. It is empty on every other step — which is what keeps this
+ * additive: filling in a field that was absent does not bump `api` (§3).
+ *
+ * The bytes are deliberately not here: the tail is 12 steps by default and a
+ * picture is ~100 KB to a few MB, and this stream must never re-send megabytes.
+ * A client that actually shows one asks `read_activity_image` for it, one round
+ * trip per picture — design/greenhouse-api.md §3.
  */
 function stepView(it) {
   return {
@@ -114,6 +118,7 @@ function stepView(it) {
     tool: String(it.tool ?? ''),
     text: String(it.text ?? ''),
     error: Boolean(it.error),
+    imageId: activityImageId(it.image),
   };
 }
 
@@ -287,6 +292,24 @@ export function apiVerbs() {
         lifecycle: task.lifecycle,
         steps: items.map(stepView),
       };
+    },
+
+    // The picture behind one step: the bytes of a **visual image read**, base64,
+    // for the `imageId` a step (or an `activity` frame) carried. One round trip
+    // per picture a client actually shows, which is what keeps the tail and the
+    // stream cheap — see `stepView` above.
+    //
+    // The id is the store's content address and not a path, so this stays inside
+    // §5: there is nothing here for a client to walk, and the 64-hex shape only
+    // ever names an image a step looked at — a message's attachment, which lives
+    // in the same directory under a uuid, is not reachable through this verb.
+    // It is not scoped to a request beyond that: the store is content-addressed,
+    // so the same picture is one file however many requests looked at it, and it
+    // outlives the request whose feed named it (nothing prunes the store).
+    read_activity_image: (orch, { imageId } = {}) => {
+      const image = readActivityImage(imageId, orch.config.attachmentsDir);
+      if (!image) throw new Error('no such image');
+      return image;
     },
 
     // Everything that happens, as it happens. A client that wants to *follow* an

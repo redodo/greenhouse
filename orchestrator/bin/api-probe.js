@@ -6,6 +6,8 @@
 //   node bin/api-probe.js list_projects
 //   node bin/api-probe.js list_requests '{"projectId":"ab12cd34"}'
 //   node bin/api-probe.js list_requests '{"since":1786988059851}'   # only what moved
+//   node bin/api-probe.js request_activity '{"id":"0a9b87c6"}'
+//   node bin/api-probe.js read_activity_image '{"imageId":"3f6a….png"}'  # a step's picture
 //   node bin/api-probe.js create_request '{"projectId":"ab12cd34","title":"t","text":"…"}'
 //   node bin/api-probe.js delete_request '{"id":"0a9b87c6"}'
 //
