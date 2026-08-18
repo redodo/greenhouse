@@ -218,6 +218,28 @@ The tip comes from a real hover rather than a forced state, and the capture fail
 if it never arrives, so a broken `useHoverTip` shows up here instead of as an
 empty frame. `MODE=light` shoots the other palette.
 
+`screenshot-project-rail-scroll.sh` is the same setup with the rail *full*: it
+seeds twelve scratch projects so the list overflows, then wheels it to the bottom
+and back.
+
+```sh
+bash scripts/screenshot-project-rail-scroll.sh out.gif
+```
+
+What the frames show is that Add project keeps its place under the scrolling list
+and that each edge fade is *sized by the scroll offset* — growing in over its ramp
+as the list leaves that end and thinning back to nothing as it returns. It scrolls
+by gliding the scroller in a rAF loop rather than dispatching wheel notches,
+because a 48px-a-notch scroll would read as steps whatever the fade did. It also
+asserts all of that (the list must overflow; the fades must measure `0/36` px at
+the top, `18/36` halfway up the ramp, `36/0` at the bottom), so a rail that
+silently stopped scrolling — or a fade that snapped instead of ramping — fails the
+capture rather than producing a plausible gif. One assertion is made in **pixels**:
+it samples a point on an avatar disc under the top fade and the same point on a
+disc in the clear, because heights and gradients can all be right while the fade
+paints *behind* the projects it is there to fade out — which is what a missing
+`z-index` did once. `MODE=light` shoots the other palette.
+
 `screenshot-media.sh` boots the real app too, and for the same kind of reason:
 its subject is an **audio/video attachment playing in a message**
 (`design/mcp-contract.md` §7 "Audio & video"), and the whole path worth checking

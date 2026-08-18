@@ -1274,11 +1274,82 @@ samp {
   font-weight: 700;
   color: var(--text);
 }
+/* The projects scroll when there are more of them than the rail has room for,
+   so the rail's fixed furniture (logo, "Add project", the bottom cluster) keeps
+   its place however long the list gets. Only the scroller is allowed below its
+   content height (`min-height: 0` defeats a flex item's automatic minimum
+   size), so it is the one thing flexbox takes the overflow out of — every other
+   rail item stops at its own content and stays whole.
+   There is deliberately no scrollbar (unlike the sidebar's lists): 5px of it
+   would come off a 52px-wide item, taking the whole column of avatars off the
+   rail's centre line for as long as the list overflows. The edge fades below are
+   the affordance instead — and, having to stand in for a scrollbar, they are
+   sized *by the scroll offset* rather than switched on and off with a transition
+   of their own: --fade-top/--fade-bottom are the 0..1 ramps scroll-shadow.ts's
+   useScrollFade writes on this element, one per edge, each falling off as that
+   end of the list comes into reach. So the fade follows the scroll frame for
+   frame, and thins away to nothing exactly as the list runs out.
+   The wrapper exists for those fades, which have to sit *over* the content and
+   therefore can't be the scroller's own background (a background is painted
+   behind the projects, and a translucent one behind a high-contrast avatar disc
+   leaves it sharply half-cut at the edge rather than fading out). It is
+   full-bleed — pulled out over the rail's own 6px padding, which .rail-projects
+   then puts back — so a project's scale-up (the reorder/drag lift, which grows
+   rightwards to 2px inside the rail; see App.tsx's useFlipMove) keeps its room
+   to grow into inside the scroll box instead of being clipped by it. */
+.rail-scroll-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -6px;
+}
+.rail-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: none; /* Firefox; Chromium takes the pseudo-element below */
+}
+.rail-scroll::-webkit-scrollbar {
+  display: none; /* overrides the global 5px one, see the block's header */
+}
+.rail-scroll-wrap::before,
+.rail-scroll-wrap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  /* Above every project. Each .rail-item is itself positioned (for its own
+     ::before/tip), and a positioned sibling at z-index auto paints in tree
+     order — so without a z-index here the projects paint over ::before (which
+     precedes the scroller) and the top fade lands *behind* the very discs it is
+     there to fade out, while ::after (which follows it) works. 3 clears the
+     items' own 1 and 2 (.project-item.active / .dragging above), so a project
+     being reordered under the pointer fades at the edge like any other. */
+  z-index: 3;
+}
+/* A full fade covers most of an avatar disc, so a project going under the edge
+   is unmistakably on its way out; at the ends of the ramp there is nothing left
+   of it. The gradient holds the rail's colour for its first 45% and dissolves
+   over the rest, at whatever height the ramp currently gives it — the fade never
+   changes opacity, only size, so "nearly at the end" reads as a thin sliver
+   rather than as a full-height band gone translucent. */
+.rail-scroll-wrap::before {
+  top: 0;
+  height: calc(36px * var(--fade-top, 0));
+  background: linear-gradient(to bottom, var(--nav-rail) 45%, transparent);
+}
+.rail-scroll-wrap::after {
+  bottom: 0;
+  height: calc(36px * var(--fade-bottom, 0));
+  background: linear-gradient(to top, var(--nav-rail) 45%, transparent);
+}
 .rail-projects {
   position: relative; /* keeps each item's offsetTop a clean in-content offset for useFlipMove, see App.tsx */
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding: 0 6px; /* the rail padding .rail-scroll-wrap's full bleed took off */
 }
 /* Keyboard reordering (Ctrl+Shift+K/J etc.) always swaps the selected project
    with one neighbor, so the two flip-animate past each other — raise the

@@ -1,4 +1,4 @@
-// Scroll shadows for the sidebar's scrollable lists, measured in JS.
+// Scroll shadows and fades for the app's scrollable lists, measured in JS.
 //
 // The pure-CSS version of this (two `background-attachment: local` cover
 // gradients in --panel riding with the content, masking two `scroll` shadow
@@ -9,10 +9,17 @@
 // the shadow beneath stayed visible in the corner at rest, whatever
 // background-size/-position/-origin/-clip said.
 //
-// So measure instead of mask: this hook reports which edges have content past
-// them via `data-shadow-top`/`data-shadow-bottom` ('on'/'off'), and CSS paints
-// only the edge it is told about (styles.css, `.task-list, .tree`). With no
-// cover layer left there is nothing to misalign.
+// So measure instead of mask. Two flavours, both off the same measurement:
+//
+//   useScrollShadow — the sidebar's lists: which edges have content past them,
+//     as `data-shadow-top`/`data-shadow-bottom` ('on'/'off'), CSS painting only
+//     the edge it is told about (styles.css, `.task-list, .tree`). A step, with
+//     a short transition either way.
+//   useScrollFade — the nav rail's project list: how *far* each edge is from the
+//     end of the scroll, as a 0..1 ramp CSS scales its fade by. No transition —
+//     the size is a function of the scroll offset, so it follows the scroll
+//     exactly rather than animating on a timer of its own, and it thins out to
+//     nothing as the list reaches either end.
 //
 // Measuring is cheap (three layout reads, coalesced into a frame) and runs on
 // scroll, on a resize of the container, and on any DOM change inside it — rows
@@ -25,6 +32,34 @@ import { useEffect, type RefObject } from 'react';
 // a shadow showing with nothing to scroll to.
 const EDGE_SLACK = 2;
 
+// Run `measure` now and on everything that can move a scroller's edges. Answers
+// with the teardown.
+function watch(el: HTMLElement, measure: () => void): () => void {
+  let frame = 0;
+  const schedule = (): void => {
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+  };
+
+  measure();
+  el.addEventListener('scroll', schedule, { passive: true });
+  // jsdom has no ResizeObserver; the renderer tests only need the listeners.
+  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+  ro?.observe(el);
+  const mo = new MutationObserver(schedule);
+  mo.observe(el, { childList: true, subtree: true, attributes: true, characterData: true });
+
+  return () => {
+    if (frame) cancelAnimationFrame(frame);
+    el.removeEventListener('scroll', schedule);
+    ro?.disconnect();
+    mo.disconnect();
+  };
+}
+
 // `mountKey` is for a scroller that isn't always rendered: pass whatever value
 // changes when it mounts (the sidebar's list is behind `projectPage`, the tree
 // behind its files having loaded), so the observers attach to the new element.
@@ -32,31 +67,37 @@ export function useScrollShadow(ref: RefObject<HTMLElement | null>, mountKey?: u
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-
-    let frame = 0;
-    const measure = (): void => {
-      frame = 0;
+    return watch(el, () => {
       const hidden = el.scrollHeight - el.clientHeight;
       el.dataset.shadowTop = el.scrollTop > EDGE_SLACK ? 'on' : 'off';
       el.dataset.shadowBottom = hidden - el.scrollTop > EDGE_SLACK ? 'on' : 'off';
-    };
-    const schedule = (): void => {
-      if (!frame) frame = requestAnimationFrame(measure);
-    };
-
-    measure();
-    el.addEventListener('scroll', schedule, { passive: true });
-    // jsdom has no ResizeObserver; the renderer tests only need the listeners.
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
-    ro?.observe(el);
-    const mo = new MutationObserver(schedule);
-    mo.observe(el, { childList: true, subtree: true, attributes: true, characterData: true });
-
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      el.removeEventListener('scroll', schedule);
-      ro?.disconnect();
-      mo.disconnect();
-    };
+    });
   }, [ref, mountKey]);
+}
+
+// The continuous variant. `host` is where the two ramps are written
+// (`--fade-top`/`--fade-bottom`, unitless 0..1): the fades are painted by the
+// scroller's *parent*, since they have to sit over the content rather than
+// scroll with it, and a custom property inherits down and not up. `ramp` is how
+// much hidden content either end must have for its fade to be at full size —
+// the further it shrinks below that, the shorter the fade, and the whole of the
+// "there is more here" signal is that size (CSS owns it; nothing here knows how
+// tall a full fade is).
+export function useScrollFade(
+  ref: RefObject<HTMLElement | null>,
+  host: RefObject<HTMLElement | null>,
+  ramp: number,
+): void {
+  useEffect(() => {
+    const el = ref.current;
+    const box = host.current;
+    if (!el || !box) return;
+    return watch(el, () => {
+      const hidden = el.scrollHeight - el.clientHeight;
+      const at = (past: number): string =>
+        (Math.min(1, Math.max(0, past - EDGE_SLACK) / ramp) || 0).toFixed(3);
+      box.style.setProperty('--fade-top', at(el.scrollTop));
+      box.style.setProperty('--fade-bottom', at(hidden - el.scrollTop));
+    });
+  }, [ref, host, ramp]);
 }

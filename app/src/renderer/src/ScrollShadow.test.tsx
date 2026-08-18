@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, act } from '@testing-library/react';
 import React, { useRef } from 'react';
-import { useScrollShadow } from './scroll-shadow';
+import { useScrollFade, useScrollShadow } from './scroll-shadow';
 
 // jsdom lays nothing out, so the scroll geometry is stubbed on the element the
 // hook measures. `size` is the scroller's height, `content` its content height.
@@ -72,5 +72,81 @@ describe('scroll shadows', () => {
     });
     await frame();
     expect(el.dataset.shadowBottom).toBe('on');
+  });
+});
+
+// The nav rail's variant: the same measurement expressed as a 0..1 ramp per
+// edge, written on a *host* element (the scroller's parent, which paints the
+// fades) rather than on the scroller.
+function Faded({
+  size,
+  content,
+  ramp,
+}: {
+  size: number;
+  content: number;
+  ramp: number;
+}): React.JSX.Element {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const host = useRef<HTMLDivElement | null>(null);
+  useScrollFade(ref, host, ramp);
+  return (
+    <div data-testid="host" ref={host}>
+      <div
+        data-testid="list"
+        ref={(el) => {
+          if (el) {
+            Object.defineProperty(el, 'clientHeight', { value: size, configurable: true });
+            Object.defineProperty(el, 'scrollHeight', { value: content, configurable: true });
+          }
+          ref.current = el;
+        }}
+      />
+    </div>
+  );
+}
+
+const ramps = (host: HTMLElement): [string, string] => [
+  host.style.getPropertyValue('--fade-top'),
+  host.style.getPropertyValue('--fade-bottom'),
+];
+
+describe('scroll fades', () => {
+  it('sizes each edge by how far the scroll is from it', async () => {
+    const { getByTestId } = render(<Faded size={100} content={400} ramp={50} />);
+    const el = getByTestId('list');
+    const host = getByTestId('host');
+
+    // At the top: nothing above, and 300px hidden below — far past the ramp.
+    expect(ramps(host)).toEqual(['0.000', '1.000']);
+
+    // A nudge off the top is a *part* of a fade, proportional to the offset (the
+    // 2px edge slack comes off first: 27 - 2 = 25, half of the 50px ramp).
+    el.scrollTop = 27;
+    await act(async () => {
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await frame();
+    expect(ramps(host)).toEqual(['0.500', '1.000']);
+
+    // ...and symmetrically as the bottom comes into reach.
+    el.scrollTop = 288;
+    await act(async () => {
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await frame();
+    expect(ramps(host)).toEqual(['1.000', '0.200']);
+
+    el.scrollTop = 300; // hard against the bottom
+    await act(async () => {
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await frame();
+    expect(ramps(host)).toEqual(['1.000', '0.000']);
+  });
+
+  it('leaves both edges at nothing when the content fits', async () => {
+    const { getByTestId } = render(<Faded size={300} content={300} ramp={50} />);
+    expect(ramps(getByTestId('host'))).toEqual(['0.000', '0.000']);
   });
 });

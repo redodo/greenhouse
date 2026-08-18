@@ -21,7 +21,7 @@ import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
 import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
-import { useScrollShadow } from './scroll-shadow';
+import { useScrollFade, useScrollShadow } from './scroll-shadow';
 import { useProjectDrag } from './project-drag';
 import { useHoverTip } from './hover-tip';
 import { playActionSound } from './sounds';
@@ -208,6 +208,11 @@ const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
 // (see styles.css) — how long a group's pop nonce stays positive before
 // resetting itself back to 0 (see popNonces below).
 const TGH_POP_RESET_MS = 600;
+// How much hidden content an end of the nav rail's project list needs for its
+// edge fade to be at full height (styles.css's .rail-scroll-wrap) — a little
+// over one project's slot, so the fade grows in over the last row rather than
+// snapping in the moment the list can move at all.
+const FADE_RAMP_PX = 64;
 
 function buildListEntries(
   groupedList: Record<string, Task[]>,
@@ -649,6 +654,17 @@ export default function App(): React.ReactElement {
   // (see useFlipMove) so Ctrl+Shift+K/J / Ctrl+PageUp/PageDown reordering
   // slides the two swapped projects past each other instead of snapping.
   const railProjectsRef = useRef<HTMLDivElement>(null);
+  // The scroller *around* that list (the projects themselves stay a plain
+  // flip-animated column, so useFlipMove's offsetTop keeps reading as an
+  // in-content offset that scrolling can't move): it takes whatever height the
+  // rail has left over once its logo, "Add project" and bottom cluster have had
+  // theirs, and scrolls the projects inside it.
+  const railScrollRef = useRef<HTMLDivElement>(null);
+  // Its two edge fades are painted by the wrapper (styles.css) and sized off the
+  // scroll offset: FADE_RAMP_PX of hidden content at an edge is a fade at full
+  // height, less than that is proportionally less of one.
+  const railFadeRef = useRef<HTMLDivElement>(null);
+  useScrollFade(railScrollRef, railFadeRef, FADE_RAMP_PX);
   // Guards the settings-save effect below from firing (and clobbering the
   // persisted lastProjectId with a pre-load default) before
   // the startup config fetch below has applied the restored values.
@@ -1218,6 +1234,17 @@ export default function App(): React.ReactElement {
     document.getElementById(taskDomId(selected))?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
 
+  // Same for the rail's own list, which scrolls once there are more projects
+  // than fit: Ctrl/⌘+j/k can step the selection past either end of what's
+  // visible — and that list has no scrollbar (styles.css), so nothing else
+  // would say where the selection went.
+  useEffect(() => {
+    if (!selectedProject) return;
+    railProjectsRef.current
+      ?.querySelector(`[data-flip-key="${selectedProject}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [selectedProject]);
+
   // Restore/track the request list's scroll offset for the current project.
   // Runs whenever the list (re)mounts (entering the Requests tab) or the
   // project changes — both cases where the scroller would otherwise start at
@@ -1385,49 +1412,56 @@ export default function App(): React.ReactElement {
         <div className="rail-logo">
           <LogoIcon />
         </div>
-        <div className="rail-projects" ref={railProjectsRef}>
-          {projectList.map((p) => (
-            <button
-              key={p.id}
-              data-flip-key={p.id}
-              className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}${
-                projectDrag.dragging === p.id ? ' dragging' : ''
-              }`}
-              title={p.name}
-              onMouseDown={(e) => projectDrag.onMouseDown(e, p.id)}
-              // The click that ends a drag is the human letting go of a project
-              // they were reordering, not asking to switch to it.
-              onClick={() => {
-                if (!projectDrag.consumeClick()) selectProject(p.id);
-              }}
-            >
-              <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
-                {initials(p.name)}
-              </span>
-              <span
-                className={`rail-label${
-                  selectedProject !== p.id && unreadProjects.has(p.id) ? ' unread' : ''
-                }`}
-              >
-                {p.name}
-              </span>
-            </button>
-          ))}
-          <button
-            className="rail-item rail-add"
-            aria-label="Add project"
-            {...addTip.triggerProps}
-            onClick={() => {
-              addTip.hide();
-              setShowNewProject(true);
-            }}
-          >
-            <span className="rail-avatar rail-avatar-add" ref={addTip.anchorRef}>
-              <PlusIcon />
-            </span>
-            {addTip.tip}
-          </button>
+        <div className="rail-scroll-wrap" ref={railFadeRef}>
+          <div className="rail-scroll" ref={railScrollRef}>
+            <div className="rail-projects" ref={railProjectsRef}>
+              {projectList.map((p) => (
+                <button
+                  key={p.id}
+                  data-flip-key={p.id}
+                  className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}${
+                    projectDrag.dragging === p.id ? ' dragging' : ''
+                  }`}
+                  title={p.name}
+                  onMouseDown={(e) => projectDrag.onMouseDown(e, p.id)}
+                  // The click that ends a drag is the human letting go of a project
+                  // they were reordering, not asking to switch to it.
+                  onClick={() => {
+                    if (!projectDrag.consumeClick()) selectProject(p.id);
+                  }}
+                >
+                  <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
+                    {initials(p.name)}
+                  </span>
+                  <span
+                    className={`rail-label${
+                      selectedProject !== p.id && unreadProjects.has(p.id) ? ' unread' : ''
+                    }`}
+                  >
+                    {p.name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
+        {/* Outside the scroller above, so it stays put at the bottom of the
+            project list however far that list is scrolled — it is an action on
+            the list rather than a member of it (see .rail-add). */}
+        <button
+          className="rail-item rail-add"
+          aria-label="Add project"
+          {...addTip.triggerProps}
+          onClick={() => {
+            addTip.hide();
+            setShowNewProject(true);
+          }}
+        >
+          <span className="rail-avatar rail-avatar-add" ref={addTip.anchorRef}>
+            <PlusIcon />
+          </span>
+          {addTip.tip}
+        </button>
         {/* The middle section's tail rather than a bottom item: pinning Shortkeys
             to the end of the *spacer* leaves it flush above the bottom cluster
             without joining it, so a bottom item added later lands below it and
