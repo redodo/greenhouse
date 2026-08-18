@@ -219,6 +219,7 @@ export default function PrList({
                   noAnim={false}
                   title2={`#${pr.number}${pr.author ? ` by ${pr.author}` : ''}`}
                   onSelect={() => onSelect(pr.number)}
+                  onOpenWindow={() => window.api.openPrWindow(project.id, pr.number)}
                 />
               ))}
           </React.Fragment>

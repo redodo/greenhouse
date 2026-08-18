@@ -4,9 +4,11 @@
   PrDetail inside the real workspace shell, with the real production stylesheet, so
   the page can be captured without `gh`, a token, or a repo full of pull requests.
   Everything visual is production code — including the review view the Files-changed
-  tab is. `?pr=<number>` picks which PR is open; `?pr=none` leaves none selected.
+  tab is. `?pr=<number>` picks which PR is open; `?pr=none` leaves none selected;
+  `?window=1` mounts the popout route (PrWindow) instead of the page.
   ./harness-github-prs.bundle.js is built on the fly by
-  scripts/screenshot-github-prs.sh (esbuild, gitignored); not checked in.
+  scripts/screenshot-github-prs.sh and scripts/screenshot-pr-window.sh (esbuild,
+  gitignored); not checked in.
 -->
 <html data-theme="blue" data-mode="dark">
   <head>

@@ -111,6 +111,7 @@ const api = {
   saveLastSelectedPage: (projectId: string, page: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveLastSelectedPage', { projectId, page }),
   openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
+  openPrWindow: (projectId: string, number: number) => ipcRenderer.send('open-pr-window', projectId, number),
   // `prefill` opens the compose form with its title/request text already filled
   // in (the review peek's "set this up for me" button).
   openNewRequest: (projectId: string, prefill?: { title?: string; text?: string }) =>

@@ -14,6 +14,7 @@ import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import PrList from '../src/renderer/src/PrList';
 import PrDetail from '../src/renderer/src/PrDetail';
+import PrWindow from '../src/renderer/src/PrWindow';
 import { makeCommit, makeConfig, makeProject } from '../src/renderer/src/test-fixtures';
 import { PullRequestIcon, InboxIcon, CodeIcon } from '../src/renderer/src/icons';
 import { installStubApi, type StubApi } from './lib/stub-api';
@@ -155,6 +156,12 @@ const stub: StubApi = {
   },
   setHunkViewed: async () => undefined,
   openExternal: async () => true,
+  // Ctrl/⌘-click or middle-click on a row asks the main process for a popout
+  // window; here it's recorded so a capture can assert the row really asked.
+  openPrWindow: (projectId, number) => {
+    (window as unknown as { popouts: string[] }).popouts ??= [];
+    (window as unknown as { popouts: string[] }).popouts.push(`${projectId}:${number}`);
+  },
   onEvent: () => () => {},
 };
 installStubApi(stub);
@@ -169,6 +176,9 @@ const PAGES = [
 
 function Harness(): React.ReactElement {
   const params = new URLSearchParams(location.search);
+  // `?window=1` mounts the popout route instead of the page — the real PrWindow,
+  // which is what ctrl/middle-clicking a row opens.
+  if (params.get('window')) return <PrWindow projectId={PROJECT.id} number={Number(params.get('pr') ?? 411)} />;
   const [selected, setSelected] = useState<number | null>(
     params.get('pr') === 'none' ? null : Number(params.get('pr') ?? 411),
   );

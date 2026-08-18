@@ -18,7 +18,7 @@ import './styles.css';
 
 // One route per window (see the hash routing below), each its own lazy chunk:
 // a window only parses the code it is going to show. Statically importing all
-// four made every window — the compose form, the config popout — pay for the
+// of them made every window — the compose form, the config popout — pay for the
 // whole app on load, and the main window pay for the review view (which pulls
 // highlight.js's full grammar set, alone two thirds of the bundle) before it
 // could paint its inbox.
@@ -26,6 +26,7 @@ const App = React.lazy(() => import('./App'));
 const RequestWindow = React.lazy(() => import('./RequestWindow'));
 const NewRequestWindow = React.lazy(() => import('./NewRequestWindow'));
 const ConfigWindow = React.lazy(() => import('./ConfigSettings').then((m) => ({ default: m.ConfigWindow })));
+const PrWindow = React.lazy(() => import('./PrWindow'));
 
 // Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
 installTouchpadScroll();
@@ -80,10 +81,12 @@ window.api.onEvent(({ name, data }) => {
 
 // Window routing by URL hash: #new(?project=<id>[&title=…&text=…]) = compose
 // window (title/text pre-fill it — see openNewRequestWindow in the main
-// process), #config = configuration popout, #task=<id> = task popout, otherwise
-// the main app (sidebar + detail).
+// process), #config = configuration popout, #task=<id> = task popout,
+// #pr=<projectId>:<number> = GitHub-PR popout, otherwise the main app (sidebar +
+// detail).
 const hash = window.location.hash.replace(/^#/, '');
 const taskMatch = hash.match(/^task=([\w-]+)$/);
+const prMatch = hash.match(/^pr=([\w-]+):(\d+)$/);
 const newMatch = hash.match(/^new(?:\?(.*))?$/);
 const newParams = new URLSearchParams(newMatch?.[1] ?? '');
 const root = newMatch ? (
@@ -96,6 +99,8 @@ const root = newMatch ? (
   <ConfigWindow />
 ) : taskMatch ? (
   <RequestWindow taskId={taskMatch[1]} />
+) : prMatch ? (
+  <PrWindow projectId={prMatch[1]} number={Number(prMatch[2])} />
 ) : (
   <App />
 );

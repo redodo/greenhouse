@@ -36,9 +36,14 @@ function DiffStat({ additions, deletions }: { additions: number; deletions: numb
 export default function PrDetail({
   project,
   number,
+  standalone = false,
 }: {
   project: Project;
   number: number;
+  // In the popout window (PrWindow.tsx) there is no sidebar naming the project,
+  // so the title carries the project badge instead — the same thing RequestDetail
+  // does when it stands alone.
+  standalone?: boolean;
 }): React.ReactElement {
   const [tab, setTab] = useState<ReviewTab>('files');
   const [commitView, setCommitView] = useState('ALL');
@@ -64,6 +69,7 @@ export default function PrDetail({
       <div className="detail-sticky">
         <div className="detail-head">
           <div className="title-with-badge">
+            {standalone && <span className="project-badge">{project.name}</span>}
             <h2 className="detail-title">{pr?.title ?? `Pull request #${number}`}</h2>
           </div>
         </div>

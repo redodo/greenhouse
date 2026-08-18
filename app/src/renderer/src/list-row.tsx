@@ -25,8 +25,8 @@ export type ListRowProps = {
   noAnim: boolean;
   title2?: string; // the row's `title` attribute (hover tooltip)
   onSelect: () => void;
-  // Ctrl/⌘-click or middle-click → open in a new window. Omitted where there is no
-  // window to open (a PR has no popout of its own).
+  // Ctrl/⌘-click or middle-click → open in a new window (a request popout, a PR
+  // popout). Omitted where there is no window to open.
   onOpenWindow?: () => void;
   // Right-click. Omitted where the row has no per-row actions (the PRs list),
   // leaving the native Electron menu to handle the event as before.

@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PrList from './PrList';
 import PrDetail from './PrDetail';
@@ -110,6 +110,24 @@ it('says what gh said instead of spinning, and still lists what was cached', asy
   expect(screen.getByText('Seen before')).toBeTruthy();
 });
 
+it('ctrl-click and middle-click open a PR in its own window, plain click selects', async () => {
+  const api = installApi({ openPrWindow: vi.fn() });
+  const onSelect = vi.fn();
+  render(<PrList project={makeProject()} selected={null} onSelect={onSelect} />);
+  const row = await screen.findByText('Rename two');
+  fireEvent.click(row, { ctrlKey: true });
+  expect(api.openPrWindow).toHaveBeenLastCalledWith('p1', 7);
+  // No fireEvent.auxClick in this Testing Library — build the event by hand.
+  fireEvent(row, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+  expect(api.openPrWindow).toHaveBeenCalledTimes(2);
+  // Neither gesture moves the list's selection...
+  expect(onSelect).not.toHaveBeenCalled();
+  // ...and a plain click still does, without popping a window.
+  await userEvent.click(row);
+  expect(onSelect).toHaveBeenCalledWith(7);
+  expect(api.openPrWindow).toHaveBeenCalledTimes(2);
+});
+
 it('offers Load more when the page came back full, asking for a longer one', async () => {
   const api = installApi({
     listProjectPrs: vi.fn().mockResolvedValue({
@@ -131,6 +149,15 @@ it('shows no Load more when the newest-first page came back short', async () => 
   render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
   await waitFor(() => expect(screen.getByText('Rename two')).toBeTruthy());
   expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull();
+});
+
+it('names its project in the popout window, where there is no sidebar to', async () => {
+  const { rerender } = render(<PrDetail project={makeProject({ name: 'widgets' })} number={7} />);
+  await waitFor(() => expect(screen.getByText('Rename two')).toBeTruthy());
+  // On the page the sidebar header already says which project this is.
+  expect(document.querySelector('.project-badge')).toBeNull();
+  rerender(<PrDetail project={makeProject({ name: 'widgets' })} number={7} standalone />);
+  expect(document.querySelector('.project-badge')?.textContent).toBe('widgets');
 });
 
 it('the PR view has Commits and Files changed, and nothing that writes', async () => {
