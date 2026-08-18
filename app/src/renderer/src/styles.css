@@ -1644,15 +1644,27 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    item to supply the hover fill in that case). */
 .usage-mini {
   display: flex;
-  flex-direction: column;
+  /* One column of bars per usage account, side by side inside the same 30px
+     icon slot — a single account fills it exactly as the sole column did when
+     this was one stacked pair. */
+  flex-direction: row;
   justify-content: center;
   /* Overrides .rail-icon's align-items:center (shared element) — that's a
-     shrink-to-fit cross-axis rule meant for a single centered icon glyph; a
-     stacked column of bars instead needs its cross axis (now horizontal)
-     stretched, or each track collapses to zero width. */
+     shrink-to-fit cross-axis rule meant for a single centered icon glyph; the
+     columns of bars instead need their cross axis (now vertical) stretched. */
   align-items: stretch;
   gap: 3px;
   width: 30px;
+}
+.usage-mini-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  /* Equal shares of the icon's width, and `min-width: 0` so three or four
+     accounts shrink instead of pushing the rail item wider. */
+  flex: 1 1 0;
+  min-width: 0;
 }
 .usage-mini-track {
   width: 100%;
@@ -1679,6 +1691,33 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 14px;
   font-size: 12px;
   color: var(--text);
+}
+/* Multiple accounts: one 252px column each (the width a single account's rows
+   already had), so the popover grows sideways instead of stacking — see
+   UsageBars.tsx, whose placement clamp mirrors these numbers. */
+.usage-popover-multi {
+  width: auto;
+}
+.usage-accounts {
+  display: flex;
+  gap: 16px;
+}
+.usage-popover-multi .usage-account {
+  width: 252px;
+}
+.usage-popover-multi .usage-account + .usage-account {
+  border-left: 1px solid var(--border);
+  padding-left: 16px;
+  width: 269px; /* 252 + the rule's own gutter, so the columns stay equal */
+}
+.usage-account-label {
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .usage-popover-head {
   font-weight: 600;

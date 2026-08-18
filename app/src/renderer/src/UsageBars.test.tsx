@@ -2,14 +2,22 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { agoText } from './time-ago';
 import UsageBars from './UsageBars';
-import type { UsageStatus } from './env';
+import type { AccountUsage } from './env';
 
 // Mirrors the exact string orchestrator/src/claude-usage.js's fetchUsage() throws for a 403 —
 // kept in sync manually since the two live in separate packages/processes.
 const SCOPE_ERROR = 'Usage limits require a full account login (not available with a setup-token)';
 
-function installApi(usage: UsageStatus) {
+// The orchestrator answers with one entry per usage account (see
+// Orchestrator#refreshUsage) — `account()` fills in the parts a test doesn't
+// care about.
+function account(over: Partial<AccountUsage> = {}): AccountUsage {
+  return { accountId: 'a1', label: 'Work', fetchedAt: 1, session: null, week: null, error: null, ...over };
+}
+
+function installApi(usage: AccountUsage[]) {
   const api = {
     usageStatus: vi.fn().mockResolvedValue(usage),
     refreshUsage: vi.fn().mockResolvedValue(usage),
@@ -29,7 +37,7 @@ async function hoverWidget() {
 
 describe('UsageBars error states', () => {
   it('renders a clean explanation for the usage-scope error instead of the raw message', async () => {
-    installApi({ fetchedAt: 1, session: null, week: null, error: SCOPE_ERROR });
+    installApi([account({ error: SCOPE_ERROR })]);
     render(<UsageBars />);
     await hoverWidget();
 
@@ -37,7 +45,7 @@ describe('UsageBars error states', () => {
   });
 
   it('still offers to add an account when none is configured', async () => {
-    installApi({ fetchedAt: null, session: null, week: null, error: 'no Claude account configured' });
+    installApi([account({ accountId: null, label: '', fetchedAt: null, error: 'no Claude account configured' })]);
     const onOpenLogin = vi.fn();
     render(<UsageBars onOpenLogin={onOpenLogin} />);
     await hoverWidget();
@@ -47,7 +55,7 @@ describe('UsageBars error states', () => {
   });
 
   it('falls back to the generic wrapper for an unrecognized error', async () => {
-    installApi({ fetchedAt: 1, session: null, week: null, error: 'usage fetch failed: HTTP 500 — boom' });
+    installApi([account({ error: 'usage fetch failed: HTTP 500 — boom' })]);
     render(<UsageBars />);
     await hoverWidget();
 
@@ -61,7 +69,7 @@ describe('UsageBars error states', () => {
 // state where nothing is held and emits no keyup at all.
 describe('UsageBars hold-u shortcut', () => {
   beforeEach(() => {
-    installApi({ fetchedAt: 1, session: { utilization: 42, resetsAt: null }, week: null, error: null });
+    installApi([account({ session: { utilization: 42, resetsAt: null } })]);
   });
 
   it('shows the details while u is held and hides them on release, highlighting the rail item', async () => {
@@ -105,5 +113,59 @@ describe('UsageBars hold-u shortcut', () => {
       window.dispatchEvent(new Event('blur'));
     });
     expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+  });
+});
+
+// Several full-login subscriptions are shown side by side rather than the
+// orchestrator picking one — see claude-usage.js's usageAccounts().
+describe('UsageBars with multiple accounts', () => {
+  const two = [
+    account({ accountId: 'a1', label: 'Work', session: { utilization: 89, resetsAt: null }, fetchedAt: 3 }),
+    account({ accountId: 'a2', label: 'Personal', session: { utilization: 12, resetsAt: null }, fetchedAt: 1 }),
+  ];
+
+  it('gives every account its own labelled column of bars', async () => {
+    installApi(two);
+    render(<UsageBars />);
+    await hoverWidget();
+
+    expect(await screen.findByText('Work')).toBeInTheDocument();
+    expect(screen.getByText('Personal')).toBeInTheDocument();
+    expect(screen.getAllByText('Current session')).toHaveLength(2);
+    expect(screen.getByText('89%')).toBeInTheDocument();
+    expect(screen.getByText('12%')).toBeInTheDocument();
+    // A column of mini bars per account in the rail icon, two bars each.
+    expect(widget().querySelectorAll('.usage-mini-col')).toHaveLength(2);
+    expect(widget().querySelectorAll('.usage-mini-track')).toHaveLength(4);
+  });
+
+  it("reports the oldest account's fetch in the shared footer", async () => {
+    installApi(two);
+    render(<UsageBars />);
+    await hoverWidget();
+
+    // 1, not 3 — "everything here is at least this fresh".
+    expect(await screen.findByText(`Last updated: ${agoText(1, Date.now())}`)).toBeInTheDocument();
+  });
+
+  it('keeps one account label-free, exactly as before', async () => {
+    installApi([account()]);
+    render(<UsageBars />);
+    await hoverWidget();
+
+    expect(await screen.findByText('Your usage limits')).toBeInTheDocument();
+    expect(screen.queryByText('Work')).not.toBeInTheDocument();
+    expect(widget().querySelectorAll('.usage-mini-col')).toHaveLength(1);
+  });
+
+  it("reports a per-account failure in that account's column only", async () => {
+    installApi([two[0], account({ accountId: 'a2', label: 'Personal', error: SCOPE_ERROR })]);
+    render(<UsageBars />);
+    await hoverWidget();
+
+    const columns = document.querySelectorAll('.usage-account');
+    expect(columns).toHaveLength(2);
+    expect(columns[0].textContent).not.toContain(SCOPE_ERROR);
+    expect(columns[1].textContent).toContain(SCOPE_ERROR);
   });
 });

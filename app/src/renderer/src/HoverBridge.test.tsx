@@ -38,7 +38,9 @@ async function openThenLeave() {
 describe('rail popover hover bridge', () => {
   beforeEach(() => {
     const api = {
-      usageStatus: vi.fn().mockResolvedValue({ fetchedAt: 1, session: null, week: null, error: null }),
+      usageStatus: vi
+        .fn()
+        .mockResolvedValue([{ accountId: 'a1', label: 'Work', fetchedAt: 1, session: null, week: null, error: null }]),
       refreshUsage: vi.fn().mockResolvedValue({ fetchedAt: 2, session: null, week: null, error: null }),
       onEvent: vi.fn().mockReturnValue(() => {}),
     };

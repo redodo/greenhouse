@@ -23,7 +23,7 @@ import {
   extractUrl,
 } from './token.js';
 import { readAccounts, writeAccounts, newAccountId, publicAccount } from './accounts.js';
-import { usageAccount, usageForAccount } from './claude-usage.js';
+import { usageAccounts, usageForAccount } from './claude-usage.js';
 import { fetchLatestClaudeVersion } from './claude-version.js';
 import { readSettings, writeSettings } from './settings.js';
 import { readChecksConfig, hasChecksConfig } from './checks.js';
@@ -661,9 +661,9 @@ export class Orchestrator extends EventEmitter {
     this._prLists = new Map();
     // Lazily set by mcpServerDir() the first time a container is started.
     this._mcpServerSnapshotDir = null;
-    // Cached subscription usage limits (5h/weekly) for the default account —
-    // see refreshUsage()/claude-usage.js. Populated on start() and refreshed on
-    // a timer, so a fresh renderer window gets the last-known values
+    // Cached subscription usage limits (5h/weekly), one entry per usage account
+    // — see refreshUsage()/claude-usage.js. Populated on start() and refreshed
+    // on a timer, so a fresh renderer window gets the last-known values
     // immediately from getUsage() instead of waiting on a network round trip.
     // `null` until the first fetch answers; UsageBars.tsx renders that as the
     // same "not yet fetched" state it starts in.
@@ -3882,15 +3882,31 @@ export class Orchestrator extends EventEmitter {
   // ---- usage limits (subscription 5h/weekly, claude-usage.js) --------------
   //
   // Polled on a timer (start()/stop()) and refreshed on demand (accounts
-  // changing, or the sidebar's manual refresh). Which account is asked, the
+  // changing, or the sidebar's manual refresh). Which accounts are asked, the
   // token refresh that keeps a 'login' account usable and the never-throw
   // contract all live in claude-usage.js; what stays here is the cached state
   // and the event that carries it to the renderer. A token refreshed along the
   // way is persisted quietly, without an accounts:updated on every poll.
+  //
+  // One entry per account (UsageBars.tsx shows them side by side), each tagged
+  // with the account it's for. With no accounts configured there's still one
+  // entry — the 'no Claude account configured' error, which is what the sidebar
+  // hangs its "Add one" link off — so the renderer never has to tell an empty
+  // list apart from a not-yet-fetched one.
   async refreshUsage() {
-    this.usage = await usageForAccount(usageAccount(this.accounts), this.usage, {
-      onRefreshed: () => writeAccounts(this.config.accountsFile, this.accounts),
-    });
+    const accounts = usageAccounts(this.accounts);
+    const previous = new Map((this.usage || []).map((u) => [u.accountId, u]));
+    const opts = { onRefreshed: () => writeAccounts(this.config.accountsFile, this.accounts) };
+    const forAccount = async (account) => {
+      const accountId = account?.id ?? null;
+      const { accountId: _id, label: _label, ...prev } = previous.get(accountId) || {};
+      return {
+        accountId,
+        label: account ? account.label || 'Untitled' : '',
+        ...(await usageForAccount(account, previous.has(accountId) ? prev : null, opts)),
+      };
+    };
+    this.usage = await Promise.all((accounts.length ? accounts : [null]).map(forAccount));
     this.emit('usage:updated', this.usage);
     return this.usage;
   }

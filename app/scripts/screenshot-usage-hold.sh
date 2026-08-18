@@ -5,8 +5,11 @@
 # Input.dispatchKeyEvent, so it runs the shipped window keydown/keyup handlers.
 #
 # Writes:
-#   <out>            the held state: popover open, rail item highlighted (2x PNG).
-#   <out:.png=.gif>  idle → hold `u` → release, one loop.
+#   <out>              the held state: popover open, rail item highlighted (2x PNG).
+#   <out:.png=.gif>    idle → hold `u` → release, one loop.
+#   <out:.png=-multi.png>  the same held state with two usage accounts
+#                      configured: a column of bars per account in the rail, a
+#                      labelled column per account in the popover.
 #
 # Usage: scripts/screenshot-usage-hold.sh [output.png]  (needs `bun install`)
 set -euo pipefail
@@ -16,6 +19,7 @@ source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/.agent/attachments/usage-hold.png}"
 GIF="${OUT%.*}.gif"
+MULTI="${OUT%.*}-multi.png"
 mkdir -p "$(dirname "$OUT")"
 command -v ffmpeg >/dev/null || { echo "ffmpeg needed for the gif" >&2; exit 1; }
 
@@ -23,7 +27,7 @@ harness_setup usage-hold 1280x800
 harness_bundle scripts/harness-usage-hold.tsx
 harness_start "$(pwd)/scripts/harness-usage-hold.html"
 
-CDP_PORT="$PORT" OUT_PATH="$OUT" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
+CDP_PORT="$PORT" OUT_PATH="$OUT" MULTI_PATH="$MULTI" FRAMEDIR="$FRAMEDIR" node --input-type=module <<'EOF'
 import fs from 'node:fs';
 import { run } from './scripts/lib/cdp.mjs';
 
@@ -68,6 +72,22 @@ await run(async (page) => {
   await key('keyUp');
   await page.wait(200);
   await page.shot(`${dir}/f2.png`, { clip });
+  // Same held state, now with two accounts configured — a wider popover with a
+  // labelled column each, and two columns of bars in the rail item.
+  await page.setViewport({ width: 760, height: 360 }); // the two-column popover is ~550 wide
+  await page.evalJs('window.__usage(2)');
+  await page.wait(150);
+  await key('keyDown');
+  await page.wait(250);
+  const cols = await page.evalJs(`document.querySelectorAll('.usage-account').length`);
+  if (cols !== 2) throw new Error(`expected 2 account columns, got ${cols}`);
+  await page.shot(process.env.MULTI_PATH, {
+    clip: await page.clipOfAll(['.rail-usage', '.usage-popover'], { scale: 2 }),
+  });
+  await key('keyUp');
+  await page.wait(150);
+  await page.evalJs('window.__usage(1)');
+
   fs.writeFileSync(`${dir}/list.txt`,
     ["file 'f0.png'", 'duration 0.9', "file 'f1.png'", 'duration 1.8', "file 'f2.png'", 'duration 0.9', "file 'f2.png'"].join('\n') + '\n');
   console.log('wrote', process.env.OUT_PATH);
@@ -77,4 +97,4 @@ EOF
 ffmpeg -y -loglevel error -f concat -safe 0 -i "$FRAMEDIR/list.txt" \
   -vf "fps=12,split[a][b];[a]palettegen=max_colors=192[p];[b][p]paletteuse=dither=none" \
   -loop 0 "$GIF"
-echo "wrote $OUT and $GIF"
+echo "wrote $OUT, $MULTI and $GIF"

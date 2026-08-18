@@ -25,6 +25,12 @@ export type UsageStatus = {
   week: UsageBucket | null;
   error: string | null;
 };
+// One configured account's limits. The orchestrator answers with one of these
+// per usage account (claude-usage.js's usageAccounts) — several when the human
+// has more than one full-login subscription, which UsageBars.tsx shows side by
+// side. `accountId` is null (and the label empty) for the placeholder entry
+// that carries the "no Claude account configured" error.
+export type AccountUsage = UsageStatus & { accountId: string | null; label: string };
 
 // Claude Code CLI version freshness (installed-in-sandbox-image vs. npm's
 // `latest`) — see orchestrator/src/claude-version.js. installed/latest are
@@ -974,8 +980,8 @@ declare global {
       listAccounts(): Promise<Account[]>;
       addAccount(label: string, token: string): Promise<Account[]>;
       removeAccount(id: string): Promise<Account[]>;
-      usageStatus(): Promise<UsageStatus | null>;
-      refreshUsage(): Promise<UsageStatus>;
+      usageStatus(): Promise<AccountUsage[] | null>;
+      refreshUsage(): Promise<AccountUsage[]>;
       claudeUpdateStatus(): Promise<ClaudeUpdateStatus>;
       updateClaudeCode(): Promise<ClaudeUpdateStatus>;
       onEvent(cb: (evt: { name: string; data: any }) => void): () => void;

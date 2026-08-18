@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { UsageBucket, UsageStatus } from './env';
+import type { AccountUsage, UsageBucket } from './env';
 import { isTypingTarget } from './typing-target';
 import { useHoverBridge } from './hover-bridge';
 import { agoText } from './time-ago';
@@ -12,6 +12,12 @@ import { agoText } from './time-ago';
 // (orchestrator/src/claude-usage.js); a bucket is `null` whenever that data isn't
 // available (no account configured, fetch failed, or the response didn't have
 // a matching field) rather than showing a fabricated number.
+//
+// The orchestrator answers with one entry per usage account, so a human with
+// more than one full-login subscription gets *all* of them, side by side: a
+// column of bars per account in the rail icon, a labelled column per account in
+// the popover. One account renders exactly as it always did — no label, no
+// column rules — since there's nothing to tell apart.
 
 // Mirrors the literal string orchestrator/src/claude-usage.js throws for a 403 (setup-tokens
 // permanently lack the scope the usage endpoint requires) — matched here to render a
@@ -62,8 +68,51 @@ function UsageRow({ title, bucket }: { title: string; bucket: UsageBucket | null
   );
 }
 
+// One account's slice of the popover: its label (only worth showing when
+// there's another column to tell it apart from), its two buckets, and its own
+// error — a failed fetch or a setup-token's missing scope is per-account, not
+// per-install.
+function AccountColumn({
+  usage,
+  showLabel,
+  onOpenLogin,
+}: {
+  usage: AccountUsage;
+  showLabel: boolean;
+  onOpenLogin?: () => void;
+}): React.ReactElement {
+  return (
+    <div className="usage-account">
+      {showLabel && <div className="usage-account-label">{usage.label}</div>}
+
+      <UsageRow title="Current session" bucket={usage.session} />
+
+      <UsageRow title="Weekly" bucket={usage.week} />
+
+      {usage.error && (
+        <div className="usage-popover-error">
+          {usage.error === 'no Claude account configured' ? (
+            <>
+              No Claude account configured.{' '}
+              {onOpenLogin && (
+                <a onClick={onOpenLogin} role="button">
+                  Add one
+                </a>
+              )}
+            </>
+          ) : usage.error === SCOPE_ERROR ? (
+            <>{SCOPE_ERROR}.</>
+          ) : (
+            `Usage data unavailable (${usage.error})`
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void }): React.ReactElement {
-  const [usage, setUsage] = useState<UsageStatus | null>(null);
+  const [usage, setUsage] = useState<AccountUsage[] | null>(null);
   const [hover, setHover] = useState(false);
   // Held-key disclosure, tracked separately from `hover` so releasing `u` can't
   // close a popover the pointer is still over, and vice versa.
@@ -80,15 +129,36 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
   useEffect(() => {
     window.api.usageStatus().then(setUsage);
     return window.api.onEvent(({ name, data }) => {
-      if (name === 'usage:updated') setUsage(data as UsageStatus);
+      if (name === 'usage:updated') setUsage(data as AccountUsage[]);
     });
   }, []);
+
+  // Every column the popover will draw, and never fewer than one: before the
+  // first fetch answers there's nothing to say per account, but the frame (and
+  // the rail's empty tracks) still has to be there.
+  const empty: AccountUsage = { accountId: null, label: '', fetchedAt: null, session: null, week: null, error: null };
+  const accounts: AccountUsage[] = usage && usage.length ? usage : [empty];
+  // The keydown listener below is registered once, so it would otherwise place
+  // the popover using the first render's (empty) account list; a ref keeps the
+  // width estimate current without re-registering.
+  const countRef = useRef(1);
+  countRef.current = accounts.length;
 
   const placePopover = () => {
     const r = ref.current?.getBoundingClientRect();
     if (!r) return false;
     const estHeight = 220;
-    setPos({ top: Math.max(8, Math.min(r.top, window.innerHeight - estHeight - 12)), left: r.right + 8 });
+    // Widths mirror .usage-popover / .usage-account in styles.css: a 252px
+    // column each, 33px between them (16px gutter + the rule and its padding),
+    // 30px of padding and border. A rail-anchored popover this wide can run off
+    // the right edge of a narrow window, so it gets clamped the same way the
+    // height already is.
+    const n = countRef.current;
+    const estWidth = n > 1 ? 30 + n * 252 + (n - 1) * 33 : 280;
+    setPos({
+      top: Math.max(8, Math.min(r.top, window.innerHeight - estHeight - 12)),
+      left: Math.max(8, Math.min(r.right + 8, window.innerWidth - estWidth - 8)),
+    });
     return true;
   };
   const showPopover = () => {
@@ -122,6 +192,12 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
     };
   }, []);
 
+  // One footer for the whole popover, so it reports the *oldest* of the
+  // accounts' fetches: "everything here is at least this fresh" — they're
+  // fetched in parallel by one refresh, so in practice they agree anyway.
+  const stamps = accounts.map((a) => a.fetchedAt).filter((t): t is number => t != null);
+  const fetchedAt = stamps.length ? Math.min(...stamps) : null;
+
   const refresh = async () => {
     setRefreshing(true);
     try {
@@ -131,10 +207,6 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
     }
   };
 
-  const rows: { label: string; bucket: UsageBucket | null }[] = [
-    { label: '5h', bucket: usage?.session ?? null },
-    { label: 'weekly', bucket: usage?.week ?? null },
-  ];
 
   return (
     <div
@@ -145,15 +217,19 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
       onMouseLeave={hidePopover}
     >
       <span className="rail-icon usage-mini">
-        {rows.map((r) => (
-          <span className="usage-mini-track" key={r.label}>
-            <span
-              className="usage-mini-fill"
-              style={{
-                width: `${Math.max(0, Math.min(100, r.bucket?.utilization ?? 0))}%`,
-                background: levelColor(r.bucket?.utilization),
-              }}
-            />
+        {accounts.map((a, i) => (
+          <span className="usage-mini-col" key={a.accountId ?? i}>
+            {[a.session, a.week].map((bucket, j) => (
+              <span className="usage-mini-track" key={j}>
+                <span
+                  className="usage-mini-fill"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, bucket?.utilization ?? 0))}%`,
+                    background: levelColor(bucket?.utilization),
+                  }}
+                />
+              </span>
+            ))}
           </span>
         ))}
       </span>
@@ -163,7 +239,7 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
         pos &&
         createPortal(
           <div
-            className="usage-popover"
+            className={`usage-popover${accounts.length > 1 ? ' usage-popover-multi' : ''}`}
             ref={popRef}
             style={{ top: pos.top, left: pos.left }}
             onMouseEnter={() => {
@@ -174,33 +250,19 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
           >
             <div className="usage-popover-head">Your usage limits</div>
 
-            <UsageRow title="Current session" bucket={usage?.session ?? null} />
-
-            <UsageRow title="Weekly" bucket={usage?.week ?? null} />
-
-            {usage?.error && (
-              <div className="usage-popover-error">
-                {usage.error === 'no Claude account configured' ? (
-                  <>
-                    No Claude account configured.{' '}
-                    {onOpenLogin && (
-                      <a onClick={onOpenLogin} role="button">
-                        Add one
-                      </a>
-                    )}
-                  </>
-                ) : usage.error === SCOPE_ERROR ? (
-                  <>{SCOPE_ERROR}.</>
-                ) : (
-                  `Usage data unavailable (${usage.error})`
-                )}
-              </div>
-            )}
+            <div className="usage-accounts">
+              {accounts.map((a, i) => (
+                <AccountColumn
+                  key={a.accountId ?? i}
+                  usage={a}
+                  showLabel={accounts.length > 1}
+                  onOpenLogin={onOpenLogin}
+                />
+              ))}
+            </div>
 
             <div className="usage-popover-foot">
-              <span>
-                {usage?.fetchedAt ? `Last updated: ${agoText(usage.fetchedAt, Date.now())}` : 'Not yet fetched'}
-              </span>
+              <span>{fetchedAt ? `Last updated: ${agoText(fetchedAt, Date.now())}` : 'Not yet fetched'}</span>
               <button
                 className="usage-refresh-btn"
                 title="Refresh now"
