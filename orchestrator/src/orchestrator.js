@@ -80,6 +80,7 @@ import {
   extractPoster,
   extractWidget,
   mountEmbeddedAttachments,
+  readActivityImage,
   storeActivityImage,
 } from './attachments.js';
 import { buildRequestIndex, excerpt } from './request-index.js';
@@ -3333,11 +3334,30 @@ export class Orchestrator extends EventEmitter {
 
   // Snapshot the activity feed into the DB so it survives destroyTask wiping the
   // workspace. Called on Adopt/Merge before teardown.
+  //
+  // What is deliberately NOT snapshotted is a **visual image read**'s picture:
+  // it lives in the workspace that is about to be wiped (attachments.js's
+  // storeActivityImage), and keeping a request's screenshots for the life of the
+  // install is not what they are for. So the reference goes with them, and the
+  // step stays what it always was — the path the agent looked at.
   persistActivity(taskId) {
     const task = this.getTask(taskId);
     if (!task || task.activity_log) return; // already snapshotted
-    const items = this.readActivityItems(task);
+    const items = this.readActivityItems(task).map(({ image, ...it }) => it);
     if (items.length) this.updateTask(taskId, { activity_log: JSON.stringify(items) });
+  }
+
+  // The picture behind one activity step, for the Greenhouse API's
+  // `read_activity_image` (design/greenhouse-api.md §3). The id a client holds is
+  // only a content address — deliberately not a path, and not scoped to a request
+  // either — so it is resolved against the requests that still have a workspace,
+  // which is also exactly how long a picture exists: destroyTask takes it with
+  // the rest of the workspace on Adopt/Merge.
+  activityImage(imageId) {
+    const rows = this.db
+      .prepare(`SELECT workspace_dir FROM task WHERE workspace_dir IS NOT NULL AND workspace_dir != ''`)
+      .all();
+    return readActivityImage(imageId, rows.map((r) => r.workspace_dir));
   }
 
   // Human adds a review comment → a pending thread anchored at the viewed
@@ -4355,12 +4375,12 @@ export class Orchestrator extends EventEmitter {
       // The distiller's state for this turn (activity.js): what pairs a **visual
       // image read**'s two halves, and where the picture it carries is kept. The
       // bytes arrive in the stream itself — nothing is copied out of the
-      // container for this — but they have to leave the stream log, which the
-      // workspace takes with it on Adopt/Merge, for the store the renderer can
-      // load from.
+      // container for this — and they are kept in this task's own workspace, so
+      // they last exactly as long as the feed that shows them (attachments.js's
+      // storeActivityImage).
       const distill = distillCtx({
         saveImage: (data, mediaType) =>
-          storeActivityImage(data, mediaType, this.config.attachmentsDir),
+          storeActivityImage(data, mediaType, t.workspace_dir, t.id),
       });
 
       // Reuse this task's long-lived session if it's still alive (the frozen

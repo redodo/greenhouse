@@ -96,10 +96,10 @@ reading a file — is the one step whose result is a picture instead of text. It
 result with no text distills to), and its `imageId` names the picture itself; every
 other step's `imageId` is `""`.
 
-That id is **the store's content address, not a path**: the `<sha256>.<ext>` half
-of the `attachment://img/…` URL the orchestrator stored the bytes under
-(`storeActivityImage`), with no scheme and no directory. `read_activity_image`
-takes it back and answers the bytes:
+That id is **the picture's content address, not a path**: the `<sha256>.<ext>`
+tail of the `attachment://act/…` URL the orchestrator kept the bytes under
+(`storeActivityImage`), with no scheme, no request and no directory.
+`read_activity_image` takes it back and answers the bytes:
 
 ```
 read_activity_image {imageId: "3f6a…c1.png"}
@@ -112,13 +112,19 @@ the bytes are not on the step: the tail is 12 steps by default and a picture is
 (see `watch` below). A client that only renders a feed never calls it.
 
 The id is what keeps this inside §5. It is stable (the same picture is one file
-however many reads looked at it), it survives the store moving, and there is
-nothing in it for a client to walk. It also scopes the verb by shape: only
-`storeActivityImage` names a file `<64 hex>.<ext>`, so the *message* attachments
-sitting in that same directory — screenshots in a request or a reply, named
-`{uuid}.{ext}` — are not reachable through it. A picture outlives the request
-whose feed named it; nothing prunes the store, so an id a client wrote down keeps
-answering. An unknown one is an error, not empty bytes.
+however many reads looked at it), it survives Greenhouse's storage moving, and
+there is nothing in it for a client to walk. It also scopes the verb by shape:
+only `storeActivityImage` names a file `<64 hex>.<ext>`, so nothing else
+Greenhouse stores — a request's or a reply's screenshots, named `{uuid}.{ext}` —
+is reachable through it.
+
+**A picture lasts as long as the request that read it, and not longer.** It is
+kept in that request's own workspace, which Adopt and Merge wipe along with the
+container and the clone, so an id stops answering once its request is integrated
+(or deleted) — that is the same moment the app's own feed stops showing it. Read
+one while the agent is working, which is when a step's picture is worth having;
+a client that wants to keep one keeps the bytes. An id that names nothing — gone,
+or never ours — is an error, not empty bytes.
 
 ### Streaming with `watch`
 

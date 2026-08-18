@@ -187,55 +187,66 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
 // the bytes are already in the stream the orchestrator is parsing line by line,
 // and this only has to put them somewhere the renderer can load them from.
 //
-// That somewhere is the same store, because the feed outlives the container: the
-// item is snapshotted into the DB (`activity_log`) and the workspace is wiped on
-// Adopt/Merge, so an image left in the stream log would go with it.
+// That somewhere is **not the attachments store**, unlike everything above it in
+// this file. A step's picture is worth exactly as much as the feed it is a step
+// of, and that feed is the live one: the human watches it while the agent works.
+// So it lives in the request's own workspace, beside the activity.jsonl and the
+// turn stream logs it is distilled from, and Adopt/Merge take it with them
+// (destroyTask's rmWorkspace) instead of leaving a picture per read behind
+// forever. Nothing prunes it because nothing has to.
 //
 // It is **content-addressed** rather than given a uuid, which is what keeps a
-// feature that fires on every read from growing the store per read: an agent
+// feature that fires on every read from writing a file per read: an agent
 // looking at the same screenshot after each tweak, a re-run turn, a re-distilled
-// log all resolve to the one file. The name still matches the `<hex>.<ext>` shape
-// the store serves (main/attachment-store.ts), so nothing app-side needs to know
-// this bucket is filled a second way.
+// log all resolve to the one file. There is no cross-request collision to worry
+// about either, since a request only ever looks in its own directory.
 //
-// Returns the `attachment://img/…` URL, or null for anything unusable (an
-// unknown media type, undecodable base64, a write that failed) — a step without
-// its picture is the fallback, never a failed turn.
+// Returns the URL the renderer loads it by — `attachment://act/<taskId>/<name>`,
+// the same privileged scheme every other attachment is served over, with its own
+// bucket saying this one is in a workspace rather than in the store
+// (main/attachment-store.ts resolves both) — or null for anything unusable (an
+// unknown media type, undecodable base64, a write that failed), a step without
+// its picture being the fallback, never a failed turn.
 const ACTIVITY_IMAGE_MAX_BYTES = 8 * 1024 * 1024; // safety net: Claude Code's own read limit is well under this
-export function storeActivityImage(base64, mediaType, attachmentsDir) {
-  if (!base64 || !attachmentsDir) return null;
+const ACTIVITY_BUCKET = 'act';
+export const ACTIVITY_IMAGES_DIR = 'activity-images';
+export function storeActivityImage(base64, mediaType, workspaceDir, taskId) {
+  if (!base64 || !workspaceDir || !taskId) return null;
   const ext = MIME_EXT[String(mediaType || '').toLowerCase()];
   if (!ext) return null;
   const buf = Buffer.from(String(base64), 'base64');
   if (!buf.length || buf.length > ACTIVITY_IMAGE_MAX_BYTES) return null;
   const name = `${createHash('sha256').update(buf).digest('hex')}${ext}`;
-  const dest = path.join(attachmentsDir, name);
+  const dir = path.join(workspaceDir, ACTIVITY_IMAGES_DIR);
+  const dest = path.join(dir, name);
   try {
-    fs.mkdirSync(attachmentsDir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true });
     // Content-addressed, so a file that is already there is already right.
     if (!fs.existsSync(dest)) fs.writeFileSync(dest, buf);
   } catch {
     return null;
   }
-  return `${ATTACHMENT_SCHEME}://img/${name}`;
+  return `${ATTACHMENT_SCHEME}://${ACTIVITY_BUCKET}/${taskId}/${name}`;
 }
 
 // The two halves of handing a stored activity image to something that is *not*
 // the app: the Greenhouse API's `read_activity_image`
-// (design/greenhouse-api.md §3). The app resolves the `attachment://img/…` URL
-// above through its own store (main/attachment-store.ts) and needs neither.
+// (design/greenhouse-api.md §3). The app resolves the `attachment://act/…` URL
+// above itself (main/attachment-store.ts) and needs neither.
 //
-// What a client is given is an **id, not a path**: the `<sha256>.<ext>` half of
-// that URL, no scheme and no directory. It is the store's own content address, so
-// it is stable, it survives the store moving, and it names nothing a client could
-// walk — which is what lets bytes cross the socket without §5's "no verb taking
-// or returning a filesystem path" having to be relaxed.
+// What a client is given is an **id, not a path**: the `<sha256>.<ext>` tail of
+// that URL, no scheme, no request and no directory. It is the picture's own
+// content address, so it is stable, it survives the workspaces moving, and it
+// names nothing a client could walk — which is what lets bytes cross the socket
+// without §5's "no verb taking or returning a filesystem path" having to be
+// relaxed. What the id does NOT carry is where to look, which is why reading one
+// back takes the workspaces to look in (the orchestrator hands it the ones that
+// still exist — `Orchestrator#activityImage`).
 //
 // The 64-hex shape is also the scoping: `storeActivityImage` is the only thing
-// that names a file that way, so a *message* attachment (`{uuid}.{ext}`, sitting
-// in the very same directory) is unreachable through here by shape alone rather
-// than by a check that could be forgotten.
-const ATTACHMENT_IMG_PREFIX = `${ATTACHMENT_SCHEME}://img/`;
+// that names a file that way, so the verb reaches activity images and nothing
+// else by shape alone rather than by a check that could be forgotten.
+const ACTIVITY_IMAGE_PREFIX = `${ATTACHMENT_SCHEME}://${ACTIVITY_BUCKET}/`;
 const ACTIVITY_IMAGE_NAME_RE = /^[a-f0-9]{64}(\.[a-z0-9]+)$/;
 
 /** The MIME an activity image id claims, or null if it isn't one at all. */
@@ -250,31 +261,38 @@ function activityImageMime(id) {
  */
 export function activityImageId(url) {
   const s = String(url ?? '');
-  if (!s.startsWith(ATTACHMENT_IMG_PREFIX)) return '';
-  const id = s.slice(ATTACHMENT_IMG_PREFIX.length);
-  return activityImageMime(id) ? id : '';
+  if (!s.startsWith(ACTIVITY_IMAGE_PREFIX)) return '';
+  const [taskId, name, ...rest] = s.slice(ACTIVITY_IMAGE_PREFIX.length).split('/');
+  if (!taskId || !name || rest.length) return '';
+  return activityImageMime(name) ? name : '';
 }
 
 /**
- * Read one back: `{imageId, mediaType, bytes (base64), size}`, or null for an id
- * that is not an activity image's or names nothing in the store (a picture from
- * an install that has since been cleared, say). Never throws — this is called
- * from the socket that must not take the app's server down with it.
+ * Read one back out of the first of `workspaceDirs` that has it:
+ * `{imageId, mediaType, bytes (base64), size}`, or null for an id that is not an
+ * activity image's or that no live request holds any more (its own request was
+ * adopted or merged, say). Never throws — this is called from the socket that
+ * must not take the app's server down with it.
  */
-export function readActivityImage(id, attachmentsDir) {
+export function readActivityImage(id, workspaceDirs) {
   const mediaType = activityImageMime(id);
-  if (!mediaType || !attachmentsDir) return null;
-  const file = path.join(attachmentsDir, String(id));
-  // The shape above already forbids a separator and a dot-segment; this is the
-  // belt to that regex's braces, and matches what attachment-store.ts does.
-  if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) return null;
-  let buf;
-  try {
-    buf = fs.readFileSync(file);
-  } catch {
-    return null; // gone, unreadable, or never there
+  if (!mediaType) return null;
+  for (const ws of workspaceDirs || []) {
+    if (!ws) continue;
+    const dir = path.join(ws, ACTIVITY_IMAGES_DIR);
+    const file = path.join(dir, String(id));
+    // The shape above already forbids a separator and a dot-segment; this is the
+    // belt to that regex's braces, and matches what attachment-store.ts does.
+    if (path.dirname(path.resolve(file)) !== path.resolve(dir)) continue;
+    let buf;
+    try {
+      buf = fs.readFileSync(file);
+    } catch {
+      continue; // gone, unreadable, or never there — try the next request
+    }
+    return { imageId: String(id), mediaType, bytes: buf.toString('base64'), size: buf.length };
   }
-  return { imageId: String(id), mediaType, bytes: buf.toString('base64'), size: buf.length };
+  return null;
 }
 
 // Rewrite every Markdown image in `text` that points at a container file: copy

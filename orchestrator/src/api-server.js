@@ -28,7 +28,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { activityImageId, readActivityImage } from './attachments.js';
+import { activityImageId } from './attachments.js';
 
 // Bumped only for a breaking change to the shapes below. A client asks `hello`
 // first and refuses a major it does not know; so do we, if it names one.
@@ -299,15 +299,16 @@ export function apiVerbs() {
     // per picture a client actually shows, which is what keeps the tail and the
     // stream cheap — see `stepView` above.
     //
-    // The id is the store's content address and not a path, so this stays inside
-    // §5: there is nothing here for a client to walk, and the 64-hex shape only
-    // ever names an image a step looked at — a message's attachment, which lives
-    // in the same directory under a uuid, is not reachable through this verb.
-    // It is not scoped to a request beyond that: the store is content-addressed,
-    // so the same picture is one file however many requests looked at it, and it
-    // outlives the request whose feed named it (nothing prunes the store).
+    // The id is the picture's content address and not a path, so this stays
+    // inside §5: there is nothing here for a client to walk, and the 64-hex shape
+    // only ever names an image a step looked at.
+    //
+    // It answers for as long as the request that read the picture is alive, and
+    // no longer: a picture is kept in that request's own workspace, which
+    // Adopt/Merge wipe (attachments.js's storeActivityImage). A client that wants
+    // one reads it while the agent is working, which is when it is worth having.
     read_activity_image: (orch, { imageId } = {}) => {
-      const image = readActivityImage(imageId, orch.config.attachmentsDir);
+      const image = orch.activityImage(imageId);
       if (!image) throw new Error('no such image');
       return image;
     },

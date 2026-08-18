@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 // deleteTask tears the workspace down with `podman unshare rm`; there is no
 // podman here and no workspace (nothing ever ran), so that one call is stubbed.
@@ -388,16 +389,16 @@ test('read_activity_image hands over the picture a visual image read looked at',
   orch.tick = () => {};
   const id = orch.createTask({ projectId, title: 'look', requestText: 'go', baseBranch: 'main' });
 
-  // the picture goes into the store exactly as a turn puts it there — the id a
-  // client is handed is that store's own content address, so it is derived, never
-  // invented here
+  // the picture goes where a turn puts it — this request's own workspace, which
+  // is the whole of its lifetime — and the id a client is handed is its content
+  // address, so it is derived, never invented here
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
-  const url = storeActivityImage(png.toString('base64'), 'image/png', path.join(home, 'attachments'));
-  assert.match(url, /^attachment:\/\/img\/[a-f0-9]{64}\.png$/);
-  const imageId = url.slice('attachment://img/'.length);
-
   const workspace = orch.getTask(id).workspace_dir;
   fs.mkdirSync(workspace, { recursive: true });
+  const url = storeActivityImage(png.toString('base64'), 'image/png', workspace, id);
+  assert.equal(url, `attachment://act/${id}/${createHash('sha256').update(png).digest('hex')}.png`);
+  const imageId = url.split('/').pop();
+
   fs.writeFileSync(
     path.join(workspace, 'activity.jsonl'),
     [
@@ -427,9 +428,10 @@ test('read_activity_image hands over the picture a visual image read looked at',
     size: png.length,
   });
 
-  // a message attachment lives in that same directory under a uuid, and is not
+  // a message attachment lives in the attachments store under a uuid, and is not
   // reachable through this verb — the 64-hex shape is the scoping
   const uuid = '11111111-2222-4333-8444-555555555555.png';
+  fs.mkdirSync(path.join(home, 'attachments'), { recursive: true });
   fs.writeFileSync(path.join(home, 'attachments', uuid), png);
   for (const bad of [uuid, '', 'nope.png', `../${uuid}`, `${imageId}x`, imageId.replace('.png', '.exe')]) {
     const refused = await call(socketPath, 'read_activity_image', { imageId: bad });
@@ -439,6 +441,14 @@ test('read_activity_image hands over the picture a visual image read looked at',
   // …and so is an id of the right shape naming nothing
   const missing = imageId.replace(/^./, (c) => (c === 'a' ? 'b' : 'a'));
   assert.equal((await call(socketPath, 'read_activity_image', { imageId: missing })).ok, false);
+
+  // and once the request is integrated its workspace goes (destroyTask), taking
+  // the picture with it: the id stops answering rather than naming a file the
+  // install keeps for good
+  fs.rmSync(workspace, { recursive: true, force: true });
+  const gone = await call(socketPath, 'read_activity_image', { imageId });
+  assert.equal(gone.ok, false);
+  assert.match(gone.error, /no such image/);
 });
 
 test('watch streams every kind of frame, from the calls that really cause them', async (t) => {
