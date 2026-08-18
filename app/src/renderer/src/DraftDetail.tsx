@@ -217,12 +217,15 @@ export default function DraftDetail({
     [],
   );
 
-  // Persist attachment set changes (paste/drop/remove) into the composed
-  // request text. addFiles resolves its data-URL asynchronously, so the paste
-  // handler's own debounced save would miss the new image — this catches it
-  // once the image actually lands in the list. Skipped on the initial mount
-  // (nothing changed yet) to avoid a redundant write of the unchanged draft.
-  const attachKey = requestAttach.attachments.map((a) => a.id).join(',');
+  // Persist attachment changes (paste/drop/remove, and a drawing edited and
+  // copied back) into the composed request text. addFiles resolves its data-URL
+  // asynchronously, so the paste handler's own debounced save would miss the new
+  // image — this catches it once the image actually lands in the list. It watches
+  // the strip's `revision` rather than the ids on it, because re-editing a
+  // drawing keeps its id and only swaps the url underneath: keyed on ids, that
+  // edit saved nothing and was gone on the next visit to the draft. Skipped on
+  // the initial mount (nothing changed yet) to avoid a redundant write of the
+  // unchanged draft.
   const mounted = useRef(false);
   useEffect(() => {
     if (!mounted.current) {
@@ -231,7 +234,7 @@ export default function DraftDetail({
     }
     queueSave({ requestText: composed() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attachKey]);
+  }, [requestAttach.revision]);
 
   // A code snippet added to this draft from a review (snippet-request.tsx →
   // appendToDraft) is written to the row, not into this form — and this form's

@@ -109,6 +109,15 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
     initial.map((a, i) => ({ id: i + 1, url: a.url, name: a.name })),
   );
   const seq = useRef(initial.length + 1);
+  // Bumped on every change to the list, including one that leaves the *set* of
+  // entries alone: re-editing a drawing already on the strip swaps that entry's
+  // url in place under the same id (see `put`), so a surface that autosaves the
+  // composed text — DraftDetail — can't watch the ids to know something changed.
+  // A counter rather than a key built from the urls, because a pasted screenshot
+  // is a multi-megabyte data: URI and rebuilding that key every render is not
+  // free.
+  const [revision, setRevision] = useState(0);
+  const bump = useCallback(() => setRevision((r) => r + 1), []);
   // Why a file wasn't attached, shown on the strip below the box (where the
   // chip would have appeared) rather than in a native alert: it fires from
   // inside a compose box the human is mid-sentence in, so it belongs next to
@@ -119,7 +128,10 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
     for (const f of Array.from(files)) {
       if (f.type.startsWith('image/')) {
         fileToDataUrl(f)
-          .then((url) => setAttachments((prev) => [...prev, { id: seq.current++, url }]))
+          .then((url) => {
+            setAttachments((prev) => [...prev, { id: seq.current++, url }]);
+            bump();
+          })
           .catch(() => {});
       } else {
         if (f.size > MAX_FILE_BYTES) {
@@ -132,15 +144,22 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
         const name = sanitizeName(f.name);
         f.arrayBuffer()
           .then((buf) => window.api.saveAttachment(name, new Uint8Array(buf)))
-          .then((url) => setAttachments((prev) => [...prev, { id: seq.current++, url, name }]))
+          .then((url) => {
+            setAttachments((prev) => [...prev, { id: seq.current++, url, name }]);
+            bump();
+          })
           .catch(() => {});
       }
     }
   };
-  const remove = (id: number) => setAttachments((prev) => prev.filter((a) => a.id !== id));
+  const remove = (id: number) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+    bump();
+  };
   const clear = () => {
     setAttachments([]);
     setRejected(null);
+    bump();
   };
   // Attach a file that is already in the store — the drawing editor's "Copy to
   // message" (drawing.tsx), which has done its own saveAttachment. `replaceId`
@@ -149,13 +168,17 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
   // useCallback because this one is handed down through a context (the drawing
   // sink): a fresh identity every render would re-render the whole conversation
   // timeline under it on every keystroke in the compose box.
-  const put = useCallback((name: string, url: string, replaceId?: number) => {
-    setAttachments((prev) =>
-      replaceId != null && prev.some((a) => a.id === replaceId)
-        ? prev.map((a) => (a.id === replaceId ? { ...a, url, name } : a))
-        : [...prev, { id: seq.current++, url, name }],
-    );
-  }, []);
+  const put = useCallback(
+    (name: string, url: string, replaceId?: number) => {
+      setAttachments((prev) =>
+        replaceId != null && prev.some((a) => a.id === replaceId)
+          ? prev.map((a) => (a.id === replaceId ? { ...a, url, name } : a))
+          : [...prev, { id: seq.current++, url, name }],
+      );
+      bump();
+    },
+    [bump],
+  );
   // The outgoing text: body first, attachments after it (below the comment).
   const withAttachments = (text: string) => {
     const t = text.trim();
@@ -167,6 +190,8 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
   };
   return {
     attachments,
+    /** Increments on every change to the list — what an autosaving composer watches. */
+    revision,
     isEmpty: attachments.length === 0,
     addFiles,
     put,
