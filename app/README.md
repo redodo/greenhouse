@@ -638,7 +638,7 @@ bash scripts/bench-scroll.sh
 Same headless CDP approach as `screenshot.sh` (throwaway Xvfb + Electron +
 `--remote-debugging-port`, no Playwright), but loads a synthetic
 `bench-scroll.html` harness instead of the built app, so it doesn't need
-`bun run build` first. Drives the pre-fix and current `TaskDetail.tsx`
+`bun run build` first. Drives the pre-fix and current `sticky-head.ts`
 sticky-header shrink patterns over a large fake diff and diffs Chromium's own
 `Performance.getMetrics` recalc/layout counters between them — a regression
 check if that scroll effect gets touched again (see its fixing commit for the

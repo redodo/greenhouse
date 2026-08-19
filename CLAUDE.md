@@ -511,7 +511,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 - **Performance changes to `app/`** touching scroll/render jank should be
   measured the same headless way: `cd app && bash scripts/bench-scroll.sh`
   (~2s, same Xvfb + CDP mechanism as `screenshot.sh`, see [`app/README.md`](./app/README.md)'s
-  "Benchmarking scroll jank" section) drives the `TaskDetail.tsx` sticky-header
+  "Benchmarking scroll jank" section) drives the `sticky-head.ts` sticky-header
   shrink effect over a synthetic large diff and reports Chromium's own
   recalc/layout counters before vs. after — include those numbers in the
   review reply rather than describing the improvement qualitatively.

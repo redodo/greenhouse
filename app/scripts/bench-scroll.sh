@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Before/after benchmark for the TaskDetail sticky-header shrink effect
-# (src/renderer/src/TaskDetail.tsx) against a large synthetic diff, run
+# Before/after benchmark for the detail pane's sticky-header shrink effect
+# (src/renderer/src/sticky-head.ts) against a large synthetic diff, run
 # headlessly the same way scripts/screenshot.sh drives the real app: a
 # throwaway Xvfb display + Electron with --remote-debugging-port
 # (scripts/lib/harness.sh), talked to over the Chrome DevTools Protocol via

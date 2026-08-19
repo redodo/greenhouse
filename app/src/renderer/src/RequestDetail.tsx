@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type {
   Account,
@@ -38,6 +38,7 @@ import { LiveRevisionButton } from './LiveRevision';
 import { WidgetStrip } from './WidgetCard';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { useAttachments } from './attachments';
+import { useStickyHead } from './sticky-head';
 import { DrawingSinkProvider } from './drawing';
 import CommentBox from './comment-box';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
@@ -960,215 +961,98 @@ export default function RequestDetail({
   }, [task.project_id]);
 
   // GitHub-style sticky header: the title + tabs stick to the scroller top and
-  // shrink continuously with scroll position. A scroll handler maps the first
-  // 120px of scroll to --shrink (0..1); CSS interpolates the title's size from
-  // it (see .detail-sticky). The subhead (badges) doesn't just fade — it FLIPs:
-  // it rides from its own row below the title up beside it as the header
-  // collapses, scrubbed by the same scroll position rather than a timed
-  // transition. The spacer below the header is set to exactly (expanded height −
-  // current height) in the same frame, so total content height stays constant —
-  // no scroll feedback or jump-back. The current height is also published as
-  // --head-h so the review bar / commit rail / file headers stack seamlessly
-  // below.
-  const paneRef = useRef<HTMLDivElement>(null);
-  const stickyRef = useRef<HTMLDivElement>(null);
-  const spacerRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const pane = paneRef.current;
-    const sticky = stickyRef.current;
-    const spacer = spacerRef.current;
-    const scroller = pane?.closest('.detail') as HTMLElement | null;
-    if (!pane || !sticky || !spacer || !scroller) return;
-    const RANGE = 120; // scroll distance over which the header collapses
-    // FLIP endpoints for the subhead: it moves from its own row below the title
-    // (expanded, First) up beside it on a single row (compact, Last) instead of
-    // fading. We measure both layouts and interpolate its top-left each frame;
-    // its right edge is CSS-pinned (the Abandon/Delete split button stays
-    // far-right in both), so only
-    // left/top move — and `left` is title-width- (not container-width-) derived,
-    // so nothing goes stale on resize. The title just shrinks its font-size via
-    // CSS. (offsetHeight is border-box — matching what we assign to style.height.)
-    const head = sticky.querySelector('.detail-head') as HTMLElement | null;
-    const subhead = sticky.querySelector('.detail-subhead') as HTMLElement | null;
-    if (!head || !subhead) return;
-    const lerp = (a: number, b: number, p: number): number => a + (b - a) * p;
-    let h0 = 0; // expanded (p=0) sticky height — sizes the head-spacer
-    let headH0 = 0; // .detail-head height, expanded / compact
-    let headH1 = 0;
-    let sL0 = 0, sT0 = 0; // subhead left/top, expanded (in flow)
-    let sL1 = 0, sT1 = 0; // subhead left/top, compact (beside title)
-    // onScroll (below) can't tell a real user scroll apart from a 'scroll'
-    // event that's merely a side effect of *this* mount settling in — and
-    // there are two distinct sources of those on every task switch: (a) our
-    // own restore write below, necessarily clamped to whatever tiny range
-    // exists before the conversation has even loaded, and (b) the *previous*
-    // task's tall content being torn down, which natively clamps the
-    // (shared, never-unmounted) scroller's scrollTop before this task's
-    // content is even in the DOM — and because 'scroll' events dispatch
-    // asynchronously, that clamp's event can arrive *after* this task's own
-    // listener below is already attached, misattributing a stale reading to
-    // the new task.id. Both land within the same "settle" window right after
-    // mount, so rather than guess a pixel/time threshold for "trustworthy",
-    // don't trust scrollMemory writes at all until one animation frame has
-    // passed — by then every already-queued 'scroll' event from this
-    // transition has fired (dispatching before rAF callbacks run), so
-    // anything reaching onScroll afterward is a genuine, live scroll.
-    let trusted = false;
-    requestAnimationFrame(() => {
-      trusted = true;
-    });
-    // Past that window our own restore writes keep coming: the re-chase below
-    // re-applies the remembered offset on every content resize, and one the
-    // scroller has no room for yet lands clamped, dispatching a 'scroll' event
-    // that reports the clamped position. Recording that as a human scroll
-    // replaces the offset still being chased with the one reachable so far, and
-    // the re-chase from then on re-applies *that*, so the pane settles wherever
-    // the half-filled conversation happened to end: a request left near the
-    // bottom comes back short by however much its screenshots had left to
-    // measure, and the 500ms save below writes the short value onto the row, so
-    // it comes back short after a restart too. (Measured on a seeded 26-message
-    // conversation: left at 3893, reopened at 3267, and scroll_top on the row
-    // rewritten to 3267 with the wheel untouched.) So each restore records where
-    // it actually landed, and the one 'scroll' event reporting exactly that is
-    // read as its echo. The reading is cleared as it is consumed, so a human
-    // scroll that later lands on the same pixel is recorded normally.
-    let echo: number | null = null;
-    const restore = (top: number): void => {
-      scroller.scrollTop = top;
-      echo = scroller.scrollTop; // post-clamp: what the 'scroll' event will report
-    };
+  // shrink continuously with scroll position — sticky-head.ts owns that morph
+  // (shared with the pull-request view) and publishes the --head-h the review's
+  // own sticky layers stack under. What stays here is the part that is about
+  // *this task*: the scroll offset its pane was left at.
+  //
+  // onScroll (below) can't tell a real user scroll apart from a 'scroll'
+  // event that's merely a side effect of *this* mount settling in — and
+  // there are two distinct sources of those on every task switch: (a) our
+  // own restore write below, necessarily clamped to whatever tiny range
+  // exists before the conversation has even loaded, and (b) the *previous*
+  // task's tall content being torn down, which natively clamps the
+  // (shared, never-unmounted) scroller's scrollTop before this task's
+  // content is even in the DOM — and because 'scroll' events dispatch
+  // asynchronously, that clamp's event can arrive *after* this task's own
+  // listener below is already attached, misattributing a stale reading to
+  // the new task.id. Both land within the same "settle" window right after
+  // mount, so rather than guess a pixel/time threshold for "trustworthy",
+  // don't trust scrollMemory writes at all until one animation frame has
+  // passed — by then every already-queued 'scroll' event from this
+  // transition has fired (dispatching before rAF callbacks run), so
+  // anything reaching onScroll afterward is a genuine, live scroll.
+  const trusted = useRef(false);
+  // Past that window our own restore writes keep coming: the re-chase below
+  // re-applies the remembered offset on every content resize, and one the
+  // scroller has no room for yet lands clamped, dispatching a 'scroll' event
+  // that reports the clamped position. Recording that as a human scroll
+  // replaces the offset still being chased with the one reachable so far, and
+  // the re-chase from then on re-applies *that*, so the pane settles wherever
+  // the half-filled conversation happened to end: a request left near the
+  // bottom comes back short by however much its screenshots had left to
+  // measure, and the 500ms save below writes the short value onto the row, so
+  // it comes back short after a restart too. (Measured on a seeded 26-message
+  // conversation: left at 3893, reopened at 3267, and scroll_top on the row
+  // rewritten to 3267 with the wheel untouched.) So each restore records where
+  // it actually landed, and the one 'scroll' event reporting exactly that is
+  // read as its echo. The reading is cleared as it is consumed, so a human
+  // scroll that later lands on the same pixel is recorded normally.
+  const echo = useRef<number | null>(null);
+  const restore = useCallback((scroller: HTMLElement, top: number): void => {
+    scroller.scrollTop = top;
+    echo.current = scroller.scrollTop; // post-clamp: what the 'scroll' event will report
+  }, []);
 
-    // Restore this task's remembered scroll offset before the first
-    // measure/apply below, so the sticky header's shrink amount matches
-    // immediately instead of snapping once the next scroll event fires.
-    // Prefer this session's own in-memory value (kept warm across task
-    // switches); fall back to the persisted value on the task's own row —
-    // e.g. right after an app restart, before this task has been visited
-    // this session.
-    const mem0 = scrollMemory.get(task.id) ?? task.scroll_top ?? null;
-    if (mem0 != null) {
-      restore(mem0);
+  // Restore this task's remembered scroll offset before the header's first
+  // measure/apply — which is why useStickyHead runs this rather than it being
+  // an effect of our own — so the header's shrink amount matches immediately
+  // instead of snapping once the next scroll event fires.
+  // Prefer this session's own in-memory value (kept warm across task
+  // switches); fall back to the persisted value on the task's own row —
+  // e.g. right after an app restart, before this task has been visited
+  // this session.
+  const restoreScroll = useCallback(
+    (scroller: HTMLElement) => {
+      trusted.current = false;
+      requestAnimationFrame(() => {
+        trusted.current = true;
+      });
+      echo.current = null;
+      const mem0 = scrollMemory.get(task.id) ?? task.scroll_top ?? null;
+      if (mem0 == null) return;
+      restore(scroller, mem0);
       // Seed the in-session cache too — not just applied here, but read again
       // by the ResizeObserver re-chase below whenever the conversation (still
       // loading at this point) grows the pane further.
       scrollMemory.set(task.id, mem0);
-    }
+    },
+    [task.id],
+  );
+  const { paneRef, stickyRef, spacerRef } = useStickyHead(task.id, restoreScroll);
 
-    // Measure both FLIP endpoints. First reads the natural expanded flow, then
-    // briefly toggles `.flip-measuring` to lay out the real compact row and read
-    // the subhead's exact box there. The toggle is synchronous — no paint
-    // happens between add/remove, so there's never a flash — but reading
-    // offsetHeight in the (shorter) compact layout can clamp the scroller's
-    // scrollTop if we're already scrolled, so snapshot and restore it around
-    // the toggle.
-    const measure = () => {
-      sticky.classList.remove('flip');
-      sticky.style.setProperty('--shrink', '0');
-      head.style.height = '';
-      subhead.style.left = subhead.style.top = '';
-      headH0 = head.offsetHeight;
-      sL0 = subhead.offsetLeft;
-      sT0 = subhead.offsetTop;
-      h0 = sticky.getBoundingClientRect().height;
-      const st = scroller.scrollTop;
-      sticky.classList.add('flip-measuring');
-      headH1 = head.offsetHeight;
-      sL1 = subhead.offsetLeft;
-      sT1 = subhead.offsetTop;
-      sticky.classList.remove('flip-measuring');
-      if (scroller.scrollTop !== st) scroller.scrollTop = st;
-    };
-    const apply = () => {
-      const p = Math.min(1, Math.max(0, scroller.scrollTop / RANGE));
-      // Written on `sticky` (the small header), not `pane` (the ancestor of
-      // the whole tab body, including a potentially huge files-changed
-      // diff): an inherited custom property forces a style recalc of its
-      // *entire* subtree on every change, so scoping it to the header's own
-      // (tiny) subtree keeps that cost independent of diff size. --head-h
-      // does need to reach the review rail/file headers below, so it stays
-      // on `pane`.
-      sticky.style.setProperty('--shrink', String(p));
-      // At rest (p=0) leave the header in ordinary flow so it — and the
-      // ResizeObserver below — behave exactly as the un-morphed header. Once
-      // scrolling, slide the subhead's absolute top-left from its measured
-      // expanded→compact endpoints (its right edge is CSS-pinned, so growing
-      // `left` slides its badges clear of the shrinking title while Delete
-      // stays put) and pin .detail-head's height so the tabs ride up as the two
-      // rows merge into one.
-      if (p === 0) {
-        sticky.classList.remove('flip');
-        head.style.height = '';
-        subhead.style.left = subhead.style.top = '';
-      } else {
-        sticky.classList.add('flip');
-        head.style.height = `${lerp(headH0, headH1, p)}px`;
-        subhead.style.left = `${lerp(sL0, sL1, p)}px`;
-        subhead.style.top = `${lerp(sT0, sT1, p)}px`;
-      }
-      const h = sticky.getBoundingClientRect().height;
-      // -1px: tuck the next sticky layer 1px underneath so rounding can't open a seam
-      pane.style.setProperty('--head-h', `${h - 1}px`);
-      spacer.style.height = `${Math.max(0, h0 - h)}px`;
-    };
-    measure();
-    apply();
-    // re-measure both endpoints when header content changes (e.g. the title
-    // wraps after a rename) — only trustworthy while fully expanded, and at p=0
-    // the header is back in natural flow so `sticky`'s own size tracks it.
-    const ro = new ResizeObserver(() => {
-      if (scroller.scrollTop <= 0) {
-        measure();
-        apply();
-      }
-    });
-    ro.observe(sticky);
-    // Published as --scroller-h so the files-changed rail's max-height (see
-    // .file-rail in styles.css) can cap itself to how much of the scroller is
-    // actually visible, rather than 100vh — this pane sits inside .workspace's
-    // border and .detail's own padding, both of which shrink the real visible
-    // area below the window's full height. Using raw 100vh there made the
-    // rail a bit taller than the space it's actually given, so once you
-    // scrolled far enough that its sticky position hit that shortfall, it got
-    // shoved up behind the (higher-stacked) review bar instead of releasing
-    // flush beneath it. Content-box height (clientHeight minus the scroller's
-    // own padding), not the full border box: .detail's bottom padding trails
-    // past .detail-pane's own last pixel, so it's dead space the rail can
-    // never actually occupy.
-    const scrollerRo = new ResizeObserver(() => {
-      const cs = getComputedStyle(scroller);
-      const h = scroller.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-      pane.style.setProperty('--scroller-h', `${h}px`);
-    });
-    scrollerRo.observe(scroller);
-    // rAF-coalesce: touchpad-scroll.ts applies scrollTop 1:1 per wheel
-    // event, which can fire well above 60Hz — without this, apply()'s
-    // write-then-measure forces a synchronous layout on every one of those
-    // events instead of once per painted frame.
-    let raf = 0;
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    const sticky = stickyRef.current;
+    const scroller = pane?.closest('.detail') as HTMLElement | null;
+    if (!pane || !sticky || !scroller) return;
     // Debounced so a scroll tick (well above 60Hz on a touchpad) doesn't
     // hammer the DB with a write per pixel — only needs to be right-ish by
     // the time the app quits.
     let saveTimer: ReturnType<typeof setTimeout> | null = null;
     const onScroll = () => {
-      const ours = scroller.scrollTop === echo;
-      echo = null;
-      if (trusted && !ours) {
-        scrollMemory.set(task.id, scroller.scrollTop);
-        if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => window.api.saveTaskScroll(task.id, scroller.scrollTop), 500);
-        // Scrolling the conversation down to its most recent message is as
-        // much "reading" the request as reopening it — mark it read rather
-        // than requiring the user to leave and come back. markTaskRead is a
-        // no-op once already read, so no need to gate this on task.unread.
-        const atBottom =
-          scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
-        if (tabRef.current === 'conversation' && atBottom) window.api.markTaskRead(task.id);
-      }
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        apply();
-      });
+      const ours = scroller.scrollTop === echo.current;
+      echo.current = null;
+      if (!trusted.current || ours) return;
+      scrollMemory.set(task.id, scroller.scrollTop);
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => window.api.saveTaskScroll(task.id, scroller.scrollTop), 500);
+      // Scrolling the conversation down to its most recent message is as
+      // much "reading" the request as reopening it — mark it read rather
+      // than requiring the user to leave and come back. markTaskRead is a
+      // no-op once already read, so no need to gate this on task.unread.
+      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
+      if (tabRef.current === 'conversation' && atBottom) window.api.markTaskRead(task.id);
     };
     scroller.addEventListener('scroll', onScroll, { passive: true });
     // The restore above can lose the race with anything that grows the pane
@@ -1188,16 +1072,13 @@ export default function RequestDetail({
     // pane's box size didn't change.
     const contentRo = new ResizeObserver(() => {
       const mem = scrollMemory.get(task.id);
-      if (mem != null && scroller.scrollTop !== mem) restore(mem);
+      if (mem != null && scroller.scrollTop !== mem) restore(scroller, mem);
     });
     contentRo.observe(pane);
     contentRo.observe(sticky);
     return () => {
-      ro.disconnect();
-      scrollerRo.disconnect();
       contentRo.disconnect();
       scroller.removeEventListener('scroll', onScroll);
-      if (raf) cancelAnimationFrame(raf);
       if (saveTimer) clearTimeout(saveTimer);
     };
   }, [task.id]);

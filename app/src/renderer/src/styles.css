@@ -3137,9 +3137,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .head-spacer {
   height: 0;
 }
-/* GitHub-style sticky request header: title + tabs stick to the scroller top
-   and shrink CONTINUOUSLY with scroll position (scroll-driven animations) —
-   the same header morphs to its compact form over the first 120px of scroll.
+/* GitHub-style sticky detail header (a request's, and a pull request's): title
+   + tabs stick to the scroller top and shrink CONTINUOUSLY with scroll position
+   (scroll-driven animations) — the same header morphs to its compact form over
+   the first 120px of scroll.
    flex column so child margins stay contained in the measured height. */
 .detail-sticky {
   position: sticky;
@@ -3149,7 +3150,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
 /* Continuous shrink driven by --shrink (0 = expanded, 1 = compact), set from
-   the scroll position by TaskDetail. Everything interpolates via calc(). */
+   the scroll position by sticky-head.ts. Everything interpolates via calc(). */
   /* Span the full width of the scroll container (the .detail pane has 24px of
      horizontal padding; pull out by that much and pad back in so the header's
      own content stays aligned with the body below it) so the header — and its
@@ -6736,7 +6737,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   align-self: stretch;
   z-index: 2;
   background: var(--panel); /* solid, so nothing shows through while stuck */
-  /* --scroller-h (measured in RequestDetail.tsx) is the .detail scroller's
+  /* --scroller-h (measured in sticky-head.ts) is the .detail scroller's
      own visible height — not 100vh, which overshoots by whatever chrome
      shrinks .detail below the full window (the .workspace frame border,
      .detail's own padding). Falls back to 100vh before it's measured.

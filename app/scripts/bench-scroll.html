@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
-  Synthetic harness for the TaskDetail sticky-header shrink effect
-  (src/renderer/src/TaskDetail.tsx's scroll useLayoutEffect). Reproduces just
+  Synthetic harness for the detail pane's sticky-header shrink effect
+  (src/renderer/src/sticky-head.ts's scroll useLayoutEffect). Reproduces just
   the CSS custom-property shape (--shrink/--head-h) and a large diff-sized
   DOM, so it can be driven headlessly without a real task/container. Not a
   pixel-perfect clone of styles.css — enough structure to reproduce the perf
@@ -86,7 +86,7 @@ function setupOld(pane, sticky, spacer, scroller) {
 }
 
 // Current pattern: --shrink scoped to `sticky` (the small header only),
-// scroll listener rAF-coalesced. See TaskDetail.tsx's apply()/onScroll.
+// scroll listener rAF-coalesced. See sticky-head.ts's apply()/onScroll.
 function setupNew(pane, sticky, spacer, scroller) {
   const RANGE = 120;
   let h0 = 0;
