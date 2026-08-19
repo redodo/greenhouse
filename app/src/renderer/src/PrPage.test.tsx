@@ -208,6 +208,28 @@ it('ticks a PR file as viewed, with no reload event to bring the mark back', asy
   expect(file.classList.contains('viewed'), 'and the file reads as viewed').toBe(true);
 });
 
+// A PR's diff is the request review's, so its sticky layers — the review bar, a
+// file header, a hunk's boundary row — stack under this header by reading the
+// --head-h it measures onto the pane (styles.css). Without it they all pin at
+// the scroller's top edge and disappear behind the header, which is exactly what
+// this page used to do. jsdom lays nothing out, so the height is 0 and what's
+// worth pinning is that the pane is measured at all — and that the spacer the
+// shrink is compensated with is there to be sized.
+it('measures its header onto the pane, so the review stacks under it', async () => {
+  render(
+    // The scroller the header sticks to: the hook walks up to `.detail` for it,
+    // the way App.tsx and PrWindow.tsx both wrap this pane in one.
+    <div className="detail">
+      <PrDetail project={makeProject()} number={7} />
+    </div>,
+  );
+  await waitFor(() => expect(screen.getByText('Rename two')).toBeTruthy());
+  const pane = document.querySelector('.detail-pane') as HTMLElement;
+  expect(pane.style.getPropertyValue('--head-h')).not.toBe('');
+  expect(document.querySelector('.detail-sticky .detail-head .detail-subhead')).toBeTruthy();
+  expect(document.querySelector('.detail-pane > .head-spacer')).toBeTruthy();
+});
+
 it('links out to the PR on GitHub rather than trying to be it', async () => {
   const api = installApi();
   render(<PrDetail project={makeProject()} number={7} />);

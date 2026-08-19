@@ -4,6 +4,7 @@ import ReviewView, { type ReviewMeta, type ReviewTab } from './ReviewView';
 import ErrorBoundary from './ErrorBoundary';
 import { LiveRevisionButton } from './LiveRevision';
 import { PR_STATE_COLORS } from './lifecycle';
+import { useStickyHead } from './sticky-head';
 
 // The PR view: a cut-down request view for
 // somebody else's pull request. **Commits and Files changed only** — no
@@ -56,6 +57,13 @@ export default function PrDetail({
   // our own — that one costs a `git diff` plus a `git log`, and this header wants
   // none of it.
   const pr: PullRequest | null = meta?.pr ?? null;
+  // The request view's sticky header, for the same reason as the frame classes
+  // below: this page's diff is the review's, and its file headers, hunk rows,
+  // rail and action bar all stack under whatever --head-h says the header's
+  // current height is. There's no scroll offset to restore here — a PR is
+  // read-only and has no row of its own to remember one on — so nothing needs
+  // to run before the first measure.
+  const { paneRef, stickyRef, spacerRef } = useStickyHead(`${project.id}:${number}`);
 
   const openCommit = (sha: string): void => {
     setCommitView(sha);
@@ -65,44 +73,47 @@ export default function PrDetail({
   return (
     // The request view's own frame classes, deliberately: the point of this page is
     // that it *is* the review the human already knows, minus what a PR can't carry.
-    <div className="detail-pane">
-      <div className="detail-sticky">
+    <div className="detail-pane" ref={paneRef}>
+      <div className="detail-sticky" ref={stickyRef}>
         <div className="detail-head">
           <div className="title-with-badge">
             {standalone && <span className="project-badge">{project.name}</span>}
             <h2 className="detail-title">{pr?.title ?? `Pull request #${number}`}</h2>
           </div>
-        </div>
 
-        <div className="detail-subhead">
-          <span className="pr-number">#{number}</span>
-          {pr && (
-            <span className="pr-state" style={{ borderColor: PR_STATE_COLORS[pr.state] }}>
-              <span className="dot" style={{ background: PR_STATE_COLORS[pr.state] }} />
-              {pr.state.toLowerCase()}
+          {/* Inside .detail-head, like the request view's: that's the box the
+              header's scroll-driven FLIP measures against and positions this row
+              in as it rides up beside the shrinking title (sticky-head.ts). */}
+          <div className="detail-subhead">
+            <span className="pr-number">#{number}</span>
+            {pr && (
+              <span className="pr-state" style={{ borderColor: PR_STATE_COLORS[pr.state] }}>
+                <span className="dot" style={{ background: PR_STATE_COLORS[pr.state] }} />
+                {pr.state.toLowerCase()}
+              </span>
+            )}
+            {pr?.author && <span className="base">by {pr.author}</span>}
+            {pr?.baseRefName && pr?.headRefName && (
+              <span className="base" title="base ← head">
+                {pr.baseRefName} ← {pr.headRefName}
+                {pr.isCrossRepository ? ' (fork)' : ''}
+              </span>
+            )}
+            <span className="base">read-only</span>
+            {pr?.url && (
+              <button className="pr-open-github" onClick={() => window.api.openExternal(pr.url!)}>
+                Open on GitHub ↗
+              </button>
+            )}
+            {/* Offered here too (decision 6): a Live Revision of a pull request
+                builds its HEAD, which rests on trusting whoever opened it rather
+                than on containment — the review's own base-tip rule for reading a
+                PR's `.greenhouse/` config is untouched. Read-only still holds:
+                this writes nothing back to GitHub. */}
+            <span className="header-actions">
+              <LiveRevisionButton source={source} label={`#${number}`} />
             </span>
-          )}
-          {pr?.author && <span className="base">by {pr.author}</span>}
-          {pr?.baseRefName && pr?.headRefName && (
-            <span className="base" title="base ← head">
-              {pr.baseRefName} ← {pr.headRefName}
-              {pr.isCrossRepository ? ' (fork)' : ''}
-            </span>
-          )}
-          <span className="base">read-only</span>
-          {pr?.url && (
-            <button className="pr-open-github" onClick={() => window.api.openExternal(pr.url!)}>
-              Open on GitHub ↗
-            </button>
-          )}
-          {/* Offered here too (decision 6): a Live Revision of a pull request
-              builds its HEAD, which rests on trusting whoever opened it rather
-              than on containment — the review's own base-tip rule for reading a
-              PR's `.greenhouse/` config is untouched. Read-only still holds:
-              this writes nothing back to GitHub. */}
-          <span className="header-actions">
-            <LiveRevisionButton source={source} label={`#${number}`} />
-          </span>
+          </div>
         </div>
 
         <nav className="req-tabs">
@@ -124,6 +135,9 @@ export default function PrDetail({
           )}
         </nav>
       </div>
+      {/* sized to (expanded − current) header height each frame so the total
+          layout height stays constant — prevents scroll feedback/jump-back */}
+      <div className="head-spacer" ref={spacerRef} aria-hidden />
 
       <div className="detail-body">
         {/* Its own boundary, like the request view's: a diff that can't render

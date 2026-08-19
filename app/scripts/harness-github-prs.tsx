@@ -9,7 +9,8 @@
 // the file rail, the viewed checkboxes and the expand arrows are all the real ones.
 // The stub answers `listProjectPrs` from a fixture list and `getReview` for the PR
 // source, and *persists* viewed marks the way the orchestrator does, so a capture
-// after a click doesn't look like it lost them.
+// after a click doesn't look like it lost them. `?diff=tall` gives the open PR a
+// diff long enough to scroll (see TALL_FILES).
 import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import PrList from '../src/renderer/src/PrList';
@@ -100,11 +101,44 @@ const COMMITS = [
   makeCommit({ sha: 'c0ffee2222', shortSha: 'c0ffee2', subject: 'Say why attempt is 1-based', author: 'jonas', date: '2026-08-05' }),
 ];
 
+// `?diff=tall` swaps that one short hunk for a diff worth scrolling — three
+// files, the first with three hunks each about a viewport tall. It's what
+// scripts/screenshot-pr-sticky.sh drives: the page's sticky layers (the PR
+// header, the review bar, a file header, a pinned hunk row) only stack visibly
+// once there is enough diff under them to scroll past.
+function tallHunk(start: number, count: number, header: string) {
+  const lines = Array.from({ length: count }, (_, i) => {
+    const no = start + i;
+    if (i === 3) return { type: 'del' as const, oldNo: no, newNo: null, text: '  const exp = 2 ** attempt;' };
+    if (i === 4) return { type: 'add' as const, oldNo: null, newNo: no, text: '  const exp = 2 ** (attempt - 1);' };
+    return { type: 'context' as const, oldNo: no, newNo: no, text: `  step(${no}); // ${header.trim()} body` };
+  });
+  return { oldStart: start, oldCount: count, newStart: start, newCount: count, header, lines };
+}
+
+const TALL_FILES: DiffFile[] = [
+  {
+    path: 'src/retry.ts',
+    oldPath: 'src/retry.ts',
+    status: 'modified',
+    hunks: [
+      tallHunk(20, 40, 'function backoffFor'),
+      tallHunk(90, 40, 'function shouldRetry'),
+      tallHunk(160, 40, 'function nextAttempt'),
+    ],
+  },
+  { ...FILES[0], path: 'src/queue.ts', oldPath: 'src/queue.ts' },
+  { ...FILES[0], path: 'test/retry.test.ts', oldPath: 'test/retry.test.ts' },
+];
+
+const filesFor = (): DiffFile[] =>
+  new URLSearchParams(location.search).get('diff') === 'tall' ? TALL_FILES : FILES;
+
 function reviewFor(number: number, viewed: Record<string, string>): Review {
   return {
     task: null,
     pr: PRS.find((p) => p.number === number) ?? PRS[1],
-    diff: { files: FILES },
+    diff: { files: filesFor() },
     diffError: null,
     threads: [],
     commits: COMMITS,
@@ -148,7 +182,7 @@ const stub: StubApi = {
   savePrListScroll: async () => undefined,
   saveLastSelectedPr: async () => undefined,
   getReview: async (source) => reviewFor(source.kind === 'pr' ? source.number : 411, viewed),
-  getDiff: async (_source, ref) => ({ ref, files: FILES }),
+  getDiff: async (_source, ref) => ({ ref, files: filesFor() }),
   getDiffContext: async () => ({ lines: [] }),
   setFileViewed: async (_source, file, hash) => {
     if (hash) viewed[file] = hash;
