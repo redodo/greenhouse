@@ -3309,7 +3309,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding: 4px 8px;
   font-family: var(--font-mono);
 }
-.header-actions + .abandon-menu {
+.header-actions + .abandon-menu,
+.header-actions + .delete-btn {
   margin-left: 0;
 }
 .live-revision-btn {
