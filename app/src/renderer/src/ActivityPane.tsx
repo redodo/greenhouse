@@ -192,24 +192,45 @@ export function useImageBuildLog(taskId: string, building: boolean): string {
   return log;
 }
 
-// Roughly how tall the picture tip is, so a row near the bottom of the feed
-// flips it above itself instead of hanging it off the screen (useHoverTip's
-// `estimatedHeight`) — .hover-tip-image's own max-height plus its padding.
-const IMAGE_TIP_HEIGHT = 268;
+// What each picture turned out to measure, learned from the first <img> that
+// loaded it and kept for every later hover of it (the tip's placement depends on
+// the shape, and re-deciding it a frame late once per app run is enough). The
+// URL is content-addressed (attachment://act/<task>/<hash>.png), so it can't go
+// stale under the key.
+const pictureSizes = new Map<string, { width: number; height: number }>();
 
 // The path of a step whose picture we have (see mergeImageReads): the path
 // itself, a glyph saying there is something behind it, and the picture on hover.
 // The <img> only exists while the tip is up, so a feed full of image reads costs
 // nothing until one is actually hovered.
+//
+// The picture takes whichever side of the glyph the window has most room on —
+// beside it, above it or below it, never over the feed to its left — and is
+// centered on the glyph there, so it reads as belonging to that step
+// (`placement: 'best-side'`). Under the row, which is where it started, it was
+// both small and wherever the row happened to be.
 function ActImagePath({ it }: { it: ActivityItem }): React.ReactElement {
-  const tip = useHoverTip<HTMLSpanElement>(
-    <img className="act-image-shot" src={it.image} alt={it.text || 'the image the agent read'} />,
-    { placement: 'below', className: 'hover-tip-image', estimatedHeight: IMAGE_TIP_HEIGHT },
+  const src = it.image ?? '';
+  const [size, setSize] = useState(() => pictureSizes.get(src) ?? null);
+  const tip = useHoverTip<HTMLSpanElement, HTMLSpanElement>(
+    <img
+      className="act-image-shot"
+      src={it.image}
+      alt={it.text || 'the image the agent read'}
+      onLoad={(e) => {
+        const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
+        pictureSizes.set(src, { width, height });
+        setSize((known) => (known?.width === width && known.height === height ? known : { width, height }));
+      }}
+    />,
+    { placement: 'best-side', className: 'hover-tip-image', contentSize: size },
   );
   return (
     <span className="act-text act-image" {...tip.triggerProps}>
       {it.text}
-      <span className="act-image-badge">
+      {/* the tip is placed off the glyph rather than off the whole path: it is
+          the mark saying this step has a picture, and a path is as long as it is */}
+      <span className="act-image-badge" ref={tip.anchorRef}>
         <FileImageIcon />
       </span>
       {tip.tip}

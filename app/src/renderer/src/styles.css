@@ -1602,8 +1602,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* The picture behind a **visual image read**'s path in the activity feed
    (ActivityPane's ActImagePath): the screenshot or frame the agent looked at,
    shown as itself. Bigger than any other tip, so it drops the one-line chip's
-   width cap; the padding is a thin mount around the image, and the neutral
-   panel tint keeps the picture's own colours from being read as the tip's. */
+   width cap and is sized by the room around the icon rather than by its content;
+   the padding is a thin mount around the image, and the neutral panel tint keeps
+   the picture's own colours from being read as the tip's. */
 .hover-tip-image {
   max-width: none;
   padding: 4px;
@@ -1612,12 +1613,30 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
+/* `placement: 'best-side'` (the picture tip): `left`/`top` are the point on the
+   control the card is centered on, so each side pulls itself back over that
+   point — beside the control it is centered vertically (which is the base
+   .hover-tip transform), above and below it, horizontally. */
+.hover-tip-side-right {
+  transform: translateY(-50%);
+}
+.hover-tip-side-above {
+  transform: translate(-50%, -100%);
+}
+.hover-tip-side-below {
+  transform: translateX(-50%);
+}
 .act-image-shot {
   display: block;
-  /* Fits the widest screenshot an agent takes (the app's own 1280x800 captures)
-     into a card that still leaves the feed behind it visible. */
-  max-width: 420px;
-  max-height: 260px;
+  /* As large as the room on the side the tip picked, keeping the picture's
+     aspect ratio: --hover-tip-max-w/--hover-tip-max-h are that room (useHoverTip
+     measures it off the window and the hovered icon), less this card's own
+     mount — 4px of padding and a 1px border on each side. Whichever of the two
+     runs out first is the one that sizes it, and `width`/`height: auto` below
+     leave a picture smaller than that at its own size rather than blowing it up
+     past its pixels. */
+  max-width: calc(var(--hover-tip-max-w, 100vw) - 10px);
+  max-height: calc(var(--hover-tip-max-h, 100vh) - 10px);
   width: auto;
   height: auto;
   border-radius: 4px;

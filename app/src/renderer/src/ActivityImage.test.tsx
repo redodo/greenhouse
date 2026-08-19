@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import React from 'react';
 import { ActItem, appendActivityItem, mergeImageReads } from './ActivityPane';
+import { HOVER_TIP_GAP, HOVER_TIP_MARGIN } from './hover-tip';
 import type { ActivityItem } from './env';
 
 // A **visual image read** arrives as two steps — the `Read` naming the file, then
@@ -76,6 +77,51 @@ describe('a visual image read in the activity feed', () => {
 
     fireEvent.mouseLeave(getByText('/tmp/frame.png'));
     expect(document.querySelector('.hover-tip')).toBeNull();
+  });
+
+  // jsdom gives every element a 0x0 rect, so the glyph the tip is placed off is
+  // the one thing worth measuring here: these plant a real one on it.
+  const hoverAt = (top: number, bottom: number) => {
+    const { container } = render(<ActItem it={{ ...read('/tmp/frame.png'), image: SHOT }} />);
+    const badge = container.querySelector('.act-image-badge')!;
+    badge.getBoundingClientRect = () =>
+      ({ left: 300, right: 320, top, bottom, width: 20, height: bottom - top }) as DOMRect;
+    fireEvent.mouseEnter(container.querySelector('.act-image')!);
+    const cards = document.querySelectorAll<HTMLElement>('.hover-tip');
+    return cards[cards.length - 1]; // this render's, with earlier ones still mounted
+  };
+
+  it('takes the side of the glyph with the most room, and centres on it', () => {
+    // A step low in the feed: the window has far more room above the glyph
+    // (1024x680) than beside it (684x744), so the picture goes above — and sits
+    // one gap over it, centred on the glyph as far as the window allows.
+    const above = hoverAt(700, 716);
+    expect(above.classList.contains('hover-tip-side-above')).toBe(true);
+    expect(above.style.top).toBe(`${700 - HOVER_TIP_GAP}px`);
+    expect(above.style.getPropertyValue('--hover-tip-max-h')).toBe(`${700 - HOVER_TIP_MARGIN - HOVER_TIP_GAP}px`);
+
+    // A step halfway down it: neither above nor below has the height to beat the
+    // room beside the glyph, so the picture goes there, vertically centred on it.
+    const right = hoverAt(380, 396);
+    expect(right.classList.contains('hover-tip-side-right')).toBe(true);
+    expect(right.style.left).toBe(`${320 + HOVER_TIP_GAP}px`);
+    expect(right.style.getPropertyValue('--hover-tip-max-w')).toBe(
+      `${window.innerWidth - HOVER_TIP_MARGIN - 320 - HOVER_TIP_GAP}px`,
+    );
+  });
+
+  it('never puts the picture to the left of the glyph', () => {
+    // Whichever side wins, the feed the picture came from stays uncovered: the
+    // card's own left edge is never left of the glyph's.
+    for (const [top, bottom] of [
+      [20, 36],
+      [380, 396],
+      [700, 716],
+    ]) {
+      const card = hoverAt(top, bottom);
+      expect(card.classList.contains('hover-tip-side-left')).toBe(false);
+      if (card.classList.contains('hover-tip-side-right')) expect(Number.parseInt(card.style.left)).toBeGreaterThan(320);
+    }
   });
 
   it('leaves an ordinary step alone', () => {
