@@ -9,7 +9,7 @@
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
 // `?fixture=submit-review`, `?fixture=integrate`,
 // `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`,
-// `?fixture=markdown-prose`,
+// `?fixture=markdown-prose`, `?fixture=latex`, `?fixture=latex-codebase`,
 // `?fixture=word-diff`, `?fixture=word-diff-block`.
 // This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
@@ -485,6 +485,108 @@ function markdownApi(): StubApi {
       content: MD_LINES.join('\n'),
     }),
     lspQuery: async () => ({ status: 'no-server', ext: '.md' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// latex — a .tex document, the extension highlight.ts maps to hljs's `latex`
+// grammar. Two things to see at once: the control sequences, braces, comments
+// and math delimiters are coloured, and the *prose* between them is not —
+// LaTeX leaves every braced argument and every sentence untagged, so it is
+// opted out of the PascalCase type-ref heuristic the way Markdown is.
+// ---------------------------------------------------------------------------
+
+const TEX_PATH = 'paper/sandbox.tex';
+// 1-based: TEX_LINES[n - 1] is line n.
+const TEX_LINES = [
+  '\\documentclass[11pt,a4paper]{article}',
+  '\\usepackage{amsmath}      % align, equation*',
+  '\\usepackage{booktabs}',
+  '\\usepackage[hidelinks]{hyperref}',
+  '',
+  '\\title{Sandboxing Coding Agents with Rootless Containers}',
+  '\\author{John Doe}',
+  '',
+  '\\begin{document}',
+  '\\maketitle',
+  '',
+  '\\section{Introduction}\\label{sec:intro}',
+  '',
+  'A coding agent that edits a repository needs write access to \\emph{a} tree,',
+  'but not to the human\'s tree. Greenhouse gives each task its own clone and',
+  'bind-mounts the host repository read-only, so the kernel --- not application',
+  'logic --- enforces the guarantee~\\cite{podman2023}.',
+  '',
+  '% The bound below is what Section 4 measures against.',
+  '\\begin{equation}\\label{eq:overhead}',
+  '  T_{\\text{turn}} = T_{\\text{agent}} + \\sum_{i=1}^{n} c_i,',
+  '  \\qquad c_i \\leq \\SI{50}{\\milli\\second}',
+  '\\end{equation}',
+  '',
+  'Equation~\\ref{eq:overhead} holds while the container stays paused between',
+  'turns; a cold start costs $c_i \\approx \\SI{900}{\\milli\\second}$ instead.',
+  '',
+  '\\begin{itemize}',
+  '  \\item \\textbf{G1} the host \\texttt{.git} is mounted \\texttt{ro};',
+  '  \\item \\textbf{G2} commits carry a forced identity;',
+  '  \\item \\textbf{G3} protected branches reject every push.',
+  '\\end{itemize}',
+  '',
+  '\\end{document}',
+];
+const texCtx = (no: number): DiffLine => ({ type: 'context', oldNo: no, newNo: no, text: TEX_LINES[no - 1] });
+
+const TEX_FILES: DiffFile[] = [
+  makeFile({
+    path: TEX_PATH,
+    hunks: [
+      {
+        oldStart: 14,
+        oldCount: 13,
+        newStart: 14,
+        newCount: 14,
+        header: '\\section{Introduction}',
+        lines: [
+          texCtx(14),
+          texCtx(15),
+          { type: 'del', oldNo: 16, newNo: null, text: 'bind-mounts the host repository read-only.' },
+          { type: 'add', oldNo: null, newNo: 16, text: TEX_LINES[15] },
+          { type: 'add', oldNo: null, newNo: 17, text: TEX_LINES[16] },
+          texCtx(18),
+          texCtx(19),
+          texCtx(20),
+          texCtx(21),
+          texCtx(22),
+          texCtx(23),
+          texCtx(24),
+          texCtx(25),
+          texCtx(26),
+          texCtx(27),
+        ],
+      },
+    ],
+  }),
+];
+
+function latexApi(): StubApi {
+  const content = TEX_LINES.join('\n');
+  return {
+    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
+      lines: TEX_LINES.slice(fromLine - 1, fromLine - 1 + count),
+    }),
+    readSourceFile: async (_source, _file, from, count) =>
+      from == null
+        ? { path: TEX_PATH, content, totalLines: TEX_LINES.length }
+        : { path: TEX_PATH, fromLine: from, lines: TEX_LINES.slice(from - 1, from - 1 + (count || 1)), totalLines: TEX_LINES.length },
+    readCodebaseFile: async () => ({
+      path: TEX_PATH,
+      size: content.length,
+      truncated: false,
+      binary: false,
+      content,
+    }),
+    lspQuery: async () => ({ status: 'no-server', ext: '.tex' }),
     listSideQuestions: async () => [],
   };
 }
@@ -1418,6 +1520,21 @@ const FIXTURES: Record<string, Fixture> = {
     files: MD_FILES,
     caption: 'Files changed',
     api: markdownApi,
+  },
+  latex: {
+    task: { id: TASK_ID, title: 'tex highlighting support' },
+    subject: 'paper: state the sandbox guarantee the kernel enforces',
+    files: TEX_FILES,
+    caption: 'Files changed',
+    api: latexApi,
+  },
+  'latex-codebase': {
+    task: { id: TASK_ID, title: 'tex highlighting support' },
+    subject: 'paper: state the sandbox guarantee the kernel enforces',
+    files: TEX_FILES,
+    caption: 'Codebase',
+    api: latexApi,
+    pane: () => <CodebaseFileView projectId={PROJECT_ID} filePath={TEX_PATH} revision={null} />,
   },
   'markdown-codebase': {
     task: { id: TASK_ID, title: 'prose capitals coloured as type references' },

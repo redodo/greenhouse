@@ -14,8 +14,9 @@ import hurl from './hurl-lang';
 hljs.registerLanguage('hcl', hcl);
 hljs.registerLanguage('hurl', hurl);
 
-// Map file extensions to highlight.js languages (only those in the 'common'
-// bundle; unknown → no highlighting, plain escaped text).
+// Map file extensions to highlight.js languages (any grammar in the full
+// bundle imported above, plus the two registered here; an extension that isn't
+// listed → no highlighting, plain escaped text).
 const EXT_LANG: Record<string, string> = {
   ts: 'typescript',
   tsx: 'typescript',
@@ -72,6 +73,12 @@ const EXT_LANG: Record<string, string> = {
   j2: 'django',
   sql: 'sql',
   dockerfile: 'dockerfile',
+  // LaTeX: the document (.tex) and the packages/classes it loads, which are
+  // the same grammar. hljs registers it as 'latex' (aliased 'tex').
+  tex: 'latex',
+  latex: 'latex',
+  sty: 'latex',
+  cls: 'latex',
 };
 
 // Filenames matched by exact (lowercased) basename rather than extension —
@@ -146,8 +153,12 @@ const PASCAL_CASE = /\b[A-Z][A-Za-z0-9_]*\b/g;
 // opting Markdown out is that a fenced code block inside a .md file (which the
 // markdown grammar tags as one hljs-code run, not as its own language) loses
 // its type refs too — a narrow loss next to colouring every "The" in a design
-// doc.
-const PROSE_LANGS = new Set(['django', 'markdown']);
+// doc. LaTeX is opted out for the same reason and more strongly: its grammar
+// tags the control sequences (\section, \begin) but leaves every braced
+// argument and all the body text between them untagged, so a paper's prose —
+// titles, sentences, \ref{} labels — is exactly the untagged run this
+// heuristic would colour.
+const PROSE_LANGS = new Set(['django', 'markdown', 'latex']);
 
 function markTypeRefs(html: string, lang: string): string {
   if (PROSE_LANGS.has(lang)) return html;

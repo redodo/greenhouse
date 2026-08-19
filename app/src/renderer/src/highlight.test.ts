@@ -71,6 +71,16 @@ describe('langFor', () => {
     expect(md).toContain('hljs-section');
     expect(md).not.toContain('hljs-type-ref');
   });
+  it('maps LaTeX documents, and the packages/classes they load, to the latex grammar', () => {
+    expect(langFor('paper/main.tex')).toBe('latex');
+    expect(langFor('paper/greenhouse.sty')).toBe('latex');
+    expect(langFor('paper/thesis.cls')).toBe('latex');
+  });
+  it('leaves prose in a LaTeX document alone (braced arguments are not type refs)', () => {
+    const tex = highlightFencedCode('\\title{The Migration Algorithm}\nSee Section~\\ref{sec:one}.', 'latex');
+    expect(tex).toContain('hljs-keyword');
+    expect(tex).not.toContain('hljs-type-ref');
+  });
   it('maps Jinja-family templates, nunjucks included, to the django grammar', () => {
     expect(langFor('orchestrator/prompts/reasons/initial.njk')).toBe('django');
     expect(langFor('roles/web/templates/nginx.conf.j2')).toBe('django');
