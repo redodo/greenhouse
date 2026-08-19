@@ -323,6 +323,16 @@ switch, or task reload.
   empty→loaded async fetch, and switching away-and-back (which tears down to
   empty then reloads whole) all animate nothing. A fresh key animates once, then
   clears.
+- **Activity feed** (`ActItem`'s `history`, guarded by `ActivitySheet.test.tsx`):
+  the expanded sheet mounts a whole turn's steps in one go, and those are
+  history — every row the feed *opens with* carries `.act.no-anim` and plays no
+  `m3-act-in`; only a step landing while the sheet is up arrives. Written onto
+  the row for good rather than toggled off a wrapper: a suppressing rule
+  *removed* later would **start** the animation then, i.e. the same few hundred
+  rows arriving at once, just at the wrong moment. This one is not only a
+  don't-replay bug — a few hundred concurrent arrival keyframes is a style
+  recalc per row per frame for 200 ms, and it was starving the open morph's own
+  frames (§7).
 - **`tgh-pop`** (the "caught it" swell on a collapsed section header when a task
   lands in it) is keyed by a per-section nonce so it replays only on real
   arrival, and explicitly *not* on an unrelated tab switch — a case
@@ -397,10 +407,25 @@ its own tuning in-code:
   across the lift/unlift instead of popping. Mechanics: lay the sheet out at
   its target
   rect, measure, set `transition: none` and apply the *inverted* (collapsed)
-  geometry, force a commit (`void sheet.offsetWidth`), then in a
-  `requestAnimationFrame` turn the transitions on and release everything to
-  rest; a hidden `position: fixed` probe (`fixedOrigin`) detects whether an
-  ancestor became the containing block so all rects share one origin. The
+  geometry, force a commit (`void sheet.offsetWidth`), then **two**
+  `requestAnimationFrame`s later turn the transitions on and release everything
+  to rest — the line's own draw-on included, so nothing starts ahead of the
+  box; a hidden `position: fixed` probe (`fixedOrigin`) detects whether an
+  ancestor became the containing block so all rects share one origin. Two
+  frames rather than one because the sheet mounts a whole turn's feed at once,
+  and a single rAF runs *inside* the frame that first resolves and paints it: a
+  morph started there spends that frame starved — `transform` carries on over
+  on the compositor while `height` and the feed's `margin-top` stand still on
+  the blocked main thread, then land wherever the clock has got to — which is
+  the reveal snapping open at the end of an otherwise smooth travel. Waiting
+  for that frame to be over costs the open a beat and buys the reveal every one
+  of its own frames — and taking the arrival keyframe off the rows the feed
+  *opened with* (§5.4) is what shortened it. Measured over a
+  412-step turn (a real one runs hundreds): held 148 ms then 56% of the travel
+  in one frame, against held 98 ms then eased from the first; over 1512 steps,
+  two painted frames against twelve. The close needs none of this, which is why
+  it always looked right: everything it animates is already laid out and
+  painted. The
   chevron→close glyph is the **same element type** in both states so React
   never remounts it — otherwise the rotate/opacity crossfade would just snap.
   Its scrim animates `background-color`, **not opacity**: an ancestor's

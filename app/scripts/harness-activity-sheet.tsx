@@ -47,12 +47,19 @@ const WORKED: ActivityItem[] = [
   act({ kind: 'done', text: 'Submitted for review' }),
 ].map((it) => ({ ...it, turn: WORKED_TURN }));
 
+// How many read/result pairs pad the live turn's history — `?steps=N` on the
+// harness URL, so a capture can ask for the feed a *long* turn hands the sheet
+// (a real one runs hundreds of steps) rather than only the short one the gif
+// reads best at. The morph's cost is a function of how much feed the sheet
+// mounts, which is the whole point of scripts/bench-activity-sheet.sh.
+const PAIRS = Number(new URLSearchParams(location.search).get('steps') || 9);
+
 // What the live turn has done so far: enough steps that the expanded feed
 // genuinely scrolls (a real turn runs hundreds), with the latest thought and
 // tail steps at the end — the part the peek box shows.
 const LIVE: ActivityItem[] = [
   act({ kind: 'text', text: 'Mapping how the peek box, connector and sheet fit together.' }),
-  ...Array.from({ length: 9 }, (_, i) => [
+  ...Array.from({ length: PAIRS }, (_, i) => [
     act({ kind: 'tool', tool: 'Read', text: `src/renderer/src/fixture-${i}.tsx` }),
     act({ kind: 'result', text: `${240 + i * 31} lines` }),
   ]).flat(),

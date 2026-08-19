@@ -238,10 +238,22 @@ function ActImagePath({ it }: { it: ActivityItem }): React.ReactElement {
   );
 }
 
-export function ActItem({ it }: { it: ActivityItem }): React.ReactElement {
+export function ActItem({
+  it,
+  history = false,
+}: {
+  it: ActivityItem;
+  // A step that was already there when this feed mounted, rather than one that
+  // has just arrived in it: it doesn't play .act's `m3-act-in` arrival
+  // animation. Reading a turn's history back is not a few hundred steps
+  // arriving at once — and a few hundred concurrent animations is what was
+  // starving the open morph's own frames (measured over an 800-step turn: 74ms
+  // of style recalc across the open, against 31ms without them).
+  history?: boolean;
+}): React.ReactElement {
   const Icon = ICON[it.kind];
   return (
-    <div className={`act ${it.kind} ${it.error ? 'error' : ''}`}>
+    <div className={`act ${it.kind} ${it.error ? 'error' : ''} ${history ? 'no-anim' : ''}`}>
       <span className={`act-icon ${it.kind === 'text' ? 'strong' : ''}`}>{Icon ? <Icon /> : '·'}</span>
       <div className="act-body">
         {it.kind === 'tool' && <span className="act-tool">{it.tool}</span>}
@@ -992,9 +1004,16 @@ export function ActivitySheet({
   // at it). Unmarked on unmount, whichever way the sheet goes.
   const anchorElRef = useRef<HTMLElement | null>(null);
   // The line from the timeline node to the expanded box, measured at open
-  // (it depends on where the entry sits on screen) — null until then, and
-  // when the entry is gone (nothing to hang off).
+  // (it depends on where the entry sits on screen) and set when the morph
+  // starts, so its draw-on and the box's travel begin together — null until
+  // then, and when the entry is gone (nothing to hang off).
   const [trace, setTrace] = useState<ReturnType<typeof retraceRoute> | null>(null);
+
+  // How many steps this feed opened with: everything below that index is the
+  // turn's history rather than an arrival, so it doesn't play .act's entrance
+  // animation (see ActItem's `history`). Fixed at mount — unlike `prevLen`
+  // below, which walks forward as steps land.
+  const history = useRef(items.length);
 
   // One dot per step landing while the sheet is open, delivered down the
   // retraced line into the (now much bigger) box — the same
@@ -1154,17 +1173,19 @@ export function ActivitySheet({
     if (!sheet || !box || !m) return;
     const anchorEl = scroller ? findAnchor(scroller) : null;
     applyRect(sheet, m.target);
-    if (anchorEl) {
-      // the node's centre and the box's entry point, in the sheet's own space
-      setTrace(
-        retraceRoute(
+    // The line, from the node's centre to the box's entry point, in the
+    // sheet's own space. Measured here with everything else, but only *shown*
+    // when the morph starts (see `play`), so its draw-on keeps its designed
+    // relationship to the box instead of running ahead of it.
+    const line = anchorEl
+      ? retraceRoute(
           { x: m.anchor.left - m.target.left + 26, y: m.anchor.top - m.target.top + 14 },
           { x: BOX_INDENT, y: ENTRY_BELOW_TOP },
-        ),
-      );
-    }
+        )
+      : null;
     if (reduce) {
       // no morph — the entry is simply marked lifted and the sheet is there
+      setTrace(line);
       if (anchorEl) {
         anchorElRef.current = anchorEl;
         anchorEl.classList.add('lifted');
@@ -1207,7 +1228,12 @@ export function ActivitySheet({
     }
     // force the inverted state to commit before playing to the target
     void sheet.offsetWidth;
-    const id = requestAnimationFrame(() => {
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const play = (): void => {
+      // Escape or the scrim, in the frame this waits for: the close owns every
+      // one of these styles now, and playing the open into it would snap the
+      // box back open mid-shrink.
+      if (closingRef.current) return;
       box.style.transition = `${TRAVEL_TRANSITION}, ${REVEAL_TRANSITION}`;
       box.style.transform = 'translate(0px, 0px)';
       box.style.height = `${boxH}px`;
@@ -1219,31 +1245,56 @@ export function ActivitySheet({
         feed.style.marginTop = '0px';
       }
       releaseHead(TRAVEL_TRANSITION);
+      setTrace(line);
       setMorphed(true);
+      // On the same clock the transitions above start on, rather than on the
+      // layout effect's — a timer armed before the frame below runs would
+      // otherwise be that much of the morph short, and hand the geometry back
+      // to layout (snapping the box to its full height) while the reveal was
+      // still playing.
+      settle = setTimeout(() => {
+        setOpening(false);
+        // A close begun before the open settled owns every one of these inline
+        // styles now — clearing them here would snap the box back to its
+        // expanded layout in the middle of its shrink.
+        if (closingRef.current) return;
+        // hand the geometry back to layout, so a window resize re-flows the box
+        // and feed off the sheet's rect instead of the morph's frozen pixels
+        box.style.transition = '';
+        box.style.transform = '';
+        box.style.height = '';
+        box.style.borderRadius = '';
+        box.style.boxShadow = '';
+        if (feed) {
+          feed.style.transition = '';
+          feed.style.marginTop = '';
+        }
+        releaseHead('');
+        unfreezeFeed();
+      }, SHEET_DUR);
+    };
+    // Two frames, not one: the feed this sheet just mounted is the *whole*
+    // turn — a real one runs hundreds of steps — and resolving and painting
+    // all of it for the first time is one long frame (it ran 250ms over an
+    // 800-step turn, 850ms over a 3000-step one). A single rAF runs *inside*
+    // that frame, before its style/layout/paint, so the morph would spend the
+    // whole of it starved: the box's `transform` carries on regardless (it
+    // plays on the compositor) while `height` and the feed's `margin-top` —
+    // main-thread properties — stand still, then land wherever the clock has
+    // got to the moment frames resume. That is the reveal snapping open at the end of an
+    // otherwise smooth travel. Waiting for that frame to be *over* costs the
+    // open a beat before it starts and buys the reveal every one of its own
+    // frames, with the full feed laid out and painted behind it the whole way.
+    // (The close needs none of this — everything it animates is already laid
+    // out and painted, which is why it always looked right.)
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(play);
     });
-    const t = setTimeout(() => {
-      setOpening(false);
-      // A close begun before the open settled owns every one of these inline
-      // styles now — clearing them here would snap the box back to its
-      // expanded layout in the middle of its shrink.
-      if (closingRef.current) return;
-      // hand the geometry back to layout, so a window resize re-flows the box
-      // and feed off the sheet's rect instead of the morph's frozen pixels
-      box.style.transition = '';
-      box.style.transform = '';
-      box.style.height = '';
-      box.style.borderRadius = '';
-      box.style.boxShadow = '';
-      if (feed) {
-        feed.style.transition = '';
-        feed.style.marginTop = '';
-      }
-      releaseHead('');
-      unfreezeFeed();
-    }, SHEET_DUR);
     return () => {
-      cancelAnimationFrame(id);
-      clearTimeout(t);
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+      clearTimeout(settle);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1432,7 +1483,7 @@ export function ActivitySheet({
           <div className="activity-sheet-feedclip">
             <div className="activity-feed" ref={feedRef} onScroll={handleScroll}>
               {items.map((it, i) => (
-                <ActItem key={i} it={it} />
+                <ActItem key={i} it={it} history={i < history.current} />
               ))}
             </div>
           </div>

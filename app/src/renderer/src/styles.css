@@ -4976,6 +4976,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      bottom), same mount-keyframe technique as .task-item's m3-list-in */
   animation: m3-act-in 200ms var(--m3-emphasized-decelerate);
 }
+/* …but a step the feed *opened with* isn't arriving, it's history — the
+   expanded sheet mounts a whole turn at once (see ActItem's `history`), and a
+   few hundred rows all playing the arrival keyframe is a style recalc per row
+   per frame for 200ms, which is what starved the open morph's own frames (the
+   reveal ran at 30fps and landed most of its travel in a single frame). Set on
+   the row for good rather than toggled off a wrapper: a suppressing rule
+   removed later would *start* the animation then — the same few hundred rows
+   arriving at once, just at the end of the morph instead of the beginning. */
+.act.no-anim {
+  animation: none;
+}
 @keyframes m3-act-in {
   from {
     opacity: 0;

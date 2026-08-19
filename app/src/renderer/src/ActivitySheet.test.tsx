@@ -44,10 +44,12 @@ const HEAD = {
 function Fixture({
   peek,
   open,
+  items = ITEMS,
   onClose = () => {},
 }: {
   peek: boolean;
   open: boolean;
+  items?: ActivityItem[];
   onClose?: () => void;
 }): React.ReactElement {
   return (
@@ -65,7 +67,7 @@ function Fixture({
           {peek && <button className="activity-peek-box">peek</button>}
         </div>
       </div>
-      {open && <ActivitySheet items={ITEMS} activityKey="live" head={HEAD} onClose={onClose} />}
+      {open && <ActivitySheet items={items} activityKey="live" head={HEAD} onClose={onClose} />}
     </div>
   );
 }
@@ -106,7 +108,7 @@ describe('retraceRoute', () => {
 });
 
 describe('ActivitySheet', () => {
-  it('renders the peek box writ large: head with the row’s content, feed, line', () => {
+  it('renders the peek box writ large: head with the row’s content, feed, line', async () => {
     const { container } = renderOpen({ peek: true });
     const box = container.querySelector('.activity-sheet-box')!;
     // the full-width head: label left, stats (ending in the ✕ slot) right
@@ -115,10 +117,15 @@ describe('ActivitySheet', () => {
     );
     expect(box.querySelector('.activity-head .peek-open')).toHaveTextContent('3 steps');
     expect(box.querySelector('.activity-head .chev-close')).toBeInTheDocument();
-    // the whole feed below it
+    // the whole feed below it, every row of it history rather than an arrival
+    // (they were all there when the sheet mounted — see ActItem's `history`)
     expect(box.querySelectorAll('.activity-feed .act')).toHaveLength(3);
-    // …and the retraced line back to the timeline node
-    expect(container.querySelector('.activity-sheet .activity-connector path')).toBeInTheDocument();
+    expect(box.querySelectorAll('.activity-feed .act.no-anim')).toHaveLength(3);
+    // …and the retraced line back to the timeline node, which arrives with the
+    // morph rather than at mount, so its draw-on doesn't run ahead of the box
+    await waitFor(() =>
+      expect(container.querySelector('.activity-sheet .activity-connector path')).toBeInTheDocument(),
+    );
   });
 
   it('lifts the inline entry while open — node kept — and unlifts it on unmount', () => {
@@ -132,9 +139,24 @@ describe('ActivitySheet', () => {
     expect(anchor.classList.contains('lifted')).toBe(false);
   });
 
-  it('retraces the line for a bare finished row too', () => {
+  it('leaves the arrival animation to the steps that land after it opened', () => {
+    const { container, rerender } = renderOpen({ peek: true });
+    // the turn's history: there when the sheet mounted, so no arrival keyframe
+    expect(container.querySelectorAll('.activity-feed .act.no-anim')).toHaveLength(3);
+    rerender(
+      <Fixture peek open items={[...ITEMS, act({ kind: 'done', text: 'Submitted for review' })]} />,
+    );
+    const rows = container.querySelectorAll('.activity-feed .act');
+    expect(rows).toHaveLength(4);
+    // …and the one that actually arrived still animates in
+    expect(rows[3].classList.contains('settled')).toBe(false);
+  });
+
+  it('retraces the line for a bare finished row too', async () => {
     const { container } = renderOpen({ peek: false });
-    expect(container.querySelector('.activity-sheet .activity-connector path')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(container.querySelector('.activity-sheet .activity-connector path')).toBeInTheDocument(),
+    );
   });
 
   it('closes from the ✕ at the head’s end, after the reverse morph has played', async () => {
