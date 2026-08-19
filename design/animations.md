@@ -360,21 +360,56 @@ The elaborate, hand-tuned pieces that give the app its character — each docume
 its own tuning in-code:
 
 - **Activity sheet container transform** (`ActivitySheet`, `ActivityPane.tsx`):
-  the peek box *grows* from the clicked node into a full panel and shrinks back —
-  M3's signature "container transform". It's a **JS-driven CSS transition** on
-  `top/left/width/height/border-radius` (320 ms, `--m3-emphasized`): measure the
-  anchor rect, set `transition: none` and apply it, force a commit
-  (`void sheet.offsetWidth`), then in a `requestAnimationFrame` turn the
-  transition on and apply the target rect. A hidden `position: fixed` probe
-  (`fixedOrigin`) detects whether an ancestor became the containing block so all
-  rects share one origin. The chevron→close glyph is the **same element type** in
-  both states so React never remounts it — otherwise the rotate/opacity crossfade
-  would just snap. Its scrim animates `background-color`, **not opacity**: an
-  ancestor's opacity multiplies through its whole subtree, so fading the scrim's
-  opacity would fade the growing box too; painting only `background-color` keeps
-  the box opaque while the backdrop darkens. (LSP peek sheets stack the same way
-  with two *composed* transforms — the slot glides between depths while the sheet
-  slides in.)
+  M3's signature "container transform", played as a **JS-driven FLIP** (320 ms,
+  `--m3-emphasized`) of the peek design: the expanded sheet is the peek box
+  writ large — one box at the peek's own 50px indent below the sticky header,
+  topped by a full-width head strip holding the timeline row's own label and
+  stats (the ✕ ending the strip; no spinner of its own) — while the row's
+  *node stays put on the timeline* as the open activity's anchor and only
+  loading indicator, the box hanging off it by a **retraced line**
+  (`retraceRoute`: constructed, not generated — the ends can be hundreds of px
+  apart — but keeping the generator's manners, radial off the node's rim and
+  square-on into the box) that draws itself up the gutter on open and pulls
+  back into the node on close (`connector-retract`), **quicker than the box
+  both ways** (240/180 ms against the morph's 320) so the box never settles
+  with its line still animating, and that keeps delivering each arriving step
+  as a travelling dot. The morph is
+  split so nothing inside ever stretches or reflows: the *box* travels on one
+  `transform` from the peek box's spot (pure translate — same indent, same
+  column); its reveal animates `height` alone (one trivial layout per frame —
+  the feed inside is frozen at its expanded pixels and cropped by its own
+  wrapper, `.activity-sheet-feedclip`, so the box needn't clip and the head
+  content can fly outside it); the head's label and stats fly on their own
+  transforms between the row and the strip (measured *at rest* and offset by
+  the box's own end-of-travel delta, since they ride its ancestor transform —
+  the sum of two same-curve lerps is the straight line between row and
+  strip); and, expanding from a live peek box, the feed rides a `margin-top`
+  counter-offset on the same clock so its tail stays glued to the box's
+  bottom edge — the rows the peek showed never jump-cut, the earlier steps
+  just unroll out above them (margin, not transform, so it can't slip off the
+  height's main-thread clock). A finished turn's row has no box to grow from:
+  its box unfurls from under the row while the line draws on (edge and shadow
+  fading in with the reveal — the peek box has neither, so both also fade
+  back out on close rather than popping off with the unmount). While open the
+  inline entry is marked `lifted` — label/stats/box withheld, node kept, so
+  the rail stays capped at it; the two pieces the landing sheet does *not*
+  pixel-cover — the entry's squiggle and the thought text in its strip — fade
+  across the lift/unlift instead of popping. Mechanics: lay the sheet out at
+  its target
+  rect, measure, set `transition: none` and apply the *inverted* (collapsed)
+  geometry, force a commit (`void sheet.offsetWidth`), then in a
+  `requestAnimationFrame` turn the transitions on and release everything to
+  rest; a hidden `position: fixed` probe (`fixedOrigin`) detects whether an
+  ancestor became the containing block so all rects share one origin. The
+  chevron→close glyph is the **same element type** in both states so React
+  never remounts it — otherwise the rotate/opacity crossfade would just snap.
+  Its scrim animates `background-color`, **not opacity**: an ancestor's
+  opacity multiplies through its whole subtree, so fading the scrim's opacity
+  would fade the growing box too; painting only `background-color` keeps the
+  box opaque while the backdrop darkens. (LSP peek sheets stack the same way
+  with two *composed* transforms — the slot glides between depths while the
+  sheet slides in.) `scripts/screenshot-activity-sheet.sh` captures the whole
+  gesture headlessly, as a gif on the production clock.
 - **Loading indicator** (`.spinner` / `m3-morph`): an M3 shape morph on the
   generated `linear()` curve with rotation baked into the keyframes and a subtle
   scale throb once every 4th beat as each shape settles. Reduced motion (and the

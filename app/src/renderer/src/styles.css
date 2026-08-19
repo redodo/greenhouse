@@ -4228,9 +4228,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* the "Agent worked" label keeps only "Agent" (a <strong>) bold; the
    trailing "worked for <duration>" reads at normal weight (see WorkedLabel).
-   Also used in the expanded activity-sheet header, which renders the same node. */
-.activity-action-label strong,
-.activity-head strong {
+   The expanded activity sheet's header row renders this same label. */
+.activity-action-label strong {
   font-weight: 600;
 }
 .activity-action-note {
@@ -4323,12 +4322,38 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   stroke-dasharray: none;
   animation: none;
 }
+/* The draw-on backwards: the line pulls back into the node it came out of.
+   Growing the dashoffset slides the dash off the path's *end*, so the line
+   retreats from the box toward the node — how the expanded activity sheet's
+   retraced line leaves when the sheet closes (ActivityConnector's `retract`). */
+.connector-line.retract {
+  animation: connector-retract 320ms var(--m3-emphasized-accelerate) forwards;
+}
+/* The sheet's retraced line moves quicker than the box it tethers — drawn on
+   within the open's first stretch, and pulled back well before the collapse
+   lands. Same speed both ways is deliberately not the goal: the box (320ms)
+   must never settle with its line still animating, which reads as a leftover
+   catching up rather than one gesture. */
+.activity-sheet .connector-line {
+  animation-duration: 240ms;
+}
+.activity-sheet .connector-line.retract {
+  animation-duration: 180ms;
+}
 @keyframes connector-draw {
   from {
     stroke-dashoffset: 100;
   }
   to {
     stroke-dashoffset: 0;
+  }
+}
+@keyframes connector-retract {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: 100;
   }
 }
 /* The dot that runs the route just before a new step lands in the box. One is
@@ -4382,9 +4407,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   .connector-dot {
     display: none;
   }
-  .connector-line {
+  .connector-line,
+  .connector-line.retract {
     stroke-dasharray: none;
     animation: none;
+  }
+  /* the lift/unlift handoff fades (see .activity-live.lifted) snap instead */
+  .activity-live .activity-connector,
+  .activity-live .elevated-thought .thought-card > * {
+    transition: none;
   }
 }
 /* The latest thought (agent prose), pinned flush at the top of the peek box —
@@ -4566,10 +4597,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--muted);
 }
 
-.activity-head .spinner {
-  color: var(--accent);
-  margin-right: 4px;
-}
 .peek-open {
   display: flex;
   align-items: center;
@@ -4614,8 +4641,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 
 /* activity side sheet (overlay on top of content) */
-/* Transparent on its own — only .sheet-scrim (the stack's) dims; the file rail
-   and the activity sheet back onto the page as it is. */
+/* Transparent on its own — only .sheet-scrim (the stack's) and .activity-scrim
+   (below) dim; the file rail backs onto the page as it is. */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -4671,32 +4698,112 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
     transform: translateX(-100%);
   }
 }
-/* The opened activity is an M3 container transform: the clicked peek box itself
-   grows to fill the conversation's scroll viewport (below the sticky header,
-   with margins), then shrinks back onto it on close. Its top/left/width/height
-   are driven imperatively by ActivitySheet — see there for why they're relative
-   to the .detail container (which is the containing block for this fixed
-   element via its `container-type`) and how the sticky header's live height is
-   folded in. Only border/background/shape live here. */
+/* The opened activity is an M3 container transform played as a FLIP: the
+   box glides from the peek box's spot to below the sticky header on a
+   transform while it unfurls (its height), the row's label/stats fly into
+   its full-width head on transforms of their own, and the line is retraced
+   from the timeline node — which stays put — up the gutter into the box's
+   top. The sheet's rect is driven imperatively by ActivitySheet — see there
+   for why it's relative to the .detail container (which is the containing
+   block for this fixed element via its `container-type`) and how the sticky
+   header's live height is folded in. This wrapper spans the whole
+   conversation column and is itself transparent and unhittable: only the box
+   takes the pointer, so a click in the gutter beside it falls through to the
+   scrim and dismisses. */
 .activity-sheet {
   position: fixed;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+}
+/* The expanded box: the peek box's chrome at the peek box's own 50px indent
+   (kept so the retraced line has the gutter to run in; z-index 3 over the
+   connector's 2 so the line's tip tucks into its edge, like
+   .activity-peek-box). Like the peek box it hugs its content — `flex: 0 1
+   auto` sizes it to the head + feed and shrinks it to the sheet's rect when
+   the feed has more than fits — so a short turn gets a short box rather than
+   a viewport of empty orange. Its height is the one thing the reveal
+   animates; overflow crops the morph-frozen feed to it. */
+.activity-sheet-box {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-left: 50px;
+  z-index: 3;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
   background: var(--activity-bg);
   border: 1px solid var(--activity-border);
   border-radius: 12px;
+  /* no overflow clip of its own: the head content flying between the
+     timeline row and the head strip has to stay visible outside the box's
+     bounds mid-flight — the feed gets its own clip below, and the head strip
+     rounds its own top corners to match the border */
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+/* What actually crops the feed to the box's (animating) height — a plain
+   flex-sized wrapper, so the reveal's per-frame layout is this one leaf,
+   never the step rows: during a morph the feed inside is pinned to its
+   settled size (freezeFeed) and rides a negative margin-top, and this
+   wrapper's overflow does the cutting. The bottom corners round to sit
+   inside the box's border. */
+.activity-sheet-feedclip {
+  flex: 0 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden; /* clip the feed to the morphing rounded box */
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+  border-radius: 0 0 11px 11px;
+}
+/* Sized by its content rather than the base rule's `flex: 1`, so the box can
+   hug it (above); shrinks with the clip, which is when it scrolls. */
+.activity-sheet-box .activity-feed {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+/* While an entry is expanded into the activity sheet, everything the sheet
+   carries is withheld here — the label/stats (flying into the box's head),
+   the peek box (grown into the sheet's box) and the build log — but the
+   *node stays*: the loader keeps the activity's place on the timeline while
+   it is open, and the rail stays capped at it (.activity-live::after).
+   visibility, not display, so nothing reflows and the morph's measurements
+   hold. */
+.activity-live.lifted .activity-action-main,
+.activity-live.lifted .activity-peek-box,
+.activity-live.lifted .activity-build-log {
+  visibility: hidden;
+}
+/* Two of the entry's pieces are NOT pixel-covered by the landing sheet at the
+   close's final frame — its squiggle (the sheet's line retraced elsewhere)
+   and the thought *text* in the peek box's top strip (the sheet's head lands
+   that strip's chrome exactly, but empty: its own content has flown back to
+   the row) — so an instant reveal would pop them in. They fade across the
+   lift/unlift instead. Opacity rather than visibility, which cannot
+   transition; and for the thought, its card's children rather than the strip
+   itself, whose raised background must land seamlessly under the departing
+   head's identical one. */
+.activity-live .activity-connector,
+.activity-live .elevated-thought .thought-card > * {
+  transition: opacity 160ms linear;
+}
+.activity-live.lifted .activity-connector,
+.activity-live.lifted .elevated-thought .thought-card > * {
+  opacity: 0;
 }
 /* exit: scrim fades out (the box's shrink is JS-driven, matching the open morph) */
 .sheet-backdrop.closing {
   animation: scrim-out var(--scrim-out) forwards;
 }
 /* The activity sheet doesn't slide — it morphs, over ActivityPane's SHEET_DUR
-   with --m3-emphasized, both ways (MORPH_TRANSITION there). So does its scrim. */
+   with --m3-emphasized, both ways (its TRAVEL/REVEAL transitions). So does its
+   scrim. Unlike the stack's sheets this one dims (the stack's own 32%): the
+   retraced line runs bare over the conversation to the timeline node, and the
+   dim is what reads that node as the open activity's anchor rather than one
+   more row in the page. */
 .sheet-backdrop.activity-scrim {
   --scrim-in: 320ms var(--m3-emphasized);
   --scrim-out: 320ms var(--m3-emphasized);
+  background: rgba(0, 0, 0, 0.32);
 }
 /* .activity-scrim scopes this to the activity sheet only — .sheet-backdrop is
    shared with the unrelated file-rail sheet, which should keep its normal
@@ -4725,15 +4832,31 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
     animation: none;
   }
 }
+/* The expanded box's full-width head: the timeline row's own label and stats,
+   relanded on the activity chrome (same raised background as the peek box's
+   thought strip) so they always sit on a surface of guaranteed contrast —
+   label at the left, stats at the right with the ✕ ending the strip. The two
+   content spans fly between here and the row during the open/close morph
+   (ActivitySheet's flyHead), which is what the inline-flex on the lead is
+   for: transforms don't apply to plain inline boxes. z-index 1 keeps the
+   morphing feed below it (its bottom-anchored reveal slides it up behind
+   this strip). */
 .activity-head {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 8px 12px;
   background: var(--activity-bg2);
   border-bottom: 1px solid var(--activity-border);
+  border-radius: 11px 11px 0 0; /* inside the box's 12px border, which no longer clips */
   font-weight: 600;
   font-size: 13px;
+}
+.activity-head-label {
+  display: inline-flex; /* a plain inline box couldn't be transformed */
+  align-items: center;
 }
 /* Trailing chevron/close glyph (see ActivityStats): one fixed-size slot that
    both the collapsed boxes (chevron, inert) and the open sheet (close,
@@ -4793,30 +4916,28 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   overflow-y: auto;
   /* Reserve the scrollbar's gutter width unconditionally — whether or not
      content currently overflows — so a step's wrapped width never reflows
-     the instant the feed crosses the overflow threshold (most visibly right
-     as the open morph settles: the height stops growing while the feed still
-     has more content than fits, and the scrollbar's gutter would otherwise
-     appear from nothing, narrowing every step's text by its width and
-     visibly jogging their wrapped lines). Below, only the thumb's *paint* is
-     suppressed during the morph — never this reservation — so hiding it
-     can't reintroduce the same reflow in the other direction. */
+     the instant the feed crosses the overflow threshold (a short feed left
+     open while steps keep landing would otherwise grow itself a gutter from
+     nothing, narrowing every step's text by its width and visibly jogging
+     their wrapped lines). Below, only the thumb's *paint* is suppressed
+     during the morph — never this reservation — so hiding it can't
+     reintroduce the same reflow in the other direction. */
   scrollbar-gutter: stable;
   /* keep feed scrolling from chaining to the (frozen) main content behind */
   overscroll-behavior: contain;
   padding: 10px 12px;
 }
-/* While the sheet's own height is being driven imperatively through a range
-   of sizes (growing open or shrinking closed), hide the scrollbar thumb
-   itself — otherwise it flashes into view/out of view as the shrinking/
-   growing height dips below the feed's content height, most noticeably
-   right at the end of the close morph, when the target height is the tiny
-   collapsed box's. Only ::-webkit-scrollbar-thumb (paint) is touched here —
-   never `overflow-y`/scrollbar-gutter (layout, would reintroduce the same
-   reflow this is all for) or the standard `scrollbar-color` property (which
-   in Chromium switches the *entire* scrollbar off the ::-webkit-scrollbar-
-   themed rendering path above onto the standard one's own differently-sized
-   gutter — swapping engines mid-morph is just a different-flavored version
-   of the same reflow bug). */
+/* While the box's reveal is in flight (opening or closing), hide the
+   scrollbar thumb itself — the feed keeps its expanded layout throughout
+   (see freezeFeed), so its thumb would otherwise sit fully visible inside
+   the crop from the very first frame, where the peek box being morphed from
+   has none. Only ::-webkit-scrollbar-thumb (paint) is touched here — never
+   `overflow-y`/scrollbar-gutter (layout, which would re-wrap every step row
+   at the moment the morph settles) or the standard `scrollbar-color`
+   property (which in Chromium switches the *entire* scrollbar off the
+   ::-webkit-scrollbar-themed rendering path above onto the standard one's
+   own differently-sized gutter — swapping engines mid-morph is the same
+   reflow in a different flavor). */
 .activity-sheet.opening .activity-feed::-webkit-scrollbar-thumb,
 .activity-sheet.closing .activity-feed::-webkit-scrollbar-thumb {
   background: transparent;

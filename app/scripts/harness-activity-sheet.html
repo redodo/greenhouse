@@ -1,0 +1,42 @@
+<!doctype html>
+<!--
+  Harness for the activity popout morph — the transition between the collapsed
+  activity (working row + connector + peek box, or a finished turn's row) and
+  the expanded ActivitySheet (src/renderer/src/ActivityPane.tsx). Like
+  harness-activity-connector.html it mounts the REAL components and loads the
+  real production stylesheet, and it rebuilds the exact DOM the sheet measures
+  itself against in the app — the .detail scroller, its .detail-sticky header
+  and the .convo-timeline — so the open/close morph the capture script drives
+  is the production one, with no orchestrator or task mid-turn needed. The
+  referenced ./harness-activity-sheet.bundle.js is built on the fly by
+  scripts/screenshot-activity-sheet.sh (esbuild, gitignored); not checked in.
+
+  The live turn's steps land on the capture script's cue (window.begin — see
+  harness-activity-sheet.tsx), which is what makes the peek box appear; the
+  sheet itself is opened and closed with real clicks.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* the app's own layout: the .detail scroller fills the window */
+      #root {
+        display: flex;
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-activity-sheet.bundle.js"></script>
+  </body>
+</html>

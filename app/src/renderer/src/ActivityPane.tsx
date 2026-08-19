@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { VIEW, connectorPath, type Route } from './connector-path';
+import { VIEW, connectorPath, polylineLength, samplePath, type Pt, type Route } from './connector-path';
 import type { ActivityItem, TaskImageBuild } from './env';
 import { Markdown } from './markdown';
 import {
@@ -270,7 +270,8 @@ const DOT_SPEED = 0.22;
 // the peek box's left edge, so the box reads as hanging off the node rather than
 // floating loose beside the rail. Its shape is generated per turn
 // (`connectorPath`), drawn on when the box appears, and then run by one dot per
-// arriving step.
+// arriving step. The expanded sheet (ActivitySheet) renders one too — its layout
+// keeps the collapsed entry's geometry, so the same route holds there unchanged.
 //
 // `dots` holds one entry per newly-arrived step still mid-travel — each gets its
 // own dot element (keyed on its id), so a step landing while an earlier dot is
@@ -297,11 +298,24 @@ function ActivityConnector({
   dots,
   onDotDone,
   draw,
+  retract = false,
+  view = VIEW,
+  top = 0,
 }: {
   route: Route;
   dots: number[];
   onDotDone: (id: number) => void;
   draw: boolean;
+  // Play the draw-on backwards (the line pulls back into the node) — the
+  // expanded sheet's close (see ActivitySheet, whose retraced line this ends).
+  retract?: boolean;
+  // The box the route needs, in the same coordinate space as the layout. The
+  // peek's routes all live in the generator's own room (VIEW); the expanded
+  // sheet's retraced line spans from wherever the timeline node is, so it
+  // brings its measured extent (and `top` places the box when that extent
+  // starts above the sheet's own origin).
+  view?: { w: number; h: number };
+  top?: number;
 }): React.ReactElement {
   const [drawOn] = useState(draw);
   const [drawn, setDrawn] = useState(!draw);
@@ -312,24 +326,26 @@ function ActivityConnector({
       style={
         {
           '--connector-travel': `${Math.round(route.length / DOT_SPEED)}ms`,
-          width: VIEW.w,
-          height: VIEW.h,
+          top,
+          width: view.w,
+          height: view.h,
         } as React.CSSProperties
       }
     >
-      {/* sized from the generator's own room rather than from a number in the
+      {/* sized from the route's own room rather than from a number in the
           stylesheet, so opening that box up can't leave the <svg> clipping it */}
-      <svg width={VIEW.w} height={VIEW.h} viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} fill="none">
+      <svg width={view.w} height={view.h} viewBox={`0 0 ${view.w} ${view.h}`} fill="none">
         {/* pathLength normalises every route to 100 units so one dash pair in
             CSS draws them all, however long the route actually is */}
         <path
-          className={`connector-line ${drawOn ? '' : 'no-anim'}`}
+          className={`connector-line ${drawOn ? '' : 'no-anim'} ${retract ? 'retract' : ''}`}
           d={route.d}
           pathLength={100}
           onAnimationEnd={() => setDrawn(true)}
         />
       </svg>
       {drawn &&
+        !retract &&
         dots.map((id) => (
           <span
             key={id}
@@ -779,22 +795,39 @@ export function ActivityPeek({
 // own coordinate space (see fixedOrigin / measure below).
 type Rect = { top: number; left: number; width: number; height: number };
 
-// Margin on all four sides of the expanded state — top (below the sticky
-// header), bottom and both sides (inset from the conversation column) — so
-// the box reads as a card floating over the conversation rather than a full
-// bleed panel: the timeline keeps peeking out around its edges. Matches
-// .convo-timeline's own `gap` so it feels like the same rhythm as the space
-// between comments, not a new/different margin. A constant (rather than
-// relying on the header's own trailing margin for the top gap) is what keeps
-// the top gap consistent whether the header is fully expanded or scrolled
-// down to its compact form — the header's internal margins shrink toward 0
-// with scroll (see .detail-sticky .req-tabs), so anchoring flush against its
-// box would leave a comfortable gap unscrolled but hug it with none once
-// compact.
+// Vertical margins of the expanded state — top (below the sticky header) and
+// bottom (off the pane's edge). Matches .convo-timeline's own `gap` so it
+// feels like the same rhythm as the space between comments, not a
+// new/different margin. A constant (rather than relying on the header's own
+// trailing margin for the top gap) is what keeps the top gap consistent
+// whether the header is fully expanded or scrolled down to its compact form —
+// the header's internal margins shrink toward 0 with scroll (see
+// .detail-sticky .req-tabs), so anchoring flush against its box would leave a
+// comfortable gap unscrolled but hug it with none once compact. There is no
+// horizontal counterpart: the expanded box spans the conversation column at
+// the collapsed peek box's own 50px indent, which is what lets the morph be a
+// pure translate and leaves the gutter for the retraced line.
 const SHEET_MARGIN = 14;
 const SHEET_DUR = 320; // ms — morph duration (also the close-unmount delay)
-const MORPH_PROPS = ['top', 'left', 'width', 'height', 'border-radius'];
-const MORPH_TRANSITION = MORPH_PROPS.map((p) => `${p} ${SHEET_DUR}ms var(--m3-emphasized)`).join(', ');
+// The halves of the FLIP morph (see ActivitySheet): the box (and the header
+// content flying between the timeline row and the box's head) travels on
+// transforms, while the box alone is revealed by its height (and its corner
+// radius, easing between the peek box's 10px and the expanded 12px).
+const TRAVEL_TRANSITION = `transform ${SHEET_DUR}ms var(--m3-emphasized)`;
+const REVEAL_TRANSITION = [
+  'height',
+  'border-radius',
+  'border-color',
+  'box-shadow',
+].map((p) => `${p} ${SHEET_DUR}ms var(--m3-emphasized)`).join(', ');
+const UNROLL_TRANSITION = `margin-top ${SHEET_DUR}ms var(--m3-emphasized)`;
+// The expanded box's shadow (must match .activity-sheet-box's own), and its
+// zero-alpha twin the morph fades it in from / out to: the peek box casts no
+// shadow, so a shadow that popped on at the first frame of the open — or
+// held on to the last frame of the close and vanished with the unmount — is
+// exactly the kind of end-of-morph pop this transition exists to avoid.
+const SHADOW = '0 12px 32px rgba(0, 0, 0, 0.4)';
+const SHADOW_HIDDEN = '0 12px 32px rgba(0, 0, 0, 0)';
 
 const applyRect = (el: HTMLElement, r: Rect): void => {
   el.style.top = `${r.top}px`;
@@ -803,11 +836,89 @@ const applyRect = (el: HTMLElement, r: Rect): void => {
   el.style.height = `${r.height}px`;
 };
 
-// The opened activity: the clicked box itself grows (M3 container transform) to
-// fill the conversation's scroll viewport below the sticky header, with a scrim
-// dimming everything else. `activityKey` names the inline box this expands from
-// (its `data-activity-key`), so open plays as that exact box enlarging and close
-// as it shrinking back. Follows new steps down unless the user scrolled away.
+// Where the expanded box's 28px-node-and-gutter geometry puts things, relative
+// to the sheet: the box's left edge (the peek box's own indent, kept so the
+// retraced line has the gutter to run in), where the line enters below the
+// box's top (the same 19px PATH_END keeps below the peek box's top — the
+// middle of the box's header strip), and the offset a peek box sits at under
+// its row (row + .activity-live's gap), which is where a finished turn's box
+// appears from.
+const BOX_INDENT = 50;
+const ENTRY_BELOW_TOP = 19;
+const PEEK_OFFSET = 36;
+
+// The retraced line the expanded box hangs off (see ActivitySheet): from the
+// timeline node — which stays put in the conversation — through the gutter
+// into the box's left edge just under its top, in the sheet's coordinate
+// space. Unlike the peek's line this one is constructed rather than generated:
+// its ends can be hundreds of px apart in either vertical order, far outside
+// the doodle walk's room, and a calm sweep reads better over that distance
+// than a scaled-up squiggle — but it keeps the generator's two manners, leaving
+// the node radially and arriving square-on into the box's edge. Returns the
+// route plus the box the <svg> needs (`top` places it: the node can sit above
+// the sheet's own origin when the entry was scrolled up under the header).
+export function retraceRoute(node: Pt, entry: Pt): { route: Route; view: { w: number; h: number }; top: number } {
+  const up = node.y > entry.y; // the node sits below the box — the usual case
+  const s = { x: node.x, y: node.y + (up ? -14 : 14) }; // off the rim, radially
+  const dy = entry.y - s.y;
+  const r = (n: number): string => String(Math.round(n * 10) / 10);
+  const pt = (x: number, y: number): string => `${r(x)} ${r(y)}`;
+  let d = `M${pt(s.x, s.y)}`;
+  if (Math.abs(dy) > 120) {
+    // a long climb bows out to the gutter's far side half-way — one soft S —
+    // instead of a single lazy arc hugging the box's edge the whole way
+    const mid = { x: 12, y: s.y + dy / 2 };
+    d +=
+      ` C${pt(s.x, s.y + dy * 0.22)} ${pt(mid.x, mid.y - dy * 0.18)} ${pt(mid.x, mid.y)}` +
+      ` C${pt(mid.x, mid.y + dy * 0.18)} ${pt(entry.x - 24, entry.y)} ${pt(entry.x, entry.y)}`;
+  } else {
+    d += ` C${pt(s.x, s.y + dy * 0.6)} ${pt(entry.x - 22, entry.y)} ${pt(entry.x, entry.y)}`;
+  }
+  // localise to the <svg>'s own box: y starts at the route's own top
+  const top = Math.floor(Math.min(s.y, entry.y)) - 4;
+  const shifted = d.replace(/(-?\d*\.?\d+) (-?\d*\.?\d+)/g, (_, x, y) => `${x} ${r(Number(y) - top)}`);
+  return {
+    route: { d: shifted, length: polylineLength(samplePath(shifted)) },
+    view: { w: VIEW.w, h: Math.ceil(Math.abs(dy)) + 36 },
+    top,
+  };
+}
+
+// The opened activity: the peek box writ large. The expanded state is one
+// orange box spanning the conversation column at the peek box's own indent,
+// below the sticky header, hugging its content — topped by a full-width
+// header strip holding the same label and tokens/cost/step stats the timeline
+// row shows, with the ✕ at its right end. The row's *node stays put in the
+// timeline* (it is where the activity lives; the rail stays capped at it),
+// and the line is retraced from that node up the gutter into the box's top —
+// so the expanded box still hangs off the same loader, just on a longer
+// tether. `activityKey` names the inline entry this expands from (its
+// `data-activity-key`).
+//
+// The morph is a FLIP (measure First and Last, invert, play), split so nothing
+// inside ever stretches or reflows:
+//   * the *box* travels on one `transform` from the peek box's place (or, for
+//     a finished turn with no peek box, from under its row) — both states sit
+//     at the same indent in the same column, so it is a pure translate;
+//   * the box's reveal animates its `height` alone, the feed inside frozen at
+//     its expanded layout and cropped by the box's overflow — one trivial
+//     layout per frame instead of the old top/left/width/height morph that
+//     re-wrapped every visible step row on every frame;
+//   * the header's label and stats fly on their own transforms from the
+//     timeline row into the strip (the ✕ morphing out of the row's chevron en
+//     route, landing at the strip's right end), so the row's text visibly
+//     relocates into the box rather than floating bare over the page;
+//   * expanding from a live peek box, the feed rides a `margin-top`
+//     counter-offset on the same clock that keeps its tail glued to the box's
+//     bottom edge — the rows the peek showed never jump-cut, the earlier steps
+//     just unroll out above them. A margin rather than a transform, so a
+//     dropped main-thread frame can't let it slip off the height it is glued
+//     to.
+// The retraced line draws itself on as the box opens (over the connector's
+// own 520ms, so it arrives just after the box lands) and pulls back into the
+// node on close, which plays the whole journey backwards. Follows new steps
+// down unless the user scrolled away, and keeps delivering each arriving step
+// down the retraced line as a travelling dot, exactly as the peek box does.
 export function ActivitySheet({
   items,
   activityKey,
@@ -816,12 +927,12 @@ export function ActivitySheet({
 }: {
   items: ActivityItem[];
   activityKey: string;
-  // Mirrors the collapsed box's own head (see TurnActivity/ActivityPeek above)
-  // so the expanded sheet reads as literally the same header, just bigger —
-  // same label/spinner and the same tokens/cost/step-count readout.
+  // Mirrors the collapsed row's own content (see TurnActivity/ActivityPeek
+  // above) so the expanded head reads as literally the same text, relocated —
+  // same label and the same tokens/cost/step-count readout. No spinner: the
+  // node kept on the timeline is the open activity's one loading indicator.
   head: {
     label: React.ReactNode;
-    spin: boolean;
     tokens: number;
     cached: number;
     input: number;
@@ -831,29 +942,54 @@ export function ActivitySheet({
   };
   onClose: () => void;
 }): React.ReactElement {
-  const sheetRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
+  const headLabelRef = useRef<HTMLSpanElement>(null);
+  const headStatsRef = useRef<HTMLSpanElement>(null);
   const atBottomRef = useRef(true);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
-  // Starts false (chevron look — the first paint matches the anchor box it's
-  // replacing) and flips true in the same rAF that kicks off the rect's grow
+  // Starts false (chevron look — the first paint matches the row glyph the ✕
+  // flies out of) and flips true in the same rAF that kicks off the grow
   // morph below, so the chevron-into-close crossfade (.chev-close in CSS)
-  // plays in lockstep with the box growing; flips back to false the instant
-  // closing starts, so it un-morphs back to a chevron as the box shrinks.
+  // plays in lockstep with the flight; flips back to false the instant
+  // closing starts, so it un-morphs to a chevron on the way back down.
   const [morphed, setMorphed] = useState(false);
   // True for the duration of the grow morph (see the open effect below) as
-  // well as the whole shrink-back (`closing`, below): while the box's own
-  // height is being driven imperatively through a range of sizes, the feed's
-  // real scrollbar (.activity-feed's own overflow-y) would otherwise flash
-  // into view every time the shrinking/growing height dips below the feed's
-  // content height. Suppressed via .activity-sheet.opening/.closing in CSS.
+  // well as the whole shrink-back (`closing`, below): the feed keeps its
+  // expanded layout throughout (only the box's crop moves), so its scrollbar
+  // thumb would sit visible inside the reveal from the first frame — where
+  // the peek box it is morphing from has none. Suppressed via
+  // .activity-sheet.opening/.closing in CSS until the morph settles.
   const [opening, setOpening] = useState(true);
-  // The inline box this expanded from — hidden (space kept) while open so it
-  // reads as that exact box lifting out and growing, with no duplicate left
-  // behind; restored on unmount (the reverse morph lands back on it).
+  // The inline entry this expanded from. While the sheet is up it is marked
+  // `lifted` (see styles.css): its label/stats, peek box and line are
+  // withheld — they have visibly moved into the sheet — but its *node stays*,
+  // holding the activity's place on the timeline (and keeping the rail capped
+  // at it). Unmarked on unmount, whichever way the sheet goes.
   const anchorElRef = useRef<HTMLElement | null>(null);
+  // The line from the timeline node to the expanded box, measured at open
+  // (it depends on where the entry sits on screen) — null until then, and
+  // when the entry is gone (nothing to hang off).
+  const [trace, setTrace] = useState<ReturnType<typeof retraceRoute> | null>(null);
+
+  // One dot per step landing while the sheet is open, delivered down the
+  // retraced line into the (now much bigger) box — the same
+  // accumulate-don't-replace scheme as ActivityPeek's. `prevLen` starts at
+  // the mount-time count, so the steps already shown fire none.
+  const [dots, setDots] = useState<number[]>([]);
+  const nextDotId = useRef(0);
+  const prevLen = useRef(items.length);
+  useEffect(() => {
+    if (items.length > prevLen.current) {
+      const added = items.length - prevLen.current;
+      setDots((d) => [...d, ...Array.from({ length: added }, () => nextDotId.current++)]);
+    }
+    prevLen.current = items.length;
+  }, [items.length]);
+  const onDotDone = (id: number): void => setDots((d) => d.filter((x) => x !== id));
 
   // The viewport-coord origin of a position:fixed child of this sheet's parent.
   // Usually (0,0) — but if some ancestor (a transform, filter, or `contain`)
@@ -873,16 +1009,17 @@ export function ActivitySheet({
   const findAnchor = (scroller: HTMLElement): HTMLElement | null =>
     scroller.querySelector(`[data-activity-key="${CSS.escape(activityKey)}"]`);
 
-  // Geometry the box morphs between, in the fixed element's own coord space.
+  // Geometry the morph plays between, in the fixed element's own coord space.
   // The expanded target fills the conversation's scroll viewport vertically —
   // starting a margin below the sticky header's *current* bottom (the header
   // shrinks with scroll, so this honors the reduced viewport it carves out)
-  // down to a bottom margin — and horizontally insets from the conversation
-  // column (.convo-timeline, the comments' max-width) by that same margin, so
-  // it reads as a card floating over the conversation with the messages'
-  // shape still peeking out around it, rather than a full-bleed panel flush
-  // with their edges. The anchor is the clicked inline box's live rect.
-  const measure = (): { anchor: Rect; target: Rect } | null => {
+  // down to a bottom margin — and horizontally spans the conversation column
+  // (.convo-timeline, the comments' max-width), the box inside it sitting at
+  // the peek box's own indent, so the expanded state stays the peek design's
+  // shape rather than a separately-margined panel. `anchor` is the clicked
+  // inline entry's live rect and `peek` its peek box's — the rect the box's
+  // travel and reveal start from — when it has one.
+  const measure = (): { anchor: Rect; peek: Rect | null; target: Rect } | null => {
     const sheet = sheetRef.current;
     const scroller = sheet?.closest('.detail') as HTMLElement | null;
     if (!sheet || !scroller) return null;
@@ -895,12 +1032,12 @@ export function ActivitySheet({
     const cr = col?.getBoundingClientRect();
     const target: Rect = {
       top: top - o.y,
-      left: (cr ? cr.left : dr.left) + SHEET_MARGIN - o.x,
-      width: (cr ? cr.width : scroller.clientWidth) - 2 * SHEET_MARGIN,
+      left: (cr ? cr.left : dr.left) - o.x,
+      width: cr ? cr.width : scroller.clientWidth,
       height: dr.bottom - SHEET_MARGIN - top,
     };
     const anchorEl = findAnchor(scroller);
-    if (!anchorEl) return { anchor: target, target };
+    if (!anchorEl) return { anchor: target, peek: null, target };
     const ar = anchorEl.getBoundingClientRect();
     const anchor: Rect = {
       top: ar.top - o.y,
@@ -908,45 +1045,181 @@ export function ActivitySheet({
       width: ar.width,
       height: ar.height,
     };
-    return { anchor, target };
+    const pr = anchorEl.querySelector('.activity-peek-box')?.getBoundingClientRect();
+    const peek: Rect | null = pr
+      ? { top: pr.top - o.y, left: pr.left - o.x, width: pr.width, height: pr.height }
+      : null;
+    return { anchor, peek, target };
   };
 
-  const reduce =
-    typeof window !== 'undefined' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Where the box's travel starts: over the peek box, or — a finished turn,
+  // which has none — where a peek box would sit, just under its row.
+  const boxStart = (m: { anchor: Rect; peek: Rect | null; target: Rect }): { x: number; y: number } => ({
+    x: m.anchor.left - m.target.left,
+    y: (m.peek ? m.peek.top : m.anchor.top + PEEK_OFFSET) - m.target.top,
+  });
 
-  // Open: start the sheet exactly over the inline box, then (next frame) morph
-  // it to the expanded rect so it reads as that same box enlarging.
+  // Optional-chained like ElevatedThought's: jsdom implements no matchMedia,
+  // and this shouldn't be the reason the sheet can't be mounted in a test.
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+  // The feed's layout is frozen at its settled size for the duration of a
+  // morph — explicit width/height (and no flexing: its flex-shrink would
+  // otherwise compress it to the animating box instead of overflowing it) in
+  // place of the flex sizing that normally fits it to the box — so the box's
+  // animating height only moves its crop: the step rows wrap once, at the
+  // expanded width, and never re-layout mid-flight.
+  const freezeFeed = (): void => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    feed.style.width = `${feed.offsetWidth}px`;
+    feed.style.height = `${feed.offsetHeight}px`;
+    feed.style.flex = 'none';
+  };
+  const unfreezeFeed = (): void => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    feed.style.width = '';
+    feed.style.height = '';
+    feed.style.flex = '';
+  };
+
+  // The header content's flight between the timeline row and the box's
+  // header strip (open: row → strip; close: strip → row). The element is
+  // transformed relative to its own settled spot, and the box's travel is
+  // added on top by the browser (it is an ancestor transform); both lerp the
+  // same curve on the same clock, so the sum runs a straight line between
+  // the row and the strip — which is why the box's own end-of-travel delta
+  // is subtracted from the flight either way, and why this must measure the
+  // strip *at rest*, before the box's transform is applied (a rect read
+  // through that transform would double-count it).
+  const flyHead = (
+    anchorEl: HTMLElement,
+    boxDelta: { x: number; y: number },
+    phase: 'open' | 'close',
+  ): void => {
+    const pairs: [Element | null, HTMLElement | null][] = [
+      [anchorEl.querySelector('.activity-action-label'), headLabelRef.current],
+      [anchorEl.querySelector('.peek-open'), headStatsRef.current],
+    ];
+    for (const [rowEl, headEl] of pairs) {
+      if (!rowEl || !headEl) continue;
+      const f = rowEl.getBoundingClientRect();
+      const t = headEl.getBoundingClientRect();
+      // open: inverted and held (released to rest by the caller's rAF);
+      // close: played toward the row right away
+      headEl.style.transition = phase === 'open' ? 'none' : TRAVEL_TRANSITION;
+      headEl.style.transform = `translate(${f.left - t.left - boxDelta.x}px, ${f.top - t.top - boxDelta.y}px)`;
+    }
+  };
+  const releaseHead = (transition: string): void => {
+    for (const el of [headLabelRef.current, headStatsRef.current]) {
+      if (!el) continue;
+      el.style.transition = transition;
+      el.style.transform = transition ? 'translate(0px, 0px)' : '';
+    }
+  };
+
+  // Open: lay the box out at its expanded rect immediately, then FLIP —
+  // invert to the collapsed geometry (the box translated onto the peek box
+  // and pinned at its height, the header content translated onto the row)
+  // and play everything to rest on one clock, while the line retraces itself
+  // from the timeline node up to the box's top.
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
+    const box = boxRef.current;
     const scroller = sheet?.closest('.detail') as HTMLElement | null;
     const m = measure();
-    if (!sheet || !m) return;
-    // Hide the inline box (keeping its layout space) so the overlay reads as
-    // that same box moving/growing rather than a copy floating over it.
-    if (scroller) {
-      anchorElRef.current = findAnchor(scroller);
-      if (anchorElRef.current) anchorElRef.current.style.visibility = 'hidden';
+    if (!sheet || !box || !m) return;
+    const anchorEl = scroller ? findAnchor(scroller) : null;
+    applyRect(sheet, m.target);
+    if (anchorEl) {
+      // the node's centre and the box's entry point, in the sheet's own space
+      setTrace(
+        retraceRoute(
+          { x: m.anchor.left - m.target.left + 26, y: m.anchor.top - m.target.top + 14 },
+          { x: BOX_INDENT, y: ENTRY_BELOW_TOP },
+        ),
+      );
     }
     if (reduce) {
-      applyRect(sheet, m.target);
-      sheet.style.borderRadius = '12px';
+      // no morph — the entry is simply marked lifted and the sheet is there
+      if (anchorEl) {
+        anchorElRef.current = anchorEl;
+        anchorEl.classList.add('lifted');
+      }
       setMorphed(true);
       setOpening(false);
       return;
     }
-    sheet.style.transition = 'none';
-    sheet.style.borderRadius = '10px';
-    applyRect(sheet, m.anchor);
-    // force the start rect to commit before flipping to the target
+    const boxH = box.offsetHeight; // Last, before inverting to First
+    const feed = feedRef.current;
+    const d = boxStart(m);
+    // measured before the box's transform below is applied — see flyHead
+    if (anchorEl) flyHead(anchorEl, d, 'open');
+    freezeFeed();
+    box.style.transition = 'none';
+    box.style.transform = `translate(${d.x}px, ${d.y}px)`;
+    box.style.height = `${m.peek ? m.peek.height : 0}px`;
+    box.style.borderRadius = '10px';
+    // the peek box casts no shadow (and, when there is no peek box, has no
+    // edge yet either) — both arrive with the reveal instead of popping on
+    box.style.boxShadow = SHADOW_HIDDEN;
+    if (!m.peek) box.style.borderColor = 'transparent';
+    // A peek box shows the feed's *tail*, so its reveal is bottom-anchored:
+    // the feed rides a counter-offset that keeps its last rows glued to the
+    // box's bottom edge, and growing the box unrolls the earlier steps
+    // upward out of it — the collapsed box's rows never jump-cut, they just
+    // gain their history. The offset is a margin, not a transform, so it and
+    // the box's height are resolved by the same style pass on the same clock
+    // — a transform would ride the compositor's, and a dropped main-thread
+    // frame would let it slip ahead of the height it's glued to. (A finished
+    // turn's box starts from nothing and unfurls top-down instead — reading
+    // from the start is its natural direction.)
+    if (feed && m.peek) feed.style.marginTop = `${m.peek.height - boxH}px`;
+    // Only now that everything of the entry's has been measured is it marked
+    // lifted — its label/stats, box and line are all mid-flight above; the
+    // node stays.
+    if (anchorEl) {
+      anchorElRef.current = anchorEl;
+      anchorEl.classList.add('lifted');
+    }
+    // force the inverted state to commit before playing to the target
     void sheet.offsetWidth;
     const id = requestAnimationFrame(() => {
-      sheet.style.transition = MORPH_TRANSITION;
-      sheet.style.borderRadius = '12px';
-      applyRect(sheet, m.target);
+      box.style.transition = `${TRAVEL_TRANSITION}, ${REVEAL_TRANSITION}`;
+      box.style.transform = 'translate(0px, 0px)';
+      box.style.height = `${boxH}px`;
+      box.style.borderRadius = '12px';
+      box.style.boxShadow = SHADOW;
+      if (!m.peek) box.style.borderColor = '';
+      if (feed && m.peek) {
+        feed.style.transition = UNROLL_TRANSITION;
+        feed.style.marginTop = '0px';
+      }
+      releaseHead(TRAVEL_TRANSITION);
       setMorphed(true);
     });
-    const t = setTimeout(() => setOpening(false), SHEET_DUR);
+    const t = setTimeout(() => {
+      setOpening(false);
+      // A close begun before the open settled owns every one of these inline
+      // styles now — clearing them here would snap the box back to its
+      // expanded layout in the middle of its shrink.
+      if (closingRef.current) return;
+      // hand the geometry back to layout, so a window resize re-flows the box
+      // and feed off the sheet's rect instead of the morph's frozen pixels
+      box.style.transition = '';
+      box.style.transform = '';
+      box.style.height = '';
+      box.style.borderRadius = '';
+      box.style.boxShadow = '';
+      if (feed) {
+        feed.style.transition = '';
+        feed.style.marginTop = '';
+      }
+      releaseHead('');
+      unfreezeFeed();
+    }, SHEET_DUR);
     return () => {
       cancelAnimationFrame(id);
       clearTimeout(t);
@@ -954,19 +1227,43 @@ export function ActivitySheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Play the reverse morph (shrink back onto the — possibly moved — inline box),
-  // then unmount.
+  // Play the reverse FLIP — the box glides back onto the (possibly changed)
+  // peek box, deflating to its height, the header content flies back down
+  // onto the row, and the retraced line pulls back into the node — then
+  // unmount.
   const requestClose = (): void => {
     if (closingRef.current) return;
     closingRef.current = true;
     setClosing(true);
     setMorphed(false);
     const sheet = sheetRef.current;
+    const box = boxRef.current;
+    const feed = feedRef.current;
     const m = measure();
-    if (sheet && m && !reduce) {
-      sheet.style.transition = MORPH_TRANSITION;
-      sheet.style.borderRadius = '10px';
-      applyRect(sheet, m.anchor);
+    if (sheet && box && m && !reduce) {
+      const boxH = box.offsetHeight;
+      const d = boxStart(m);
+      if (anchorElRef.current) flyHead(anchorElRef.current, d, 'close');
+      freezeFeed();
+      // pin the box's current (auto) height so the reveal has a from-value
+      box.style.transition = 'none';
+      box.style.height = `${boxH}px`;
+      void box.offsetWidth;
+      box.style.transition = `${TRAVEL_TRANSITION}, ${REVEAL_TRANSITION}`;
+      box.style.transform = `translate(${d.x}px, ${d.y}px)`;
+      box.style.height = `${m.peek ? m.peek.height : 0}px`;
+      box.style.borderRadius = '10px';
+      // land shadowless like the peek box (or, shrinking to nothing,
+      // edgeless too), so nothing is left to pop off with the unmount
+      box.style.boxShadow = SHADOW_HIDDEN;
+      if (!m.peek) box.style.borderColor = 'transparent';
+      // the open's bottom-anchored reveal in reverse: the feed's tail
+      // converges on the shrinking box's bottom edge, so what lands is
+      // exactly the tail the peek box shows
+      if (feed && m.peek) {
+        feed.style.transition = UNROLL_TRANSITION;
+        feed.style.marginTop = `${m.peek.height - boxH}px`;
+      }
     }
     setTimeout(onClose, reduce ? 0 : SHEET_DUR);
   };
@@ -1032,17 +1329,19 @@ export function ActivitySheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Restore the inline box when the sheet goes away — the reverse morph has
-  // landed back on its spot, so revealing it hands off seamlessly. Runs for
-  // any unmount (close morph, or the sheet key coalescing to null), so the box
-  // is never left permanently hidden.
+  // Give the inline entry its contents back when the sheet goes away — the
+  // reverse morph has landed everything back on its spots, so unlifting hands
+  // off seamlessly. Runs for any unmount (close morph, or the sheet key
+  // coalescing to null), so the entry is never left permanently stripped.
   useEffect(() => {
     return () => {
-      if (anchorElRef.current) anchorElRef.current.style.visibility = '';
+      anchorElRef.current?.classList.remove('lifted');
     };
   }, []);
 
-  // Keep the expanded box aligned to the pane if the window resizes while open.
+  // Keep the expanded sheet aligned to the pane if the window resizes while
+  // open — the box and feed re-flow off its rect (their inline morph pixels
+  // are cleared once a morph settles).
   useEffect(() => {
     const onResize = (): void => {
       const sheet = sheetRef.current;
@@ -1064,33 +1363,58 @@ export function ActivitySheet({
       ref={backdropRef}
       onDismiss={requestClose}
     >
+      {/* The sheet itself takes no pointer (see .activity-sheet): only the box
+          does, so a click in the gutter beside it dismisses via the scrim —
+          the stopPropagation here still catches clicks bubbling out of it. */}
       <aside
         ref={sheetRef}
         className={`activity-sheet ${opening ? 'opening' : ''} ${closing ? 'closing' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="activity-head">
-          <span>
-            {head.spin && <span className="spinner" />} {head.label}
-          </span>
-          <span className="peek-open">
-            <ActivityStats
-              tokens={head.tokens}
-              cached={head.cached}
-              input={head.input}
-              output={head.output}
-              cacheCreation={head.cacheCreation}
-              cost={head.cost}
-              count={items.length}
-              variant={morphed ? 'close' : 'chevron'}
-              onClose={requestClose}
-            />
-          </span>
-        </div>
-        <div className="activity-feed" ref={feedRef} onScroll={handleScroll}>
-          {items.map((it, i) => (
-            <ActItem key={i} it={it} />
-          ))}
+        {trace && (
+          <ActivityConnector
+            key={trace.route.d}
+            route={trace.route}
+            dots={dots}
+            onDotDone={onDotDone}
+            draw
+            retract={closing}
+            view={trace.view}
+            top={trace.top}
+          />
+        )}
+        <div className="activity-sheet-box" ref={boxRef}>
+          {/* the full-width head the row's content flies into — label left,
+              stats right, the ✕ at the strip's right end. No loader of its
+              own: the node down in the timeline is the one loading indicator
+              the open activity keeps. */}
+          <div className="activity-head">
+            <span className="activity-head-label" ref={headLabelRef}>
+              {head.label}
+            </span>
+            <span className="peek-open" ref={headStatsRef}>
+              <ActivityStats
+                tokens={head.tokens}
+                cached={head.cached}
+                input={head.input}
+                output={head.output}
+                cacheCreation={head.cacheCreation}
+                cost={head.cost}
+                count={items.length}
+                variant={morphed ? 'close' : 'chevron'}
+                onClose={requestClose}
+              />
+            </span>
+          </div>
+          {/* the crop lives here rather than on the box, so the head content
+              flying in/out above stays visible outside the box's bounds */}
+          <div className="activity-sheet-feedclip">
+            <div className="activity-feed" ref={feedRef} onScroll={handleScroll}>
+              {items.map((it, i) => (
+                <ActItem key={i} it={it} />
+              ))}
+            </div>
+          </div>
         </div>
       </aside>
     </Backdrop>

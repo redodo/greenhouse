@@ -1444,12 +1444,11 @@ export default function RequestDetail({
         : openEntry && openEntry.type === 'activity'
           ? openEntry.items
           : null;
-  // The sheet's header mirrors whichever collapsed box it expanded from —
-  // ActivityPeek's live status/spinner, or TurnActivity's static label —
-  // so opening it reads as that same header, just bigger (see ActivitySheet).
+  // The sheet's head mirrors whichever collapsed row it expanded from —
+  // ActivityPeek's live status, or TurnActivity's static label — so opening
+  // it reads as that row's content relocated (see ActivitySheet).
   const sheetHead: {
     label: React.ReactNode;
-    spin: boolean;
     tokens: number;
     cached: number;
     input: number;
@@ -1462,7 +1461,6 @@ export default function RequestDetail({
       : sheetKey === 'live'
         ? {
             label: status.label,
-            spin: status.spin,
             tokens: task.current_turn_tokens_used ?? 0,
             cached: task.current_turn_cache_read_tokens ?? 0,
             input: task.current_turn_input_tokens ?? 0,
@@ -1473,7 +1471,6 @@ export default function RequestDetail({
         : openEntry && openEntry.type === 'activity'
           ? {
               label: <WorkedLabel durationMs={openEntry.durationMs} />,
-              spin: false,
               tokens: openEntry.tokens,
               cached: openEntry.cached,
               input: openEntry.input,
