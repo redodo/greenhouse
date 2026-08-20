@@ -277,6 +277,25 @@ describe('nav rail drag-and-drop reordering', () => {
     expect(title()).toBe('Project Two');
   });
 
+  it('takes the pointer off the page for the length of a drag', async () => {
+    installApi(PROJECTS);
+    render(<App />);
+    await screen.findByTitle('Project Four');
+    const dragging = () => document.documentElement.classList.contains('project-dragging');
+
+    // A press below the threshold is still a click, so the page stays live.
+    const one = railItem('Project One');
+    fireEvent.mouseDown(one, { button: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientY: 2 });
+    expect(dragging()).toBe(false);
+    // Past it the pointer belongs to the gesture: nothing the carried project
+    // travels over may take a :hover from it.
+    fireEvent.mouseMove(window, { clientY: 60 });
+    expect(dragging()).toBe(true);
+    fireEvent.mouseUp(window, { clientY: 60 });
+    expect(dragging()).toBe(false);
+  });
+
   it('hands the rail back to its own layout when the reorder lands, without re-animating it', async () => {
     const animated = watchAnimations();
     const { emitEvent } = installApi(PROJECTS);

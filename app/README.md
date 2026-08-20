@@ -249,6 +249,22 @@ disc in the clear, because heights and gradients can all be right while the fade
 paints *behind* the projects it is there to fade out — which is what a missing
 `z-index` did once. `MODE=light` shoots the other palette.
 
+`screenshot-drag-hover.sh` is that rail again, but the subject is everything
+*else*: while a project is carried the pointer must not also hover the page it
+travels over (`project-drag.ts`'s `.project-dragging` on `<html>`). It seeds four
+scratch projects and four draft requests against a throwaway `HOME`, picks a
+project up for real, parks the pointer over a request row, and shoots both states
+of one live gesture — the class stripped off mid-drag (what the old code did) next
+to the class on — captioned and stacked side by side.
+
+```sh
+bash scripts/screenshot-drag-hover.sh out.png
+```
+
+It prints which row `:hover` matched in each half, so a capture where the fix
+silently stopped working says so instead of producing two identical frames.
+`MODE=light` shoots the other palette.
+
 `screenshot-media.sh` boots the real app too, and for the same kind of reason:
 its subject is an **audio/video attachment playing in a message**
 (`design/mcp-contract.md` §7 "Audio & video"), and the whole path worth checking

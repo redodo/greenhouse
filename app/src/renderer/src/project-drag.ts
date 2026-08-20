@@ -65,6 +65,12 @@ const OVERSHOOT_SLACK_RATIO = 0.6;
 // takes the same time whether a reorder came from the mouse or the keyboard
 // (the mouse's is the only one on DRAG_EASE).
 const MOVE_MS = 240;
+// While the pointer carries a project it belongs to the gesture and to nothing
+// it happens to sweep across: this class on the root element takes the pointer
+// off the page (see .project-dragging in styles.css) so no request row, tab or
+// button under the travelling item lights up its :hover on the way past, and
+// carries the grabbing cursor for the whole window.
+const DRAG_CLASS = 'project-dragging';
 // A reorder renumbers the whole rail, and every renumbered project arrives as
 // its own project:updated event — so the new ranking lands as a short burst of
 // commits, with intermediate orders in between (a project momentarily sharing a
@@ -92,7 +98,7 @@ type Gesture = {
   dy: number; // current (tethered) offset from the item's own slot
   moved: boolean; // threshold crossed — this is a drag, not a click
   animate: boolean; // false under prefers-reduced-motion
-  end: () => void; // drop the window listeners + the whole-window cursor
+  end: () => void; // drop the window listeners + the whole-window drag state
 };
 
 // A drop whose reorder is in flight. The gesture is over and the rail is already
@@ -350,8 +356,7 @@ export function useProjectDrag(
           // Held from here until the drop has landed and settled, so the commit
           // that swaps the real order in under the transforms isn't animated.
           holdFlip.current = true;
-          document.body.style.cursor = 'grabbing';
-          document.body.style.userSelect = 'none';
+          document.documentElement.classList.add(DRAG_CLASS);
           setDragging(id);
         }
         g.dy = tether(raw, g.minDy, g.maxDy, g.slack);
@@ -395,8 +400,7 @@ export function useProjectDrag(
         gesture.current = null;
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
+        document.documentElement.classList.remove(DRAG_CLASS);
         if (!g.moved) holdFlip.current = false;
       };
       gesture.current = g;
