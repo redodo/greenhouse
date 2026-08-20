@@ -18,7 +18,8 @@ hit so the next one doesn't.
 > concern. The tokens live in `app/src/renderer/src/styles.css` (`:root` at the
 > bottom); the JS FLIP helpers live in `App.tsx` (`useFlipMove`,
 > `useAnimatedEntries`) and `ImageModal.tsx`. Behavioural contracts are pinned
-> by `SidebarAnimations.test.tsx` and `ConvoTimelineAnim.test.tsx`.
+> by `SidebarAnimations.test.tsx`, `ConvoTimelineAnim.test.tsx` and
+> `TimelineCommits.test.tsx`.
 
 ---
 
@@ -297,6 +298,47 @@ separate "move" animation. Findings:
   duration in the dead zone above the row's natural height and read as a
   late snap. (Chromium-only, which is all Electron needs.)
 
+### 5.2b Fold-away (a box that stays mounted) — the commit changelog
+
+The conversation's commit lists (`CommitsAction`, `.timeline-commits-list`) fold
+away behind their "N commits" count and back. Same recipe as §5.2 — whole box
+model to zero on one `ease-in-out` curve, `interpolate-size` so it runs from the
+box's real height — with three differences worth knowing before writing the next
+collapsible thing:
+
+- **Mounted while folded, so this is a plain CSS transition, not an exit.** No
+  `useAnimatedEntries`-style timer keeping a departing node around: the `<ul>`
+  stays in the DOM with a `.collapsed` class, which also makes the gesture
+  free to reverse mid-flight (click twice quickly and the box turns around
+  where it is). `visibility` is transitioned alongside the geometry — it
+  interpolates discretely, and `visible` wins for the whole of any transition
+  with it at one end, so the rows stay painted all the way down and drop out
+  of the tab order (and the a11y tree) exactly at the end.
+- **A JS FLIP would be the wrong tool, and would fight this one.** Everything
+  below the box moves because the fold is a *real* layout change, which is
+  §3's case 2, not case 3 — the same reason `useFlipMove` suppresses itself
+  while a row is mid-`.exiting`.
+- **Don't let the folding box be a flex item.** `.timeline-commits` was a flex
+  column (action row + box); a flex item's `flex-basis: auto` defers to the
+  height property only while that is a *definite* length, and an interpolated
+  `auto → 0` height is a `calc-size()`, which is not — so flex layout sized the
+  box from its content for the whole transition and honoured only the `0px`
+  endpoint. On screen: the box sits still for 200 ms and then snaps shut
+  (measured 100 px → 88.7 px over the first 167 ms, then 0). Stacking those two
+  children as plain blocks instead ramps it 100 → 61 → 33 → 5 → 0. The 6 px
+  between row and box moved from the parent's `gap` to the box's own
+  `margin-top` in the same breath, so it folds away *with* the box rather than
+  leaving a fixed 6 px of dead space behind.
+- **Gate the transition on a real gesture**, per §5.4: the box's default state
+  depends on data that arrives late (`liveShas`, with the review meta), and
+  animating that would fold a box nobody touched. The class carries `no-anim`
+  until the human's first click, which is also the commit that starts the first
+  fold — CSS takes `transition` from the *after*-change style, so adding it and
+  changing the geometry in one commit still animates.
+
+`scripts/screenshot-commit-collapse.sh` records the whole gesture (all three
+listings, folded and unfolded) over the real component headlessly.
+
 ### 5.3 Sheets, scrims, modals, popovers
 
 The side sheets (LSP peek, check output), the live-preview modal, the confirm
@@ -519,6 +561,9 @@ Distilled from the bugs above; skim before shipping a new animation:
    default bug, not the edge case.
 5. **`height: 0` leaving a border-box sliver.** Collapse padding + border on the
    same curve, and check no higher-specificity rule out-ranks your exit padding.
+   And if the box is a **flex item**, take it out of the flex flow first: an
+   interpolated `auto → 0` height is indefinite, so `flex-basis: auto` sizes it
+   from its content until the very last frame and the collapse snaps (§5.2b).
 6. **Asymmetric (emphasized) curves on a transition that drives sibling
    layout.** Use `ease-in-out` when a collapse/grow reflows other rows, so their
    edge doesn't jump at one end.

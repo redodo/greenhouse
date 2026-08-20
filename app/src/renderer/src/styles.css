@@ -4079,17 +4079,26 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 
 /* The commit changelog on the timeline: a "committed / force-pushed" action row
    (reusing .timeline-action's node-on-the-rail shape) with the derived commit
-   list boxed beneath it, aligned to sit under the action's text (past the node). */
+   list boxed beneath it, aligned to sit under the action's text (past the node).
+   The two stack as plain blocks, NOT as the flex column this was, because the
+   box folds away behind the header's count: a flex item's `flex-basis: auto`
+   defers to the height property only while that is a *definite* length, and an
+   interpolated `auto → 0` height is a `calc-size()` — indefinite — so flex
+   layout sized the box from its content for the whole of the fold and honoured
+   only the `0px` endpoint. On screen that is the box sitting still for 200ms and
+   then snapping shut (measured 100px → 88.7px over the first 167ms, then 0);
+   as a block box the same transition ramps 100 → 61 → 33 → 5 → 0. Nothing here
+   needed the flex context (one full-width row above one full-width box), and the
+   6px between them now lives on the box's own margin-top rather than a `gap`, so
+   it folds away *with* the box instead of leaving 6px of dead space behind. */
 .timeline-commits {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 .timeline-commits-list {
   list-style: none;
-  margin: 0 0 0 50px; /* line up under the action text: 12px indent + 28px node + 10px gap */
+  /* line up under the action text: 12px indent + 28px node + 10px gap */
+  margin: 6px 0 0 50px;
   padding: 6px 10px;
   display: flex;
   flex-direction: column;
@@ -4097,6 +4106,55 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
+  /* the rows are clipped away as the box folds, never squashed */
+  overflow: clip;
+  /* lets the fold run from the box's real `height: auto` (Chromium-only, which
+     is all Electron needs) — a max-height version would spend most of its
+     duration in the dead zone above the box's natural height, the same trap
+     the request list's exit collapse documents */
+  interpolate-size: allow-keywords;
+  /* `visibility` is transitioned too, and deliberately: it interpolates
+     discretely, but `visible` wins for the whole of any transition that has it
+     at one end — so the rows stay painted all the way down and only drop out of
+     the tab order (and the a11y tree) once the box has finished folding, and
+     they are back the instant it starts unfolding. */
+  transition:
+    height 200ms ease-in-out,
+    margin-top 200ms ease-in-out,
+    padding-top 200ms ease-in-out,
+    padding-bottom 200ms ease-in-out,
+    border-top-width 200ms ease-in-out,
+    border-bottom-width 200ms ease-in-out,
+    opacity 140ms ease-in-out,
+    visibility 200ms;
+}
+/* Folding the box away behind its count. Every part of its box model goes to 0
+   on ONE curve, not just the height: at `height: 0` a border-box floors at
+   padding + border, which would leave a 14px empty sliver of bordered box under
+   the action row. ease-in-out rather than either M3 emphasized curve, for the
+   same reason the request list's exit collapse uses it — this transition drives
+   every timeline entry below the box, and the asymmetric curves dump half the
+   travel into two frames at one end, seen as a jump of everything underneath. */
+.timeline-commits-list.collapsed {
+  height: 0;
+  margin-top: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+  border-bottom-width: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+/* Before the human has touched the toggle the state is still the default, and
+   that default can change under us (liveShas arrives with the review meta) —
+   which is a re-render, not a gesture, so it snaps. */
+.timeline-commits-list.no-anim {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline-commits-list {
+    transition: none;
+  }
 }
 .timeline-commits-list li {
   min-width: 0;
@@ -4157,8 +4215,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .timeline-commit.gone:hover > code {
   background: var(--panel2);
 }
-/* The "N commits" count is a toggle when some of its commits are hidden
-   (superseded): a dotted underline signals it expands the box. */
+/* The "N commits" count is the box's toggle in every listing: a dotted
+   underline signals that it folds the box away and back. */
 .timeline-commits-toggle {
   padding: 0;
   border: none;

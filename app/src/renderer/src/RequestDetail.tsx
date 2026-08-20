@@ -270,6 +270,13 @@ export function MessageCard({
           ))}
         </ul>
       )}
+      {/* @deprecated 2026-08-20 — the one commit list in the conversation that is
+          not a foldable CommitsAction box, and the only one that can't be: it has
+          no changelog header to hang a count toggle off. It renders for messages
+          recorded before f8d3f35, when submit_for_review/reply_to_comment still
+          self-reported their commits in the message payload; every commit listing
+          since is its own `kind: 'commits'` timeline item. Safe to remove once no
+          install has conversations from before that. */}
       {commits.length > 0 && (
         <div className="msg-card-commits">
           {commits.map((c, i) => (
@@ -426,7 +433,9 @@ function TimelineAction({ msg, entering }: { msg: Message; entering?: boolean })
 
 // The orchestrator-derived commit changelog, rendered as a GitHub-style timeline
 // item: a commit node on the rail, a header line ("Agent pushed 2 commits" /
-// "Agent force-pushed from `abc1234` to `def5678`"), and the commit list beneath.
+// "Agent force-pushed 2 commits from `abc1234` to `def5678`"), and the commit
+// list beneath, which folds away behind that count in every one of the three
+// listings (see `showBox`).
 // The commits are computed host-side from the branch — the agent no longer
 // self-reports them — so this always reflects what actually landed.
 //
@@ -451,9 +460,9 @@ function TimelineAction({ msg, entering }: { msg: Message; entering?: boolean })
 // The `auto-rebased` action is the special case a Merge triggers when the base
 // moved out from under the task: the system rebases the work onto the base tip,
 // so its commits get brand-new hashes and land in the merge as-is. It reads
-// "Auto-rebased N commits upon `base`" (no actor — the system did it), and the
-// whole commit box toggles behind the underlined count, shown by default when
-// these commits are the ones in the final merge (see `inFinalMerge`).
+// "Auto-rebased N commits upon `base`" (no actor — the system did it), and is the
+// one listing whose box does not start open: it does so only when these commits
+// are the ones in the final merge (see `inFinalMerge`).
 export function CommitsAction({
   msg,
   liveShas,
@@ -480,24 +489,26 @@ export function CommitsAction({
   const linkable = (sha?: string): boolean => !!sha && (orphansAvailable || !isOrphan(sha));
   // Are these commits the ones the final merge landed? (an auto-rebase's are.)
   const inFinalMerge = !liveShas || commits.some((c) => c.sha && liveShas.has(c.sha));
-  // null = follow the default (show when in the final merge); an explicit boolean
-  // once the human clicks the toggle. Only the auto-rebase box is collapsible.
+  // Every listing's box folds away behind its underlined count. What differs is
+  // only where it starts: a push/force-push opens showing every commit it
+  // introduced — including any later superseded by a rewrite, struck through in
+  // place, since each commit appears in exactly the push that added it and
+  // hiding it there would lose it — while an auto-rebase opens only when its
+  // commits are the ones in the final merge. `expanded` is null until the human
+  // clicks, and an explicit boolean after; that's also the flag the collapse
+  // animation is gated on, so a default that changes under us (liveShas arriving
+  // with the review meta) still snaps rather than playing a fold nobody asked for.
   const [expanded, setExpanded] = useState<boolean | null>(null);
-  // A pushed/force-pushed listing always shows every commit the push introduced —
-  // including any later superseded by a rewrite, struck through in place (each
-  // commit appears only in the push that added it, so there's nothing to hide).
-  // Auto-rebase is the exception: its whole box toggles behind the count.
-  const showBox = autoRebased ? (expanded ?? inFinalMerge) : true;
-  const visible = showBox ? commits : [];
+  const showBox = expanded ?? (autoRebased ? inFinalMerge : true);
 
   const count = n === 1 ? '1 commit' : `${n} commits`;
-  const countEl = autoRebased ? (
+  const countEl = n > 0 ? (
     <button
       type="button"
       className="timeline-commits-toggle"
       aria-expanded={showBox}
-      onClick={() => setExpanded((v) => !(v ?? inFinalMerge))}
-      title={showBox ? 'Hide the rebased commits' : 'Show the rebased commits'}
+      onClick={() => setExpanded(!showBox)}
+      title={showBox ? 'Hide these commits' : 'Show these commits'}
     >
       {count}
     </button>
@@ -516,7 +527,7 @@ export function CommitsAction({
     </>
   ) : payload.action === 'force-pushed' ? (
     <>
-      force-pushed
+      force-pushed {countEl}
       {payload.fromShort && payload.toShort ? (
         <>
           {' '}
@@ -540,9 +551,18 @@ export function CommitsAction({
           {fmtStamp(msg.created_at)}
         </span>
       </div>
-      {visible.length > 0 && (
-        <ul className="timeline-commits-list">
-          {visible.map((c, i) => {
+      {/* The box stays mounted whichever way the toggle is set, so folding it is
+          a height/padding/border collapse CSS can animate (and reverse mid-flight)
+          rather than an unmount with nothing left to transition — see the
+          `.timeline-commits-list` rules. `no-anim` until the first click is what
+          keeps a late-arriving default snapping rather than folding. */}
+      {n > 0 && (
+        <ul
+          className={`timeline-commits-list${showBox ? '' : ' collapsed'}${
+            expanded === null ? ' no-anim' : ''
+          }`}
+        >
+          {commits.map((c, i) => {
             const orphan = isOrphan(c.sha);
             const inner = (
               <>
