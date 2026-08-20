@@ -2219,7 +2219,8 @@ export class Orchestrator extends EventEmitter {
       where.push('updated_at >= ?');
       params.push(Number(since));
     }
-    let sql = `SELECT id, project_id, title, lifecycle, base_branch, created_at, updated_at,
+    let sql = `SELECT id, project_id, title, lifecycle, base_branch, mergeability,
+                      adopted_branch, adopted_sha, created_at, updated_at,
                       ${FILED_REQUEST_TEXT_SQL} AS text
                  FROM task
                 ${where.length ? `WHERE ${where.join(' AND ')}` : ''}

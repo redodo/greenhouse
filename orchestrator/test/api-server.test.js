@@ -48,6 +48,70 @@ function makeApi() {
   return { orch, api, socketPath, projectId: project.id, home };
 }
 
+// The one identity in these tests, forced through the environment as well as
+// through `git config` so an ambient GIT_AUTHOR_* (a sandbox, a CI runner) cannot
+// make the host repo and the clone disagree about who committed — which is what
+// re-authoring on the way in (git.js's reauthorForHost) exists to reconcile, and
+// what would otherwise quietly rewrite the shas these tests follow.
+const HUMAN = { name: 'A Human', email: 'human@example.com' };
+const AS_HUMAN = {
+  ...process.env,
+  GIT_AUTHOR_NAME: HUMAN.name,
+  GIT_AUTHOR_EMAIL: HUMAN.email,
+  GIT_COMMITTER_NAME: HUMAN.name,
+  GIT_COMMITTER_EMAIL: HUMAN.email,
+};
+
+/** git in `dir`, answering its trimmed stdout. */
+function gitOut(dir, args) {
+  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: AS_HUMAN }).trim();
+}
+
+/**
+ * The project's repo as a human's really is: an identity, a commit, and a `main`
+ * branch to integrate into. makeApi only inits it, which is all the read verbs
+ * ever need.
+ */
+function seedBase(home) {
+  const repo = path.join(home, 'repo');
+  gitOut(repo, ['config', 'user.name', HUMAN.name]);
+  gitOut(repo, ['config', 'user.email', HUMAN.email]);
+  fs.writeFileSync(path.join(repo, 'README.md'), 'the project\n');
+  gitOut(repo, ['add', '-A']);
+  gitOut(repo, ['commit', '-qm', 'initial']);
+  gitOut(repo, ['branch', '-M', 'main']);
+  return repo;
+}
+
+/**
+ * A request whose agent has handed work over: a real clone with a `task/<id>`
+ * branch one commit ahead of the base, plus the AWAITING_REVIEW/head_commit a
+ * `submit_for_review` leaves behind.
+ *
+ * Everything the integration verbs do is host-side git against that clone — the
+ * container is only ever *torn down* by them — so this is the whole of the state
+ * they need, and there is no podman anywhere in these tests.
+ */
+function seedSubmitted(orch, { projectId, hostRepo, title }) {
+  const id = orch.createTask({ projectId, title, requestText: 'go', baseBranch: 'main' });
+  const clone = path.join(orch.getTask(id).workspace_dir, 'repo');
+  fs.mkdirSync(path.dirname(clone), { recursive: true });
+  execFileSync('git', ['clone', '-q', hostRepo, clone]);
+  // the same identity the host repo has, which is what the agent commits under
+  // since commits-as-user — so re-authoring on the way in is the no-op it is on
+  // a real install (git.js's reauthorForHost)
+  gitOut(clone, ['config', 'user.name', HUMAN.name]);
+  gitOut(clone, ['config', 'user.email', HUMAN.email]);
+  gitOut(clone, ['checkout', '-q', '-b', `task/${id}`]);
+  fs.writeFileSync(path.join(clone, 'fix.txt'), 'the fix\n');
+  gitOut(clone, ['add', '-A']);
+  gitOut(clone, ['commit', '-qm', `fix: ${title}`]);
+  const head = gitOut(clone, ['rev-parse', 'HEAD']);
+  orch.updateTask(id, { lifecycle: 'AWAITING_REVIEW', head_commit: head });
+  orch.recomputeMergeability(id); // as a real submission does
+  return { id, head, clone };
+}
+
 /** One request/reply over the socket, as a client does it. */
 function call(socketPath, cmd, args = {}) {
   return new Promise((resolve, reject) => {
@@ -184,12 +248,22 @@ test('the four request verbs: list, create, update, delete', async (t) => {
     'baseBranch',
     'createdAt',
     'id',
+    'integratedBranch',
+    'integratedSha',
     'lifecycle',
+    'mergeability',
     'projectId',
     'text',
     'title',
     'updatedAt',
   ]);
+  // the integration fields are answered from the same statement as the rest, so a
+  // client polling `list_requests` learns where a request landed without a second
+  // call — and they are null, not absent, until it lands
+  assert.deepEqual(
+    [listed.data[0].mergeability, listed.data[0].integratedBranch, listed.data[0].integratedSha],
+    ['UNKNOWN', null, null],
+  );
 
   const updated = await call(socketPath, 'update_request', { id, title: 'Fix the printer, again' });
   assert.equal(updated.data.title, 'Fix the printer, again');
@@ -339,6 +413,151 @@ test('submit_request starts a draft, and only a draft', async (t) => {
   assert.match(again.error, /already submitted \(QUEUED\)/);
 });
 
+test('merge_request advances the base branch, and says where the work landed', async (t) => {
+  const { api, socketPath, orch, projectId, home } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+  orch.tick = () => {}; // no scheduler, no container
+  const hostRepo = seedBase(home);
+  const { id, head } = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer' });
+
+  const before = (await call(socketPath, 'get_request', { id })).data;
+  assert.equal(before.lifecycle, 'AWAITING_REVIEW');
+  assert.equal(before.mergeability, 'CLEAN'); // computed against the base's real tip
+  assert.deepEqual([before.integratedBranch, before.integratedSha], [null, null]);
+
+  const merged = await call(socketPath, 'merge_request', { id });
+  assert.equal(merged.ok, true, merged.error);
+  assert.equal(merged.data.lifecycle, 'MERGED');
+  // where it landed is on the request itself, so a client that missed this reply
+  // (or is watching rather than calling) still learns it
+  assert.equal(merged.data.integratedBranch, 'main');
+  assert.equal(merged.data.integratedSha, head);
+
+  // the human's own repository really moved — ref and working tree both, since
+  // base is the branch checked out there
+  assert.equal(gitOut(hostRepo, ['rev-parse', 'main']), head);
+  assert.equal(fs.readFileSync(path.join(hostRepo, 'fix.txt'), 'utf8'), 'the fix\n');
+
+  // …and there is nothing left to merge a second time
+  const twice = await call(socketPath, 'merge_request', { id });
+  assert.equal(twice.ok, false);
+  assert.match(twice.error, /already integrated \(MERGED → main\)/);
+});
+
+test('adopt_request imports the work as a branch, without touching the base', async (t) => {
+  const { api, socketPath, orch, projectId, home } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+  orch.tick = () => {};
+  const hostRepo = seedBase(home);
+  const baseTip = gitOut(hostRepo, ['rev-parse', 'main']);
+  const first = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer' });
+
+  // no name given: the orchestrator's own default, slugged from the title
+  const adopted = await call(socketPath, 'adopt_request', { id: first.id });
+  assert.equal(adopted.ok, true, adopted.error);
+  assert.equal(adopted.data.lifecycle, 'ADOPTED');
+  assert.equal(adopted.data.integratedBranch, 'fix-the-printer');
+  assert.equal(gitOut(hostRepo, ['rev-parse', 'fix-the-printer']), first.head);
+  assert.equal(gitOut(hostRepo, ['rev-parse', 'main']), baseTip); // base untouched
+
+  // a name that is already taken is refused rather than clobbered
+  const second = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer twice' });
+  const clash = await call(socketPath, 'adopt_request', { id: second.id, branch: 'fix-the-printer' });
+  assert.equal(clash.ok, false);
+  assert.match(clash.error, /already exists/);
+  assert.equal(gitOut(hostRepo, ['rev-parse', 'fix-the-printer']), first.head);
+  assert.equal(orch.getTask(second.id).lifecycle, 'AWAITING_REVIEW'); // still there to retry
+
+  const named = await call(socketPath, 'adopt_request', { id: second.id, branch: 'feature/again' });
+  assert.equal(named.data.integratedBranch, 'feature/again');
+  assert.equal(gitOut(hostRepo, ['rev-parse', 'feature/again']), second.head);
+});
+
+test('rebase_request hands the rebase to the agent rather than doing it here', async (t) => {
+  const { api, socketPath, orch, projectId, home } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+  let ticked = 0;
+  orch.tick = () => ticked++;
+  const hostRepo = seedBase(home);
+  const baseTip = gitOut(hostRepo, ['rev-parse', 'main']);
+  const { id, head } = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer' });
+
+  ticked = 0; // filing the request ticked once; from here it is the verb's doing
+  const rebasing = await call(socketPath, 'rebase_request', { id });
+  assert.equal(rebasing.ok, true, rebasing.error);
+
+  // what it did is queue a turn for the agent — the request stays where it is
+  // until the scheduler picks that turn up, in the agent's own container
+  const turn = orch.db
+    .prepare(`SELECT reason, status FROM turn WHERE task_id=? ORDER BY enqueued_at DESC, rowid DESC`)
+    .get(id);
+  assert.deepEqual({ ...turn }, { reason: 'rebase', status: 'queued' });
+  assert.equal(ticked, 1);
+  assert.equal(rebasing.data.lifecycle, 'AWAITING_REVIEW');
+  // …and it is in the conversation, the same as clicking the review's button
+  const kinds = orch.getConversation(id).messages.map((m) => m.kind);
+  assert.ok(kinds.includes('rebase'), kinds.join(','));
+
+  // nothing was written into the human's repo, and the work is still the work
+  assert.equal(gitOut(hostRepo, ['rev-parse', 'main']), baseTip);
+  assert.equal(gitOut(hostRepo, ['branch', '--list']), '* main');
+  assert.equal(orch.getTask(id).head_commit, head);
+});
+
+test('the integration verbs refuse a request they must not act on', async (t) => {
+  const { api, socketPath, orch, projectId, home } = makeApi();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+  orch.tick = () => {};
+  const hostRepo = seedBase(home);
+  const VERBS = ['rebase_request', 'merge_request', 'adopt_request'];
+  const errors = async (args) =>
+    Promise.all(VERBS.map(async (verb) => (await call(socketPath, verb, args)).error));
+
+  for (const error of await errors({ id: 'nope' })) assert.match(error, /no such request/);
+
+  // queued, or still thinking: `head_commit` is only set by submit_for_review, so
+  // there is no branch to integrate yet
+  const queued = orch.createTask({ projectId, title: 'not yet', requestText: 'go', baseBranch: 'main' });
+  for (const error of await errors({ id: queued })) {
+    assert.match(error, /nothing has been submitted for review yet/);
+  }
+
+  const { id } = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer' });
+
+  // mid-turn: merge rebases in the same working tree the agent is editing, and a
+  // rebase queued behind another turn would run against a request that has moved
+  orch.updateTask(id, { run_state: 'running' });
+  for (const error of await errors({ id })) assert.match(error, /the agent is mid-turn \(running\)/);
+  orch.updateTask(id, { run_state: 'idle' });
+
+  // abandoned: the human put it down, and picking it back up is Unabandon
+  await orch.abandonTask(id);
+  for (const error of await errors({ id })) assert.match(error, /abandoned/);
+  await orch.unabandonTask(id);
+
+  // conflicts: merge is refused and says what to do about it — but adopt targets a
+  // new branch, so it is deliberately not gated by the same check
+  orch.updateTask(id, { mergeability: 'CONFLICTS' });
+  const blocked = await call(socketPath, 'merge_request', { id });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /conflicts with main — rebase_request first/);
+  const adopted = await call(socketPath, 'adopt_request', { id, branch: 'feature/anyway' });
+  assert.equal(adopted.ok, true, adopted.error);
+  assert.equal(adopted.data.integratedBranch, 'feature/anyway');
+});
+
 test('request_activity is the tail of the same feed the peek box shows', async (t) => {
   const { api, socketPath, orch, projectId } = makeApi();
   t.after(() => {
@@ -483,7 +702,10 @@ test('watch streams every kind of frame, from the calls that really cause them',
     'baseBranch',
     'createdAt',
     'id',
+    'integratedBranch',
+    'integratedSha',
     'lifecycle',
+    'mergeability',
     'projectId',
     'title',
     'updatedAt',

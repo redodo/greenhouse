@@ -35,12 +35,19 @@ import { activityImageId } from './attachments.js';
 export const API_VERSION = 0;
 
 /**
- * A request as the API describes one, without its text: the seven fields that are
+ * A request as the API describes one, without its text: the fields that are
  * cheap, and the ones that actually move as work happens.
  *
  * Reads a task row or a `task:updated` payload interchangeably — both are
  * snake_case task columns — which is what lets a `request` stream frame be built
- * from an event with no query of its own.
+ * from an event with no query of its own. (Every column here is one the payload
+ * always carries: the two it may withhold are the bulk text ones, and neither is
+ * in this projection.)
+ *
+ * `mergeability` and the two `integrated*` fields are what make the integration
+ * verbs drivable: whether merging into the base would work right now, and — once
+ * it has — where the work landed. Without them a client could only find out by
+ * trying.
  */
 function requestFacts(task) {
   return {
@@ -49,6 +56,9 @@ function requestFacts(task) {
     title: task.title || '',
     lifecycle: task.lifecycle,
     baseBranch: task.base_branch,
+    mergeability: task.mergeability || 'UNKNOWN',
+    integratedBranch: task.adopted_branch || null,
+    integratedSha: task.adopted_sha || null,
     createdAt: task.created_at,
     updatedAt: task.updated_at,
   };
@@ -183,6 +193,43 @@ const STREAM_FRAMES = {
 
 export const STREAM_FRAME_NAMES = Object.keys(STREAM_FRAMES);
 
+// A request whose work has already been integrated: Adopt and Merge both land
+// here, and both take the container and the clone with them on the way.
+const INTEGRATED = ['ADOPTED', 'MERGED'];
+
+/**
+ * The request `rebase_request`, `merge_request` and `adopt_request` are about —
+ * or the reason none of them may act on it (design/greenhouse-api.md §4).
+ *
+ * All three drive the clone the agent is still working in, so all three want the
+ * same four things to be true:
+ *
+ *   - it exists;
+ *   - an agent has actually handed work over. `head_commit` is only set by
+ *     `submit_for_review`, so this is the difference between a request with a
+ *     branch to integrate and one that is merely queued;
+ *   - it is not already integrated (there is no clone left) and not abandoned —
+ *     the human put that one down, and picking it back up is the app's Unabandon
+ *     rather than a verb here;
+ *   - no turn is running. Merge rebases inside the clone's live working tree,
+ *     which is the same tree an agent mid-turn is editing, and a rebase queued
+ *     behind another turn would run against a request that has since moved. This
+ *     is the same "the agent is working" the app disables all three buttons on.
+ */
+function integrableRequest(orch, id) {
+  const task = orch.getTask(String(id ?? ''));
+  if (!task) throw new Error('no such request');
+  if (INTEGRATED.includes(task.lifecycle)) {
+    throw new Error(`already integrated (${task.lifecycle} → ${task.adopted_branch})`);
+  }
+  if (task.lifecycle === 'ABANDONED') throw new Error('abandoned — un-abandon it in Greenhouse first');
+  if (!task.head_commit) throw new Error('nothing has been submitted for review yet');
+  if (task.run_state !== 'idle') {
+    throw new Error(`the agent is mid-turn (${task.run_state}) — try again once it hands the turn back`);
+  }
+  return task;
+}
+
 /**
  * The verb table. Each entry takes `(orch, args, ctx)` and answers plain data —
  * `ctx` is the calling connection, which only the streaming verbs need (it is how
@@ -265,8 +312,8 @@ export function apiVerbs() {
       return requestView(orch, orch.updateDraft(task.id, patch));
     },
 
-    // Submit one: promote a draft into real, running work. The only verb here
-    // that costs anything (a container, a turn, tokens), which is why it is
+    // Submit one: promote a draft into real, running work. One of the two verbs
+    // here that cost a turn (a container, tokens), which is why it is
     // deliberately narrow: a DRAFT only, and `startDraft` refuses one with no text
     // of its own. See design/greenhouse-api.md §4.
     submit_request: (orch, { id } = {}) => {
@@ -274,6 +321,51 @@ export function apiVerbs() {
       if (!task) throw new Error('no such request');
       if (task.lifecycle !== 'DRAFT') throw new Error(`already submitted (${task.lifecycle})`);
       orch.startDraft(task.id);
+      return requestView(orch, orch.getTask(task.id));
+    },
+
+    // Ask the agent to rebase its branch onto the latest base — the review's
+    // "Rebase onto {base}" button, and what a client does when `mergeability`
+    // says CONFLICTS. Like `submit_request` this **costs a turn**: it is the
+    // agent that rebases, in its own container, and the request moves to
+    // REBASING and back on its own time. Nothing is written into the human's
+    // repo, and nothing here waits for the result — a client that wants to know
+    // watches `lifecycle` and `mergeability` move.
+    rebase_request: (orch, { id } = {}) => {
+      const task = integrableRequest(orch, id);
+      orch.rebaseWithAgent(task.id);
+      return requestView(orch, orch.getTask(task.id));
+    },
+
+    // Merge one into its base branch: the first of the two verbs that write into
+    // the human's own repository, and the one that *advances* it. The task
+    // branch is rebased onto the base tip first so the result is a clean
+    // fast-forward, and the request ends up MERGED with its container and clone
+    // torn down (Orchestrator#mergeTask).
+    //
+    // Refused on CONFLICTS — the same gate the app's Merge button is disabled by
+    // — so a client is told to `rebase_request` rather than spending a turn
+    // finding out. A check that has gone stale in the other direction (CLEAN,
+    // but the base moved since) is caught by the real merge, which asks the
+    // agent to rebase and reports that as the error.
+    merge_request: async (orch, { id } = {}) => {
+      const task = integrableRequest(orch, id);
+      if (task.mergeability === 'CONFLICTS') {
+        throw new Error(`conflicts with ${task.base_branch} — rebase_request first`);
+      }
+      await orch.mergeTask(task.id);
+      return requestView(orch, orch.getTask(task.id));
+    },
+
+    // Adopt one as a new branch: the other write into the human's repository,
+    // and the gentler one — it creates a branch at the work's tip and never
+    // touches the base, so it is deliberately *not* gated by mergeability (there
+    // is nothing for the work to conflict with). `branch` defaults to a name
+    // derived from the request's title, and an existing branch is never
+    // clobbered: `materializeBranch` refuses the name instead.
+    adopt_request: async (orch, { id, branch } = {}) => {
+      const task = integrableRequest(orch, id);
+      await orch.adoptTask(task.id, branch == null ? '' : String(branch));
       return requestView(orch, orch.getTask(task.id));
     },
 
@@ -374,10 +466,10 @@ export function apiVerbs() {
       return { watching: null };
     },
 
-    // Delete one, whatever lifecycle it is in — the destructive verb, and the
-    // only one. deleteTask tears the container and workspace down with it, and a
-    // socket cannot ask "are you sure", so the client is expected to make this a
-    // deliberate act rather than a keypress.
+    // Delete one, whatever lifecycle it is in — the one verb that *erases* a
+    // request rather than moving it on. deleteTask tears the container and
+    // workspace down with it, and a socket cannot ask "are you sure", so the
+    // client is expected to make this a deliberate act rather than a keypress.
     delete_request: async (orch, { id } = {}) => {
       const task = orch.getTask(String(id ?? ''));
       if (!task) throw new Error('no such request');

@@ -11,6 +11,13 @@
 //   node bin/api-probe.js create_request '{"projectId":"ab12cd34","title":"t","text":"…"}'
 //   node bin/api-probe.js delete_request '{"id":"0a9b87c6"}'
 //
+// The three that finish a request off — the first spends a turn, the other two
+// write into the human's own repo (design/greenhouse-api.md §4):
+//
+//   node bin/api-probe.js rebase_request '{"id":"0a9b87c6"}'   # the agent rebases
+//   node bin/api-probe.js merge_request '{"id":"0a9b87c6"}'    # into its base branch
+//   node bin/api-probe.js adopt_request '{"id":"0a9b87c6","branch":"feature/x"}'
+//
 // `watch` is the one verb that does not end after its reply: the probe stays
 // connected and prints each frame as it arrives, until Ctrl-C.
 //

@@ -253,13 +253,13 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 ### The Greenhouse API (per install)
 
 - A **second, much smaller protocol** sits beside the app's stdio one:
-  `orchestrator/src/api-server.js` serves twelve verbs over a **0600 unix socket**
+  `orchestrator/src/api-server.js` serves fifteen verbs over a **0600 unix socket**
   at `~/.greenhouse/api.sock` (`config.apiSocket`; `GREENHOUSE_API_SOCKET=''`
   serves none), started by `bin/server.js` and dying with it. It exists so a
   program that is *not* the app — a launcher, a status bar, an editor plugin, a
-  script; nothing in this repo consumes it — can list, read, create, edit, submit
-  and delete the install's requests, and follow what the agent working on one is
-  doing — by asking for the tail of its activity, or by holding the connection open
+  script; nothing in this repo consumes it — can list, read, create, edit, submit,
+  integrate and delete the install's requests, and follow what the agent working on
+  one is doing — by asking for the tail of its activity, or by holding the connection open
   and being *streamed* each thing that happens as it happens (`watch`: activity
   steps, requests moving, requests and projects appearing and going) —
   **across all projects**, since a client is not expected to think in
@@ -269,8 +269,11 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 - It has **its own verb table on purpose** (`apiVerbs()`), so the ~110 commands
   `bin/server.js` exposes to the app stay ours to change, and every reply is a
   projection rather than a task row. `create_request` lands a *saved DRAFT* — the
-  human still presses send — and `delete_request` is the one destructive verb.
-  Adding to that table is a contract change: read
+  human still presses send — and `delete_request` is the one that erases a request.
+  The two that reach outside Greenhouse's own state are `merge_request` and
+  `adopt_request`, the socket's ends of the review's Merge and Adopt (`rebase_request`
+  spends a turn asking the agent to rebase, the way `submit_request` does); Force
+  apply stays app-only. Adding to that table is a contract change: read
   [`greenhouse-api.md`](./design/greenhouse-api.md) §5 first.
 - `node orchestrator/bin/api-probe.js <verb> '<json>'` is a client for driving it
   by hand.

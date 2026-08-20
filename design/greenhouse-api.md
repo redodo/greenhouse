@@ -59,6 +59,9 @@ supported state rather than an error.
 | `create_request` | `{projectId, title, text}` | the new `request` |
 | `update_request` | `{id, title?, text?}` | the updated `request` |
 | `submit_request` | `{id}` | the started `request` — a DRAFT only |
+| `rebase_request` | `{id}` | the `request` — asks the *agent* to rebase onto the latest base, which costs a turn |
+| `merge_request` | `{id}` | the MERGED `request` — integrates the work into its base branch |
+| `adopt_request` | `{id, branch?}` | the ADOPTED `request` — imports the work as a new branch |
 | `request_activity` | `{id, limit?}` | `{id, lifecycle, steps}` |
 | `read_activity_image` | `{imageId}` | `{imageId, mediaType, bytes, size}` — the picture behind one step, base64 |
 | `watch` | `{events?, id?, projectId?}` | `{watching}` — then a frame per thing that happens, until it is stopped |
@@ -70,6 +73,7 @@ A `request` is a **projection**, never a task row:
 ```json
 { "id": "0a9b87c6", "projectId": "5773fc98", "title": "tidy up the sidebar",
   "text": "…", "lifecycle": "DRAFT", "baseBranch": "main",
+  "mergeability": "UNKNOWN", "integratedBranch": null, "integratedSha": null,
   "createdAt": 1786988059851, "updatedAt": 1786988059851 }
 ```
 
@@ -78,6 +82,14 @@ A `request` is a **projection**, never a task row:
 that (`Orchestrator#filedRequestText`). A client that shows a request at all wants
 it in every lifecycle — "started" reading as "blank" is the bug that made this
 more than the DRAFT-only field it began as.
+
+`mergeability` is `CLEAN`, `CONFLICTS` or `UNKNOWN`, recomputed against the base
+branch's *current* tip after every submission (`git merge-tree`, never a trial
+merge in the human's repo). It is what makes `merge_request` something a client
+can decide about rather than only attempt, and it is what a `request` frame has to
+say when a refresh recomputed it and nothing else moved.
+`integratedBranch`/`integratedSha` are null until the work lands, and afterwards
+name where it did: the base branch for a merge, the new branch for an adopt.
 
 A `step` in `request_activity` is one entry of the same distilled feed the app's
 activity peek box renders (`orchestrator/src/activity.js`), newest last:
@@ -139,6 +151,7 @@ about the framing changes:
 <- {"type":"reply","id":1,"ok":true,"data":{"watching":{"events":[…],"id":null,"projectId":null}}}
 <- {"type":"event","name":"request","data":{"id":"0a9b87c6","projectId":"5773fc98",
      "title":"tidy up the sidebar","lifecycle":"WORKING","baseBranch":"main",
+     "mergeability":"CLEAN","integratedBranch":null,"integratedSha":null,
      "createdAt":1786988059851,"updatedAt":1786988061204}}
 <- {"type":"event","name":"activity","data":{"id":"0a9b87c6","projectId":"5773fc98",
      "step":{"kind":"tool","tool":"Bash","text":"npm test","error":false}}}
@@ -151,7 +164,7 @@ the orchestrator's own events onto it):
 | Frame | `data` | Sent when |
 | --- | --- | --- |
 | `activity` | `{id, projectId, step}` | the agent working on a request takes a step |
-| `request` | the `request` projection **without** `text` | a request is filed, started, commits, moves lifecycle, is rebased… |
+| `request` | the `request` projection **without** `text` | a request is filed, started, commits, moves lifecycle, is rebased, is merged or adopted, has its mergeability recomputed… |
 | `request_deleted` | `{id, projectId}` | a request is deleted |
 | `project` | `{id, name}` | a project is created or renamed |
 | `project_deleted` | `{id}` | a project is deleted |
@@ -244,7 +257,7 @@ reproduction):
 | `list_requests {since}`, nothing moved | — | 0.013 ms |
 
 The whole-list numbers come from the same change: the projection is one SQL
-statement selecting the seven columns it answers with — plus the filed text, which
+statement selecting only the columns it answers with — plus the filed text, which
 used to be a `getTask` (whole row, running-turn subqueries) *per request* — instead
 of `SELECT *` over every task in the install and a per-row read after it.
 
@@ -252,7 +265,7 @@ of `SELECT *` over every task in the install and a per-row read after it.
 ends refuse a mismatch rather than guessing — adding a verb, or filling a field in
 that was empty, is not one.
 
-## 4. Why creating is safe, and deleting is the sharp edge
+## 4. Why creating is safe, and which verbs are sharp
 
 `create_request` lands a **saved DRAFT**: it appears in the app's Draft section,
 nothing is queued, no container starts, no agent turn happens, and the human still
@@ -260,18 +273,19 @@ presses send with the text in front of them. `update_request` can only touch a
 draft at all — a started request's text is immutable, and `updateDraft` refuses
 with "task is not a draft".
 
-So ten of the twelve verbs cannot do anything a human would not undo with a click
-(and eight of those ten only read). Two are sharp, in different ways.
+So eight of the fifteen verbs only read, and two more cannot do anything a human
+would not undo with a click. **Five are sharp**, in three different ways: two
+spend money, one erases, and two write into the human's own repository.
 
 `delete_request` is `deleteTask`: it takes the container and the workspace with it,
 and it is final. The mitigation cannot live here — a socket cannot ask "are you
 sure" — so it is on the client, which is expected to make deleting a deliberate
 act rather than a keypress.
 
-`submit_request` is `startDraft`: it spends money. A container starts, a turn runs,
-tokens go. Nothing is destroyed and the human can abandon it, so it is not the same
-kind of sharp as deleting — but it is the one verb whose cost is not zero. What
-keeps it narrow:
+`submit_request` is `startDraft` and `rebase_request` is `rebaseWithAgent`: they
+spend money. A container starts (or thaws), a turn runs, tokens go. Nothing is
+destroyed and the human can abandon the result, so this is not the same kind of
+sharp as deleting — but it is not free either. What keeps `submit_request` narrow:
 
 - **DRAFT only.** An already-started request is refused by lifecycle, before
   `startDraft` is called at all.
@@ -280,13 +294,54 @@ keeps it narrow:
 - **The client makes it an act.** Same expectation as deleting: a confirmation, a
   gesture, something the human meant.
 
-There is no confirmation *in the app* for either. If one is wanted, it belongs on
-`submit_request`'s and `delete_request`'s own paths here rather than in a client we
-do not control.
+### The two that write into the repository
+
+`merge_request` and `adopt_request` are the only verbs here that reach outside
+Greenhouse's own state and into the human's actual git repository — the same two
+buttons the review view ends at, and the whole point of the request having been
+filed. They differ exactly as they do in the app (`CLAUDE.md`, "The sandbox
+contract"): **adopt** creates a *new* branch at the work's tip and never touches
+the base; **merge** rebases the work onto the base tip and fast-forwards the base
+branch onto it, advancing it.
+
+Three guards apply to those two and to `rebase_request` alike, because all three
+drive the clone the agent is still working in (`integrableRequest` in
+`api-server.js`) — and a fourth to merging alone:
+
+- **Something has to have been handed over.** `head_commit` is only set by
+  `submit_for_review`, so a queued or still-thinking request has nothing to
+  integrate and is refused by that rather than by lifecycle guesswork.
+- **Not already integrated, not abandoned.** Adopt and Merge destroy the container
+  and the clone on their way out, so a second call has nothing to work with; an
+  abandoned request is one the human put down, and picking it back up is the app's
+  Unabandon rather than a verb here.
+- **No turn running.** Merge rebases inside the clone's live working tree — the
+  same tree an agent mid-turn is editing — and a rebase queued behind another turn
+  would run against a request that has since moved. This is the same "the agent is
+  working" that disables all three buttons in the review.
+- **Merge is gated on `mergeability`.** `CONFLICTS` is refused with "rebase_request
+  first", the same gate the app's Merge button is disabled by. A check stale in the
+  *other* direction (CLEAN, but the base has moved since) is caught by the real
+  merge, which asks the agent to rebase and reports that as the error.
+
+Beyond those, both lean on git rather than on a check of ours: adopt refuses a
+branch name that already exists instead of clobbering it, and merge is a
+fast-forward only — it refuses a dirty working tree at base, and cannot produce a
+merge commit or discard anything already on the branch.
+
+**Force apply to base is deliberately not here.** It is the app's third
+integration action, and the one that force-overwrites the base branch with work
+that isn't a descendant of it — discarding whatever is on base. That is a thing to
+do with the diff in front of you, not through a socket.
+
+![Where merging and adopting go, and where they are stopped](./greenhouse-api-integration.svg)
+
+There is no confirmation *in the app* for any of these. If one is wanted, it
+belongs on these verbs' own paths here rather than in a client we do not control.
 
 ## 5. What is deliberately absent
 
-Abandoning, adopting, merging, commenting, reviewing, anything about containers,
+Abandoning, force-applying, commenting, reviewing, anything about containers,
 tokens, usage, checks or config, and any verb taking or returning a filesystem
 path.
 
@@ -307,6 +362,18 @@ the most expensive thing such a client does. What did not change is the *surface
 the stream's five frames are projections of what the verbs already answer, so
 watching tells a client nothing it could not have asked for. `list_requests
 {since}` stays, for catching up and for a client that would rather poll.
+
+**Adopting and merging were on that list too, and are now here (§4).** A client
+could file a request, watch the agent work it and see it reach AWAITING_REVIEW,
+and then had to hand the human back to the app for the last click — which made
+"integrate this" the one part of a request's life the surface could not express.
+What kept them off the list was the sharp edge, and that is real: they are the
+only verbs that write outside Greenhouse's own state. So they are narrowed by
+§4's guards rather than made safe by absence, and the third integration action —
+**Force apply to base**, the one that *discards* commits on the base branch — is
+still absent, along with abandoning (reversible, but the app's own call to make)
+and the review surface (comments, threads, checks) that has no projection here at
+all.
 
 Adding a verb here — or a frame to the stream's vocabulary — is a contract change.
 That is the point of these tables being in a design doc rather than only in

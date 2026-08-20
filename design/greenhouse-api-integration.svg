@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 632" width="920" height="632" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Where merge_request and adopt_request go, and where they are stopped</title>
+  <desc>Sequence diagram of the two Greenhouse API verbs that write into the human's own git repository. Three episodes: a call stopped by the guards before any git runs; a merge, which rebases the task's clone and then fast-forwards the base branch in the human's repo; and an adopt, which only ever creates a new branch. Solid arrows are calls, dashed arrows are replies, and the thick amber arrows marked "writes" are the two steps that touch disk outside Greenhouse's own state.</desc>
+  <defs>
+    <marker id="call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#9aa6b5"/>
+    </marker>
+    <marker id="reply" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7f8b9a"/>
+    </marker>
+    <marker id="refused" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d98b7b"/>
+    </marker>
+    <marker id="write" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#e0b070"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="632" fill="#14161a"/>
+
+  <!-- lifelines -->
+  <g stroke="#3b434e" stroke-width="1.5" stroke-dasharray="4 6">
+    <line x1="110" y1="98" x2="110" y2="580"/>
+    <line x1="360" y1="98" x2="360" y2="580"/>
+    <line x1="600" y1="98" x2="600" y2="580"/>
+    <line x1="820" y1="98" x2="820" y2="580"/>
+  </g>
+
+  <!-- actors -->
+  <g font-size="13.5" text-anchor="middle">
+    <rect x="20" y="40" width="180" height="50" rx="7" fill="#1e2430" stroke="#8290a1" stroke-width="1.5"/>
+    <text x="110" y="61" fill="#e6ebf2" font-weight="600">A client</text>
+    <text x="110" y="79" fill="#9aa6b5" font-size="11.5">any other program, this uid</text>
+
+    <rect x="264" y="40" width="192" height="50" rx="7" fill="#1b2a24" stroke="#7fd6a2" stroke-width="1.7"/>
+    <text x="360" y="61" fill="#e6ebf2" font-weight="600">api-server.js</text>
+    <text x="360" y="79" fill="#a9d9c1" font-size="11.5">the guards — §4</text>
+
+    <rect x="512" y="40" width="176" height="50" rx="7" fill="#1e2430" stroke="#8290a1" stroke-width="1.5"/>
+    <text x="600" y="61" fill="#e6ebf2" font-weight="600">Orchestrator</text>
+    <text x="600" y="79" fill="#9aa6b5" font-size="11.5">mergeTask · adoptTask</text>
+
+    <rect x="726" y="40" width="180" height="50" rx="7" fill="#2a2420" stroke="#e0b070" stroke-width="1.7"/>
+    <text x="820" y="61" fill="#e6ebf2" font-weight="600">git, on disk</text>
+    <text x="820" y="79" fill="#e0c79a" font-size="11.5">the clone · the human's repo</text>
+  </g>
+
+  <!-- episode separators -->
+  <g stroke="#262c36" stroke-width="1">
+    <line x1="20" y1="110" x2="906" y2="110"/>
+    <line x1="20" y1="272" x2="906" y2="272"/>
+    <line x1="20" y1="486" x2="906" y2="486"/>
+  </g>
+  <g font-size="12" fill="#8290a1" font-style="italic">
+    <text x="20" y="128">stopped at the socket — before any git runs</text>
+    <text x="20" y="290">merging — the one path from this socket into the human's repository</text>
+    <text x="20" y="504">adopting — the same guards, a destination that cannot clobber anything</text>
+  </g>
+
+  <!-- episode 1: refused by the guards -->
+  <g font-size="12.5" fill="#c3cbd6" text-anchor="middle">
+    <line x1="112" y1="158" x2="356" y2="158" stroke="#9aa6b5" stroke-width="1.6" marker-end="url(#call)"/>
+    <text x="234" y="151">merge_request {id}</text>
+
+    <rect x="336" y="170" width="48" height="62" rx="4" fill="#1b2a24" stroke="#7fd6a2" stroke-width="1.5"/>
+    <g text-anchor="start" font-size="11.5" fill="#8290a1">
+      <text x="400" y="186">nothing submitted yet · already integrated · abandoned ·</text>
+      <text x="400" y="203">the agent is mid-turn · mergeability says CONFLICTS</text>
+      <text x="400" y="226" fill="#a9d9c1">integrableRequest() — one check for all three verbs</text>
+    </g>
+
+    <line x1="356" y1="252" x2="114" y2="252" stroke="#d98b7b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#refused)"/>
+    <text x="234" y="245" font-size="10.5">{"ok":false,"error":"conflicts with main — rebase_request first"}</text>
+    <text x="400" y="256" text-anchor="start" fill="#8290a1" font-size="11.5">refused: the clone and the repo are untouched</text>
+  </g>
+
+  <!-- episode 2: a merge -->
+  <g font-size="12.5" fill="#c3cbd6" text-anchor="middle">
+    <line x1="112" y1="320" x2="356" y2="320" stroke="#9aa6b5" stroke-width="1.6" marker-end="url(#call)"/>
+    <text x="234" y="313">merge_request {id}</text>
+
+    <line x1="362" y1="320" x2="596" y2="320" stroke="#9aa6b5" stroke-width="1.6" marker-end="url(#call)"/>
+    <text x="479" y="313">mergeTask(id)</text>
+
+    <line x1="602" y1="352" x2="816" y2="352" stroke="#e0b070" stroke-width="2.6" marker-end="url(#write)"/>
+    <text x="709" y="345" font-size="11.5">rebase task/&lt;id&gt; onto the base tip</text>
+    <text x="602" y="370" text-anchor="start" fill="#8290a1" font-size="11.5">in the task's clone — so the landed history is linear</text>
+
+    <line x1="602" y1="402" x2="816" y2="402" stroke="#e0b070" stroke-width="2.6" marker-end="url(#write)"/>
+    <text x="709" y="395" font-size="11.5">fast-forward main onto it</text>
+    <text x="602" y="420" text-anchor="start" fill="#8290a1" font-size="11.5">in the human's repo — ff-only, dirty tree refused</text>
+
+    <line x1="596" y1="446" x2="366" y2="446" stroke="#7f8b9a" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#reply)"/>
+    <text x="479" y="439" font-size="11.5">MERGED · container and clone destroyed</text>
+
+    <line x1="356" y1="474" x2="114" y2="474" stroke="#7f8b9a" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#reply)"/>
+    <text x="234" y="467" font-size="11">the request · integratedBranch, integratedSha</text>
+  </g>
+
+  <!-- episode 3: an adopt -->
+  <g font-size="12.5" fill="#c3cbd6" text-anchor="middle">
+    <line x1="112" y1="534" x2="356" y2="534" stroke="#9aa6b5" stroke-width="1.6" marker-end="url(#call)"/>
+    <text x="234" y="527">adopt_request {id, branch?}</text>
+
+    <line x1="362" y1="534" x2="596" y2="534" stroke="#9aa6b5" stroke-width="1.6" marker-end="url(#call)"/>
+    <text x="479" y="527">adoptTask(id, branch)</text>
+
+    <line x1="602" y1="534" x2="816" y2="534" stroke="#e0b070" stroke-width="2.6" marker-end="url(#write)"/>
+    <text x="709" y="527" font-size="11.5">create &lt;branch&gt; at the work's tip</text>
+    <text x="132" y="558" text-anchor="start" fill="#8290a1" font-size="11.5">no rebase, no mergeability gate — the base is never touched, and a name already taken is refused</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="11.5" fill="#8290a1">
+    <line x1="20" y1="606" x2="56" y2="606" stroke="#9aa6b5" stroke-width="1.6" marker-end="url(#call)"/>
+    <text x="64" y="610">solid: a call</text>
+    <line x1="150" y1="606" x2="186" y2="606" stroke="#7f8b9a" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#reply)"/>
+    <text x="194" y="610">dashed: its reply</text>
+    <line x1="300" y1="606" x2="336" y2="606" stroke="#d98b7b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#refused)"/>
+    <text x="344" y="610">dashed, warm: a refusal</text>
+    <line x1="490" y1="606" x2="526" y2="606" stroke="#e0b070" stroke-width="2.6" marker-end="url(#write)"/>
+    <text x="534" y="610">thick, amber: writes to disk, outside Greenhouse's own state</text>
+  </g>
+</svg>
