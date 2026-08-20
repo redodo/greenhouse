@@ -6,14 +6,71 @@
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 //
-// No podman: the tasks here carry no container, so abandon/unabandon's freeze
-// and thaw are no-ops and the podman layer is never reached.
-import { test } from 'node:test';
+// podman is mocked (as in container-idle-stop.test.js), so the container half —
+// Abandon *stops* the container rather than pausing it, giving its memory back
+// — is exercised with no container. Most tasks below carry none at all, which
+// makes that half a no-op the podman layer never reaches.
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Orchestrator } from '../src/orchestrator.js';
+
+const ctl = {
+  running: true,
+  paused: true, // how a task waiting on the human sits between turns
+  calls: [],
+  reset(next) {
+    this.running = true;
+    this.paused = true;
+    this.calls = [];
+    Object.assign(this, next);
+  },
+};
+
+mock.module(new URL('../src/podman.js', import.meta.url).href, {
+  namedExports: {
+    run: async () => ({ code: 0, out: '', err: '' }),
+    // A paused container is suspended, not stopped, so podman reports it as
+    // Running=true — the trap abandonTask has to thaw through before stopping.
+    isRunning: async () => ctl.running || ctl.paused,
+    isPaused: async () => ctl.paused,
+    pause: async (c) => {
+      ctl.calls.push(`pause ${c}`);
+      ctl.paused = true;
+      return true;
+    },
+    unpause: async (c) => {
+      ctl.calls.push(`unpause ${c}`);
+      ctl.paused = false;
+      return true;
+    },
+    stop: async (c) => {
+      ctl.calls.push(`stop ${c}`);
+      ctl.running = false;
+      ctl.paused = false;
+    },
+    start: async (c) => {
+      ctl.calls.push(`start ${c}`);
+      ctl.running = true;
+      return { ok: true };
+    },
+    rm: async () => {},
+    rmWorkspace: async () => {},
+    execRepo: async () => '',
+    execDetached: async () => ({ code: 0, err: '' }),
+    publishedPort: async () => 20000,
+    spawnPodman: () => {
+      throw new Error('no session should be spawned here');
+    },
+    ensureImage: async () => {},
+    ensureProjectImage: async () => 'img',
+    validateProjectContainerfile: () => {},
+    getInstalledClaudeVersion: async () => null,
+  },
+});
+
+const { Orchestrator } = await import('../src/orchestrator.js');
 
 function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-abandon-test-'));
@@ -28,16 +85,19 @@ function makeOrch() {
 }
 
 let n = 0;
-function seedTask(orch, { lifecycle = 'AWAITING_REVIEW', headCommit = 'headsha', waitingFor = null } = {}) {
+function seedTask(
+  orch,
+  { lifecycle = 'AWAITING_REVIEW', headCommit = 'headsha', waitingFor = null, container = null } = {},
+) {
   const id = `aband${String(++n).padStart(3, '0')}`;
   const t = Date.now();
   orch.db
     .prepare(
       `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-         workspace_dir,lifecycle,run_state,head_commit,waiting_for,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?, 'idle', ?,?,?,?)`,
+         container,workspace_dir,lifecycle,run_state,head_commit,waiting_for,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?, 'idle', ?,?,?,?)`,
     )
-    .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1',
+    .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1', container,
          path.join(orch.config.tasksRoot, id), lifecycle, headCommit, waitingFor, t, t);
   return orch.getTask(id);
 }
@@ -102,5 +162,43 @@ test('an integrated request cannot be abandoned, and a draft is discarded instea
   await assert.rejects(() => orch.abandonTask(draft.id), /discard a draft/);
   // Both calls are idempotent no-ops in the other direction.
   assert.equal((await orch.unabandonTask(merged.id)).lifecycle, 'MERGED');
+  orch.stop?.();
+});
+
+test('abandoning stops the container and drops the warm claude process', async () => {
+  const orch = makeOrch();
+  const task = seedTask(orch, { lifecycle: 'AWAITING_REVIEW', container: 'greenhouse-aband-c' });
+  ctl.reset();
+  let killed = false;
+  orch.liveSessions.set(task.id, { alive: true, kill: () => (killed = true) });
+
+  await orch.abandonTask(task.id);
+
+  // Stopped, not paused: a paused container keeps its whole footprint resident
+  // for a next turn this request no longer has. Thawed first, because `podman
+  // stop` signals PID 1 and a frozen cgroup can't receive it.
+  assert.deepEqual(ctl.calls, ['unpause greenhouse-aband-c', 'stop greenhouse-aband-c']);
+  assert.ok(killed, 'the claude process dies with the container — drop our handle');
+  assert.equal(orch.liveSessions.has(task.id), false);
+  // Nothing on disk was touched, and the task keeps its container name so
+  // ensureContainer can start that same one again.
+  assert.equal(orch.getTask(task.id).container, 'greenhouse-aband-c');
+  assert.equal(orch.getTask(task.id).workspace_dir, task.workspace_dir);
+  orch.stop?.();
+});
+
+test('unabandoning leaves the container stopped for the next turn to start', async () => {
+  const orch = makeOrch();
+  const task = seedTask(orch, { lifecycle: 'AWAITING_REVIEW', container: 'greenhouse-aband-c' });
+  await orch.abandonTask(task.id);
+  ctl.reset({ running: false, paused: false });
+  orch.tick = () => {};
+
+  await orch.unabandonTask(task.id);
+
+  // No boot on the off-chance: the review reads off the clone, and a turn that
+  // does need the container starts it through ensureContainer.
+  assert.deepEqual(ctl.calls, []);
+  assert.equal(orch.getTask(task.id).lifecycle, 'AWAITING_REVIEW');
   orch.stop?.();
 });

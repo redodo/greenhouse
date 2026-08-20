@@ -82,9 +82,10 @@ CREATE INDEX idx_turn_queue ON turn(status, enqueued_at);
 `QUEUED → CLARIFYING → WORKING → AWAITING_REVIEW → REBASING → ADOPTED | ABANDONED | FAILED`.
 
 `ABANDONED` is the one of those that is **not** terminal: unlike Adopt/Merge it
-destroys nothing (the container is frozen with `podman pause`, the workspace
-clone, the review and the conversation all stay), the scheduler simply never
-picks the task up while it's there, and **Unabandon** puts it back in the
+destroys nothing (the workspace clone, the review and the conversation all
+stay — only the container is stopped, giving its memory back; the on-disk Claude
+session survives on the bind mount, so picking the request back up costs one
+`--resume`), the scheduler simply never picks the task up while it's there, and **Unabandon** puts it back in the
 lifecycle Abandon interrupted — recorded on the row as `abandoned_from`
 (`abandonTask`/`unabandonTask`). Erasing a request is still Delete's job.
 

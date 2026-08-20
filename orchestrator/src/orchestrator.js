@@ -2032,12 +2032,21 @@ export class Orchestrator extends EventEmitter {
 
   // Abandon: give up on a request without destroying anything. Unlike Adopt/Merge
   // (which integrate the work and then tear the task down) and unlike Delete
-  // (which erases it), this is *reversible* — the container is frozen in place
-  // exactly as pauseTask freezes it, the workspace clone and every DB row stay,
-  // and the review stays readable off the still-live clone (reviewRefs keys on
-  // adopted_sha, not on the lifecycle). The scheduler skips ABANDONED tasks
-  // (nextQueuedTurn), so a turn queued at abandon time simply waits for
+  // (which erases it), this is *reversible* — the workspace clone and every DB
+  // row stay, and the review stays readable off the still-live clone (reviewRefs
+  // keys on adopted_sha, not on the lifecycle). The scheduler skips ABANDONED
+  // tasks (nextQueuedTurn), so a turn queued at abandon time simply waits for
   // unabandonTask instead of running.
+  //
+  // The container is **stopped**, not `podman pause`d: a paused container keeps
+  // its whole memory footprint resident (~290 MB) to keep the warm claude
+  // process reusable for a next turn, and a request the human has put down has
+  // no next turn until they pick it back up. So this is the idle-stop's freeze
+  // (stopIdleContainer) taken deliberately and immediately — thaw, stop, drop
+  // the session handle — and nothing on disk is touched: the clone, the branch
+  // and the on-disk Claude session all live on the /workspace bind mount, so
+  // Unabandon costs exactly one `--resume` rebuild, the same one every app
+  // restart already absorbs.
   async abandonTask(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
@@ -2051,27 +2060,45 @@ export class Orchestrator extends EventEmitter {
       waiting_for: null, // nothing is owed by either side any more
       updated_at: now(),
     });
-    if (task.container && (await isRunning(task.container))) {
-      await pause(task.container).catch(() => {});
+    if (task.container) {
+      // Nothing left to reclaim on a timer once it's stopped.
+      this.clearContainerIdleStop(taskId);
+      // The long-lived claude process dies with its container; drop our handle
+      // so a turn after Unabandon spawns a fresh one (--resume) rather than
+      // writing into dead stdin.
+      this.killSession(taskId);
+      if (await isRunning(task.container).catch(() => false)) {
+        // `podman stop` signals PID 1, which a frozen cgroup can't receive, so
+        // thaw first — a paused container reports Running=true, which is the
+        // usual case here (a task waiting on the human is paused between turns).
+        await unpause(task.container).catch(() => {});
+        await stop(task.container).catch(() => {});
+      }
     }
     this.emitTask(taskId);
     return this.getTask(taskId);
   }
 
-  // Unabandon: put the request back where Abandon found it and thaw its
-  // container. `abandoned_from` is null for a task abandoned before it was
-  // recorded (or hand-edited), so fall back to what its state implies.
+  // Unabandon: put the request back where Abandon found it. `abandoned_from` is
+  // null for a task abandoned before it was recorded (or hand-edited), so fall
+  // back to what its state implies.
+  //
+  // Nothing is thawed here: Abandon *stopped* the container, and starting one
+  // back up on the off-chance costs a container boot for a request the human may
+  // only be glancing at. The next turn starts it through ensureContainer's
+  // start-a-stopped-container path, exactly like a container the idle-stop
+  // reclaimed — and the review, which is what Unabandon usually leads to, reads
+  // off the clone on the bind mount and needs no container at all.
   async unabandonTask(taskId) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     if (task.lifecycle !== 'ABANDONED') return this.getTask(taskId);
     const back = task.abandoned_from || (task.head_commit ? 'AWAITING_REVIEW' : 'QUEUED');
     this.updateTask(taskId, { lifecycle: back, abandoned_from: null, updated_at: now() });
-    // Only thaw what Abandon froze: a task the human had paused *before*
-    // abandoning it stays paused, matching its still-set `paused` flag.
-    if (!task.paused && task.container && (await isPaused(task.container))) {
-      await unpause(task.container).catch(() => {});
-    }
+    // A request abandoned by an older build was left *paused* rather than
+    // stopped, so its container is still holding memory: give it the ordinary
+    // idle countdown back. A stopped one just fails the timer's isRunning check.
+    if (task.container) this.scheduleContainerIdleStop(taskId);
     this.emitTask(taskId);
     this.tick(); // pick up any turn that was queued when it was abandoned
     return this.getTask(taskId);
@@ -4293,7 +4320,7 @@ export class Orchestrator extends EventEmitter {
     return this.db
       .prepare(
         // An ABANDONED task keeps its queued turn (Unabandon ticks again) but
-        // must never be picked up while abandoned — its container is frozen.
+        // must never be picked up while abandoned — its container is stopped.
         `SELECT tn.* FROM turn tn JOIN task tk ON tk.id = tn.task_id
          WHERE tn.status='queued' AND tk.run_state='idle' AND tk.paused=0 AND tk.system_paused=0
            AND tk.lifecycle != 'ABANDONED'
@@ -4616,6 +4643,13 @@ export class Orchestrator extends EventEmitter {
           });
           this.updateTurn(turn.id, { status: 'queued', started_at: null });
           this.emit('task:blocked', { taskId: task.id, resetAt: rl.resetAt, message: rl.message });
+        } else if (fresh.lifecycle === 'ABANDONED') {
+          // The human abandoned the request mid-turn, and abandonTask stopped
+          // the container out from under this process — the death is ours, not
+          // the agent's, so this is not a failed turn. Requeue it exactly as the
+          // rate-limit path does: Unabandon ticks the scheduler and it replays.
+          this.killSession(task.id);
+          this.updateTurn(turn.id, { status: 'queued', started_at: null });
         } else if (!outcome.exited && !outcome.result?.is_error && nudges < MAX_NUDGES) {
           // Turn ended cleanly but no terminal signal: the agent stopped short.
           // Nudge the same live session and re-classify (see the loop comment).
@@ -4641,7 +4675,11 @@ export class Orchestrator extends EventEmitter {
       // with `stop` (not `pause`) and a retry resumes cleanly — matches the
       // rate-limit/FAILED-classification paths above.
       this.killSession(task.id);
-      if (this.getTask(task.id)) this.failTurn(task.id, turn, String(e));
+      const t = this.getTask(task.id);
+      // Same as the ABANDONED branch above: an abandon that landed mid-turn is
+      // not a failure of the turn, so it keeps its place in the queue.
+      if (t?.lifecycle === 'ABANDONED') this.updateTurn(turn.id, { status: 'queued', started_at: null });
+      else if (t) this.failTurn(task.id, turn, String(e));
     } finally {
       const fresh = this.getTask(task.id);
       if (fresh) {
@@ -5977,9 +6015,10 @@ export class Orchestrator extends EventEmitter {
   // to disarm and re-arm one: a busy container just gets a fresh full timeout.
   containerInUse(taskId, task = this.getTask(taskId)) {
     if (!task) return false;
-    // A running turn covers the two frozen-*mid*-turn cases too (pauseTask,
-    // abandonTask): the agent hasn't handed the turn back, so its clock hasn't
-    // started — and stopping there would kill the turn, not just its container.
+    // A running turn covers the frozen-mid-turn case too (pauseTask): the agent
+    // hasn't handed the turn back, so its clock hasn't started — and stopping
+    // there would kill the turn, not just its container. (abandonTask stops the
+    // container itself, turn or no turn, and requeues the turn it interrupts.)
     if (task.run_state === 'running') return true;
     if (this._checksBusy?.has(taskId)) return true; // an in-flight checks run
     if (this._terminals?.has(taskId)) return true; // a human's shell is attached

@@ -130,7 +130,7 @@ AWAITING_REVIEW  ⇄  human posts comments (Submit Review)
 Adopt  = rebase+fast-forward onto base branch in host repo, then destroy
          container + workspace. The only path that writes to the host repo
          and the only path that consumes a task.
-Abandon = freeze container, keep everything (workspace, review, conversation);
+Abandon = stop container, keep everything (workspace, review, conversation);
           reversible with Unabandon, which restores the interrupted lifecycle.
 ```
 

@@ -716,8 +716,8 @@ export function TerminalButton({
 // The request header's far-right control: Abandon as the default action, with
 // Delete tucked behind the caret. Abandon is the one you almost always want —
 // it gives up on the request without destroying anything (the container is
-// frozen, the workspace and the whole conversation stay) and the same button
-// unabandons it again, so neither direction asks for confirmation the way
+// stopped, but the workspace, the branch and the whole conversation stay) and
+// the same button unabandons it again, so neither direction asks for confirmation the way
 // Delete's dialog does. An already-integrated request has nothing left to
 // abandon, so it keeps the plain Delete button it always had — same for a draft,
 // which is discarded rather than abandoned (and is DraftDetail's pane anyway).
@@ -766,7 +766,7 @@ export function AbandonMenu({
       label={abandoned ? 'Unabandon' : 'Abandon'}
       title={
         abandoned
-          ? 'Put this request back where Abandon found it and thaw its agent'
+          ? 'Put this request back where Abandon found it — the next turn starts its container again'
           : 'Give up on this request — reversible, and nothing is deleted'
       }
       disabled={busy}

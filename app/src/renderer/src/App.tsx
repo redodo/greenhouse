@@ -1797,8 +1797,8 @@ export default function App(): React.ReactElement {
           <p>
             {rowConfirm.kind === 'abandon' ? (
               <>
-                Greenhouse gives up on <RequestName task={tasks[rowConfirm.taskId]} /> and freezes
-                its agent. Nothing is deleted — the workspace, the container and the whole
+                Greenhouse gives up on <RequestName task={tasks[rowConfirm.taskId]} /> and stops
+                its container. Nothing is deleted — the workspace, the branch and the whole
                 conversation stay, and Unabandon puts it back.
               </>
             ) : isDraft(tasks[rowConfirm.taskId]) ? (
