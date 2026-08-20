@@ -28,7 +28,7 @@ RUN curl -fsSL https://bun.sh/install | bash
 # that download if it finds a matching zip in a cache dir named by
 # `electron_config_cache`, so warm that cache once here at image-build time
 # instead of paying for it on every task. Pinned to the exact resolved version
-# in app/bun.lock (not the `^33.2.0` package.json range) — if that version
+# in app/bun.lock (not the `^43.4.1` package.json range) — if that version
 # bumps, this just goes stale and silently falls back to a normal download
 # until the pin below is updated to match, no breakage either way. Fixed
 # system path rather than the installer's default $HOME/.cache/electron, same
@@ -36,7 +36,7 @@ RUN curl -fsSL https://bun.sh/install | bash
 # workspace bind mount at runtime.
 ENV electron_config_cache=/opt/electron-cache
 RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null \
-    && npm install electron@33.4.11 --no-save --loglevel=error \
+    && npm install electron@43.4.1 --no-save --loglevel=error \
     && cd / && rm -rf /tmp/electron-warm
 
 # The language servers the review peek uses on this repo. They live here, not in

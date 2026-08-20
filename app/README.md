@@ -128,6 +128,15 @@ The gesture is reviewable headlessly, real bundle and all, with
   with system `unzip` + writes `path.txt`; idempotent), or run the install under
   Node 22 LTS. In a locked-down network, the download itself needs GitHub —
   set `ELECTRON_MIRROR` if blocked.
+- **Electron's Chromium is part of the product, not just the shell.** A Live
+  Revision and an agent's live demo are *someone else's* web app framed in an
+  iframe (`preview-modal.tsx`), so Electron's bundled Chromium is the browser
+  they run in — a page that works in the human's own browser and not in
+  Greenhouse is usually this version gap. Electron 33's Chromium 130 predates
+  `Uint8Array.prototype.toHex`, which pdf.js ≥6 calls unconditionally, so any
+  revision serving a PDF viewer rendered "0 of 0" and a blank page. Keep this
+  inside Electron's support window (the latest three majors, which are the ones
+  getting Chromium security fixes) rather than letting it drift.
 
 Creating a task needs a **host repo `.git` path** (absolute), e.g.
 `/home/you/project/.git`. Data persists in `~/.greenhouse/` — or `~/.adoption/`
