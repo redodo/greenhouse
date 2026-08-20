@@ -28,7 +28,8 @@ import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
 import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, PullRequestIcon } from './icons';
 import ListRow from './list-row';
-import { ContextMenu } from './context-menu';
+import { ContextMenu, type ContextMenuItem } from './context-menu';
+import ConfirmDialog from './confirm-dialog';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
 // inbox waits for on launch is the shell (rail + sidebar) and not the app: the
@@ -181,6 +182,34 @@ const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [
   },
   { key: 'abandoned', label: 'Abandoned', filter: (t) => !isDraft(t) && isAbandoned(t) },
 ];
+
+// A request, named in a sentence: its title, or what the sidebar itself shows
+// for a draft that hasn't got one yet.
+function RequestName({ task }: { task: Task }): React.ReactElement {
+  return task.title.trim() ? <strong>{task.title}</strong> : <em>untitled draft</em>;
+}
+
+// What right-clicking a request row offers. Unread leads — it's the row's whole
+// state, what bolds the title and lights the project up in the rail — and the
+// two that give up on the request follow: Abandon (reversible) then Delete
+// (not), each asking first, the same way the request pane's own do.
+function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string) => void): ContextMenuItem[] {
+  const items: ContextMenuItem[] = [
+    t.unread
+      ? { title: 'Mark as read', onClick: () => window.api.markTaskRead(t.id) }
+      : { title: 'Mark as unread', onClick: () => window.api.markTaskUnread(t.id) },
+  ];
+  // Same rule as the header's AbandonMenu (RequestDetail.tsx): an integrated
+  // request has nothing left to abandon, and a draft is discarded, not shelved.
+  if (isAbandoned(t)) items.push({ title: 'Unabandon', onClick: () => window.api.unabandonTask(t.id) });
+  else if (!isDraft(t) && !isResolved(t)) items.push({ title: 'Abandon…', onClick: () => ask('abandon', t.id) });
+  items.push({
+    title: isDraft(t) ? 'Delete draft…' : 'Delete request…',
+    danger: true,
+    onClick: () => ask('delete', t.id),
+  });
+  return items;
+}
 
 // --- M3-style enter/move/exit animation for the request list -------------
 // A new React key is a genuinely new DOM node, so "appear" is free: a CSS
@@ -544,6 +573,14 @@ export default function App(): React.ReactElement {
   }, [selected, freshDraftId]);
   // Which request row was right-clicked, and where the menu should open.
   const [rowMenu, setRowMenu] = useState<{ taskId: string; x: number; y: number } | null>(null);
+  // The row menu's destructive pick, waiting to be confirmed: which request,
+  // and which of the two it was. The menu itself is gone by then (it closes on
+  // any pick), so this outlives it.
+  const [rowConfirm, setRowConfirm] = useState<{ kind: 'delete' | 'abandon'; taskId: string } | null>(
+    null,
+  );
+  const [rowConfirmBusy, setRowConfirmBusy] = useState(false);
+  const [rowConfirmError, setRowConfirmError] = useState<string | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
   const [showProjectSettings, setShowProjectSettings] = useState(false);
@@ -988,6 +1025,27 @@ export default function App(): React.ReactElement {
     setRowMenu({ taskId: id, x: e.clientX, y: e.clientY });
   }, []);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
+  const askRowConfirm = useCallback((kind: 'delete' | 'abandon', taskId: string) => {
+    setRowConfirmError(null);
+    setRowConfirm({ kind, taskId });
+  }, []);
+  // The dialog stays up if the call fails, saying why — from the sidebar there
+  // is no request pane to carry the error instead.
+  const runRowConfirm = async (): Promise<void> => {
+    if (!rowConfirm) return;
+    const { kind, taskId } = rowConfirm;
+    setRowConfirmBusy(true);
+    setRowConfirmError(null);
+    try {
+      if (kind === 'delete') await window.api.deleteTask(taskId);
+      else await window.api.abandonTask(taskId);
+      setRowConfirm(null);
+    } catch (e) {
+      setRowConfirmError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRowConfirmBusy(false);
+    }
+  };
 
   // Re-buckets the whole list into GROUPS' sections; memoized so a task
   // update elsewhere doesn't re-filter it (list itself only changes when
@@ -1706,20 +1764,58 @@ export default function App(): React.ReactElement {
         </main>
       </div>
 
-      {/* Right-clicking a request row. Unread is the row's whole state here —
-          it's what bolds the title and lights the project up in the rail — so
-          the menu is that one flag, in whichever direction it isn't already. */}
+      {/* Right-clicking a request row — see rowMenuItems above. */}
       {rowMenu && tasks[rowMenu.taskId] && (
         <ContextMenu
           x={rowMenu.x}
           y={rowMenu.y}
           onClose={closeRowMenu}
-          items={[
-            tasks[rowMenu.taskId].unread
-              ? { title: 'Mark as read', onClick: () => window.api.markTaskRead(rowMenu.taskId) }
-              : { title: 'Mark as unread', onClick: () => window.api.markTaskUnread(rowMenu.taskId) },
-          ]}
+          items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm)}
         />
+      )}
+
+      {/* The row menu's Abandon/Delete, confirmed. The row right-clicked isn't
+          necessarily the one on screen, so both name the request they mean. */}
+      {rowConfirm && tasks[rowConfirm.taskId] && (
+        <ConfirmDialog
+          title={
+            rowConfirm.kind === 'abandon'
+              ? 'Abandon this request?'
+              : isDraft(tasks[rowConfirm.taskId])
+                ? 'Delete this draft?'
+                : 'Delete this request?'
+          }
+          confirmLabel={rowConfirm.kind === 'abandon' ? 'Abandon' : 'Delete'}
+          /* Abandon throws nothing away and the same menu undoes it, so red
+             would announce a risk that isn't there. */
+          tone={rowConfirm.kind === 'abandon' ? 'primary' : 'danger'}
+          busy={rowConfirmBusy}
+          busyLabel={rowConfirm.kind === 'abandon' ? 'Abandoning…' : 'Deleting…'}
+          onConfirm={runRowConfirm}
+          onCancel={() => setRowConfirm(null)}
+        >
+          <p>
+            {rowConfirm.kind === 'abandon' ? (
+              <>
+                Greenhouse gives up on <RequestName task={tasks[rowConfirm.taskId]} /> and freezes
+                its agent. Nothing is deleted — the workspace, the container and the whole
+                conversation stay, and Unabandon puts it back.
+              </>
+            ) : isDraft(tasks[rowConfirm.taskId]) ? (
+              <>
+                The draft <RequestName task={tasks[rowConfirm.taskId]} /> and everything in it will
+                be removed.
+              </>
+            ) : (
+              <>
+                This permanently removes <RequestName task={tasks[rowConfirm.taskId]} />, its
+                container, its workspace clone, and all review comments. The host repo is not
+                affected. This cannot be undone.
+              </>
+            )}
+          </p>
+          {rowConfirmError && <p className="repo-check bad">✕ {rowConfirmError}</p>}
+        </ConfirmDialog>
       )}
 
       {/* No fallback: a modal appears on a click, and one frame of an empty

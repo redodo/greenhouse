@@ -14,6 +14,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 export type ContextMenuItem = {
   title: string;
   onClick: () => void;
+  /** Destructive — reads in the error color, like split-button.tsx's items. */
+  danger?: boolean;
 };
 
 export function ContextMenu({
@@ -62,7 +64,7 @@ export function ContextMenu({
       {items.map((it) => (
         <button
           key={it.title}
-          className="mm-item"
+          className={`mm-item${it.danger ? ' danger' : ''}`}
           role="menuitem"
           onClick={() => {
             onClose();

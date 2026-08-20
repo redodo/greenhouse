@@ -1,6 +1,7 @@
-// Right-clicking a request row (App.tsx's `rowMenu` + context-menu.tsx): the
-// menu offers the unread flag in whichever direction the row isn't already in,
-// and closes on Escape.
+// Right-clicking a request row (App.tsx's `rowMenu`/`rowMenuItems` +
+// context-menu.tsx): the menu offers the unread flag in whichever direction the
+// row isn't already in, plus Abandon and Delete — both behind their
+// confirmation — and closes on Escape.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -28,6 +29,9 @@ const PROJECTS: Project[] = [makeProject({ id: 'p1', name: 'Project One', host_g
 function installApi(tasks: Task[]) {
   const markTaskRead = vi.fn().mockResolvedValue(undefined);
   const markTaskUnread = vi.fn().mockResolvedValue(undefined);
+  const abandonTask = vi.fn().mockResolvedValue(undefined);
+  const unabandonTask = vi.fn().mockResolvedValue(undefined);
+  const deleteTask = vi.fn().mockResolvedValue(undefined);
   const api: Record<string, (...a: any[]) => any> = {
     listTasks: vi.fn().mockResolvedValue(tasks),
     listProjects: vi.fn().mockResolvedValue(PROJECTS),
@@ -36,6 +40,9 @@ function installApi(tasks: Task[]) {
     listCodebaseFiles: vi.fn().mockResolvedValue([]),
     markTaskRead,
     markTaskUnread,
+    abandonTask,
+    unabandonTask,
+    deleteTask,
     onEvent: vi.fn().mockImplementation(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
@@ -44,7 +51,7 @@ function installApi(tasks: Task[]) {
       return vi.fn().mockResolvedValue(undefined);
     },
   });
-  return { markTaskRead, markTaskUnread };
+  return { markTaskRead, markTaskUnread, abandonTask, unabandonTask, deleteTask };
 }
 
 const rightClick = (title: string) =>
@@ -100,5 +107,83 @@ describe('request row context menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(markTaskRead).not.toHaveBeenCalled();
     expect(markTaskUnread).not.toHaveBeenCalled();
+  });
+
+  it('abandons a request only once the confirmation is answered', async () => {
+    const { abandonTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Abandon…' }).click();
+    });
+    expect(abandonTask).not.toHaveBeenCalled(); // the dialog first
+    await screen.findByText('Abandon this request?');
+    await act(async () => {
+      screen.getByRole('button', { name: 'Abandon' }).click();
+    });
+    expect(abandonTask).toHaveBeenCalledWith('t1');
+    await waitFor(() => expect(screen.queryByText('Abandon this request?')).toBeNull());
+  });
+
+  it('lets the confirmation be cancelled without deleting', async () => {
+    const { deleteTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Delete request…' }).click();
+    });
+    await screen.findByText('Delete this request?');
+    act(() => {
+      screen.getByRole('button', { name: 'Cancel' }).click();
+    });
+    expect(deleteTask).not.toHaveBeenCalled();
+    expect(screen.queryByText('Delete this request?')).toBeNull();
+  });
+
+  it('deletes once confirmed', async () => {
+    const { deleteTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Delete request…' }).click();
+    });
+    await screen.findByText('Delete this request?');
+    await act(async () => {
+      screen.getByRole('button', { name: 'Delete' }).click();
+    });
+    expect(deleteTask).toHaveBeenCalledWith('t1');
+  });
+
+  it('offers Unabandon instead of Abandon on an abandoned request', async () => {
+    const { unabandonTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'ABANDONED' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    expect(screen.queryByRole('menuitem', { name: 'Abandon…' })).toBeNull();
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Unabandon' }).click();
+    });
+    // Restoring throws nothing away, so it goes straight through, like the header's.
+    expect(unabandonTask).toHaveBeenCalledWith('t1');
+  });
+
+  it('keeps Abandon off an integrated request, which has nothing left to abandon', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'MERGED' })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    expect(screen.queryByRole('menuitem', { name: 'Abandon…' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Delete request…' })).toBeTruthy();
   });
 });

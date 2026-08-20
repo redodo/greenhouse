@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Headless still of the request row's right-click menu (App.tsx's `rowMenu` +
 # context-menu.tsx): the real app, driven the same Xvfb + Electron + CDP way as
-# scripts/screenshot-unread-projects.sh, because the menu's one item is a
+# scripts/screenshot-unread-projects.sh, because the menu's items are a
 # function of the task row the orchestrator serves (read → "Mark as unread",
-# unread → "Mark as read") and no static harness holds that.
+# unread → "Mark as read"; Abandon only while there's something to abandon) and
+# no static harness holds that. It also captures Abandon's and Delete's
+# confirmations, which is what those two picks actually open.
 #
 # One scratch project with two requests; the second is marked unread straight in
 # the throwaway SQLite DB between two app launches (as the unread-projects
@@ -12,11 +14,15 @@
 # "Mark as unread", shoot the bolded row, right-click the already-unread one to
 # show the other direction.
 #
-# HOME points at a temp dir, so nothing touches your real ~/.greenhouse.
+# HOME points at a temp dir, so nothing touches your real ~/.greenhouse. MODE
+# (dark by default, MODE=light for the other one) picks the app's light/dark
+# setting, through saveSettings rather than by poking data-mode — main.tsx
+# reapplies the real setting on the config event and would undo that.
 #
 # Usage: scripts/screenshot-row-context-menu.sh [out.png]
 #   (writes <out>-menu.png, <out>-marked.png and <out>-read.png — 2x crops of
-#   the sidebar, where the whole change is)
+#   the sidebar, where the menu is — plus <out>-abandon.png and
+#   <out>-delete.png, whole-window stills of the two confirmations)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
@@ -24,6 +30,7 @@ source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/.agent/attachments/row-context-menu.png}"
 SCREEN="${SCREEN:-1280x800}"
+MODE="${MODE:-dark}"
 mkdir -p "$(dirname "$OUT")"
 TMPHOME="$(mktemp -d)"
 
@@ -67,7 +74,7 @@ EOF
 
 PORT=$(( PORT + 1 ))
 HARNESS_ENV="HOME=$TMPHOME" harness_electron .
-CDP_PORT="$PORT" OUT_PATH="$OUT" node --input-type=module <<'EOF'
+CDP_PORT="$PORT" OUT_PATH="$OUT" MODE="$MODE" node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
 const out = process.env.OUT_PATH.replace(/\.png$/, '');
@@ -75,6 +82,7 @@ const ROW = (n) => `.task-list .task-item:nth-of-type(${n}) .ti-title`;
 
 await run(async (page) => {
   await page.waitFor(`!!document.querySelector('.task-list .task-item')`, { what: 'the request list' });
+  await page.evalJs(`window.api.saveSettings({ mode: ${JSON.stringify(process.env.MODE)} })`);
   await page.wait(600);
   // Row order is "Needs you" section, newest first: the unread west-row request
   // is above the read one. Find each by its title rather than by index.
@@ -114,6 +122,26 @@ await run(async (page) => {
   await page.wait(300);
   console.log('menu:', await page.evalJs(`document.querySelector('.ctx-menu-pop').innerText`));
   await page.shot(`${out}-read.png`, { clip });
+
+  // The two destructive picks: each opens its confirmation instead of acting,
+  // and the dialog is centred in the window, so these are the whole window.
+  const pick = async (row, label) => {
+    await page.rightClickAt(row.x, row.y);
+    await page.waitFor(`!!document.querySelector('.ctx-menu-pop')`, { what: 'the context menu' });
+    await page.evalJs(`[...document.querySelectorAll('.ctx-menu-pop .mm-item')]
+      .find((b) => b.innerText.includes(${JSON.stringify(label)})).click()`);
+    await page.waitFor(`!!document.querySelector('.confirm')`, { what: `${label}'s confirmation` });
+    await page.wait(400); // the card's enter animation
+  };
+
+  await pick(unreadRow, 'Abandon');
+  await page.shot(`${out}-abandon.png`);
+  await page.evalJs(`[...document.querySelectorAll('.confirm-actions button')]
+    .find((b) => b.innerText === 'Cancel').click()`);
+  await page.wait(300);
+
+  await pick(unreadRow, 'Delete request');
+  await page.shot(`${out}-delete.png`);
 });
 EOF
-echo "wrote ${OUT%.png}-menu.png, ${OUT%.png}-marked.png and ${OUT%.png}-read.png"
+echo "wrote ${OUT%.png}-{menu,marked,read,abandon,delete}.png"
