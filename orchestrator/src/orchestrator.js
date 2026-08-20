@@ -5271,6 +5271,15 @@ export class Orchestrator extends EventEmitter {
       // userns, NOT host root), with dockerd started by the entrypoint.
       // IS_SANDBOX lets Claude run --dangerously-skip-permissions as root.
       const isolation = ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1'];
+      // Podman's default /dev/shm is 64MB, which is where a headless Chromium
+      // dies rather than degrades: an agent running this repo's own
+      // `app/scripts/screenshot.sh` (or anything else driving the Playwright the
+      // base image ships) gets a renderer killed with SIGTRAP —
+      // "Check failed: . : No space left on device" out of Chromium's font data
+      // service — instead of a picture. Chromium's own docs name the same 64MB
+      // container default as the cause. Nothing is preallocated by this: tmpfs
+      // only occupies what is written to it.
+      const shm = ['--shm-size', '1g'];
       // The human's CPU allowance for an agent (Configuration → Agent settings),
       // as a cgroup cpu.max quota. Everything the agent starts inside the
       // container, its own nested podman included, sits in this cgroup's subtree,
@@ -5329,7 +5338,7 @@ export class Orchestrator extends EventEmitter {
       // Costs no memory and fixes no memory — a zombie is a PID and a task_struct,
       // so this is a correctness/PID-exhaustion fix, not a footprint one.
       const { code, err } = await run([
-        'run', '-d', '--name', name, '--init', ...isolation, ...cpuLimit, ...gpuDevices,
+        'run', '-d', '--name', name, '--init', ...isolation, ...shm, ...cpuLimit, ...gpuDevices,
         '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `TIP=${task.tip || ''}`,

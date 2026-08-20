@@ -380,6 +380,16 @@ nothing else. The review-peek LSP container (`lsp.js`) gets it for the same
 reason: its `sleep` PID 1 would otherwise never reap the language servers
 `podman exec`ed into it.
 
+**`--shm-size 1g`.** Podman's default `/dev/shm` is 64MB, and a headless
+Chromium in a task container doesn't degrade when it runs out — it dies. An
+agent screenshotting this repo's own Electron app (`app/scripts/screenshot.sh`,
+per CLAUDE.md's convention for visual changes), or driving the Playwright the
+base image ships, gets its renderer killed with SIGTRAP and "Check failed: . :
+No space left on device" from Chromium's font data service instead of a picture;
+Chromium's own troubleshooting docs name that container default as the cause.
+Raising the tmpfs's *ceiling* preallocates nothing — it still occupies only what
+is written to it.
+
 **Live-preview ports ([`live-preview.md`](./live-preview.md)).** The real `podman run`
 (`orchestrator/src/orchestrator.js`'s `ensureContainer`) additionally publishes
 a small port range — `config.previewPortMin..Max`, default `30000-30010` — to
