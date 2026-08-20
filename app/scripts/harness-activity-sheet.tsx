@@ -12,6 +12,15 @@
 // the live turn's steps, making the peek box appear) and then opens/closes the
 // sheet with real clicks, so frames can be anchored on the animations instead
 // of raced against them.
+//
+// Rendered inside <React.StrictMode>, matching how the real app mounts
+// (main.tsx) — and, as in harness-image-flip.tsx, load-bearing rather than
+// decorative. StrictMode double-invokes layout effects in a dev build, and the
+// open morph's FLIP measures its "Last" off the live box: a second invocation
+// reading that through the first's inverted `height` measured the collapsed
+// height as the expanded one, so the reveal had nothing to animate and the box
+// snapped to its real height at the end. Without this wrapper the harness
+// captured a clean open the app never played. Keep it.
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActivityPeek, ActivitySheet, TurnActivity, WorkedLabel } from '../src/renderer/src/ActivityPane';
@@ -51,7 +60,8 @@ const WORKED: ActivityItem[] = [
 // harness URL, so a capture can ask for the feed a *long* turn hands the sheet
 // (a real one runs hundreds of steps) rather than only the short one the gif
 // reads best at. The morph's cost is a function of how much feed the sheet
-// mounts, which is the whole point of scripts/bench-activity-sheet.sh.
+// mounts, so this is what STEPS=<n> on scripts/screenshot-activity-sheet.sh
+// drives.
 const PAIRS = Number(new URLSearchParams(location.search).get('steps') || 9);
 
 // What the live turn has done so far: enough steps that the expanded feed
@@ -217,4 +227,8 @@ function Harness(): React.ReactElement {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Harness />);
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <Harness />
+  </React.StrictMode>,
+);

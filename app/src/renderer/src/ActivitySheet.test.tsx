@@ -159,6 +159,54 @@ describe('ActivitySheet', () => {
     );
   });
 
+  // The one piece of the FLIP's geometry that IS testable here, because it
+  // only needs `offsetHeight` to behave like layout does — an explicit inline
+  // height wins over the content's own. The open measures its "Last" off the
+  // live box, so a stale inverted `height` of ours on that box would be read
+  // back as the expanded height: the reveal (and this counter-offset, which is
+  // derived from the same number) would then have nothing to animate, and the
+  // box would only reach its real height when the settle cleared the inline
+  // pixels — one frame, at the end. Under StrictMode, which is how the app
+  // mounts (main.tsx) and which double-invokes this layout effect, that is
+  // exactly what happened.
+  it('measures the expanded height off a box carrying none of its own pixels', () => {
+    const PEEK_H = 200;
+    const NATURAL_H = 600;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const h = this.classList.contains('activity-peek-box') ? PEEK_H : 0;
+        return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: h, width: 0, height: h } as DOMRect;
+      });
+    const spy = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        if (!this.classList.contains('activity-sheet-box')) return 0;
+        // what layout would answer: our own inline height if we left one on it
+        return this.style.height ? parseFloat(this.style.height) : NATURAL_H;
+      });
+    try {
+      const { container } = render(
+        <React.StrictMode>
+          <Fixture peek open={false} />
+        </React.StrictMode>,
+      );
+      render(
+        <React.StrictMode>
+          <Fixture peek open />
+        </React.StrictMode>,
+        { container },
+      );
+      // the peek box shows the feed's tail, so the reveal is bottom-anchored:
+      // the feed rides up by the whole of what the box is about to gain
+      const feed = container.querySelector('.activity-sheet-box .activity-feed') as HTMLElement;
+      expect(feed.style.marginTop).toBe(`${PEEK_H - NATURAL_H}px`);
+    } finally {
+      spy.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
   it('closes from the ✕ at the head’s end, after the reverse morph has played', async () => {
     const onClose = vi.fn();
     renderOpen({ peek: true, onClose });

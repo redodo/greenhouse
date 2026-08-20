@@ -446,14 +446,26 @@ its own tuning in-code:
   inline entry is marked `lifted` — label/stats/box withheld, node kept, so
   the rail stays capped at it; the two pieces the landing sheet does *not*
   pixel-cover — the entry's squiggle and the thought text in its strip — fade
-  across the lift/unlift instead of popping. Mechanics: lay the sheet out at
+  across the lift/unlift instead of popping. Mechanics: **clear every inline
+  pixel the morph owns** (`clearMorph`), lay the sheet out at
   its target
   rect, measure, set `transition: none` and apply the *inverted* (collapsed)
   geometry, force a commit (`void sheet.offsetWidth`), then **two**
   `requestAnimationFrame`s later turn the transitions on and release everything
   to rest — the line's own draw-on included, so nothing starts ahead of the
   box; a hidden `position: fixed` probe (`fixedOrigin`) detects whether an
-  ancestor became the containing block so all rects share one origin. Two
+  ancestor became the containing block so all rects share one origin. The
+  clearing comes first because the FLIP's "Last" is measured off the live box
+  (`box.offsetHeight`) and React **double-invokes a layout effect in a dev
+  build** (main.tsx mounts under `StrictMode`): the second invocation was
+  measuring that height through the first's *inverted* `height`, reading the
+  collapsed height as the expanded one, so the reveal and the feed's
+  counter-offset had nothing to animate — the box travelled at the peek box's
+  height the whole way and reached its real one in a single frame when the
+  settle cleared those styles. Same failure as the FLIP in `ImageModal.tsx`
+  (which answered it by keyframing both ends through WAAPI), and the reason
+  `scripts/harness-activity-sheet.tsx` mounts under `StrictMode` too — without
+  it the harness captures an open the app never plays. Two
   frames rather than one because the sheet mounts a whole turn's feed at once,
   and a single rAF runs *inside* the frame that first resolves and paints it: a
   morph started there spends that frame starved — `transform` carries on over

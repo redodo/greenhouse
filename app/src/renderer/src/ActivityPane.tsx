@@ -1160,12 +1160,49 @@ export function ActivitySheet({
     }
   };
 
+  // Every inline pixel the morph owns, taken back off: the box's travel and
+  // reveal, the feed's counter-offset and frozen layout, the head content's
+  // flight. Called at the *end* of the open, to hand the geometry back to
+  // layout — and at the *start* of it, which is the load-bearing one: the FLIP
+  // measures its "Last" off the live element (`box.offsetHeight`), so that
+  // element must carry none of our own pixels when it does. React
+  // double-invokes a layout effect in a dev build (main.tsx mounts under
+  // StrictMode), and the second invocation was measuring the box through the
+  // *inverted* `height` the first had left on it — reading the collapsed
+  // height as the expanded one. That left the reveal and the feed's
+  // counter-offset with nothing to animate at all: the box travelled at the
+  // peek box's height for the whole morph and only reached its real one when
+  // these were cleared at the settle, one frame, at the end. (Reset here
+  // rather than in the effect's cleanup so the measurement and the guard it
+  // depends on sit together — and so any other path that leaves pixels behind
+  // is covered by the same line.)
+  const clearMorph = (): void => {
+    const box = boxRef.current;
+    const feed = feedRef.current;
+    if (box) {
+      box.style.transition = '';
+      box.style.transform = '';
+      box.style.height = '';
+      box.style.borderRadius = '';
+      box.style.boxShadow = '';
+      box.style.borderColor = '';
+    }
+    if (feed) {
+      feed.style.transition = '';
+      feed.style.marginTop = '';
+    }
+    releaseHead('');
+    unfreezeFeed();
+  };
+
   // Open: lay the box out at its expanded rect immediately, then FLIP —
   // invert to the collapsed geometry (the box translated onto the peek box
   // and pinned at its height, the header content translated onto the row)
   // and play everything to rest on one clock, while the line retraces itself
   // from the timeline node up to the box's top.
   useLayoutEffect(() => {
+    // before anything is measured — see clearMorph
+    clearMorph();
     const sheet = sheetRef.current;
     const box = boxRef.current;
     const scroller = sheet?.closest('.detail') as HTMLElement | null;
@@ -1260,17 +1297,7 @@ export function ActivitySheet({
         if (closingRef.current) return;
         // hand the geometry back to layout, so a window resize re-flows the box
         // and feed off the sheet's rect instead of the morph's frozen pixels
-        box.style.transition = '';
-        box.style.transform = '';
-        box.style.height = '';
-        box.style.borderRadius = '';
-        box.style.boxShadow = '';
-        if (feed) {
-          feed.style.transition = '';
-          feed.style.marginTop = '';
-        }
-        releaseHead('');
-        unfreezeFeed();
+        clearMorph();
       }, SHEET_DUR);
     };
     // Two frames, not one: the feed this sheet just mounted is the *whole*
