@@ -1,7 +1,8 @@
 // Right-clicking a request row (App.tsx's `rowMenu`/`rowMenuItems` +
-// context-menu.tsx): the menu offers the unread flag in whichever direction the
-// row isn't already in, plus Abandon and Delete — both behind their
-// confirmation — and closes on Escape.
+// context-menu.tsx): the menu offers the popout, the unread flag in whichever
+// direction the row isn't already in, plus Abandon and Delete — both behind
+// their confirmation — and closes on Escape. Plus the nav rail's own one-item
+// menu (`projectMenu`).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -32,6 +33,8 @@ function installApi(tasks: Task[]) {
   const abandonTask = vi.fn().mockResolvedValue(undefined);
   const unabandonTask = vi.fn().mockResolvedValue(undefined);
   const deleteTask = vi.fn().mockResolvedValue(undefined);
+  const openTaskWindow = vi.fn();
+  const openProjectWindow = vi.fn();
   const api: Record<string, (...a: any[]) => any> = {
     listTasks: vi.fn().mockResolvedValue(tasks),
     listProjects: vi.fn().mockResolvedValue(PROJECTS),
@@ -43,6 +46,8 @@ function installApi(tasks: Task[]) {
     abandonTask,
     unabandonTask,
     deleteTask,
+    openTaskWindow,
+    openProjectWindow,
     onEvent: vi.fn().mockImplementation(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
@@ -51,7 +56,15 @@ function installApi(tasks: Task[]) {
       return vi.fn().mockResolvedValue(undefined);
     },
   });
-  return { markTaskRead, markTaskUnread, abandonTask, unabandonTask, deleteTask };
+  return {
+    markTaskRead,
+    markTaskUnread,
+    abandonTask,
+    unabandonTask,
+    deleteTask,
+    openTaskWindow,
+    openProjectWindow,
+  };
 }
 
 const rightClick = (title: string) =>
@@ -63,6 +76,20 @@ describe('request row context menu', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
     localStorage.clear();
+  });
+
+  it('pops the request out into its own window', async () => {
+    const { openTaskWindow } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Open in new window' }).click();
+    });
+    expect(openTaskWindow).toHaveBeenCalledWith('t1');
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('marks a read request unread', async () => {
@@ -176,6 +203,24 @@ describe('request row context menu', () => {
     });
     // Restoring throws nothing away, so it goes straight through, like the header's.
     expect(unabandonTask).toHaveBeenCalledWith('t1');
+  });
+
+  it('pops a rail project out into its own window', async () => {
+    const { openProjectWindow } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByTitle('Project One')).toBeTruthy());
+    act(() => {
+      fireEvent.contextMenu(screen.getByTitle('Project One'), { clientX: 12, clientY: 80 });
+    });
+    const items = screen.getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual(['Open in new window']);
+    act(() => {
+      items[0].click();
+    });
+    expect(openProjectWindow).toHaveBeenCalledWith('p1', 'Project One');
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('keeps Abandon off an integrated request, which has nothing left to abandon', async () => {

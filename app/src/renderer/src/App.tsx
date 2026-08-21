@@ -189,12 +189,15 @@ function RequestName({ task }: { task: Task }): React.ReactElement {
   return task.title.trim() ? <strong>{task.title}</strong> : <em>untitled draft</em>;
 }
 
-// What right-clicking a request row offers. Unread leads — it's the row's whole
-// state, what bolds the title and lights the project up in the rail — and the
-// two that give up on the request follow: Abandon (reversible) then Delete
-// (not), each asking first, the same way the request pane's own do.
+// What right-clicking a request row offers. Opening the row leads, the way a
+// browser's own menu opens a link first — it's the same popout Ctrl/⌘- or
+// middle-click already does. Then the unread flag, the row's whole state, what
+// bolds the title and lights the project up in the rail — and the two that give
+// up on the request follow: Abandon (reversible) then Delete (not), each asking
+// first, the same way the request pane's own do.
 function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string) => void): ContextMenuItem[] {
   const items: ContextMenuItem[] = [
+    { title: 'Open in new window', onClick: () => window.api.openTaskWindow(t.id) },
     t.unread
       ? { title: 'Mark as read', onClick: () => window.api.markTaskRead(t.id) }
       : { title: 'Mark as unread', onClick: () => window.api.markTaskUnread(t.id) },
@@ -578,6 +581,8 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   }, [selected, freshDraftId]);
   // Which request row was right-clicked, and where the menu should open.
   const [rowMenu, setRowMenu] = useState<{ taskId: string; x: number; y: number } | null>(null);
+  // The same, for a project in the nav rail.
+  const [projectMenu, setProjectMenu] = useState<{ projectId: string; x: number; y: number } | null>(null);
   // The row menu's destructive pick, waiting to be confirmed: which request,
   // and which of the two it was. The menu itself is gone by then (it closes on
   // any pick), so this outlives it.
@@ -1041,6 +1046,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     setRowMenu({ taskId: id, x: e.clientX, y: e.clientY });
   }, []);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
+  const closeProjectMenu = useCallback(() => setProjectMenu(null), []);
   const askRowConfirm = useCallback((kind: 'delete' | 'abandon', taskId: string) => {
     setRowConfirmError(null);
     setRowConfirm({ kind, taskId });
@@ -1524,6 +1530,10 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                     onAuxClick={(e) => {
                       if (e.button === 1) window.api.openProjectWindow(p.id, p.name);
                     }}
+                    onContextMenu={(e) => {
+                      e.preventDefault(); // and so the main process's native menu stays away
+                      setProjectMenu({ projectId: p.id, x: e.clientX, y: e.clientY });
+                    }}
                   >
                     <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
                       {initials(p.name)}
@@ -1809,6 +1819,25 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           y={rowMenu.y}
           onClose={closeRowMenu}
           items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm)}
+        />
+      )}
+
+      {/* Right-clicking a project in the nav rail. One item for now: the popout
+          Ctrl/⌘- or middle-clicking the same item already does. */}
+      {projectMenu && projectList.some((p) => p.id === projectMenu.projectId) && (
+        <ContextMenu
+          x={projectMenu.x}
+          y={projectMenu.y}
+          onClose={closeProjectMenu}
+          items={[
+            {
+              title: 'Open in new window',
+              onClick: () => {
+                const p = projectList.find((q) => q.id === projectMenu.projectId);
+                if (p) window.api.openProjectWindow(p.id, p.name);
+              },
+            },
+          ]}
         />
       )}
 

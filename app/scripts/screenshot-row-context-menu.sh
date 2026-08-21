@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Headless still of the request row's right-click menu (App.tsx's `rowMenu` +
+# Headless still of the request row's right-click menu, and of the nav rail
+# project's (App.tsx's `rowMenu`/`projectMenu` +
 # context-menu.tsx): the real app, driven the same Xvfb + Electron + CDP way as
 # scripts/screenshot-unread-projects.sh, because the menu's items are a
 # function of the task row the orchestrator serves (read → "Mark as unread",
@@ -12,7 +13,8 @@
 # capture does — `unread` is otherwise only ever set by an agent handing a turn
 # back, which needs a container). Then: right-click the read one, shoot, pick
 # "Mark as unread", shoot the bolded row, right-click the already-unread one to
-# show the other direction.
+# show the other direction — then right-click the project in the rail for its
+# own one-item menu.
 #
 # HOME points at a temp dir, so nothing touches your real ~/.greenhouse. MODE
 # (dark by default, MODE=light for the other one) picks the app's light/dark
@@ -20,9 +22,10 @@
 # reapplies the real setting on the config event and would undo that.
 #
 # Usage: scripts/screenshot-row-context-menu.sh [out.png]
-#   (writes <out>-menu.png, <out>-marked.png and <out>-read.png — 2x crops of
-#   the sidebar, where the menu is — plus <out>-abandon.png and
-#   <out>-delete.png, whole-window stills of the two confirmations)
+#   (writes <out>-menu.png, <out>-marked.png, <out>-read.png and
+#   <out>-project.png — 2x crops of the rail/sidebar, where the menus are —
+#   plus <out>-abandon.png and <out>-delete.png, whole-window stills of the two
+#   confirmations)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
@@ -107,7 +110,8 @@ await run(async (page) => {
   console.log('menu:', await page.evalJs(`document.querySelector('.ctx-menu-pop').innerText`));
   await page.shot(`${out}-menu.png`, { clip });
 
-  await page.clickSel('.ctx-menu-pop .mm-item');
+  await page.evalJs(`[...document.querySelectorAll('.ctx-menu-pop .mm-item')]
+    .find((b) => b.innerText === 'Mark as unread').click()`);
   await page.waitFor(
     `[...document.querySelectorAll('.ti-title.unread')].length === 2`,
     { what: 'both rows unread' },
@@ -142,6 +146,22 @@ await run(async (page) => {
 
   await pick(unreadRow, 'Delete request');
   await page.shot(`${out}-delete.png`);
+  await page.evalJs(`[...document.querySelectorAll('.confirm-actions button')]
+    .find((b) => b.innerText === 'Cancel').click()`);
+  await page.wait(300);
+
+  // And the rail's own menu, on the project button this project's requests hang off.
+  const proj = JSON.parse(
+    await page.evalJs(`(() => {
+      const r = document.querySelector('.project-item').getBoundingClientRect();
+      return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    })()`),
+  );
+  await page.rightClickAt(proj.x, proj.y);
+  await page.waitFor(`!!document.querySelector('.ctx-menu-pop')`, { what: "the project's context menu" });
+  await page.wait(300);
+  console.log('project menu:', await page.evalJs(`document.querySelector('.ctx-menu-pop').innerText`));
+  await page.shot(`${out}-project.png`, { clip });
 });
 EOF
-echo "wrote ${OUT%.png}-{menu,marked,read,abandon,delete}.png"
+echo "wrote ${OUT%.png}-{menu,marked,read,abandon,delete,project}.png"
