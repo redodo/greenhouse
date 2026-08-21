@@ -130,6 +130,13 @@
      all 28 theme/mode pairs, where it used to reach as low as 1.07 and 1.03. */
   --row-hover: var(--panel2);
   --row-selected: var(--surface-hover);
+  /* The nav rail's selected item — and therefore also the ring a .rail-badge
+     sitting on it punches out of that fill, which is why it is a token rather
+     than the same colour written in two rules that could drift apart. The same
+     stop as --row-selected above, so the selected project and the selected
+     request row are one selection colour; a theme that restates
+     --surface-hover gets both for free. */
+  --rail-active: var(--surface-hover);
   /* Lifecycle dot colours; lifecycle.ts maps each state to one of these.
      They live here rather than as literals in that file because no single set
      can clear 3:1 (SC 1.4.11 — inside one section the dot is the only thing
@@ -1244,7 +1251,7 @@ samp {
   background: var(--rail-hover);
 }
 .rail-item.active {
-  background: var(--panel2);
+  background: var(--rail-active);
   color: var(--text);
 }
 /* The nav-rail twin of the request row's `.task-item.ctx-target`: the project
@@ -1297,6 +1304,55 @@ samp {
 .rail-label.unread {
   font-weight: 700;
   color: var(--text);
+}
+/* How many of them, as a badge in the item's top-right corner (App.tsx's
+   `unreadCounts`) — the count the bold label above can't carry, on every project
+   including the selected one.
+   Equal 4px insets, so it sits in the corner of the .rail-item box rather than
+   looking pinned to its right edge; the .rail-claude-update dot further down the
+   rail is off-centre on purpose instead, since it marks an icon rather than a
+   corner. It overlaps the avatar's top-right by a couple of px, which is what
+   the ring is for: the badge reads as sitting ON the disc rather than beside it.
+   The ring is the surface BEHIND the item, so it follows the item's own three
+   fills (rail, hovered, active) rather than being a fixed colour — a --nav-rail
+   ring on the selected project's lighter fill reads as a dark halo around the
+   badge instead of disappearing into the row.
+   The fill is a raised neutral rather than the accent: the count is worth
+   noticing, not worth the one colour this UI spends on "act on me", and the
+   bold label beside it is already carrying the attention. Sizes are the ones
+   dialled in review with scripts/widget-badge-style.ts, which is also where
+   another set can be tried on. */
+.rail-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--panel2);
+  color: var(--text);
+  box-shadow: 0 0 0 2px var(--nav-rail);
+  font-size: 6px;
+  font-weight: 700;
+  line-height: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* On the selected project the badge takes the accent instead, lining its fill up
+   with the accent disc it overlaps — the two read as one mark rather than a
+   neutral pill lost on the selected item's own lighter fill, which is two
+   neighbouring steps of the same ramp. The ring (the item's fill, per above) is
+   what still keeps the two apart. */
+.project-item.active .rail-badge {
+  background: var(--accent);
+  color: var(--bg);
+  box-shadow: 0 0 0 2px var(--rail-active);
+}
+/* After the active rule, because a hovered project is --rail-hover whether or
+   not it is the selected one (.project-item:hover outranks .rail-item.active). */
+.project-item:hover:not(:disabled) .rail-badge {
+  box-shadow: 0 0 0 2px var(--rail-hover);
 }
 /* The projects scroll when there are more of them than the rail has room for,
    so the rail's fixed furniture (logo, "Add project", the bottom cluster) keeps

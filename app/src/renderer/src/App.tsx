@@ -137,6 +137,14 @@ function initials(name: string): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
+// What a project's unread badge reads. Capped so the badge stays a badge: three
+// glyphs is the most that fits inside a 52px rail item without pushing the
+// label, and the difference between 100 and 400 unread requests isn't a
+// difference anyone acts on.
+function unreadBadge(n: number): string {
+  return n > 99 ? '99+' : String(n);
+}
+
 // Active requests first, adopted/merged ones below them, given-up ones last of
 // all; each group stays newest-first by updated_at.
 function isResolved(t: Task): boolean {
@@ -993,17 +1001,22 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     }
     return s;
   }, [tasks]);
-  // Which projects hold at least one unread request — their rail label goes bold
-  // and full-strength so an unselected project that wants attention is visible
-  // without switching to it. Only meaningful while unselected: the selected
-  // project's own label is already at full strength, and its rows are right
-  // there to read.
-  const unreadProjects = useMemo(() => {
-    const s = new Set<string>();
+  // How many unread requests each project holds — the count a rail item badges
+  // in its top-right corner, and (as a plain "any at all") what makes an
+  // unselected project's label go bold and full-strength so a project that
+  // wants attention is visible without switching to it.
+  //
+  // The bold label is only meaningful while unselected — the selected project's
+  // own label is already at full strength, and its rows are right there to read
+  // — but the badge shows on every project including the selected one: opening
+  // a project doesn't read its requests, so a count that disappeared on
+  // selection would be hiding something still true.
+  const unreadCounts = useMemo(() => {
+    const m = new Map<string, number>();
     for (const t of Object.values(tasks)) {
-      if (t.unread) s.add(t.project_id);
+      if (t.unread) m.set(t.project_id, (m.get(t.project_id) ?? 0) + 1);
     }
-    return s;
+    return m;
   }, [tasks]);
   // The current project's requests, inbox-ordered — shared by the sidebar
   // list and the keyboard-navigation effect below (kept in sync by construction
@@ -1541,9 +1554,12 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                     <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
                       {initials(p.name)}
                     </span>
+                    {!!unreadCounts.get(p.id) && (
+                      <span className="rail-badge">{unreadBadge(unreadCounts.get(p.id)!)}</span>
+                    )}
                     <span
                       className={`rail-label${
-                        selectedProject !== p.id && unreadProjects.has(p.id) ? ' unread' : ''
+                        selectedProject !== p.id && unreadCounts.has(p.id) ? ' unread' : ''
                       }`}
                     >
                       {p.name}
