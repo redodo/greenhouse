@@ -510,3 +510,8 @@ style.textContent = `
 document.head.append(style);
 
 draw();
+
+// A module, not a script: every scripts/*.ts file is checked in one program
+// (tsconfig.scripts.json), and two widgets sharing the global scope would
+// collide on `el`, `skin` and `style`.
+export {};
