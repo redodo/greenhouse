@@ -13,5 +13,5 @@
   "compilerOptions": {
     "composite": false
   },
-  "include": ["scripts/**/*.tsx"]
+  "include": ["scripts/**/*.ts", "scripts/**/*.tsx"]
 }

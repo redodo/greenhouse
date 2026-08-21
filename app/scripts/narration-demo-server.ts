@@ -31,7 +31,7 @@ const MIME: Record<string, string> = {
 // the server comes up — a demo with no voice still shows the row, it just can't
 // say anything.
 let last = 0;
-const status = await installNarration((s) => {
+const status = await installNarration(undefined, (s) => {
   if (s.state === 'installing' && Date.now() - last > 1000) {
     last = Date.now();
     console.log(`  downloading the Alba voice… ${Math.round(s.received / 1e6)} of ${s.downloadMb} MB`);
