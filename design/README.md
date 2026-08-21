@@ -100,6 +100,11 @@ Revision of Greenhouse itself over noVNC with fabricated data and a login the
 human does from inside it, and the measurement that a nested container runtime
 wants one device node rather than `--privileged`; **contract settled in
 review**, see its §10), and
+[`project-counts-spike.md`](./project-counts-spike.md) (request counts on a
+nav-rail project item — nine placements drawn as a widget rather than argued
+about, why Done = 215 breaks most of them, and the finding that *which* buckets
+are worth a permanent mark matters more than where the numbers sit; **settled in
+review** as a corner badge carrying the unread count, see its last section), and
 [`color-contrast-spike.md`](./color-contrast-spike.md) (WCAG contrast measured
 across all 14 themes x 2 modes with a real Chromium reading the real stylesheet:
 409 of 1652 graded pairs were below their floor, why the sidebar's selected row
