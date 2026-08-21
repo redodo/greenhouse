@@ -779,6 +779,7 @@ declare global {
       saveChalkboard(projectId: string, data: string | null): Promise<void>;
       openTaskWindow(taskId: string): void;
       openPrWindow(projectId: string, number: number): void;
+      openProjectWindow(projectId: string, name: string): void;
       openNewRequest(projectId: string, prefill?: { title?: string; text?: string }): void;
       openConfigWindow(): void;
       zoomBy(delta: number): void;

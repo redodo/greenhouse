@@ -55,16 +55,22 @@ export const BENCH_METRICS = [
 // Electron is still booting when the script gets here, so poll /json/list until
 // a page target shows up. `tries` covers the slowest case (the real app bundle
 // under a cold Xvfb); the harness pages are usually ready on the first or second.
-async function findPage(port, tries, every) {
+//
+// `urlIncludes` waits for a *particular* window instead of the first one going:
+// an app that spawns a second window (a popout — its route is in the URL hash,
+// see main.tsx) has several page targets, and which one is first is whichever
+// order Electron happens to list them in.
+async function findPage(port, tries, every, urlIncludes) {
+  const wanted = (t) => t.type === 'page' && (!urlIncludes || t.url.includes(urlIncludes));
   let targets;
   for (let i = 0; i < tries; i++) {
     try {
       targets = await getJson(`http://127.0.0.1:${port}/json/list`);
-      if (targets.some((t) => t.type === 'page')) break;
+      if (targets.some(wanted)) break;
     } catch {}
     await wait(every);
   }
-  const page = targets && targets.find((t) => t.type === 'page');
+  const page = targets && targets.find(wanted);
   if (!page) throw new Error('no page target found: ' + JSON.stringify(targets));
   return page;
 }
@@ -543,8 +549,8 @@ class Screencast {
 }
 
 // Connect to the Electron instance the calling script launched.
-export async function connect({ port = process.env.CDP_PORT, tries = 40, every = 250 } = {}) {
-  const target = await findPage(port, tries, every);
+export async function connect({ port = process.env.CDP_PORT, tries = 40, every = 250, urlIncludes } = {}) {
+  const target = await findPage(port, tries, every, urlIncludes);
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     ws.onopen = resolve;

@@ -82,12 +82,14 @@ window.api.onEvent(({ name, data }) => {
 // Window routing by URL hash: #new(?project=<id>[&title=…&text=…]) = compose
 // window (title/text pre-fill it — see openNewRequestWindow in the main
 // process), #config = configuration popout, #task=<id> = task popout,
-// #pr=<projectId>:<number> = GitHub-PR popout, otherwise the main app (sidebar +
+// #pr=<projectId>:<number> = GitHub-PR popout, #project=<id> = the main app
+// scoped to one project (no nav rail), otherwise the main app (rail + sidebar +
 // detail).
 const hash = window.location.hash.replace(/^#/, '');
 const taskMatch = hash.match(/^task=([\w-]+)$/);
 const prMatch = hash.match(/^pr=([\w-]+):(\d+)$/);
 const newMatch = hash.match(/^new(?:\?(.*))?$/);
+const projectMatch = hash.match(/^project=([\w-]+)$/);
 const newParams = new URLSearchParams(newMatch?.[1] ?? '');
 const root = newMatch ? (
   <NewRequestWindow
@@ -101,6 +103,8 @@ const root = newMatch ? (
   <RequestWindow taskId={taskMatch[1]} />
 ) : prMatch ? (
   <PrWindow projectId={prMatch[1]} number={Number(prMatch[2])} />
+) : projectMatch ? (
+  <App projectId={projectMatch[1]} />
 ) : (
   <App />
 );

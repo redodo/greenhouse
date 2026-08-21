@@ -646,6 +646,13 @@ function openPrWindow(projectId: string, number: number): void {
   spawnWindow(1100, 800, `#${number}`, `pr=${projectId}:${number}`);
 }
 
+// A whole project in its own window (ctrl/middle-click its nav-rail item):
+// the same App, scoped to that project and without the rail. Sized like the
+// main window, minus the rail it doesn't have.
+function openProjectWindow(projectId: string, name: string): void {
+  spawnWindow(1020, 780, name || 'Project', `project=${projectId}`);
+}
+
 // Compose a new request in its own window, scoped to the given project (the
 // request inherits that project's repository — see NewRequestWindow). Sized
 // (as content size, so OS window-frame chrome doesn't eat into it) to fit the
@@ -854,6 +861,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) => client!.request(cmd, args));
   ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));
   ipcMain.on('open-pr-window', (_e, projectId: string, number: number) => openPrWindow(projectId, number));
+  ipcMain.on('open-project-window', (_e, projectId: string, name: string) => openProjectWindow(projectId, name));
   ipcMain.on('open-new-request', (_e, projectId: string, prefill?: { title?: string; text?: string }) =>
     openNewRequestWindow(projectId, prefill),
   );

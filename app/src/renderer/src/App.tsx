@@ -561,7 +561,12 @@ const RequestRow = React.memo(function RequestRow({
 });
 
 
-export default function App(): React.ReactElement {
+// `projectId` makes this a *project window*: the same app scoped to one project
+// (ctrl/middle-click its nav-rail item), showing just the sidebar + content with
+// no rail. That project is pinned for the window's life — nothing switches,
+// reorders or persists which project is open — so the main window's own
+// remembered project is left alone.
+export default function App({ projectId }: { projectId?: string }): React.ReactElement {
   const [tasks, setTasks] = useState<Record<string, Task>>({});
   const [selected, setSelected] = useState<string | null>(null);
   // Set only when a draft was just created via "New request" (not when
@@ -587,7 +592,7 @@ export default function App(): React.ReactElement {
   // Projects are the nav rail's sections (Discord-server style); the
   // requests sidebar shows whichever project is selected here.
   const [projects, setProjects] = useState<Record<string, Project>>({});
-  const [selectedProject, setSelectedProject] = useState<string | null>(null);
+  const [selectedProject, setSelectedProject] = useState<string | null>(projectId ?? null);
   const [token, setToken] = useState<TokenStatus | null>(null);
   const [sidebarW, setSidebarW] = useState<number>(() => {
     const v = Number(localStorage.getItem('sidebarW'));
@@ -848,8 +853,14 @@ export default function App(): React.ReactElement {
         applyProjectIconAnim(cfg);
         applyNarrationSettings(cfg.settings);
 
+        // A project window opens on its own project and no other; the main
+        // window restores the one it was left on.
         const { lastProjectId } = cfg.settings;
-        const restoredProject = lastProjectId && pmap[lastProjectId] ? lastProjectId : (projectList[0]?.id ?? null);
+        const restoredProject = projectId
+          ? (pmap[projectId] ? projectId : null)
+          : lastProjectId && pmap[lastProjectId]
+            ? lastProjectId
+            : (projectList[0]?.id ?? null);
         setSelectedProject(restoredProject);
         const remembered = restoredProject ? pmap[restoredProject].last_selected_task_id : null;
         if (restoredProject && remembered && tmap[remembered]?.project_id === restoredProject) {
@@ -906,18 +917,23 @@ export default function App(): React.ReactElement {
       } else if (name === 'project:created') {
         const p = data as Project;
         setProjects((prev) => ({ ...prev, [p.id]: p }));
-        setSelectedProject((cur) => cur ?? p.id);
+        if (!projectId) setSelectedProject((cur) => cur ?? p.id);
       } else if (name === 'project:updated') {
         const p = data as Project;
         setProjects((prev) => ({ ...prev, [p.id]: p }));
       } else if (name === 'project:deleted') {
-        const { projectId } = data as { projectId: string };
+        const { projectId: gone } = data as { projectId: string };
+        // A project window has nothing left to show once its project is gone.
+        if (projectId === gone) {
+          window.close();
+          return;
+        }
         setProjects((prev) => {
           const n = { ...prev };
-          delete n[projectId];
+          delete n[gone];
           return n;
         });
-        setSelectedProject((cur) => (cur === projectId ? null : cur));
+        setSelectedProject((cur) => (cur === gone ? null : cur));
         setShowProjectSettings(false);
       }
     });
@@ -1189,6 +1205,7 @@ export default function App(): React.ReactElement {
   // walking the nav rail in its sort_order.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (projectId) return; // a project window is pinned to its own project
       const isVim = !e.shiftKey && (e.key === 'j' || e.key === 'k');
       const isArrow = e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp');
       if (!(e.ctrlKey || e.metaKey) || e.altKey || !(isVim || isArrow)) return;
@@ -1203,7 +1220,7 @@ export default function App(): React.ReactElement {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [projectList, selectedProject, projects, tasks]);
+  }, [projectList, selectedProject, projects, tasks, projectId]);
 
   // Reorder the selected project itself (as opposed to switching selection,
   // above) with Ctrl/⌘+Shift+K/J, or Ctrl/⌘+PageUp/PageDown (the arrow-key
@@ -1214,6 +1231,7 @@ export default function App(): React.ReactElement {
   // projectList re-sorts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (projectId) return; // no rail here to reorder (see the switcher above)
       const k = e.key.toLowerCase();
       const isLetter = e.shiftKey && (k === 'k' || k === 'j');
       const isPage = !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown');
@@ -1226,7 +1244,7 @@ export default function App(): React.ReactElement {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedProject]);
+  }, [selectedProject, projectId]);
 
   // Step the main tab strip (Requests/Codebase) with Ctrl/⌘+h / Ctrl/⌘+l,
   // or Ctrl/⌘+Shift+←/→ (the arrow-key analog — plain ←/→ is unclaimed
@@ -1427,9 +1445,9 @@ export default function App(): React.ReactElement {
   // on settingsLoaded so this doesn't overwrite the persisted values with
   // pre-load defaults while the startup fetch above is still in flight.
   useEffect(() => {
-    if (!settingsLoaded.current) return;
+    if (!settingsLoaded.current || projectId) return;
     window.api.saveSettings({ lastProjectId: selectedProject ?? '' });
-  }, [selectedProject]);
+  }, [selectedProject, projectId]);
 
   // Keyboard: 'r' opens a new request, 'c' opens the Config panel (both
   // ignored while typing), Ctrl/⌘-W closes.
@@ -1450,6 +1468,14 @@ export default function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedProject]);
 
+  // A project window is titled with its project (the main window keeps the
+  // app's own title) — the name the main process spawned it with is only its
+  // placeholder, and a rename should reach the title bar too.
+  useEffect(() => {
+    const name = projectId && projects[projectId]?.name;
+    if (name) document.title = name;
+  }, [projectId, projects]);
+
   const tokenOk = token?.present && token.validPrefix;
   // Add project is the one rail item with no label under it (it is deliberately
   // smaller than a project, see .rail-add), so its tip is what names it.
@@ -1466,92 +1492,104 @@ export default function App(): React.ReactElement {
 
   return (
     <div className="layout">
-      <nav className="nav-rail">
-        <div className="rail-logo">
-          <LogoIcon />
-        </div>
-        <div className="rail-scroll-wrap" ref={railFadeRef}>
-          <div className="rail-scroll" ref={railScrollRef}>
-            <div className="rail-projects" ref={railProjectsRef}>
-              {projectList.map((p) => (
-                <button
-                  key={p.id}
-                  data-flip-key={p.id}
-                  className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}${
-                    projectDrag.dragging === p.id ? ' dragging' : ''
-                  }`}
-                  title={p.name}
-                  onMouseDown={(e) => projectDrag.onMouseDown(e, p.id)}
-                  // The click that ends a drag is the human letting go of a project
-                  // they were reordering, not asking to switch to it.
-                  onClick={() => {
-                    if (!projectDrag.consumeClick()) selectProject(p.id);
-                  }}
-                >
-                  <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
-                    {initials(p.name)}
-                  </span>
-                  <span
-                    className={`rail-label${
-                      selectedProject !== p.id && unreadProjects.has(p.id) ? ' unread' : ''
+      {/* A project window is the sidebar + content alone: its project is pinned,
+          so the rail would only offer places it can't go. */}
+      {!projectId && (
+        <nav className="nav-rail">
+          <div className="rail-logo">
+            <LogoIcon />
+          </div>
+          <div className="rail-scroll-wrap" ref={railFadeRef}>
+            <div className="rail-scroll" ref={railScrollRef}>
+              <div className="rail-projects" ref={railProjectsRef}>
+                {projectList.map((p) => (
+                  <button
+                    key={p.id}
+                    data-flip-key={p.id}
+                    className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}${
+                      projectDrag.dragging === p.id ? ' dragging' : ''
                     }`}
+                    title={p.name}
+                    onMouseDown={(e) => {
+                      if (e.button === 1) e.preventDefault(); // no middle-click autoscroll
+                      projectDrag.onMouseDown(e, p.id);
+                    }}
+                    // The click that ends a drag is the human letting go of a project
+                    // they were reordering, not asking to switch to it.
+                    onClick={(e) => {
+                      if (projectDrag.consumeClick()) return;
+                      if (e.ctrlKey || e.metaKey) window.api.openProjectWindow(p.id, p.name);
+                      else selectProject(p.id);
+                    }}
+                    onAuxClick={(e) => {
+                      if (e.button === 1) window.api.openProjectWindow(p.id, p.name);
+                    }}
                   >
-                    {p.name}
-                  </span>
-                </button>
-              ))}
+                    <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
+                      {initials(p.name)}
+                    </span>
+                    <span
+                      className={`rail-label${
+                        selectedProject !== p.id && unreadProjects.has(p.id) ? ' unread' : ''
+                      }`}
+                    >
+                      {p.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-        {/* Outside the scroller above, so it stays put at the bottom of the
-            project list however far that list is scrolled — it is an action on
-            the list rather than a member of it (see .rail-add). */}
-        <button
-          className="rail-item rail-add"
-          aria-label="Add project"
-          {...addTip.triggerProps}
-          onClick={() => {
-            addTip.hide();
-            setShowNewProject(true);
-          }}
-        >
-          <span className="rail-avatar rail-avatar-add" ref={addTip.anchorRef}>
-            <PlusIcon />
-          </span>
-          {addTip.tip}
-        </button>
-        {/* The middle section's tail rather than a bottom item: pinning Shortkeys
-            to the end of the *spacer* leaves it flush above the bottom cluster
-            without joining it, so a bottom item added later lands below it and
-            can never wedge itself between these two groups. */}
-        <div className="rail-spacer">
-          <Shortkeys />
-        </div>
-        <ClaudeCodeUpdate />
-        <UsageBars onOpenLogin={() => setShowConfig(true)} />
-        {/* Claude login is Configuration's first section, so the rail item that
-            opens it carries the missing-token warning the Token item used to —
-            same tinted-icon + dot treatment as ClaudeCodeUpdate's rail state. */}
-        <button
-          className={`rail-item rail-config${tokenOk ? '' : ' needs-login'}`}
-          {...configTip.triggerProps}
-          onClick={(e) => {
-            configTip.hide();
-            if (e.ctrlKey || e.metaKey) window.api.openConfigWindow();
-            else setShowConfig(true);
-          }}
-          onMouseDown={(e) => e.button === 1 && e.preventDefault()}
-          onAuxClick={(e) => {
-            if (e.button === 1) window.api.openConfigWindow();
-          }}
-        >
-          <span className="rail-icon">
-            <GearIcon />
-          </span>
-          <span className="rail-label">Config</span>
-          {configTip.tip}
-        </button>
-      </nav>
+          {/* Outside the scroller above, so it stays put at the bottom of the
+              project list however far that list is scrolled — it is an action on
+              the list rather than a member of it (see .rail-add). */}
+          <button
+            className="rail-item rail-add"
+            aria-label="Add project"
+            {...addTip.triggerProps}
+            onClick={() => {
+              addTip.hide();
+              setShowNewProject(true);
+            }}
+          >
+            <span className="rail-avatar rail-avatar-add" ref={addTip.anchorRef}>
+              <PlusIcon />
+            </span>
+            {addTip.tip}
+          </button>
+          {/* The middle section's tail rather than a bottom item: pinning Shortkeys
+              to the end of the *spacer* leaves it flush above the bottom cluster
+              without joining it, so a bottom item added later lands below it and
+              can never wedge itself between these two groups. */}
+          <div className="rail-spacer">
+            <Shortkeys />
+          </div>
+          <ClaudeCodeUpdate />
+          <UsageBars onOpenLogin={() => setShowConfig(true)} />
+          {/* Claude login is Configuration's first section, so the rail item that
+              opens it carries the missing-token warning the Token item used to —
+              same tinted-icon + dot treatment as ClaudeCodeUpdate's rail state. */}
+          <button
+            className={`rail-item rail-config${tokenOk ? '' : ' needs-login'}`}
+            {...configTip.triggerProps}
+            onClick={(e) => {
+              configTip.hide();
+              if (e.ctrlKey || e.metaKey) window.api.openConfigWindow();
+              else setShowConfig(true);
+            }}
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+            onAuxClick={(e) => {
+              if (e.button === 1) window.api.openConfigWindow();
+            }}
+          >
+            <span className="rail-icon">
+              <GearIcon />
+            </span>
+            <span className="rail-label">Config</span>
+            {configTip.tip}
+          </button>
+        </nav>
+      )}
 
       <div className="workspace">
         <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
