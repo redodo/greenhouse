@@ -1962,6 +1962,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   overflow: hidden;
   background: var(--bg);
 }
+/* A project window has no nav rail to abut, so the left border can't hide
+   behind it — keep the full 4px frame on all four sides instead of pulling
+   it out from under the (absent) rail. */
+.workspace.no-rail {
+  margin-left: 0;
+}
 .sidebar {
   width: 300px;
   flex: 0 0 300px; /* width overridden inline; resizable */

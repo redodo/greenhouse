@@ -1601,7 +1601,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
         </nav>
       )}
 
-      <div className="workspace">
+      <div className={`workspace${projectId ? ' no-rail' : ''}`}>
         <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
           <div className="side-head">
             <span className="side-head-title">
