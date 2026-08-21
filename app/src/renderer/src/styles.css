@@ -1258,10 +1258,18 @@ samp {
    `:not(:disabled)` on both only to match the hover rule's specificity, which
    would otherwise reset the border under the pointer — which is where the
    pointer always is while the menu is up. */
-.rail-item.ctx-target:not(:disabled),
 .rail-item:focus-visible:not(:disabled) {
   border-color: var(--accent);
   outline: none;
+}
+/* The context-menu mark itself is a fill rather than that edge (see
+   `.task-item.ctx-target`): an accent tint, the row ladder's next colour up
+   from hover and selection, which says "the menu is about to act here" without
+   claiming the focus stroke for a state the keyboard never reaches. Mixed with
+   the rail behind it rather than left translucent, for the reason the row's is. */
+.rail-item.ctx-target:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--nav-rail));
+  color: var(--text);
 }
 .rail-icon {
   font-size: 18px;
@@ -2914,35 +2922,39 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* The row a context menu is open on. By the time the menu is up the pointer has
    moved off the row onto it, so the hover fill is gone and nothing says which row
-   the menu is acting on. Ring it in the accent — the app's one focus edge (the
-   accent stroke `input:focus`, `.comment-box` and the nav rail all wear), because
-   "the menu is aimed here" is the same statement as "the keyboard is aimed here"
-   and shouldn't look different. The ring alone: an earlier version also restated
-   the hover fill here, which read as the row being hovered when the pointer was
-   long gone — fill stays the pointer's (and selection's) to say, the ring says
-   where the menu/keyboard is aimed, and a row that is genuinely both wears both.
-   `:focus-visible` rides along for the day a row can hold focus: the list is
-   keyboard-driven through selection (`.active`) rather than through focus today,
-   so a row is not in the tab order and the state is unreachable — it costs one
-   selector to have the answer already be this ring rather than Chromium's own.
-   Drawn as an inset outline on the fill pseudo-element rather than a border or
-   box-shadow on the row: the fill is the only box with the row's rounding, and
-   staying inset keeps the stroke off the divider lines it bleeds over, so a
-   ringed row doesn't touch its neighbours. Independent of `.active`, since the
-   menu is often opened on a row that isn't the selected one — a selected row
-   keeps its stronger fill and its accent bar and gains the ring.
-   `z-index` because the ring is the one thing here that must never be painted
-   over: every row's fill bleeds 1px onto each shared divider line (see
-   `.task-item::after`), which is exactly where this ring's top and bottom edges
-   sit, so hovering the row below used to erase the bottom of this one's ring —
-   later siblings paint last. Lifting the ringed row out of source order puts it
-   above both neighbours' fills. */
-.task-item.ctx-target,
+   the menu is acting on. Tint the row in the accent: one step further along the
+   ladder the row fills already climb (hover → selected), in the one colour the
+   app uses to mean "this is the thing". It was an accent ring first — the stroke
+   `input:focus` and the nav rail wear — on the theory that "the menu is aimed
+   here" is the same statement as "the keyboard is aimed here", but a hard edge
+   around a row in a list of rows reads as a box drawn on the list rather than as
+   the list answering, so the two states part ways here: the ring stays focus's,
+   the fill is the menu's.
+   Independent of `.active`, since the menu is often opened on a row that isn't
+   the selected one — a selected row's stronger fill gives way to the tint for as
+   long as the menu is up and keeps its accent bar, so it still reads as selected.
+   Opaque (mixed with the sidebar panel it sits on) rather than 16%-alpha over it:
+   the fill deliberately bleeds 1px past the row on each side, and a translucent
+   one lets the divider line and the neighbours' own fills show through exactly
+   there, drawing a darker edge along the tint's top and bottom.
+   `z-index` because every row's fill bleeds 1px onto each shared divider line
+   (see `.task-item::after`), and later siblings paint last: without it a hovered
+   neighbour paints its own fill over the top or bottom edge of this tint. Lifting
+   the marked row out of source order puts it above both neighbours' fills. */
+.task-item.ctx-target {
+  --row-fill: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  z-index: 1;
+}
+/* Keyboard focus keeps the accent stroke — inset on the fill pseudo-element,
+   which is the only box with the row's rounding, so it stays off the divider
+   lines the fill bleeds over. Unreachable today: the list is keyboard-driven
+   through selection (`.active`) rather than focus, so a row is not in the tab
+   order — it costs one selector to have the answer already be this rather than
+   Chromium's own ring. */
 .task-item:focus-visible {
   outline: none;
   z-index: 1;
 }
-.task-item.ctx-target::after,
 .task-item:focus-visible::after {
   outline: 1px solid var(--accent);
   outline-offset: -1px;

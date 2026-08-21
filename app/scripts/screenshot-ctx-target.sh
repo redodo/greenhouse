@@ -3,16 +3,16 @@
 # class and the `.task-item.ctx-target` / `.rail-item.ctx-target` rules in
 # styles.css. Same Xvfb + Electron + CDP way as scripts/screenshot-request-list.sh,
 # and over the same harness (harness-request-list.tsx: the REAL App on a stubbed
-# IPC layer), because what is being photographed is a 1px accent stroke against
-# the row fills and divider lines around it, which only the shipped styles show.
+# IPC layer), because what is being photographed is an accent tint against the
+# row fills and divider lines around it, which only the shipped styles show.
 #
 # Four shots: a right-clicked request row (the menu overhangs the list, so the
 # clip takes the sidebar plus a slice of the detail pane), that same row with its
-# NEIGHBOUR hovered — every row's fill bleeds onto the divider lines the ring is
-# drawn on, so this is the shot that proves the ring survives being painted
-# around — a right-clicked project in the nav rail, whose marker is its own
-# border instead, and that same rail item under KEYBOARD focus, which wears the
-# identical edge — the last is the picture that shows the two states agree.
+# NEIGHBOUR hovered — every row's fill bleeds onto the shared divider lines, so
+# this is the shot that proves the tint survives being painted around — a
+# right-clicked project in the nav rail, which wears the same tint, and that rail
+# item under KEYBOARD focus, which is the one state still drawn as the accent
+# stroke — the last is the picture that shows the two no longer look alike.
 # The hover and the focus are both pinned with CSS.forcePseudoState rather than
 # reached by pointer/Tab, the way scripts/screenshot-focus-ring.sh pins the
 # fields' focus edge: nothing else can hold either state still for a still (and
