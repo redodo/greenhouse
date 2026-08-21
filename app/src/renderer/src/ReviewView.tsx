@@ -645,7 +645,11 @@ export default function ReviewView({
   const sourceKey = tree.key;
   const taskId = tree.taskId ?? '';
   const [review, setReview] = useState<Review | null>(null);
-  const [viewFiles, setViewFiles] = useState<DiffFile[] | null>(null); // per-commit diff
+  // The per-commit diff, tagged with the sha it is *of*: switching commits
+  // keeps the previous one on screen until the new one lands (no flash of an
+  // empty diff), so everything that reasons about "this view's files" — the
+  // fold seeding below — needs to know which of the two it is looking at.
+  const [viewFiles, setViewFiles] = useState<{ ref: string; files: DiffFile[] } | null>(null);
   // Only *which* line is being composed on lives here (needed to render the
   // selection highlight/single-composer-at-a-time behavior across files); the
   // draft text itself lives in CommentComposer's own state below so typing
@@ -700,8 +704,16 @@ export default function ReviewView({
   const [searchOpen, setSearchOpen] = useState(false);
   const diffElRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // collapsed file paths
-  const seededCollapse = useRef<string | null>(null); // source whose stored folds have been applied
+  // Collapsed file paths, tagged with the view they were seeded for
+  // (`collapseSeedKey`: this review + 'ALL' or a commit sha). Folding is a
+  // property of *what is on screen*, not of the review as a whole — a file
+  // ticked viewed while reading one commit must not arrive folded in the next
+  // one, where it is a different change (see the seeding effect below) — and
+  // carrying the key in the state itself is what lets both effects tell "these
+  // are this view's folds" from "these are the previous view's, still there
+  // because setCollapsed hasn't landed yet".
+  const [collapsed, setCollapsed] = useState<{ key: string; paths: Set<string> }>({ key: '', paths: new Set() });
+  const collapseSeedKey = `${sourceKey} ${view}`;
   // Files-changed sidebar: user-pinned collapse (persisted) + the narrow-
   // container overlay sheet (see .file-rail / .file-rail.sheet in styles.css).
   const [railCollapsed, setRailCollapsedState] = useState(() => localStorage.getItem('filesRailCollapsed') === '1');
@@ -816,7 +828,7 @@ export default function ReviewView({
       setViewFiles(null);
       return;
     }
-    window.api.getDiff(source, view).then((d) => startRender(() => setViewFiles(d.files)));
+    window.api.getDiff(source, view).then((d) => startRender(() => setViewFiles({ ref: view, files: d.files })));
   }, [view, sourceKey, review?.headCommit]);
 
   // Keyboard shortcuts on Files changed with a specific commit selected: n/p
@@ -893,37 +905,6 @@ export default function ReviewView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [tab]);
-
-  // Seed collapse state once per review, from what was folded away last time
-  // plus the files currently marked viewed. Only once: later reloads (a
-  // comment, the agent streaming, a viewed toggle) must never reshuffle folds
-  // under the human — every fold after this point is their own toggle below.
-  // Keyed on the source rather than a bare "did it once" flag, so switching
-  // review re-seeds from that one's own stored state instead of inheriting
-  // the folds of the one before it.
-  useEffect(() => {
-    if (!review || (review.task && review.task.id !== taskId) || seededCollapse.current === sourceKey) return;
-    seededCollapse.current = sourceKey;
-    const inDiff = new Set(review.diff.files.map((f) => f.path));
-    // Paths no longer in the diff are dropped rather than kept forever.
-    const next = new Set(readCollapsedFiles(sourceKey).filter((p) => inDiff.has(p)));
-    for (const f of review.diff.files) {
-      const mark = review.viewedFiles[f.path];
-      if (mark === fileHash(f)) next.add(f.path); // viewed ⇒ folded
-      else if (mark != null) next.delete(f.path); // viewed mark went stale (the file changed) ⇒ unfold, it needs another look
-    }
-    // Keep the old (empty) set when there's nothing to fold, so seeding a
-    // diff with no folds doesn't re-render every file for no change.
-    setCollapsed((prev) => (next.size || prev.size ? next : prev));
-    writeCollapsedFiles(sourceKey, next);
-  }, [review, sourceKey, taskId]);
-
-  // Persist every later fold/unfold. Guarded on the seed so neither the
-  // initial empty set nor the previous review's folds can clobber what's stored.
-  useEffect(() => {
-    if (seededCollapse.current !== sourceKey) return;
-    writeCollapsedFiles(sourceKey, collapsed);
-  }, [collapsed, sourceKey]);
 
   // In ALL view show every thread on its (migrated) display line; in a commit
   // view show only threads anchored to that commit, on their anchor line.
@@ -1005,9 +986,9 @@ export default function ReviewView({
   const toggleCollapse = useCallback(
     (path: string) =>
       setCollapsed((prev) => {
-        const n = new Set(prev);
+        const n = new Set(prev.paths);
         n.has(path) ? n.delete(path) : n.add(path);
-        return n;
+        return { ...prev, paths: n };
       }),
     [],
   );
@@ -1026,9 +1007,9 @@ export default function ReviewView({
       return { ...prev, viewedFiles };
     });
     setCollapsed((prev) => {
-      const n = new Set(prev);
+      const n = new Set(prev.paths);
       viewed ? n.add(file.path) : n.delete(file.path); // viewing collapses; unviewing expands
-      return n;
+      return { ...prev, paths: n };
     });
     // Collapsing removes the (now-hidden) body below the header, which
     // doesn't move the header itself — only re-anchor the scroll position
@@ -1080,7 +1061,7 @@ export default function ReviewView({
   // `rawFiles`'s identity is otherwise stable (review.diff.files/viewFiles
   // don't change reference except on an actual reload), so it's a fine
   // useMemo dependency; `files` is re-sorted to match the tree order.
-  const rawFiles = review ? (view === 'ALL' ? review.diff.files : (viewFiles ?? [])) : EMPTY_FILES;
+  const rawFiles = review ? (view === 'ALL' ? review.diff.files : (viewFiles?.files ?? EMPTY_FILES)) : EMPTY_FILES;
   const files = useMemo(() => sortFilesLikeTree(rawFiles), [rawFiles]);
   // Which files default to fully rendered on first mount, instead of a
   // lazy placeholder: everything up to a few screens' worth of estimated
@@ -1099,6 +1080,40 @@ export default function ReviewView({
     }
     return set;
   }, [files]);
+
+  // Seed collapse state once per *view* — this review's whole diff, or one of
+  // its commits — from the files that view actually shows and the viewed marks
+  // standing against them. Once per view, not once per review: a "viewed" mark
+  // is keyed by the file's content in the diff it was ticked in, so the same
+  // file in the next commit is a different change, unmarked, and must arrive
+  // unfolded rather than inheriting the previous commit's fold. Within a view
+  // it stays once: later reloads (a comment, the agent streaming, a viewed
+  // toggle) must never reshuffle folds under the human — every fold after this
+  // point is their own toggle. Only the whole-diff view remembers folds across
+  // reloads; a commit's are re-derived from its (immutable) diff each time.
+  useEffect(() => {
+    if (!review || (review.task && review.task.id !== taskId)) return;
+    if (collapsed.key === collapseSeedKey) return;
+    if (view !== 'ALL' && viewFiles?.ref !== view) return; // that commit's diff hasn't landed yet
+    const inDiff = new Set(files.map((f) => f.path));
+    // Paths no longer in the diff are dropped rather than kept forever.
+    const next = new Set(view === 'ALL' ? readCollapsedFiles(sourceKey).filter((p) => inDiff.has(p)) : []);
+    for (const f of files) {
+      const mark = review.viewedFiles[f.path];
+      if (mark === fileHash(f)) next.add(f.path); // viewed ⇒ folded
+      else if (mark != null) next.delete(f.path); // viewed mark went stale (the file changed) ⇒ unfold, it needs another look
+    }
+    setCollapsed({ key: collapseSeedKey, paths: next });
+    if (view === 'ALL') writeCollapsedFiles(sourceKey, next);
+  }, [review, files, view, viewFiles, collapsed.key, collapseSeedKey, sourceKey, taskId]);
+
+  // Persist every later fold/unfold of the whole-diff view. Guarded on the
+  // key the folds were seeded under, so neither the initial empty set nor a
+  // commit view's folds can clobber what's stored for this review.
+  useEffect(() => {
+    if (view !== 'ALL' || collapsed.key !== collapseSeedKey) return;
+    writeCollapsedFiles(sourceKey, collapsed.paths);
+  }, [collapsed, collapseSeedKey, view, sourceKey]);
 
   // Conversation renders nothing (its UI lives in RequestDetail); bail before
   // the loading box so it never flashes on that tab.
@@ -1469,7 +1484,7 @@ export default function ReviewView({
               diffRef={view}
               onReload={load}
               readOnly={readOnly}
-              collapsed={collapsed.has(f.path)}
+              collapsed={collapsed.paths.has(f.path)}
               viewed={review.viewedFiles[f.path] === fileHash(f)}
               viewedHunks={viewedHunks.get(f.path)}
               onToggleCollapse={toggleCollapse}

@@ -4,9 +4,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
 import type { DiffFile, Review } from './env';
-import { makeReviewOf } from './test-fixtures';
+import { makeCommit, makeReviewOf } from './test-fixtures';
 
-function makeFile(path: string): DiffFile {
+function makeFile(path: string, mark = path): DiffFile {
   return {
     path,
     oldPath: null,
@@ -20,7 +20,7 @@ function makeFile(path: string): DiffFile {
         header: 'fn demo',
         lines: [
           { type: 'context', oldNo: 10, newNo: 10, text: 'const a = 1;' },
-          { type: 'add', oldNo: null, newNo: 11, text: `const b = 2; // ${path}` },
+          { type: 'add', oldNo: null, newNo: 11, text: `const b = 2; // ${mark}` },
         ],
       },
     ],
@@ -38,9 +38,18 @@ function installApi() {
         // identical content, new identities. That's exactly what used to make the
         // review drop expanded context on each reload.
         JSON.parse(JSON.stringify(files)),
-        { viewedFiles: { ...viewedFiles } },
+        {
+          viewedFiles: { ...viewedFiles },
+          commits: [makeCommit({ sha: 'c1', shortSha: 'c1' }), makeCommit({ sha: 'c2', shortSha: 'c2' })],
+        },
       ),
     ),
+    // Commit-by-commit review: each commit shows its own version of foo.ts,
+    // different content from the other's and from the whole-branch diff above.
+    getDiff: vi.fn().mockImplementation(async (_s: unknown, ref: string) => ({
+      ref,
+      files: ref === 'ALL' ? JSON.parse(JSON.stringify(files)) : [makeFile('src/foo.ts', ref)],
+    })),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockImplementation((cb: (evt: { name: string; data: any }) => void) => {
       emit = cb;
@@ -91,12 +100,12 @@ function installDomStubs() {
 const fileEl = (path: string) => screen.getByText(path).closest('.file') as HTMLElement;
 const collapseToggle = (path: string) => fileEl(path).querySelector('.collapse-toggle') as HTMLElement;
 
-const renderReview = () =>
-  render(
-    <div className="detail">
-      <ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
-    </div>,
-  );
+const reviewAt = (view: string) => (
+  <div className="detail">
+    <ReviewView source={{ kind: 'task', taskId: 't1' }} tab="files" view={view} setView={() => {}} onOpenCommit={() => {}} />
+  </div>
+);
+const renderReview = () => render(reviewAt('ALL'));
 
 describe('diff view state', () => {
   let api: ReturnType<typeof installApi>;
@@ -168,7 +177,7 @@ describe('diff view state', () => {
 
     expect(fileEl('src/foo.ts').classList.contains('viewed'), 'foo.ts still viewed').toBe(true);
     // Folds are seeded by an effect once the review lands (ReviewView's
-    // seededCollapse), so they arrive a tick after the file headers this waited
+    // collapse seeding), so they arrive a tick after the file headers this waited
     // on — assert them once that has run, not in the same commit.
     await vi.waitFor(() =>
       expect(collapseToggle('src/foo.ts').textContent, 'viewed ⇒ folded').toBe('▸'),
@@ -193,5 +202,34 @@ describe('diff view state', () => {
 
     expect(fileEl('src/foo.ts').classList.contains('viewed')).toBe(false);
     expect(collapseToggle('src/foo.ts').textContent, 'changed file needs another look').toBe('▾');
+  });
+
+  // Reviewing commit-by-commit: a file ticked off in one commit is only viewed
+  // *there*. The next commit shows a different change to it, so it arrives
+  // unticked and unfolded — and stepping back finds the first commit still
+  // ticked off.
+  it('keeps a viewed file folded only in the commit it was ticked in', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(reviewAt('c1'));
+    await screen.findByText('src/foo.ts');
+
+    await user.click(fileEl('src/foo.ts').querySelector('.viewed-toggle input') as HTMLElement);
+    await vi.waitFor(() => expect(collapseToggle('src/foo.ts').textContent).toBe('▸'));
+
+    rerender(reviewAt('c2'));
+    await vi.waitFor(() =>
+      expect(collapseToggle('src/foo.ts').textContent, "c2's change to it is unread").toBe('▾'),
+    );
+    expect(fileEl('src/foo.ts').classList.contains('viewed')).toBe(false);
+
+    // …and neither is the whole-branch diff, which is a third content again.
+    rerender(reviewAt('ALL'));
+    await vi.waitFor(() => expect(screen.getByText('src/bar.ts')).toBeTruthy());
+    expect(collapseToggle('src/foo.ts').textContent, 'ALL is unread too').toBe('▾');
+
+    rerender(reviewAt('c1'));
+    await vi.waitFor(() =>
+      expect(collapseToggle('src/foo.ts').textContent, 'c1 is still ticked off').toBe('▸'),
+    );
   });
 });

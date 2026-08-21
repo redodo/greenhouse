@@ -60,9 +60,14 @@ agent responds to. This document defines the persistent data model and the
     same mark independently (`viewed_hunks`) — see §9.
   - *collapsed* — pure view state, remembered per task in the renderer's
     `localStorage` (`reviewCollapsed:<taskId>`, pruned to the paths still in the
-    diff). Seeded once per task from the stored folds plus whatever is currently
-    viewed; a file whose viewed mark went stale unfolds again, since it needs
-    another look.
+    diff). Seeded once **per view** — the whole-branch diff, or one commit of it
+    when reading commit-by-commit — from the stored folds plus whatever is
+    currently viewed *in that view*; a file whose viewed mark went stale unfolds
+    again, since it needs another look. Per view because "viewed" is keyed by
+    content: the same file in the next commit is a different change, unmarked,
+    and so arrives unfolded rather than inheriting the fold from the commit
+    before it. Only the whole-branch view is stored; a commit's diff is
+    immutable, so its folds are re-derived from the marks each time it's opened.
   - *expanded context* — session-scoped on purpose (React state in the file's
     `FileDiff`, keyed on the file's content rather than its object identity so a
     reload of an unchanged diff keeps it). Reopening the review starts from the

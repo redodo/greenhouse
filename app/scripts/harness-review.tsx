@@ -5,6 +5,7 @@
 // orchestrator, a host repo or a task under review.
 //
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
+// `?fixture=commit-viewed`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
 // `?fixture=submit-review`, `?fixture=integrate`,
@@ -1477,9 +1478,147 @@ function suggestionApi(review: () => Review): StubApi {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// commit-viewed — reading a request commit-by-commit. A "viewed" mark is keyed
+// by the file's content in the diff it was ticked in, so ticking a file off in
+// one commit says nothing about the *next* commit's change to that same file:
+// it arrives unticked and unfolded, needing its own read.
+// ---------------------------------------------------------------------------
+
+const OLDER = '9f1c2a10';
+const COMMIT_VIEWED_COMMITS = [
+  makeCommit({ sha: OLDER, shortSha: '9f1c2a1', subject: 'orchestrator: tail the signal file on one buffer' }),
+  makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: 'orchestrator: apply a signal per line, not per read' }),
+];
+
+const signalsFile = (hunk: DiffFile['hunks'][number]): DiffFile =>
+  makeFile({ path: 'orchestrator/src/signals.js', hunks: [hunk] });
+
+// The same file, changed by both commits — the one the demo ticks off.
+const COMMIT_VIEWED_BY_SHA: Record<string, DiffFile[]> = {
+  [OLDER]: [
+    signalsFile({
+      oldStart: 28,
+      oldCount: 6,
+      newStart: 28,
+      newCount: 7,
+      header: 'class SignalWatcher',
+      lines: [
+        { type: 'context', oldNo: 28, newNo: 28, text: '  watch(taskId, file) {' },
+        { type: 'del', oldNo: 29, newNo: null, text: '    let rest = fs.readFileSync(file, "utf8");' },
+        { type: 'add', oldNo: null, newNo: 29, text: '    this.buffers.set(taskId, "");' },
+        { type: 'add', oldNo: null, newNo: 30, text: '    const fd = fs.openSync(file, "r");' },
+        { type: 'context', oldNo: 30, newNo: 31, text: '    this.timers.set(taskId, setInterval(() => this.drain(taskId), 250));' },
+        { type: 'context', oldNo: 31, newNo: 32, text: '  }' },
+      ],
+    }),
+    makeFile({
+      path: 'orchestrator/test/signals.test.js',
+      status: 'added',
+      hunks: [
+        {
+          oldStart: 0,
+          oldCount: 0,
+          newStart: 1,
+          newCount: 5,
+          header: '',
+          lines: [
+            { type: 'add', oldNo: null, newNo: 1, text: "import { test } from 'node:test';" },
+            { type: 'add', oldNo: null, newNo: 2, text: '' },
+            { type: 'add', oldNo: null, newNo: 3, text: "test('one buffer per task', () => {" },
+            { type: 'add', oldNo: null, newNo: 4, text: '  // …' },
+            { type: 'add', oldNo: null, newNo: 5, text: '});' },
+          ],
+        },
+      ],
+    }),
+  ],
+  [HEAD]: [
+    signalsFile({
+      oldStart: 44,
+      oldCount: 6,
+      newStart: 45,
+      newCount: 8,
+      header: 'SignalWatcher#drain',
+      lines: [
+        { type: 'context', oldNo: 44, newNo: 45, text: '  drain(taskId) {' },
+        { type: 'del', oldNo: 45, newNo: null, text: '    this.apply(taskId, JSON.parse(chunk));' },
+        { type: 'add', oldNo: null, newNo: 46, text: '    const lines = chunk.split("\\n");' },
+        { type: 'add', oldNo: null, newNo: 47, text: '    this.buffers.set(taskId, lines.pop());' },
+        { type: 'add', oldNo: null, newNo: 48, text: '    for (const line of lines) this.apply(taskId, JSON.parse(line));' },
+        { type: 'context', oldNo: 46, newNo: 49, text: '  }' },
+      ],
+    }),
+  ],
+};
+// The whole-branch diff: signals.js carries *both* commits' hunks, so it hashes
+// differently again — ticking it off in one commit leaves the full diff unread.
+const COMMIT_VIEWED_FILES: DiffFile[] = [
+  makeFile({
+    path: 'orchestrator/src/signals.js',
+    hunks: [COMMIT_VIEWED_BY_SHA[OLDER][0].hunks[0], COMMIT_VIEWED_BY_SHA[HEAD][0].hunks[0]],
+  }),
+  ...COMMIT_VIEWED_BY_SHA[OLDER].slice(1),
+];
+
+// Viewed marks kept in memory only — this capture never reloads the page, and
+// each run should start from nothing ticked off.
+function commitViewedApi(): StubApi {
+  const viewedFiles: Record<string, string> = {};
+  let listener: ((evt: { name: string; data: unknown }) => void) | null = null;
+  return {
+    getReview: async () =>
+      makeReview({
+        task: makeTask(FIXTURES['commit-viewed'].task),
+        diff: { files: JSON.parse(JSON.stringify(COMMIT_VIEWED_FILES)) },
+        commits: COMMIT_VIEWED_COMMITS,
+        headCommit: HEAD,
+        viewedFiles: { ...viewedFiles },
+      }),
+    getDiff: async (_source, ref) => ({
+      ref,
+      files: JSON.parse(JSON.stringify(ref === 'ALL' ? COMMIT_VIEWED_FILES : (COMMIT_VIEWED_BY_SHA[ref] ?? []))),
+    }),
+    onEvent: (cb) => {
+      listener = cb as typeof listener;
+      return () => {
+        listener = null;
+      };
+    },
+    setFileViewed: async (_source, file, hash) => {
+      if (hash) viewedFiles[file] = hash;
+      else delete viewedFiles[file];
+      listener?.({ name: 'thread:updated', data: { taskId: TASK_ID } });
+    },
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `  // context line ${no} — unchanged, revealed on demand`),
+  };
+}
+
+// Which commit is on screen is the app's own state (RequestDetail owns it
+// there); here it is the harness's, so the capture can click Next/Prev the way
+// a human does.
+function CommitPane(): React.ReactElement {
+  const [view, setView] = React.useState(OLDER);
+  return (
+    <div className="detail">
+      <ReviewView source={REVIEW_SOURCE} tab="files" view={view} setView={setView} onOpenCommit={() => {}} />
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 
 const FIXTURES: Record<string, Fixture> = {
+  'commit-viewed': {
+    task: { id: TASK_ID, title: 'exotic mark as viewed bug' },
+    subject: COMMIT_VIEWED_COMMITS[0].subject,
+    files: COMMIT_VIEWED_FILES,
+    caption: 'Files changed — one commit at a time',
+    api: commitViewedApi,
+    pane: () => <CommitPane />,
+  },
   'review-state': {
     task: { id: TASK_ID, title: 'diff resets after comment', request_text: 'In the review diff, when I mark files as viewed…' },
     subject: 'app: remember per-file review state',

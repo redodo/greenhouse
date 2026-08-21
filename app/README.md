@@ -413,6 +413,7 @@ bash scripts/screenshot-codebase-stats.sh out.png                    # the Codeb
 bash scripts/screenshot-error-boundary.sh out.png                    # a real throw caught per pane / per sheet / at the window root
 bash scripts/screenshot-renderer-crash.sh out.png                    # a real renderer *process* kill: the window main reloaded, saying why
 bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
+bash scripts/screenshot-commit-viewed.sh out.gif                     # mark a file viewed in one commit → Next/Prev: it's viewed in that commit only
 bash scripts/screenshot-review-submit.sh out.gif                     # "Submit review" → the note form it opens → submit (+ a comment card at 620px)
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
 bash scripts/screenshot-lsp-build.sh out.gif                         # a peek waiting out its project image build, with the build's log streaming in the sheet
@@ -508,7 +509,8 @@ replayed on the orchestrator's own 300ms snapshot throttle. It runs past the end
 the build too, because the box going away with it is as much the behaviour as the
 box: `-early.png` (filling), `-late.png` (the tail at `Successfully tagged`),
 `-agent.png` (the agent engaged, peek box in its place). Same `SPEED` dial.
-The ten that mount `ReviewView` — `screenshot-review-state.sh`,
+The eleven that mount `ReviewView` — `screenshot-review-state.sh`,
+`screenshot-commit-viewed.sh`,
 `screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
 `screenshot-diff-search.sh`,
 `screenshot-snippet-request.sh`, `screenshot-suggestion.sh`,
@@ -516,7 +518,7 @@ The ten that mount `ReviewView` — `screenshot-review-state.sh`,
 `screenshot-hunk-expansion.sh`, `screenshot-sticky-hunk.sh` and
 `screenshot-python-docstring.sh` — share one
 harness, `scripts/harness-review.tsx`, whose fixture is a query parameter
-(`harness-review.html?fixture=review-state|search|search-codebase|snippet|suggestion|coarse-comments|submit-review|hunk-expansion|sticky-hunks|python-docstring`).
+(`harness-review.html?fixture=review-state|commit-viewed|search|search-codebase|snippet|suggestion|coarse-comments|submit-review|hunk-expansion|sticky-hunks|python-docstring`).
 Each fixture is a diff, a task and the `window.api` answers that flow needs; a
 new review capture is an entry in its `FIXTURES` map, not another
 `.tsx`/`.html`/`.sh` trio.
@@ -622,6 +624,12 @@ real-time axis before the gif is encoded: the screencast only emits on visual
 change, so one-frame-per-capture would replay a 15-second sequence in three. It
 writes `-set.png` / `-after-comment.png` / `-after-reload.png` alongside the gif,
 captured outright rather than fished out of the screencast by timestamp.
+
+`screenshot-commit-viewed.sh` is its commit-by-commit sibling: two commits that
+both change the same file, where ticking that file off in one and stepping to the
+other with Next shows the mark (and the fold it causes) belonging to the commit it
+was made in. Its fixture keeps its viewed marks in memory and never reloads the
+page, so `file://` is enough. Writes `-viewed.png` / `-next.png` / `-back.png`.
 
 ## Benchmarking launch (headless)
 
