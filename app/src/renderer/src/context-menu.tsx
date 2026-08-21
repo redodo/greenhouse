@@ -16,7 +16,36 @@ export type ContextMenuItem = {
   onClick: () => void;
   /** Destructive — reads in the error color, like split-button.tsx's items. */
   danger?: boolean;
+  /** Single letter that picks this item while the menu is open, underlined in
+      the title. Bound to the *meaningful* word: 'w' for "Open in new window"
+      underlines window, not "new". */
+  accel?: string;
 };
+
+/** Where in `title` an accelerator letter is underlined: the start of the first
+    word beginning with it ("Open in new **w**indow"), or failing that its first
+    occurrence anywhere ("Un**a**bandon", where the word itself doesn't start
+    with the letter it shares with Abandon). -1 when the title doesn't contain
+    it at all, in which case the key still works but nothing is underlined. */
+export function accelIndex(title: string, accel: string): number {
+  const letter = accel.toLowerCase();
+  for (const m of title.matchAll(/\b\w/g)) {
+    if (m[0].toLowerCase() === letter) return m.index;
+  }
+  return title.toLowerCase().indexOf(letter);
+}
+
+function ItemTitle({ item }: { item: ContextMenuItem }): React.ReactElement {
+  const at = item.accel ? accelIndex(item.title, item.accel) : -1;
+  if (at < 0) return <span className="mm-title">{item.title}</span>;
+  return (
+    <span className="mm-title">
+      {item.title.slice(0, at)}
+      <span className="mm-accel">{item.title[at]}</span>
+      {item.title.slice(at + 1)}
+    </span>
+  );
+}
 
 export function ContextMenu({
   x,
@@ -42,19 +71,47 @@ export function ContextMenu({
       top: Math.max(4, Math.min(y, window.innerHeight - height - 4)),
     });
   }, [x, y]);
+  // The handler below is re-read from a ref rather than re-subscribed per
+  // render, so the listener stays the *first* window-capture keydown listener
+  // added after the menu opened however often `items` changes identity.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // An open menu owns the keyboard: its accelerators (and Escape) beat the
+    // app's own single-letter shortkeys — 'r' is New request globally, 'u'
+    // peeks the usage bars — and any typing the focused field would otherwise
+    // take, since the focus stays where it was when the row was right-clicked.
+    // Hence the capture phase plus stopImmediatePropagation: every one of those
+    // handlers listens on window in the bubble phase.
+    const onKey = (e: KeyboardEvent) => {
+      const swallow = () => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      };
+      if (e.key === 'Escape') {
+        swallow();
+        onClose();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const hit = itemsRef.current.find((it) => it.accel?.toLowerCase() === e.key.toLowerCase());
+      if (!hit) return;
+      swallow();
+      onClose();
+      hit.onClick();
+    };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     // The menu doesn't follow its row, so anything that moves the row closes it.
     window.addEventListener('resize', onClose);
     window.addEventListener('scroll', onClose, true);
     return () => {
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onClose);
       window.removeEventListener('scroll', onClose, true);
     };
@@ -66,12 +123,17 @@ export function ContextMenu({
           key={it.title}
           className={`mm-item${it.danger ? ' danger' : ''}`}
           role="menuitem"
+          // The underlined letter is its own <span>, which splits the title
+          // into three text nodes; name the item outright so what a screen
+          // reader announces stays the whole title, unbroken.
+          aria-label={it.title}
+          aria-keyshortcuts={it.accel}
           onClick={() => {
             onClose();
             it.onClick();
           }}
         >
-          <span className="mm-title">{it.title}</span>
+          <ItemTitle item={it} />
         </button>
       ))}
     </div>

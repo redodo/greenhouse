@@ -65,6 +65,19 @@ const tasks: Task[] = [
 ];
 
 const rows = new Map(tasks.map((t) => [t.id, t]));
+// A *live* unread flag, the way harness-abandon.tsx keeps abandon/unabandon
+// live: the row context menu's Mark as read/unread really does move the fixture
+// and broadcast it, so a capture of the menu being used is a recording rather
+// than two posed states. A set of listeners, since App and the request pane
+// each subscribe.
+type Listener = (evt: { name: string; data: unknown }) => void;
+const listeners = new Set<Listener>();
+
+function setUnread(taskId: string, unread: 0 | 1): void {
+  const next = { ...rows.get(taskId)!, unread };
+  rows.set(taskId, next);
+  for (const l of listeners) l({ name: 'task:updated', data: next });
+}
 
 installStubApi({
   listProjects: async () => [project],
@@ -91,6 +104,14 @@ installStubApi({
   getActivity: async () => ({ items: [], persisted: false }),
   tokenStatus: async () => ({ present: true, validPrefix: true, label: null, accounts: [] }),
   listCodebaseFiles: async () => [],
+  markTaskRead: async (taskId: string) => setUnread(taskId, 0),
+  markTaskUnread: async (taskId: string) => setUnread(taskId, 1),
+  onEvent: (cb) => {
+    listeners.add(cb as Listener);
+    return () => {
+      listeners.delete(cb as Listener);
+    };
+  },
 });
 
 document.documentElement.dataset.theme = 'charcoal';

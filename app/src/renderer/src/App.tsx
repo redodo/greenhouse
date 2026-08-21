@@ -202,20 +202,26 @@ function RequestName({ task }: { task: Task }): React.ReactElement {
 // middle-click already does. Then the unread flag, the row's whole state, what
 // bolds the title and lights the project up in the rail — and the two that give
 // up on the request follow: Abandon (reversible) then Delete (not), each asking
-// first, the same way the request pane's own do.
+// first, the same way the request pane's own do. Each carries the letter that
+// picks it while the menu is up (context-menu.tsx's `accel`), underlined in the
+// word it belongs to.
 function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string) => void): ContextMenuItem[] {
   const items: ContextMenuItem[] = [
-    { title: 'Open in new window', onClick: () => window.api.openTaskWindow(t.id) },
+    { title: 'Open in new window', accel: 'w', onClick: () => window.api.openTaskWindow(t.id) },
     t.unread
-      ? { title: 'Mark as read', onClick: () => window.api.markTaskRead(t.id) }
-      : { title: 'Mark as unread', onClick: () => window.api.markTaskUnread(t.id) },
+      ? { title: 'Mark as read', accel: 'r', onClick: () => window.api.markTaskRead(t.id) }
+      : { title: 'Mark as unread', accel: 'u', onClick: () => window.api.markTaskUnread(t.id) },
   ];
   // Same rule as the header's AbandonMenu (RequestDetail.tsx): an integrated
   // request has nothing left to abandon, and a draft is discarded, not shelved.
-  if (isAbandoned(t)) items.push({ title: 'Unabandon', onClick: () => window.api.unabandonTask(t.id) });
-  else if (!isDraft(t) && !isResolved(t)) items.push({ title: 'Abandon…', onClick: () => ask('abandon', t.id) });
+  // Unabandon takes 'a' too — it's the same slot in the menu, never beside
+  // Abandon, and 'u' is already the unread flag's above.
+  if (isAbandoned(t)) items.push({ title: 'Unabandon', accel: 'a', onClick: () => window.api.unabandonTask(t.id) });
+  else if (!isDraft(t) && !isResolved(t))
+    items.push({ title: 'Abandon…', accel: 'a', onClick: () => ask('abandon', t.id) });
   items.push({
     title: isDraft(t) ? 'Delete draft…' : 'Delete request…',
+    accel: 'd',
     danger: true,
     onClick: () => ask('delete', t.id),
   });
@@ -1852,6 +1858,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           items={[
             {
               title: 'Open in new window',
+              accel: 'w',
               onClick: () => {
                 const p = projectList.find((q) => q.id === projectMenu.projectId);
                 if (p) window.api.openProjectWindow(p.id, p.name);

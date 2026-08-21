@@ -15,6 +15,8 @@
 //   - window-level (zoom, reload, fullscreen, DevTools) .. src/main/index.ts's
 //     before-input-event handlers
 //   - requests list .. App.tsx; request page tabs .. RequestDetail.tsx
+//   - context menu .. context-menu.tsx, which takes the keyboard in the capture
+//     phase for as long as a menu is open
 //   - files changed .. ReviewView.tsx; codebase .. CodebaseTree/CodebaseSearch/
 //     CodebaseFileView.tsx
 //   - editor bindings .. richtext.tsx; sheet/overlay Escape .. overlay-escape.ts,
@@ -71,6 +73,17 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
       { chords: ['U'], what: 'Usage limits', note: 'hold' },
       { chords: ['Mod+/'], what: 'Shortkey list', note: 'hold' },
       { chords: ['Escape'], what: 'Close the topmost overlay' },
+    ],
+  },
+  {
+    title: 'Context menu',
+    where: 'while a right-click menu is open, these take precedence over every other binding',
+    keys: [
+      { chords: ['W'], what: 'Open in new window' },
+      { chords: ['R'], what: 'Mark as read', note: 'an unread request' },
+      { chords: ['U'], what: 'Mark as unread' },
+      { chords: ['A'], what: 'Abandon / Unabandon' },
+      { chords: ['D'], what: 'Delete' },
     ],
   },
   {

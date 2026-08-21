@@ -258,6 +258,70 @@ describe('request row context menu', () => {
     expect(project.classList.contains('ctx-target')).toBe(false);
   });
 
+  // The accelerators (context-menu.tsx's `accel`). 'r' and 'u' are New request
+  // and the usage peek globally, so the point of the capture-phase listener is
+  // that the menu's meaning wins while it is open.
+  it('picks an item by its underlined letter, ahead of the app\'s own shortkeys', async () => {
+    const { markTaskUnread, openTaskWindow } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+
+    rightClick('Fix the thing');
+    // Underlined on the meaningful word, not the first match ("new").
+    const item = screen.getByRole('menuitem', { name: 'Open in new window' });
+    expect(item.querySelector('.mm-accel')?.textContent).toBe('w');
+    act(() => {
+      fireEvent.keyDown(window, { key: 'w' });
+    });
+    expect(openTaskWindow).toHaveBeenCalledWith('t1');
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    rightClick('Fix the thing');
+    act(() => {
+      fireEvent.keyDown(window, { key: 'u' });
+    });
+    expect(markTaskUnread).toHaveBeenCalledWith('t1');
+  });
+
+  it('holds the key back from the shortkey underneath it', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 1 })]);
+    const global = vi.fn();
+    window.addEventListener('keydown', global);
+    try {
+      render(<App />);
+      await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+      rightClick('Fix the thing');
+      act(() => {
+        fireEvent.keyDown(window, { key: 'r' }); // 'New request' globally
+      });
+      expect(global).not.toHaveBeenCalled();
+      // …and a letter no item claims still reaches it.
+      act(() => {
+        fireEvent.keyDown(window, { key: 'c' });
+      });
+      expect(global).toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', global);
+    }
+  });
+
+  it('leaves a modified chord alone, so Ctrl/⌘ combos still work over the menu', async () => {
+    const { deleteTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    act(() => {
+      fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+    });
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.queryByText('Delete this request?')).toBeNull();
+    expect(deleteTask).not.toHaveBeenCalled();
+  });
+
   it('keeps Abandon off an integrated request, which has nothing left to abandon', async () => {
     installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'MERGED' })]);
     render(<App />);

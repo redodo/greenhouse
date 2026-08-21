@@ -6132,6 +6132,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .ctx-menu-pop .mm-title {
   font-weight: 500;
 }
+/* The letter that picks an item from the keyboard while the menu is open
+   (context-menu.tsx's `accel`). Underlined rather than colored, so it reads the
+   same on a danger item and needs no color to carry the meaning. */
+.mm-accel {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .mm-title {
   font-weight: 600;
 }
