@@ -303,6 +303,14 @@ class Page {
     await this.click(await this.centerOf(sel), sel);
   }
 
+  // Park the pointer somewhere without clicking, for a capture whose subject is
+  // a :hover state. A bare mouseMoved rather than evalJs-ing a mouseover event,
+  // for the same reason rightClickAt dispatches real buttons: only the browser's
+  // own hit-testing puts an element into :hover.
+  async hover(x, y) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  }
+
   // The same press/release pair with the right button, which is what makes
   // Chromium synthesize the `contextmenu` event a custom menu opens on — a
   // dispatchEvent from evalJs would open the menu too, but not through the

@@ -2914,24 +2914,33 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* The row a context menu is open on. By the time the menu is up the pointer has
    moved off the row onto it, so the hover fill is gone and nothing says which row
-   the menu is acting on. Restate that hover fill and ring it in the accent — the
-   app's one focus edge (the accent stroke `input:focus`, `.comment-box` and the
-   nav rail all wear), because "the menu is aimed here" is the same statement as
-   "the keyboard is aimed here" and shouldn't look different. `:focus-visible`
-   rides along for the day a row can hold focus: the list is keyboard-driven
-   through selection (`.active`) rather than through focus today, so a row is
-   not in the tab order and the state is unreachable — it costs one selector to
-   have the answer already be this ring rather than Chromium's own.
+   the menu is acting on. Ring it in the accent — the app's one focus edge (the
+   accent stroke `input:focus`, `.comment-box` and the nav rail all wear), because
+   "the menu is aimed here" is the same statement as "the keyboard is aimed here"
+   and shouldn't look different. The ring alone: an earlier version also restated
+   the hover fill here, which read as the row being hovered when the pointer was
+   long gone — fill stays the pointer's (and selection's) to say, the ring says
+   where the menu/keyboard is aimed, and a row that is genuinely both wears both.
+   `:focus-visible` rides along for the day a row can hold focus: the list is
+   keyboard-driven through selection (`.active`) rather than through focus today,
+   so a row is not in the tab order and the state is unreachable — it costs one
+   selector to have the answer already be this ring rather than Chromium's own.
    Drawn as an inset outline on the fill pseudo-element rather than a border or
    box-shadow on the row: the fill is the only box with the row's rounding, and
    staying inset keeps the stroke off the divider lines it bleeds over, so a
    ringed row doesn't touch its neighbours. Independent of `.active`, since the
    menu is often opened on a row that isn't the selected one — a selected row
-   keeps its stronger fill and its accent bar and gains the ring. */
+   keeps its stronger fill and its accent bar and gains the ring.
+   `z-index` because the ring is the one thing here that must never be painted
+   over: every row's fill bleeds 1px onto each shared divider line (see
+   `.task-item::after`), which is exactly where this ring's top and bottom edges
+   sit, so hovering the row below used to erase the bottom of this one's ring —
+   later siblings paint last. Lifting the ringed row out of source order puts it
+   above both neighbours' fills. */
 .task-item.ctx-target,
 .task-item:focus-visible {
-  --row-fill: var(--row-hover);
   outline: none;
+  z-index: 1;
 }
 .task-item.ctx-target::after,
 .task-item:focus-visible::after {

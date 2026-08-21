@@ -6,17 +6,21 @@
 # IPC layer), because what is being photographed is a 1px accent stroke against
 # the row fills and divider lines around it, which only the shipped styles show.
 #
-# Three shots: a right-clicked request row (the menu overhangs the list, so the
-# clip takes the sidebar plus a slice of the detail pane), a right-clicked
-# project in the nav rail, whose marker is its own border instead, and that same
-# rail item under KEYBOARD focus, which now wears the identical edge — the
-# third is the picture that shows the two states agree. Focus is pinned with
-# CSS.forcePseudoState rather than reached by Tab, the way
-# scripts/screenshot-focus-ring.sh pins the fields' focus edge: nothing else can
-# hold a :focus-visible state still for a still.
+# Four shots: a right-clicked request row (the menu overhangs the list, so the
+# clip takes the sidebar plus a slice of the detail pane), that same row with its
+# NEIGHBOUR hovered — every row's fill bleeds onto the divider lines the ring is
+# drawn on, so this is the shot that proves the ring survives being painted
+# around — a right-clicked project in the nav rail, whose marker is its own
+# border instead, and that same rail item under KEYBOARD focus, which wears the
+# identical edge — the last is the picture that shows the two states agree.
+# The hover and the focus are both pinned with CSS.forcePseudoState rather than
+# reached by pointer/Tab, the way scripts/screenshot-focus-ring.sh pins the
+# fields' focus edge: nothing else can hold either state still for a still (and
+# the real pointer is over the open menu, not over the neighbouring row).
 #
 # Usage: scripts/screenshot-ctx-target.sh [output.png] [dark|light]
-#   (writes <out>-row.png, <out>-project.png and <out>-focus.png)
+#   (writes <out>-row.png, <out>-row-neighbour.png, <out>-project.png and
+#    <out>-focus.png)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
@@ -61,7 +65,26 @@ await run(async (page) => {
   await page.waitFor(`!!document.querySelector('.ctx-menu-pop')`, { what: 'the row menu' });
   await page.wait(300); // the popover-in animation
   console.log('marked rows:', await page.evalJs(`document.querySelectorAll('.task-item.ctx-target').length`));
-  await page.shot(`${out}-row.png`, { clip: { x: 0, y: 0, width: 660, height: 420, scale: 2 } });
+  const rowClip = { x: 0, y: 0, width: 660, height: 420, scale: 2 };
+  await page.shot(`${out}-row.png`, { clip: rowClip });
+
+  // ...and again with the row BELOW the marked one hovered.
+  await page.send('DOM.enable', {});
+  await page.send('CSS.enable', {});
+  const doc = (await page.send('DOM.getDocument', { depth: 1 })).root;
+  const neighbour = (
+    await page.send('DOM.querySelectorAll', {
+      nodeId: doc.nodeId,
+      selector: '.task-item.ctx-target + .task-item',
+    })
+  ).nodeIds;
+  if (!neighbour.length) throw new Error('no row below the marked one');
+  for (const nodeId of neighbour)
+    await page.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+  await page.wait(200);
+  await page.shot(`${out}-row-neighbour.png`, { clip: rowClip });
+  for (const nodeId of neighbour)
+    await page.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
 
   // Escape first: the rail's menu replaces the row's, and the row would
   // otherwise stay marked behind it.
@@ -78,8 +101,6 @@ await run(async (page) => {
   // ...and the same item focused, with the menu gone.
   await page.pressEscape();
   await page.wait(200);
-  await page.send('DOM.enable', {});
-  await page.send('CSS.enable', {});
   const { root } = await page.send('DOM.getDocument', { depth: 1 });
   const { nodeIds } = await page.send('DOM.querySelectorAll', {
     nodeId: root.nodeId,
@@ -91,4 +112,4 @@ await run(async (page) => {
   await page.shot(`${out}-focus.png`, { clip: railClip });
 });
 EOF
-echo "wrote ${OUT%.png}-{row,project,focus}.png"
+echo "wrote ${OUT%.png}-{row,row-neighbour,project,focus}.png"
