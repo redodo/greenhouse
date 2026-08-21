@@ -1247,6 +1247,22 @@ samp {
   background: var(--panel2);
   color: var(--text);
 }
+/* The nav-rail twin of the request row's `.task-item.ctx-target`: the project
+   whose context menu is open — and, in the same stroke, the rail's KEYBOARD
+   focus, which is the same statement ("this item is what the next thing you do
+   lands on") and so has no business looking different. It replaces the UA ring
+   :focus-visible drew, which sat outside the item with a gap and in Chromium's
+   own colour rather than the theme's — the same swap the fields made further
+   down (see `input:focus`). The item already carries a transparent 1px border
+   for exactly this kind of state, so colouring it shifts nothing.
+   `:not(:disabled)` on both only to match the hover rule's specificity, which
+   would otherwise reset the border under the pointer — which is where the
+   pointer always is while the menu is up. */
+.rail-item.ctx-target:not(:disabled),
+.rail-item:focus-visible:not(:disabled) {
+  border-color: var(--accent);
+  outline: none;
+}
 .rail-icon {
   font-size: 18px;
   line-height: 1;
@@ -2895,6 +2911,32 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .task-item.active::before {
   background: var(--accent);
+}
+/* The row a context menu is open on. By the time the menu is up the pointer has
+   moved off the row onto it, so the hover fill is gone and nothing says which row
+   the menu is acting on. Restate that hover fill and ring it in the accent — the
+   app's one focus edge (the accent stroke `input:focus`, `.comment-box` and the
+   nav rail all wear), because "the menu is aimed here" is the same statement as
+   "the keyboard is aimed here" and shouldn't look different. `:focus-visible`
+   rides along for the day a row can hold focus: the list is keyboard-driven
+   through selection (`.active`) rather than through focus today, so a row is
+   not in the tab order and the state is unreachable — it costs one selector to
+   have the answer already be this ring rather than Chromium's own.
+   Drawn as an inset outline on the fill pseudo-element rather than a border or
+   box-shadow on the row: the fill is the only box with the row's rounding, and
+   staying inset keeps the stroke off the divider lines it bleeds over, so a
+   ringed row doesn't touch its neighbours. Independent of `.active`, since the
+   menu is often opened on a row that isn't the selected one — a selected row
+   keeps its stronger fill and its accent bar and gains the ring. */
+.task-item.ctx-target,
+.task-item:focus-visible {
+  --row-fill: var(--row-hover);
+  outline: none;
+}
+.task-item.ctx-target::after,
+.task-item:focus-visible::after {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 .ti-row1 {
   display: flex;

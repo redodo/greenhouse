@@ -31,6 +31,10 @@ export type ListRowProps = {
   // Right-click. Omitted where the row has no per-row actions (the PRs list),
   // leaving the native Electron menu to handle the event as before.
   onContextMenu?: (e: React.MouseEvent) => void;
+  // This row is the one a context menu is currently open on. The pointer has
+  // left it for the menu by then, so its hover fill is gone — this keeps the
+  // row marked for as long as the menu it opened is up (see `.task-item.ctx-target`).
+  menuOpen?: boolean;
 };
 
 export default function ListRow({
@@ -49,12 +53,13 @@ export default function ListRow({
   onSelect,
   onOpenWindow,
   onContextMenu,
+  menuOpen,
 }: ListRowProps): React.ReactElement {
   return (
     <li
       id={id}
       data-flip-key={flipKey}
-      className={`task-item ${selected ? 'active' : ''} ${muted ? 'resolved' : ''} ${exiting ? 'exiting' : ''} ${noAnim ? 'no-anim' : ''}`}
+      className={`task-item ${selected ? 'active' : ''} ${muted ? 'resolved' : ''} ${exiting ? 'exiting' : ''} ${noAnim ? 'no-anim' : ''} ${menuOpen ? 'ctx-target' : ''}`}
       title={title2}
       onClick={(e) => {
         if (onOpenWindow && (e.ctrlKey || e.metaKey)) onOpenWindow();

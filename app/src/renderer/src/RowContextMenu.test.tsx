@@ -1,8 +1,9 @@
 // Right-clicking a request row (App.tsx's `rowMenu`/`rowMenuItems` +
 // context-menu.tsx): the menu offers the popout, the unread flag in whichever
 // direction the row isn't already in, plus Abandon and Delete — both behind
-// their confirmation — and closes on Escape. Plus the nav rail's own one-item
-// menu (`projectMenu`).
+// their confirmation — and closes on Escape, and while it is open the row it was
+// opened on stays marked (`ctx-target`). Plus the nav rail's own one-item menu
+// (`projectMenu`), which marks its project the same way.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -221,6 +222,40 @@ describe('request row context menu', () => {
     });
     expect(openProjectWindow).toHaveBeenCalledWith('p1', 'Project One');
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  // The pointer is over the menu by the time it is up, so nothing else says
+  // which row the menu belongs to — see `.task-item.ctx-target` in styles.css.
+  it('marks the row (and only that row) for as long as its menu is open', async () => {
+    installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+      makeTask({ id: 't2', project_id: 'p1', title: 'Fix the other thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    const rowOf = (title: string) => screen.getByText(title).closest('.task-item')!;
+    rightClick('Fix the thing');
+    expect(rowOf('Fix the thing').classList.contains('ctx-target')).toBe(true);
+    expect(rowOf('Fix the other thing').classList.contains('ctx-target')).toBe(false);
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Escape' });
+    });
+    expect(rowOf('Fix the thing').classList.contains('ctx-target')).toBe(false);
+  });
+
+  it('marks the rail project its menu is open on', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByTitle('Project One')).toBeTruthy());
+    const project = screen.getByTitle('Project One');
+    act(() => {
+      fireEvent.contextMenu(project, { clientX: 12, clientY: 80 });
+    });
+    expect(project.classList.contains('ctx-target')).toBe(true);
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Escape' });
+    });
+    expect(project.classList.contains('ctx-target')).toBe(false);
   });
 
   it('keeps Abandon off an integrated request, which has nothing left to abandon', async () => {

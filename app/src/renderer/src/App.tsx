@@ -529,6 +529,7 @@ const RequestRow = React.memo(function RequestRow({
   onSelect,
   onOpenWindow,
   onContextMenu,
+  menuOpen,
 }: {
   task: Task;
   isSelected: boolean;
@@ -537,6 +538,7 @@ const RequestRow = React.memo(function RequestRow({
   onSelect: (id: string) => void;
   onOpenWindow: (id: string) => void;
   onContextMenu: (id: string, e: React.MouseEvent) => void;
+  menuOpen: boolean;
 }): React.ReactElement {
   // The row itself is `ListRow` (list-row.tsx), shared with the GitHub PRs page —
   // what's here is only what makes a *request* row: its lifecycle dot, the
@@ -559,6 +561,7 @@ const RequestRow = React.memo(function RequestRow({
       onSelect={() => onSelect(t.id)}
       onOpenWindow={() => onOpenWindow(t.id)}
       onContextMenu={(e) => onContextMenu(t.id, e)}
+      menuOpen={menuOpen}
     />
   );
 });
@@ -1514,7 +1517,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                     data-flip-key={p.id}
                     className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}${
                       projectDrag.dragging === p.id ? ' dragging' : ''
-                    }`}
+                    }${projectMenu?.projectId === p.id ? ' ctx-target' : ''}`}
                     title={p.name}
                     onMouseDown={(e) => {
                       if (e.button === 1) e.preventDefault(); // no middle-click autoscroll
@@ -1737,6 +1740,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                     onSelect={selectRow}
                     onOpenWindow={openRowWindow}
                     onContextMenu={openRowMenu}
+                    menuOpen={rowMenu?.taskId === e.task.id}
                   />
                 ),
               )}
