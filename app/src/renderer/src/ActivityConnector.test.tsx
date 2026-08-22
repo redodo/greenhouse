@@ -170,8 +170,26 @@ describe('the activity peek box', () => {
   });
 
   it('draws the line on only when the box appears, not when you arrive at it', () => {
-    // a step landing while you watch: the box appears, so the line runs on
-    expect(draws(peek([step({ turn: 'aabbccdd' })]))).toBe(true);
+    // a step landing while you watch: the row was already up with no box under
+    // it, the box appears, and the line runs on
+    const live = render(
+      <ActivityPeek items={[]} status="Agent is working…" spin settled onOpen={() => {}} />,
+    );
+    live.rerender(
+      <ActivityPeek
+        items={[step({ turn: 'aabbccdd' })]}
+        status="Agent is working…"
+        spin
+        settled
+        onOpen={() => {}}
+      />,
+    );
+    expect(draws(live.container)).toBe(true);
+
+    // the same box, up before this peek's first paint: coming back to the
+    // Conversation tab, or a conversation that loaded after the activity did.
+    // Nothing appeared, so `settled` being true is no longer news.
+    expect(draws(peek([step({ turn: 'aabbccdd' })]))).toBe(false);
 
     // opening a request whose agent is already working: the backfill paints
     // before `settled` flips, and the line is simply there

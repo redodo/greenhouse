@@ -46,11 +46,16 @@ function Fixture({
   peek,
   open,
   items = ITEMS,
+  drewOn = true,
   onClose = () => {},
 }: {
   peek: boolean;
   open: boolean;
   items?: ActivityItem[];
+  // Whether the peek's line drew itself on when the box appeared. False is the
+  // request that was opened at a box already there (ActivityConnector's
+  // `no-anim`) — the ordinary way to arrive at an activity worth expanding.
+  drewOn?: boolean;
   onClose?: () => void;
 }): React.ReactElement {
   return (
@@ -69,7 +74,7 @@ function Fixture({
           {peek && (
             <div className="activity-connector">
               <svg>
-                <path className="connector-line" d="M26 28 L50 55" />
+                <path className={`connector-line ${drewOn ? '' : 'no-anim'}`} d="M26 28 L50 55" />
               </svg>
             </div>
           )}
@@ -84,7 +89,7 @@ function Fixture({
 // (the click that opens it happened on that entry), and it reads that DOM at
 // mount — so the fixture commits the anchor first, exactly as RequestDetail
 // does, rather than mounting the two together.
-function renderOpen(opts: { peek: boolean; onClose?: () => void }) {
+function renderOpen(opts: { peek: boolean; drewOn?: boolean; onClose?: () => void }) {
   const view = render(<Fixture {...opts} open={false} />);
   view.rerender(<Fixture {...opts} open />);
   return view;
@@ -162,6 +167,29 @@ describe('ActivitySheet', () => {
     expect(line.style.animation).toBe('');
     expect(line.style.animationDuration).toBe('320ms');
     line.dispatchEvent(new Event('animationend'));
+    expect(anchor.classList.contains('redrawing')).toBe(false);
+    // …and that duration stays on the line. Handing it back to the draw-on's
+    // 520ms leaves the finished animation 61% through instead of done, and it
+    // resumes: two fifths of the line un-draw and draw again as the box lands.
+    expect(line.style.animationDuration).toBe('320ms');
+  });
+
+  it('draws it back on even when it never drew itself on to begin with', async () => {
+    // A line the request was opened at carries `no-anim` — nothing appeared,
+    // the human arrived at it. That says how it got there, and nothing about
+    // how it comes home: the collapse is one line returning to the node, which
+    // every line does. Passing over these was why the squiggle often just
+    // reappeared under the landing box instead of drawing.
+    const { container } = renderOpen({ peek: true, drewOn: false });
+    const anchor = container.querySelector('.activity-live') as HTMLElement;
+    const line = anchor.querySelector('.connector-line') as SVGPathElement;
+    await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(anchor.classList.contains('redrawing')).toBe(true);
+    expect(line.style.animationDuration).toBe('320ms');
+    // A step naming a new turn mid-collapse remounts the connector and takes
+    // this <path> with it, so the draw is cancelled rather than ended — the
+    // entry must still lose `redrawing`, or every later expand loses its fade.
+    line.dispatchEvent(new Event('animationcancel'));
     expect(anchor.classList.contains('redrawing')).toBe(false);
   });
 

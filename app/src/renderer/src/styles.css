@@ -4544,8 +4544,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* Opening a request whose agent is already working shows the line as it ends up,
    with no draw-on: the box didn't appear, you arrived at it (ActivityConnector's
-   `draw`, the same call .peek-body's .no-anim makes for the box's resize). */
-.connector-line.no-anim {
+   `draw`, the same call .peek-body's .no-anim makes for the box's resize).
+   Scoped to the entry *not* redrawing, which is the one time such a line does
+   draw itself on after all — the sheet collapsing back onto the box it came from
+   (see .activity-live.redrawing below). Written as an exception to this rule
+   rather than as a copy of the one above, so the dash and the easing the draw
+   uses stay declared once. */
+.activity-live:not(.redrawing) .connector-line.no-anim {
   stroke-dasharray: none;
   animation: none;
 }
@@ -5042,7 +5047,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    the sheet's own line is still retracting into that same node. So it comes
    back before the lift is over, which is what this overrides — and it can't
    also fade up, or the one gesture reads as two. The class is dropped when the
-   draw ends. */
+   draw ends, and while it is on it is also what lets a `no-anim` line draw at
+   all (see .connector-line.no-anim above). */
 .activity-live.redrawing .activity-connector {
   opacity: 1;
   transition: none;

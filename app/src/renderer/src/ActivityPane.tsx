@@ -320,12 +320,12 @@ const DOT_SPEED = 0.22;
 // there (see .connector-line) and the dots stay display:none.
 //
 // `draw` says whether this route gets its draw-on at all: it's for the box
-// *appearing*, so switching to a request whose agent is already mid-turn finds
-// the line simply there, the same way the peek box itself skips its resize
-// (ActivityPeek's `settled`). Read once per mount, since the flag flips true
-// right after the backfill paints and this instance's answer shouldn't change
-// under it; a later turn remounts the connector (see the `key`) and that mount
-// reads a true flag, so live starts still draw.
+// *appearing*, so opening a request whose agent is already mid-turn finds the
+// line simply there, the same way the peek box itself skips its resize (see
+// ActivityPeek's `appearing`, which is what decides this). Read once per mount,
+// since the caller's answer changes as soon as this has painted and this
+// instance's shouldn't change under it; a later turn remounts the connector (see
+// the `key`) and that mount reads a true flag, so live starts still draw.
 function ActivityConnector({
   route,
   dots,
@@ -777,6 +777,24 @@ export function ActivityPeek({
   for (let i = items.length - 1; i >= 0 && !turn; i--) turn = items[i].turn;
   const route = useMemo(() => connectorPath(turn), [turn]);
 
+  // Whether a box coming up in *this* render is the box appearing — a step
+  // landing while the human watches — as against it having been there all along
+  // when they arrived at it. Which is just: has this peek painted anything yet?
+  // `settled` can't tell the two apart on its own, because it belongs to the
+  // activity feed while the timeline this box lives in waits on the
+  // *conversation's* load as well. Whenever that lands second the peek mounts
+  // with the box already up and the flag already true, and the line drew itself
+  // on for an arrival that never happened: by luck when a conversation loaded
+  // slower than the activity, every single time coming back to the Conversation
+  // tab (which unmounts this and mounts it again with the whole feed in hand).
+  // Read during render and advanced after the commit, like useFreshEntries, so a
+  // StrictMode double-invoke stays consistent.
+  const painted = useRef(false);
+  const appearing = painted.current;
+  useEffect(() => {
+    painted.current = true;
+  });
+
   return (
     <div className="activity-live" data-activity-key={activityKey}>
       <ActivityRow
@@ -806,7 +824,7 @@ export function ActivityPeek({
             route={route}
             dots={dots}
             onDotDone={onDotDone}
-            draw={settled}
+            draw={settled && appearing}
           />
           <button className="activity-peek-box" onClick={onOpen}>
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
@@ -1349,27 +1367,39 @@ export function ActivitySheet({
   // Restarted by hand — clear the animation, force a reflow, hand it back —
   // because the class it is declared on never changes, so nothing else would
   // replay it; `redrawing` meanwhile un-hides the line the lift withheld and
-  // drops the fade, so the draw *is* the reveal. A line that never drew itself
-  // on in the first place (`no-anim`: the box was already there when the request
-  // was opened) is left to reappear the way it always has.
+  // drops the fade, so the draw *is* the reveal. It also puts the animation back
+  // on a line that mounted *without* one (`no-anim`: the box was already there
+  // when the request was opened, so it never drew itself on) — see the rule in
+  // styles.css. Whether the line arrived by drawing has nothing to do with how
+  // it comes home: a collapse is not the box appearing, and every line the box
+  // lands on is one the sheet's is retracting out of.
   const redrawPeekLine = (): void => {
     const el = anchorElRef.current;
     if (!el || reduce) return;
-    const line = el.querySelector<SVGPathElement>('.connector-line:not(.no-anim)');
+    const line = el.querySelector<SVGPathElement>('.connector-line');
     if (!line) return;
     el.classList.add('redrawing');
     line.style.animation = 'none';
     void line.getBoundingClientRect();
     line.style.animation = '';
     line.style.animationDuration = `${SHEET_DUR}ms`;
-    line.addEventListener(
-      'animationend',
-      () => {
-        el.classList.remove('redrawing');
-        line.style.animationDuration = '';
-      },
-      { once: true },
-    );
+    // The shortened duration is *not* handed back at the end. The animation has
+    // finished but is still applied (`both`, holding its last frame), so widening
+    // it back to the draw-on's 520ms puts that same animation at 61% instead of
+    // done — and it resumes, un-drawing two fifths of the line and drawing them
+    // again just as the box lands (measured: a second 183ms draw). Nothing wants
+    // it back: this <path> only ever animates again for another collapse, which
+    // sets the duration itself, and a real draw-on belongs to a fresh one (the
+    // connector is keyed on its route).
+    const done = (): void => {
+      el.classList.remove('redrawing');
+    };
+    line.addEventListener('animationend', done, { once: true });
+    // A step landing mid-collapse can name a new turn, which remounts the
+    // connector (see ActivityPeek's `key`) and takes this <path> with it — no
+    // animationend, and `redrawing` would sit on the entry for good, costing
+    // every later expand its lift fade.
+    line.addEventListener('animationcancel', done, { once: true });
   };
 
   // Play the reverse FLIP — the box glides back onto the (possibly changed)
