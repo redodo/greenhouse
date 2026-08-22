@@ -8,11 +8,20 @@
 // The fixture is deliberately a *long* inbox spread over every section: the
 // thing being captured is how one row's highlight meets its neighbours' divider
 // lines, which only shows up with rows above AND below it in the same section.
+//
+// One request can also be made to really build its container image, on demand:
+// window.harnessBuild(speed) puts the pypi one into `building_image` and
+// replays a recorded `podman build` into the pane (see
+// lib/image-build-replay.ts), which is a box scrolling itself several times a
+// second next to the list. That is what screenshot-ctx-build-scroll.sh needs
+// behind an open context menu. Nothing starts on its own, so every other
+// capture over this harness sees the inbox it always did.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/renderer/src/App';
 import { makeConfig, makeProject, makeSettings, makeTask } from '../src/renderer/src/test-fixtures';
 import { installStubApi } from './lib/stub-api';
+import { imageBuildReplay } from './lib/image-build-replay';
 import type { Task } from '../src/renderer/src/env';
 
 const PROJECT_ID = 'p1';
@@ -73,11 +82,24 @@ const rows = new Map(tasks.map((t) => [t.id, t]));
 type Listener = (evt: { name: string; data: unknown }) => void;
 const listeners = new Set<Listener>();
 
+function emit(name: string, data: unknown): void {
+  for (const l of listeners) l({ name, data });
+}
+
 function patchRow(taskId: string, fields: Partial<Task>): void {
   const next = { ...rows.get(taskId)!, ...fields };
   rows.set(taskId, next);
-  for (const l of listeners) l({ name: 'task:updated', data: next });
+  emit('task:updated', next);
 }
+
+// The build the pypi request's turn is waiting on, replayed on demand.
+const BUILDING = 'e51d0a93';
+const replay = imageBuildReplay((log) => emit('task:image_build', { taskId: BUILDING, log }));
+(window as unknown as { harnessBuild: (speed?: number) => Promise<void> }).harnessBuild = async (speed = 1) => {
+  patchRow(BUILDING, { run_state: 'running', phase: 'building_image' });
+  await replay.play(speed);
+  patchRow(BUILDING, { phase: null });
+};
 
 installStubApi({
   listProjects: async () => [project],
@@ -111,6 +133,7 @@ installStubApi({
   // paused turn is a suspended one, not a finished one.
   pauseTask: async (taskId: string) => patchRow(taskId, { paused: 1 }),
   resumeTask: async (taskId: string) => patchRow(taskId, { paused: 0 }),
+  taskImageBuildLog: async () => ({ log: replay.log() }),
   onEvent: (cb) => {
     listeners.add(cb as Listener);
     return () => {

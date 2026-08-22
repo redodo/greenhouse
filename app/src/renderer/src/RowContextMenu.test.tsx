@@ -645,6 +645,49 @@ describe('request row context menu', () => {
     expect(deleteTask).not.toHaveBeenCalled();
   });
 
+  // A scroll only reaches the menu because scroll events don't bubble, so
+  // context-menu.tsx has to listen in the capture phase, where it hears every
+  // scroller in the window. The request's container-image build log follows its
+  // own tail as podman prints (build-log.tsx), which is a scroll a few times a
+  // second in the pane beside the list, and it used to shut the menu.
+  const stubRect = (el: Element, r: { left: number; top: number; right: number; bottom: number }) => {
+    el.getBoundingClientRect = () =>
+      ({ ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }) as DOMRect;
+  };
+
+  it('survives a build log following its tail in the pane beside the list', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING' })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing'); // at (40, 60), over the sidebar
+
+    // The box the build prints into, where it really lives: inside the detail
+    // pane, well to the right of the row the menu belongs to.
+    const log = document.createElement('pre');
+    log.className = 'activity-build-log';
+    document.querySelector('.detail')!.appendChild(log);
+    stubRect(log, { left: 320, top: 200, right: 1200, bottom: 460 });
+
+    act(() => {
+      fireEvent.scroll(log);
+    });
+    expect(screen.getByRole('menu')).toBeTruthy();
+  });
+
+  it('still closes when the list the row is in scrolls out from under it', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING' })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+
+    const list = document.querySelector('.task-list')!;
+    stubRect(list, { left: 0, top: 40, right: 280, bottom: 800 }); // covers (40, 60)
+    act(() => {
+      fireEvent.scroll(list);
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('keeps Abandon off an integrated request, which has nothing left to abandon', async () => {
     installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'MERGED' })]);
     render(<App />);

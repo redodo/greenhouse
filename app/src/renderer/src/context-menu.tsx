@@ -104,18 +104,41 @@ export function ContextMenu({
       onClose();
       hit.onClick();
     };
+    // The menu doesn't follow its row, so anything that moves the row closes
+    // it. Scroll events don't bubble, so hearing an inner scroller at all means
+    // listening in the capture phase, which hears *every* scroller in the
+    // window, most of them nowhere near the row. That is more than "the row
+    // moved": a request whose container image is building prints into a box
+    // that follows its own tail (build-log.tsx assigns scrollTop on each
+    // streamed chunk, and Chromium fires a real scroll event for that), so a
+    // menu opened in the sidebar used to be shut a fraction of a second later
+    // by a log scrolling in the detail pane beside it.
+    //
+    // A scroller can only have moved what was under the pointer if it covers
+    // where the pointer was, so that is the test. It errs towards closing:
+    // window/document scrolls (no rect) and ancestors of the row all still
+    // count, and the only false positive is a scroller that overlaps the point
+    // without containing the row, which means something is drawn over the row
+    // anyway.
+    const onScroll = (e: Event) => {
+      const scroller = e.target;
+      if (scroller instanceof Element) {
+        const r = scroller.getBoundingClientRect();
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
+      }
+      onClose();
+    };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey, true);
-    // The menu doesn't follow its row, so anything that moves the row closes it.
     window.addEventListener('resize', onClose);
-    window.addEventListener('scroll', onClose, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onClose);
-      window.removeEventListener('scroll', onClose, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
-  }, [onClose]);
+  }, [onClose, x, y]);
   return (
     <div className="ctx-menu-pop" role="menu" ref={ref} style={{ left: pos.left, top: pos.top }}>
       {items.map((it) => (

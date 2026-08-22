@@ -20,13 +20,9 @@ import { createRoot } from 'react-dom/client';
 import { ActivityPeek, useImageBuildLog } from '../src/renderer/src/ActivityPane';
 import type { ActivityItem } from '../src/renderer/src/env';
 import { installStubApi } from './lib/stub-api';
-import { BUILD } from './harness-image-build.rec';
+import { imageBuildReplay } from './lib/image-build-replay';
 
 const TASK_ID = 'a1b2c3d4';
-// The orchestrator's own two dials for this stream (orchestrator.js:
-// PROJECT_IMAGE_LOG_LINES, IMAGE_BUILD_EVENT_INTERVAL_MS).
-const TAIL_LINES = 400;
-const FLUSH_MS = 300;
 
 // The steps that land once the agent is finally engaged, so the capture ends on
 // the box the conversation normally shows.
@@ -43,12 +39,15 @@ const STEPS: ActivityItem[] = [
   act({ kind: 'tool', tool: 'Grep', text: 'building_image' }),
 ];
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
 // The renderer's event bus as the preload hands it over: the harness pushes
 // `task:image_build` at whoever is listening.
 const listeners = new Set<(evt: { name: string; data: unknown }) => void>();
-let tail: string[] = [];
+
+function emit(log: string): void {
+  for (const cb of listeners) cb({ name: 'task:image_build', data: { taskId: TASK_ID, log } });
+}
+
+const replay = imageBuildReplay(emit);
 
 installStubApi({
   onEvent: (cb) => {
@@ -56,36 +55,9 @@ installStubApi({
     return () => listeners.delete(cb);
   },
   // What a window opened mid-build gets: the tail so far, in one answer.
-  taskImageBuildLog: async () => ({ log: tail.join('\n') }),
+  taskImageBuildLog: async () => ({ log: replay.log() }),
   resolveRequestRefs: async () => ({}),
 });
-
-function emit(log: string): void {
-  for (const cb of listeners) cb({ name: 'task:image_build', data: { taskId: TASK_ID, log } });
-}
-
-// Replay the recording at `speed`× the rate it printed (1 = real time), pushing
-// snapshots on the orchestrator's own throttle.
-async function play(speed: number, onDone: () => void): Promise<void> {
-  let at = 0;
-  let lastFlush = -Infinity;
-  const now = (): number => at / speed;
-  for (const [ms, line] of BUILD) {
-    await sleep(Math.max(0, (ms - at) / speed));
-    at = ms;
-    tail.push(line);
-    if (tail.length > TAIL_LINES) tail.splice(0, tail.length - TAIL_LINES);
-    if (now() - lastFlush >= FLUSH_MS / speed) {
-      lastFlush = now();
-      emit(tail.join('\n'));
-    }
-  }
-  emit(tail.join('\n'));
-  await sleep(900 / speed);
-  tail = [];
-  emit(''); // the build is over — resetImageBuildLog's last word
-  onDone();
-}
 
 function Harness(): React.ReactElement {
   // 'build' → 'launch' → 'work': ensureContainer's phases as the row reports
@@ -93,11 +65,11 @@ function Harness(): React.ReactElement {
   const [phase, setPhase] = useState<'build' | 'launch' | 'work'>('build');
   const log = useImageBuildLog(TASK_ID, phase === 'build');
   React.useEffect(() => {
-    (window as unknown as { harnessPlay: (speed?: number) => Promise<void> }).harnessPlay = (speed = 1) =>
-      play(speed, () => {
-        setPhase('launch');
-        setTimeout(() => setPhase('work'), 1400 / speed);
-      });
+    (window as unknown as { harnessPlay: (speed?: number) => Promise<void> }).harnessPlay = async (speed = 1) => {
+      await replay.play(speed);
+      setPhase('launch');
+      setTimeout(() => setPhase('work'), 1400 / speed);
+    };
   }, []);
   const status =
     phase === 'build' ? 'Building podman container…' : phase === 'launch' ? 'Launching agent…' : 'Agent is working…';
