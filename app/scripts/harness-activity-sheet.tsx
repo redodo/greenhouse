@@ -9,9 +9,10 @@
 // .convo-timeline), so its open/close morph plays exactly as production.
 //
 // Nothing happens on a timer — the capture script cues it (window.begin lands
-// the live turn's steps, making the peek box appear) and then opens/closes the
-// sheet with real clicks, so frames can be anchored on the animations instead
-// of raced against them.
+// the live turn's steps, making the peek box appear, or with `?arrive` mounts the
+// whole entry with them already in it) and then opens/closes the sheet with real
+// clicks, so frames can be anchored on the animations instead of raced against
+// them.
 //
 // Rendered inside <React.StrictMode>, matching how the real app mounts
 // (main.tsx) — and, as in harness-image-flip.tsx, load-bearing rather than
@@ -64,6 +65,26 @@ const WORKED: ActivityItem[] = [
 // drives.
 const PAIRS = Number(new URLSearchParams(location.search).get('steps') || 9);
 
+// Which way the live activity comes on screen — the question the connector's
+// draw-on exists to answer (see ActivityPeek's `appearing`). Without `?arrive`
+// the peek is already up showing its row alone, and window.begin() lands the
+// turn's first steps: the box *appears* under the row, so the line draws itself
+// on out of the node. With it, window.begin() instead mounts the whole entry with
+// those steps already in it — what opening a request mid-turn does — in one of
+// the two orders RequestDetail really mounts it in, since the timeline waits on
+// the conversation's load while the box waits on the activity's:
+//
+//   arrive=tab   the feed settled long ago, so the peek paints its box and its
+//                steps in one go. This is coming back to the Conversation tab,
+//                and a conversation that loaded after the activity did.
+//   arrive=load  the box paints before the feed settles, which is a conversation
+//                that loaded first: `settled` is false for this peek's first two
+//                frames, exactly as useActivity leaves it.
+//
+// Both are ordinary, and each hid one of the two squiggle bugs
+// scripts/screenshot-connector-draw.sh captures.
+const ARRIVE = new URLSearchParams(location.search).get('arrive');
+
 // What the live turn has done so far: enough steps that the expanded feed
 // genuinely scrolls (a real turn runs hundreds), with the latest thought and
 // tail steps at the end — the part the peek box shows.
@@ -94,8 +115,15 @@ function Harness(): React.ReactElement {
   const [begun, setBegun] = useState(false);
   const [landed, setLanded] = useState(0);
   const [sheetKey, setSheetKey] = useState<string | null>(null);
+  // What useActivity's `ready` does: false until the backfill has painted, two
+  // frames after it lands. Only `arrive=load` starts under it — every other
+  // fixture's feed is one the peek has been watching all along.
+  const [settled, setSettled] = useState(ARRIVE !== 'load');
   const w = window as unknown as { begin: () => void; land: () => void };
-  w.begin = () => setBegun(true);
+  w.begin = () => {
+    setBegun(true);
+    if (!settled) requestAnimationFrame(() => requestAnimationFrame(() => setSettled(true)));
+  };
   w.land = () => setLanded((n) => Math.min(n + 1, LANDING.length));
 
   const liveItems = begun
@@ -205,22 +233,24 @@ function Harness(): React.ReactElement {
                 </div>
               </div>
 
-              <div className="msg-card agent live">
-                <ActivityPeek
-                  items={liveItems}
-                  status="Agent is working…"
-                  spin
-                  tokens={48200}
-                  cached={1200000}
-                  input={5300}
-                  output={12800}
-                  cacheCreation={30100}
-                  cost={0.42}
-                  settled
-                  activityKey="live"
-                  onOpen={() => setSheetKey('live')}
-                />
-              </div>
+              {(begun || !ARRIVE) && (
+                <div className="msg-card agent live">
+                  <ActivityPeek
+                    items={liveItems}
+                    status="Agent is working…"
+                    spin
+                    tokens={48200}
+                    cached={1200000}
+                    input={5300}
+                    output={12800}
+                    cacheCreation={30100}
+                    cost={0.42}
+                    settled={settled}
+                    activityKey="live"
+                    onOpen={() => setSheetKey('live')}
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
