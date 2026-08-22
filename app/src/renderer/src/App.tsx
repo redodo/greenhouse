@@ -936,6 +936,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           return n;
         });
         setSelected((cur) => (cur === data.taskId ? null : cur));
+        lifecycles.current.delete(data.taskId); // nothing left to narrate a change of
       } else if (name === 'project:created') {
         const p = data as Project;
         setProjects((prev) => ({ ...prev, [p.id]: p }));

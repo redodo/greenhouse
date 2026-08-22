@@ -608,6 +608,14 @@ export class Orchestrator extends EventEmitter {
     // A terminal signal (mcp-contract.md §2) ends the turn through this handle
     // without killing the process.
     this.liveSessions = new Map();
+    // taskIds currently being deleted. deleteTask tears the container and the
+    // long-lived claude process down *before* it removes the rows, so a task
+    // deleted mid-turn sees its process die while its row is still there — and
+    // the turn would classify that death as a failed turn (FAILED + narrator +
+    // a flash in the list) a moment before the row disappears. This is the same
+    // "the death is ours, not the agent's" case the ABANDONED branch handles in
+    // runTurn, minus the lifecycle column to read it off. See failTurn.
+    this.deleting = new Set();
     // search key (a projectId, or `task:<id>`) -> AbortController for that
     // tree's in-flight search, so a newer real-time search kills the rg still
     // running for the last one — see searchTree.
@@ -5041,8 +5049,13 @@ export class Orchestrator extends EventEmitter {
   // on a human retry) — but a `side_question` turn never touched the branch, so
   // it must not drag the request out of AWAITING_REVIEW with it: report the
   // failure into that chat instead and leave the task exactly where it was.
+  //
+  // A turn whose task is being deleted fails no request either: the process died
+  // because deleteTask killed it, and the row it would mark FAILED is about to be
+  // erased — so nothing may touch the task (see `this.deleting`).
   failTurn(taskId, turn, why) {
     this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
+    if (this.deleting.has(taskId)) return;
     if (turn.reason === 'side_question') {
       const q = this.sideQuestionForTurn(turn);
       if (q) this.addSideMessage(taskId, q.id, 'agent', `I couldn't answer that — ${why}`, turn.id);
@@ -6117,7 +6130,15 @@ export class Orchestrator extends EventEmitter {
   async deleteTask(taskId) {
     const task = this.getTask(taskId);
     if (!task) return false;
-    await this.destroyTask(taskId);
+    // Before the teardown, so a turn dying under it isn't reported as a failed
+    // request in the moment between the process's death and the row's removal.
+    this.deleting.add(taskId);
+    try {
+      await this.destroyTask(taskId);
+    } catch (e) {
+      this.deleting.delete(taskId);
+      throw e;
+    }
     const threadIds = this.db.prepare(`SELECT id FROM thread WHERE task_id=?`).all(taskId);
     const delComments = this.db.prepare(`DELETE FROM comment WHERE thread_id=?`);
     for (const { id } of threadIds) delComments.run(id);
@@ -6150,6 +6171,7 @@ export class Orchestrator extends EventEmitter {
     }
     this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);
     this.bulkRevs.delete(taskId); // nothing left to withhold a column from
+    this.deleting.delete(taskId); // the row is gone; getTask now guards on its own
     this.emit('task:deleted', { taskId });
     return true;
   }
