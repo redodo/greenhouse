@@ -4533,7 +4533,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   stroke: var(--accent);
   stroke-width: 2.5;
   stroke-linecap: round;
-  stroke-dasharray: 100;
+  /* One dash the length of the whole (normalised) route, and a gap wider than
+     anything the offsets below travel — a plain `100`, whose gap is its own
+     length, brought the pattern's *next* dash back onto the path the moment the
+     first slid off it, and a zero-length dash under a round cap paints as a
+     2.5px dot. That is the blob the retract used to leave behind at the end it
+     had just left. */
+  stroke-dasharray: 100 200;
   animation: connector-draw 520ms var(--m3-emphasized-decelerate) both;
 }
 /* Opening a request whose agent is already working shows the line as it ends up,
@@ -4561,9 +4567,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-sheet .connector-line.retract {
   animation-duration: 180ms;
 }
+/* 101, not 100: the extra unit parks the dash's near cap just past the path's
+   own end rather than exactly on it, so neither keyframe's resting state leaves
+   a round cap sitting on the path with no dash left to cap (see the dasharray
+   above). */
 @keyframes connector-draw {
   from {
-    stroke-dashoffset: 100;
+    stroke-dashoffset: 101;
   }
   to {
     stroke-dashoffset: 0;
@@ -4574,7 +4584,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
     stroke-dashoffset: 0;
   }
   to {
-    stroke-dashoffset: 100;
+    stroke-dashoffset: 101;
   }
 }
 /* The dot that runs the route just before a new step lands in the box. One is
