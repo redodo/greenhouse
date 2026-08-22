@@ -2315,7 +2315,7 @@ const FileDiff = React.memo(function FileDiff({
   return (
     <div
       id={fileDomId(file.path)}
-      className={`file ${viewed ? 'viewed' : ''}`}
+      className={`file ${viewed ? 'viewed' : ''} ${collapsed ? 'collapsed' : ''}`}
       ref={fileElRef}
       onMouseUp={onMouseUp}
     >

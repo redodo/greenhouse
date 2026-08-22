@@ -129,6 +129,9 @@ describe('diff view state', () => {
     // 2. collapse the second file
     await user.click(collapseToggle('src/bar.ts'));
     expect(collapseToggle('src/bar.ts').textContent).toBe('▸');
+    // The fold is on the file element too, which is what lets the stylesheet
+    // drop the header's bottom border so it doesn't double the card's.
+    expect(fileEl('src/bar.ts').classList.contains('collapsed')).toBe(true);
 
     // 3. mark the first file viewed
     await user.click(fileEl('src/foo.ts').querySelector('.viewed-toggle input') as HTMLElement);

@@ -7197,6 +7197,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   top: calc(var(--head-h, 0px) + var(--bar-h, 48px) + var(--search-h, 0px));
   z-index: 10; /* above code lines / + buttons, below the review bar (30) */
 }
+/* Collapsed, the header is the whole card: its bottom border would sit right on
+   top of the card's own, reading as a 2px line. Drop the header's and let the
+   card's border be the one you see. */
+.file.collapsed .file-head {
+  border-bottom: none;
+}
 /* The file path in a diff header opens the whole file in a sheet — a link-shaped
    button so it reads as one, while the header's own `code` styling still
    applies to the path text inside it. */
