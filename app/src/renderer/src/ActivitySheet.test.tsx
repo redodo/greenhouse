@@ -65,6 +65,13 @@ function Fixture({
             </span>
           </button>
           {peek && <button className="activity-peek-box">peek</button>}
+          {peek && (
+            <div className="activity-connector">
+              <svg>
+                <path className="connector-line" d="M26 28 L50 55" />
+              </svg>
+            </div>
+          )}
         </div>
       </div>
       {open && <ActivitySheet items={items} activityKey="live" head={HEAD} onClose={onClose} />}
@@ -137,6 +144,24 @@ describe('ActivitySheet', () => {
     expect(anchor.style.visibility).toBe('');
     unmount();
     expect(anchor.classList.contains('lifted')).toBe(false);
+  });
+
+  it('draws the peek’s squiggle back on as the sheet collapses, not after', async () => {
+    const { container } = renderOpen({ peek: true });
+    const anchor = container.querySelector('.activity-live') as HTMLElement;
+    const line = anchor.querySelector('.connector-line') as SVGPathElement;
+    await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    // the redraw starts with the shrink — while the entry is still lifted and
+    // the sheet's own line still retracting — and runs on the collapse's clock,
+    // so the line is connected by the time the box lands. Its animation is
+    // restarted by hand (it is declared on a class that never changes, so
+    // nothing else would replay it), and `redrawing` suppresses the fade.
+    expect(anchor.classList.contains('lifted')).toBe(true);
+    expect(anchor.classList.contains('redrawing')).toBe(true);
+    expect(line.style.animation).toBe('');
+    expect(line.style.animationDuration).toBe('320ms');
+    line.dispatchEvent(new Event('animationend'));
+    expect(anchor.classList.contains('redrawing')).toBe(false);
   });
 
   it('leaves the arrival animation to the steps that land after it opened', () => {

@@ -1326,6 +1326,40 @@ export function ActivitySheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The peek's own squiggle, drawn on again from the node rather than faded
+  // back in: the sheet's line is retracting into that same node as this leaves
+  // it, so the two read as one line coming home instead of two things happening
+  // to the gutter. It runs on the collapse's own clock (SHEET_DUR, in place of
+  // the draw-on's 520ms), so the line is *connected* the moment the box lands —
+  // starting it here, with the shrink, rather than at unmount is what buys it
+  // the room to be.
+  //
+  // Restarted by hand — clear the animation, force a reflow, hand it back —
+  // because the class it is declared on never changes, so nothing else would
+  // replay it; `redrawing` meanwhile un-hides the line the lift withheld and
+  // drops the fade, so the draw *is* the reveal. A line that never drew itself
+  // on in the first place (`no-anim`: the box was already there when the request
+  // was opened) is left to reappear the way it always has.
+  const redrawPeekLine = (): void => {
+    const el = anchorElRef.current;
+    if (!el || reduce) return;
+    const line = el.querySelector<SVGPathElement>('.connector-line:not(.no-anim)');
+    if (!line) return;
+    el.classList.add('redrawing');
+    line.style.animation = 'none';
+    void line.getBoundingClientRect();
+    line.style.animation = '';
+    line.style.animationDuration = `${SHEET_DUR}ms`;
+    line.addEventListener(
+      'animationend',
+      () => {
+        el.classList.remove('redrawing');
+        line.style.animationDuration = '';
+      },
+      { once: true },
+    );
+  };
+
   // Play the reverse FLIP — the box glides back onto the (possibly changed)
   // peek box, deflating to its height, the header content flies back down
   // onto the row, and the retraced line pulls back into the node — then
@@ -1335,6 +1369,7 @@ export function ActivitySheet({
     closingRef.current = true;
     setClosing(true);
     setMorphed(false);
+    redrawPeekLine();
     const sheet = sheetRef.current;
     const box = boxRef.current;
     const feed = feedRef.current;
