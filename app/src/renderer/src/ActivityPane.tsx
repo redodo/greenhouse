@@ -922,8 +922,10 @@ export function retraceRoute(node: Pt, entry: Pt): { route: Route; view: { w: nu
 // below the sticky header, hugging its content — topped by a full-width
 // header strip holding the same label and tokens/cost/step stats the timeline
 // row shows, with the ✕ at its right end. The row's *node stays put in the
-// timeline* (it is where the activity lives; the rail stays capped at it),
-// and the line is retraced from that node up the gutter into the box's top —
+// timeline* (it is where the activity lives; the rail stays capped at it) —
+// re-painted in the sheet's own layer at the very pixels it already occupies,
+// so the scrim and the retraced line pass behind it rather than over it — and
+// the line is retraced from that node up the gutter into the box's top —
 // so the expanded box still hangs off the same loader, just on a longer
 // tether. `activityKey` names the inline entry this expands from (its
 // `data-activity-key`).
@@ -962,10 +964,13 @@ export function ActivitySheet({
   activityKey: string;
   // Mirrors the collapsed row's own content (see TurnActivity/ActivityPeek
   // above) so the expanded head reads as literally the same text, relocated —
-  // same label and the same tokens/cost/step-count readout. No spinner: the
-  // node kept on the timeline is the open activity's one loading indicator.
+  // same label and the same tokens/cost/step-count readout. No spinner in the
+  // head strip: the node down on the timeline is the open activity's one
+  // loading indicator, and `spin` is what that node is showing (the turn's
+  // loader, or the agent's face once it has finished).
   head: {
     label: React.ReactNode;
+    spin?: boolean;
     tokens: number;
     cached: number;
     input: number;
@@ -999,15 +1004,19 @@ export function ActivitySheet({
   const [opening, setOpening] = useState(true);
   // The inline entry this expanded from. While the sheet is up it is marked
   // `lifted` (see styles.css): its label/stats, peek box and line are
-  // withheld — they have visibly moved into the sheet — but its *node stays*,
-  // holding the activity's place on the timeline (and keeping the rail capped
-  // at it). Unmarked on unmount, whichever way the sheet goes.
+  // withheld — they have visibly moved into the sheet — and so is its node,
+  // which the sheet paints itself, in its own layer and at the same pixels, so
+  // that the activity still holds its place on the timeline (and the rail stays
+  // capped at it) without the scrim over it. Unmarked on unmount, whichever way
+  // the sheet goes.
   const anchorElRef = useRef<HTMLElement | null>(null);
   // The line from the timeline node to the expanded box, measured at open
   // (it depends on where the entry sits on screen) and set when the morph
   // starts, so its draw-on and the box's travel begin together — null until
   // then, and when the entry is gone (nothing to hang off).
-  const [trace, setTrace] = useState<ReturnType<typeof retraceRoute> | null>(null);
+  const [trace, setTrace] = useState<
+    (ReturnType<typeof retraceRoute> & { node: Pt }) | null
+  >(null);
 
   // How many steps this feed opened with: everything below that index is the
   // turn's history rather than an arrival, so it doesn't play .act's entrance
@@ -1214,11 +1223,14 @@ export function ActivitySheet({
     // sheet's own space. Measured here with everything else, but only *shown*
     // when the morph starts (see `play`), so its draw-on keeps its designed
     // relationship to the box instead of running ahead of it.
-    const line = anchorEl
-      ? retraceRoute(
-          { x: m.anchor.left - m.target.left + 26, y: m.anchor.top - m.target.top + 14 },
-          { x: BOX_INDENT, y: ENTRY_BELOW_TOP },
-        )
+    // The node's centre in the sheet's own space — the origin the line is
+    // retraced from, and where the sheet re-paints the node itself (see the
+    // render below).
+    const node = anchorEl
+      ? { x: m.anchor.left - m.target.left + 26, y: m.anchor.top - m.target.top + 14 }
+      : null;
+    const line = node
+      ? { ...retraceRoute(node, { x: BOX_INDENT, y: ENTRY_BELOW_TOP }), node }
       : null;
     if (reduce) {
       // no morph — the entry is simply marked lifted and the sheet is there
@@ -1506,22 +1518,39 @@ export function ActivitySheet({
         onClick={(e) => e.stopPropagation()}
       >
         {trace && (
-          <ActivityConnector
-            key={trace.route.d}
-            route={trace.route}
-            dots={dots}
-            onDotDone={onDotDone}
-            draw
-            retract={closing}
-            view={trace.view}
-            top={trace.top}
-          />
+          <>
+            <ActivityConnector
+              key={trace.route.d}
+              route={trace.route}
+              dots={dots}
+              onDotDone={onDotDone}
+              draw
+              retract={closing}
+              view={trace.view}
+              top={trace.top}
+            />
+            {/* The timeline's own node, re-painted here at exactly the pixels
+                the inline one occupies (which is hidden for as long as the
+                sheet is up — see .activity-live.lifted). Nothing appears to
+                move: what changes is what it paints *over*. Down in the
+                conversation it sat under the scrim, which dimmed the one
+                loading indicator the open activity keeps, and under the line
+                retraced from it, which crossed its face; here it is the
+                topmost thing in the sheet, so both pass behind it. */}
+            <span
+              className="activity-action-node activity-sheet-node"
+              aria-hidden="true"
+              style={{ left: trace.node.x - 14, top: trace.node.y - 14 }}
+            >
+              {head.spin ? <span className="spinner" /> : <AgentIcon />}
+            </span>
+          </>
         )}
         <div className="activity-sheet-box" ref={boxRef}>
           {/* the full-width head the row's content flies into — label left,
               stats right, the ✕ at the strip's right end. No loader of its
-              own: the node down in the timeline is the one loading indicator
-              the open activity keeps. */}
+              own: the node the sheet paints over the timeline (above) is the
+              one loading indicator the open activity keeps. */}
           <div className="activity-head">
             <span className="activity-head-label" ref={headLabelRef}>
               {head.label}

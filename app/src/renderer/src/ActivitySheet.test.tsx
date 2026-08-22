@@ -30,6 +30,7 @@ const ITEMS: ActivityItem[] = [
 
 const HEAD = {
   label: 'Agent is working…',
+  spin: true,
   tokens: 48200,
   cached: 0,
   input: 0,
@@ -138,8 +139,8 @@ describe('ActivitySheet', () => {
   it('lifts the inline entry while open — node kept — and unlifts it on unmount', () => {
     const { container, unmount } = renderOpen({ peek: true });
     const anchor = container.querySelector('.activity-live') as HTMLElement;
-    // `lifted` withholds the label/stats, box and line via CSS; the node stays
-    // visible, holding the activity's place on the timeline
+    // `lifted` withholds the label/stats, box, line and node via CSS — the
+    // node because the sheet paints its own copy of it, above the scrim
     expect(anchor.classList.contains('lifted')).toBe(true);
     expect(anchor.style.visibility).toBe('');
     unmount();
@@ -162,6 +163,22 @@ describe('ActivitySheet', () => {
     expect(line.style.animationDuration).toBe('320ms');
     line.dispatchEvent(new Event('animationend'));
     expect(anchor.classList.contains('redrawing')).toBe(false);
+  });
+
+  it('paints the timeline node itself, above its own retraced line', async () => {
+    const { container } = renderOpen({ peek: true });
+    const sheet = container.querySelector('.activity-sheet')!;
+    await waitFor(() => expect(sheet.querySelector('.activity-sheet-node')).toBeInTheDocument());
+    const node = sheet.querySelector('.activity-sheet-node')!;
+    // the same disc as the row's (.activity-action-node), showing the turn's
+    // loader — and after the connector in the sheet, which is what puts it over
+    // the line as well as over the scrim
+    expect(node.classList.contains('activity-action-node')).toBe(true);
+    expect(node.querySelector('.spinner')).toBeInTheDocument();
+    const kids = [...sheet.children];
+    expect(kids.indexOf(node)).toBeGreaterThan(
+      kids.indexOf(sheet.querySelector('.activity-connector')!),
+    );
   });
 
   it('leaves the arrival animation to the steps that land after it opened', () => {

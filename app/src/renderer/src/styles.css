@@ -4947,6 +4947,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
 }
+/* The timeline node, re-painted in the sheet's layer while the sheet is up (the
+   inline one is hidden meanwhile — see .activity-live.lifted): same disc, same
+   place on screen, but above the scrim that used to dim the open activity's one
+   loading indicator, and above the retraced line (z-index 2) that used to run
+   across its face. Placed by ActivitySheet from the measured anchor, and
+   pointer-transparent with the rest of the sheet — the row underneath is
+   hidden, so there is nothing to click here. */
+.activity-sheet-node {
+  position: absolute;
+  z-index: 4;
+}
 /* The expanded box: the peek box's chrome at the peek box's own 50px indent
    (kept so the retraced line has the gutter to run in; z-index 3 over the
    connector's 2 so the line's tip tucks into its edge, like
@@ -5001,7 +5012,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    hold. */
 .activity-live.lifted .activity-action-main,
 .activity-live.lifted .activity-peek-box,
-.activity-live.lifted .activity-build-log {
+.activity-live.lifted .activity-build-log,
+/* the node included: the sheet paints its own copy of it at the same pixels,
+   above the scrim instead of under it (see .activity-sheet-node) */
+.activity-live.lifted .activity-action-node {
   visibility: hidden;
 }
 /* Two of the entry's pieces are NOT pixel-covered by the landing sheet at the
