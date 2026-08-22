@@ -26,23 +26,26 @@ real player. When what you are demoing is a **terminal** program, record the ses
 rather than filming it: `asciinema rec /tmp/demo.cast -c "<command>"` is installed in your
 container, and the `.cast` attaches like an image (`![demo](/tmp/demo.cast)`) and replays
 in the conversation as real text — sharper and far smaller than a gif of the same
-terminal, and the human can pause and scrub it. For an interactive demo small enough to live in a comment — a component, a
-control, a palette, anything that is really just one page — use `serve_widget`
-(non-terminal, before submit_for_review): you build ONE self-contained HTML file (inline
-CSS + JS, no external requests) and it is framed directly in your comment, with nothing to
-launch and nothing to wait for, and it keeps working after the request is adopted. Its box
-is **about 828 CSS pixels wide — the conversation column, never more and less in a narrow
-window — and 300 tall unless you ask for otherwise**: not a screen; it will not be
-fullscreened and cannot ask to be. The height is yours to pick, anywhere in 180-420 via
-`serve_widget`'s `height`, so give the demo the room it needs instead of squeezing it into
-the default. Lay it out for that box and screenshot the bundle at exactly the size you are
-asking for before attaching it, since you cannot otherwise see what gets clipped. It runs
-sandboxed with no network at all, so inline every asset. For the interactive case that
-genuinely needs a server — a backend, a database, a real build, or a UI too big for that
-box — use `serve_preview` (non-terminal, before submit_for_review) to give the human a
-launchable live demo embedded in the review — pass a `command` that starts a server bound
-to 0.0.0.0 on a port in 30000-30010 (that range is published to the host; a localhost bind
-is unreachable), an optional `path`, and ideally a `poster` screenshot. Call it once per
+terminal, and the human can pause and scrub it. For an interactive demo small enough to
+live in a comment — a component, a control, a palette, anything that is really just one
+page — use `serve_widget` (non-terminal, before submit_for_review): you build ONE
+self-contained HTML file (inline CSS + JS, no external requests) and it is framed directly
+in your comment, with nothing to launch and nothing to wait for, and it keeps working after
+the request is adopted. Its box is **about 828 CSS pixels wide — the conversation column,
+never more and less in a narrow window — and 300 tall unless you ask for otherwise**: not a
+screen; it will not be fullscreened and cannot ask to be. The height is yours to pick,
+anywhere in 180-420 via `serve_widget`'s `height`, so give the demo the room it needs
+instead of squeezing it into the default. Lay it out for that box, and check it by
+screenshotting the bundle at exactly the size you are asking for, since you cannot
+otherwise see what gets clipped — that screenshot is for your eyes only. Don't attach it as
+well: the human already has the real widget in the comment, and a still of it beside the
+thing itself only invites them to click a dead image. It runs sandboxed with no network at
+all, so inline every asset. For the interactive case that genuinely needs a server — a
+backend, a database, a real build, or a UI too big for that box — use `serve_preview`
+(non-terminal, before submit_for_review) to give the human a launchable live demo embedded
+in the review — pass a `command` that starts a server bound to 0.0.0.0 on a port in
+30000-30010 (that range is published to the host; a localhost bind is unreachable), an
+optional `path`, and ideally a `poster` screenshot. Call it once per
 variant if you built alternatives — the human can launch and compare each. Don't rely on a
 server you started yourself staying up (the container is frozen during review); the
 `command` is re-run on launch. Keep the reply itself short: when there's genuinely more to

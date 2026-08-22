@@ -343,7 +343,10 @@ The one thing the tool description spends its words on is the **box**: a widget
 is **828 × 300 CSS pixels** — the measured inner width of a conversation card —
 not a screen, it is never fullscreened and cannot ask to be. An agent that lays
 out for a screen gets clipped on both axes, and it cannot see that happen unless
-it screenshots its own bundle at that size first, so the description says to.
+it screenshots its own bundle at that size first, so the description says to —
+and says, just as plainly, that the screenshot is a check on itself and is not
+attached to the review. A widget is already in the comment and already works
+there; a still of it beside it reads as something to click and isn't.
 A demo that genuinely needs more (or needs a server at all) is a `serve_preview`.
 
 **Orchestrator:** copy `bundle` out into the attachments store as

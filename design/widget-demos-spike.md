@@ -444,8 +444,14 @@ Three things worth recording that the spike didn't predict:
   so a bundle should reflow rather than pin itself to a number. The mechanism
   did not change; only what an agent is told about it.
 
+- **The self-check screenshot read as an artifact to attach.** Both places said
+  to screenshot the bundle "before attaching it", and agents attached the
+  screenshot too — next to a widget the human can actually use, so the still
+  invited a click that does nothing. Neither place said the screenshot was only
+  for the agent's own eyes; both now do, and say not to attach it.
+
 Still not done, and still worth doing separately: **the agent cannot see its own
-widget**. The tool description tells it to screenshot the bundle at 828 × 300
-before attaching, which works but is manual. A `.greenhouse`-provided helper that
+widget**. The tool description tells it to screenshot the bundle at 828 × 300 as
+a check on itself, which works but is manual. A `.greenhouse`-provided helper that
 does it in one call would remove the last way to ship a clipped demo without
 noticing.

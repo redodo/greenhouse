@@ -714,8 +714,11 @@ const TOOLS = [
       `you choose, anywhere in ${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX} — pass \`height\` for ` +
       'the room your demo actually needs rather than squeezing it into the default. Lay it out ' +
       'for that box: one control cluster, one result area, no sidebars, no fixed-width columns, ' +
-      'no app chrome — and screenshot the bundle at exactly the width and the height you are ' +
-      'asking for before attaching it, since you otherwise cannot see what gets clipped. If it ' +
+      'no app chrome — and check it by screenshotting the bundle at exactly the width and the ' +
+      'height you are asking for, since you otherwise cannot see what gets clipped. That ' +
+      'screenshot is for your own eyes: do NOT attach it to the review as well. The human can ' +
+      'already use the real widget in the comment, and a still of it beside it only invites ' +
+      'them to click a dead image. If it ' +
       `genuinely does not fit in ${WIDGET_WIDTH_PX} × ${WIDGET_HEIGHT_MAX}, use serve_preview ` +
       'instead rather than adding scrollbars. It runs sandboxed with NO network of any kind ' +
       '(no fetch, no external images/fonts) and no access to Greenhouse — inline every asset, ' +
