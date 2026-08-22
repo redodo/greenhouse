@@ -316,7 +316,6 @@ const RichTextArea = forwardRef<
       aria-multiline="true"
       aria-label={placeholder}
       data-placeholder={placeholder ?? ''}
-      spellCheck
       onInput={emit}
       onKeyDown={onKeyDown}
       onPaste={onPaste}

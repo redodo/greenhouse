@@ -511,6 +511,15 @@ interface MainWindowState {
   isMinimized: boolean;
 }
 
+// Every window gets these. `spellcheck: false` keeps Chromium from marking up
+// prose typed into a request, a comment or any other field with red squiggles
+// (paired with the empty spellchecker language list set in whenReady, below).
+const WEB_PREFERENCES: Electron.WebPreferences = {
+  preload: join(__dirname, '../preload/index.js'),
+  sandbox: false,
+  spellcheck: false,
+};
+
 const mainWindowStateFile = (): string => path.join(app.getPath('userData'), 'window-state.json');
 
 // Best-effort: a missing/corrupt file (first launch, or an older app version)
@@ -568,7 +577,7 @@ function createWindow(): void {
     minHeight: 300,
     title: 'Greenhouse',
     icon,
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false },
+    webPreferences: WEB_PREFERENCES,
   });
   if (saved?.isMaximized) mainWin.maximize();
   else if (saved?.isMinimized) mainWin.minimize();
@@ -609,7 +618,7 @@ function spawnWindow(
     show: false,
     icon,
     useContentSize: opts.contentSize,
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false },
+    webPreferences: WEB_PREFERENCES,
   };
   if (opts.centerOnMain && mainWin) {
     const b = mainWin.getBounds();
@@ -750,6 +759,13 @@ app.whenReady().then(async () => {
   }
 
   Menu.setApplicationMenu(null); // hide the default File/Edit/View… menu
+
+  // The other half of switching spell checking off (see WEB_PREFERENCES): with
+  // no languages to check against, Chromium never fetches its ~450 KB hunspell
+  // dictionary into userData at startup, which it otherwise does regardless of
+  // any window's `spellcheck` flag. No-op on macOS, which uses the OS
+  // spellchecker and downloads nothing.
+  session.defaultSession.setSpellCheckerLanguages([]);
 
   // macOS ignores the per-window `icon` option (the dock/app icon comes from the
   // bundle), so set it explicitly for dev/unpackaged runs.
