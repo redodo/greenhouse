@@ -122,6 +122,7 @@ function Harness(): React.ReactElement {
               items={phase === 'work' ? STEPS : []}
               status={status}
               spin
+              building={phase === 'build'}
               buildLog={log}
               tokens={phase === 'work' ? 8420 : 0}
               cost={phase === 'work' ? 0.06 : 0}

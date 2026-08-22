@@ -128,4 +128,38 @@ describe('the live activity row', () => {
     );
     expect(box()).toBeNull();
   });
+
+  // The build gets its own loading indicator in the node — a cog turning in a
+  // dashed rim (BuildCog) — in place of the general-purpose one every other kind
+  // of waiting shows. The node stands its own solid border down while it is up,
+  // because the cog's dashed ring is drawn where that border was.
+  it('turns a cog in the node while the image is being built', () => {
+    installApi();
+    const { container } = render(
+      <ActivityPeek
+        items={[]}
+        status="Building podman container…"
+        spin
+        building
+        activityKey="live"
+        onOpen={() => {}}
+      />,
+    );
+    expect(container.querySelector('.build-cog')).toBeTruthy();
+    expect(container.querySelector('.activity-action-node')?.classList.contains('building')).toBe(true);
+    // and the general-purpose one isn't also in there
+    expect(container.querySelector('.activity-action-node .spinner')).toBeNull();
+  });
+
+  it('hands the node back to the ordinary loader once the build is over', () => {
+    installApi();
+    const { container } = render(
+      <ActivityPeek items={[]} status="Launching agent…" spin activityKey="live" onOpen={() => {}} />,
+    );
+    expect(container.querySelector('.build-cog')).toBeNull();
+    expect(container.querySelector('.activity-action-node .spinner')).toBeTruthy();
+    expect(container.querySelector('.activity-action-node')?.classList.contains('building')).toBe(
+      false,
+    );
+  });
 });

@@ -954,7 +954,8 @@ export default function RequestDetail({
   const { items: activity, ready: activityReady } = useActivity(task.id);
   // Empty unless this turn is waiting on a container image build, in which case
   // it's that build's output so far (shown under the live row below).
-  const buildLog = useImageBuildLog(task.id, buildingImage(task));
+  const building = buildingImage(task);
+  const buildLog = useImageBuildLog(task.id, building);
   const {
     messages,
     previews,
@@ -1350,9 +1351,11 @@ export default function RequestDetail({
   // it reads as that row's content relocated (see ActivitySheet).
   const sheetHead: {
     label: React.ReactNode;
-    // what the timeline node the sheet re-paints is showing — the turn's
-    // loader while it runs, the agent's face once it's a finished turn
+    // what the timeline node the sheet re-paints is showing — the build's cog
+    // while podman is building the image, the turn's loader while the agent
+    // runs, the agent's face once it's a finished turn
     spin: boolean;
+    building: boolean;
     tokens: number;
     cached: number;
     input: number;
@@ -1366,6 +1369,7 @@ export default function RequestDetail({
         ? {
             label: status.label,
             spin: status.spin,
+            building,
             tokens: task.current_turn_tokens_used ?? 0,
             cached: task.current_turn_cache_read_tokens ?? 0,
             input: task.current_turn_input_tokens ?? 0,
@@ -1377,6 +1381,7 @@ export default function RequestDetail({
           ? {
               label: <WorkedLabel durationMs={openEntry.durationMs} />,
               spin: false,
+              building: false,
               tokens: openEntry.tokens,
               cached: openEntry.cached,
               input: openEntry.input,
@@ -1690,6 +1695,7 @@ export default function RequestDetail({
                         items={looseActivity}
                         status={status.label}
                         spin={status.spin}
+                        building={building}
                         buildLog={buildLog}
                         tokens={task.current_turn_tokens_used ?? 0}
                         cached={task.current_turn_cache_read_tokens ?? 0}

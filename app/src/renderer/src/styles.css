@@ -4431,6 +4431,26 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-action:hover .activity-action-node {
   border-color: var(--accent);
 }
+/* …while the container image is being built, the node is not the agent's node at
+   all. It drops the orange activity chrome above for the *log box's* chrome —
+   that box's own fill, and everything drawn in it (the cog and its dashed rim,
+   both currentColor: see BuildCog in icons.tsx) in the one grey that box's
+   border is — because what it stands for is podman's output rather than the
+   agent's steps, the same call .activity-build-log makes further down. The rim
+   IS the cog's dashed ring, drawn at exactly the radius the border it replaces
+   occupies; `border-style: none` rather than a transparent colour, so the 28px
+   box becomes all content and the 28px <svg> fills it, and so the hover rule
+   above — which only sets a colour — can't bring a second solid ring back
+   outside the dashed one. Hover instead lifts the whole glyph a step brighter,
+   which is the affordance that solid border used to carry. */
+.activity-action-node.building {
+  border-style: none;
+  background: var(--code-bg);
+  color: var(--border);
+}
+.activity-action:hover .activity-action-node.building {
+  color: var(--muted);
+}
 /* the description with the stats sitting directly beside it (not pushed to the
    far edge), each separated by a gap rather than a divider — see .peek-open */
 .activity-action-main {
@@ -4465,6 +4485,54 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-action-node .spinner {
   margin: 0;
   color: var(--accent);
+}
+/* The build's loader (BuildCog): a cog turning inside a dashed rim. It fills the
+   whole node rather than sitting in it like the other two glyphs, because the rim
+   is its outer element — hence the node standing its own border down above. */
+.build-cog {
+  flex: none;
+}
+/* The rim: 15 dashes evenly round the circle (r=13.2 → C=82.94, so a period of
+   5.529 divides it exactly and the pattern closes with no short dash at the
+   seam). Same colour as the log box's own border, and the weight the build's
+   dashed line down to that box is drawn at too (.connector-line.dashed): the
+   three of them are one piece of chrome, so they are one weight. */
+.build-cog-ring {
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-dasharray: 2.8 2.729;
+}
+/* The cog. Filled *and* stroked in the one colour with a round linejoin, which
+   is what rounds its teeth off (the path itself has square corners). It turns
+   one tooth per beat — 8 teeth, so 45° a step — on the same M3 emphasized
+   easing every other loader in the app moves on, so each step snaps and settles
+   the way the morphing indicator's do rather than sweeping round at a constant
+   rate. A cog that turns *by teeth* is the point: it reads as machinery. */
+.build-cog-teeth {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  transform-box: view-box;
+  transform-origin: 14px 14px;
+  animation: cog-turn 3.6s var(--m3-emphasized) infinite;
+}
+@keyframes cog-turn {
+  0% { rotate: 0deg; }
+  12.5% { rotate: 45deg; }
+  25% { rotate: 90deg; }
+  37.5% { rotate: 135deg; }
+  50% { rotate: 180deg; }
+  62.5% { rotate: 225deg; }
+  75% { rotate: 270deg; }
+  87.5% { rotate: 315deg; }
+  100% { rotate: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* the cog stays a cog, it just stops turning */
+  .build-cog-teeth {
+    animation: none;
+  }
 }
 /* the live peek box under the working row, in the same orange box chrome as
    the activity chrome elsewhere. Indented to line up under the row's label
@@ -4541,6 +4609,37 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      had just left. */
   stroke-dasharray: 100 200;
   animation: connector-draw 520ms var(--m3-emphasized-decelerate) both;
+}
+/* The build's line is the same one stroke, seen through a window of dashes (see
+   ActivityConnector's `dashed`) — so it still draws itself on out of the node
+   exactly as a squiggle does, and the retract and `no-anim` above still apply to
+   it unchanged; all this does is decide which parts of it are painted. Butt caps
+   on the mask, or each dash's window would grow by its own width at both ends
+   and the gaps would close up.
+   The pattern is in the path's own normalised units (pathLength=100), which is
+   how it comes to six dashes and five gaps *exactly*: a dash lands flush on the
+   node's rim at one end and tucks under the box's edge at the other, rather than
+   the route's real length happening to run out mid-gap and the line stopping a
+   couple of px short of the box it is pointing at. 4.5:3.5 is the ratio; the
+   numbers are that ratio scaled so 6 dashes + 5 gaps make the whole 100. Longer
+   dashes than the ring's around the cog above, because a line is read along its
+   length and a rim around its circumference. */
+.connector-dashes {
+  fill: none;
+  /* just a window: wide enough to clear the stroke it is cut out of whatever
+     that stroke's weight, since only its length along the path is the pattern */
+  stroke-width: 6;
+  stroke-linecap: butt;
+  stroke-dasharray: 10.112 7.865;
+}
+/* …and it is drawn in the log box's grey at the weight of the rim round the cog
+   (1.5px, see .build-cog-ring), rather than in the accent at the 2.5px every
+   other route gets, for the same reason the node above is grey: the line, that
+   rim and the box's own border are the one piece of chrome, and none of it is
+   the agent's. */
+.connector-line.dashed {
+  stroke: var(--border);
+  stroke-width: 1.5;
 }
 /* Opening a request whose agent is already working shows the line as it ends up,
    with no draw-on: the box didn't appear, you arrived at it (ActivityConnector's

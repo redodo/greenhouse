@@ -443,18 +443,21 @@ function fit(walked: Pt[]): Pt[] {
   }));
 }
 
+// A coordinate as a path string writes it: a tenth of a px, which is finer than
+// anything a 2.5px stroke can show and keeps a route's `d` readable.
+const r1 = (n: number): string => String(Math.round(n * 10) / 10);
+
 // Catmull-Rom through the walk's points as cubic segments — the walk is dense and
 // smooth already, so this just rounds its corners off.
 function toPath(pts: Pt[]): string {
   const at = (i: number): Pt => pts[Math.min(Math.max(i, 0), pts.length - 1)];
-  const r = (n: number): string => String(Math.round(n * 10) / 10);
-  let d = `M${r(pts[0].x)} ${r(pts[0].y)}`;
+  let d = `M${r1(pts[0].x)} ${r1(pts[0].y)}`;
   for (let i = 0; i + 1 < pts.length; i++) {
     const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
     d +=
-      ` C${r(p1.x + (p2.x - p0.x) / 6)} ${r(p1.y + (p2.y - p0.y) / 6)}` +
-      ` ${r(p2.x - (p3.x - p1.x) / 6)} ${r(p2.y - (p3.y - p1.y) / 6)}` +
-      ` ${r(p2.x)} ${r(p2.y)}`;
+      ` C${r1(p1.x + (p2.x - p0.x) / 6)} ${r1(p1.y + (p2.y - p0.y) / 6)}` +
+      ` ${r1(p2.x - (p3.x - p1.x) / 6)} ${r1(p2.y - (p3.y - p1.y) / 6)}` +
+      ` ${r1(p2.x)} ${r1(p2.y)}`;
   }
   return d;
 }
@@ -501,6 +504,54 @@ export const FALLBACK: Route = {
 };
 
 export type Route = { d: string; length: number };
+
+// The line a *build* gets, in place of a generated one. While podman assembles
+// the image the agent will work in there are no steps yet, so what hangs off the
+// node is the build's own log box (see ActivityPeek) — and a doodle is the wrong
+// register for it: the squiggle is the agent's, and this wait is machinery. So it
+// is fixed rather than drawn from the dice, and it is painted through a mask of
+// dashes (.connector-dashes), saying the same thing the cog in the node says.
+//
+// The shape is one elbow: straight down out of the node's rim, a quarter-round
+// corner, straight into the log box's left edge. Its two ends are PATH_START and
+// PATH_END unchanged, so whichever of the two boxes is on screen the line
+// attaches in exactly the same two places. Written out as cubics (the straight
+// runs included, with their controls spaced along them) because `samplePath`
+// reads nothing else, and the length below comes from it.
+//
+// `vet` deliberately doesn't apply: its rules are what keep a *doodle* from
+// looking like a mistake (long enough to have wandered, no self-crossing tighter
+// than a loop) and this is a drawn elbow, well under the length floor every
+// generated route has to clear.
+export const BUILD_CORNER = 12; // px — the radius of that one corner
+
+// A straight run as a cubic: the two controls spaced evenly along it, which is
+// the same segment a line would be.
+const straight = (from: Pt, to: Pt): string =>
+  ` C${r1(from.x + (to.x - from.x) / 3)} ${r1(from.y + (to.y - from.y) / 3)}` +
+  ` ${r1(from.x + ((to.x - from.x) * 2) / 3)} ${r1(from.y + ((to.y - from.y) * 2) / 3)}` +
+  ` ${r1(to.x)} ${r1(to.y)}`;
+
+// The elbow, built from the same two endpoints every route has. `ARC` is the
+// constant that makes one cubic a quarter circle: put each control that far
+// along the tangent at its own end and the curve is a circle to within a
+// thousandth of its radius.
+const ARC = 0.5523;
+const BUILD_D = ((): string => {
+  const bend = { x: PATH_START.x, y: PATH_END.y - BUILD_CORNER }; // the drop ends
+  const flat = { x: PATH_START.x + BUILD_CORNER, y: PATH_END.y }; // the run begins
+  return (
+    `M${r1(PATH_START.x)} ${r1(PATH_START.y)}` +
+    straight(PATH_START, bend) +
+    ` C${r1(bend.x)} ${r1(bend.y + ARC * BUILD_CORNER)}` +
+    ` ${r1(flat.x - ARC * BUILD_CORNER)} ${r1(flat.y)} ${r1(flat.x)} ${r1(flat.y)}` +
+    straight(flat, PATH_END)
+  );
+})();
+export const BUILD_ROUTE: Route = {
+  d: BUILD_D,
+  length: polylineLength(samplePath(BUILD_D)),
+};
 
 // The line for one turn. `key` (a turn id) seeds it, so it holds for that turn and
 // differs for every other one. Its length rides along because the dot that

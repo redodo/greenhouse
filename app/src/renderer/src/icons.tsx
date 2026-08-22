@@ -891,6 +891,45 @@ export function AgentIcon(props: { className?: string }): React.ReactElement {
   );
 }
 
+// The loading indicator a request shows while podman is building the container
+// image its agent will work in (see agent-status.ts's buildingImage, and
+// ActivityPane's ActivityRow, which shows this in the node in place of the
+// general-purpose .spinner): a cog, which turns tooth by tooth, inside a dashed
+// ring that stands where the node's own rim would be. The build is the one wait
+// that is about machinery rather than about the agent thinking, and the dashes
+// say the same thing the image itself does — this isn't assembled yet. Both
+// shapes are currentColor, which the node sets to the grey the build log box's
+// border is drawn in rather than to the agent's orange accent (see
+// .activity-action-node.building).
+//
+// Drawn to fill the whole 28px node (viewBox and render size are both 28, and
+// the node drops its own border while this is up, see .activity-action-node.building),
+// so the ring lands exactly where that border was. The cog is filled *and*
+// stroked in one colour with a round linejoin, which is what rounds its teeth
+// off — cheaper than fitting a fillet to every corner, and the same shape.
+// The cog is its own element, separate from the rim: only the cog turns.
+export function BuildCog(): React.ReactElement {
+  return (
+    <svg
+      className="build-cog"
+      viewBox="0 0 28 28"
+      width="28"
+      height="28"
+      aria-hidden="true"
+    >
+      {/* the dashed rim: 15 dashes round the circle, whose period divides its
+          circumference exactly, so the pattern closes with no short dash at the
+          seam (the arithmetic is in .build-cog-ring, which holds the pattern) */}
+      <circle className="build-cog-ring" cx="14" cy="14" r="13.2" fill="none" />
+      <path
+        className="build-cog-teeth"
+        fillRule="evenodd"
+        d="M20.82 12.92 A6.9 6.9 0 0 1 20.82 15.08 L18.76 15.14 A4.9 4.9 0 0 1 18.18 16.56 L19.58 18.06 A6.9 6.9 0 0 1 18.06 19.58 L16.56 18.18 A4.9 4.9 0 0 1 15.14 18.76 L15.08 20.82 A6.9 6.9 0 0 1 12.92 20.82 L12.86 18.76 A4.9 4.9 0 0 1 11.44 18.18 L9.94 19.58 A6.9 6.9 0 0 1 8.42 18.06 L9.82 16.56 A4.9 4.9 0 0 1 9.24 15.14 L7.18 15.08 A6.9 6.9 0 0 1 7.18 12.92 L9.24 12.86 A4.9 4.9 0 0 1 9.82 11.44 L8.42 9.94 A6.9 6.9 0 0 1 9.94 8.42 L11.44 9.82 A4.9 4.9 0 0 1 12.86 9.24 L12.92 7.18 A6.9 6.9 0 0 1 15.08 7.18 L15.14 9.24 A4.9 4.9 0 0 1 16.56 9.82 L18.06 8.42 A6.9 6.9 0 0 1 19.58 9.94 L18.18 11.44 A4.9 4.9 0 0 1 18.76 12.86 L20.82 12.92 Z M10.05 14 a3.95 3.95 0 1 0 7.9 0 a3.95 3.95 0 1 0 -7.9 0 Z"
+      />
+    </svg>
+  );
+}
+
 // Wipe the project chalkboard clean (Chalkboard.tsx): a felt duster mid-sweep,
 // angled across the board with chalk dust coming off its trailing corner.
 export function WipeIcon(): React.ReactElement {

@@ -1,5 +1,13 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { VIEW, connectorPath, polylineLength, samplePath, type Pt, type Route } from './connector-path';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  BUILD_ROUTE,
+  VIEW,
+  connectorPath,
+  polylineLength,
+  samplePath,
+  type Pt,
+  type Route,
+} from './connector-path';
 import type { ActivityItem, TaskImageBuild } from './env';
 import { Markdown } from './markdown';
 import {
@@ -8,6 +16,7 @@ import {
   ResultActivityIcon,
   DoneActivityIcon,
   AgentIcon,
+  BuildCog,
   FileImageIcon,
 } from './icons';
 import { BuildLog } from './build-log';
@@ -331,6 +340,7 @@ function ActivityConnector({
   dots,
   onDotDone,
   draw,
+  dashed = false,
   retract = false,
   view = VIEW,
   top = 0,
@@ -339,6 +349,14 @@ function ActivityConnector({
   dots: number[];
   onDotDone: (id: number) => void;
   draw: boolean;
+  // Break the stroke into dashes — the fixed elbow a build gets (BUILD_ROUTE),
+  // as against the generated squiggle the agent's own steps get. The dashes are
+  // a *mask* over the same one stroke (.connector-dashes) rather than its own
+  // dash pattern, which is what leaves the draw-on above (and the retract below,
+  // and `no-anim`, all three of which *are* that pattern) working exactly as
+  // they do for every other route: the line still grows out of the node, it is
+  // just seen through a window.
+  dashed?: boolean;
   // Play the draw-on backwards (the line pulls back into the node) — the
   // expanded sheet's close (see ActivitySheet, whose retraced line this ends).
   retract?: boolean;
@@ -352,6 +370,9 @@ function ActivityConnector({
 }): React.ReactElement {
   const [drawOn] = useState(draw);
   const [drawn, setDrawn] = useState(!draw);
+  // One mask per connector on the page: useId is unique per instance, minus its
+  // colons, which a fragment reference can't carry.
+  const maskId = `connector-dashes-${useId().replace(/:/g, '')}`;
   return (
     <div
       className="activity-connector"
@@ -368,12 +389,23 @@ function ActivityConnector({
       {/* sized from the route's own room rather than from a number in the
           stylesheet, so opening that box up can't leave the <svg> clipping it */}
       <svg width={view.w} height={view.h} viewBox={`0 0 ${view.w} ${view.h}`} fill="none">
+        {dashed && (
+          <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width={view.w} height={view.h}>
+            {/* the window the dashes are seen through: the same route, stroked
+                in white on the mask's black, with the dash pattern on it. Same
+                pathLength as the line, so .connector-dashes can say its pattern
+                as a share of the route and land a dash on each end of it
+                whatever the route's real length is. */}
+            <path className="connector-dashes" d={route.d} pathLength={100} stroke="#fff" />
+          </mask>
+        )}
         {/* pathLength normalises every route to 100 units so one dash pair in
             CSS draws them all, however long the route actually is */}
         <path
-          className={`connector-line ${drawOn ? '' : 'no-anim'} ${retract ? 'retract' : ''}`}
+          className={`connector-line ${dashed ? 'dashed' : ''} ${drawOn ? '' : 'no-anim'} ${retract ? 'retract' : ''}`}
           d={route.d}
           pathLength={100}
+          mask={dashed ? `url(#${maskId})` : undefined}
           onAnimationEnd={() => setDrawn(true)}
         />
       </svg>
@@ -572,6 +604,25 @@ function ActivityStats({
   );
 }
 
+// What sits in the activity's node disc, in one place because two of them are
+// painted: the one on the timeline row (ActivityRow, below) and the copy the
+// expanded sheet paints over it at the same pixels (ActivitySheet). They have to
+// agree glyph for glyph, or opening the sheet would swap the loader under you.
+//
+// Three states, most specific first: the container image is being built (the
+// cog), the agent is at work (the general-purpose morphing indicator), the turn
+// is over (the agent's face).
+function ActivityNodeFace({
+  spin,
+  building,
+}: {
+  spin?: boolean;
+  building?: boolean;
+}): React.ReactElement {
+  if (building) return <BuildCog />;
+  return spin ? <span className="spinner" /> : <AgentIcon />;
+}
+
 // The agent's node + one-line label + stats readout, rendered as a compact
 // GitHub-style timeline row like a rebase action (see RequestDetail's
 // TimelineAction) rather than a bordered card: an orange agent node on the
@@ -581,6 +632,7 @@ function ActivityStats({
 function ActivityRow({
   label,
   spin = false,
+  building = false,
   tokens = 0,
   cached = 0,
   input = 0,
@@ -592,6 +644,9 @@ function ActivityRow({
 }: {
   label: React.ReactNode;
   spin?: boolean;
+  // The turn is waiting on `podman build` rather than on the agent
+  // (agent-status.ts's buildingImage), which gets its own loader: see BuildCog.
+  building?: boolean;
   tokens?: number;
   cached?: number;
   input?: number;
@@ -603,10 +658,11 @@ function ActivityRow({
 }): React.ReactElement {
   return (
     <button className="activity-action" onClick={onOpen}>
-      {/* the node holds the loading indicator while the turn is running, and
-          the agent face once it's done */}
-      <span className="activity-action-node" aria-hidden="true">
-        {spin ? <span className="spinner" /> : <AgentIcon />}
+      {/* the node holds the loading indicator while the turn is running — the
+          cog while the container image is being built, the general-purpose one
+          once the agent itself is at work — and the agent face once it's done */}
+      <span className={`activity-action-node ${building ? 'building' : ''}`} aria-hidden="true">
+        <ActivityNodeFace spin={spin} building={building} />
       </span>
       <span className="activity-action-main">
         <span className="activity-action-label">{label}</span>
@@ -708,6 +764,7 @@ export function ActivityPeek({
   items,
   status,
   spin,
+  building = false,
   buildLog = '',
   tokens = 0,
   cached = 0,
@@ -722,6 +779,10 @@ export function ActivityPeek({
   items: ActivityItem[];
   status: string;
   spin: boolean;
+  // Whether that turn is waiting on `podman build` rather than on the agent
+  // (agent-status.ts's buildingImage) — which is the whole of what the build's
+  // own loader and its own connector line key off (BuildCog, BUILD_ROUTE).
+  building?: boolean;
   // The image build the turn is waiting on, if it is waiting on one
   // (useImageBuildLog): shown under the row in place of the steps there aren't
   // any of yet, so "Building podman container…" says what the build is doing.
@@ -800,6 +861,7 @@ export function ActivityPeek({
       <ActivityRow
         label={status}
         spin={spin}
+        building={building}
         tokens={tokens}
         cached={cached}
         input={input}
@@ -811,9 +873,21 @@ export function ActivityPeek({
       />
       {/* Before the agent is engaged there are no steps, and the one wait long
           enough to need saying more than "Building podman container…" is the
-          build itself — so it gets the row's box, printing as it goes. */}
+          build itself — so it gets the row's box, printing as it goes, hanging
+          off the node on the build's own line (BUILD_ROUTE: the fixed dashed
+          elbow, not a squiggle — this wait isn't the agent's). No dots on it:
+          nothing is being delivered down it, the box fills itself. */}
       {buildLog && (
-        <BuildLog text={buildLog} className="activity-build-log" label="Container image build log" />
+        <>
+          <ActivityConnector
+            route={BUILD_ROUTE}
+            dots={[]}
+            onDotDone={() => {}}
+            draw={settled}
+            dashed
+          />
+          <BuildLog text={buildLog} className="activity-build-log" label="Container image build log" />
+        </>
       )}
       {/* Only shown once there are steps to peek at — states with no activity
           (building the image, launching, paused) show just the row above. */}
@@ -984,11 +1058,12 @@ export function ActivitySheet({
   // above) so the expanded head reads as literally the same text, relocated —
   // same label and the same tokens/cost/step-count readout. No spinner in the
   // head strip: the node down on the timeline is the open activity's one
-  // loading indicator, and `spin` is what that node is showing (the turn's
-  // loader, or the agent's face once it has finished).
+  // loading indicator, and `spin`/`building` are what that node is showing (the
+  // build's cog, the turn's loader, or the agent's face once it has finished).
   head: {
     label: React.ReactNode;
     spin?: boolean;
+    building?: boolean;
     tokens: number;
     cached: number;
     input: number;
@@ -1568,11 +1643,11 @@ export function ActivitySheet({
                 retraced from it, which crossed its face; here it is the
                 topmost thing in the sheet, so both pass behind it. */}
             <span
-              className="activity-action-node activity-sheet-node"
+              className={`activity-action-node activity-sheet-node ${head.building ? 'building' : ''}`}
               aria-hidden="true"
               style={{ left: trace.node.x - 14, top: trace.node.y - 14 }}
             >
-              {head.spin ? <span className="spinner" /> : <AgentIcon />}
+              <ActivityNodeFace spin={head.spin} building={head.building} />
             </span>
           </>
         )}

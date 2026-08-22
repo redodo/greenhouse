@@ -5,6 +5,8 @@ import { ActivityPeek } from './ActivityPane';
 import type { Pt, Route } from './connector-path';
 import {
   BOUNDS,
+  BUILD_CORNER,
+  BUILD_ROUTE,
   END_DIR,
   FALLBACK,
   MAX_CROSSINGS,
@@ -225,5 +227,65 @@ describe('the activity peek box', () => {
       />,
     );
     expect(draws(opened.container)).toBe(true);
+  });
+});
+
+// The build's line is the one that isn't generated: while podman assembles the
+// image there are no steps to deliver, so the log box hangs off a fixed dashed
+// elbow instead of a doodle. What's worth holding it to is that it still joins
+// the same two things a doodle joins, and that it reads as drawn rather than as a
+// route that came out short.
+describe("the build's own line", () => {
+  const pts = samplePath(BUILD_ROUTE.d);
+
+  it('attaches exactly where a generated route attaches', () => {
+    expect(pts[0]).toEqual(PATH_START);
+    expect(pts[pts.length - 1]).toEqual(PATH_END);
+  });
+
+  it('is not a route the generator could have come up with', () => {
+    expect(fuzz.filter((f) => f.route.d === BUILD_ROUTE.d).map((f) => f.seed)).toEqual([]);
+  });
+
+  it('bends once, wide, and never leaves the gutter', () => {
+    // one corner, and it is the corner it says it is (the elbow's two runs are
+    // straight, so nothing else can be the tightest bend on it)
+    expect(tightestBend(pts)).toBeGreaterThan(BUILD_CORNER - 1);
+    expect(loopAreas(pts)).toEqual([]);
+    const out = pts.filter(
+      (p) => p.x < BOUNDS.minX || p.x > BOUNDS.maxX || p.y < BOUNDS.minY || p.y > BOUNDS.maxY,
+    );
+    expect(out).toEqual([]);
+  });
+
+  it('is what a build log box hangs off — dashed, and with no dots on it', () => {
+    const c = render(
+      <ActivityPeek
+        items={[]}
+        status="Building podman container…"
+        spin
+        building
+        buildLog="STEP 2/9: RUN apt-get install -y ripgrep"
+        settled
+        onOpen={() => {}}
+      />,
+    ).container;
+    expect(lineOf(c)).toBe(BUILD_ROUTE.d);
+    // the dashes are a mask over that same one stroke, not a second line, and
+    // the class is what puts it in the log box's grey instead of the accent
+    const line = c.querySelector('.connector-line');
+    expect(line?.classList.contains('dashed')).toBe(true);
+    expect(line?.getAttribute('mask')).toContain('url(#');
+    expect(c.querySelector('.connector-dashes')?.getAttribute('d')).toBe(BUILD_ROUTE.d);
+    expect(c.querySelectorAll('.connector-dot').length).toBe(0);
+    // …and it still draws itself on out of the node, like every other route
+    expect(draws(c)).toBe(true);
+  });
+
+  it('gives way to the turn\'s own squiggle once the agent is at work', () => {
+    const c = peek([step({ turn: 'aabbccdd' })]);
+    expect(lineOf(c)).toBe(connectorPath('aabbccdd').d);
+    expect(c.querySelector('.connector-dashes')).toBeNull();
+    expect(c.querySelector('.connector-line')?.classList.contains('dashed')).toBe(false);
   });
 });
