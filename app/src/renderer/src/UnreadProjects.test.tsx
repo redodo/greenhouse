@@ -58,14 +58,16 @@ function installApi(tasks: Task[]) {
 const marked = () =>
   Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item'))
     .filter((el) => el.querySelector('.rail-label.unread'))
-    .map((el) => el.title);
+    .map((el) => el.querySelector('.rail-label')?.textContent);
 
 // The badge count each project's rail item shows, by project name — absent
 // entirely when a project has nothing unread.
 const badges = () =>
   Object.fromEntries(
     Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item'))
-      .map((el) => [el.title, el.querySelector('.rail-badge')?.textContent] as const)
+      .map(
+        (el) => [el.querySelector('.rail-label')?.textContent, el.querySelector('.rail-badge')?.textContent] as const,
+      )
       .filter(([, n]) => n !== undefined),
   );
 
@@ -82,7 +84,7 @@ describe('nav rail unread projects', () => {
       makeTask({ id: 't3', project_id: 'p3', unread: 0 }),
     ]);
     render(<App />);
-    await waitFor(() => expect(screen.getByTitle('Project Three')).toBeTruthy());
+    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
     expect(marked()).toEqual(['Project Two']);
   });
 
@@ -95,7 +97,7 @@ describe('nav rail unread projects', () => {
       makeTask({ id: 't5', project_id: 'p3', unread: 0 }),
     ]);
     render(<App />);
-    await waitFor(() => expect(screen.getByTitle('Project Three')).toBeTruthy());
+    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
     expect(badges()).toEqual({ 'Project One': '2', 'Project Two': '1' });
   });
 
@@ -104,14 +106,14 @@ describe('nav rail unread projects', () => {
       Array.from({ length: 100 }, (_, i) => makeTask({ id: `t${i}`, project_id: 'p2', unread: 1 })),
     );
     render(<App />);
-    await waitFor(() => expect(screen.getByTitle('Project Three')).toBeTruthy());
+    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
     expect(badges()).toEqual({ 'Project Two': '99+' });
   });
 
   it('marks a project as soon as one of its requests comes back unread', async () => {
     const { emitEvent } = installApi([makeTask({ id: 't3', project_id: 'p3', unread: 0 })]);
     render(<App />);
-    await waitFor(() => expect(screen.getByTitle('Project Three')).toBeTruthy());
+    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
     expect(marked()).toEqual([]);
     emitEvent('task:updated', makeTask({ id: 't3', project_id: 'p3', unread: 1 }));
     await waitFor(() => expect(marked()).toEqual(['Project Three']));

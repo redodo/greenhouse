@@ -211,9 +211,9 @@ describe('request row context menu', () => {
       makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
     ]);
     render(<App />);
-    await waitFor(() => expect(screen.getByTitle('Project One')).toBeTruthy());
+    await waitFor(() => expect((document.querySelector('.rail-projects .project-item') as HTMLElement)).toBeTruthy());
     act(() => {
-      fireEvent.contextMenu(screen.getByTitle('Project One'), { clientX: 12, clientY: 80 });
+      fireEvent.contextMenu((document.querySelector('.rail-projects .project-item') as HTMLElement), { clientX: 12, clientY: 80 });
     });
     const items = screen.getAllByRole('menuitem');
     expect(items.map((i) => i.textContent)).toEqual(['Open in new window']);
@@ -246,8 +246,8 @@ describe('request row context menu', () => {
   it('marks the rail project its menu is open on', async () => {
     installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 })]);
     render(<App />);
-    await waitFor(() => expect(screen.getByTitle('Project One')).toBeTruthy());
-    const project = screen.getByTitle('Project One');
+    await waitFor(() => expect((document.querySelector('.rail-projects .project-item') as HTMLElement)).toBeTruthy());
+    const project = (document.querySelector('.rail-projects .project-item') as HTMLElement);
     act(() => {
       fireEvent.contextMenu(project, { clientX: 12, clientY: 80 });
     });

@@ -1538,7 +1538,6 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                     className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}${
                       projectDrag.dragging === p.id ? ' dragging' : ''
                     }${projectMenu?.projectId === p.id ? ' ctx-target' : ''}`}
-                    title={p.name}
                     onMouseDown={(e) => {
                       if (e.button === 1) e.preventDefault(); // no middle-click autoscroll
                       projectDrag.onMouseDown(e, p.id);

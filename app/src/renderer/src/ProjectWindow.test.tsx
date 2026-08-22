@@ -55,19 +55,19 @@ describe('opening a project in its own window', () => {
     render(<App />);
     await waitFor(() => expect(projectTitle()).toBe('One'));
 
-    fireEvent.click(screen.getByTitle('Two'), { ctrlKey: true });
+    fireEvent.click((screen.getByText('Two').closest('button') as HTMLElement), { ctrlKey: true });
     expect(openProjectWindow).toHaveBeenLastCalledWith('p2', 'Two');
     // The rail selection stays put: a popout is not a navigation.
     expect(projectTitle()).toBe('One');
 
     // No fireEvent.auxClick in this Testing Library — build the event by hand.
     fireEvent(
-      screen.getByTitle('Two'),
+      (screen.getByText('Two').closest('button') as HTMLElement),
       new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }),
     );
     expect(openProjectWindow).toHaveBeenCalledTimes(2);
 
-    fireEvent.click(screen.getByTitle('Two'));
+    fireEvent.click((screen.getByText('Two').closest('button') as HTMLElement));
     await waitFor(() => expect(projectTitle()).toBe('Two'));
     expect(openProjectWindow).toHaveBeenCalledTimes(2);
   });

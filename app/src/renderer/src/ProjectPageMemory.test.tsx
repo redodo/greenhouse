@@ -51,13 +51,13 @@ describe('the selected project page is remembered per project', () => {
     // whichever page was last open in any project.
     await waitFor(() => expect(activeTab()).toBe('Codebase'));
 
-    fireEvent.click(screen.getByTitle('Two'));
+    fireEvent.click((screen.getByText('Two').closest('button') as HTMLElement));
     await waitFor(() => expect(activeTab()).toBe('GitHub PRs'));
 
-    fireEvent.click(screen.getByTitle('Three'));
+    fireEvent.click((screen.getByText('Three').closest('button') as HTMLElement));
     await waitFor(() => expect(activeTab()).toBe('Requests'));
 
-    fireEvent.click(screen.getByTitle('One'));
+    fireEvent.click((screen.getByText('One').closest('button') as HTMLElement));
     await waitFor(() => expect(activeTab()).toBe('Codebase'));
   });
 

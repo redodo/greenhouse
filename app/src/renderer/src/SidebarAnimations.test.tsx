@@ -181,7 +181,7 @@ describe('grouped-density sidebar animations', () => {
     await screen.findByText('Done');
     animated.length = 0; // ignore whatever the initial mount measured
 
-    fireEvent.click(screen.getByTitle('Project Two'));
+    fireEvent.click((screen.getByText('Project Two').closest('button') as HTMLElement));
     await screen.findByText('a draft');
 
     const headersAnimated = animated.filter((el) => el.classList.contains('task-group-header'));
