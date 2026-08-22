@@ -5051,17 +5051,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   flex-direction: column;
 }
-/* The timeline node, re-painted in the sheet's layer while the sheet is up (the
-   inline one is hidden meanwhile — see .activity-live.lifted): same disc, same
-   place on screen, but above the scrim that used to dim the open activity's one
-   loading indicator, and above the retraced line (z-index 2) that used to run
-   across its face. Placed by ActivitySheet from the measured anchor, and
-   pointer-transparent with the rest of the sheet — the row underneath is
-   hidden, so there is nothing to click here. */
-.activity-sheet-node {
-  position: absolute;
-  z-index: 4;
-}
 /* The expanded box: the peek box's chrome at the peek box's own 50px indent
    (kept so the retraced line has the gutter to run in; z-index 3 over the
    connector's 2 so the line's tip tucks into its edge, like
@@ -5111,16 +5100,43 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    carries is withheld here — the label/stats (flying into the box's head),
    the peek box (grown into the sheet's box) and the build log — but the
    *node stays*: the loader keeps the activity's place on the timeline while
-   it is open, and the rail stays capped at it (.activity-live::after).
-   visibility, not display, so nothing reflows and the morph's measurements
-   hold. */
+   it is open. visibility, not display, so nothing reflows and the morph's
+   measurements hold. */
 .activity-live.lifted .activity-action-main,
 .activity-live.lifted .activity-peek-box,
-.activity-live.lifted .activity-build-log,
-/* the node included: the sheet paints its own copy of it at the same pixels,
-   above the scrim instead of under it (see .activity-sheet-node) */
-.activity-live.lifted .activity-action-node {
+.activity-live.lifted .activity-build-log {
   visibility: hidden;
+}
+/* …and it is the *same* disc from end to end, not a copy handed over: the row
+   it sits in is raised over the scrim for as long as the sheet is up, so the
+   one loading indicator an open activity keeps is one element that is never
+   swapped, re-created or re-timed. These three rules are what that costs.
+
+   Raising the row means clearing the way to it first. Three ancestors form a
+   stacking context between the disc and the one the scrim itself sits in
+   (.detail, which both share): the card at z-index 1, .activity-live at 1, and
+   the row at 3. Each caps everything inside it, so the disc cannot reach past
+   the scrim while any of them stands. The two outer ones drop to `auto` — they
+   still position, they just stop confining — and the row alone goes above
+   .sheet-backdrop's 50, which is also what puts the retraced line behind the
+   disc rather than across its face.
+
+   The row, and not the card, so that everything else the entry paints stays
+   under the scrim and dimmed with the conversation. That matters for exactly
+   one of them: the rail-cap (.activity-live::after, further up), an opaque
+   --bg band down the gutter, which raised would read as a bright bar across
+   both the scrim and the line, and which withheld instead would let the rail
+   it hides run down the gutter to nothing.
+
+   And the raised row takes no pointer, or its (invisible) body would swallow
+   the clicks beside the box that the scrim is there to catch. */
+.tl-track > .msg-card:has(> .activity-live.lifted),
+.activity-live.lifted {
+  z-index: auto;
+}
+.activity-live.lifted .activity-action {
+  z-index: 51;
+  pointer-events: none;
 }
 /* Two of the entry's pieces are NOT pixel-covered by the landing sheet at the
    close's final frame — its squiggle (the sheet's line retraced elsewhere)

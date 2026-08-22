@@ -135,7 +135,6 @@ function Harness(): React.ReactElement {
     sheetKey === 'live'
       ? {
           label: 'Agent is working…',
-          spin: true,
           tokens: 48200,
           cached: 1200000,
           input: 5300,
@@ -146,7 +145,6 @@ function Harness(): React.ReactElement {
       : sheetKey === 'worked'
         ? {
             label: <WorkedLabel durationMs={5 * 60_000} />,
-            spin: false,
             tokens: 231000,
             cached: 5400000,
             input: 20100,

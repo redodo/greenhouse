@@ -9,11 +9,11 @@ import type { ActivityItem } from './env';
 // The expanded activity sheet is the peek box writ large: one box topped by a
 // full-width head holding the timeline row's own label and stats (✕ at its
 // right end), hanging off the timeline node — which stays put — by a retraced
-// line. jsdom lays nothing out, so the FLIP's geometry isn't testable here
-// (screenshot-activity-sheet.sh captures that) — what is, is the shape the
-// morph depends on: the sheet renders head/feed/line, lifts the inline entry
-// (label/stats/box withheld, node kept) while it's up and unlifts it on
-// unmount, and closes on the ✕.
+// line. jsdom lays nothing out, so neither the FLIP's geometry nor the lift's
+// stacking is testable here (screenshot-activity-sheet.sh captures both) —
+// what is, is the shape they depend on: the sheet renders head/feed/line and
+// no disc of its own, lifts the inline entry (label/stats/box withheld, node
+// kept) while it's up and unlifts it on unmount, and closes on the ✕.
 
 const act = (o: Partial<ActivityItem>): ActivityItem => ({
   kind: 'tool',
@@ -30,7 +30,6 @@ const ITEMS: ActivityItem[] = [
 
 const HEAD = {
   label: 'Agent is working…',
-  spin: true,
   tokens: 48200,
   cached: 0,
   input: 0,
@@ -64,7 +63,12 @@ function Fixture({
       <div className="convo-timeline">
         <div className="activity-live" data-activity-key="live">
           <button className="activity-action">
-            <span className="activity-action-node" />
+            {/* the turn's loader, as ActivityRow renders it while the turn
+                runs: the one disc an open activity keeps, which the sheet
+                leaves exactly where it is */}
+            <span className="activity-action-node">
+              <span className="spinner" />
+            </span>
             <span className="activity-action-main">
               <span className="activity-action-label">Agent is working…</span>
               <span className="peek-open">3 steps</span>
@@ -144,8 +148,8 @@ describe('ActivitySheet', () => {
   it('lifts the inline entry while open — node kept — and unlifts it on unmount', () => {
     const { container, unmount } = renderOpen({ peek: true });
     const anchor = container.querySelector('.activity-live') as HTMLElement;
-    // `lifted` withholds the label/stats, box, line and node via CSS — the
-    // node because the sheet paints its own copy of it, above the scrim
+    // `lifted` withholds the label/stats, box and line via CSS, and raises the
+    // row the node sits in over the scrim so that disc stays undimmed
     expect(anchor.classList.contains('lifted')).toBe(true);
     expect(anchor.style.visibility).toBe('');
     unmount();
@@ -193,20 +197,16 @@ describe('ActivitySheet', () => {
     expect(anchor.classList.contains('redrawing')).toBe(false);
   });
 
-  it('paints the timeline node itself, above its own retraced line', async () => {
+  it('paints no disc of its own: the entry keeps the only one', () => {
     const { container } = renderOpen({ peek: true });
-    const sheet = container.querySelector('.activity-sheet')!;
-    await waitFor(() => expect(sheet.querySelector('.activity-sheet-node')).toBeInTheDocument());
-    const node = sheet.querySelector('.activity-sheet-node')!;
-    // the same disc as the row's (.activity-action-node), showing the turn's
-    // loader — and after the connector in the sheet, which is what puts it over
-    // the line as well as over the scrim
-    expect(node.classList.contains('activity-action-node')).toBe(true);
-    expect(node.querySelector('.spinner')).toBeInTheDocument();
-    const kids = [...sheet.children];
-    expect(kids.indexOf(node)).toBeGreaterThan(
-      kids.indexOf(sheet.querySelector('.activity-connector')!),
-    );
+    // The open activity's loading indicator is one element from end to end.
+    // The sheet used to paint a copy over the inline disc and hide that one,
+    // and the two frames between hiding one and painting the other are the
+    // sheet's first paint of a feed that can run thousands of steps, so the
+    // loader blinked out for as much as 300ms. Nothing here takes its place;
+    // the row it sits in is raised over the scrim instead (styles.css).
+    expect(container.querySelector('.activity-sheet .activity-action-node')).toBeNull();
+    expect(container.querySelector('.activity-live .activity-action-node .spinner')).toBeInTheDocument();
   });
 
   it('leaves the arrival animation to the steps that land after it opened', () => {

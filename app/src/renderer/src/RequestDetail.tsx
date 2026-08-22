@@ -1351,11 +1351,6 @@ export default function RequestDetail({
   // it reads as that row's content relocated (see ActivitySheet).
   const sheetHead: {
     label: React.ReactNode;
-    // what the timeline node the sheet re-paints is showing — the build's cog
-    // while podman is building the image, the turn's loader while the agent
-    // runs, the agent's face once it's a finished turn
-    spin: boolean;
-    building: boolean;
     tokens: number;
     cached: number;
     input: number;
@@ -1368,8 +1363,6 @@ export default function RequestDetail({
       : sheetKey === 'live'
         ? {
             label: status.label,
-            spin: status.spin,
-            building,
             tokens: task.current_turn_tokens_used ?? 0,
             cached: task.current_turn_cache_read_tokens ?? 0,
             input: task.current_turn_input_tokens ?? 0,
@@ -1380,8 +1373,6 @@ export default function RequestDetail({
         : openEntry && openEntry.type === 'activity'
           ? {
               label: <WorkedLabel durationMs={openEntry.durationMs} />,
-              spin: false,
-              building: false,
               tokens: openEntry.tokens,
               cached: openEntry.cached,
               input: openEntry.input,
