@@ -41,6 +41,13 @@ function clampPan(el: HTMLElement, z: Zoom): Zoom {
   return { scale: z.scale, tx: clamp(z.tx, -maxX, maxX), ty: clamp(z.ty, -maxY, maxY) };
 }
 
+// The zoom/pan state as a CSS transform, spelled once: `applyZoom` writes it to
+// the element, and the close animation keyframes it as the state to fly home
+// *from* (where an empty string would mean "no keyframe" rather than "identity").
+function zoomTransform(z: Zoom): string {
+  return z.scale === 1 ? 'none' : `translate(${z.tx}px, ${z.ty}px) scale(${z.scale})`;
+}
+
 // The CSS transform that maps `el`'s current (untransformed) box onto `rect`.
 function transformOnto(el: HTMLElement, rect: DOMRect): string {
   const now = el.getBoundingClientRect();
@@ -135,15 +142,15 @@ export default function ImageModal({
   const applyZoom = (): void => {
     const el = imgRef.current;
     if (!el) return;
-    const { scale, tx, ty } = zoomRef.current;
-    el.style.transform = scale === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${scale})`;
+    const z = zoomRef.current;
+    el.style.transform = z.scale === 1 ? '' : zoomTransform(z);
     // Only pixelate once enlarged past the natural fit — at scale 1 the image is
     // usually downscaled, where crisp-pixel sampling looks worse than the default.
-    el.style.imageRendering = scale > 1 ? 'pixelated' : '';
+    el.style.imageRendering = z.scale > 1 ? 'pixelated' : '';
     // Zoomed, the image is draggable — say so, and hold the closed hand for as
     // long as the drag lasts. Unzoomed there's nothing to pan to, so it keeps the
     // backdrop's zoom-out cursor.
-    el.style.cursor = scale > 1 ? (dragRef.current ? 'grabbing' : 'grab') : '';
+    el.style.cursor = z.scale > 1 ? (dragRef.current ? 'grabbing' : 'grab') : '';
   };
 
   // Drag-to-pan, only meaningful once wheel-zoomed past the fitted size. Follows
@@ -257,17 +264,25 @@ export default function ImageModal({
     // originally clicked (they differ once ←/→ has been used).
     const backRect = (movedRef.current ? rectFor?.(index) : null) ?? sourceRect;
     if (el && backRect && !reducedMotion()) {
-      // Drop the open animation's transform and any scroll-zoom before measuring
-      // so transformOnto reads the natural (untransformed) box, then FLIP back
-      // onto the thumbnail.
+      // The flight home starts from whatever is on screen — a scroll-zoom and pan
+      // included — so a zoomed image shrinks onto its thumbnail in one continuous
+      // move instead of snapping back to the fitted size first and collapsing from
+      // there. The transform is still cleared off the element before measuring, so
+      // transformOnto reads the natural (untransformed) box for the landing
+      // keyframe; the animation interpolates its own two keyframes whatever the
+      // element's style says, and nothing is painted in between — one task.
+      const from = zoomTransform(zoomRef.current);
       animRef.current?.cancel();
       readyRef.current = false;
       zoomRef.current = { scale: 1, tx: 0, ty: 0 };
       el.style.transform = '';
+      // Pixelation goes for the whole flight rather than crossing back over 1x
+      // mid-animation: it ends on the thumbnail's own smooth downscale, and a
+      // resampling switch is least visible on the frame the motion starts.
       el.style.imageRendering = '';
       el.style.cursor = '';
       const anim = el.animate(
-        [{ transform: 'none' }, { transform: transformOnto(el, backRect) }],
+        [{ transform: from }, { transform: transformOnto(el, backRect) }],
         { duration: FLIP_CLOSE_MS, easing: CLOSE_EASING, fill: 'forwards' },
       );
       animRef.current = anim;

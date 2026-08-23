@@ -5888,7 +5888,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* click-to-enlarge lightbox for attached/embedded images. The backdrop plays a
    plain scrim fade (scrim-in/-out, shared with the preview modal); the image
    itself is FLIP-animated from the clicked thumbnail's rect by ImageModal.tsx
-   via an inline `transform`/`transition`, not by anything here. */
+   through the Web Animations API (el.animate over `transform`), not by anything
+   here — and back onto it on the way out, from whatever zoom it is at. */
 .img-modal-backdrop {
   position: fixed;
   inset: 0;

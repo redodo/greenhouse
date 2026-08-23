@@ -23,16 +23,19 @@ const W = 400;
 const H = 300;
 const CENTER = { clientX: W / 2, clientY: H / 2 };
 
+function layOut(img: HTMLImageElement): HTMLImageElement {
+  Object.defineProperty(img, 'offsetWidth', { value: W });
+  Object.defineProperty(img, 'offsetHeight', { value: H });
+  img.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H }) as DOMRect;
+  return img;
+}
+
 // Mounted without a sourceRect, so there's no open FLIP to wait out (jsdom has no
 // Web Animations API either) and wheel-zoom is live immediately.
 function openBare(): { img: HTMLImageElement; onClose: ReturnType<typeof vi.fn> } {
   const onClose = vi.fn();
   render(<ImageModal src="attachment://img/a.png" onClose={onClose} />);
-  const img = enlarged() as HTMLImageElement;
-  Object.defineProperty(img, 'offsetWidth', { value: W });
-  Object.defineProperty(img, 'offsetHeight', { value: H });
-  img.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H }) as DOMRect;
-  return { img, onClose };
+  return { img: layOut(enlarged() as HTMLImageElement), onClose };
 }
 
 // deltaY < 0 zooms in; at the image's center the transform picks up no offset, so
@@ -279,5 +282,82 @@ describe('panning a zoomed image', () => {
 
     fireEvent.click(backdrop());
     expect(backdrop().className).toContain('closing');
+  });
+});
+
+// The close is one FLIP back onto the thumbnail, and it starts from whatever is
+// on screen: a zoomed, panned image shrinks home in a single continuous move
+// rather than snapping back to the fitted size and collapsing from there. jsdom
+// has no Web Animations API, so the keyframes ImageModal asks for are what there
+// is to assert on — and they are the whole of the animation.
+describe('closing an enlarged image back onto its thumbnail', () => {
+  // Where the clicked thumbnail sits, against the 400x300 enlarged box layOut
+  // gives the image — so landing on it is a half-size scale, offset down-left.
+  const THUMB = { left: 20, top: 600, width: 200, height: 150 } as DOMRect;
+  const ONTO_THUMB = 'translate(-80px, 525px) scale(0.5, 0.5)';
+
+  type Played = {
+    frames: Keyframe[];
+    opts: KeyframeAnimationOptions;
+    onfinish: (() => void) | null;
+    cancel: () => void;
+  };
+
+  // Opened *with* a sourceRect, so there is a FLIP each way. The open one has to
+  // be played out — the image's load, then the animation finishing — because that
+  // is what arms wheel-zoom (readyRef).
+  function openFlipped(): {
+    img: HTMLImageElement;
+    played: Played[];
+    onClose: ReturnType<typeof vi.fn>;
+  } {
+    const onClose = vi.fn();
+    const played: Played[] = [];
+    render(<ImageModal src="attachment://img/a.png" onClose={onClose} sourceRect={THUMB} />);
+    const img = layOut(enlarged() as HTMLImageElement);
+    img.animate = ((frames: Keyframe[], opts: KeyframeAnimationOptions) => {
+      const anim: Played = { frames, opts, onfinish: null, cancel: () => {} };
+      played.push(anim);
+      return anim as unknown as Animation;
+    }) as HTMLImageElement['animate'];
+    fireEvent.load(img); // an attachment:// src resolves before the open FLIP plays
+    played[0].onfinish?.();
+    return { img, played, onClose };
+  }
+
+  const closeFlip = (played: Played[]): Played => {
+    press('Escape');
+    return played[played.length - 1];
+  };
+
+  it('takes off from the zoom and pan that are on screen', () => {
+    const { img, played } = openFlipped();
+    zoomIn(img);
+    drag(img, 40, -30);
+    const onScreen = img.style.transform;
+    expect(transform(img)).toMatchObject({ tx: 40, ty: -30 }); // really zoomed and panned
+
+    const close = closeFlip(played);
+    // Not 'none' — that would be the fitted size, i.e. a snap back to 1x first.
+    expect(close.frames[0].transform).toBe(onScreen);
+    expect(close.frames[1].transform).toBe(ONTO_THUMB);
+    expect(close.opts).toMatchObject({ duration: 160, fill: 'forwards' });
+  });
+
+  it('takes off from the fitted size when nothing was zoomed', () => {
+    const { played } = openFlipped();
+    const close = closeFlip(played);
+    expect(close.frames[0].transform).toBe('none');
+    expect(close.frames[1].transform).toBe(ONTO_THUMB);
+  });
+
+  it('unmounts when the flight lands, not before', () => {
+    const { img, played, onClose } = openFlipped();
+    zoomIn(img);
+    const close = closeFlip(played);
+    expect(onClose).not.toHaveBeenCalled();
+
+    close.onfinish?.();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
