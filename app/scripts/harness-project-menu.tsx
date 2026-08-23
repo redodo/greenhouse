@@ -11,6 +11,10 @@
 // per-request `pauseTask`/`resumeTask` all really move the fixture and
 // broadcast, the way harness-request-list.tsx keeps the unread flag live, so a
 // capture of the menu being used is a recording rather than posed states.
+//
+// The one item whose effect is outside the app is Open folder, which hands the
+// repo to the OS file manager: see `openProjectFolder` below for what a capture
+// of it can honestly show.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/renderer/src/App';
@@ -105,6 +109,25 @@ installStubApi({
     projects.set(id, next);
     emit('project:updated', next);
     return next;
+  },
+  // Open folder hands the project's repo to the OS file manager, which is a
+  // window outside the app either way, so what a harness can show is the two
+  // outcomes the app itself renders: nothing (the menu just closes) and the
+  // report when nothing opened. `window.__folderFails` picks which, so one
+  // capture can walk through both.
+  openProjectFolder: async (projectId: string) => {
+    const w = window as unknown as { __folderFails?: boolean; __folderCalls?: string[] };
+    // Which project was handed over, for the capture to read back: the whole
+    // point of the item is that it acts on the right-clicked project.
+    (w.__folderCalls ??= []).push(projectId);
+    // In the shape a real invoke rejects in: Electron's frame around the
+    // orchestrator's reason, which action-error.tsx unwraps.
+    if (w.__folderFails) {
+      throw new Error(
+        "Error invoking remote method 'open-project-folder': Error: cannot locate a git repo at or above /home/jane/src/greenhouse/.git",
+      );
+    }
+    return true;
   },
   // The real pair freezes and thaws the container; here the flag the row's
   // spinner and the rail menu's two counts read is the whole of it. run_state

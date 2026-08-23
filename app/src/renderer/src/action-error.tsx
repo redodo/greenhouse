@@ -36,7 +36,11 @@ export const errorText = (e: unknown): string => {
   // Electron's IPC, which prefixes them with its own frame. The reason is the
   // last line, and it is the only part worth putting in front of a human.
   const last = message.split('\n').filter((l) => l.trim()).pop() ?? '';
-  return last.replace(/^Error: /, '').trim() || 'No reason given.';
+  // …and on that line the frame is a prefix rather than a line of its own
+  // ("Error invoking remote method 'x': Error: the real reason"), so drop
+  // everything through the first `Error:` too — the same unwrapping FileSheet,
+  // DeepDiveSheet and image-file.tsx each do for a rejected invoke.
+  return last.replace(/^.*?Error:\s*/, '').trim() || 'No reason given.';
 };
 
 export function useActionError(): ActionError {

@@ -1053,6 +1053,18 @@ export class Orchestrator extends EventEmitter {
     return true;
   }
 
+  // Where this project's repo actually is on disk: the root of the working tree
+  // the human develops in, or the repo itself when it is bare. `host_gitdir` may
+  // be any of the three paths a project can be created with (a worktree, its
+  // `.git`, a bare repo), so resolving it is git's answer rather than a guess at
+  // trimming a `.git` off the end. The app hands the result to the OS file
+  // manager for the nav rail's "Open folder".
+  projectRepoDir(projectId) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    return resolveHostRepoDir(project.host_gitdir);
+  }
+
   // Host-side directory where this project's Claude Code auto-memory persists
   // across tasks (design/configuration.md §5/§7 Phase 1) — mounted into a
   // task's container (see ensureContainer) only while memories are enabled,

@@ -726,6 +726,11 @@ async function projectGitHubHosts(): Promise<Set<string>> {
   }
 }
 
+// How long the `open-project-folder` handler below waits for shell.openPath to
+// answer before it treats the folder as launched. See that handler for why the
+// wait is bounded at all.
+const OPEN_PATH_GRACE_MS = 1_500;
+
 // Push a narration install's progress to every window, down the same channel as
 // orchestrator events (under a `narration:` name, since it's ours rather than
 // from the server — as `server:exited` is). Throttled: the download reports every
@@ -982,6 +987,29 @@ app.whenReady().then(async () => {
     const dir = (await client!.request('projectConfigEditDir', { projectId, name })) as string;
     const err = await shell.openPath(dir);
     return err ? false : true;
+  });
+  // Open a project's repo in the OS file manager (the nav rail's project menu →
+  // Open folder). Which directory that is comes from the orchestrator, the one
+  // side that resolves a project's stored git path to the working tree above it
+  // (projectRepoDir), so the renderer names a project rather than a path, the
+  // same split as open-config-folder above. A failure throws rather than
+  // returning false, so the rail can say why nothing opened.
+  ipcMain.handle('open-project-folder', async (_e, projectId: string) => {
+    const dir = (await client!.request('projectRepoDir', { projectId })) as string;
+    // shell.openPath answers with '' or a reason, but only where the desktop
+    // answers back. With no dbus session its promise stays pending indefinitely
+    // (measured at 6s and still going, both with an `xdg-open` on PATH and
+    // without one, though in the first case the launcher really did run), and an
+    // invoke whose handler never settles is eventually rejected by Electron with
+    // "reply was never sent" — which would put a nonsense reason in front of the
+    // human about a folder that did open. So wait only long enough to catch a
+    // reason it does give, and read still-pending as launched.
+    const err = await Promise.race([
+      shell.openPath(dir),
+      new Promise<string>((resolve) => setTimeout(() => resolve(''), OPEN_PATH_GRACE_MS)),
+    ]);
+    if (err) throw new Error(err);
+    return true;
   });
   // Open a shell in a request's container in the human's own terminal emulator.
   // Thawing and re-freezing are the orchestrator's (it owns the container's

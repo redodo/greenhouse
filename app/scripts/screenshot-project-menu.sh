@@ -8,9 +8,11 @@
 # on a stubbed IPC layer whose projects really do get renamed and deleted — so
 # the menu, the settings modal and the confirmation are the shipped surfaces.
 #
-# Writes <out>-menu.png (the open menu) and <out>.gif: `c` opens the settings of
-# the project that was right-clicked rather than the open one, and `d` asks
-# before the project and its requests go. Needs ffmpeg for the gif.
+# Writes <out>-menu.png (the open menu), <out>-folder-failed.png (Open folder
+# with nothing to open it) and <out>.gif: `f` hands the project's repo to the OS
+# file manager and says so when that fails, `c` opens the settings of the project
+# that was right-clicked rather than the open one, and `d` asks before the
+# project and its requests go. Needs ffmpeg for the gif.
 #
 # Usage: scripts/screenshot-project-menu.sh [outdir/prefix] [light|dark]
 set -euo pipefail
@@ -84,6 +86,39 @@ await run(async (page) => {
   await page.shot(`${process.env.OUT}-menu.png`, { clip: { x: 0, y: 0, width: 460, height: 300, scale: 2 } });
   await page.wait(900);
 
+  // f — Open folder. The file manager it opens is the OS's own window, so what
+  // there is to see in the app is the menu closing…
+  await say('f — Open folder');
+  await page.wait(600);
+  await page.press('f', 'KeyF', 70);
+  await page.waitFor(`!document.querySelector('.ctx-menu-pop')`, { what: 'the menu to close' });
+  // …and, in the harness, which project it was handed: the menu acts on the one
+  // it was opened on, and p1 is Greenhouse.
+  console.log('handed over:', await page.evalJs(`JSON.stringify(window.__folderCalls)`));
+  await say('…handed to the OS file manager');
+  await page.wait(1200);
+
+  // …and, when nothing opens (a repo moved out from under the project, a desktop
+  // with no file manager), the reason, in the pane rather than nowhere. The
+  // harness flag is what makes the call fail; the card is action-error.tsx's own.
+  await page.evalJs(`window.__folderFails = true`);
+  await say('f again, with the repo moved away');
+  await page.wait(500);
+  await openMenu('Greenhouse');
+  await page.press('f', 'KeyF', 70);
+  await page.waitFor(`!!document.querySelector('.banner.action-error')`, { what: 'the failure report' });
+  await page.wait(400);
+  console.log('reports:', await page.evalJs(`document.querySelector('.banner.action-error').textContent`));
+  await page.shot(`${process.env.OUT}-folder-failed.png`, {
+    clip: { x: 0, y: 0, width: 900, height: 340, scale: 2 },
+  });
+  await page.wait(1600);
+  await page.clickSel('.banner.action-error .banner-link');
+  await page.waitFor(`!document.querySelector('.banner.action-error')`, { what: 'the report to be dismissed' });
+  await page.evalJs(`window.__folderFails = false`);
+  await page.wait(600);
+
+  await openMenu('Greenhouse');
   // c — Configure…, on the project that was right-clicked. 'c' opens the
   // app-level Configuration everywhere else, so this is also the check that the
   // menu owns the letter while it is up.
@@ -123,7 +158,7 @@ await run(async (page) => {
   await cast.stop();
   const frames = cast.resample(process.env.FRAMEDIR, 100);
   console.log(`captured ${cast.frames.length} screencast frames → ${frames} at 10fps`);
-  console.log(`wrote ${process.env.OUT}-menu.png`);
+  console.log(`wrote ${process.env.OUT}-menu.png and ${process.env.OUT}-folder-failed.png`);
 });
 EOF
 

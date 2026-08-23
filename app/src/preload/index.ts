@@ -145,6 +145,11 @@ const api = {
   // override is written now that one of them is a whole directory.
   openConfigFolder: (projectId: string, name: string) =>
     ipcRenderer.invoke('open-config-folder', projectId, name) as Promise<boolean>,
+  // …and a project's repo itself, the git root of the tree the human works in
+  // (nav rail project menu → Open folder). Only the project is named here: which
+  // directory that resolves to is the orchestrator's (projectRepoDir).
+  openProjectFolder: (projectId: string) =>
+    ipcRenderer.invoke('open-project-folder', projectId) as Promise<boolean>,
   // Open a shell in a request's container in the human's terminal emulator.
   openTerminal: (taskId: string) => ipcRenderer.invoke('open-terminal', taskId) as Promise<boolean>,
   // Open one file of a code surface's tree — a request's clone, a PR head, the

@@ -32,6 +32,7 @@ import { NewRequestButton } from './NewRequestButton';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import ConfirmDialog from './confirm-dialog';
 import ProjectDeleteConfirm from './project-delete';
+import { useActionError } from './action-error';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
 // inbox waits for on launch is the shell (rail + sidebar) and not the app: the
@@ -269,14 +270,17 @@ function freezeLabel(n: number, state: 'running' | 'paused'): string {
 // Their two sets are exactly the requests whose own row menu offers that item,
 // so a count is something the human can go and check row by row. Then, in the
 // same order as before for the same reasons: the popout, since Ctrl/⌘- and
-// middle-click already do it; then the project's own settings, the gear beside
-// its title in the sidebar; then the one that throws the project away, asking
-// first and reading in the error color. Each acts on the project that was
+// middle-click already do it; then the repo itself, handed to the OS file
+// manager, which is the same "open this somewhere else" move one step further
+// out than the popout; then the project's own settings, the gear beside its
+// title in the sidebar; then the one that throws the project away, asking first
+// and reading in the error color. Each acts on the project that was
 // right-clicked, which needn't be the selected one — so none of them switches
 // to it either.
 function projectMenuItems(
   p: Project,
   freeze: FreezeTargets,
+  openFolder: (projectId: string) => void,
   configure: (projectId: string) => void,
   ask: (projectId: string) => void,
 ): ContextMenuItem[] {
@@ -299,6 +303,7 @@ function projectMenuItems(
       accel: 'w',
       onClick: () => window.api.openProjectWindow(p.id, p.name),
     },
+    { title: 'Open folder', accel: 'f', onClick: () => openFolder(p.id) },
     { title: 'Configure…', accel: 'c', onClick: () => configure(p.id) },
     { title: 'Delete project…', accel: 'd', danger: true, onClick: () => ask(p.id) },
   );
@@ -690,6 +695,10 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   const [projectConfirm, setProjectConfirm] = useState<string | null>(null);
   const [projectConfirmBusy, setProjectConfirmBusy] = useState(false);
   const [projectConfirmError, setProjectConfirmError] = useState<string | null>(null);
+  // Where a rail-menu action that isn't behind a confirmation says it failed:
+  // the detail pane, since the menu itself is gone by then and the rail has no
+  // room for a sentence (action-error.tsx).
+  const failure = useActionError();
   const [showConfig, setShowConfig] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
   // Whose settings modal is open — a project id rather than a flag, because the
@@ -1202,6 +1211,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     setProjectConfirmError(null);
     setProjectConfirm(id);
   }, []);
+  // The rail menu's Open folder. Main asks the orchestrator which directory the
+  // project's repo is in and hands that to the OS file manager, so what can go
+  // wrong is a repo that has moved since the project was created, or a desktop
+  // with nothing registered for a folder. Neither is visible in the rail, so the
+  // reason goes in the detail pane below rather than being swallowed.
+  const openProjectFolder = useCallback(
+    (projectId: string) => {
+      window.api.openProjectFolder(projectId).catch((e) => failure.report('Opening the folder', e));
+    },
+    [failure.report],
+  );
   // The dialog stays up if the call fails, saying why — from the sidebar there
   // is no request pane to carry the error instead.
   const runRowConfirm = async (): Promise<void> => {
@@ -1909,6 +1929,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
 
         <main className={`detail ${switching ? 'switching' : ''}`}>
           <ServerCrashBanner />
+          {failure.node}
 
           {!tokenOk && (
             <div className="banner" onClick={() => setShowConfig(true)}>
@@ -1992,6 +2013,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           items={projectMenuItems(
             projects[projectMenu.projectId],
             freezeTargets.get(projectMenu.projectId) ?? NO_FREEZE_TARGETS,
+            openProjectFolder,
             setProjectSettingsFor,
             askProjectConfirm,
           )}

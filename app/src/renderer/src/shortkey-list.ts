@@ -80,6 +80,7 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
     where: 'while a right-click menu is open, these take precedence over every other binding',
     keys: [
       { chords: ['W'], what: 'Open in new window' },
+      { chords: ['F'], what: 'Open folder', note: 'a project' },
       { chords: ['R'], what: 'Mark as read', note: 'an unread request' },
       { chords: ['U'], what: 'Mark as unread' },
       { chords: ['A'], what: 'Abandon / Unabandon' },

@@ -111,6 +111,7 @@ const handlers = {
   moveProject: ({ id, direction }) => orch.moveProject(id, direction),
   reorderProject: ({ id, index }) => orch.reorderProject(id, index),
   deleteProject: ({ id }) => orch.deleteProject(id),
+  projectRepoDir: ({ projectId }) => orch.projectRepoDir(projectId),
   listProjectMemories: ({ projectId }) => orch.listProjectMemories(projectId),
   readProjectMemory: ({ projectId, file }) => orch.readProjectMemory(projectId, file),
   writeProjectMemory: ({ projectId, file, content }) => orch.writeProjectMemory(projectId, file, content),

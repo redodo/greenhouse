@@ -797,6 +797,9 @@ declare global {
       saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
       readAttachmentText(url: string): Promise<string>;
       showInFolder(file: string): Promise<boolean>;
+      // The project's repo (its git root) in the OS file manager. Rejects with
+      // the reason when nothing opened.
+      openProjectFolder(projectId: string): Promise<boolean>;
       openTerminal(taskId: string): Promise<boolean>;
       openInEditor(source: LspSource, filePath: string, line?: number | null): Promise<boolean>;
       defaultTerminalCommand(): Promise<string>;

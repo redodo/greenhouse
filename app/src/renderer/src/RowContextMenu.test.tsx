@@ -45,6 +45,7 @@ function installApi(tasks: Task[]) {
   const resumeTask = vi.fn().mockResolvedValue(undefined);
   const openTaskWindow = vi.fn();
   const openProjectWindow = vi.fn();
+  const openProjectFolder = vi.fn().mockResolvedValue(true);
   const api: Record<string, (...a: any[]) => any> = {
     listTasks: vi.fn().mockResolvedValue(tasks),
     listProjects: vi.fn().mockResolvedValue(PROJECTS),
@@ -61,6 +62,7 @@ function installApi(tasks: Task[]) {
     resumeTask,
     openTaskWindow,
     openProjectWindow,
+    openProjectFolder,
     onEvent: vi.fn().mockImplementation(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
@@ -80,6 +82,7 @@ function installApi(tasks: Task[]) {
     resumeTask,
     openTaskWindow,
     openProjectWindow,
+    openProjectFolder,
   };
 }
 
@@ -425,6 +428,7 @@ describe('request row context menu', () => {
     const items = screen.getAllByRole('menuitem');
     expect(items.map((i) => i.textContent)).toEqual([
       'Open in new window',
+      'Open folder',
       'Configure…',
       'Delete project…',
     ]);
@@ -433,6 +437,51 @@ describe('request row context menu', () => {
     });
     expect(openProjectWindow).toHaveBeenCalledWith('p1', 'Project One');
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  // The repo the human works in, handed to their file manager. Which directory
+  // that is stays main's to resolve, so the renderer only names the project it
+  // was opened on — and that's the right-clicked one, not the selected one.
+  it('opens the folder of the project that was right-clicked', async () => {
+    const { openProjectFolder } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await rightClickProject('Project Two');
+    const item = screen.getByRole('menuitem', { name: 'Open folder' });
+    expect(item.querySelector('.mm-accel')?.textContent).toBe('f');
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'f' });
+    });
+    expect(openProjectFolder).toHaveBeenCalledWith('p2');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  // Nothing opening is the one failure the rail can't show by itself: the menu
+  // has closed and no dialog was involved, so the reason lands in the detail
+  // pane (action-error.tsx) instead of being lost. A repo moved out from under
+  // the project is the likely one, and its rejection arrives in the shape a
+  // real invoke rejects in — Electron's own frame around the reason.
+  it('says why the folder did not open, without the IPC frame around it', async () => {
+    const { openProjectFolder } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    openProjectFolder.mockRejectedValue(
+      new Error(
+        "Error invoking remote method 'open-project-folder': Error: cannot locate a git repo at or above /repo/p1",
+      ),
+    );
+    render(<App />);
+    await rightClickProject('Project One');
+    await act(async () => {
+      screen.getByRole('menuitem', { name: 'Open folder' }).click();
+    });
+    expect(await screen.findByText('Opening the folder failed.')).toBeTruthy();
+    expect(screen.getByText('cannot locate a git repo at or above /repo/p1')).toBeTruthy();
+    act(() => {
+      screen.getByText('Dismiss').click();
+    });
+    expect(screen.queryByText('Opening the folder failed.')).toBeNull();
   });
 
   // 'c' opens Configuration globally, so this also pins down that the menu's
