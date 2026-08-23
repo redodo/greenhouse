@@ -2,7 +2,9 @@
 // split-button.tsx's popover — that one is anchored to a button it lives
 // inside, this one is `position: fixed` at an arbitrary point — but it reuses
 // the same `.mm-item`/`.mm-title` item styling so the two read as one menu
-// idiom.
+// idiom. The icon column down its left is this menu's own: the split button's
+// items each carry a line of description instead, and stack rather than sit on
+// one line.
 //
 // Renderer-side rather than an Electron menu: the main process's
 // `enableContextMenu` (app/src/main/index.ts) only sees Chromium's
@@ -14,6 +16,11 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 export type ContextMenuItem = {
   title: string;
   onClick: () => void;
+  /** The action's glyph, from icons.tsx, drawn in a fixed-width box down the
+      left of the menu so every title starts at the same x. Required rather than
+      optional: one item without a picture is the thing that breaks that column,
+      and there is no such thing as an action too minor to draw. */
+  icon: React.ReactNode;
   /** Destructive — reads in the error color, like split-button.tsx's items. */
   danger?: boolean;
   /** Single letter that picks this item while the menu is open, underlined in
@@ -156,6 +163,9 @@ export function ContextMenu({
             it.onClick();
           }}
         >
+          <span className="mm-icon" aria-hidden>
+            {it.icon}
+          </span>
           <ItemTitle item={it} />
         </button>
       ))}

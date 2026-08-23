@@ -3614,7 +3614,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 12px;
   padding: 4px 10px;
 }
-.mm-item.danger .mm-title {
+.mm-item.danger .mm-title,
+.mm-item.danger .mm-icon {
   color: var(--status-error);
 }
 .delete-btn:hover {
@@ -6348,7 +6349,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   animation: popover-in 120ms var(--m3-emphasized-decelerate);
 }
 .ctx-menu-pop .mm-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 9px;
   width: 100%;
   padding: 6px 10px;
   text-align: left;
@@ -6360,6 +6363,30 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .ctx-menu-pop .mm-item:hover {
   background: var(--panel2);
+}
+/* The action's glyph (context-menu.tsx's `icon`). The box is a fixed 15px
+   whatever the icon inside it is, so every title starts at the same x and the
+   pictures read as a column rather than as decoration hung off each label. An
+   icon reused from elsewhere in icons.tsx at its own size (the gear is drawn at
+   18, the folder at 16) is brought to that one here rather than growing a size
+   prop for one call site. Muted, up to full text color on the item the
+   pointer is over: the same "quiet until you're on it" the nav rail's icons
+   use. A destructive item is the exception: see .mm-item.danger .mm-icon, which
+   keeps it in the error color throughout, hover included. */
+.ctx-menu-pop .mm-icon {
+  flex: 0 0 15px;
+  height: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+.ctx-menu-pop .mm-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.ctx-menu-pop .mm-item:not(.danger):hover .mm-icon {
+  color: var(--text);
 }
 .ctx-menu-pop .mm-title {
   font-weight: 500;

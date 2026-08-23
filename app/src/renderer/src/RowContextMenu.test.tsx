@@ -263,6 +263,35 @@ describe('request row context menu', () => {
     expect(screen.getByRole('menuitem', { name: 'Unabandon' })).toBeTruthy();
   });
 
+  // Every action is drawn as well as named (context-menu.tsx's `icon`), in both
+  // menus and whichever items the state puts in them: one glyph per item, so
+  // the column down the left has no gap in it, and each of them hidden from
+  // assistive tech so what a screen reader announces is still the bare title.
+  it('gives every item in either menu exactly one glyph', async () => {
+    installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING', run_state: 'running' }),
+      makeTask({ id: 't2', project_id: 'p1', title: 'A shelved thing', lifecycle: 'ABANDONED' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    const glyphs = () =>
+      screen.getAllByRole('menuitem').map((item) => {
+        const icons = item.querySelectorAll('.mm-icon');
+        return `${icons.length}:${icons[0]?.querySelectorAll('svg').length}:${icons[0]?.getAttribute('aria-hidden')}`;
+      });
+
+    rightClick('Fix the thing'); // Pause, the popout, the unread flag, Abandon, Delete
+    expect(glyphs()).toEqual(Array(5).fill('1:1:true'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    rightClick('A shelved thing'); // the popout, the unread flag, Unabandon, Delete
+    expect(glyphs()).toEqual(Array(4).fill('1:1:true'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    await rightClickProject('Project One'); // Pause, the popout, the folder, Configure, Delete
+    expect(glyphs()).toEqual(Array(5).fill('1:1:true'));
+  });
+
   it('closes on Escape without touching the request', async () => {
     const { markTaskRead, markTaskUnread } = installApi([
       makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),

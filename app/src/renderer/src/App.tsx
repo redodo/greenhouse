@@ -26,7 +26,24 @@ import { useProjectDrag } from './project-drag';
 import { useHoverTip } from './hover-tip';
 import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
-import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, PullRequestIcon } from './icons';
+import {
+  AbandonIcon,
+  ChevronIcon,
+  CodeIcon,
+  FolderIcon,
+  GearIcon,
+  InboxIcon,
+  LogoIcon,
+  MarkReadIcon,
+  MarkUnreadIcon,
+  NewWindowIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  PullRequestIcon,
+  TrashIcon,
+  UnabandonIcon,
+} from './icons';
 import ListRow from './list-row';
 import { NewRequestButton } from './NewRequestButton';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
@@ -213,32 +230,56 @@ function RequestName({ task }: { task: Task }): React.ReactElement {
 // up on the request follow: Abandon (reversible) then Delete (not), each asking
 // first, the same way the request pane's own do. Each carries the letter that
 // picks it while the menu is up (context-menu.tsx's `accel`), underlined in the
-// word it belongs to.
+// word it belongs to, and the glyph that stands for it down the menu's left
+// (context-menu.tsx's `icon`).
 function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string) => void): ContextMenuItem[] {
   const hasAgent = !isResolved(t) && !isAbandoned(t);
   const resumable = hasAgent && !!t.paused;
   const items: ContextMenuItem[] = [];
-  if (resumable) items.push({ title: 'Resume', accel: 'r', onClick: () => window.api.resumeTask(t.id) });
+  if (resumable)
+    items.push({ title: 'Resume', icon: <PlayIcon />, accel: 'r', onClick: () => window.api.resumeTask(t.id) });
   else if (hasAgent && t.run_state === 'running')
-    items.push({ title: 'Pause', accel: 'p', onClick: () => window.api.pauseTask(t.id) });
+    items.push({ title: 'Pause', icon: <PauseIcon />, accel: 'p', onClick: () => window.api.pauseTask(t.id) });
   items.push(
-    { title: 'Open in new window', accel: 'w', onClick: () => window.api.openTaskWindow(t.id) },
+    {
+      title: 'Open in new window',
+      icon: <NewWindowIcon />,
+      accel: 'w',
+      onClick: () => window.api.openTaskWindow(t.id),
+    },
     // Resume has taken 'r' whenever it's here, so the unread flag falls back to
     // its own first letter rather than underlining a second, dead 'r'. Same
     // rule as Unabandon's 'a' below: within one menu a letter picks one item.
     t.unread
-      ? { title: 'Mark as read', accel: resumable ? 'm' : 'r', onClick: () => window.api.markTaskRead(t.id) }
-      : { title: 'Mark as unread', accel: 'u', onClick: () => window.api.markTaskUnread(t.id) },
+      ? {
+          title: 'Mark as read',
+          icon: <MarkReadIcon />,
+          accel: resumable ? 'm' : 'r',
+          onClick: () => window.api.markTaskRead(t.id),
+        }
+      : {
+          title: 'Mark as unread',
+          icon: <MarkUnreadIcon />,
+          accel: 'u',
+          onClick: () => window.api.markTaskUnread(t.id),
+        },
   );
   // Same rule as the header's AbandonMenu (RequestDetail.tsx): an integrated
   // request has nothing left to abandon, and a draft is discarded, not shelved.
   // Unabandon takes 'a' too — it's the same slot in the menu, never beside
   // Abandon, and 'u' is already the unread flag's above.
-  if (isAbandoned(t)) items.push({ title: 'Unabandon', accel: 'a', onClick: () => window.api.unabandonTask(t.id) });
+  if (isAbandoned(t))
+    items.push({
+      title: 'Unabandon',
+      icon: <UnabandonIcon />,
+      accel: 'a',
+      onClick: () => window.api.unabandonTask(t.id),
+    });
   else if (!isDraft(t) && !isResolved(t))
-    items.push({ title: 'Abandon…', accel: 'a', onClick: () => ask('abandon', t.id) });
+    items.push({ title: 'Abandon…', icon: <AbandonIcon />, accel: 'a', onClick: () => ask('abandon', t.id) });
   items.push({
     title: isDraft(t) ? 'Delete draft…' : 'Delete request…',
+    icon: <TrashIcon />,
     accel: 'd',
     danger: true,
     onClick: () => ask('delete', t.id),
@@ -288,24 +329,27 @@ function projectMenuItems(
   if (freeze.pause.length)
     items.push({
       title: `Pause ${freezeLabel(freeze.pause.length, 'running')}`,
+      icon: <PauseIcon />,
       accel: 'p',
       onClick: () => freeze.pause.forEach((id) => window.api.pauseTask(id)),
     });
   if (freeze.resume.length)
     items.push({
       title: `Resume ${freezeLabel(freeze.resume.length, 'paused')}`,
+      icon: <PlayIcon />,
       accel: 'r',
       onClick: () => freeze.resume.forEach((id) => window.api.resumeTask(id)),
     });
   items.push(
     {
       title: 'Open in new window',
+      icon: <NewWindowIcon />,
       accel: 'w',
       onClick: () => window.api.openProjectWindow(p.id, p.name),
     },
-    { title: 'Open folder', accel: 'f', onClick: () => openFolder(p.id) },
-    { title: 'Configure…', accel: 'c', onClick: () => configure(p.id) },
-    { title: 'Delete project…', accel: 'd', danger: true, onClick: () => ask(p.id) },
+    { title: 'Open folder', icon: <FolderIcon />, accel: 'f', onClick: () => openFolder(p.id) },
+    { title: 'Configure…', icon: <GearIcon />, accel: 'c', onClick: () => configure(p.id) },
+    { title: 'Delete project…', icon: <TrashIcon />, accel: 'd', danger: true, onClick: () => ask(p.id) },
   );
   return items;
 }

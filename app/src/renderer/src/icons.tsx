@@ -956,3 +956,151 @@ export function WipeIcon(): React.ReactElement {
     </svg>
   );
 }
+
+// --- right-click menus -------------------------------------------------------
+// One glyph per action in the two context menus (App.tsx's `rowMenuItems` and
+// `projectMenuItems`, drawn by context-menu.tsx). Unlike the format toolbar
+// above, these never carry the meaning on their own, since every item is
+// labelled. They are a second channel: what the eye lands on while reading down the
+// column, and what separates the two items whose titles start with the same
+// word. Two of the menu's six-or-so pictures already exist elsewhere in this
+// file and are reused rather than redrawn: FolderIcon for Open folder, GearIcon
+// for Configure…, which is the same gear that sits beside the project's title
+// in the sidebar and opens the same settings.
+//
+// Drawn at 15px, the size the sidebar's own gear renders at, via one shared
+// wrapper the way ToolIcon serves the toolbar.
+function MenuIcon({ children }: { children: React.ReactNode }): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+// Resume and Freeze: the app's own ▶ and ⏸, which it already spells with those
+// two characters in four places (the request header's Resume/Pause buttons in
+// RequestDetail.tsx, the Checks tab's status, the review bar's "paused" badge,
+// the Live Revision button) — redrawn here as vectors so the icon column doesn't
+// depend on which installed font happens to carry U+23F8, and so both respond to
+// the column's muted/hover colours the way every other glyph in it does.
+//
+// These two are the only *filled* icons in the menu, which is the whole point of
+// the pair: a bar and a triangle ARE their pictures, where the eight glyphs
+// around them draw an outline around a shape. Outlined, they came out as
+// hairlines beside neighbours with real silhouettes. Same reasoning the activity
+// icons further up this file are filled for.
+//
+// The bars are proportioned off that ⏸ as it actually renders on the button,
+// measured off a 4x capture of it rather than judged by eye: a bar a fifth as
+// wide as it is tall, with a gap about one bar wide. The triangle is drawn a
+// little narrower than the ▶ beside it on that same button, which is a squat
+// glyph that looked stretched next to the taller shapes further down the column.
+export function PlayIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      {/* Filled *and* stroked in the one colour, the trick BuildCog uses below.
+          The stroke is here only for its round linejoin, which takes the edge off
+          the apex; at 1.0 it barely grows the silhouette. */}
+      <path d="M7.8 5.2 18.2 12 7.8 18.8Z" fill="currentColor" strokeWidth="1" />
+    </MenuIcon>
+  );
+}
+
+export function PauseIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <rect x="8.2" y="5.2" width="2.6" height="13.6" rx="0.7" fill="currentColor" stroke="none" />
+      <rect x="13.2" y="5.2" width="2.6" height="13.6" rx="0.7" fill="currentColor" stroke="none" />
+    </MenuIcon>
+  );
+}
+
+// Open in new window: a second window behind the first, both with the rule of a
+// title bar across the top. Deliberately not OpenExternalIcon's arrow-out-of-a-
+// frame, which this file already spends on "this leaves the app". A popout is
+// another window of *this* app.
+export function NewWindowIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M7.5 7.5V5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
+      <rect x="3.5" y="7.5" width="13" height="13" rx="2" />
+      <path d="M3.5 11.5h13" />
+    </MenuIcon>
+  );
+}
+
+// The unread flag, in both directions. One envelope in two states, so the pair
+// reads as one thing being turned over: Mark as read shows the opened one, Mark
+// as unread the sealed one, each of them the state the item would leave the row
+// in, which is the way every mail client draws this pick.
+export function MarkReadIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      {/* The flap stands up, so the silhouette is a pentagon rather than the
+          sealed one's rectangle, which is the whole of the difference at 15px:
+          the fold of the letter inside is the same V in both. */}
+      <path d="M3.3 10.5 12 4.2l8.7 6.3V18a1.7 1.7 0 0 1-1.7 1.7H5a1.7 1.7 0 0 1-1.7-1.7Z" />
+      <path d="m3.5 10.7 7.5 5a1.8 1.8 0 0 0 2 0l7.5-5" />
+    </MenuIcon>
+  );
+}
+
+export function MarkUnreadIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+      <path d="m4.4 7 7.6 5.6L19.6 7" />
+    </MenuIcon>
+  );
+}
+
+// Abandon and Unabandon: one lidded box, and an arrow going into it or coming
+// back out. A request put down is shelved, not thrown away, which is the line
+// between this pair and the bin below. The arrow is drawn above the box rather
+// than inside it (inside, at 15px, it is three pixels of scribble), and the two
+// share every other stroke, so what tells them apart is a direction and not a
+// colour. The lid is what keeps the box from reading as InboxIcon's tray, which
+// already means "requests" one tab strip away.
+export function AbandonIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M12 2.4v7m-2.8-2.8L12 9.4l2.8-2.8" />
+      <rect x="3.4" y="11" width="17.2" height="3.4" rx="1.1" />
+      <path d="M5.4 14.4v4.9A1.7 1.7 0 0 0 7.1 21h9.8a1.7 1.7 0 0 0 1.7-1.7v-4.9" />
+    </MenuIcon>
+  );
+}
+
+export function UnabandonIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M12 9.4v-7m-2.8 2.8L12 2.4l2.8 2.8" />
+      <rect x="3.4" y="11" width="17.2" height="3.4" rx="1.1" />
+      <path d="M5.4 14.4v4.9A1.7 1.7 0 0 0 7.1 21h9.8a1.7 1.7 0 0 0 1.7-1.7v-4.9" />
+    </MenuIcon>
+  );
+}
+
+// Delete, on a request, a draft or a whole project: a bin, tapered towards its
+// base so the silhouette still says "bin" once the lid's handle is down to a
+// couple of pixels.
+export function TrashIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M3.8 6.4h16.4" />
+      <path d="M9.5 6.4V4.6a1.1 1.1 0 0 1 1.1-1.1h2.8a1.1 1.1 0 0 1 1.1 1.1v1.8" />
+      <path d="m6.2 6.4 1 13.1a1.6 1.6 0 0 0 1.6 1.5h6.4a1.6 1.6 0 0 0 1.6-1.5l1-13.1" />
+    </MenuIcon>
+  );
+}
