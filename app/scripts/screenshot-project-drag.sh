@@ -47,6 +47,18 @@ await run(async (page) => {
   const sleep = (ms) => page.wait(ms);
   const gitDir = process.env.GITDIR;
 
+  // The rail's buttons carry no name attribute — a project's name is in its label
+  // text and nowhere else — so address one by its position among them: the nth
+  // button whose label reads `name`. Resolved per use, since a reorder moves it.
+  const projectSel = async (name) => {
+    const nth = await page.evalJs(
+      `[...document.querySelectorAll('.rail-projects .project-item')]` +
+        `.findIndex((el) => el.querySelector('.rail-label')?.textContent === ${JSON.stringify(name)}) + 1`,
+    );
+    if (!nth) throw new Error(`no project named ${name} in the rail`);
+    return `.rail-projects .project-item:nth-of-type(${nth})`;
+  };
+
   await sleep(1200); // React shell + orchestrator handshake
   const names = ['Greenhouse', 'Orchard', 'Beacon', 'Almanac', 'Cartography'];
   for (const name of names) {
@@ -55,11 +67,14 @@ await run(async (page) => {
     );
     await sleep(400);
   }
-  await page.waitFor(`!!document.querySelector('.project-item[title="Cartography"]')`, { what: 'the fifth project' });
+  await page.waitFor(
+    `[...document.querySelectorAll('.rail-label')].some((el) => el.textContent === 'Cartography')`,
+    { what: 'the fifth project' },
+  );
   // Beacon is the selected project throughout, and never the one dragged: the
   // sidebar title staying on it is the evidence that reordering the rail is not
   // a way of switching projects.
-  await page.clickSel('.project-item[title="Beacon"]');
+  await page.clickSel(await projectSel('Beacon'));
   // Through the real setting, not by poking data-mode: main.tsx reapplies the
   // attribute from the config on every config:updated, so a poked one is undone.
   await page.evalJs(`window.api.saveSettings({ mode: ${JSON.stringify(process.env.MODE)} })`);
@@ -80,7 +95,7 @@ await run(async (page) => {
       await sleep(every);
     }
   };
-  const centerOfProject = (name) => page.centerOf(`.project-item[title="${name}"]`);
+  const centerOfProject = async (name) => page.centerOf(await projectSel(name));
 
   const cast = await page.screencast({ format: 'jpeg', quality: 90 });
   await sleep(600);
@@ -90,11 +105,10 @@ await run(async (page) => {
   // at the last slot with only the damped overshoot showing. Then let go.
   const start = await centerOfProject('Greenhouse');
   let liftedEdges = '';
-  const edges = (name) =>
-    page.evalJs(
-      `(() => { const r = document.querySelector('.project-item[title="${name}"]').getBoundingClientRect();` +
-        ` return r.left.toFixed(1) + ' .. ' + r.right.toFixed(1); })()`,
-    );
+  const edges = async (name) => {
+    const r = await page.rectOf(await projectSel(name));
+    return `${r.x.toFixed(1)} .. ${(r.x + r.w).toFixed(1)}`;
+  };
   const atRest = await edges('Greenhouse');
   await at('mouseMoved', start.x, start.y);
   await at('mousePressed', start.x, start.y);
@@ -121,7 +135,7 @@ await run(async (page) => {
   await cast.stop();
 
   const rail = await page.evalJs(
-    `[...document.querySelectorAll('.rail-projects .project-item')].map((el) => el.title).join(', ')`,
+    `[...document.querySelectorAll('.rail-projects .rail-label')].map((el) => el.textContent).join(', ')`,
   );
   const selected = await page.evalJs(`document.querySelector('.side-head-title .brand')?.textContent`);
   console.log(`rail is now: ${rail}`);

@@ -60,8 +60,13 @@ await run(async (page) => {
     );
     await sleep(250);
   }
-  await page.waitFor(`!!document.querySelector('.project-item[title="Junction"]')`, { what: 'the last project' });
-  await page.clickSel('.project-item[title="Beacon"]');
+  await page.waitFor(
+    `[...document.querySelectorAll('.rail-label')].some((el) => el.textContent === 'Junction')`,
+    { what: 'the last project' },
+  );
+  // The rail's buttons carry no name attribute — a project's name is in its label
+  // text and nowhere else — so click the label rather than the button.
+  await page.click(await page.centerOfText('.rail-projects', 'Beacon'), 'the Beacon project');
   // Through the real setting, not by poking data-mode: main.tsx reapplies the
   // attribute from the config on every config:updated, so a poked one is undone.
   await page.evalJs(`window.api.saveSettings({ mode: ${JSON.stringify(process.env.MODE)} })`);
@@ -140,7 +145,10 @@ await run(async (page) => {
     const s = document.querySelector('.rail-scroll').getBoundingClientRect();
     const discs = [...document.querySelectorAll('.project-item .rail-avatar')].map((el) => el.getBoundingClientRect());
     const under = discs.find((d) => d.bottom > s.top + 4 && d.top < s.top + 26);
-    const ref = discs.find((d) => d.top > s.top + 140 && d.bottom < s.bottom - 140);
+    // Clear of *both* fades, which is all this one has to be: a fixed 140px of
+    // clearance at each end asks for a 300px box, and the rail on the default
+    // screen has under 300px of scroller in total.
+    const ref = discs.find((d) => d.top > s.top + 60 && d.bottom < s.bottom - 60);
     // The same point *within a disc* in both cases — the discs are identical, so
     // any colour difference is the fade and nothing else.
     const off = Math.max(0, s.top - under.top) + 6;
