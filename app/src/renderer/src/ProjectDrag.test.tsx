@@ -2,7 +2,7 @@
 // lands, the two limits on where it can be dragged at all, and the handoff from
 // the drag's own offsets to the real order arriving from the orchestrator.
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Config, Project } from './env';
@@ -16,13 +16,22 @@ const ROW_ITEM = 36;
 // How far past either end of the list the friction ever lets an item get:
 // OVERSHOOT_SLACK_RATIO of its own height (project-drag.ts).
 const SLACK = ROW_ITEM * 0.6;
+// Is this element the one a drag is currently carrying, i.e. out of the rail's
+// flow and clipped by nothing?
+const isLifted = (el: Element): boolean => (el as HTMLElement).style.position === 'fixed';
 function installLayoutStubs(): void {
   Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
     configurable: true,
     get(this: HTMLElement) {
       const parent = this.parentElement;
       if (!parent) return 0;
-      return Array.prototype.indexOf.call(parent.children, this) * ROW_H;
+      // Only what is in the flow takes a row. A drag lifts the item it carries
+      // out of the scroller (`position: fixed`, project-drag.ts) and leaves a
+      // stand-in of its own height in its slot, so the column is exactly as tall
+      // either way — and the lifted item's own offsetTop is a viewport position
+      // nothing reads until it is back in the flow.
+      const flow = Array.from(parent.children).filter((el) => !isLifted(el));
+      return Math.max(0, flow.indexOf(this)) * ROW_H;
     },
   });
   Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get: () => 0 });
@@ -116,6 +125,34 @@ function watchAnimations(): HTMLElement[] {
   return animated;
 }
 
+// Animations that stay in flight until this says otherwise. The setup file's stub
+// is over the instant it starts, which is the truth in an engine that paints no
+// frames — but a drop's landing is exactly the window in which the carried item
+// has been let go of and is still in the air, so a case about what happens *then*
+// needs to be able to hold it there.
+function holdAnimations(): { land: () => Promise<void> } {
+  let waiting: Array<() => void> = [];
+  Element.prototype.animate = vi.fn(function () {
+    let arrive!: () => void;
+    const finished = new Promise<void>((r) => (arrive = r));
+    waiting.push(arrive);
+    // cancel() resolving too is what the real API does (as a rejection, which
+    // project-drag.ts handles identically): whoever waited on a slide that was
+    // replaced mid-flight hears about it.
+    return { cancel: arrive, finish: arrive, playState: 'running', finished } as unknown as Animation;
+  }) as unknown as typeof Element.prototype.animate;
+  return {
+    land: async () => {
+      const arrived = waiting;
+      waiting = [];
+      arrived.forEach((r) => r());
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    },
+  };
+}
+
 const railItem = (name: string) =>
   Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item')).find(
     (el) => el.querySelector('.rail-label')?.textContent === name,
@@ -141,10 +178,17 @@ function drag(name: string, dy: number): void {
 }
 
 describe('nav rail drag-and-drop reordering', () => {
+  // Both helpers above replace Element.prototype.animate for the rest of the
+  // file, so put the setup file's own back between cases: a case that holds its
+  // animations open would otherwise leave every later drop hanging in the air.
+  const baseAnimate = Element.prototype.animate;
   beforeEach(() => {
     installLayoutStubs();
     installDomStubs();
     localStorage.clear();
+  });
+  afterEach(() => {
+    Element.prototype.animate = baseAnimate;
   });
 
   it('drops a project at the slot it was dragged over, shifting the ones it passed', async () => {
@@ -382,6 +426,75 @@ describe('nav rail drag-and-drop reordering', () => {
       railItem('Project Two'),
       railItem('Project Three'),
     ]);
+  });
+
+  it('lifts the carried project clear of the scroller, and hands it back once it has landed', async () => {
+    const flights = holdAnimations();
+    installApi(PROJECTS);
+    render(<App />);
+    await screen.findByText('Project Four');
+
+    const standIn = () => document.querySelector<HTMLElement>('.rail-projects > [aria-hidden="true"]');
+    const one = railItem('Project One');
+    expect(standIn()).toBeNull();
+
+    fireEvent.mouseDown(one, { button: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientY: 95 });
+
+    // Out of the flow of the scroller it lives in, so nothing about that box can
+    // clip the item as it travels past its edges, and above the two edge fades
+    // (z-index 3 — styles.css, .rail-scroll-wrap::before/::after) so neither of
+    // them paints over it.
+    expect(one.style.position).toBe('fixed');
+    expect(Number(one.style.zIndex)).toBeGreaterThan(3);
+    // A stand-in of exactly its height holds the slot it left, so the column is
+    // laid out as though it had never gone — and it answers for the item in
+    // everything that asks the rail where a project is, its flip key included.
+    expect(standIn()!.style.height).toBe(`${ROW_ITEM}px`);
+    expect(standIn()!.dataset.flipKey).toBe('p1');
+    expect(one.dataset.flipKey).toBeUndefined();
+    expect(offsetOf('Project Two')).toBe('0 -40px');
+
+    // Let go over the third slot: the item is still lifted for the whole flight
+    // into it. Handing it back at the release instead is what would cut it off at
+    // the box's edge and drop the fade over it, in one frame, mid-animation.
+    fireEvent.mouseUp(window, { clientY: 95 });
+    fireEvent.click(one);
+    expect(one.className).not.toMatch(/dragging/); // the lift's own styling is off
+    expect(one.style.position).toBe('fixed');
+    expect(Number(one.style.zIndex)).toBeGreaterThan(3);
+
+    // ...and once it has landed the rail has it back, holding the same place on
+    // screen with nothing inline left over but the offset that says so.
+    await flights.land();
+    expect(one.style.position).toBe('');
+    expect(one.style.zIndex).toBe('');
+    expect(one.dataset.flipKey).toBe('p1');
+    expect(standIn()).toBeNull();
+    expect(offsetOf('Project One')).toBe('0 80px');
+  });
+
+  it('keeps a project lifted through the ease-home when the reorder never lands', async () => {
+    const flights = holdAnimations();
+    installApi(PROJECTS);
+    render(<App />);
+    await screen.findByText('Project Four');
+
+    const one = railItem('Project One');
+    drag('Project One', 95);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 900)); // past COMMIT_TIMEOUT_MS
+    });
+
+    // Nothing came back, so the drop has given up and the rail is easing home —
+    // with the carried project still in the air, so it is still lifted: it is the
+    // one item whose flight has not finished, and the whole point is that it is
+    // never dropped back into the box mid-motion.
+    expect(one.style.position).toBe('fixed');
+    expect(dyOf('Project One')).toBe(80);
+    await flights.land();
+    expect(one.style.position).toBe('');
+    for (const el of railItems()) expect(el.style.translate).toBe('');
   });
 
   it('abandons a drag when the rail changes underneath it', async () => {

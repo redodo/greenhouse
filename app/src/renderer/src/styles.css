@@ -1398,9 +1398,11 @@ samp {
    behind the projects, and a translucent one behind a high-contrast avatar disc
    leaves it sharply half-cut at the edge rather than fading out). It is
    full-bleed — pulled out over the rail's own 6px padding, which .rail-projects
-   then puts back — so a project's scale-up (the reorder/drag lift, which grows
-   rightwards to 2px inside the rail; see App.tsx's useFlipMove) keeps its room
-   to grow into inside the scroll box instead of being clipped by it. */
+   then puts back — so a project's scale-up (the keyboard reorder's lift, which
+   grows rightwards to 2px inside the rail; see App.tsx's useFlipMove) keeps its
+   room to grow into inside the scroll box instead of being clipped by it. A
+   *mouse* drag needs no such room here: project-drag.ts lifts the project it
+   carries out of this box altogether. */
 .rail-scroll-wrap {
   position: relative;
   display: flex;
@@ -1428,8 +1430,10 @@ samp {
      order — so without a z-index here the projects paint over ::before (which
      precedes the scroller) and the top fade lands *behind* the very discs it is
      there to fade out, while ::after (which follows it) works. 3 clears the
-     items' own 1 and 2 (.project-item.active / .dragging above), so a project
-     being reordered under the pointer fades at the edge like any other. */
+     items' own 1 (.project-item.active above) — but deliberately not the one a
+     drag lifts out of the scroller, which project-drag.ts pins above this
+     (LIFT_Z) for as long as the pointer holds it and the drop takes to land: a
+     project being carried is the one thing here that must stay whole. */
   z-index: 3;
 }
 /* A full fade covers most of an avatar disc, so a project going under the edge
@@ -1463,15 +1467,16 @@ samp {
   z-index: 1;
 }
 /* Dragged with the mouse instead (project-drag.ts): the item is picked up off
-   the rail, so it rides above every other project (including the selected one)
-   for as long as the pointer holds it — project-drag.ts writes the same z-index
-   inline for the landing that follows the release, which this class is already
-   off for. `scale` rather than a transform, since the drag carries the
-   item under the pointer with the individual `translate` property: the two
-   compose instead of one clobbering the other, and in that order (translate
-   applies outside scale) the lift does not multiply the offset the drag asked
-   for. See project-drag.ts's header for what the multiplied version looked
-   like. */
+   the rail — literally, out of the scroller's flow and above its edge fades, so
+   that neither clips it nor paints over it wherever the pointer takes it. That
+   part is inline (project-drag.ts's hoist(), which owns the z-index too, since
+   the lift outlives this class: it stays up for the landing after the release).
+   What is left here is what the lift *looks* like. `scale` rather than a
+   transform, since the drag carries the item under the pointer with the
+   individual `translate` property: the two compose instead of one clobbering the
+   other, and in that order (translate applies outside scale) the lift does not
+   multiply the offset the drag asked for. See project-drag.ts's header for what
+   the multiplied version looked like. */
 /* Both that pickup and the keyboard swap's own scale grow the item from its
    left edge, not from its center: the rail's items are a column flush against
    one margin, so a centered scale nudges the left edge out as the item grows
@@ -1491,7 +1496,6 @@ samp {
   transform-origin: left center;
 }
 .project-item.dragging {
-  z-index: 2;
   scale: 1.08;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
 }

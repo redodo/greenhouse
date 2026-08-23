@@ -251,8 +251,23 @@ orchestrator.
   ranking has stopped changing for 50 ms, with a longer give-up timer behind it so
   a reorder that never lands puts the item back rather than leaving it adrift.
 - **Damped overshoot, not a hard stop.** Travel is clamped to the list's own
-  bounding box, but a quarter of any overshoot past either end still moves the
-  item (capped at 24 px), so meeting the limit reads as friction.
+  bounding box, but any overshoot past either end still moves the item, through a
+  rubber band that tracks the pointer 1:1 at the boundary and decays from there,
+  approaching but never reaching three fifths of the item's own height — so
+  meeting the limit reads as friction that builds rather than as a wall.
+- **The carried item is lifted out of the scroller.** That list scrolls, so it
+  clips, and the two edge fades standing in for its missing scrollbar paint over
+  everything inside it — which used to cut the carried item off at the box's edge
+  and dissolve it into the fade, hiding the overshoot above entirely and taking
+  half of any project dropped near an edge with it. So for the length of the
+  gesture the item is `position: fixed` at the box it was picked up from, above
+  the fades, with a stand-in of its own height holding its slot: nothing else in
+  the rail moves, and the metrics the fades are sized from
+  (`scrollHeight - clientHeight`) stay exactly as they were, so the drag can't
+  summon a fade over itself in a rail with nothing to scroll. The lift lasts
+  until the landing has *finished*, not until the release — hand the item back
+  when the pointer lets go and the clip and the fade both come back mid-flight,
+  in one frame, which is the one thing this arrangement exists to avoid.
 
 **FLIP checklist for a new one:** capture First before the layout change; diff
 against the settled Last; invert with a transform; play to zero; and mind

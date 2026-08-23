@@ -32,6 +32,17 @@
 // bottom, with a damped overshoot beyond either end so meeting the limit reads
 // as friction rather than as a dead stop. "Add project" is not part of that
 // box: it carries no data-flip-key, so it is not one of the slots.
+//
+// The carried item is also lifted clear of the scroller it lives in (see hoist()
+// below). `.rail-scroll` scrolls, so it clips, and the two edge fades standing in
+// for its missing scrollbar paint over everything inside it — so an item held at
+// either end of the list used to be cut off at the box's edge and dissolved by the
+// fade, hiding the damped overshoot entirely and taking half of any project
+// dropped near an edge with it. For the whole gesture, and the whole of the
+// landing after it, the item therefore sits `position: fixed` at the box it was
+// picked up from, where no ancestor's overflow can clip it and a z-index above the
+// fades keeps it whole, while a stand-in of exactly its height holds its slot so
+// the flow — and every metric the fades are sized from — stays as it was.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -71,6 +82,14 @@ const MOVE_MS = 240;
 // button under the travelling item lights up its :hover on the way past, and
 // carries the grabbing cursor for the whole window.
 const DRAG_CLASS = 'project-dragging';
+// The lifted item's stacking order, written inline for exactly as long as it is
+// out of the flow. It has to clear the rail's own furniture *and* the two edge
+// fades, which sit at 3 (styles.css, `.rail-scroll-wrap::before/::after`) — a
+// lifted project is the one thing in the rail those must not paint over. Kept
+// here rather than on `.dragging` in CSS because the lift outlives that class:
+// the release takes it off to let the scale ease back while the item is still
+// flying, and it must not drop behind the fade for that flight.
+const LIFT_Z = '4';
 // A reorder renumbers the whole rail, and every renumbered project arrives as
 // its own project:updated event — so the new ranking lands as a short burst of
 // commits, with intermediate orders in between (a project momentarily sharing a
@@ -84,6 +103,13 @@ const COMMIT_TIMEOUT_MS = 800;
 
 // One rail slot, as measured when the drag started.
 type Slot = { el: HTMLElement; id: string; top: number; height: number };
+
+// The item currently lifted out of the scroller, and what it takes to put it
+// back: the stand-in holding its slot in the flow, and the top that slot had, in
+// the list's own coordinates, when it was picked up. Its inline offset is
+// measured from there for as long as the lift lasts, since `top` pinned it to
+// exactly that place on screen.
+type Hoist = { el: HTMLElement; ph: HTMLElement; slotTop: number; animate: boolean };
 
 type Gesture = {
   id: string;
@@ -202,18 +228,18 @@ const slides = new WeakMap<HTMLElement, Animation>();
 // offset can't survive that: re-pointing it mid-flight restarts it, so the item
 // snaps back to where it had got to and travels the rest of the way a second
 // time.
-function move(s: Slot, to: number, animate: boolean): void {
-  const from = shownDy(s.el) - to;
-  slides.get(s.el)?.cancel();
-  slides.delete(s.el);
-  s.el.style.translate = to ? `0 ${to}px` : '';
+function move(el: HTMLElement, to: number, animate: boolean): void {
+  const from = shownDy(el) - to;
+  slides.get(el)?.cancel();
+  slides.delete(el);
+  el.style.translate = to ? `0 ${to}px` : '';
   if (!animate || Math.abs(from) < 0.5) return;
-  const slide = s.el.animate([{ translate: `0 ${from}px` }, { translate: 'none' }], {
+  const slide = el.animate([{ translate: `0 ${from}px` }, { translate: 'none' }], {
     duration: MOVE_MS,
     easing: DRAG_EASE,
     composite: 'add',
   });
-  slides.set(s.el, slide);
+  slides.set(el, slide);
 }
 
 // Which slot the dragged item would take if dropped where it is now: the
@@ -242,7 +268,84 @@ export function useProjectDrag(
   const pending = useRef<Pending | null>(null);
   const clicked = useRef(false);
   const holdFlip = useRef(false);
+  const hoisted = useRef<Hoist | null>(null);
   const orderKey = order.join('|');
+
+  // Lift the carried item out of the scroller (see this file's header for why):
+  // out of the flow, so the scroller's overflow cannot clip it, and above the
+  // edge fades, so neither of them paints over it. Its box is frozen at the one
+  // it is picked up from — a fixed box has to be given its own size, since it is
+  // no longer the rail's flex child being stretched to the column's width.
+  const hoist = (s: Slot, animate: boolean): void => {
+    const box = s.el.getBoundingClientRect();
+    // jsdom computes no layout, so the tests' stubs answer through offsetWidth/
+    // offsetHeight instead; in a browser the two agree, no transform being on the
+    // item yet at the instant the threshold is crossed.
+    const width = box.width || s.el.offsetWidth;
+    const height = box.height || s.el.offsetHeight;
+    const ph = document.createElement('div');
+    ph.style.height = `${height}px`;
+    ph.setAttribute('aria-hidden', 'true');
+    // The stand-in takes the item's flip key over for as long as it holds the
+    // slot, so that everything which asks the rail where a project *is* — the
+    // FLIP baseline in App.tsx, measure() above, the rail's scroll-into-view — is
+    // answered with the slot rather than with wherever the pointer has taken it.
+    ph.dataset.flipKey = s.el.dataset.flipKey!;
+    delete s.el.dataset.flipKey;
+    s.el.parentElement!.insertBefore(ph, s.el);
+    s.el.style.position = 'fixed';
+    s.el.style.left = `${box.left}px`;
+    s.el.style.top = `${box.top}px`;
+    s.el.style.width = `${width}px`;
+    s.el.style.height = `${height}px`;
+    s.el.style.zIndex = LIFT_Z;
+    hoisted.current = { el: s.el, ph, slotTop: s.top, animate };
+  };
+
+  // ...and put it back, once nothing is animating it any more (see
+  // groundWhenLanded). `only` is for a caller holding a *particular* lift: a
+  // landing that finishes after the next gesture has already picked something up
+  // must not ground that one instead.
+  const ground = useCallback((only?: Hoist): void => {
+    const h = hoisted.current;
+    if (!h || (only && only !== h)) return;
+    hoisted.current = null;
+    // The top it is holding, in the list's own coordinates. Its offset counts
+    // from the slot it was lifted out of, which is where `top` pinned it.
+    const held = h.slotTop + baseDy(h.el);
+    h.el.dataset.flipKey = h.ph.dataset.flipKey!;
+    h.ph.remove();
+    for (const prop of ['position', 'left', 'top', 'width', 'height', 'z-index'])
+      h.el.style.removeProperty(prop);
+    // Back in the flow the same offset means something else — a distance from
+    // whatever slot the rail gives the item now — so it is rewritten in those
+    // terms. That is the whole handoff: nothing on screen moves, and a slide
+    // still in flight rides on top of it either way (see move()).
+    const dy = held - h.el.offsetTop;
+    h.el.style.translate = dy ? `0 ${dy}px` : '';
+    // With the stand-in gone the flow is real again, so anything left over here
+    // is the drop's prediction not having come true — which is what settle()
+    // eases out for every item that *was* in the flow to be part of that pass.
+    if (!pending.current && dy) move(h.el, 0, h.animate);
+  }, []);
+
+  // Ground the item once whatever is animating it has finished: the release's own
+  // flight, or an ease-home a settle() has since started on top of it. Not a
+  // moment earlier — the item is only whole for as long as it is out of the flow,
+  // so grounding it mid-flight is exactly the "and now it is abruptly cut off at
+  // the edge" that the lift exists to prevent.
+  const groundWhenLanded = useCallback(
+    function chain(h: Hoist): void {
+      const slide = slides.get(h.el);
+      if (!slide) return ground(h);
+      const again = (): void => {
+        if (slides.get(h.el) === slide) ground(h);
+        else chain(h); // a newer slide took this one over
+      };
+      slide.finished.then(again, again);
+    },
+    [ground],
+  );
 
   // Put the rail where the gesture says it belongs, with the carried item at
   // `carried`, and answer with the top each item then holds. `glide` is the only
@@ -260,7 +363,7 @@ export function useProjectDrag(
     g.slots.map((s, i) => {
       const to = offsetFor(g, i, carried);
       if (i === g.from && !glide) s.el.style.translate = `0 ${to}px`;
-      else if (to !== baseDy(s.el)) move(s, to, g.animate);
+      else if (to !== baseDy(s.el)) move(s.el, to, g.animate);
       return s.top + to;
     });
 
@@ -268,8 +371,19 @@ export function useProjectDrag(
   // layout has become underneath it. Nothing on screen moves: the offset written
   // here is exactly the layout change it cancels out, and the slides still in
   // flight ride on top of it (see move()) rather than being restarted by it.
+  //
+  // A lifted item sits this pass out, in both halves: it is pinned to the screen
+  // rather than to a slot, so no reorder underneath it can move it and its offset
+  // is not measured from a slot to begin with. ground() does this for it, at the
+  // moment it rejoins the flow.
   const anchor = (p: Pending): void => {
+    const h = hoisted.current;
+    // The stand-in follows the item whose slot it holds: React has just reordered
+    // the buttons around it, and the flow is only right while it sits where that
+    // item does.
+    if (h) h.el.parentElement?.insertBefore(h.ph, h.el);
     p.slots.forEach((s, i) => {
+      if (s.el === h?.el) return;
       const dy = p.frozen[i] - s.el.offsetTop;
       s.el.style.translate = dy ? `0 ${dy}px` : '';
     });
@@ -287,7 +401,8 @@ export function useProjectDrag(
     if (p.quiet) clearTimeout(p.quiet);
     if (p.giveUp) clearTimeout(p.giveUp);
     pending.current = null;
-    for (const s of p.slots) if (baseDy(s.el)) move(s, 0, p.animate);
+    for (const s of p.slots)
+      if (s.el !== hoisted.current?.el && baseDy(s.el)) move(s.el, 0, p.animate);
     // useFlipMove has taken its (suppressed) snapshot of the layout the reorder
     // brought by now, so the hold can come off: the next commit compares against
     // that snapshot and sees no phantom move.
@@ -307,7 +422,8 @@ export function useProjectDrag(
       const g = gesture.current;
       if (!g) return;
       g.end();
-      for (const s of g.slots) move(s, 0, false);
+      ground(); // the flow is what it is handed back to, so it belongs in it first
+      for (const s of g.slots) move(s.el, 0, false);
       holdFlip.current = false;
       setDragging(null);
       return;
@@ -315,7 +431,7 @@ export function useProjectDrag(
     anchor(p);
     if (p.quiet) clearTimeout(p.quiet);
     p.quiet = setTimeout(settle, SETTLE_QUIET_MS);
-  }, [orderKey, settle]);
+  }, [orderKey, settle, ground]);
 
   const onMouseDown = useCallback(
     (e: React.MouseEvent, id: string) => {
@@ -324,6 +440,11 @@ export function useProjectDrag(
       clicked.current = false;
       const container = containerRef.current;
       if (e.button !== 0 || !container || gesture.current || pending.current) return;
+      // A previous drop's landing can still be in the air (its reorder settled
+      // early). Ground it now rather than let it finish on its own, so the slots
+      // measured below are the items themselves and not a stand-in holding a
+      // place for one of them.
+      ground();
       const slots = measure(container);
       const from = slots.findIndex((s) => s.id === id);
       if (from < 0 || slots.length < 2) return; // one project: nowhere to drag it
@@ -356,6 +477,7 @@ export function useProjectDrag(
           // Held from here until the drop has landed and settled, so the commit
           // that swaps the real order in under the transforms isn't animated.
           holdFlip.current = true;
+          hoist(g.slots[g.from], g.animate);
           document.documentElement.classList.add(DRAG_CLASS);
           setDragging(id);
         }
@@ -373,19 +495,14 @@ export function useProjectDrag(
         // gesture alone — and a drop that waits on the orchestrator is a drop
         // that hangs in the air for as long as the round trip takes.
         setDragging(null);
-        const carried = g.slots[g.from];
         const frozen = apply(g, (g.to - g.from) * g.lift, true);
-        // It keeps its place above the rail until it has actually landed:
-        // `.dragging`'s z-index went with the lift, but the pass over the project
-        // it traded places with runs for MOVE_MS after that and has to happen
-        // over that project rather than under it.
-        carried.el.style.zIndex = '2';
-        const grounded = (): void => {
-          carried.el.style.zIndex = '';
-        };
-        const flight = slides.get(carried.el)?.finished;
-        if (flight) flight.then(grounded, grounded);
-        else grounded();
+        // It stays lifted for the whole flight, and only rejoins the rail once it
+        // has landed: `.dragging`'s scale and shadow ease off from here, but a
+        // project let go over the edge of the scroller is still hanging over it,
+        // and the pass over the one it traded places with runs for MOVE_MS yet.
+        // Ground it at the release instead and both are undone mid-air — cut off
+        // at the box's edge, and dissolved by the fade, in one frame.
+        if (hoisted.current) groundWhenLanded(hoisted.current);
         pending.current = {
           slots: g.slots,
           frozen,
@@ -407,7 +524,7 @@ export function useProjectDrag(
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
     },
-    [containerRef, onDrop, settle],
+    [containerRef, onDrop, settle, ground, groundWhenLanded],
   );
 
   // Nothing here outlives the rail: a drag interrupted by an unmount (a window
@@ -415,6 +532,7 @@ export function useProjectDrag(
   useEffect(
     () => () => {
       gesture.current?.end();
+      ground();
       const p = pending.current;
       if (p?.quiet) clearTimeout(p.quiet);
       if (p?.giveUp) clearTimeout(p.giveUp);

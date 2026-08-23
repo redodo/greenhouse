@@ -1,0 +1,404 @@
+#!/usr/bin/env bash
+# Headless recording of a project being dragged *out of* the nav rail's scroll box
+# (project-drag.ts's hoist/ground, styles.css's .rail-scroll-wrap edge fades) —
+# the same Xvfb + Electron + CDP way scripts/screenshot-project-drag.sh records a
+# reorder, i.e. the REAL app with the real orchestrator behind it, because only a
+# real scroller has an edge to be cut off at.
+#
+# It covers both rails a drag can happen in. First a rail of two scratch projects
+# (created against this repo's own .git), too short to scroll and therefore with no
+# fade to speak of, where the last project is carried down into the tether's
+# overshoot — the case in the request's own screenshot. Then seven more projects,
+# so the list overflows and both edge fades are up: parked mid-scroll, a project
+# from the middle of the box is carried down past its bottom edge and held there,
+# released, then carried up past the top edge and released. The gif is of that
+# second half.
+#
+# It asserts what the frames are meant to show, so a regression fails here rather
+# than having to be spotted in the gif:
+#   * the carried project paints outside the scroller's box instead of being
+#     clipped at its edge,
+#   * the scroller's own metrics hold still while it is out there — the fades are
+#     sized off `scrollHeight - clientHeight` (scroll-shadow.ts's useScrollFade),
+#     so an item that inflated it would grow the very fade it is under, or summon
+#     one over itself in a rail that has nothing to scroll,
+#   * no fade dims it: one pixel on the carried project's avatar disc while it is
+#     held inside the bottom fade's band, against the same pixel of a disc resting
+#     in the clear — while a disc resting under the *top* fade in the same frame
+#     is dimmed, which is that fade still doing its job,
+#   * and the release doesn't hand it back mid-flight: it is still out of the flow
+#     right after the mouse comes up, and back in it once the landing is over.
+#
+# HOME points at a temp dir, so the projects land in a disposable ~/.greenhouse
+# and never touch your real one.
+#
+# Usage: scripts/screenshot-project-drag-fade.sh [out.gif]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO_ROOT="$(cd .. && pwd)"
+source scripts/lib/harness.sh
+
+OUT="${1:-$REPO_ROOT/.agent/attachments/project-drag-fade.gif}"
+SCREEN="${SCREEN:-1280x600}"
+# The gif normally lands in a review, which is read in dark mode; MODE=light
+# records the app's other palette instead.
+MODE="${MODE:-dark}"
+mkdir -p "$(dirname "$OUT")"
+TMPHOME="$(mktemp -d)"
+
+[ -d out ] || { echo "no build output; run 'bun run build' first" >&2; exit 1; }
+command -v ffmpeg >/dev/null || { echo "ffmpeg needed for the gif" >&2; exit 1; }
+
+harness_setup project-drag-fade "$SCREEN"
+harness_atexit "rm -rf '$TMPHOME'"
+HARNESS_ENV="HOME=$TMPHOME" harness_start .
+
+CDP_PORT="$PORT" FRAMEDIR="$FRAMEDIR" GITDIR="$REPO_ROOT/.git" MODE="$MODE" \
+  node --input-type=module <<'EOF'
+import fs from 'node:fs';
+import { run } from './scripts/lib/cdp.mjs';
+import { POINTER_ECHO } from './scripts/lib/pointer-echo.mjs';
+
+await run(async (page) => {
+  const sleep = (ms) => page.wait(ms);
+  const gitDir = process.env.GITDIR;
+  // Collected rather than thrown, so the gif is still written for a run that
+  // fails one of them — bash checks these at the end.
+  const failures = [];
+  const check = (ok, what) => {
+    if (!ok) failures.push(what);
+  };
+
+  await sleep(1200); // React shell + orchestrator handshake
+  const names = ['Greenhouse', 'Orchard', 'Beacon', 'Almanac', 'Cartography',
+    'Dovetail', 'Ephemera', 'Foundry', 'Gantry'];
+  const id = {};
+  const add = async (name) => {
+    const project = JSON.parse(
+      await page.evalJs(
+        `window.api.createProject({ name: ${JSON.stringify(name)}, hostGitDir: ${JSON.stringify(gitDir)} })` +
+          `.then((p) => JSON.stringify(p))`,
+      ),
+    );
+    id[name] = project.id;
+    await sleep(250);
+  };
+
+  // What the fades are made of: the hidden content either end of the list has,
+  // and the height each fade is therefore drawn at.
+  const state = async () =>
+    JSON.parse(
+      await page.evalJs(`(() => {
+        const s = document.querySelector('.rail-scroll');
+        const w = document.querySelector('.rail-scroll-wrap');
+        const fade = (which) => Math.round(parseFloat(getComputedStyle(w, which).height));
+        return JSON.stringify({
+          hidden: Math.round(s.scrollHeight - s.clientHeight),
+          scrollTop: Math.round(s.scrollTop),
+          top: fade('::before'),
+          bottom: fade('::after'),
+        });
+      })()`),
+    );
+
+  const at = (type, x, y, extra = {}) =>
+    page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...extra });
+  const glide = async (from, to, { steps = 16, every = 22 } = {}) => {
+    for (let i = 1; i <= steps; i++) {
+      await at('mouseMoved', from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps, {
+        buttons: 1,
+      });
+      await sleep(every);
+    }
+  };
+
+  // Where the carried project is, and whether it is still out of the rail's flow.
+  const carried = async (sel) =>
+    JSON.parse(
+      await page.evalJs(`(() => {
+        const el = document.querySelector('${sel}');
+        const disc = el.querySelector('.rail-avatar').getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const s = document.querySelector('.rail-scroll').getBoundingClientRect();
+        return JSON.stringify({
+          lifted: getComputedStyle(el).position === 'fixed',
+          pastBottom: +(r.bottom - s.bottom).toFixed(1),
+          pastTop: +(s.top - r.top).toFixed(1),
+          discTop: +disc.top.toFixed(1),
+        });
+      })()`),
+    );
+
+  // ---- a rail too short to scroll, which is the case in the request's own
+  // screenshot: nothing here is out of view, so nothing should be faded at all.
+  // The last project dragged down into the tether's overshoot used to summon a
+  // bottom fade over itself out of nothing, because its own travel counted as
+  // content past the end of the box while it was still in the scroller's flow.
+  await add('Greenhouse');
+  await add('Orchard');
+  await page.waitFor(`!!document.querySelector('[data-flip-key="${id.Orchard}"]')`, { what: 'the second project' });
+  // Through the real setting, not by poking data-mode: main.tsx reapplies the
+  // attribute from the config on every config:updated, so a poked one is undone.
+  await page.evalJs(`window.api.saveSettings({ mode: ${JSON.stringify(process.env.MODE)} })`);
+  await sleep(600);
+  const short = await state();
+  if (short.hidden !== 0) throw new Error(`two projects should not overflow the rail — ${short.hidden}px hidden`);
+  check(short.top === 0 && short.bottom === 0, `an unscrollable rail has no fades — got ${short.top}/${short.bottom}`);
+  await page.evalJs(`document.querySelector('[data-flip-key="${id.Orchard}"]').id = 'early'`);
+  const grab = await page.centerOf('#early');
+  await at('mouseMoved', grab.x, grab.y);
+  await at('mousePressed', grab.x, grab.y);
+  await sleep(200);
+  // Far past the end of a list it is already last in, so all the travel it gets
+  // is the damped overshoot.
+  await glide(grab, { x: grab.x, y: grab.y + 300 }, { steps: 18, every: 20 });
+  await sleep(500);
+  const held = await carried('#early');
+  const heldState = await state();
+  console.log(
+    `two projects, last one held past the end — ${held.pastBottom}px past the box, out of the flow: ${held.lifted}, ` +
+      `fades: ${heldState.top}/${heldState.bottom} (${heldState.hidden}px hidden, was ${short.hidden})`,
+  );
+  check(held.lifted, 'the carried project should be out of the rail flow');
+  check(held.pastBottom > 10, `the overshoot should show outside the box — got ${held.pastBottom}px`);
+  check(
+    heldState.hidden === 0 && heldState.top === 0 && heldState.bottom === 0,
+    `carrying a project must not summon a fade — ${heldState.top}/${heldState.bottom} over ${heldState.hidden}px hidden`,
+  );
+  await at('mouseReleased', grab.x, grab.y + 300);
+  await sleep(1000);
+  await page.evalJs(`document.querySelector('#early').id = ''`);
+
+  // ---- and a rail with more projects than fit, where both fades are real.
+  for (const name of names.slice(2)) await add(name);
+  await page.waitFor(`!!document.querySelector('[data-flip-key="${id.Gantry}"]')`, { what: 'the last project' });
+  // Beacon is the selected project and never one this capture probes: the
+  // selected item's avatar is painted in the accent colour instead of the plain
+  // disc every other project has, and the pixel probe compares discs.
+  await page.clickSel(`[data-flip-key="${id.Beacon}"]`);
+  await sleep(400);
+
+  const hidden = (await state()).hidden;
+  if (hidden <= 160) throw new Error(`the rail barely overflows (${hidden}px hidden) — no fades to speak of`);
+  // Parked mid-scroll, so both fades are at their full height and there is
+  // content above and below the box for a carried project to be held out over.
+  await page.evalJs(`document.querySelector('.rail-scroll').scrollTop = ${Math.round(hidden / 2)}`);
+  await sleep(300);
+
+  // The project sitting in the middle of the visible box, which is the one with
+  // furthest to travel before it reaches either edge. It is tagged with a plain
+  // DOM id (React sets none on these buttons) rather than addressed by its
+  // project: a carried item hands its data-flip-key to the stand-in holding its
+  // slot, so that would stop pointing at the button in the middle of a drag.
+  const subject = await page.evalJs(`(() => {
+    const s = document.querySelector('.rail-scroll').getBoundingClientRect();
+    const mid = s.top + s.height / 2;
+    const el = [...document.querySelectorAll('.rail-projects .project-item')]
+      .filter((p) => !p.classList.contains('active'))
+      .map((p) => ({ p, d: Math.abs(p.getBoundingClientRect().top + p.offsetHeight / 2 - mid) }))
+      .sort((a, b) => a.d - b.d)[0].p;
+    el.id = 'subject';
+    return el.querySelector('.rail-label').textContent;
+  })()`);
+
+  // Then nudged so that some *other* project's disc sits exactly under the top
+  // fade, which is the reference the pixel probe below needs: a disc the fade is
+  // dimming, in the same frame as the carried one it must not. Neither the
+  // selected project (whose disc is painted in the accent colour) nor the one
+  // about to be carried can play that part.
+  await page.evalJs(`(() => {
+    const el = document.querySelector('.rail-scroll');
+    const s = el.getBoundingClientRect();
+    const near = [...document.querySelectorAll('.rail-projects .project-item:not(#subject):not(.active) .rail-avatar')]
+      .map((d) => d.getBoundingClientRect())
+      .find((d) => d.top > s.top - d.height);
+    el.scrollTop += Math.round(near.top - (s.top + 10));
+  })()`);
+  await sleep(300);
+  const before = await state();
+  console.log(`carrying ${subject}, out of a list with ${hidden}px hidden, parked ${before.scrollTop}px in`);
+  check(
+    before.top === 36 && before.bottom === 36,
+    `parked mid-scroll, both fades should be full — got ${before.top}/${before.bottom}`,
+  );
+  await page.evalJs(POINTER_ECHO); // the ring standing in for the cursor
+
+
+  const cast = await page.screencast({ format: 'jpeg', quality: 90 });
+  await sleep(500);
+
+  // Down and out: the project is carried past the bottom of the scroll box and
+  // held over the Add button, 60px outside a box that used to cut it off there.
+  const start = await page.centerOf('#subject');
+  const scroller = await page.rectOf('.rail-scroll');
+  await at('mouseMoved', start.x, start.y);
+  await at('mousePressed', start.x, start.y);
+  await sleep(250);
+  const outside = scroller.y + scroller.h + 60;
+  await glide(start, { x: start.x, y: outside }, { steps: 22, every: 24 });
+  await sleep(700); // held outside the box
+  const out = await carried('#subject');
+  const during = await state();
+  console.log(`held below: ${out.pastBottom}px past the scroller's bottom edge, out of the flow: ${out.lifted}`);
+  console.log(
+    `scroller while carried — hidden: ${during.hidden}px (was ${before.hidden}), ` +
+      `fades: ${during.top}/${during.bottom} (were ${before.top}/${before.bottom})`,
+  );
+  check(out.lifted, 'the carried project should be out of the rail flow');
+  check(out.pastBottom > 40, `the carried project should paint well outside the scroller — got ${out.pastBottom}px`);
+  check(
+    during.hidden === before.hidden && during.top === before.top && during.bottom === before.bottom,
+    `carrying a project must not move the scroller's metrics — ${JSON.stringify(during)} vs ${JSON.stringify(before)}`,
+  );
+
+  // Then held with its disc *inside* the bottom fade's band, which is where the
+  // pixel probe compares it against the discs standing still. Two correction
+  // passes: the lift's scale puts the disc a couple of px off wherever the
+  // pointer arithmetic alone would.
+  const bandY = scroller.y + scroller.h - 22;
+  let pointer = outside;
+  for (let i = 0; i < 2; i++) {
+    const now = await carried('#subject');
+    pointer += bandY - now.discTop;
+    await at('mouseMoved', start.x, pointer, { buttons: 1 });
+    await sleep(140);
+  }
+  await sleep(400);
+  const inBand = await carried('#subject');
+  const band = [scroller.y + scroller.h - 36, scroller.y + scroller.h];
+  console.log(`held in the fade's band: disc top at ${inBand.discTop}, band is ${band[0].toFixed(1)}..${band[1].toFixed(1)}`);
+  check(
+    inBand.discTop > band[0] && inBand.discTop < band[1],
+    `the probe needs the carried disc inside the bottom fade's band — got ${inBand.discTop}`,
+  );
+
+  // The three points bash compares in the still below: the carried disc under the
+  // bottom fade, a disc resting in the clear, and a disc resting under the top
+  // fade. The same offset into each disc, and the discs are identical, so a
+  // difference in colour is the fade and nothing else.
+  const probe = JSON.parse(
+    await page.evalJs(`(() => {
+      const s = document.querySelector('.rail-scroll').getBoundingClientRect();
+      const carried = document.querySelector('#subject .rail-avatar').getBoundingClientRect();
+      const resting = [...document.querySelectorAll('.rail-projects .project-item:not(#subject):not(.active) .rail-avatar')]
+        .map((el) => el.getBoundingClientRect());
+      const at = (d) => ({ x: Math.round(d.left + d.width / 2), y: Math.round(d.top + 4) });
+      const clear = resting.find((d) => d.top > s.top + 60 && d.bottom < s.bottom - 60);
+      const under = resting.find((d) => d.top + 4 > s.top && d.top + 4 < s.top + 24);
+      return JSON.stringify({
+        // Every resting disc's top, relative to the box, so a run that can't place
+        // its two reference points says what the rail actually looked like.
+        tops: resting.map((d) => Math.round(d.top - s.top)),
+        box: Math.round(s.height),
+        points:
+          clear && under
+            ? { CARRIED: at(carried), CLEAR: at(clear), UNDER_FADE: at(under) }
+            : null,
+      });
+    })()`),
+  );
+  if (!probe.points)
+    throw new Error(
+      `no pair of resting discs to compare against: tops ${probe.tops.join(', ')} in a ${probe.box}px box`,
+    );
+  fs.writeFileSync(
+    `${process.env.FRAMEDIR}/probe.env`,
+    Object.entries(probe.points)
+      .flatMap(([k, v]) => [`${k}_X=${v.x}`, `${k}_Y=${v.y}`])
+      .join('\n') + '\n',
+  );
+  await page.shot(`${process.env.FRAMEDIR}/probe.png`);
+
+  // Then brought back inside the box and let go there, which is the gesture a
+  // human makes: out to the edge to see how far it goes, back to the slot they
+  // actually mean. (Dropping it while still out there lands it in a slot the list
+  // has scrolled past, i.e. one that is genuinely out of view — the rail does not
+  // scroll to follow a drag, so nothing can be shown of where it went.)
+  await glide({ x: start.x, y: pointer }, { x: start.x, y: start.y + 40 }, { steps: 14, every: 22 });
+  await sleep(400);
+
+  // Let go: it must still be out of the flow while it flies into its new slot —
+  // handing it back here is what would cut it off at the edge and drop the fade
+  // over it, in one frame, halfway through the landing.
+  await at('mouseReleased', start.x, start.y + 40);
+  await sleep(60);
+  const justReleased = await carried('#subject');
+  await sleep(1000);
+  const landed = await carried('#subject');
+  console.log(`right after the release, still out of the flow: ${justReleased.lifted}; once landed: ${landed.lifted}`);
+  check(justReleased.lifted, 'the released project should still be out of the flow while it lands');
+  check(!landed.lifted, 'a landed project belongs back in the rail flow');
+
+  // And the same over the top edge, where the fade and the rail's logo are. The
+  // drop above may have moved the project a slot or two, so take its position
+  // again rather than reusing the old one.
+  const back = await page.centerOf('#subject');
+  await at('mouseMoved', back.x, back.y);
+  await at('mousePressed', back.x, back.y);
+  await sleep(250);
+  await glide(back, { x: back.x, y: scroller.y - 40 }, { steps: 20, every: 24 });
+  await sleep(700);
+  const upOut = await carried('#subject');
+  console.log(`held above: ${upOut.pastTop}px past the scroller's top edge, out of the flow: ${upOut.lifted}`);
+  check(upOut.pastTop > 20, `the carried project should paint above the scroller — got ${upOut.pastTop}px`);
+  await glide({ x: back.x, y: scroller.y - 40 }, { x: back.x, y: back.y - 40 }, { steps: 14, every: 22 });
+  await sleep(300);
+  await at('mouseReleased', back.x, back.y - 40);
+  await sleep(1400);
+  await cast.stop();
+
+  const after = await state();
+  console.log(`scroller once everything has landed — hidden: ${after.hidden}px, fades: ${after.top}/${after.bottom}`);
+  const order = await page.evalJs(
+    `[...document.querySelectorAll('.rail-projects .rail-label')].map((el) => el.textContent).join(', ')`,
+  );
+  console.log(`rail is now: ${order}`);
+
+  const dir = process.env.FRAMEDIR;
+  const opts = { prefix: 'f', pad: 4 };
+  cast.write(dir, opts);
+  // Screencast frames only arrive on damage, so timings are irregular — hand
+  // ffmpeg each frame's real on-screen duration via a concat list.
+  const frames = cast.names(opts);
+  const durs = cast.durations(0.8);
+  const lines = frames.flatMap((n, i) => [`file '${n}'`, `duration ${durs[i].toFixed(3)}`]);
+  lines.push(`file '${frames[frames.length - 1]}'`);
+  fs.writeFileSync(`${dir}/list.txt`, lines.join('\n') + '\n');
+  const span = (cast.last().t - cast.first().t) / 1000;
+  console.log(`captured ${cast.frames.length} frames over ${span.toFixed(2)}s`);
+  fs.writeFileSync(`${dir}/failures.txt`, failures.map((f) => `${f}\n`).join(''));
+});
+EOF
+
+# Cropped to the rail plus a sliver of the sidebar (the rail is the whole
+# subject), then scaled up — a 64px-wide strip needs it. The crop is the rail's
+# full height: the point is what happens *outside* the scroll box, so the logo
+# above it and the Add button below it have to be in frame.
+ffmpeg -y -loglevel error -f concat -safe 0 -i "$FRAMEDIR/list.txt" \
+  -vf "fps=14,crop=232:580:0:10,scale=348:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none" \
+  -loop 0 "$OUT"
+echo "wrote $OUT"
+
+# Does any fade dim the carried project? One pixel on its disc while it is held
+# inside the bottom fade's band, against the same pixel of a disc resting in the
+# clear — and against one resting under the top fade, which must be dimmed.
+source "$FRAMEDIR/probe.env"
+px() {
+  ffmpeg -v error -i "$FRAMEDIR/probe.png" -vf "crop=1:1:$1:$2" -f rawvideo -pix_fmt rgb24 - |
+    od -An -tu1 | awk '{ print $1 + $2 + $3 }'
+}
+CARRIED_PX="$(px "$CARRIED_X" "$CARRIED_Y")"
+CLEAR_PX="$(px "$CLEAR_X" "$CLEAR_Y")"
+FADED_PX="$(px "$UNDER_FADE_X" "$UNDER_FADE_Y")"
+echo "disc pixels (sum of rgb) — carried, under the bottom fade: $CARRIED_PX; resting in the clear: $CLEAR_PX; resting under the top fade: $FADED_PX"
+awk -v a="$CARRIED_PX" -v b="$CLEAR_PX" 'BEGIN { exit !(a > 0.97 * b) }' ||
+  echo "the fade is dimming the project being carried" >>"$FRAMEDIR/failures.txt"
+awk -v a="$FADED_PX" -v b="$CLEAR_PX" 'BEGIN { exit !(a < 0.8 * b) }' ||
+  echo "the top fade is not dimming the project resting under it" >>"$FRAMEDIR/failures.txt"
+
+if [ -s "$FRAMEDIR/failures.txt" ]; then
+  echo "--- failed:" >&2
+  cat "$FRAMEDIR/failures.txt" >&2
+  exit 1
+fi
+echo "all checks passed"
