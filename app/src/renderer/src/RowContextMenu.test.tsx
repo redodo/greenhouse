@@ -1,8 +1,9 @@
 // Right-clicking a request row (App.tsx's `rowMenu`/`rowMenuItems` +
-// context-menu.tsx): the menu offers the popout, the unread flag in whichever
-// direction the row isn't already in, plus Abandon and Delete — both behind
-// their confirmation — and closes on Escape, and while it is open the row it was
-// opened on stays marked (`ctx-target`). Plus the nav rail's own menu
+// context-menu.tsx): the menu offers Pause or Resume while there is an agent to
+// freeze, the popout, the unread flag in whichever direction the row isn't
+// already in, plus Abandon and Delete — both behind their confirmation — and
+// closes on Escape, and while it is open the row it was opened on stays marked
+// (`ctx-target`). Plus the nav rail's own menu
 // (`projectMenu`/`projectMenuItems`), which marks its project the same way and
 // offers the popout, the project's settings and deleting the project.
 import React from 'react';
@@ -39,6 +40,8 @@ function installApi(tasks: Task[]) {
   const unabandonTask = vi.fn().mockResolvedValue(undefined);
   const deleteTask = vi.fn().mockResolvedValue(undefined);
   const deleteProject = vi.fn().mockResolvedValue(undefined);
+  const pauseTask = vi.fn().mockResolvedValue(undefined);
+  const resumeTask = vi.fn().mockResolvedValue(undefined);
   const openTaskWindow = vi.fn();
   const openProjectWindow = vi.fn();
   const api: Record<string, (...a: any[]) => any> = {
@@ -53,6 +56,8 @@ function installApi(tasks: Task[]) {
     unabandonTask,
     deleteTask,
     deleteProject,
+    pauseTask,
+    resumeTask,
     openTaskWindow,
     openProjectWindow,
     onEvent: vi.fn().mockImplementation(() => () => {}),
@@ -70,6 +75,8 @@ function installApi(tasks: Task[]) {
     unabandonTask,
     deleteTask,
     deleteProject,
+    pauseTask,
+    resumeTask,
     openTaskWindow,
     openProjectWindow,
   };
@@ -141,6 +148,115 @@ describe('request row context menu', () => {
       screen.getByRole('menuitem', { name: 'Mark as read' }).click();
     });
     expect(markTaskRead).toHaveBeenCalledWith('t1');
+  });
+
+  // Pause and Resume: the pane header's pair, offered from the row so a working
+  // agent can be frozen without opening it first. They lead the menu, and only
+  // one of the two is ever in it.
+  it('pauses a working request from the top of its menu', async () => {
+    const { pauseTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING', run_state: 'running' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    const items = screen.getAllByRole('menuitem');
+    expect(items[0].textContent).toBe('Pause');
+    expect(items[0].querySelector('.mm-accel')?.textContent).toBe('P');
+    expect(screen.queryByRole('menuitem', { name: 'Resume' })).toBeNull();
+    act(() => {
+      items[0].click();
+    });
+    expect(pauseTask).toHaveBeenCalledWith('t1');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('offers Resume, on its own letter, once the request is paused', async () => {
+    const { resumeTask, pauseTask } = installApi([
+      makeTask({
+        id: 't1',
+        project_id: 'p1',
+        title: 'Fix the thing',
+        lifecycle: 'WORKING',
+        run_state: 'running',
+        paused: 1,
+      }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Resume');
+    expect(screen.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
+    act(() => {
+      fireEvent.keyDown(window, { key: 'r' });
+    });
+    expect(resumeTask).toHaveBeenCalledWith('t1');
+    expect(pauseTask).not.toHaveBeenCalled();
+  });
+
+  // 'r' can only mean one item at a time, and while Resume is up it means
+  // Resume, so the unread flag underlines a letter that still does something.
+  it('hands the unread flag its own letter while Resume holds r', async () => {
+    const { resumeTask, markTaskRead } = installApi([
+      makeTask({
+        id: 't1',
+        project_id: 'p1',
+        title: 'Fix the thing',
+        lifecycle: 'WORKING',
+        run_state: 'running',
+        paused: 1,
+        unread: 1,
+      }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    const read = screen.getByRole('menuitem', { name: 'Mark as read' });
+    expect(read.querySelector('.mm-accel')?.textContent).toBe('M');
+    act(() => {
+      fireEvent.keyDown(window, { key: 'r' });
+    });
+    expect(resumeTask).toHaveBeenCalledWith('t1');
+    expect(markTaskRead).not.toHaveBeenCalled();
+  });
+
+  it('offers neither when no turn is running to freeze', async () => {
+    installApi([
+      makeTask({
+        id: 't1',
+        project_id: 'p1',
+        title: 'Fix the thing',
+        lifecycle: 'AWAITING_REVIEW',
+        run_state: 'idle',
+      }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    expect(screen.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Resume' })).toBeNull();
+    expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Open in new window');
+  });
+
+  // Same rule as the pane's header, which hides its own ⏸/▶ for these: an
+  // integrated or abandoned request has no agent left to freeze or thaw.
+  it('keeps both off an abandoned request, even a paused one', async () => {
+    installApi([
+      makeTask({
+        id: 't1',
+        project_id: 'p1',
+        title: 'Fix the thing',
+        lifecycle: 'ABANDONED',
+        run_state: 'running',
+        paused: 1,
+      }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    expect(screen.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Resume' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Unabandon' })).toBeTruthy();
   });
 
   it('closes on Escape without touching the request', async () => {

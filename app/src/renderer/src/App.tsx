@@ -199,7 +199,13 @@ function RequestName({ task }: { task: Task }): React.ReactElement {
   return task.title.trim() ? <strong>{task.title}</strong> : <em>untitled draft</em>;
 }
 
-// What right-clicking a request row offers. Opening the row leads, the way a
+// What right-clicking a request row offers. Freezing the agent leads, since
+// it's the one thing worth reaching for *while* something is happening: the
+// same pair the request pane's header carries (RequestDetail.tsx), under the
+// same rules. Pause needs a turn to freeze, which is what `run_state ===
+// 'running'` means and what already gives the row its spinner, and neither
+// half is offered on a request that has been integrated or put down, where
+// there is no agent left to freeze. Opening the row comes next, the way a
 // browser's own menu opens a link first — it's the same popout Ctrl/⌘- or
 // middle-click already does. Then the unread flag, the row's whole state, what
 // bolds the title and lights the project up in the rail — and the two that give
@@ -208,12 +214,21 @@ function RequestName({ task }: { task: Task }): React.ReactElement {
 // picks it while the menu is up (context-menu.tsx's `accel`), underlined in the
 // word it belongs to.
 function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string) => void): ContextMenuItem[] {
-  const items: ContextMenuItem[] = [
+  const hasAgent = !isResolved(t) && !isAbandoned(t);
+  const resumable = hasAgent && !!t.paused;
+  const items: ContextMenuItem[] = [];
+  if (resumable) items.push({ title: 'Resume', accel: 'r', onClick: () => window.api.resumeTask(t.id) });
+  else if (hasAgent && t.run_state === 'running')
+    items.push({ title: 'Pause', accel: 'p', onClick: () => window.api.pauseTask(t.id) });
+  items.push(
     { title: 'Open in new window', accel: 'w', onClick: () => window.api.openTaskWindow(t.id) },
+    // Resume has taken 'r' whenever it's here, so the unread flag falls back to
+    // its own first letter rather than underlining a second, dead 'r'. Same
+    // rule as Unabandon's 'a' below: within one menu a letter picks one item.
     t.unread
-      ? { title: 'Mark as read', accel: 'r', onClick: () => window.api.markTaskRead(t.id) }
+      ? { title: 'Mark as read', accel: resumable ? 'm' : 'r', onClick: () => window.api.markTaskRead(t.id) }
       : { title: 'Mark as unread', accel: 'u', onClick: () => window.api.markTaskUnread(t.id) },
-  ];
+  );
   // Same rule as the header's AbandonMenu (RequestDetail.tsx): an integrated
   // request has nothing left to abandon, and a draft is discarded, not shelved.
   // Unabandon takes 'a' too — it's the same slot in the menu, never beside

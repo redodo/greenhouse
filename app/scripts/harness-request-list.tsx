@@ -65,16 +65,16 @@ const tasks: Task[] = [
 ];
 
 const rows = new Map(tasks.map((t) => [t.id, t]));
-// A *live* unread flag, the way harness-abandon.tsx keeps abandon/unabandon
-// live: the row context menu's Mark as read/unread really does move the fixture
-// and broadcast it, so a capture of the menu being used is a recording rather
-// than two posed states. A set of listeners, since App and the request pane
-// each subscribe.
+// A *live* unread flag and pause flag, the way harness-abandon.tsx keeps
+// abandon/unabandon live: the row context menu's Mark as read/unread and its
+// Pause/Resume really do move the fixture and broadcast it, so a capture of the
+// menu being used is a recording rather than two posed states. A set of
+// listeners, since App and the request pane each subscribe.
 type Listener = (evt: { name: string; data: unknown }) => void;
 const listeners = new Set<Listener>();
 
-function setUnread(taskId: string, unread: 0 | 1): void {
-  const next = { ...rows.get(taskId)!, unread };
+function patchRow(taskId: string, fields: Partial<Task>): void {
+  const next = { ...rows.get(taskId)!, ...fields };
   rows.set(taskId, next);
   for (const l of listeners) l({ name: 'task:updated', data: next });
 }
@@ -104,8 +104,13 @@ installStubApi({
   getActivity: async () => ({ items: [], persisted: false }),
   tokenStatus: async () => ({ present: true, validPrefix: true, label: null, accounts: [] }),
   listCodebaseFiles: async () => [],
-  markTaskRead: async (taskId: string) => setUnread(taskId, 0),
-  markTaskUnread: async (taskId: string) => setUnread(taskId, 1),
+  markTaskRead: async (taskId: string) => patchRow(taskId, { unread: 0 }),
+  markTaskUnread: async (taskId: string) => patchRow(taskId, { unread: 1 }),
+  // The real ones freeze/thaw the container; here the flag the row and its menu
+  // read is the whole of it. run_state stays 'running' either way, since a
+  // paused turn is a suspended one, not a finished one.
+  pauseTask: async (taskId: string) => patchRow(taskId, { paused: 1 }),
+  resumeTask: async (taskId: string) => patchRow(taskId, { paused: 0 }),
   onEvent: (cb) => {
     listeners.add(cb as Listener);
     return () => {
