@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  Harness for the nav rail's project context menu: the REAL App on a stubbed IPC
+  layer, so the menu, the project settings modal it opens and the delete
+  confirmation are the shipped markup — see harness-project-menu.tsx.
+  ./harness-project-menu.bundle.js is built on the fly by
+  scripts/screenshot-project-menu.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="charcoal" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-project-menu.bundle.js"></script>
+  </body>
+</html>

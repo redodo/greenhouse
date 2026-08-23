@@ -2,8 +2,9 @@
 // context-menu.tsx): the menu offers the popout, the unread flag in whichever
 // direction the row isn't already in, plus Abandon and Delete — both behind
 // their confirmation — and closes on Escape, and while it is open the row it was
-// opened on stays marked (`ctx-target`). Plus the nav rail's own one-item menu
-// (`projectMenu`), which marks its project the same way.
+// opened on stays marked (`ctx-target`). Plus the nav rail's own menu
+// (`projectMenu`/`projectMenuItems`), which marks its project the same way and
+// offers the popout, the project's settings and deleting the project.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -26,7 +27,10 @@ function installDomStubs(): void {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
 }
 
-const PROJECTS: Project[] = [makeProject({ id: 'p1', name: 'Project One', host_gitdir: '/repo/p1' })];
+const PROJECTS: Project[] = [
+  makeProject({ id: 'p1', name: 'Project One', host_gitdir: '/repo/p1' }),
+  makeProject({ id: 'p2', name: 'Project Two', host_gitdir: '/repo/p2', sort_order: 1 }),
+];
 
 function installApi(tasks: Task[]) {
   const markTaskRead = vi.fn().mockResolvedValue(undefined);
@@ -34,6 +38,7 @@ function installApi(tasks: Task[]) {
   const abandonTask = vi.fn().mockResolvedValue(undefined);
   const unabandonTask = vi.fn().mockResolvedValue(undefined);
   const deleteTask = vi.fn().mockResolvedValue(undefined);
+  const deleteProject = vi.fn().mockResolvedValue(undefined);
   const openTaskWindow = vi.fn();
   const openProjectWindow = vi.fn();
   const api: Record<string, (...a: any[]) => any> = {
@@ -47,6 +52,7 @@ function installApi(tasks: Task[]) {
     abandonTask,
     unabandonTask,
     deleteTask,
+    deleteProject,
     openTaskWindow,
     openProjectWindow,
     onEvent: vi.fn().mockImplementation(() => () => {}),
@@ -63,10 +69,26 @@ function installApi(tasks: Task[]) {
     abandonTask,
     unabandonTask,
     deleteTask,
+    deleteProject,
     openTaskWindow,
     openProjectWindow,
   };
 }
+
+/** Right-clicks a project in the nav rail, by the initials on its avatar. */
+const rightClickProject = async (name: string) => {
+  const item = await waitFor(() => {
+    const found = Array.from(document.querySelectorAll('.rail-projects .project-item')).find(
+      (el) => el.querySelector('.rail-label')?.textContent === name,
+    );
+    if (!found) throw new Error(`no rail item for ${name}`);
+    return found as HTMLElement;
+  });
+  act(() => {
+    fireEvent.contextMenu(item, { clientX: 12, clientY: 80 });
+  });
+  return item;
+};
 
 const rightClick = (title: string) =>
   act(() => {
@@ -211,17 +233,85 @@ describe('request row context menu', () => {
       makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
     ]);
     render(<App />);
-    await waitFor(() => expect((document.querySelector('.rail-projects .project-item') as HTMLElement)).toBeTruthy());
-    act(() => {
-      fireEvent.contextMenu((document.querySelector('.rail-projects .project-item') as HTMLElement), { clientX: 12, clientY: 80 });
-    });
+    await rightClickProject('Project One');
     const items = screen.getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Open in new window']);
+    expect(items.map((i) => i.textContent)).toEqual([
+      'Open in new window',
+      'Configure…',
+      'Delete project…',
+    ]);
     act(() => {
       items[0].click();
     });
     expect(openProjectWindow).toHaveBeenCalledWith('p1', 'Project One');
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  // 'c' opens Configuration globally, so this also pins down that the menu's
+  // own meaning for the letter wins for as long as the menu is up.
+  it('opens the settings of the project that was right-clicked, not the open one', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 })]);
+    render(<App />);
+    await rightClickProject('Project Two');
+    expect(screen.getByRole('menuitem', { name: 'Configure…' }).querySelector('.mm-accel')?.textContent).toBe('C');
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'c' });
+    });
+
+    await screen.findByText('Project settings');
+    expect(screen.queryByText('Configuration')).toBeNull(); // not the app-level one
+    expect(screen.getByDisplayValue('Project Two')).toBeTruthy();
+    expect(screen.getByText('/repo/p2')).toBeTruthy();
+    // …and the sidebar is still showing the project it was showing.
+    expect(document.querySelector('.side-head-title .brand')?.textContent).toBe('Project One');
+  });
+
+  it('deletes a project only once the confirmation is answered', async () => {
+    const { deleteProject } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+      makeTask({ id: 't2', project_id: 'p1', title: 'Fix the other thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await rightClickProject('Project One');
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Delete project…' }).click();
+    });
+    expect(deleteProject).not.toHaveBeenCalled(); // the dialog first
+    // Naming the project, and what goes with it — the settings modal's question.
+    await screen.findByText('Delete “Project One”?');
+    expect(screen.getByText(/including all 2 of its requests/)).toBeTruthy();
+
+    act(() => {
+      screen.getByRole('button', { name: 'Cancel' }).click();
+    });
+    expect(deleteProject).not.toHaveBeenCalled();
+    expect(screen.queryByText('Delete “Project One”?')).toBeNull();
+
+    await rightClickProject('Project One');
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Delete project…' }).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: 'Delete project' }).click();
+    });
+    expect(deleteProject).toHaveBeenCalledWith('p1');
+  });
+
+  // Nothing behind the dialog would carry the failure — the rail item it was
+  // asked from is still there, but says nothing.
+  it('keeps the delete confirmation up, saying why, when the delete fails', async () => {
+    const { deleteProject } = installApi([]);
+    deleteProject.mockRejectedValueOnce(new Error('container still running'));
+    render(<App />);
+    await rightClickProject('Project Two');
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Delete project…' }).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: 'Delete project' }).click();
+    });
+    expect(await screen.findByText('✕ container still running')).toBeTruthy();
+    expect(screen.getByText('Delete “Project Two”?')).toBeTruthy();
   });
 
   // The pointer is over the menu by the time it is up, so nothing else says
@@ -246,11 +336,7 @@ describe('request row context menu', () => {
   it('marks the rail project its menu is open on', async () => {
     installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 })]);
     render(<App />);
-    await waitFor(() => expect((document.querySelector('.rail-projects .project-item') as HTMLElement)).toBeTruthy());
-    const project = (document.querySelector('.rail-projects .project-item') as HTMLElement);
-    act(() => {
-      fireEvent.contextMenu(project, { clientX: 12, clientY: 80 });
-    });
+    const project = await rightClickProject('Project One');
     expect(project.classList.contains('ctx-target')).toBe(true);
     act(() => {
       fireEvent.keyDown(window, { key: 'Escape' });

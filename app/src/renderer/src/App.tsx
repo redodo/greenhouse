@@ -30,6 +30,7 @@ import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, PullReq
 import ListRow from './list-row';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import ConfirmDialog from './confirm-dialog';
+import ProjectDeleteConfirm from './project-delete';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
 // inbox waits for on launch is the shell (rail + sidebar) and not the app: the
@@ -226,6 +227,28 @@ function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string)
     onClick: () => ask('delete', t.id),
   });
   return items;
+}
+
+// And what right-clicking a project in the nav rail offers, in the same order
+// for the same reasons: the popout first, since Ctrl/⌘- and middle-click
+// already do it; then the project's own settings, the gear beside its title in
+// the sidebar; then the one that throws the project away, asking first and
+// reading in the error color. Each acts on the project that was right-clicked,
+// which needn't be the selected one — so none of them switches to it either.
+function projectMenuItems(
+  p: Project,
+  configure: (projectId: string) => void,
+  ask: (projectId: string) => void,
+): ContextMenuItem[] {
+  return [
+    {
+      title: 'Open in new window',
+      accel: 'w',
+      onClick: () => window.api.openProjectWindow(p.id, p.name),
+    },
+    { title: 'Configure…', accel: 'c', onClick: () => configure(p.id) },
+    { title: 'Delete project…', accel: 'd', danger: true, onClick: () => ask(p.id) },
+  ];
 }
 
 // --- M3-style enter/move/exit animation for the request list -------------
@@ -608,9 +631,16 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   );
   const [rowConfirmBusy, setRowConfirmBusy] = useState(false);
   const [rowConfirmError, setRowConfirmError] = useState<string | null>(null);
+  // The project menu's Delete project, the same way: which project, outliving
+  // the menu that asked.
+  const [projectConfirm, setProjectConfirm] = useState<string | null>(null);
+  const [projectConfirmBusy, setProjectConfirmBusy] = useState(false);
+  const [projectConfirmError, setProjectConfirmError] = useState<string | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
-  const [showProjectSettings, setShowProjectSettings] = useState(false);
+  // Whose settings modal is open — a project id rather than a flag, because the
+  // rail's Configure… can open it on a project that isn't the selected one.
+  const [projectSettingsFor, setProjectSettingsFor] = useState<string | null>(null);
   // Projects are the nav rail's sections (Discord-server style); the
   // requests sidebar shows whichever project is selected here.
   const [projects, setProjects] = useState<Record<string, Project>>({});
@@ -957,7 +987,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           return n;
         });
         setSelectedProject((cur) => (cur === gone ? null : cur));
-        setShowProjectSettings(false);
+        setProjectSettingsFor((cur) => (cur === gone ? null : cur));
       }
     });
     return off;
@@ -1025,6 +1055,20 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     }
     return m;
   }, [tasks]);
+  // How many requests each project holds, for the sentence its delete
+  // confirmation puts the cost in. Same filter as `list` below — an untouched
+  // draft was never shown in the sidebar, so it isn't a request the human would
+  // count — but across every project rather than the selected one, since both
+  // the rail's menu and the settings modal can now be asked about another.
+  const requestCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of Object.values(tasks)) {
+      if (!isEmptyDraft(t, projects[t.project_id])) {
+        m.set(t.project_id, (m.get(t.project_id) ?? 0) + 1);
+      }
+    }
+    return m;
+  }, [tasks, projects]);
   // The current project's requests, inbox-ordered — shared by the sidebar
   // list and the keyboard-navigation effect below (kept in sync by construction
   // instead of each re-deriving its own filtered/sorted copy of `tasks`).
@@ -1074,6 +1118,10 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     setRowConfirmError(null);
     setRowConfirm({ kind, taskId });
   }, []);
+  const askProjectConfirm = useCallback((id: string) => {
+    setProjectConfirmError(null);
+    setProjectConfirm(id);
+  }, []);
   // The dialog stays up if the call fails, saying why — from the sidebar there
   // is no request pane to carry the error instead.
   const runRowConfirm = async (): Promise<void> => {
@@ -1089,6 +1137,21 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       setRowConfirmError(e instanceof Error ? e.message : String(e));
     } finally {
       setRowConfirmBusy(false);
+    }
+  };
+  // Likewise for the project: there is no project pane to carry a failure
+  // either, and the rail item it was asked from is about to be gone.
+  const runProjectConfirm = async (): Promise<void> => {
+    if (!projectConfirm) return;
+    setProjectConfirmBusy(true);
+    setProjectConfirmError(null);
+    try {
+      await window.api.deleteProject(projectConfirm);
+      setProjectConfirm(null); // the project:deleted event drops it from the rail
+    } catch (e) {
+      setProjectConfirmError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setProjectConfirmBusy(false);
     }
   };
 
@@ -1636,7 +1699,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                   className="side-head-gear"
                   title="Project settings"
                   aria-label="Project settings"
-                  onClick={() => setShowProjectSettings(true)}
+                  onClick={() => setProjectSettingsFor(selectedProject)}
                 >
                   <GearIcon />
                 </button>
@@ -1848,23 +1911,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
         />
       )}
 
-      {/* Right-clicking a project in the nav rail. One item for now: the popout
-          Ctrl/⌘- or middle-clicking the same item already does. */}
-      {projectMenu && projectList.some((p) => p.id === projectMenu.projectId) && (
+      {/* Right-clicking a project in the nav rail — see projectMenuItems above. */}
+      {projectMenu && projects[projectMenu.projectId] && (
         <ContextMenu
           x={projectMenu.x}
           y={projectMenu.y}
           onClose={closeProjectMenu}
-          items={[
-            {
-              title: 'Open in new window',
-              accel: 'w',
-              onClick: () => {
-                const p = projectList.find((q) => q.id === projectMenu.projectId);
-                if (p) window.api.openProjectWindow(p.id, p.name);
-              },
-            },
-          ]}
+          items={projectMenuItems(
+            projects[projectMenu.projectId],
+            setProjectSettingsFor,
+            askProjectConfirm,
+          )}
         />
       )}
 
@@ -1912,6 +1969,19 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
         </ConfirmDialog>
       )}
 
+      {/* The project menu's Delete project, confirmed — the same question the
+          settings modal's Danger zone asks, since it is the same delete. */}
+      {projectConfirm && projects[projectConfirm] && (
+        <ProjectDeleteConfirm
+          project={projects[projectConfirm]}
+          requestCount={requestCounts.get(projectConfirm) ?? 0}
+          busy={projectConfirmBusy}
+          error={projectConfirmError}
+          onConfirm={runProjectConfirm}
+          onCancel={() => setProjectConfirm(null)}
+        />
+      )}
+
       {/* No fallback: a modal appears on a click, and one frame of an empty
           scrim on the way in would read worse than the modal arriving whole. */}
       <Suspense fallback={null}>
@@ -1925,11 +1995,11 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
             }}
           />
         )}
-        {showProjectSettings && selectedProject && projects[selectedProject] && (
+        {projectSettingsFor && projects[projectSettingsFor] && (
           <ProjectSettingsModal
-            project={projects[selectedProject]}
-            requestCount={list.length}
-            onClose={() => setShowProjectSettings(false)}
+            project={projects[projectSettingsFor]}
+            requestCount={requestCounts.get(projectSettingsFor) ?? 0}
+            onClose={() => setProjectSettingsFor(null)}
           />
         )}
       </Suspense>

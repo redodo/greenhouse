@@ -83,6 +83,7 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
       { chords: ['R'], what: 'Mark as read', note: 'an unread request' },
       { chords: ['U'], what: 'Mark as unread' },
       { chords: ['A'], what: 'Abandon / Unabandon' },
+      { chords: ['C'], what: 'Configure', note: 'a project' },
       { chords: ['D'], what: 'Delete' },
     ],
   },
