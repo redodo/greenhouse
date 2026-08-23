@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Headless capture of the nav rail's project context menu (App.tsx's
-# `projectMenuItems`): the three items with their accelerator letters underlined,
-# then each of the two new ones being used. Same Xvfb + Electron + CDP way as
+# `projectMenuItems`): the items with their accelerator letters underlined, then
+# each of the two that open a modal being used. (Pause/Resume, which lead the
+# menu when the project has agents to freeze or thaw, get their own capture in
+# scripts/screenshot-project-pause.sh.) Same Xvfb + Electron + CDP way as
 # scripts/screenshot-ctx-accel.sh, over harness-project-menu.tsx — the REAL App
 # on a stubbed IPC layer whose projects really do get renamed and deleted — so
 # the menu, the settings modal and the confirmation are the shipped surfaces.

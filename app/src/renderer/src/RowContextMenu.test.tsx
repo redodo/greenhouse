@@ -5,7 +5,8 @@
 // closes on Escape, and while it is open the row it was opened on stays marked
 // (`ctx-target`). Plus the nav rail's own menu
 // (`projectMenu`/`projectMenuItems`), which marks its project the same way and
-// offers the popout, the project's settings and deleting the project.
+// offers Pause/Resume over every request of that project at once, the popout,
+// the project's settings and deleting the project.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -342,6 +343,77 @@ describe('request row context menu', () => {
     });
     // Restoring throws nothing away, so it goes straight through, like the header's.
     expect(unabandonTask).toHaveBeenCalledWith('t1');
+  });
+
+  // The project menu's own Pause/Resume: the row menu's pair, over every
+  // request of the project that was right-clicked at once. Each names how many
+  // requests it means and which state they're in, and is only there when that
+  // count is nonzero, so an idle project offers neither — which is what the
+  // popout test below reads back as the whole menu.
+  it('pauses every working request of the project from the top of its menu', async () => {
+    const { pauseTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING', run_state: 'running' }),
+      makeTask({ id: 't2', project_id: 'p1', title: 'Fix the other thing', lifecycle: 'WORKING', run_state: 'running' }),
+      // Idle, so not counted — and neither is the other project's own.
+      makeTask({ id: 't3', project_id: 'p1', title: 'Fix a third thing', lifecycle: 'AWAITING_REVIEW' }),
+      makeTask({ id: 't4', project_id: 'p2', title: 'Elsewhere', lifecycle: 'WORKING', run_state: 'running' }),
+    ]);
+    render(<App />);
+    await rightClickProject('Project One');
+    const items = screen.getAllByRole('menuitem');
+    expect(items[0].textContent).toBe('Pause 2 running requests');
+    expect(items[0].querySelector('.mm-accel')?.textContent).toBe('P');
+    expect(screen.queryByRole('menuitem', { name: /^Resume/ })).toBeNull();
+    act(() => {
+      items[0].click();
+    });
+    expect(pauseTask.mock.calls.map((c) => c[0])).toEqual(['t1', 't2']);
+  });
+
+  it('counts and thaws only the paused ones, on r, under Pause', async () => {
+    const { resumeTask, pauseTask } = installApi([
+      makeTask({
+        id: 't1',
+        project_id: 'p1',
+        title: 'Fix the thing',
+        lifecycle: 'WORKING',
+        run_state: 'running',
+        paused: 1,
+      }),
+      makeTask({ id: 't2', project_id: 'p1', title: 'Fix the other thing', lifecycle: 'WORKING', run_state: 'running' }),
+    ]);
+    render(<App />);
+    await rightClickProject('Project One');
+    // Both, since the project is doing both — Pause first, and one of each
+    // reads as one *request* rather than one requests.
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent).slice(0, 2)).toEqual([
+      'Pause 1 running request',
+      'Resume 1 paused request',
+    ]);
+    act(() => {
+      fireEvent.keyDown(window, { key: 'r' }); // 'New request' globally
+    });
+    expect(resumeTask.mock.calls.map((c) => c[0])).toEqual(['t1']);
+    expect(pauseTask).not.toHaveBeenCalled();
+  });
+
+  // Same rule as a row's own pair: an integrated or abandoned request has no
+  // agent left to freeze or thaw, whatever its columns still say.
+  it('leaves integrated and abandoned requests out of both counts', async () => {
+    installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'MERGED', run_state: 'running' }),
+      makeTask({
+        id: 't2',
+        project_id: 'p1',
+        title: 'Fix the other thing',
+        lifecycle: 'ABANDONED',
+        run_state: 'running',
+        paused: 1,
+      }),
+    ]);
+    render(<App />);
+    await rightClickProject('Project One');
+    expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Open in new window');
   });
 
   it('pops a rail project out into its own window', async () => {

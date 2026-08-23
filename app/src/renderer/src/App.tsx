@@ -245,18 +245,55 @@ function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string)
   return items;
 }
 
-// And what right-clicking a project in the nav rail offers, in the same order
-// for the same reasons: the popout first, since Ctrl/⌘- and middle-click
-// already do it; then the project's own settings, the gear beside its title in
-// the sidebar; then the one that throws the project away, asking first and
-// reading in the error color. Each acts on the project that was right-clicked,
-// which needn't be the selected one — so none of them switches to it either.
+// Which of a project's requests its rail menu would freeze, and which it would
+// thaw — gathered by freezeTargets below, which applies the same two tests
+// rowMenuItems applies to a single row.
+type FreezeTargets = { pause: string[]; resume: string[] };
+const NO_FREEZE_TARGETS: FreezeTargets = { pause: [], resume: [] };
+
+// What the project menu's two items say they'd act on: "3 running requests",
+// "1 paused request". Naming the state and not just the count is what keeps the
+// pair readable when both are in the menu at once, where a bare "Pause 2" above
+// "Resume 1" leaves which two and which one to guess.
+function freezeLabel(n: number, state: 'running' | 'paused'): string {
+  return `${n} ${state} request${n === 1 ? '' : 's'}`;
+}
+
+// And what right-clicking a project in the nav rail offers. The two that reach
+// every agent it has at once lead, for the reason the row menu's own pair does:
+// they're what's worth reaching for *while* something is happening. Pause
+// freezes each request the project has a turn running on, Resume thaws each one
+// already frozen — each naming how many that is and which state it means (see
+// freezeLabel), and each there only when that count is nonzero, so a project
+// sitting idle offers neither and a project doing both at once offers both.
+// Their two sets are exactly the requests whose own row menu offers that item,
+// so a count is something the human can go and check row by row. Then, in the
+// same order as before for the same reasons: the popout, since Ctrl/⌘- and
+// middle-click already do it; then the project's own settings, the gear beside
+// its title in the sidebar; then the one that throws the project away, asking
+// first and reading in the error color. Each acts on the project that was
+// right-clicked, which needn't be the selected one — so none of them switches
+// to it either.
 function projectMenuItems(
   p: Project,
+  freeze: FreezeTargets,
   configure: (projectId: string) => void,
   ask: (projectId: string) => void,
 ): ContextMenuItem[] {
-  return [
+  const items: ContextMenuItem[] = [];
+  if (freeze.pause.length)
+    items.push({
+      title: `Pause ${freezeLabel(freeze.pause.length, 'running')}`,
+      accel: 'p',
+      onClick: () => freeze.pause.forEach((id) => window.api.pauseTask(id)),
+    });
+  if (freeze.resume.length)
+    items.push({
+      title: `Resume ${freezeLabel(freeze.resume.length, 'paused')}`,
+      accel: 'r',
+      onClick: () => freeze.resume.forEach((id) => window.api.resumeTask(id)),
+    });
+  items.push(
     {
       title: 'Open in new window',
       accel: 'w',
@@ -264,7 +301,8 @@ function projectMenuItems(
     },
     { title: 'Configure…', accel: 'c', onClick: () => configure(p.id) },
     { title: 'Delete project…', accel: 'd', danger: true, onClick: () => ask(p.id) },
-  ];
+  );
+  return items;
 }
 
 // --- M3-style enter/move/exit animation for the request list -------------
@@ -1062,6 +1100,23 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       if (t.run_state === 'running' && !t.paused) s.add(t.project_id);
     }
     return s;
+  }, [tasks]);
+  // And, per project, which requests its rail menu's Pause and Resume would act
+  // on: the same two tests rowMenuItems runs on a single row (an agent still
+  // there to freeze, running for Pause and already frozen for Resume), sorted
+  // into two lists per project. Across every project rather than the selected
+  // one, since the rail's menu opens on whichever was right-clicked.
+  const freezeTargets = useMemo(() => {
+    const m = new Map<string, FreezeTargets>();
+    for (const t of Object.values(tasks)) {
+      if (isResolved(t) || isAbandoned(t)) continue;
+      const which = t.paused ? 'resume' : t.run_state === 'running' ? 'pause' : null;
+      if (!which) continue;
+      let lists = m.get(t.project_id);
+      if (!lists) m.set(t.project_id, (lists = { pause: [], resume: [] }));
+      lists[which].push(t.id);
+    }
+    return m;
   }, [tasks]);
   // How many unread requests each project holds — the count a rail item badges
   // in its top-right corner, and (as a plain "any at all") what makes an
@@ -1936,6 +1991,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           onClose={closeProjectMenu}
           items={projectMenuItems(
             projects[projectMenu.projectId],
+            freezeTargets.get(projectMenu.projectId) ?? NO_FREEZE_TARGETS,
             setProjectSettingsFor,
             askProjectConfirm,
           )}

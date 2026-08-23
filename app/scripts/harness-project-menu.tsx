@@ -5,9 +5,12 @@
 //
 // Two projects, because the point of the menu is that it acts on the project
 // that was right-clicked and not on the open one — one of them has to be the
-// other one. Both `updateProject` and `deleteProject` really move the fixture
-// and broadcast, the way harness-request-list.tsx keeps the unread flag live,
-// so a capture of the menu being used is a recording rather than posed states.
+// other one. They hold a different number of working requests for the same
+// reason: the menu's Pause/Resume count the project they were opened on, which
+// only shows if the two counts differ. `updateProject`, `deleteProject` and the
+// per-request `pauseTask`/`resumeTask` all really move the fixture and
+// broadcast, the way harness-request-list.tsx keeps the unread flag live, so a
+// capture of the menu being used is a recording rather than posed states.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/renderer/src/App';
@@ -58,16 +61,22 @@ const row = (
 const tasks: Task[] = [
   row('b17c9e42', 'p1', 'open file in EDITOR', 'CLARIFYING', 4, { waiting_for: 'human' }),
   row('e51d0a93', 'p1', 'strategy for private pypi installs', 'WORKING', 9, { run_state: 'running' }),
-  row('7a3e19d5', 'p1', 'mark a range comment’s last line in the gutter', 'WORKING', 55),
+  row('7a3e19d5', 'p1', 'mark a range comment’s last line in the gutter', 'WORKING', 55, {
+    run_state: 'running',
+  }),
+  row('12b6ff08', 'p1', 'fold a thread’s reply box away', 'WORKING', 140, { run_state: 'running' }),
   row('4d90c7a1', 'p1', 'record the containment pass on the review diff', 'MERGED', 900, {
     head_commit: '8e635412a7b9c0d1e2f30415263748596a7b8c9d',
   }),
-  row('55ab90c1', 'p2', 'seed the propagation beds from last season', 'WORKING', 30),
+  row('55ab90c1', 'p2', 'seed the propagation beds from last season', 'WORKING', 30, {
+    run_state: 'running',
+  }),
   row('c0d3f7a8', 'p2', 'log the frost dates per bed', 'AWAITING_REVIEW', 240, {
     head_commit: '5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081',
     mergeability: 'CLEAN',
   }),
 ];
+const rows = new Map(tasks.map((t) => [t.id, t]));
 
 type Listener = (evt: { name: string; data: unknown }) => void;
 const listeners = new Set<Listener>();
@@ -75,11 +84,17 @@ const emit = (name: string, data: unknown) => {
   for (const l of listeners) l({ name, data });
 };
 
+function patchRow(taskId: string, fields: Partial<Task>): void {
+  const next = { ...rows.get(taskId)!, ...fields };
+  rows.set(taskId, next);
+  emit('task:updated', next);
+}
+
 installStubApi({
   listProjects: async () => [...projects.values()],
   getProject: async (id: string) => projects.get(id),
-  listTasks: async () => tasks,
-  getTask: async (id: string) => tasks.find((t) => t.id === id),
+  listTasks: async () => [...rows.values()],
+  getTask: async (id: string) => rows.get(id),
   getConfig: async () =>
     makeConfig({ settings: makeSettings({ mode: 'light', theme: 'charcoal', lastProjectId: 'p1' }) }),
   getActivity: async () => ({ items: [], persisted: false }),
@@ -91,6 +106,12 @@ installStubApi({
     emit('project:updated', next);
     return next;
   },
+  // The real pair freezes and thaws the container; here the flag the row's
+  // spinner and the rail menu's two counts read is the whole of it. run_state
+  // stays 'running' either way — a paused turn is a suspended one, not a
+  // finished one.
+  pauseTask: async (taskId: string) => patchRow(taskId, { paused: 1 }),
+  resumeTask: async (taskId: string) => patchRow(taskId, { paused: 0 }),
   deleteProject: async (id: string) => {
     projects.delete(id);
     emit('project:deleted', { projectId: id });
