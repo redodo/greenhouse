@@ -54,9 +54,13 @@ export default function ProjectSettingsModal({
     }, exitDelay());
   };
 
-  const addCtx = () => {
-    const d = ctxDraft.trim();
+  const addCtxPath = (path: string) => {
+    const d = path.trim();
     if (d && !contextDirs.includes(d)) setContextDirs((c) => [...c, d]);
+  };
+
+  const addCtx = () => {
+    addCtxPath(ctxDraft);
     setCtxDraft('');
   };
 
@@ -133,6 +137,7 @@ export default function ProjectSettingsModal({
             onChange={setCtxDraft}
             placeholder="/path/to/reference/dir"
             onEnter={addCtx}
+            onPick={addCtxPath}
           />
           <button onClick={addCtx} disabled={!ctxDraft.trim()}>
             Add

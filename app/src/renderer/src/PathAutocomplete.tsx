@@ -2,19 +2,26 @@ import React, { useEffect, useState } from 'react';
 import { FolderIcon } from './icons';
 
 // Directory-path input: OS folder picker icon + type-ahead autocomplete of
-// child/sibling directories from the local filesystem. Shared by the new-
-// request form's host repo path / context-dir fields and the Configuration
-// modal's default base directory field.
+// child/sibling directories from the local filesystem. Shared by the
+// context-dir fields (new request, draft, project settings), the new-project
+// modal's host repo path and the Configuration modal's default base directory.
 export default function PathAutocomplete({
   value,
   onChange,
   placeholder,
   onEnter,
+  onPick,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
   onEnter?: () => void;
+  // What the OS folder picker's confirmed directory does. Left out, it fills
+  // the input like anything else typed there. A field that collects a *list*
+  // of directories passes its own add-this-path here instead, so confirming
+  // the picker commits the folder rather than parking it in the input for a
+  // second click on Add.
+  onPick?: (dir: string) => void;
 }): React.ReactElement {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
@@ -39,7 +46,7 @@ export default function PathAutocomplete({
 
   const pick = async () => {
     const dir = await window.api.pickDirectory();
-    if (dir) onChange(dir);
+    if (dir) (onPick ?? onChange)(dir);
     setOpen(false);
   };
 

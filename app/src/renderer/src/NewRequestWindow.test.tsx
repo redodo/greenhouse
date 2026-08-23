@@ -34,6 +34,7 @@ function installApi(config: Config, project: Project) {
     createTask: vi.fn().mockResolvedValue('t1'),
     listBranches: vi.fn().mockResolvedValue(['origin/main', 'origin/master']),
     listDirs: vi.fn().mockResolvedValue([]),
+    pickDirectory: vi.fn().mockResolvedValue(null),
   };
   // Only the handful of calls NewRequestWindow makes are stubbed.
   (window as unknown as { api: typeof api }).api = api;
@@ -99,5 +100,37 @@ describe('NewRequestWindow — instant close', () => {
     // Now the guard *should* fire, and the window must not close yet.
     expect(screen.getByText('Discard this request?')).toBeInTheDocument();
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe('NewRequestWindow: context directories', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('adds the folder straight to the list when the OS picker confirms', async () => {
+    const { api } = installApi(makeConfig(), makeProject());
+    api.pickDirectory = vi.fn().mockResolvedValue('/home/you/reference');
+    render(<NewRequestWindow projectId="p1" />);
+    await screen.findByText('/repo/.git');
+
+    await userEvent.click(screen.getByTitle('Choose directory…'));
+
+    // No second click on Add: the picked folder is a context directory now,
+    // with its own remove button, and the input is left as the human left it.
+    expect(await screen.findByText('/home/you/reference')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('/path/to/reference/dir')).toHaveValue('');
+  });
+
+  it('leaves the list alone when the picker is cancelled', async () => {
+    const { api } = installApi(makeConfig(), makeProject());
+    api.pickDirectory = vi.fn().mockResolvedValue(null);
+    render(<NewRequestWindow projectId="p1" />);
+    await screen.findByText('/repo/.git');
+
+    await userEvent.click(screen.getByTitle('Choose directory…'));
+
+    await waitFor(() => expect(api.pickDirectory).toHaveBeenCalled());
+    expect(document.querySelectorAll('.ctx-row')).toHaveLength(0);
   });
 });

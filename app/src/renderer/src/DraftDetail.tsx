@@ -262,15 +262,19 @@ export default function DraftDetail({
   const dirty =
     !!title.trim() || !!requestText.trim() || contextDirsChanged || !requestAttach.isEmpty || !!tip.trim();
 
-  const addCtx = () => {
-    const d = ctxDraft.trim();
+  const addCtxPath = (path: string) => {
+    const d = path.trim();
     let next = contextDirs;
     if (d && !contextDirs.includes(d)) {
       next = [...contextDirs, d];
       setContextDirs(next);
     }
-    setCtxDraft('');
     save({ contextDirs: next });
+  };
+
+  const addCtx = () => {
+    addCtxPath(ctxDraft);
+    setCtxDraft('');
   };
 
   const removeCtx = (dir: string) => {
@@ -432,6 +436,7 @@ export default function DraftDetail({
           onChange={setCtxDraft}
           placeholder="/path/to/reference/dir"
           onEnter={addCtx}
+          onPick={addCtxPath}
         />
         <button onClick={addCtx} disabled={!ctxDraft.trim()}>
           Add
