@@ -175,6 +175,31 @@ export default function CommentBox({
   return (
     <>
       <div className="comment-box">
+        <RichTextArea
+          ref={editor}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          className={`${className ?? ''}${tab === 'preview' ? ' cb-hidden' : ''}`}
+          autoFocus={autoFocus}
+          minRows={minRows}
+          onFiles={attach.addFiles}
+          onSubmit={onSubmit}
+        />
+        {tab === 'preview' && (
+          <div className="cb-preview msg-md" style={{ minHeight: `calc(${minRows} * 1.45em)` }}>
+            {value.trim() ? (
+              <Markdown source={value} suggestBase={suggestBase ?? undefined} />
+            ) : (
+              <p className="empty">Nothing to preview</p>
+            )}
+          </div>
+        )}
+        {/* Tabbing into the box used to land on the Write tab and walk the
+            whole toolbar before reaching the field you came to type in, because
+            Tab follows the DOM and not what you see. So the bar is written here,
+            after the editor, and `.cb-bar { order: -1 }` in styles.css puts it
+            back on top. */}
         <div className="cb-bar">
           <div className="cb-tabs" role="tablist">
             <button
@@ -223,26 +248,6 @@ export default function CommentBox({
             )}
           </div>
         </div>
-        <RichTextArea
-          ref={editor}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          className={`${className ?? ''}${tab === 'preview' ? ' cb-hidden' : ''}`}
-          autoFocus={autoFocus}
-          minRows={minRows}
-          onFiles={attach.addFiles}
-          onSubmit={onSubmit}
-        />
-        {tab === 'preview' && (
-          <div className="cb-preview msg-md" style={{ minHeight: `calc(${minRows} * 1.45em)` }}>
-            {value.trim() ? (
-              <Markdown source={value} suggestBase={suggestBase ?? undefined} />
-            ) : (
-              <p className="empty">Nothing to preview</p>
-            )}
-          </div>
-        )}
       </div>
       <input
         ref={picker}

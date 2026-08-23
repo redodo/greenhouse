@@ -216,3 +216,22 @@ describe('the Write / Preview split', () => {
     }
   });
 });
+
+// The bar is painted above the editor but written after it (comment-box.tsx,
+// `.cb-bar { order: -1 }` in styles.css), because sequential focus follows the
+// DOM and not the paint.
+describe('the compose box tab order', () => {
+  it('reaches the editor before the chrome that formats it', async () => {
+    const user = userEvent.setup();
+    render(<Box />);
+
+    await user.tab();
+    expect(document.activeElement, 'the field you came to type in comes first').toBe(editor());
+    await user.tab();
+    expect(document.activeElement).toBe(tab('Write'));
+    await user.tab();
+    expect(document.activeElement).toBe(tab('Preview'));
+    await user.tab();
+    expect(document.activeElement).toBe(tool('heading'));
+  });
+});

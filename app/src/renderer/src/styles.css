@@ -8085,6 +8085,10 @@ tr.hunk.gap-only td {
   border-radius: 8px;
   margin-bottom: 10px;
   overflow: hidden;
+  /* A column, only so the bar can be lifted back over the editor it is written
+     after (see .cb-bar's `order` below). */
+  display: flex;
+  flex-direction: column;
 }
 /* Focus thickens the edge to 2px without resizing anything: the border stays
    1px and a spread-only shadow lays a second accent pixel just outside it. A
@@ -8104,7 +8108,12 @@ tr.hunk.gap-only td {
 .comment-box .rich-input:focus {
   outline: none;
 }
+/* Tabbing into the box would otherwise walk the Write/Preview tabs and every
+   format button before reaching the field, because Tab follows the DOM and not
+   the paint. So comment-box.tsx writes this bar after the editor and `order`
+   lifts it back on top: it moves what you see without moving the focus. */
 .cb-bar {
+  order: -1;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
