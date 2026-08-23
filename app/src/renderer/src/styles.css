@@ -41,6 +41,17 @@
   --scrollbar-hover: #6a4a8a; /* brighter thumb on hover */
   --scrollbar-active: #8a6aaa; /* lighter still while grabbed */
   --scroll-shadow: rgba(0, 0, 0, 0.16); /* top/bottom fade on scrollable sidebar lists — kept faint (echoes the request-header shrink shadow); a dark shadow reads on both dark and light panels, so it needs no per-mode override */
+  /* The unfilled part of the usage widget's bars (UsageBars.tsx). A translucent
+     ink rather than a palette colour, because those bars are drawn on four
+     different surfaces (the rail, the rail item's hover and active fills, the
+     popover's panel) and one scrim keeps the same step off all of them. It was
+     --border, which is tuned as a divider on --panel and says nothing about the
+     rail: in gruvbox light the two are the same byte, so the track vanished and
+     the fill read as a dash floating in the rail. Every dark theme shares this
+     value (and every light theme the black one in [data-mode='light']) rather
+     than carrying a literal apiece, since the direction a track has to step is
+     a property of the mode, not of the palette. */
+  --usage-track: rgba(255, 255, 255, 0.2);
   --muted-tint: #9683b8; /* low-contrast purple — de-emphasized rows (e.g. done tasks), not a gray */
   --muted-tint-dim: #5c4a73; /* darker still — secondary line on done rows, so the title stays the most prominent thing */
   --code-bg: #09041f; /* deepest surface: code / diff body */
@@ -598,6 +609,11 @@
      lighter --panel2 reading as a highlight either way. */
   --nav-rail: hsl(var(--hue) calc(35% * var(--sat)) 78%);
   --rail-hover: hsl(var(--hue) calc(35% * var(--sat)) 82%);
+  /* Darkens where dark mode's lightens (see :root), because the surfaces those
+     bars sit on are the light end of the palette here. Every light theme gets
+     this one, the literal-palette themes below included: they override the
+     tokens they retune, and which way a track steps isn't one of them. */
+  --usage-track: rgba(0, 0, 0, 0.16);
   --scrollbar-hover: hsl(var(--hue) calc(25% * var(--sat)) 62%);
   --scrollbar-active: hsl(var(--hue) calc(25% * var(--sat)) 52%);
   --muted-tint: hsl(var(--hue) calc(20% * var(--sat)) 42%);
@@ -1814,7 +1830,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   width: 100%;
   height: 3px;
   border-radius: 2px;
-  background: var(--border);
+  background: var(--usage-track);
   overflow: hidden;
 }
 .usage-mini-fill {
@@ -1916,7 +1932,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex: 1;
   height: 6px;
   border-radius: 3px;
-  background: var(--border);
+  background: var(--usage-track);
   overflow: hidden;
 }
 .usage-row-fill {
