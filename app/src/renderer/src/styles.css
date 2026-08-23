@@ -5193,15 +5193,26 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   --scrim-out: 320ms var(--m3-emphasized);
   background: rgba(0, 0, 0, 0.32);
 }
-/* .activity-scrim scopes this to the activity sheet only — .sheet-backdrop is
-   shared with the unrelated file-rail sheet, which should keep its normal
-   z-index throughout. While closing, the shrinking box ducks back *under* the
-   request header (40, it's collapsing onto its resting spot beneath that
-   header) but stays above the request content behind it (which tops out at
-   the review bar's 30). Plain override, not part of any transition/animation
-   list, so it swaps the instant closing starts rather than animating. */
-.activity-scrim.closing {
-  z-index: 35;
+/* The collapsing box ducks back *under* the request header — it is on its way
+   to a resting spot that can be up under it — and that is a clip rather than a
+   stacking order. The box paints inside the scrim's own stacking context, so
+   the only way to put it below the header (z-index 40) is to take the scrim
+   (50) down with it, and then the header spends the whole collapse out of the
+   dim: it brightens the instant the ✕ is pressed and stays bright until the
+   sheet is gone. Cutting the sheet off at the header's bottom edge instead
+   leaves the scrim over the header for as long as it is up, which is what the
+   dim is for.
+
+   The inset is negative because the edge to cut at is *outside* the sheet: its
+   top sits SHEET_MARGIN (the same 14px .convo-timeline gaps by) below the
+   header's bottom, wherever the header's own shrink-with-scroll has left it.
+   The other three sides are pushed far clear so nothing else is clipped — the
+   box's shadow, and the retraced line's wander down the gutter past the box's
+   edge. Only while closing: a box is opened by clicking the row it grows out
+   of, so the open morph starts from something the human can see, never from
+   under the header. */
+.activity-sheet.closing {
+  clip-path: inset(-14px -100vw -100vw -100vw);
 }
 @keyframes scrim-in {
   from {
