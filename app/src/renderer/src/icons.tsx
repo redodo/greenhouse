@@ -1026,41 +1026,66 @@ export function PauseIcon(): React.ReactElement {
   );
 }
 
-// Open in new window: a second window behind the first, both with the rule of a
-// title bar across the top. Deliberately not OpenExternalIcon's arrow-out-of-a-
-// frame, which this file already spends on "this leaves the app". A popout is
-// another window of *this* app.
+// Open in new window: an arrow leaving a frame through its opened top-right
+// corner, which is what a browser, a desktop and Gmail's own "Open in new
+// window" all draw for this. It replaces two overlapping window panes, which
+// were truthful about a popout being a second window of *this* app and
+// recognised by nobody. The frame is a square, but with this file's rounded
+// corners rather than the boxy ones the mail clients draw it with, and the shaft
+// runs exactly through where the missing corner would be: the top edge and the
+// right edge each stop about half a pixel short of it at 15px, so the arrow
+// reads as leaving through a gap rather than crossing an edge.
+//
+// Close enough to OpenExternalIcon above to be worth saying why it isn't a call
+// to it. That one is proportioned for a file header at 14px, with a much wider
+// cut and a shorter arrow, and dropped into this column it comes out visibly
+// lighter than the glyphs either side of it. The same picture, drawn a second
+// time for a second place.
 export function NewWindowIcon(): React.ReactElement {
   return (
     <MenuIcon>
-      <path d="M7.5 7.5V5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
-      <rect x="3.5" y="7.5" width="13" height="13" rx="2" />
-      <path d="M3.5 11.5h13" />
+      <path d="M13.5 6.6H5.4a2 2 0 0 0-2 2v9.8a2 2 0 0 0 2 2h9.8a2 2 0 0 0 2-2v-8.1" />
+      <path d="M15.1 3.3h5.4v5.4" />
+      <path d="M20.5 3.3 10.8 13" />
     </MenuIcon>
   );
 }
 
 // The unread flag, in both directions. One envelope in two states, so the pair
 // reads as one thing being turned over: Mark as read shows the opened one, Mark
-// as unread the sealed one, each of them the state the item would leave the row
-// in, which is the way every mail client draws this pick.
+// as unread the sealed one under a dot, each of them the state the item would
+// leave the row in, which is the way every mail client draws this pick.
 export function MarkReadIcon(): React.ReactElement {
   return (
     <MenuIcon>
       {/* The flap stands up, so the silhouette is a pentagon rather than the
-          sealed one's rectangle, which is the whole of the difference at 15px:
-          the fold of the letter inside is the same V in both. */}
+          sealed one's rectangle. The letter's fold inside is the same V in both,
+          bar the arm the sealed one gives up to its dot. */}
       <path d="M3.3 10.5 12 4.2l8.7 6.3V18a1.7 1.7 0 0 1-1.7 1.7H5a1.7 1.7 0 0 1-1.7-1.7Z" />
       <path d="m3.5 10.7 7.5 5a1.8 1.8 0 0 0 2 0l7.5-5" />
     </MenuIcon>
   );
 }
 
+// The dot is what the pick actually does: put the request back among the ones
+// asking to be looked at, which the sidebar shows as a bold title and the nav
+// rail as a count badge in the project's own top-right corner. Flap up against
+// flap down was the whole of the difference the pair carried before, and that is
+// one you have to already know to read; a dot at the corner says "this becomes
+// visible again" without being told, which is why Gmail hangs one on this item.
 export function MarkUnreadIcon(): React.ReactElement {
   return (
     <MenuIcon>
-      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
-      <path d="m4.4 7 7.6 5.6L19.6 7" />
+      {/* Filled, like the play and pause marks above: a badge is a shape, not an
+          outline around one. The envelope's top-right corner is opened for it and
+          the letter's fold stops short on that side, because a stroked icon has
+          no way to draw the dot *over* the strokes it lands on: those two gaps
+          are what put it in front. Paying for the dot's room out of the
+          envelope's width, rather than by hanging it off the corner, is what
+          keeps the whole glyph the size the rest of the column is drawn at. */}
+      <path d="M14.1 7H4.8a2 2 0 0 0-2 2v8.2a2 2 0 0 0 2 2h11.1a2 2 0 0 0 2-2v-6.4" />
+      <path d="M3.7 8.4 10.35 13.6 15 9.95" />
+      <circle cx="18.6" cy="6.4" r="2.85" fill="currentColor" stroke="none" />
     </MenuIcon>
   );
 }

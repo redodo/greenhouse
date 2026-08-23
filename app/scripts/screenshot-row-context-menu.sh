@@ -50,7 +50,12 @@ await run(async (page) => {
   const gitDir = process.env.GITDIR;
   await page.wait(1200); // React shell + orchestrator handshake
   await page.evalJs(`window.api.createProject({ name: 'Greenhouse', hostGitDir: ${JSON.stringify(gitDir)} })`);
-  await page.waitFor(`!!document.querySelector('.project-item[title="Greenhouse"]')`, { what: 'the project' });
+  // By its label rather than by a title attribute: the rail item lost that
+  // tooltip in d258094, which left this wait unsatisfiable.
+  await page.waitFor(
+    `[...document.querySelectorAll('.project-item .rail-label')].some((e) => e.textContent === 'Greenhouse')`,
+    { what: 'the project' },
+  );
   await page.evalJs(`(async () => {
     const [p] = await window.api.listProjects();
     for (const title of ['Right-click a request to mark it unread', 'Prune the west row']) {
