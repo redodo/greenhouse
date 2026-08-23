@@ -123,14 +123,16 @@ export function VersionUnknownIcon(): React.ReactElement {
   );
 }
 
-// Add-project nav-rail icon: a plain plus, Discord-style "add a server".
-export function PlusIcon(): React.ReactElement {
+// Add-project nav-rail icon: a plain plus, Discord-style "add a server". Also
+// the New request button's glyph (NewRequestButton.tsx), which draws it smaller
+// to sit on a 12px line.
+export function PlusIcon({ size = 20 }: { size?: number } = {}): React.ReactElement {
   return (
     <svg
       className="rail-svg"
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
+      width={size}
+      height={size}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.8"

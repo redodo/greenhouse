@@ -18,6 +18,7 @@ import PrDetail from '../src/renderer/src/PrDetail';
 import PrWindow from '../src/renderer/src/PrWindow';
 import { makeCommit, makeConfig, makeProject } from '../src/renderer/src/test-fixtures';
 import { PullRequestIcon, InboxIcon, CodeIcon } from '../src/renderer/src/icons';
+import { NewRequestButton } from '../src/renderer/src/NewRequestButton';
 import { installStubApi, type StubApi } from './lib/stub-api';
 import type { DiffFile, PullRequest, Review } from '../src/renderer/src/env';
 
@@ -217,15 +218,21 @@ function Harness(): React.ReactElement {
     params.get('pr') === 'none' ? null : Number(params.get('pr') ?? 411),
   );
   const project = useMemo(() => PROJECT, []);
+  // The real New request button, which sizes its own label off this row (see
+  // NewRequestButton.tsx). A hand-written stand-in would go stale the moment
+  // that changed.
+  const noop = (): void => {};
+  const [headRow, setHeadRow] = useState<HTMLDivElement | null>(null);
+  const [headTitle, setHeadTitle] = useState<HTMLSpanElement | null>(null);
   return (
     <div className="layout">
       <div className="workspace">
         <aside className="sidebar" style={{ width: 320, flexBasis: 320 }}>
-          <div className="side-head">
-            <span className="side-head-title">
+          <div className="side-head" ref={setHeadRow}>
+            <span className="side-head-title" ref={setHeadTitle}>
               <span className="brand">{project.name}</span>
             </span>
-            <button className="new-btn">+ New request</button>
+            <NewRequestButton row={headRow} title={headTitle} disabled={false} onNew={noop} onNewWindow={noop} />
           </div>
           <div className="project-tabs">
             {PAGES.map((p) => (

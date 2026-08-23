@@ -28,6 +28,7 @@ import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
 import { ChevronIcon, CodeIcon, GearIcon, InboxIcon, LogoIcon, PlusIcon, PullRequestIcon } from './icons';
 import ListRow from './list-row';
+import { NewRequestButton } from './NewRequestButton';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import ConfirmDialog from './confirm-dialog';
 import ProjectDeleteConfirm from './project-delete';
@@ -738,6 +739,15 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     setCodebaseShading(on);
     localStorage.setItem('codebaseShading', on ? 'on' : 'off');
   }, []);
+  // The sidebar's head row and the project title inside it: how much room the
+  // two of them leave the New request button is what picks that button's label
+  // (NewRequestButton.tsx), so it measures them both. Held as state rather than
+  // in refs so the button hears about them as a prop change: a parent's ref is
+  // still null while the child's own layout effect runs, which is where the
+  // button starts watching them for resizes. `useState`'s setter is a stable
+  // function, so React only calls it when the element itself changes.
+  const [sideHead, setSideHead] = useState<HTMLDivElement | null>(null);
+  const [sideHeadTitle, setSideHeadTitle] = useState<HTMLSpanElement | null>(null);
   // Per-project scroll offset of the request list, restored below whenever
   // the Requests tab (re)mounts it — the list fully unmounts while the
   // Codebase tab is active, and is shared across projects, so without this
@@ -1691,8 +1701,8 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
 
       <div className={`workspace${projectId ? ' no-rail' : ''}`}>
         <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
-          <div className="side-head">
-            <span className="side-head-title">
+          <div className="side-head" ref={setSideHead}>
+            <span className="side-head-title" ref={setSideHeadTitle}>
               <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
               {selectedProject && projects[selectedProject] && (
                 <button
@@ -1705,21 +1715,13 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                 </button>
               )}
             </span>
-            <button
-              className="new-btn"
-              title="New request (press r; Ctrl/⌘-click or middle-click to open in a new window)"
+            <NewRequestButton
+              row={sideHead}
+              title={sideHeadTitle}
               disabled={!selectedProject}
-              onClick={(e) => {
-                if (e.ctrlKey || e.metaKey) requestNewTaskWindow();
-                else requestNewTask();
-              }}
-              onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no middle-click autoscroll
-              onAuxClick={(e) => {
-                if (e.button === 1) requestNewTaskWindow();
-              }}
-            >
-              + New request
-            </button>
+              onNew={requestNewTask}
+              onNewWindow={requestNewTaskWindow}
+            />
           </div>
 
           <div className="project-tabs">

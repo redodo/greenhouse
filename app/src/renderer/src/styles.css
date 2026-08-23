@@ -2079,10 +2079,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .resizer:active {
   background: var(--accent);
 }
+/* `position: relative` for the New request button's hidden measuring copies,
+   which are absolute inside this row (.new-btn-probe below), and `gap` so the
+   space between the title and that button is real layout the button can measure
+   rather than whatever the two happen to leave each other. */
 .side-head {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 14px 16px 8px;
 }
 .side-head-title {
@@ -2125,6 +2131,33 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: #fff;
   font-size: 12px;
   padding: 5px 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  /* Never squeezed: NewRequestButton.tsx drops the button to a shorter label
+     (and then to its bare icon) rather than letting a long project name shrink
+     it into a two-line slab. */
+  flex: none;
+  white-space: nowrap;
+}
+/* The same button in each of its three labels, laid out but never painted:
+   what NewRequestButton.tsx measures to pick the widest one that fits. Each row
+   carries .new-btn so it is the button's own padding, font and gap; what it
+   can't inherit is the `button` element rule's border (styles.css:8985), which
+   is a pixel a side, so that is restated here. `max-content` keeps the row off
+   the flex shrinking that the head's own width would otherwise impose on it. */
+.new-btn-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+.new-btn-probe-row {
+  border-style: solid;
+  border-width: 1px;
 }
 /* Project-page tab strip: GitHub-PR-style underline tabs (reuses .req-tab's
    visual language, styles.css:557) sized to always fit the sidebar's width
