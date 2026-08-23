@@ -14,8 +14,8 @@
 #
 #   - The gif is resampled onto a fixed 20ms grid running from just before the
 #     press to well after the landing, and encoded at 12.5fps — a quarter of
-#     real speed. At real speed a 160ms animation is eight gif frames, which is
-#     not enough to see whether it moved continuously or snapped first.
+#     real speed. At real speed the flight is a dozen gif frames, which is not
+#     enough to see whether it moved continuously or snapped first.
 #   - The grid is anchored on the press, not on the first captured frame, so two
 #     runs (say, either side of a change) sample the same instants and can be
 #     compared or stacked side by side frame for frame.
@@ -51,12 +51,13 @@ CDP_PORT="$PORT" OUTBASE="$OUTBASE" FRAMEDIR="$FRAMEDIR" node --input-type=modul
 import { run } from './scripts/lib/cdp.mjs';
 
 // The sampled window around the Escape press, and its resolution. The flight
-// itself is ImageModal's FLIP_CLOSE_MS; the window is wider on the far side so
-// the gif ends on the settled thumbnail rather than mid-landing.
+// itself is ImageModal's closeMs() at the zoom this drives to (~3x, so ~223ms
+// of its 160ms base); the window is wider on the far side so the gif ends on
+// the settled thumbnail rather than mid-landing.
 const LEAD_MS = 60;
 const TRAIL_MS = 340;
 const STEP_MS = 20;
-const FLIGHT_MS = 160;
+const FLIGHT_MS = 223;
 
 await run(async (page) => {
   await page.setTheme();

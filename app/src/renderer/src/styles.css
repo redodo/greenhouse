@@ -5901,6 +5901,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   cursor: zoom-out;
   animation: scrim-in 140ms linear;
 }
+/* 160ms is the floor, matching an unzoomed close; ImageModal overrides
+   animation-duration inline for a close that starts zoomed, whose flight home
+   is longer. Same reason the side sheets' scrim matches its panel's duration:
+   a fixed dim would go clear while the image was still flying. */
 .img-modal-backdrop.closing {
   animation: scrim-out 160ms linear forwards;
 }

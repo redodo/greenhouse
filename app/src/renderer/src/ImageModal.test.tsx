@@ -341,7 +341,7 @@ describe('closing an enlarged image back onto its thumbnail', () => {
     // Not 'none' — that would be the fitted size, i.e. a snap back to 1x first.
     expect(close.frames[0].transform).toBe(onScreen);
     expect(close.frames[1].transform).toBe(ONTO_THUMB);
-    expect(close.opts).toMatchObject({ duration: 160, fill: 'forwards' });
+    expect(close.opts).toMatchObject({ fill: 'forwards' });
   });
 
   it('takes off from the fitted size when nothing was zoomed', () => {
@@ -349,6 +349,40 @@ describe('closing an enlarged image back onto its thumbnail', () => {
     const close = closeFlip(played);
     expect(close.frames[0].transform).toBe('none');
     expect(close.frames[1].transform).toBe(ONTO_THUMB);
+  });
+
+  // The flight covers the whole distance from the zoom it starts at, so a deep
+  // zoom is many times the ground an unzoomed close covers. Its duration grows
+  // with that ratio — a quarter of the base per doubling — up to a ceiling, so
+  // the deepest zoom still collapses rather than drifting.
+  it('leaves an unzoomed close at the base duration', () => {
+    expect(closeFlip(openFlipped().played).opts.duration).toBe(160);
+  });
+
+  it('lengthens the flight with the zoom it starts from', () => {
+    const { img, played } = openFlipped();
+    zoomIn(img); // ~2.46x, i.e. about 1.3 doublings
+    expect(closeFlip(played).opts.duration).toBe(212);
+  });
+
+  it('caps the flight at the ceiling, so the deepest zoom still collapses', () => {
+    const { img, played } = openFlipped();
+    zoomIn(img, -3000); // asks for far past MAX_ZOOM, so clamped to 12x
+    expect(transform(img).scale).toBe(12);
+    expect(closeFlip(played).opts.duration).toBe(300);
+  });
+
+  // The dim behind it is a CSS animation of its own, so it has to be told the
+  // same duration or it goes clear while the image is still flying.
+  it('gives the backdrop’s dim the same duration as the flight', () => {
+    const { img, played } = openFlipped();
+    zoomIn(img);
+    const backdrop = document.querySelector('.img-modal-backdrop') as HTMLElement;
+    expect(backdrop.style.animationDuration).toBe('');
+
+    closeFlip(played);
+    expect(backdrop.className).toContain('closing');
+    expect(backdrop.style.animationDuration).toBe('212ms');
   });
 
   it('unmounts when the flight lands, not before', () => {

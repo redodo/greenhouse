@@ -4,6 +4,10 @@ import Backdrop from './backdrop';
 
 const FLIP_OPEN_MS = 220;
 const FLIP_CLOSE_MS = 160;
+// How much longer the close gets per doubling of the zoom it starts from, and
+// the ceiling on that. See closeMs.
+const CLOSE_MS_PER_OCTAVE = 0.25;
+const CLOSE_MS_MAX = FLIP_CLOSE_MS * 1.875;
 // M3 emphasized easings — mirror --m3-emphasized-decelerate/-accelerate in
 // styles.css. The Web Animations API wants a plain easing string, not a CSS
 // custom property (var(...) resolves to nothing there).
@@ -39,6 +43,19 @@ function clampPan(el: HTMLElement, z: Zoom): Zoom {
   const maxX = ((z.scale - 1) * el.offsetWidth) / 2;
   const maxY = ((z.scale - 1) * el.offsetHeight) / 2;
   return { scale: z.scale, tx: clamp(z.tx, -maxX, maxX), ty: clamp(z.ty, -maxY, maxY) };
+}
+
+// How long the flight home takes from a given zoom. The close covers the whole
+// distance between the image as it is on screen and the thumbnail, so from a
+// deep zoom that is far more ground than from the fitted size — and on the
+// back-loaded accelerate curve a fixed 160ms would spend nearly all of a
+// tenfold shrink in its last third. The duration therefore grows with the
+// *ratio* rather than the difference: a quarter of the base time per doubling
+// of the zoom, so 1x is unchanged at 160ms, 3x takes 223ms, and the 12x limit
+// hits the 300ms ceiling — still a collapse, not a drift.
+function closeMs(scale: number): number {
+  const ms = FLIP_CLOSE_MS * (1 + Math.log2(scale) * CLOSE_MS_PER_OCTAVE);
+  return Math.round(clamp(ms, FLIP_CLOSE_MS, CLOSE_MS_MAX));
 }
 
 // The zoom/pan state as a CSS transform, spelled once: `applyZoom` writes it to
@@ -137,7 +154,12 @@ export default function ImageModal({
   // then meaningless (it would fly the *new* image in from the *old* thumbnail),
   // and it may still be pending if the first image hadn't loaded yet.
   const movedRef = useRef(false);
-  const [closing, setClosing] = useState(false);
+  // Null until the close starts; then the flight's duration, which the backdrop
+  // needs too — its dim is a CSS animation (`scrim-out`), and a fixed one would
+  // leave a long flight finishing over a backdrop that had already gone clear.
+  // Handing it the same duration is what makes the dim track the image, the same
+  // reasoning styles.css records for the side sheets' scrim.
+  const [closing, setClosing] = useState<number | null>(null);
 
   const applyZoom = (): void => {
     const el = imgRef.current;
@@ -257,7 +279,6 @@ export default function ImageModal({
 
   const requestClose = (): void => {
     if (closing) return;
-    setClosing(true);
     dragRef.current?.stop(); // no panning the image as it flies back to its thumbnail
     const el = imgRef.current;
     // Close back onto the thumbnail of whatever is showing now, not the one
@@ -272,6 +293,8 @@ export default function ImageModal({
       // keyframe; the animation interpolates its own two keyframes whatever the
       // element's style says, and nothing is painted in between — one task.
       const from = zoomTransform(zoomRef.current);
+      const ms = closeMs(zoomRef.current.scale);
+      setClosing(ms);
       animRef.current?.cancel();
       readyRef.current = false;
       zoomRef.current = { scale: 1, tx: 0, ty: 0 };
@@ -283,11 +306,12 @@ export default function ImageModal({
       el.style.cursor = '';
       const anim = el.animate(
         [{ transform: from }, { transform: transformOnto(el, backRect) }],
-        { duration: FLIP_CLOSE_MS, easing: CLOSE_EASING, fill: 'forwards' },
+        { duration: ms, easing: CLOSE_EASING, fill: 'forwards' },
       );
       animRef.current = anim;
       anim.onfinish = onClose;
     } else {
+      setClosing(FLIP_CLOSE_MS);
       setTimeout(onClose, FLIP_CLOSE_MS);
     }
   };
@@ -334,7 +358,8 @@ export default function ImageModal({
     <Backdrop
       className="img-modal-backdrop"
       ref={rootRef}
-      closing={closing}
+      closing={closing !== null}
+      style={closing !== null ? { animationDuration: `${closing}ms` } : undefined}
       portal
       // Escape (and, below, ←/→) is the lightbox's because this backdrop holds
       // the focus while it's up — see overlay-escape.ts.
