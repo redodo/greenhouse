@@ -733,6 +733,11 @@ export type AppSettings = {
   narrationSpeed: number;
   narrationVolume: number;
   devMode: boolean;
+  // Serve the Greenhouse API — the unix socket at Config.apiSocket that another
+  // program on this machine can drive this install's requests through
+  // (design/greenhouse-api.md). Off by default; the orchestrator server starts
+  // and stops the socket as this is toggled.
+  apiEnabled: boolean;
   heapSnapshotOnOom: boolean;
   lastProjectId: string;
 };
@@ -747,6 +752,9 @@ export type Config = {
   defaultContainerIdleTimeoutSec: number;
   defaultLspIdleTimeoutSec: number;
   defaultLiveRevisionImageTimeoutSec: number;
+  // Where the Greenhouse API listens when settings.apiEnabled is on; empty when
+  // this install serves none at all.
+  apiSocket: string;
   settings: AppSettings;
   accounts: Account[];
 };

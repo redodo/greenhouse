@@ -40,11 +40,24 @@ loopback port — nothing else on the machine, a page in a browser included, can
 reach it by accident. It is also one less port next to the preview range and the
 Live Revision's.
 
+**It is off until the human switches it on.** A fresh install serves no socket at
+all: nothing that ships with Greenhouse opens one, so an install running none of
+the tools this exists for is better served by no socket than by one nobody
+connects to. The switch is a checkbox in Configuration → Development
+(`settings.apiEnabled`, default false), and it is live in both directions:
+`serveApiWhileEnabled` in `api-server.js` hears each settings save on the
+orchestrator's `config:updated` and starts listening, or closes the socket and
+removes its file, there and then. Neither direction costs a restart, and
+`GREENHOUSE_API_SOCKET=''` still says "no API here" whatever the checkbox says.
+
 **It lives as long as the app does.** The orchestrator server is the app's child
 (see `CLAUDE.md`'s process topology), so quitting Greenhouse takes the socket with
 it, while a client started separately outlives it. A client must therefore treat
 *connected* as a state that can end at any moment, and an absent socket as a
-supported state rather than an error.
+supported state rather than an error, which is the ordinary case for an install
+whose human never asked for an API and not only one that is shut down. A client
+the socket is switched off *under* is disconnected rather than left holding a
+connection nobody is behind.
 
 ![A client's call over the socket](./greenhouse-api-session.svg)
 

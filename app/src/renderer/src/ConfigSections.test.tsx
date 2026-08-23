@@ -72,4 +72,24 @@ describe('Configuration sections', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Fonts and theme' }));
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
+
+  // The Greenhouse API is off on a fresh install and switched on here, which is
+  // the whole of how an install comes to serve its unix socket
+  // (design/greenhouse-api.md §2). The hint names the socket a client would open,
+  // so the human need not work out which runtime directory this install resolved
+  // to.
+  it('offers the Greenhouse API as an off-by-default Development switch', async () => {
+    const api = installApi();
+    render(<ConfigSettings onClose={() => {}} />);
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Development' }));
+    const box = screen.getByRole('checkbox', { name: /Serve the Greenhouse API/ });
+    expect(box).not.toBeChecked();
+    expect(screen.getByText('/home/human/.greenhouse/api.sock')).toBeInTheDocument();
+
+    fireEvent.click(box);
+    await act(async () => {});
+    expect(api.saveSettings).toHaveBeenCalledWith({ apiEnabled: true });
+  });
 });

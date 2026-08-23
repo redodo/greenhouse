@@ -255,7 +255,11 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 - A **second, much smaller protocol** sits beside the app's stdio one:
   `orchestrator/src/api-server.js` serves fifteen verbs over a **0600 unix socket**
   at `~/.greenhouse/api.sock` (`config.apiSocket`; `GREENHOUSE_API_SOCKET=''`
-  serves none), started by `bin/server.js` and dying with it. It exists so a
+  serves none), started by `bin/server.js` and dying with it. It is **off unless
+  the human switched it on** in Configuration → Development (`settings.apiEnabled`,
+  default false), and it follows that switch live: `serveApiWhileEnabled` hears
+  the settings save on `config:updated` and starts or stops the socket there and
+  then, so neither direction costs a restart. It exists so a
   program that is *not* the app — a launcher, a status bar, an editor plugin, a
   script; nothing in this repo consumes it — can list, read, create, edit, submit,
   integrate and delete the install's requests, and follow what the agent working on

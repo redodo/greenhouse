@@ -14,7 +14,7 @@
 import readline from 'node:readline';
 import { Orchestrator, config } from '../src/index.js';
 import { createEventWriter } from '../src/event-stream.js';
-import { startApiServer } from '../src/api-server.js';
+import { serveApiWhileEnabled } from '../src/api-server.js';
 import { startMemoryLog } from '../src/mem-log.js';
 
 // First line out names the process, its pid and the diagnostics it was armed with
@@ -212,8 +212,17 @@ const handlers = {
 // verb table, over a unix socket other local programs can open. Its own table, so
 // the 110 commands above stay ours to change. Nothing else in this process
 // depends on it starting.
+//
+// It only listens while the human has switched it on in Configuration →
+// Development, and it follows that switch as it is thrown rather than at the
+// next launch; see serveApiWhileEnabled. Setting GREENHOUSE_API_SOCKET to the
+// empty string still says "no API here", whatever the setting says.
 const api = config.apiSocket
-  ? startApiServer({ orch, socketPath: config.apiSocket, log: (line) => process.stderr.write(line) })
+  ? serveApiWhileEnabled({
+      orch,
+      socketPath: config.apiSocket,
+      log: (line) => process.stderr.write(line),
+    })
   : null;
 
 const rl = readline.createInterface({ input: process.stdin });

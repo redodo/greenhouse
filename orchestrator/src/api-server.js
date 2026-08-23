@@ -539,11 +539,7 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
   fs.mkdirSync(path.dirname(socketPath), { recursive: true });
   // A socket file left behind by a killed server would make bind fail with
   // EADDRINUSE; nobody is listening on it, so it is ours to clear.
-  try {
-    fs.unlinkSync(socketPath);
-  } catch {
-    // it wasn't there, which is the normal case
-  }
+  removeSocketFile(socketPath);
 
   const server = net.createServer((socket) => {
     socket.on('error', () => socket.destroy()); // a client that vanished mid-reply
@@ -636,11 +632,68 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
       for (const w of watchers) w.destroy();
       watchers.clear();
       server.close();
-      try {
-        fs.unlinkSync(socketPath);
-      } catch {
-        // already gone
-      }
+      removeSocketFile(socketPath);
+    },
+  };
+}
+
+// The socket file, gone: on the way up because a killed server's leftover would
+// make bind fail with EADDRINUSE, and on the way down so nothing advertises an
+// API that is no longer served. Never an error, since not being there is the
+// case this is aiming for.
+function removeSocketFile(socketPath) {
+  try {
+    fs.unlinkSync(socketPath);
+  } catch {
+    // it wasn't there
+  }
+}
+
+/**
+ * The socket, but only while the human wants one. Returns `{ close }`, whichever
+ * state it is in.
+ *
+ * The API is off on a fresh install (settings.js's `apiEnabled`), because
+ * nothing that ships with Greenhouse opens it: it exists for the tools *around*
+ * an install (§1), and a machine running none of them is better served by no
+ * socket than by one nobody connects to. Configuration → Development is the
+ * switch.
+ *
+ * It is live in both directions. Every settings save emits `config:updated`, so
+ * switching the API on starts listening there and then, and switching it off
+ * closes the socket and takes its file with it, neither costing a restart of
+ * the app nor of anything else this process is doing.
+ */
+export function serveApiWhileEnabled({ orch, socketPath, log = () => {} }) {
+  let api = null;
+
+  const apply = (settings) => {
+    const wanted = settings?.apiEnabled === true;
+    if (wanted === Boolean(api)) return;
+    if (wanted) {
+      api = startApiServer({ orch, socketPath, log });
+    } else {
+      api.close();
+      api = null;
+      log(`[greenhouse-api] switched off, ${socketPath} removed\n`);
+    }
+  };
+
+  // A payload carrying no settings says nothing about the switch, so it leaves it
+  // alone rather than reading as "off".
+  const onConfig = (cfg) => cfg?.settings && apply(cfg.settings);
+  orch.on('config:updated', onConfig);
+  apply(orch.getConfig().settings);
+  // Starting up switched off, after a run that was switched on and was killed
+  // rather than shut down, would otherwise leave that run's socket file sitting
+  // there for a client to be refused by.
+  if (!api) removeSocketFile(socketPath);
+
+  return {
+    close() {
+      orch.off('config:updated', onConfig);
+      api?.close();
+      api = null;
     },
   };
 }

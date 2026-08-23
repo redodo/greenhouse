@@ -140,6 +140,7 @@ function ConfigForm({
   // process — a download's state, not a setting. 'missing' until it answers.
   const [narrationStatus, setNarrationStatus] = useState<NarrationStatus>(UNKNOWN_NARRATION);
   const [devMode, setDevMode] = useState(false);
+  const [apiEnabled, setApiEnabled] = useState(false);
   const [heapSnapshotOnOom, setHeapSnapshotOnOom] = useState(false);
   const [saved, setSaved] = useState(false);
   const [section, setSection] = useState(SECTIONS[0].key);
@@ -183,6 +184,7 @@ function ConfigForm({
       setNarrationVolume(clampVolume(c.settings.narrationVolume));
       setAnimateProjectIcon(c.settings.animateProjectIcon !== false);
       setDevMode(c.settings.devMode === true);
+      setApiEnabled(c.settings.apiEnabled === true);
       setHeapSnapshotOnOom(c.settings.heapSnapshotOnOom === true);
     };
     window.api.getConfig().then(apply);
@@ -425,6 +427,15 @@ function ConfigForm({
   const chooseDevMode = async (enabled: boolean) => {
     setDevMode(enabled);
     const c = await window.api.saveSettings({ devMode: enabled });
+    setConfig(c);
+  };
+
+  // Apply-immediately: the orchestrator server hears its own config:updated and
+  // starts or stops the socket there and then (orchestrator/src/api-server.js's
+  // serveApiWhileEnabled), so a client can connect as soon as this is ticked.
+  const chooseApiEnabled = async (enabled: boolean) => {
+    setApiEnabled(enabled);
+    const c = await window.api.saveSettings({ apiEnabled: enabled });
     setConfig(c);
   };
 
@@ -1026,6 +1037,33 @@ function ConfigForm({
                     Allow opening DevTools (F12 / Ctrl+Shift+I) and right-click &quot;Inspect
                     Element&quot; in every app window, for debugging the UI itself. Off by default.
                     Applies immediately.
+                  </span>
+                </span>
+              </label>
+
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={apiEnabled}
+                  onChange={(e) => chooseApiEnabled(e.target.checked)}
+                />
+                <span>
+                  Serve the Greenhouse API
+                  <span className="hint">
+                    Let another program on this machine (a launcher, a status bar, an editor
+                    plugin, a script) list, file, send and integrate this install&apos;s requests,
+                    and follow what an agent is doing, over a unix socket
+                    {config?.apiSocket ? (
+                      <>
+                        {' '}
+                        at <code>{config.apiSocket}</code>.
+                      </>
+                    ) : (
+                      '.'
+                    )}{' '}
+                    Only your own user account can open it and it never leaves this machine, but
+                    nothing that ships with Greenhouse uses one, so it stays off until something
+                    you run wants it. Applies immediately.
                   </span>
                 </span>
               </label>

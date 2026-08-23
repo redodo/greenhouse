@@ -25,6 +25,9 @@
 //   node bin/api-probe.js watch '{"id":"0a9b87c6"}'         # one request
 //   node bin/api-probe.js watch '{"events":["activity"]}'   # one kind of frame
 //
+// There is only a socket to drive while the API is switched on in Greenhouse's
+// Configuration → Development; a fresh install serves none (design/greenhouse-api.md §2).
+//
 // GREENHOUSE_API_SOCKET picks a socket other than the default in ~/.greenhouse.
 import net from 'node:net';
 import { config } from '../src/config.js';
@@ -45,7 +48,13 @@ try {
 const socketPath = config.apiSocket;
 const socket = net.createConnection(socketPath);
 socket.on('error', (e) => {
+  // The ordinary reason for both ENOENT and ECONNREFUSED is that this install has
+  // never been asked to serve an API, so say where the switch is rather than
+  // leaving a first-time client to work out whether it is a bug.
   console.error(`no Greenhouse API at ${socketPath}: ${e.code || e.message}`);
+  console.error(
+    'is it switched on? Greenhouse → Configuration → Development → Serve the Greenhouse API',
+  );
   process.exit(1);
 });
 // A streaming verb's reply is followed by frames, so the probe reads lines until

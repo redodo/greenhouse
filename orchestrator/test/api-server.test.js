@@ -25,7 +25,9 @@ const podman = await import(podmanUrl);
 mock.module(podmanUrl, { namedExports: { ...podman, rmWorkspace: async () => {} } });
 
 const { Orchestrator } = await import('../src/orchestrator.js');
-const { startApiServer, API_VERSION, STREAM_FRAME_NAMES } = await import('../src/api-server.js');
+const { startApiServer, serveApiWhileEnabled, API_VERSION, STREAM_FRAME_NAMES } = await import(
+  '../src/api-server.js',
+);
 const { storeActivityImage } = await import('../src/attachments.js');
 
 function makeApi() {
@@ -165,6 +167,8 @@ function connect(socketPath) {
       await new Promise((r) => setTimeout(r, ms));
       return queue.length === 0;
     },
+    /** Resolves when the server let this connection go, rather than the client. */
+    closed: new Promise((resolve) => socket.on('close', resolve)),
     close: () => socket.destroy(),
   };
 }
@@ -855,4 +859,71 @@ test('the socket is this uid only', async (t) => {
   });
   await call(socketPath, 'hello'); // wait until it is listening
   assert.equal(fs.statSync(socketPath).mode & 0o777, 0o600);
+});
+
+// The socket exists only while the human has asked for one: a fresh install
+// serves no API at all (settings.js's `apiEnabled`, thrown in Configuration →
+// Development), and the switch takes effect where it is thrown rather than at the
+// next launch. Its own Orchestrator, with its own settings file, because this is
+// the one test here that writes a setting.
+function makeSwitch() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-api-switch-'));
+  const orch = new Orchestrator({
+    dbPath: path.join(home, 'db.sqlite'),
+    tasksRoot: path.join(home, 'tasks'),
+    attachmentsDir: path.join(home, 'attachments'),
+    settingsFile: path.join(home, 'settings.json'),
+  });
+  orch.watcher.watch = () => {};
+  orch.watcher.unwatch = () => {};
+  const socketPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gh-api-')), 's');
+  return { orch, socketPath, api: serveApiWhileEnabled({ orch, socketPath }) };
+}
+
+test('no API until the setting asks for one, and none once it stops', async (t) => {
+  const { orch, api, socketPath } = makeSwitch();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+
+  // a fresh install: not listening, and not even a socket file to be refused by
+  assert.equal(orch.getConfig().settings.apiEnabled, false);
+  assert.equal(fs.existsSync(socketPath), false);
+  await assert.rejects(call(socketPath, 'hello'), /ENOENT/);
+
+  // switched on: serving, this uid only, without anything having restarted
+  orch.saveSettings({ apiEnabled: true });
+  assert.equal((await call(socketPath, 'hello')).data.api, API_VERSION);
+  assert.equal(fs.statSync(socketPath).mode & 0o777, 0o600);
+
+  // switched off again: the socket goes with it
+  orch.saveSettings({ apiEnabled: false });
+  assert.equal(fs.existsSync(socketPath), false);
+  await assert.rejects(call(socketPath, 'hello'), /ENOENT/);
+
+  // a save about something else leaves the switch where it was, and throwing it
+  // repeatedly leaves one subscription rather than one per cycle
+  orch.saveSettings({ apiEnabled: true });
+  orch.saveSettings({ mode: 'dark' });
+  assert.equal((await call(socketPath, 'hello')).ok, true);
+  assert.equal(orch.listenerCount('agent:activity'), 1);
+});
+
+test('a watching client is let go when the API is switched off under it', async (t) => {
+  const { orch, api, socketPath } = makeSwitch();
+  t.after(() => {
+    api.close();
+    orch.stop();
+  });
+  orch.saveSettings({ apiEnabled: true });
+  const client = connect(socketPath);
+  t.after(() => client.close());
+  client.send('watch');
+  assert.equal((await client.next()).data.watching.id, null); // the whole install
+
+  // …rather than left holding a connection nobody is behind, which is the state
+  // a client cannot tell apart from a quiet install (design/greenhouse-api.md §2)
+  orch.saveSettings({ apiEnabled: false });
+  await client.closed;
 });

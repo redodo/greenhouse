@@ -1803,6 +1803,12 @@ export class Orchestrator extends EventEmitter {
       defaultContainerIdleTimeoutSec: this.config.containerIdleTimeoutSec,
       defaultLspIdleTimeoutSec: this.config.lspIdleTimeoutSec,
       defaultLiveRevisionImageTimeoutSec: this.config.liveRevisionImageTimeoutSec,
+      // Where the Greenhouse API listens when it is switched on
+      // (settings.apiEnabled), so the setting can say which socket a client
+      // would open rather than making the human work out which runtime
+      // directory this install resolved to. Empty when this process serves no
+      // API at all (GREENHOUSE_API_SOCKET='').
+      apiSocket: this.config.apiSocket,
       settings: readSettings(this.config.settingsFile),
       accounts: this.listAccounts().filter((a) => a.type !== 'login'),
     };

@@ -96,6 +96,14 @@ const DEFAULTS = {
   narrationSpeed: 1,
   narrationVolume: 0.8,
   devMode: false,
+  // Serve the Greenhouse API (src/api-server.js, design/greenhouse-api.md): the
+  // unix socket at config.apiSocket that another program on this machine drives
+  // this install's requests through. Off by default because nothing in this repo
+  // consumes it: it is there for the tools *around* an install, so an install
+  // running none of them is better off with no socket at all. Read by
+  // bin/server.js, which listens for the save and starts or stops the socket
+  // there and then; no restart either way.
+  apiEnabled: false,
   // Spawn the orchestrator server with --heapsnapshot-near-heap-limit=1, so a
   // "JavaScript heap out of memory" death leaves a .heapsnapshot naming what held
   // the heap. Off by default because writing one costs minutes of stall and
