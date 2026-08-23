@@ -948,6 +948,23 @@ const REVEAL_TRANSITION = [
   'box-shadow',
 ].map((p) => `${p} ${SHEET_DUR}ms var(--m3-emphasized)`).join(', ');
 const UNROLL_TRANSITION = `margin-top ${SHEET_DUR}ms var(--m3-emphasized)`;
+// The head strip's own chrome, its raised fill and the divider under it, is
+// the one piece of the box the reveal cannot crop: the strip sits *outside* the
+// feed's clip, so that the header content can fly on beyond the box's bounds,
+// and it is the one flex child the box's height can't squeeze below its
+// content. So a box morphing to *nothing* (a finished turn, which has no peek
+// box to land on) held a fully painted bar over the conversation for the whole
+// morph: popped on at the open's first frame, which is the mount, a whole
+// feed's layout ahead of the travel it belongs to, and snapped away by the
+// unmount at the close's last. It dissolves instead, quicker than the box's own
+// travel and on the same curve, so the fill is spent about when the deflating
+// box passes the strip's height; from there the box's own background carries
+// the shrink to zero, and there is nothing left for the unmount to take. (A box
+// landing on a peek box fades none of this: the strip lands that box's top
+// strip pixel for pixel, and the seamless handoff *is* the landing.)
+const CHROME_DUR = 200; // ms, deliberately short of the morph's own SHEET_DUR
+const CHROME_TRANSITION = ['background-color', 'border-bottom-color']
+  .map((prop) => `${prop} ${CHROME_DUR}ms var(--m3-emphasized)`).join(', ');
 // The expanded box's shadow (must match .activity-sheet-box's own), and its
 // zero-alpha twin the morph fades it in from / out to: the peek box casts no
 // shadow, so a shadow that popped on at the first frame of the open — or
@@ -1079,6 +1096,7 @@ export function ActivitySheet({
   const boxRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
   const headLabelRef = useRef<HTMLSpanElement>(null);
   const headStatsRef = useRef<HTMLSpanElement>(null);
   const atBottomRef = useRef(true);
@@ -1261,6 +1279,18 @@ export function ActivitySheet({
     }
   };
 
+  // The head strip's chrome held (`lit` false: fill and divider transparent)
+  // or handed back to the stylesheet's own. See CHROME_TRANSITION for what
+  // this is for, and `releaseHead` above for the idiom: an empty `transition`
+  // drops the inline pixels rather than animating them.
+  const headChrome = (lit: boolean, transition: string): void => {
+    const el = headRef.current;
+    if (!el) return;
+    el.style.transition = transition;
+    el.style.backgroundColor = lit ? '' : 'transparent';
+    el.style.borderBottomColor = lit ? '' : 'transparent';
+  };
+
   // Every inline pixel the morph owns, taken back off: the box's travel and
   // reveal, the feed's counter-offset and frozen layout, the head content's
   // flight. Called at the *end* of the open, to hand the geometry back to
@@ -1293,6 +1323,7 @@ export function ActivitySheet({
       feed.style.marginTop = '';
     }
     releaseHead('');
+    headChrome(true, '');
     unfreezeFeed();
   };
 
@@ -1345,7 +1376,10 @@ export function ActivitySheet({
     // the peek box casts no shadow (and, when there is no peek box, has no
     // edge yet either) — both arrive with the reveal instead of popping on
     box.style.boxShadow = SHADOW_HIDDEN;
-    if (!m.peek) box.style.borderColor = 'transparent';
+    if (!m.peek) {
+      box.style.borderColor = 'transparent';
+      headChrome(false, 'none');
+    }
     // A peek box shows the feed's *tail*, so its reveal is bottom-anchored:
     // the feed rides a counter-offset that keeps its last rows glued to the
     // box's bottom edge, and growing the box unrolls the earlier steps
@@ -1377,7 +1411,10 @@ export function ActivitySheet({
       box.style.height = `${boxH}px`;
       box.style.borderRadius = '12px';
       box.style.boxShadow = SHADOW;
-      if (!m.peek) box.style.borderColor = '';
+      if (!m.peek) {
+        box.style.borderColor = '';
+        headChrome(true, CHROME_TRANSITION);
+      }
       if (feed && m.peek) {
         feed.style.transition = UNROLL_TRANSITION;
         feed.style.marginTop = '0px';
@@ -1500,10 +1537,14 @@ export function ActivitySheet({
       box.style.transform = `translate(${d.x}px, ${d.y}px)`;
       box.style.height = `${m.peek ? m.peek.height : 0}px`;
       box.style.borderRadius = '10px';
-      // land shadowless like the peek box (or, shrinking to nothing,
-      // edgeless too), so nothing is left to pop off with the unmount
+      // land shadowless like the peek box (or, shrinking to nothing, edgeless
+      // and with the head strip's fill dissolved too), so nothing is left to
+      // pop off with the unmount
       box.style.boxShadow = SHADOW_HIDDEN;
-      if (!m.peek) box.style.borderColor = 'transparent';
+      if (!m.peek) {
+        box.style.borderColor = 'transparent';
+        headChrome(false, CHROME_TRANSITION);
+      }
       // the open's bottom-anchored reveal in reverse: the feed's tail
       // converges on the shrinking box's bottom edge, so what lands is
       // exactly the tail the peek box shows
@@ -1641,7 +1682,7 @@ export function ActivitySheet({
               own: the node still down on the timeline, lifted over the scrim
               for the duration, is the one loading indicator the open activity
               keeps. */}
-          <div className="activity-head">
+          <div className="activity-head" ref={headRef}>
             <span className="activity-head-label" ref={headLabelRef}>
               {head.label}
             </span>

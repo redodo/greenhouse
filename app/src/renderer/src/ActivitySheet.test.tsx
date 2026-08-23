@@ -277,6 +277,43 @@ describe('ActivitySheet', () => {
     }
   });
 
+  // The head strip is the one piece of the box's chrome the reveal cannot
+  // crop: it sits outside the feed's clip so the header content can fly on
+  // beyond the box's bounds, and the box's height can't squeeze it below its
+  // own content. So a box morphing to *nothing*, which is what a finished
+  // turn with no peek box to land on does, painted a full strip over the
+  // conversation from the mount through to the unmount that snapped it away.
+  // Its fill and divider are held transparent until the morph plays and
+  // dissolved again as the box deflates (over CHROME_TRANSITION, which is what
+  // makes either end a fade rather than a jump).
+  it('dissolves the head strip when there is no peek box to land on', async () => {
+    const { container } = renderOpen({ peek: false });
+    const head = container.querySelector('.activity-sheet .activity-head') as HTMLElement;
+    // inverted: unpainted before the morph plays, and the wait for that is a
+    // whole feed's layout, not a frame
+    expect(head.style.backgroundColor).toBe('transparent');
+    expect(head.style.borderBottomColor).toBe('transparent');
+    // …handed back to the stylesheet's own as the box unfurls
+    await waitFor(() => expect(head.style.backgroundColor).toBe(''));
+    expect(head.style.borderBottomColor).toBe('');
+    await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(head.style.backgroundColor).toBe('transparent');
+    expect(head.style.borderBottomColor).toBe('transparent');
+    expect(head.style.transition).toContain('background-color');
+  });
+
+  // …while a box landing on a peek box fades none of it: that strip's chrome
+  // is what the sheet's own lands on, pixel for pixel, and dissolving it would
+  // break the very handoff the landing is.
+  it('keeps the head strip painted when it lands on a peek box', async () => {
+    const { container } = renderOpen({ peek: true });
+    const head = container.querySelector('.activity-sheet .activity-head') as HTMLElement;
+    expect(head.style.backgroundColor).toBe('');
+    await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(head.style.backgroundColor).toBe('');
+    expect(head.style.borderBottomColor).toBe('');
+  });
+
   it('closes from the ✕ at the head’s end, after the reverse morph has played', async () => {
     const onClose = vi.fn();
     renderOpen({ peek: true, onClose });

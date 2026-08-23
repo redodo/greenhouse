@@ -12,8 +12,8 @@
 #     close morph back onto the collapsed activity;
 #   * a .png is the open morph's midpoint frame — the one still that shows
 #     what the transition actually looks like in flight. Alongside either,
-#     -open-mid.png / -open-end.png / -close-mid.png land next to the output
-#     for reading the morph frame by frame.
+#     -open-mid.png / -open-end.png / -close-mid.png / -close-end.png land next
+#     to the output for reading the morph frame by frame.
 #
 # The clip is a real-time screencast resampled onto one axis anchored on the
 # scrim's own animationstart (scrim-in fires the instant the sheet mounts, on
@@ -126,6 +126,12 @@ await run(async (page) => {
   cast.save(`${base}-open-mid.png`, cast.at(t0 + 160));
   cast.save(`${base}-open-end.png`, cast.at(t0 + 800));
   cast.save(`${base}-close-mid.png`, cast.at(tClose + 160));
+  // The close's last painted frame, which the unmount replaces with the
+  // collapsed activity: whatever is still drawn here is what pops. That is the
+  // frame the head strip's dissolve exists for (ActivityPane's
+  // CHROME_TRANSITION): over the `worked` fixture, which lands on no peek box
+  // and so has nothing to hand off to, it should hold nothing but the row.
+  cast.save(`${base}-close-end.png`, cast.at(tClose + 300));
   if (process.env.MODE !== 'gif') {
     fs.copyFileSync(`${base}-open-mid.png`, process.env.OUT_PATH);
     console.log('wrote', process.env.OUT_PATH);
@@ -148,5 +154,5 @@ if [ "$MODE" = "gif" ]; then
   # captured. `none` dither: the subject is flat dark panels, and error
   # diffusion speckles them into noise around the edges.
   harness_gif "$FRAMEDIR" "$OUT" 25 900 none
-  echo "wrote $OUT (+ ${OUT%.*}-{open-mid,open-end,close-mid}.png)"
+  echo "wrote $OUT (+ ${OUT%.*}-{open-mid,open-end,close-mid,close-end}.png)"
 fi
