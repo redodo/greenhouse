@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  Harness for sending a reply with Ctrl/⌘+Enter: the REAL RequestDetail on a
+  stubbed IPC layer, so the chord is pressed in the app's own conversation
+  composer; see harness-mod-enter.tsx. ./harness-mod-enter.bundle.js is built on
+  the fly by scripts/screenshot-mod-enter.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* Harness chrome (see PressedKeys in harness-mod-enter.tsx), deliberately
+         unlike anything the app draws: it belongs to the capture, not the UI. */
+      .harness-keys {
+        position: fixed;
+        right: 14px;
+        bottom: 12px;
+        display: flex;
+        gap: 6px;
+        z-index: 99;
+      }
+      .harness-keys kbd {
+        font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        padding: 7px 9px;
+        border-radius: 6px;
+        color: #1b1b1f;
+        background: #ffd84d;
+        border: 1px solid #c9a520;
+        box-shadow: 0 2px 0 #c9a520;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-mod-enter.bundle.js"></script>
+  </body>
+</html>

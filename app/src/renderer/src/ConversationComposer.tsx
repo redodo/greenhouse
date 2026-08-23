@@ -68,8 +68,11 @@ export default function ConversationComposer({
   const canSend =
     !!answer.trim() || !attach.isEmpty || (mode === 'review' && pendingComments > 0);
 
+  // Guarded against a second entry as well as against nothing to send: the
+  // button is `disabled` while a send is in flight, but Mod+Enter reaches this
+  // straight from the editor and has no disabled state of its own.
   const send = async (): Promise<void> => {
-    if (!canSend) return;
+    if (!canSend || sending) return;
     setSending(true);
     try {
       const body = attach.withAttachments(answer);
@@ -95,6 +98,7 @@ export default function ConversationComposer({
         value={answer}
         attach={attach}
         onChange={editAnswer}
+        onSubmit={send}
       />
       <div className="clarify-actions">
         <button className="primary" onClick={send} disabled={sending || !canSend}>

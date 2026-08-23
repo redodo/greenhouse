@@ -422,6 +422,7 @@ bash scripts/screenshot-claude-update.sh out.png                      # the side
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
 bash scripts/screenshot-composer-draft.sh out.gif                    # type a reply → switch requests → switch back, the unsent reply still there
+bash scripts/screenshot-mod-enter.sh out.gif                         # type a reply → Ctrl-Enter → it posts and the box empties, with nothing clicking Send
 bash scripts/screenshot-task-suggestion.sh out.gif                   # a suggested follow-up's Markdown body: one line → View more → View less
 bash scripts/screenshot-sounds.sh out.png                            # Configuration → Sounds and narrator: the three per-action switches, one switched off, and the live demo's poster
 bash scripts/screenshot-narration.sh out.png                         # the narration row in each state of its voice download (ready / missing / downloading / failed), and the live demo's poster

@@ -351,9 +351,17 @@ class Page {
     });
   }
 
-  async press(key, code = key, windowsVirtualKeyCode = 0) {
-    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode });
-    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+  // `modifiers` is CDP's bitmask (1 alt, 2 ctrl, 4 meta, 8 shift). Without it a
+  // chord arrives as the bare key, and a handler testing `e.ctrlKey` never runs.
+  async press(key, code = key, windowsVirtualKeyCode = 0, modifiers = 0) {
+    const base = { key, code, windowsVirtualKeyCode, modifiers };
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  }
+
+  /** Ctrl+Enter (⌘+Enter is the same chord to every handler in the app). */
+  pressModEnter() {
+    return this.press('Enter', 'Enter', 13, 2);
   }
 
   pressEscape() {
