@@ -250,11 +250,15 @@ orchestrator.
   positions (an untransitioned no-op on screen); the drop only settles once the
   ranking has stopped changing for 50 ms, with a longer give-up timer behind it so
   a reorder that never lands puts the item back rather than leaving it adrift.
-- **Damped overshoot, not a hard stop.** Travel is clamped to the list's own
-  bounding box, but any overshoot past either end still moves the item, through a
-  rubber band that tracks the pointer 1:1 at the boundary and decays from there,
-  approaching but never reaching three fifths of the item's own height — so
-  meeting the limit reads as friction that builds rather than as a wall.
+- **Damped overshoot, not a hard stop.** Travel is clamped to the box the item
+  could be dropped in, but any overshoot past either end still moves the item,
+  through a rubber band that tracks the pointer 1:1 at the boundary and decays
+  from there, approaching but never reaching three fifths of the item's own
+  height — so meeting the limit reads as friction that builds rather than as a
+  wall. That box is the part of the list **in view**, not the list itself: a
+  project held out where it cannot be seen is a project that cannot be placed,
+  and the friction is what says so. In a rail short enough not to scroll the two
+  are the same box, and in one that scrolls the limits move with the view.
 - **The carried item is lifted out of the scroller.** That list scrolls, so it
   clips, and the two edge fades standing in for its missing scrollbar paint over
   everything inside it — which used to cut the carried item off at the box's edge
@@ -268,6 +272,22 @@ orchestrator.
   until the landing has *finished*, not until the release — hand the item back
   when the pointer lets go and the clip and the fade both come back mid-flight,
   in one frame, which is the one thing this arrangement exists to avoid.
+- **Pushed past the edge, the list comes to the item.** With travel held to the
+  view, a slot the rail has scrolled past would otherwise be somewhere a project
+  cannot be taken without letting go, scrolling and picking it up again. So the
+  pointer going past the edge scrolls the list that way, and what pushing further
+  buys is *speed* rather than distance: the item stays in view under the friction
+  while the rate follows the friction's own curve, from nothing at the edge up to
+  a cap it approaches without reaching (800 px/s). Measured in the real rail: 233
+  px/s with the pointer on the edge, 537 px/s with it 230 px past, and the item
+  itself never more than its slack outside the box either way. The rate depends on
+  *how far past* and not on how long, because the item is pinned to the screen
+  while it is lifted — the list moves under it, so a pointer standing still keeps
+  the same distance past the edge however far the list has travelled. That also
+  makes travel a distance in the list's own coordinates rather than pointer
+  movement, and it is why the pin has to be shifted by each frame's scroll: the
+  offset the item carries means the same thing as every other item's only if the
+  two move together.
 
 **FLIP checklist for a new one:** capture First before the layout change; diff
 against the settled Last; invert with a transform; play to zero; and mind

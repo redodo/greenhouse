@@ -26,12 +26,15 @@
 // write the same property.
 //
 // Two rules from the request: the item is tethered to the rail on the x axis
-// (nothing here ever writes translateX), and it can't be dragged out of the
-// project list's own bounding box — travel is clamped so its top can't rise
-// above the first slot's top and its bottom can't sink past the last slot's
-// bottom, with a damped overshoot beyond either end so meeting the limit reads
-// as friction rather than as a dead stop. "Add project" is not part of that
-// box: it carries no data-flip-key, so it is not one of the slots.
+// (nothing here ever writes translateX), and it can't be dragged out of the box
+// it could be dropped in — travel is clamped so its top can't rise above the
+// first slot's top and its bottom can't sink past the last slot's bottom, with a
+// damped overshoot beyond either end so meeting the limit reads as friction
+// rather than as a dead stop. "Add project" is not part of that box: it carries
+// no data-flip-key, so it is not one of the slots. That box is the *visible* part
+// of the list where the rail scrolls (limits()): a project held out where it
+// cannot be seen is a project that cannot be placed, so the friction says so
+// there instead.
 //
 // The carried item is also lifted clear of the scroller it lives in (see hoist()
 // below). `.rail-scroll` scrolls, so it clips, and the two edge fades standing in
@@ -43,6 +46,15 @@
 // picked up from, where no ancestor's overflow can clip it and a z-index above the
 // fades keeps it whole, while a stand-in of exactly its height holds its slot so
 // the flow — and every metric the fades are sized from — stays as it was.
+//
+// A slot the rail has scrolled past is still somewhere a project can be taken,
+// then, but by bringing the list rather than the item: pushing the pointer past
+// the edge of the box scrolls the list that way (autoScroll below), quicker the
+// further past it the pointer pushes, while the item itself stays in view under
+// the friction. Travel is therefore counted in the list's own coordinates rather
+// than in pointer movement: a pointer standing still over a scrolling list is
+// still carrying its project through the list, and the pin the lifted item hangs
+// from moves with the scroll to keep the two in step.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -66,11 +78,21 @@ const DRAG_THRESHOLD_PX = 4;
 // here) has such a thin tail that it is visually frozen ~3 slacks out, which
 // reads as the same dead stop. This tail is heavy enough that a pointer several
 // hundred px past the end still visibly drags the item along.
-// The slack is this fraction of the item's own height, so the carried project
-// can never get more than three fifths of itself out of the list's box. Half was
-// the request's own figure; this is the value the reviewer settled on with the
-// widget in hand.
+// The slack is this fraction of the item's own height, so the carried project can
+// never get more than three fifths of itself out of the box it can be dropped in
+// (limits()). Half was the request's own figure; this is the value the reviewer
+// settled on with the widget in hand.
 const OVERSHOOT_SLACK_RATIO = 0.6;
+// The list also comes to meet a project carried to the edge of it (autoScroll
+// below), so a slot the rail has scrolled past is still somewhere a project can
+// be taken. It scrolls at this many pixels a second at most, off the same curve
+// the friction above is shaped by: nothing at all while the pointer is inside the
+// box, and quicker the further past its edge the pointer pushes — which is all
+// the pointer has left to say out there, since the friction is holding the item
+// itself in view. That speed depends only on *how far* past the edge and not on
+// how long, since a pointer standing still keeps the same distance past it
+// however far the list has travelled underneath.
+const SCROLL_MAX_PPS = 800;
 // Both the aside-slide of displaced items and the drop's snap-into-place, and
 // the lift's own easing above, kept at useFlipMove's move duration so the rail
 // takes the same time whether a reorder came from the mouse or the keyboard
@@ -109,7 +131,13 @@ type Slot = { el: HTMLElement; id: string; top: number; height: number };
 // the list's own coordinates, when it was picked up. Its inline offset is
 // measured from there for as long as the lift lasts, since `top` pinned it to
 // exactly that place on screen.
-type Hoist = { el: HTMLElement; ph: HTMLElement; slotTop: number; animate: boolean };
+type Hoist = {
+  el: HTMLElement;
+  ph: HTMLElement; // the stand-in holding the item's slot in the flow
+  slotTop: number;
+  pinTop: number; // the screen top it was pinned at, which the autoscroll moves
+  animate: boolean;
+};
 
 type Gesture = {
   id: string;
@@ -118,10 +146,17 @@ type Gesture = {
   slots: Slot[];
   lift: number; // the vertical space one item occupies: its height + the rail's gap
   grabY: number; // pointer y at mousedown
-  minDy: number; // travel limits, i.e. the project list's bounding box
-  maxDy: number;
+  pointerY: number; // where it is now, which an autoscroll frame re-reads
+  listMin: number; // how far the list's own box allows, which never changes
+  listMax: number;
   slack: number; // how far past either limit the item can ever get
   dy: number; // current (tethered) offset from the item's own slot
+  raw: number; // ...and the same before the friction, which is what the autoscroll reads
+  box: HTMLElement | null; // the scroller the list lives in, if it has one
+  scrolled: number; // how far the autoscroll has moved that box since the grab
+  want: number; // the offset it is asking that box for, to sub-pixel precision
+  frame: number; // pending autoscroll frame
+  stamp: number; // when the last one ran, for its own dt (0 until one has)
   moved: boolean; // threshold crossed — this is a drag, not a click
   animate: boolean; // false under prefers-reduced-motion
   end: () => void; // drop the window listeners + the whole-window drag state
@@ -170,15 +205,36 @@ function measure(container: HTMLElement): Slot[] {
   }));
 }
 
+// The one curve both things that answer to "how far out of the box is it" are
+// shaped by: 0 at the boundary, rising 1:1 with the first pixel out (in units of
+// `scale`) and flattening from there, approaching 1 without ever reaching it.
+// What each does with it is only a matter of what it multiplies it by — the
+// tether spends it on distance, a slack the item can never quite get past, and
+// the autoscroll on speed, a rate the list can never quite reach.
+function rampOut(x: number, scale: number): number {
+  return 1 - 1 / Math.sqrt(1 + (2 * x) / scale);
+}
+
 // Clamp travel to the list's bounding box, letting an ever more heavily damped
 // part of any overshoot through so the end of the list is felt as friction that
 // builds rather than as a wall: the item always still moves with the pointer,
 // and always stays within `slack` of the box.
 function tether(dy: number, min: number, max: number, slack: number): number {
-  const band = (over: number): number => slack * (1 - 1 / Math.sqrt(1 + (2 * over) / slack));
-  if (dy > max) return max + band(dy - max);
-  if (dy < min) return min - band(min - dy);
+  if (dy > max) return max + slack * rampOut(dy - max, slack);
+  if (dy < min) return min - slack * rampOut(min - dy, slack);
   return dy;
+}
+
+// The scroll box the list sits in, if it has one — what the autoscroll moves, and
+// the window a carried item is measured against for being outside it. Found by
+// the computed overflow rather than by `scrollHeight > clientHeight`, so a list
+// too short to scroll today still answers with the box it would scroll in.
+function scrollBox(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const overflow = getComputedStyle(p).overflowY;
+    if (overflow === 'auto' || overflow === 'scroll') return p;
+  }
+  return null;
 }
 
 // How far item `i` sits from its own slot with the carried item at `carried`: an
@@ -299,7 +355,7 @@ export function useProjectDrag(
     s.el.style.width = `${width}px`;
     s.el.style.height = `${height}px`;
     s.el.style.zIndex = LIFT_Z;
-    hoisted.current = { el: s.el, ph, slotTop: s.top, animate };
+    hoisted.current = { el: s.el, ph, slotTop: s.top, pinTop: box.top, animate };
   };
 
   // ...and put it back, once nothing is animating it any more (see
@@ -460,19 +516,119 @@ export function useProjectDrag(
         slots,
         lift: slots[from].height + Math.max(0, slots[1].top - (slots[0].top + slots[0].height)),
         grabY: e.clientY,
-        minDy: slots[0].top - slots[from].top,
-        maxDy: last.top + last.height - slots[from].height - slots[from].top,
+        pointerY: e.clientY,
+        listMin: slots[0].top - slots[from].top,
+        listMax: last.top + last.height - slots[from].height - slots[from].top,
         slack: slots[from].height * OVERSHOOT_SLACK_RATIO,
         dy: 0,
+        raw: 0,
+        box: scrollBox(container),
+        scrolled: 0,
+        want: 0,
+        frame: 0,
+        stamp: 0,
         moved: false,
         animate: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
         end: () => {},
       };
 
+      // How far the carried item may travel, in the list's own coordinates: no
+      // further than the list itself (there is no slot before the first or after
+      // the last), and no further than the part of the list *in view* — a project
+      // held out where the human cannot see it is a project they cannot place,
+      // and the friction is what says so. The two are the same box in a rail
+      // short enough not to scroll, and in one that does scroll the view's edges
+      // move as the list does, so the reach comes with it.
+      const limits = (): { min: number; max: number } => {
+        const item = g.slots[g.from];
+        let { listMin: min, listMax: max } = g;
+        if (g.box) {
+          min = Math.max(min, g.box.scrollTop - item.top);
+          max = Math.min(max, g.box.scrollTop + g.box.clientHeight - item.height - item.top);
+        }
+        return { min, max: Math.max(min, max) }; // a box shorter than one item still has one place
+      };
+
+      // Where the pointer, and the list scrolling under it, have taken the
+      // carried item: what it displaces, and the slot it would drop into. Travel
+      // is counted in the list's own coordinates, so a pointer standing still
+      // over a scrolling list is still carrying its project through the list.
+      // `raw` is that travel before the friction takes its cut, which is what the
+      // autoscroll below reads: past the edge the item stops following the pointer
+      // 1:1, and how hard the pointer is pushing against it is the only thing left
+      // to say how fast the list should come.
+      const track = (): void => {
+        const { min, max } = limits();
+        g.raw = g.pointerY - g.grabY + g.scrolled;
+        g.dy = tether(g.raw, min, max, g.slack);
+        g.to = slotFor(g.slots, g.from, g.slots[g.from].top + g.dy);
+        apply(g, g.dy, false);
+      };
+
+      // How far past the visible part of the list the pointer is asking for, and
+      // which way: positive past the bottom of it, negative above the top, 0 while
+      // it is inside. In the list's own coordinates, which is where travel is
+      // already measured — a rect would have to be read back per frame and would
+      // fold the lift's scale into the answer.
+      const outsideBy = (): number => {
+        const box = g.box;
+        if (!box) return 0;
+        const item = g.slots[g.from];
+        const top = item.top + g.raw;
+        const past = top + item.height - (box.scrollTop + box.clientHeight);
+        const above = box.scrollTop - top;
+        return past > 0 ? past : above > 0 ? -above : 0;
+      };
+
+      // Bring the list to the item rather than making the human let go, scroll and
+      // pick it up again: while the pointer is held past the edge of the box, the
+      // list scrolls that way, by SCROLL_MAX_PPS through the same curve the
+      // tether's friction uses, so it starts from nothing at the edge and gets
+      // quicker the further past it the pointer pushes. The item itself stays in
+      // view the whole time (see limits() above) — pushing further is what asks
+      // for more speed, not for more distance. This loop is the only thing that
+      // scrolls the list during a gesture — the drag takes pointer events off the
+      // page, so a wheel cannot reach the rail — which is what lets `g.scrolled`
+      // simply accumulate.
+      const autoScroll = (now: number): void => {
+        g.frame = 0;
+        const box = g.box;
+        if (!box || !g.moved) return;
+        // The first tick of a run only starts the clock. A frame's timestamp and
+        // the moment the move that armed it was handled come off the same clock
+        // but are not the same instant — the frame's is the earlier of the two,
+        // since input for a frame is dispatched after it has begun — so the only
+        // interval worth scrolling by is one frame to the next.
+        const dt = g.stamp ? Math.min(64, now - g.stamp) / 1000 : 0; // a frame at worst: a background tab is not travel
+        g.stamp = now;
+        const out = outsideBy();
+        if (!out) return; // inside the box: the next mousemove arms this again
+        const room = out > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop;
+        if (room <= 0.5) return; // that end of the list is reached; the pointer alone moves things now
+        // Where the list is asked to be, kept as our own float rather than read
+        // back off the scroller: a scroll offset is rounded to whole pixels on the
+        // way out, and a slow scroll asks for a fraction of one per frame, which
+        // rounding would swallow whole — the list would never move at all.
+        g.want += Math.sign(out) * SCROLL_MAX_PPS * rampOut(Math.abs(out), g.slots[g.from].height) * dt;
+        const before = box.scrollTop;
+        box.scrollTop = g.want;
+        const moved = box.scrollTop - before;
+        if (moved) {
+          g.scrolled += moved;
+          // The lifted item is pinned to the screen, and the list has just moved
+          // underneath it: shifting the pin by as much is what keeps its inline
+          // offset a distance in the list's own coordinates, like every other
+          // item's.
+          const h = hoisted.current;
+          if (h) h.el.style.top = `${h.pinTop - g.scrolled}px`;
+          track();
+        }
+        g.frame = requestAnimationFrame(autoScroll);
+      };
+
       const onMove = (ev: MouseEvent) => {
-        const raw = ev.clientY - g.grabY;
         if (!g.moved) {
-          if (Math.abs(raw) < DRAG_THRESHOLD_PX) return;
+          if (Math.abs(ev.clientY - g.grabY) < DRAG_THRESHOLD_PX) return;
           g.moved = true;
           // Held from here until the drop has landed and settled, so the commit
           // that swaps the real order in under the transforms isn't animated.
@@ -481,9 +637,15 @@ export function useProjectDrag(
           document.documentElement.classList.add(DRAG_CLASS);
           setDragging(id);
         }
-        g.dy = tether(raw, g.minDy, g.maxDy, g.slack);
-        g.to = slotFor(g.slots, g.from, g.slots[g.from].top + g.dy);
-        apply(g, g.dy, false);
+        g.pointerY = ev.clientY;
+        track();
+        // Armed on every move rather than only when the item is outside the box:
+        // one frame that finds it inside costs a subtraction and stops.
+        if (!g.frame) {
+          g.stamp = 0;
+          g.want = g.box ? g.box.scrollTop : 0;
+          g.frame = requestAnimationFrame(autoScroll);
+        }
       };
       const onUp = () => {
         g.end();
@@ -517,6 +679,8 @@ export function useProjectDrag(
         gesture.current = null;
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
+        if (g.frame) cancelAnimationFrame(g.frame);
+        g.frame = 0;
         document.documentElement.classList.remove(DRAG_CLASS);
         if (!g.moved) holdFlip.current = false;
       };

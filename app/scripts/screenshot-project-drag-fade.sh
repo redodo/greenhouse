@@ -1,31 +1,37 @@
 #!/usr/bin/env bash
-# Headless recording of a project being dragged *out of* the nav rail's scroll box
-# (project-drag.ts's hoist/ground, styles.css's .rail-scroll-wrap edge fades) —
-# the same Xvfb + Electron + CDP way scripts/screenshot-project-drag.sh records a
-# reorder, i.e. the REAL app with the real orchestrator behind it, because only a
-# real scroller has an edge to be cut off at.
+# Headless recording of a project being dragged *out of* the nav rail's scroll box,
+# and of the list scrolling to meet it (project-drag.ts's hoist/ground and
+# autoScroll, styles.css's .rail-scroll-wrap edge fades) — the same Xvfb + Electron
+# + CDP way scripts/screenshot-project-drag.sh records a reorder, i.e. the REAL app
+# with the real orchestrator behind it, because only a real scroller has an edge to
+# be cut off at.
 #
 # It covers both rails a drag can happen in. First a rail of two scratch projects
 # (created against this repo's own .git), too short to scroll and therefore with no
 # fade to speak of, where the last project is carried down into the tether's
-# overshoot — the case in the request's own screenshot. Then seven more projects,
-# so the list overflows and both edge fades are up: parked mid-scroll, a project
-# from the middle of the box is carried down past its bottom edge and held there,
-# released, then carried up past the top edge and released. The gif is of that
-# second half.
+# overshoot — the case in the request's own screenshot. Then fourteen more, so the
+# list overflows and both edge fades are up: a project is carried down to the
+# bottom edge of the box and held there, then the pointer is pushed much further
+# out while the friction keeps the item in view, until the list has scrolled to its
+# end; finally it is brought back in and dropped. Then the same out of the top. The
+# gif is of that second half.
 #
 # It asserts what the frames are meant to show, so a regression fails here rather
 # than having to be spotted in the gif:
 #   * the carried project paints outside the scroller's box instead of being
-#     clipped at its edge,
-#   * the scroller's own metrics hold still while it is out there — the fades are
-#     sized off `scrollHeight - clientHeight` (scroll-shadow.ts's useScrollFade),
-#     so an item that inflated it would grow the very fade it is under, or summon
-#     one over itself in a rail that has nothing to scroll,
+#     clipped at its edge, but no further out than the friction's own slack, however
+#     far past the edge the pointer goes,
+#   * the list scrolls to meet it, quicker the further past the edge the pointer
+#     pushes, and stops when there is nowhere left to go (and never starts at all in
+#     a rail with nothing to scroll),
+#   * what the list has hidden does not change while a project is carried out of
+#     it — the fades are sized off `scrollHeight - clientHeight` (scroll-shadow.ts's
+#     useScrollFade), so an item that inflated it would grow the very fade it is
+#     under, or summon one over itself in a rail with nothing to scroll,
 #   * no fade dims it: one pixel on the carried project's avatar disc while it is
 #     held inside the bottom fade's band, against the same pixel of a disc resting
-#     in the clear — while a disc resting under the *top* fade in the same frame
-#     is dimmed, which is that fade still doing its job,
+#     in the clear beside it — and, from a still of the rail at rest, the same pair
+#     for a disc the top fade *is* dimming, which is what says the probe can tell,
 #   * and the release doesn't hand it back mid-flight: it is still out of the flow
 #     right after the mouse comes up, and back in it once the landing is over.
 #
@@ -71,7 +77,8 @@ await run(async (page) => {
 
   await sleep(1200); // React shell + orchestrator handshake
   const names = ['Greenhouse', 'Orchard', 'Beacon', 'Almanac', 'Cartography',
-    'Dovetail', 'Ephemera', 'Foundry', 'Gantry'];
+    'Dovetail', 'Ephemera', 'Foundry', 'Gantry', 'Harbour', 'Inkwell', 'Junction',
+    'Keystone', 'Lantern', 'Mainsail', 'Nocturne', 'Orrery', 'Palisade', 'Quarry', 'Rampart'];
   const id = {};
   const add = async (name) => {
     const project = JSON.parse(
@@ -112,6 +119,16 @@ await run(async (page) => {
     }
   };
 
+  // How fast the list is scrolling right now, in px/s, over a window in which the
+  // pointer is standing still — which is what makes it a speed: the distance the
+  // carried item is held outside the box does not change while the list moves
+  // under it, so neither does the rate.
+  const scrollSpeed = async (ms) => {
+    const from = (await state()).scrollTop;
+    await sleep(ms);
+    return Math.round((((await state()).scrollTop - from) / ms) * 1000);
+  };
+
   // Where the carried project is, and whether it is still out of the rail's flow.
   const carried = async (sel) =>
     JSON.parse(
@@ -122,6 +139,7 @@ await run(async (page) => {
         const s = document.querySelector('.rail-scroll').getBoundingClientRect();
         return JSON.stringify({
           lifted: getComputedStyle(el).position === 'fixed',
+          height: el.offsetHeight,
           pastBottom: +(r.bottom - s.bottom).toFixed(1),
           pastTop: +(s.top - r.top).toFixed(1),
           discTop: +disc.top.toFixed(1),
@@ -165,6 +183,7 @@ await run(async (page) => {
     heldState.hidden === 0 && heldState.top === 0 && heldState.bottom === 0,
     `carrying a project must not summon a fade — ${heldState.top}/${heldState.bottom} over ${heldState.hidden}px hidden`,
   );
+  check(heldState.scrollTop === 0, `a rail with nowhere to scroll must not scroll — went to ${heldState.scrollTop}`);
   await at('mouseReleased', grab.x, grab.y + 300);
   await sleep(1000);
   await page.evalJs(`document.querySelector('#early').id = ''`);
@@ -179,10 +198,12 @@ await run(async (page) => {
   await sleep(400);
 
   const hidden = (await state()).hidden;
-  if (hidden <= 160) throw new Error(`the rail barely overflows (${hidden}px hidden) — no fades to speak of`);
-  // Parked mid-scroll, so both fades are at their full height and there is
-  // content above and below the box for a carried project to be held out over.
-  await page.evalJs(`document.querySelector('.rail-scroll').scrollTop = ${Math.round(hidden / 2)}`);
+  if (hidden <= 700) throw new Error(`the rail barely overflows (${hidden}px hidden) — nothing to scroll through`);
+  // Parked an eighth of the way in: far enough for the top fade to be at full
+  // height (which the still below needs), close enough to the start that a project
+  // carried out of the bottom has most of the list to scroll through before it
+  // reaches the end.
+  await page.evalJs(`document.querySelector('.rail-scroll').scrollTop = ${Math.round(hidden / 8)}`);
   await sleep(300);
 
   // The project sitting in the middle of the visible box, which is the one with
@@ -201,11 +222,10 @@ await run(async (page) => {
     return el.querySelector('.rail-label').textContent;
   })()`);
 
-  // Then nudged so that some *other* project's disc sits exactly under the top
-  // fade, which is the reference the pixel probe below needs: a disc the fade is
-  // dimming, in the same frame as the carried one it must not. Neither the
-  // selected project (whose disc is painted in the accent colour) nor the one
-  // about to be carried can play that part.
+  // A still of the rail at rest, nudged so that one project's disc sits under the
+  // top fade: this is the half of the pixel probe that shows the fade *working*,
+  // and it is taken now rather than mid-drag because the list scrolls under a
+  // carried project from here on — nothing stays under a fade to be compared.
   await page.evalJs(`(() => {
     const el = document.querySelector('.rail-scroll');
     const s = el.getBoundingClientRect();
@@ -215,11 +235,28 @@ await run(async (page) => {
     el.scrollTop += Math.round(near.top - (s.top + 10));
   })()`);
   await sleep(300);
+  const restProbe = JSON.parse(
+    await page.evalJs(`(() => {
+      const s = document.querySelector('.rail-scroll').getBoundingClientRect();
+      const discs = [...document.querySelectorAll('.rail-projects .project-item:not(#subject):not(.active) .rail-avatar')]
+        .map((el) => el.getBoundingClientRect());
+      const at = (d) => ({ x: Math.round(d.left + d.width / 2), y: Math.round(d.top + 4) });
+      const under = discs.find((d) => d.top + 4 > s.top && d.top + 4 < s.top + 20);
+      const clear = discs.find((d) => d.top > s.top + 60 && d.bottom < s.bottom - 60);
+      return JSON.stringify({
+        tops: discs.map((d) => Math.round(d.top - s.top)),
+        points: under && clear ? { REST_FADED: at(under), REST_CLEAR: at(clear) } : null,
+      });
+    })()`),
+  );
+  if (!restProbe.points)
+    throw new Error(`no disc under the top fade to compare against: tops ${restProbe.tops.join(', ')}`);
+  await page.shot(`${process.env.FRAMEDIR}/rest.png`);
   const before = await state();
   console.log(`carrying ${subject}, out of a list with ${hidden}px hidden, parked ${before.scrollTop}px in`);
   check(
     before.top === 36 && before.bottom === 36,
-    `parked mid-scroll, both fades should be full — got ${before.top}/${before.bottom}`,
+    `parked with room either side, both fades should be full — got ${before.top}/${before.bottom}`,
   );
   await page.evalJs(POINTER_ECHO); // the ring standing in for the cursor
 
@@ -227,94 +264,105 @@ await run(async (page) => {
   const cast = await page.screencast({ format: 'jpeg', quality: 90 });
   await sleep(500);
 
-  // Down and out: the project is carried past the bottom of the scroll box and
-  // held over the Add button, 60px outside a box that used to cut it off there.
+  // Down to the bottom edge of the box and a little past it. The friction holds
+  // the item to the part of the list in view, so a pointer 40px out is most of the
+  // travel it will ever get — and what that leaves on screen is a project sitting
+  // in the bottom fade's band, which is where the pixel probe wants it. Searched
+  // for rather than computed, since where the disc lands depends on the item's own
+  // height and on the lift's scale.
   const start = await page.centerOf('#subject');
   const scroller = await page.rectOf('.rail-scroll');
+  const band = [scroller.y + scroller.h - 36, scroller.y + scroller.h];
   await at('mouseMoved', start.x, start.y);
   await at('mousePressed', start.x, start.y);
   await sleep(250);
-  const outside = scroller.y + scroller.h + 60;
-  await glide(start, { x: start.x, y: outside }, { steps: 22, every: 24 });
-  await sleep(700); // held outside the box
-  const out = await carried('#subject');
+  let pointer = band[1];
+  await glide(start, { x: start.x, y: pointer }, { steps: 18, every: 22 });
+  await sleep(150);
+  const edge = await carried('#subject');
+  const creep = await scrollSpeed(300);
   const during = await state();
-  console.log(`held below: ${out.pastBottom}px past the scroller's bottom edge, out of the flow: ${out.lifted}`);
   console.log(
-    `scroller while carried — hidden: ${during.hidden}px (was ${before.hidden}), ` +
-      `fades: ${during.top}/${during.bottom} (were ${before.top}/${before.bottom})`,
+    `pointer at the bottom edge, item ${edge.pastBottom}px out of the box: the list scrolls at ${creep}px/s`,
   );
-  check(out.lifted, 'the carried project should be out of the rail flow');
-  check(out.pastBottom > 40, `the carried project should paint well outside the scroller — got ${out.pastBottom}px`);
+  console.log(`scroller while carried — hidden: ${during.hidden}px (was ${before.hidden}), fades: ${during.top}/${during.bottom}`);
+  check(edge.lifted, 'the carried project should be out of the rail flow');
+  check(creep > 0, 'a project held at the edge of the box should bring the list to it');
   check(
-    during.hidden === before.hidden && during.top === before.top && during.bottom === before.bottom,
-    `carrying a project must not move the scroller's metrics — ${JSON.stringify(during)} vs ${JSON.stringify(before)}`,
+    during.hidden === before.hidden,
+    `carrying a project must not change what the list has hidden — ${during.hidden} vs ${before.hidden}`,
   );
 
-  // Then held with its disc *inside* the bottom fade's band, which is where the
-  // pixel probe compares it against the discs standing still. Two correction
-  // passes: the lift's scale puts the disc a couple of px off wherever the
-  // pointer arithmetic alone would.
-  const bandY = scroller.y + scroller.h - 22;
-  let pointer = outside;
-  for (let i = 0; i < 2; i++) {
-    const now = await carried('#subject');
-    pointer += bandY - now.discTop;
+  // Then eased out until the carried project's own disc sits inside the bottom
+  // fade's band, which is where the pixel probe wants it. Searched for rather than
+  // computed: how much of the item the friction leaves outside depends on the
+  // item's own height and on the lift's scale.
+  for (const push of [10, 25, 45, 70, 110, 160, 230]) {
+    pointer = band[1] + push;
     await at('mouseMoved', start.x, pointer, { buttons: 1 });
     await sleep(140);
+    const now = await carried('#subject');
+    if (now.discTop > band[0] && now.discTop < band[1]) break;
   }
-  await sleep(400);
   const inBand = await carried('#subject');
-  const band = [scroller.y + scroller.h - 36, scroller.y + scroller.h];
-  console.log(`held in the fade's band: disc top at ${inBand.discTop}, band is ${band[0].toFixed(1)}..${band[1].toFixed(1)}`);
+  console.log(`disc in the fade's band at ${inBand.discTop} (band ${band[0].toFixed(1)}..${band[1].toFixed(1)})`);
   check(
     inBand.discTop > band[0] && inBand.discTop < band[1],
     `the probe needs the carried disc inside the bottom fade's band — got ${inBand.discTop}`,
   );
 
-  // The three points bash compares in the still below: the carried disc under the
-  // bottom fade, a disc resting in the clear, and a disc resting under the top
-  // fade. The same offset into each disc, and the discs are identical, so a
-  // difference in colour is the fade and nothing else.
+  // The still for the other half of the pixel probe: the carried disc, inside the
+  // bottom fade's band. Only that one point comes from this frame — it is the one
+  // thing in it standing still, since the whole list is scrolling underneath it,
+  // and a point read off a moving disc would be a few pixels stale by the time the
+  // shutter closed. Its reference is the disc in the clear in the still at rest.
   const probe = JSON.parse(
     await page.evalJs(`(() => {
-      const s = document.querySelector('.rail-scroll').getBoundingClientRect();
-      const carried = document.querySelector('#subject .rail-avatar').getBoundingClientRect();
-      const resting = [...document.querySelectorAll('.rail-projects .project-item:not(#subject):not(.active) .rail-avatar')]
-        .map((el) => el.getBoundingClientRect());
-      const at = (d) => ({ x: Math.round(d.left + d.width / 2), y: Math.round(d.top + 4) });
-      const clear = resting.find((d) => d.top > s.top + 60 && d.bottom < s.bottom - 60);
-      const under = resting.find((d) => d.top + 4 > s.top && d.top + 4 < s.top + 24);
-      return JSON.stringify({
-        // Every resting disc's top, relative to the box, so a run that can't place
-        // its two reference points says what the rail actually looked like.
-        tops: resting.map((d) => Math.round(d.top - s.top)),
-        box: Math.round(s.height),
-        points:
-          clear && under
-            ? { CARRIED: at(carried), CLEAR: at(clear), UNDER_FADE: at(under) }
-            : null,
-      });
+      const d = document.querySelector('#subject .rail-avatar').getBoundingClientRect();
+      return JSON.stringify({ CARRIED: { x: Math.round(d.left + d.width / 2), y: Math.round(d.top + 4) } });
     })()`),
   );
-  if (!probe.points)
-    throw new Error(
-      `no pair of resting discs to compare against: tops ${probe.tops.join(', ')} in a ${probe.box}px box`,
-    );
   fs.writeFileSync(
     `${process.env.FRAMEDIR}/probe.env`,
-    Object.entries(probe.points)
+    Object.entries({ ...probe, ...restProbe.points })
       .flatMap(([k, v]) => [`${k}_X=${v.x}`, `${k}_Y=${v.y}`])
       .join('\n') + '\n',
   );
   await page.shot(`${process.env.FRAMEDIR}/probe.png`);
 
+  // The pointer taken much further out, and the list hurries: the same curve the
+  // tether's friction rides, spent on speed instead of distance. The item does not
+  // follow it out there — the friction is holding it to the box, and how much
+  // further the pointer has gone is all that changes.
+  const slack = Math.round(edge.height * 0.6); // OVERSHOOT_SLACK_RATIO, project-drag.ts
+  await glide({ x: start.x, y: pointer }, { x: start.x, y: band[1] + 230 }, { steps: 12, every: 22 });
+  await sleep(150);
+  const far = await carried('#subject');
+  const race = await scrollSpeed(300);
+  console.log(
+    `pointer ${Math.round(band[1] + 230 - (scroller.y + scroller.h))}px past the edge instead: ${race}px/s, ` +
+      `with the item ${far.pastBottom}px out of a possible ${slack}`,
+  );
+  check(race > creep * 1.5, `further out should scroll quicker — ${race}px/s against ${creep}px/s`);
+  check(
+    far.pastBottom < slack + 2,
+    `the friction should hold the item to the box — ${far.pastBottom}px out, past a slack of ${slack}`,
+  );
+
+  // ...until the list runs out, where it stops and the tether's own friction is
+  // what is left: the item can get no further than its slack past the last slot.
+  await sleep(1600);
+  const ended = await state();
+  const stopped = await scrollSpeed(300);
+  console.log(`at the end of the list (${ended.scrollTop} of ${ended.hidden}px): ${stopped}px/s, bottom fade ${ended.bottom}`);
+  check(ended.scrollTop >= ended.hidden - 1, `holding it out there should reach the end — stopped at ${ended.scrollTop}`);
+  check(stopped === 0, `at the end there is nowhere left to scroll — still moving at ${stopped}px/s`);
+  check((await carried('#subject')).lifted, 'a project held out past the end of the list is still out of the flow');
+
   // Then brought back inside the box and let go there, which is the gesture a
-  // human makes: out to the edge to see how far it goes, back to the slot they
-  // actually mean. (Dropping it while still out there lands it in a slot the list
-  // has scrolled past, i.e. one that is genuinely out of view — the rail does not
-  // scroll to follow a drag, so nothing can be shown of where it went.)
-  await glide({ x: start.x, y: pointer }, { x: start.x, y: start.y + 40 }, { steps: 14, every: 22 });
+  // human makes: out to the edge to see how far the list will come, back to the
+  // slot they actually mean.
+  await glide({ x: start.x, y: band[1] + 170 }, { x: start.x, y: start.y + 40 }, { steps: 16, every: 22 });
   await sleep(400);
 
   // Let go: it must still be out of the flow while it flies into its new slot —
@@ -333,14 +381,21 @@ await run(async (page) => {
   // drop above may have moved the project a slot or two, so take its position
   // again rather than reusing the old one.
   const back = await page.centerOf('#subject');
+  const wasAt = (await state()).scrollTop;
   await at('mouseMoved', back.x, back.y);
   await at('mousePressed', back.x, back.y);
   await sleep(250);
   await glide(back, { x: back.x, y: scroller.y - 40 }, { steps: 20, every: 24 });
-  await sleep(700);
+  await sleep(150);
   const upOut = await carried('#subject');
-  console.log(`held above: ${upOut.pastTop}px past the scroller's top edge, out of the flow: ${upOut.lifted}`);
-  check(upOut.pastTop > 20, `the carried project should paint above the scroller — got ${upOut.pastTop}px`);
+  const rewind = await scrollSpeed(300);
+  console.log(
+    `${upOut.pastTop}px out of the top edge, out of the flow: ${upOut.lifted}, ` +
+      `the list scrolls back at ${-rewind}px/s (from ${wasAt}px in)`,
+  );
+  check(upOut.pastTop > 4, `the overshoot should show above the scroller — got ${upOut.pastTop}px`);
+  check(upOut.pastTop < slack + 2, `and no further than a slack — got ${upOut.pastTop}px past ${slack}`);
+  check(rewind < 0, `carried out of the top, the list should scroll back the way it came — got ${rewind}px/s`);
   await glide({ x: back.x, y: scroller.y - 40 }, { x: back.x, y: back.y - 40 }, { steps: 14, every: 22 });
   await sleep(300);
   await at('mouseReleased', back.x, back.y - 40);
@@ -379,21 +434,23 @@ ffmpeg -y -loglevel error -f concat -safe 0 -i "$FRAMEDIR/list.txt" \
   -loop 0 "$OUT"
 echo "wrote $OUT"
 
-# Does any fade dim the carried project? One pixel on its disc while it is held
-# inside the bottom fade's band, against the same pixel of a disc resting in the
-# clear — and against one resting under the top fade, which must be dimmed.
+# Does any fade dim the carried project? One pixel on its avatar disc while it is
+# held inside the bottom fade's band, against the same pixel of a disc resting in
+# the clear beside it — and, from the still of the rail at rest, the same pair for
+# a disc the top fade *is* dimming, which is what says the probe can tell.
 source "$FRAMEDIR/probe.env"
 px() {
-  ffmpeg -v error -i "$FRAMEDIR/probe.png" -vf "crop=1:1:$1:$2" -f rawvideo -pix_fmt rgb24 - |
+  ffmpeg -v error -i "$FRAMEDIR/$1.png" -vf "crop=1:1:$2:$3" -f rawvideo -pix_fmt rgb24 - |
     od -An -tu1 | awk '{ print $1 + $2 + $3 }'
 }
-CARRIED_PX="$(px "$CARRIED_X" "$CARRIED_Y")"
-CLEAR_PX="$(px "$CLEAR_X" "$CLEAR_Y")"
-FADED_PX="$(px "$UNDER_FADE_X" "$UNDER_FADE_Y")"
-echo "disc pixels (sum of rgb) — carried, under the bottom fade: $CARRIED_PX; resting in the clear: $CLEAR_PX; resting under the top fade: $FADED_PX"
-awk -v a="$CARRIED_PX" -v b="$CLEAR_PX" 'BEGIN { exit !(a > 0.97 * b) }' ||
+CARRIED_PX="$(px probe "$CARRIED_X" "$CARRIED_Y")"
+REST_FADED_PX="$(px rest "$REST_FADED_X" "$REST_FADED_Y")"
+REST_CLEAR_PX="$(px rest "$REST_CLEAR_X" "$REST_CLEAR_Y")"
+echo "disc pixels (sum of rgb) — carried, inside the bottom fade's band: $CARRIED_PX"
+echo "                         — resting under the top fade: $REST_FADED_PX, resting in the clear: $REST_CLEAR_PX"
+awk -v a="$CARRIED_PX" -v b="$REST_CLEAR_PX" 'BEGIN { exit !(a > 0.97 * b) }' ||
   echo "the fade is dimming the project being carried" >>"$FRAMEDIR/failures.txt"
-awk -v a="$FADED_PX" -v b="$CLEAR_PX" 'BEGIN { exit !(a < 0.8 * b) }' ||
+awk -v a="$REST_FADED_PX" -v b="$REST_CLEAR_PX" 'BEGIN { exit !(a < 0.8 * b) }' ||
   echo "the top fade is not dimming the project resting under it" >>"$FRAMEDIR/failures.txt"
 
 if [ -s "$FRAMEDIR/failures.txt" ]; then

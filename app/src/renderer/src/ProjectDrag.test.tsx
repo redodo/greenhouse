@@ -153,6 +153,60 @@ function holdAnimations(): { land: () => Promise<void> } {
   };
 }
 
+// The rail's scroller as a window onto a list taller than itself: what the drag's
+// autoscroll moves once a project is carried out of it. jsdom lays nothing out, so
+// the computed overflow project-drag.ts looks for and the three numbers it reads
+// off the element are all stubbed.
+function installScrollBox(view: number, content: number): { top: () => number } {
+  const el = document.querySelector<HTMLElement>('.rail-scroll')!;
+  el.style.overflowY = 'auto';
+  let top = 0;
+  Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => view });
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => content });
+  Object.defineProperty(el, 'scrollTop', {
+    configurable: true,
+    get: () => top,
+    set: (v: number) => {
+      top = Math.max(0, Math.min(content - view, v));
+    },
+  });
+  return { top: () => top };
+}
+
+// ...and the frame clock in the test's hands: `run(ms)` fires whatever frame is
+// pending with a timestamp that far ahead of the last one, which is what makes
+// asserting a scroll *speed* a number rather than a race. Restored between cases
+// by the describe's afterEach.
+let restoreFrames: (() => void) | null = null;
+function takeOverFrames(): { run: (ms: number) => void } {
+  let pending: FrameRequestCallback | null = null;
+  let now = 1000;
+  const realNow = performance.now;
+  const realCancel = window.cancelAnimationFrame;
+  performance.now = () => now;
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    pending = cb;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', () => {
+    pending = null;
+  });
+  restoreFrames = () => {
+    performance.now = realNow;
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    vi.stubGlobal('cancelAnimationFrame', realCancel);
+    vi.unstubAllGlobals();
+  };
+  return {
+    run: (ms: number) => {
+      now += ms;
+      const frame = pending;
+      pending = null;
+      act(() => frame?.(now));
+    },
+  };
+}
+
 const railItem = (name: string) =>
   Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item')).find(
     (el) => el.querySelector('.rail-label')?.textContent === name,
@@ -189,6 +243,8 @@ describe('nav rail drag-and-drop reordering', () => {
   });
   afterEach(() => {
     Element.prototype.animate = baseAnimate;
+    restoreFrames?.();
+    restoreFrames = null;
   });
 
   it('drops a project at the slot it was dragged over, shifting the ones it passed', async () => {
@@ -495,6 +551,101 @@ describe('nav rail drag-and-drop reordering', () => {
     await flights.land();
     expect(one.style.position).toBe('');
     for (const el of railItems()) expect(el.style.translate).toBe('');
+  });
+
+  it('scrolls the list under a project carried out of it, quicker the further out', async () => {
+    // Eight projects, so there are slots the window has scrolled past for a drag
+    // to reach for, and room to carry one well outside it before the tether's own
+    // friction takes over.
+    const many = Array.from({ length: 8 }, (_, i) => makeProject(`q${i}`, `Project ${i}`, i));
+    installApi(many);
+    render(<App />);
+    await screen.findByText('Project 7');
+    // A window 80px tall: the first two slots are in view, the rest are not.
+    const box = installScrollBox(80, 320);
+    const frames = takeOverFrames();
+
+    // How far the list scrolls in a frame of a known length, which is what makes
+    // these speeds rather than races. It takes two frames: the first tick of a run
+    // only starts the clock (see autoScroll in project-drag.ts).
+    const inAFrame = (ms: number): number => {
+      frames.run(ms);
+      const from = box.top();
+      frames.run(ms);
+      return box.top() - from;
+    };
+
+    // Carried down 40px, which leaves its bottom edge at 76 of the window's 80:
+    // still inside, so the list has no reason to move however long it is held.
+    fireEvent.mouseDown(railItem('Project 0'), { button: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientY: 40 });
+    expect(inAFrame(50)).toBe(0);
+    expect(box.top()).toBe(0);
+
+    // 16px out of it, and the list comes to meet the pointer: 800px/s through the
+    // same curve the friction is shaped by, i.e. 800 * (1 - 1/sqrt(1 + 2*16/36))
+    // ≈ 218px/s here, so a twentieth of a second of it is around 11px.
+    fireEvent.mouseMove(window, { clientY: 60 });
+    const near = inAFrame(50);
+    expect(near).toBeGreaterThan(8);
+    expect(near).toBeLessThan(15);
+
+    // Held nearly four times as far out, and the same frame is worth nearly twice
+    // as much scrolling — the point of the curve: it keeps rising with the distance
+    // rather than switching on at some threshold.
+    fireEvent.mouseMove(window, { clientY: 104 });
+    const far = inAFrame(50);
+    expect(far).toBeGreaterThan(near * 1.5);
+
+    // The pointer standing still is not what moves it: what the item is carried
+    // *through* is the list, so the offset it holds grows by exactly what the list
+    // scrolled underneath it, and the distance it is outside the box — hence the
+    // speed — stays where the pointer put it.
+    const before = box.top();
+    frames.run(50);
+    expect(box.top() - before).toBeCloseTo(far, 0);
+
+    // And the other way: taken back above the top of the window, the list scrolls
+    // back the way it came.
+    fireEvent.mouseMove(window, { clientY: -200 });
+    const highest = box.top();
+    expect(inAFrame(50)).toBeLessThan(0);
+    expect(box.top()).toBeLessThan(highest);
+  });
+
+  it('keeps the carried project within the part of the list in view', async () => {
+    const many = Array.from({ length: 8 }, (_, i) => makeProject(`q${i}`, `Project ${i}`, i));
+    const { api } = installApi(many);
+    render(<App />);
+    await screen.findByText('Project 7');
+    // Eight slots on a 40px pitch in a window 80px tall: two of them are in view,
+    // and the other six are places the pointer cannot reach on its own.
+    const box = installScrollBox(80, 320);
+    takeOverFrames(); // no frame is ever run here, so nothing scrolls under the item
+
+    fireEvent.mouseDown(railItem('Project 0'), { button: 0, clientY: 0 });
+    fireEvent.mouseMove(window, { clientY: 400 });
+
+    // The last slot is 280px down, and that is where 400px of pointer would once
+    // have taken the item. The furthest the *window* has a place for it is 44px
+    // down (80 tall, less the item's own 36), and the friction lets it no further
+    // than a slack past that.
+    const room = 80 - ROW_ITEM;
+    expect(dyOf('Project 0')).toBeGreaterThan(room);
+    expect(dyOf('Project 0')).toBeLessThan(room + SLACK);
+
+    // Pushing twice as far does not get it appreciably further: that is the whole
+    // of the friction, and the reason the list has to come to the item instead.
+    fireEvent.mouseMove(window, { clientY: 800 });
+    expect(dyOf('Project 0')).toBeLessThan(room + SLACK);
+    expect(box.top()).toBe(0);
+
+    // ...and so the slot it drops into is one that was on screen while it was
+    // being carried, rather than one somewhere below the fold.
+    fireEvent.mouseUp(window, { clientY: 800 });
+    fireEvent.click(railItem('Project 0'));
+    const [, index] = vi.mocked(api.reorderProject).mock.calls[0];
+    expect(index * ROW_H).toBeLessThanOrEqual(80);
   });
 
   it('abandons a drag when the rail changes underneath it', async () => {
