@@ -1846,6 +1846,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   gap: 16px;
 }
+/* A column is a flex item, so on its own it would be shrink-to-fit: a single
+   account's rows stopped short of the popover's right padding while the head
+   and footer (ordinary blocks) spanned it. Growing fills the width the fixed
+   280px popover already reserves. The multi case is unaffected — those columns
+   set their own width below and the popover is auto-width around them, so
+   there's no free space to hand out. */
+.usage-account {
+  flex-grow: 1;
+  min-width: 0;
+}
 .usage-popover-multi .usage-account {
   width: 252px;
 }
