@@ -105,7 +105,7 @@ const brokenImg = (msg: string): string => `<span class="md-broken-img">⚠ ${ms
 // An audio or video attachment (mcp-contract.md §7): a clip the agent saved in
 // its container and referenced either as a Markdown image (`![demo](…webm)`) or
 // as a plain Markdown link (`[demo.webm](…webm)`) — the orchestrator copied it
-// out into `attachment://media/<uuid>.<ext>` (attachments.js), and a human's own
+// out into `attachment://media/<uuid>.<ext>` (attachments.ts), and a human's own
 // dropped `.mp3` arrives in the `file` bucket the same way. Both render as a
 // player here: no download step, no external app, and nothing decoded in JS —
 // the element streams the bytes the `attachment:` protocol serves (main/index.ts,
@@ -211,7 +211,7 @@ function plainLabel(tokens: Tokens.Generic[] | undefined): string {
 // `.md` file **in the repo**, and the orchestrator rewrote the link to
 // `[label](repo-file://<project>/<commit>/<url-encoded/repo/path.md>)` — read
 // *live*, keyed by that (project, commit, path), rather than a frozen
-// snapshot (attachments.js's extractDocRefs). Render it as an ordinary inline
+// snapshot (attachments.ts's extractDocRefs). Render it as an ordinary inline
 // link with a doc icon in front of it — the Markdown component below opens it
 // rendered in a side sheet (DocSheet.tsx), with a revision selector, keeping a
 // long write-up out of the reply itself. It's a <button> rather than an <a>

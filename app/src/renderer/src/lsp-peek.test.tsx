@@ -179,7 +179,7 @@ describe('ensureResolvable', () => {
   });
 
   // `no-server` is decided from the extension alone, before anything launches
-  // (orchestrator/src/lsp.js `query`), so it is the one answer that generalises
+  // (orchestrator/src/lsp.ts `query`), so it is the one answer that generalises
   // from one position to every position in every file of that type. Asking per
   // position instead is what made a Markdown diff cost 3000 round trips it could
   // never learn anything from. See design/review-pointer-perf.md.

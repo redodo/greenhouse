@@ -7,8 +7,8 @@
 > a phase not yet built, that's a recommendation, not a description of current
 > code (see §3 for what actually exists today). **Phase 1 (§7) — the per-project
 > memories toggle + management UI — is implemented**: `project.memories_enabled`
-> (`orchestrator/src/db.js`), the mount/kill-switch in `ensureContainer`
-> (`orchestrator/src/orchestrator.js`), and the Memories section of
+> (`orchestrator/src/db.ts`), the mount/kill-switch in `ensureContainer`
+> (`orchestrator/src/orchestrator.ts`), and the Memories section of
 > `ProjectSettingsModal.tsx` / `ProjectMemoriesModal.tsx`.
 
 ## 0. The thesis: a fully-enabled wrapper
@@ -47,10 +47,10 @@ Code's own layering (which has the identical team-vs-developer split:
 
 | Scope | "Who it belongs to" | Where it lives today | Trust / mutability |
 |-------|--------------------|----------------------|--------------------|
-| **Global** | this install, every project | `~/.greenhouse/settings.json`, `accounts.json` (`orchestrator/src/settings.js`, `accounts.js`) | set by the human running the app; developer-specific |
-| **Project — team** | one repo, shared by everyone | committed `.greenhouse/` at the **base tip** (`Containerfile`, `checks.yaml`; `orchestrator/src/git.js`, `checks.js`) | changes only via review→Adopt/Merge — the agent can't self-modify mid-task |
-| **Project — developer** | one repo, *this developer's* overrides | an uncommitted `.greenhouse/` overlay at `~/.greenhouse/projects/<id>/greenhouse/` (`orchestrator/src/project-config.js`) — one file per committed counterpart (`Containerfile`, `lsp.json`, `checks.yaml`), whole-file override, never a merge | set by the human in the app (Project settings → Local configuration); **not committed**, private to their install, never mounted into a container |
-| **Request** | one task | `task` row from the new-request form (`orchestrator/src/db.js`, `NewRequestWindow.tsx`) | set by the human at file time |
+| **Global** | this install, every project | `~/.greenhouse/settings.json`, `accounts.json` (`orchestrator/src/settings.ts`, `accounts.ts`) | set by the human running the app; developer-specific |
+| **Project — team** | one repo, shared by everyone | committed `.greenhouse/` at the **base tip** (`Containerfile`, `checks.yaml`; `orchestrator/src/git.ts`, `checks.ts`) | changes only via review→Adopt/Merge — the agent can't self-modify mid-task |
+| **Project — developer** | one repo, *this developer's* overrides | an uncommitted `.greenhouse/` overlay at `~/.greenhouse/projects/<id>/greenhouse/` (`orchestrator/src/project-config.ts`) — one file per committed counterpart (`Containerfile`, `lsp.json`, `checks.yaml`), whole-file override, never a merge | set by the human in the app (Project settings → Local configuration); **not committed**, private to their install, never mounted into a container |
+| **Request** | one task | `task` row from the new-request form (`orchestrator/src/db.ts`, `NewRequestWindow.tsx`) | set by the human at file time |
 
 The two project layers answer different questions: **team** is "how does anyone's
 agent work this repo" (travels with the code, review-gated); **developer** is "how
@@ -131,7 +131,7 @@ citation-grounded inventory; see the research appendix at the end of the file.)*
 
 Grounded in the code, not the docs.
 
-**The `claude` invocation** (`orchestrator/src/orchestrator.js`, `claudeArgs`):
+**The `claude` invocation** (`orchestrator/src/orchestrator.ts`, `claudeArgs`):
 
 ```
 podman exec -i -e HOME=/workspace/.home -w /workspace/repo <container> \
@@ -153,7 +153,7 @@ podman exec -i -e HOME=/workspace/.home -w /workspace/repo <container> \
 | **Image extension** | — | `.greenhouse/Containerfile` (base tip, `RUN/COPY/ENV/ARG/LABEL` only) | — | ✅ exposed (project, base-gated) |
 | **CI checks** | — | `.greenhouse/checks.yaml` | — | ✅ exposed (project) |
 | **Context dirs** | — | `project.context_dirs` (default) | `task.context_dirs` → `/context/<name>:ro` | ✅ exposed |
-| **System prompt** | `settings.additionalPrompt` (append-only, §5) | — | — | ◑ partial: the guardrail text is a **hardcoded per-turn user message** (`prompts.js`), not `--append-system-prompt`; the repo's own [`CLAUDE.md`](../CLAUDE.md) is read naturally by the agent; the global setting appends house rules after the guardrails |
+| **System prompt** | `settings.additionalPrompt` (append-only, §5) | — | — | ◑ partial: the guardrail text is a **hardcoded per-turn user message** (`prompts.ts`), not `--append-system-prompt`; the repo's own [`CLAUDE.md`](../CLAUDE.md) is read naturally by the agent; the global setting appends house rules after the guardrails |
 | **Permissions** | — | — | — | ⚙️ fixed: `--dangerously-skip-permissions` always (sandbox invariant) |
 | **Subagents / commands / hooks / output styles / plugins / statusline / env** | — | — | — | ✖️ not passed at all |
 
@@ -186,7 +186,7 @@ is only to *place the file at the right scope path*, then let `claude` merge:
 
 **(b) Base-tip gating is the project trust rule.** Project config must be read
 from `base_branch` only — exactly like `.greenhouse/Containerfile` today
-(`git.js` `readProjectContainerfile`). This is the whole reason the agent can't
+(`git.ts` `readProjectContainerfile`). This is the whole reason the agent can't
 widen its own capabilities mid-task: adding an MCP server or disabling a hook is
 a *change*, and changes only take effect once a human merges them into base. This
 is the same G4/G5 trust boundary the sandbox already documents
@@ -294,7 +294,7 @@ cite files"). **Catch:** by default an output style has
 `keep-coding-instructions: false`, i.e. it **replaces** Claude Code's base coding
 instructions — so a careless project style could gut the agent's coding
 competence. Only expose styles that keep coding instructions, and keep our
-guardrail prompt (`prompts.js`) going in independently (as the turn message, or
+guardrail prompt (`prompts.ts`) going in independently (as the turn message, or
 migrated to `--append-system-prompt`) so it survives whatever style is set.
 
 ### System prompt — *internal, plus one global append slot; the request text is the user's prompt*
@@ -311,7 +311,7 @@ can't express is a *standing* rule: something that should hold for every request
 in this install ("apply the Boy Scout Rule"), which nobody wants to retype into
 each description. That's now `settings.additionalPrompt` (Configuration → Agent
 settings, free text). It is **append-only and last, never a replacement**:
-`Orchestrator#turnPrompt` reads it per turn and `prompts.js` appends it to the
+`Orchestrator#turnPrompt` reads it per turn and `prompts.ts` appends it to the
 guardrails block as *"standing instructions from the human"*, with the guardrails
 declared the winner where the two conflict — so the same "a user can't delete the
 guardrails" invariant holds. Scope choices: **global** (not per-project — a

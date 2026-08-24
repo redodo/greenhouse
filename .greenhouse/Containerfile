@@ -2,7 +2,7 @@
 # after a synthesized `FROM <base sandbox image>` (design/container-sandbox.md
 # §3.1), so it can't declare its own base or otherwise redefine the image's
 # identity: `FROM`, `USER`, `ENTRYPOINT`, `CMD` and `ADD` are rejected by
-# validateProjectContainerfile (orchestrator/src/podman.js) before build. What's
+# validateProjectContainerfile (orchestrator/src/podman.ts) before build. What's
 # allowed is `RUN`, `COPY`, `ENV`, `ARG`, `LABEL`.
 #
 # The build context is this repo's own: every dependency manifest/lockfile
@@ -131,17 +131,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # podman, so a task working on this repo can run the thing this repo is about.
-# Greenhouse drives podman on the host (orchestrator/src/podman.js, lsp.js,
-# scc.js, and the scripts under orchestrator/sandbox/), and an agent asked to
+# Greenhouse drives podman on the host (orchestrator/src/podman.ts, lsp.ts,
+# scc.ts, and the scripts under orchestrator/sandbox/), and an agent asked to
 # verify any of that had nothing to run it with: an earlier task ended up pointing
 # a hand-installed podman at this sandbox's dockerd to exercise `countTree` at
 # all. Here rather than in the shared base image for the same reason as
 # everything else in this file: every project's agent already gets a dockerd it
-# is told about (prompts.js), so a second container runtime is this repo's own
+# is told about (prompts.ts), so a second container runtime is this repo's own
 # toolchain rather than a general sandbox capability.
 #
 # Nested podman needs nothing from the orchestrator: the task container is
-# already `--privileged` for Docker-in-Docker (orchestrator.js's
+# already `--privileged` for Docker-in-Docker (orchestrator.ts's
 # ensureContainer), which covers it, and /dev/fuse is already there. Measured in
 # a task container: `podman run` 5.4s cold including the pull, `podman build`
 # 0.7s, the whole 2.01GB `greenhouse-agent` image built from
@@ -168,8 +168,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Rootless podman, as `su node -c 'podman …'`, for the parts of this repo that
-# only exist in that mode: `podman unshare` (podman.js's rmWorkspace), `--userns
-# keep-id` (scripts/demo.sh, orchestrator/src/scc.js's comment), and the
+# only exist in that mode: `podman unshare` (podman.ts's rmWorkspace), `--userns
+# keep-id` (scripts/demo.sh, orchestrator/src/scc.ts's comment), and the
 # foreign-uid file ownership both of those are there to handle. It is the host's
 # own mode, so an agent can now check a change against it rather than reason
 # about it.

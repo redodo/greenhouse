@@ -58,7 +58,7 @@
   <text x="370" y="301" class="note">→ a real directory on disk</text>
 
   <text x="370" y="330" class="mono">src.lsp()</text>
-  <text x="370" y="347" class="note">→ one lsp.js container</text>
+  <text x="370" y="347" class="note">→ one lsp.ts container</text>
 
   <path d="M274,190 L344,200" stroke="#5b6472" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
   <path d="M274,310 L344,300" stroke="#6b46c1" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>

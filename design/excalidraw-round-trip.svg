@@ -37,7 +37,7 @@
 
   <rect x="436" y="106" width="184" height="44" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
   <text x="450" y="125" class="who">Orchestrator</text>
-  <text x="450" y="140" class="where">host · attachments.js</text>
+  <text x="450" y="140" class="where">host · attachments.ts</text>
 
   <rect x="652" y="106" width="176" height="44" rx="8" fill="#f2f8f4" stroke="#2f7a55" stroke-width="1.6"/>
   <text x="666" y="125" class="who">Attachments store</text>

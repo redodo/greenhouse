@@ -8,7 +8,7 @@
 //
 // `request_text` is withheld in a second, stronger sense too: an app-facing row
 // only ever carries it for a DRAFT, the one lifecycle that renders it (appTaskRow
-// in orchestrator.js). So its absence is only news for a draft.
+// in orchestrator.ts). So its absence is only news for a draft.
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';

@@ -1,7 +1,7 @@
 import type { Account } from './env';
 
 // The account a request runs under when it doesn't name one. The orchestrator
-// decides (accounts.js's defaultAccountId) and flags it; the `?? accounts[0]`
+// decides (accounts.ts's defaultAccountId) and flags it; the `?? accounts[0]`
 // is the same fallback it uses, kept here for a list from an older server that
 // doesn't send the flag yet.
 export function defaultAccount(accounts: Account[]): Account | undefined {

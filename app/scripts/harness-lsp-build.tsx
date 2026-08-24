@@ -5,7 +5,7 @@
 // *recordings* rather than invented text:
 //
 //   BUILD — a verbatim `podman build` log, recorded through the new streaming
-//     path itself (podman.js's ensureProjectImage with an `onLog`), building a
+//     path itself (podman.ts's ensureProjectImage with an `onLog`), building a
 //     language-server layer of exactly the shape a project's
 //     `.greenhouse/Containerfile` has (`RUN npm install -g bash-language-server@5
 //     vscode-langservers-extracted@4` / `pyright@1`). Its base image is the one

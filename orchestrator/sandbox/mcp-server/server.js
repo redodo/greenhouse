@@ -115,8 +115,8 @@ const CAST_MAX_BYTES = 2 * 1024 * 1024;
 // inner width of a conversation card, and it is the number an agent actually
 // needs before it lays anything out — so it's stated in every attaching field's
 // own description rather than left to be discovered by clipping. Height is
-// clamped host-side to the same range (attachments.js), and the size ceiling
-// matches attachments.js's widget bucket: a bundle is parsed and run on render,
+// clamped host-side to the same range (attachments.ts), and the size ceiling
+// matches attachments.ts's widget bucket: a bundle is parsed and run on render,
 // not streamed on demand.
 const WIDGET_WIDTH_PX = 828;
 const WIDGET_HEIGHT_MIN = 180;
@@ -173,7 +173,7 @@ const IMAGE_ATTACH_NOTE =
 
 // A Markdown *document* reference travels differently from an image: the host
 // never copies it out — it reads the file live from the commit the agent's
-// clone is at when the signal lands (attachments.js's extractLinkRefs), which
+// clone is at when the signal lands (attachments.ts's extractLinkRefs), which
 // is what lets the human's side sheet offer a revision selector. So the link
 // must be a plain Markdown link to a `.md` file **in the repo** —
 // `[Design notes](design/notes.md)`, normally a doc just committed on the
@@ -477,7 +477,7 @@ function checkContainerWidgetFile(src) {
     };
   }
   // An empty `?height=` says nothing rather than saying zero, and the host reads
-  // it that way too (attachments.js's widgetHeight) — so it is not an error here.
+  // it that way too (attachments.ts's widgetHeight) — so it is not an error here.
   if (String(height ?? '').trim() !== '' && !Number.isFinite(Number(height))) {
     throw {
       code: -32602,
@@ -600,14 +600,14 @@ function writeSignal(type, payload) {
 }
 
 // Live-preview port range (design/live-preview.md). Kept in sync with
-// config.js's previewPortMin/Max; the container publishes exactly this range to
+// config.ts's previewPortMin/Max; the container publishes exactly this range to
 // the host, so a serve_preview on a port outside it would never be reachable.
 const PREVIEW_PORT_MIN = 30000;
 const PREVIEW_PORT_MAX = 30010;
 
 // --- request lookup (mcp-contract.md §4.7) ----------------------------------
 // The other requests filed against this project, as a snapshot the orchestrator
-// drops next to the signal channel before each turn (its request-index.js). The
+// drops next to the signal channel before each turn (its request-index.ts). The
 // signal channel is one-way, so a tool cannot ask the host anything — but
 // /workspace is a host bind mount, so the answer can be waiting there. Searching
 // it here rather than host-side is what makes a lookup free: no round-trip, and
@@ -1106,7 +1106,7 @@ function validateAddComment(args) {
       throw {
         code: -32602,
         message:
-          `add_comment: \`file\` must be relative to the repo root (e.g. "orchestrator/src/git.js"), ` +
+          `add_comment: \`file\` must be relative to the repo root (e.g. "orchestrator/src/git.ts"), ` +
           `not ${JSON.stringify(a.file)} — the review anchors comments by the path the diff shows`,
       };
     }

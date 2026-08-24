@@ -65,7 +65,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # scc (https://github.com/boyter/scc) — the code counter behind the Codebase
-# tab's per-row statistics (orchestrator/src/scc.js). Unlike the language servers
+# tab's per-row statistics (orchestrator/src/scc.ts). Unlike the language servers
 # below, this one belongs in the *base* image: it is a single static Go binary
 # covering 358 languages with no per-project toolchain to pin and no runtime, so
 # every project gets statistics with zero configuration
@@ -143,7 +143,7 @@ RUN arch="$(dpkg --print-architecture)" \
 #   podman build --build-arg INSTALL_CLAUDE=true -t greenhouse-agent:real ...
 ARG INSTALL_CLAUDE=false
 # The exact CLI version to install — settings' `claudeCodeVersion`, threaded in
-# by the orchestrator (podman.js's ensureImage): resolved from npm's `latest`
+# by the orchestrator (podman.ts's ensureImage): resolved from npm's `latest`
 # once, the first time an image is built (Orchestrator#claudeCodeVersion),
 # persisted, and thereafter changed only by the app's "Update Claude Code"
 # action. So which CLI a task runs is a recorded choice, and two hosts with the
@@ -179,7 +179,7 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
 
 # The stub MCP server (dependency-free) is NOT baked in — the orchestrator
 # bind-mounts orchestrator/sandbox/mcp-server/ read-only at /opt/greenhouse-agent
-# when it runs a container (orchestrator.js's ensureContainer), so an edited MCP
+# when it runs a container (orchestrator.ts's ensureContainer), so an edited MCP
 # contract reaches the next container with no image rebuild and no image-cache to
 # invalidate. Anything that `podman run`s this image directly (the standalone
 # scripts/demo.sh, run-real-turn.sh) mounts it the same way.
@@ -201,7 +201,7 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
 #   excalidraw      — the `.excalidraw` scene schema (element types, fields,
 #                     colors, bindings) plus a dependency-free validator. Base
 #                     image, not a project's `.greenhouse/Containerfile`,
-#                     because the drawing nudge in prompts.js goes to every
+#                     because the drawing nudge in prompts.ts goes to every
 #                     project's agent. Without it a turn asked for a drawing
 #                     reverse-engineers the format — and gets it wrong quietly:
 #                     Excalidraw's importer has no `default:` case, so an

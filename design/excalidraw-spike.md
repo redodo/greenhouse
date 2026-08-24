@@ -29,7 +29,7 @@ right shape.
   already built, in both directions, and has been since it was added ("attach
   files to message"). A drawing is a file attachment with a known extension.
   The prototype is ~250 lines of app code plus a ~20-line pass in
-  `orchestrator/src/attachments.js`.
+  `orchestrator/src/attachments.ts`.
 - **The library drops in.** `@excalidraw/excalidraw@0.18.1` supports React 18,
   builds under this repo's Vite/electron-vite setup unmodified, and runs
   **entirely offline** once its fonts are staged locally — which matters,
@@ -117,7 +117,7 @@ opens it with `Read` and gets the reviewer's scene as JSON.
 
 **Orchestrator**
 
-- `src/attachments.js` — the link pass (renamed `extractDocRefs` →
+- `src/attachments.ts` — the link pass (renamed `extractDocRefs` →
   `extractLinkRefs`, since it now handles two kinds) copies a `.excalidraw`
   target out of the container into the store as
   `attachment://file/<uuid>.excalidraw`. Not the doc treatment (`repo-file://`,
@@ -128,7 +128,7 @@ opens it with `Read` and gets the reviewer's scene as JSON.
   reference in-container (absolute path, real file, ≤ 15 MB), so a mistake comes
   back as an MCP error the agent fixes in the same turn instead of a broken
   reference in a message that already ended it.
-- `src/prompts.js` + the shared field note — tell the agent the option exists,
+- `src/prompts.ts` + the shared field note — tell the agent the option exists,
   and *when*: an SVG is still right for explaining something already decided; a
   drawing is for when you want the human to change the picture.
 

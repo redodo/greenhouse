@@ -49,7 +49,7 @@ describe('attachmentFile', () => {
 // The `act` bucket is the one attachment that is NOT in the store: a picture the
 // agent *looked at* lives in the workspace of the request that read it, so
 // Adopt/Merge wipe it along with the clone instead of the install keeping a
-// screenshot per read for good (orchestrator attachments.js).
+// screenshot per read for good (orchestrator attachments.ts).
 describe('attachmentFile, for a visual image read', () => {
   it("resolves it under that request's workspace, not the store", () => {
     expect(store.attachmentFile(`attachment://act/a1b2c3d4/${shot}.png`)).toBe(

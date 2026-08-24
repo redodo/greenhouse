@@ -1,7 +1,7 @@
 # The Greenhouse API
 
-**Status: built.** `orchestrator/src/api-server.js` serves it,
-`orchestrator/test/api-server.test.js` pins it and `orchestrator/bin/api-probe.js`
+**Status: built.** `orchestrator/src/api-server.ts` serves it,
+`orchestrator/test/api-server.test.ts` pins it and `orchestrator/bin/api-probe.ts`
 drives it by hand. Nothing in this repo consumes it — it exists for the tools
 *around* an install, which are not ours and are not shipped with it.
 
@@ -45,7 +45,7 @@ all: nothing that ships with Greenhouse opens one, so an install running none of
 the tools this exists for is better served by no socket than by one nobody
 connects to. The switch is a checkbox in Configuration → Development
 (`settings.apiEnabled`, default false), and it is live in both directions:
-`serveApiWhileEnabled` in `api-server.js` hears each settings save on the
+`serveApiWhileEnabled` in `api-server.ts` hears each settings save on the
 orchestrator's `config:updated` and starts listening, or closes the socket and
 removes its file, there and then. Neither direction costs a restart, and
 `GREENHOUSE_API_SOCKET=''` still says "no API here" whatever the checkbox says.
@@ -105,7 +105,7 @@ say when a refresh recomputed it and nothing else moved.
 name where it did: the base branch for a merge, the new branch for an adopt.
 
 A `step` in `request_activity` is one entry of the same distilled feed the app's
-activity peek box renders (`orchestrator/src/activity.js`), newest last:
+activity peek box renders (`orchestrator/src/activity.ts`), newest last:
 
 ```json
 { "kind": "tool", "tool": "Bash", "text": "npm test", "error": false, "imageId": "" }
@@ -171,7 +171,7 @@ about the framing changes:
 ```
 
 Five kinds of frame, which is the whole vocabulary (`hello` lists it under
-`events`, and `STREAM_FRAMES` in `api-server.js` is the whole of the mapping from
+`events`, and `STREAM_FRAMES` in `api-server.ts` is the whole of the mapping from
 the orchestrator's own events onto it):
 
 | Frame | `data` | Sent when |
@@ -259,7 +259,7 @@ Two things a delta cannot tell a client, both deliberate:
   own edits too.
 
 The cost, measured over a synthetic 350-request / 37 MB install
-(`node --experimental-sqlite scripts/bench-list-requests.js`, which is also the
+(`node --experimental-sqlite scripts/bench-list-requests.ts`, which is also the
 reproduction):
 
 | Call | Before | After |
@@ -319,7 +319,7 @@ branch onto it, advancing it.
 
 Three guards apply to those two and to `rebase_request` alike, because all three
 drive the clone the agent is still working in (`integrableRequest` in
-`api-server.js`) — and a fourth to merging alone:
+`api-server.ts`) — and a fourth to merging alone:
 
 - **Something has to have been handed over.** `head_commit` is only set by
   `submit_for_review`, so a queued or still-thinking request has nothing to

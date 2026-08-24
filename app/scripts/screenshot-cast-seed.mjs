@@ -17,7 +17,7 @@
 // Usage: node scripts/screenshot-cast-seed.mjs <homeDir>   (writes <homeDir>/.greenhouse)
 import fs from 'node:fs';
 import path from 'node:path';
-import { openDb } from '../../orchestrator/src/db.js';
+import { openDb } from '../../orchestrator/src/db.ts';
 import { recordDemoCast } from './lib/demo-cast.mjs';
 
 const home = process.argv[2];

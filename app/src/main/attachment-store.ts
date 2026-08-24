@@ -1,6 +1,6 @@
 // The attachments store, `<homeDir>/attachments`: where the orchestrator copies
 // each image/doc an agent attaches out of its container as `{uuid}.{ext}` (see
-// orchestrator attachments.js) and where a human's own file attachment is
+// orchestrator attachments.ts) and where a human's own file attachment is
 // persisted (`save-attachment` in index.ts). Resolving a URL into it is the
 // security-relevant part, so it lives here rather than inline at each of the
 // call sites that needs it — and here it's testable, since nothing in this
@@ -39,7 +39,7 @@ export const ATTACHMENT_MIME: Record<string, string> = {
 // — is the one attachment that is NOT in the store: the orchestrator keeps it in
 // that request's own workspace, so Adopt/Merge wipe it with everything else
 // rather than the install collecting a screenshot per read forever (orchestrator
-// attachments.js's storeActivityImage). It rides the same privileged scheme so
+// attachments.ts's storeActivityImage). It rides the same privileged scheme so
 // the renderer still just puts the URL in an <img>; only which directory the
 // name is resolved in differs, which is what this answers.
 //

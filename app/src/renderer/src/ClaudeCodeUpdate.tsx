@@ -7,7 +7,7 @@ import { agoText, exactText } from './time-ago';
 
 // Sidebar nav-rail widget, sitting directly above UsageBars: shows whether the
 // sandbox image's baked-in Claude Code CLI is behind npm's published `latest`
-// (orchestrator/src/claude-version.js) and, when it is, a button to rebuild
+// (orchestrator/src/claude-version.ts) and, when it is, a button to rebuild
 // the image. Same hover-popover shape as UsageBars — a quiet rail icon at
 // rest, detail on hover — so the two widgets read as one family. No `title`
 // alongside it: the popover already names and explains this control on the

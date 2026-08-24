@@ -37,7 +37,7 @@ REAL_NODE="$(command -v node)"
 # the shape an undrained event queue has — in the real server's own heap. Both
 # sizes are deliberate: V8 shares the result of `'x'.repeat(n)` across a loop (so
 # that shape never fills a heap), and Node backs a string over ~1 MB with external
-# memory the heap limit never sees. See orchestrator/scripts/bench-heapsnapshot.js.
+# memory the heap limit never sees. See orchestrator/scripts/bench-heapsnapshot.ts.
 cat > "$SHIM/oom.js" <<'EOF'
 const { randomBytes } = require('node:crypto');
 const keep = [];
@@ -52,7 +52,7 @@ cat > "$SHIM/node" <<EOF
 # Only the orchestrator server gets the treatment; every other 'node' on PATH
 # (including the CDP client below) runs untouched.
 case "\$*" in
-  *orchestrator/bin/server.js*)
+  *orchestrator/bin/server.ts*)
     exec "$REAL_NODE" --max-old-space-size=$HEAP_MB --require "$SHIM/oom.js" "\$@" ;;
   *)
     exec "$REAL_NODE" "\$@" ;;

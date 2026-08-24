@@ -16,7 +16,7 @@ CTR=task-real-$$
 TASK_ID=real
 BASE=main
 SESSION=11111111-1111-4111-8111-111111111111
-# Mirrors orchestrator/src/config.js's resolveHomeDir: prefer ~/.greenhouse,
+# Mirrors orchestrator/src/config.ts's resolveHomeDir: prefer ~/.greenhouse,
 # fall back to ~/.adoption if that's where an existing setup keeps its token.
 GREENHOUSE_HOME="$HOME/.greenhouse"
 if [ ! -d "$GREENHOUSE_HOME" ] && [ -d "$HOME/.adoption" ]; then

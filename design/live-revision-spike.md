@@ -2,18 +2,18 @@
 
 **Status: built.** This was the feasibility investigation; the contract it
 settled in review (§10) is now implemented, and this document is its rationale
-layer. Where the two differ, `orchestrator/src/live-revision.js` and
+layer. Where the two differ, `orchestrator/src/live-revision.ts` and
 `app/src/renderer/src/LiveRevision.tsx` are the source of truth. What shipped, in
 one place:
 
 | The spike said | Where it is now |
 | --- | --- |
-| a project-config surface that is a directory | `.greenhouse/live-revision/`, `LOCAL_CONFIG_ENTRIES` in `orchestrator/src/project-config.js` |
-| a standalone-Containerfile validator | `validateLiveRevisionContainerfile` (`live-revision.js`) — requires a `FROM` where the sibling forbids one |
+| a project-config surface that is a directory | `.greenhouse/live-revision/`, `LOCAL_CONFIG_ENTRIES` in `orchestrator/src/project-config.ts` |
+| a standalone-Containerfile validator | `validateLiveRevisionContainerfile` (`live-revision.ts`) — requires a `FROM` where the sibling forbids one |
 | the build context is the revision tree | `stageLiveRevisionContext`, with the overlay's bundle written over it |
-| one port, from one pool | the `host_port` table (`db.js`) and `Orchestrator#reserveHostPorts` |
-| a button on three surfaces | `LIVE_REVISION_SOURCE_KINDS` (`orchestrator.js`) and `LiveRevisionButton` |
-| a shared build-log broadcaster | `orchestrator/src/build-log.js`, used by the task build, the peek and this |
+| one port, from one pool | the `host_port` table (`db.ts`) and `Orchestrator#reserveHostPorts` |
+| a button on three surfaces | `LIVE_REVISION_SOURCE_KINDS` (`orchestrator.ts`) and `LiveRevisionButton` |
+| a shared build-log broadcaster | `orchestrator/src/build-log.ts`, used by the task build, the peek and this |
 | a Configuration → Containers section | `ConfigSettings.tsx`, holding all four timeouts |
 | an overlay UI that points at files | `ProjectConfigModal.tsx`, which opens the folder instead of editing it |
 
@@ -149,7 +149,7 @@ what changes, and the diagram above is this table as a picture.
 | revision to a tree on disk | `materializeRevision` (`git archive` piped to `tar`) behind a sha marker, as `materializeTaskRevision` / `materializeCodebaseRevision` | already there |
 | build an image, named per project | `ensureProjectImage(base, body, deps, tagKey)` | already there, **different context and cache key** (§3) |
 | stream the build's log to a waiting human | `run(['build', …], {onLine, onErrLine})`, fanned out by `appendImageBuildLog` (a task) or `_imageLog` (a peek) | already there, **twice, neither keyed on a revision** (§5) |
-| run a container over a project tree | `lsp.js`'s peek container; `scc.js`'s per-count `podman run --rm` | already there |
+| run a container over a project tree | `lsp.ts`'s peek container; `scc.ts`'s per-count `podman run --rm` | already there |
 | publish a loopback host port | `-p 127.0.0.1:<host>:<container>` in `ensureContainer`, from `allocateHostPortBase` | already there, **allocated per task** (§4) |
 | know when the server answers | `waitForPort` (a real HTTP request, since rootless podman accepts the handshake before dialling the container) | already there |
 | frame it interactively | `PreviewModal`, `frame-src http://127.0.0.1:* http://localhost:*` | already there |
@@ -200,7 +200,7 @@ A `live-revision/` directory changes four things:
 The request says: check the repo's directory at the revision, then fall back to
 the user's local directory. Every other reader does the opposite.
 `resolveProjectConfigFile` asks the overlay first and returns it if present, and
-[`project-config.js`](../orchestrator/src/project-config.js) is explicit that
+[`project-config.ts`](../orchestrator/src/project-config.ts) is explicit that
 this is per file, whole file, and applies everywhere a `.greenhouse/` file is
 read.
 
@@ -491,7 +491,7 @@ declined to create a cgroup, so it wants confirming a level up before anyone
 relies on it.
 
 So a nested Greenhouse keeps every container operation it needs, and its
-warm-session freeze becomes `stop`: `podman.js`'s `pause` reports the failure,
+warm-session freeze becomes `stop`: `podman.ts`'s `pause` reports the failure,
 every caller tolerates it and leaves the container running, and `stop` is
 already the branch `runTurn` and `endTerminal` take when no session is warm.
 Cheap to make explicit later (`pause` already returns a boolean nobody reads),
@@ -517,7 +517,7 @@ network), one device node is a small increment, and it stays well short of
 
 **Amended: a GPU is the other device a Live Revision can get**, and for the
 same reason the decision above turned out that way — it comes from the human's
-own Configuration (Agent settings → GPU passthrough, `settings.js`'s
+own Configuration (Agent settings → GPU passthrough, `settings.ts`'s
 `gpuDevices`), so the project contract still has no field for a project to ask
 for a device. The values there (`nvidia.com/gpu=all`, `/dev/dri`) go to every
 Live Revision and to every agent container alike, which is what lets a revision
@@ -579,7 +579,7 @@ includes whether the overlay won, which is what §2.2 puts in the tooltip.
 "Starting Live Revision" with the build's log under it exists twice already, in
 two different shapes: `appendImageBuildLog` keeps a throttled tail per **task**
 and emits `task:image_build` for `ActivityPane`'s `useImageBuildLog`, and
-`lsp.js` keeps the same tail per **peek source** and pushes it through
+`lsp.ts` keeps the same tail per **peek source** and pushes it through
 `_status(source, 'image', {log})`. A third instance keyed on (project, revision)
 would be the third copy of one idea.
 

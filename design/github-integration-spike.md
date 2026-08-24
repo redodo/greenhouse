@@ -84,7 +84,7 @@ Concretely, this is already wired as deliberate hook points:
   entrypoint comment says out loud that this is staged for "future integration
   [that] may want to fetch/push" — i.e. this spike.
 - **The host side already does the one authenticated network git call in the
-  codebase.** `Orchestrator#refreshUpstream` (`orchestrator.js:1699`) runs
+  codebase.** `Orchestrator#refreshUpstream` (`orchestrator.ts:1699`) runs
   `git fetch origin` *in the host repo* — "best effort; real network + user's
   creds" — then mirrors the result into the clone. That is exactly the shape of
   every GitHub read/write we need: **host-side, user-credentialed, never entering
@@ -120,9 +120,9 @@ host repo is a human-triggered Adopt/Merge* — and extends it one hop:
 Today G4 ([`container-sandbox.md`](./container-sandbox.md) §2) force-stamps every commit as
 `agent@greenhouse.local` and a `pre-commit` hook *rejects* any other identity, so
 Adopt/Merge have to **re-author** the whole range to the host user on the way in
-(`reauthorForHost`, `git.js:356`, which rewrites every SHA). The human decided to
+(`reauthorForHost`, `git.ts:356`, which rewrites every SHA). The human decided to
 reverse that: **inject the host repo's configured `user.name`/`user.email` into
-the container** (env, like the other identity vars, plus a line in `prompts.js`
+the container** (env, like the other identity vars, plus a line in `prompts.ts`
 so the agent knows) so the agent **authors and commits as the user from the
 start**.
 
@@ -185,9 +185,9 @@ This is the biggest structural change, and it's a direct collision with how the
 app works today.
 
 **Today**, every write-back path is *terminal and destructive*.
-`adoptTask`/`mergeTask`/`forceApplyTask` (`orchestrator.js:1733/1771/1836`) each
+`adoptTask`/`mergeTask`/`forceApplyTask` (`orchestrator.ts:1733/1771/1836`) each
 set a finished lifecycle (`ADOPTED`/`MERGED`) and call `deferDestroyTask`
-(`orchestrator.js:3033`), which kills the `claude` session, removes the
+(`orchestrator.ts:3033`), which kills the `claude` session, removes the
 container, releases the preview-port block, and **`rm -rf`s the whole clone**.
 The DB rows survive as read-only history; the working task is gone.
 
@@ -246,7 +246,7 @@ Host-side, in the orchestrator, reusing what exists:
 
 1. **Materialize the branch.** Reuse the `adopt()` path — `git fetch <clone>
    refs/heads/task/<id>` into the host repo and create a real local branch
-   (`git.js:372–387`). Because the agent now commits as the user (§1), the
+   (`git.ts:372–387`). Because the agent now commits as the user (§1), the
    **re-author step is skipped** in the common case; it remains only as the
    fallback normalizer. Factor Adopt's guts into a shared helper.
 2. **Push it.** Push the branch to the real `origin` (user's creds — same trust as
@@ -301,7 +301,7 @@ that Greenhouse must register and ship an OAuth/GitHub **App client id**. A stor
 fine-grained token (`@octokit/auth-token`) stays as a **fallback** for
 headless/enterprise use or user preference. Either way the secret lives host-side
 in `~/.greenhouse/github.json` (mode `600`, loaded like the Anthropic token in
-`token.js` / the multi-account file in `accounts.js`) and never enters the
+`token.ts` / the multi-account file in `accounts.ts`) and never enters the
 sandbox.
 
 ---
@@ -355,7 +355,7 @@ component ever exists. For now: **poll, host-side, the same shape as
 ## 6. Mirroring PR conversation comments → the timeline
 
 PR-level (issue) comments and review *summaries* map to the linear conversation
-`message` table (`db.js:121`). Today `message.author ∈ {human, agent}` and `kind`
+`message` table (`db.ts:121`). Today `message.author ∈ {human, agent}` and `kind`
 is a closed set (`request|answer|review|rebase|questions|reply|submission|
 commits|integration`). Two small extensions:
 
@@ -392,10 +392,10 @@ to them on GitHub.
 
 ## 7. Mirroring inline code comments → threads
 
-Inline PR review comments map to the `thread`/`comment` model (`db.js:98–119`),
+Inline PR review comments map to the `thread`/`comment` model (`db.ts:98–119`),
 which already has the right *shape*: an immutable anchor `(anchor_commit,
 anchor_file, anchor_side, anchor_line[, anchor_start_line])`, a derived
-`display_line`, and forward migration via `migrateLine` (`git.js:807`) run by
+`display_line`, and forward migration via `migrateLine` (`git.ts:807`) run by
 `reanchorThreads` on every head advance. That machinery is *exactly* what "keep a
 code comment pinned as commits change" needs. Three gaps to close:
 
@@ -494,8 +494,8 @@ A GitHub comment body embeds attachments as `https://` URLs
 (`github.com/user-attachments/assets/…`, `user-images.githubusercontent.com/…`),
 and author **avatars** are `https://` too. The review UI **intentionally never
 fetches `http(s)` images** — the `img-src 'self' data: attachment:` CSP
-(`markdown.tsx`) blocks them outright, and `attachments.js`'s `isPassthroughSrc`
-(`attachments.js:44`) deliberately leaves such URLs untouched (local-only
+(`markdown.tsx`) blocks them outright, and `attachments.ts`'s `isPassthroughSrc`
+(`attachments.ts:44`) deliberately leaves such URLs untouched (local-only
 guarantee, [`mcp-contract.md`](./mcp-contract.md) §7). So a raw mirror would show broken/blocked
 images.
 
@@ -504,7 +504,7 @@ transport: at sync time, host-side, **download each referenced asset (and each
 avatar) over the network** (authenticated via octokit's token — private-repo
 assets 302 to signed URLs) into the same `~/.greenhouse/attachments/{uuid}.{ext}`
 store and rewrite the `src` to `attachment://img/…` (or `attachment://file/…` for
-non-image types). This is `storeContainerFile` (`attachments.js:62`) with a fetch
+non-image types). This is `storeContainerFile` (`attachments.ts:62`) with a fetch
 in place of `podman cp` — same store, same `attachment:` protocol handler and CSP
 in `app/src/main/index.ts`, zero renderer change. That satisfies "Greenhouse has
 to inspect attachments of a GitHub comment and make them locally available."
@@ -543,7 +543,7 @@ pushes UI events. The agent runs when, and only when, the human posts an ordinar
 conversation message — e.g. "Please handle the GitHub comments." That's already a
 turn trigger.
 
-Wiring: extend the prompt builder (`prompts.js`) with GitHub awareness. Either a
+Wiring: extend the prompt builder (`prompts.ts`) with GitHub awareness. Either a
 new `reason` (`github_comments`) or fold into `review_batch`: gather the threads
 with `edited_at > seen_by_agent_at` (or all un-actioned GitHub threads) plus new
 conversation comments, format them into `extra.comments` (anchors + already
@@ -551,7 +551,7 @@ materialized attachment files, via the existing `mountEmbeddedAttachments` leg),
 and **state plainly that these came from GitHub and the agent cannot reply there**
 — it addresses them by changing code in the clone; the human re-Publishes. Then
 stamp `seen_by_agent_at`. This reuses the entire `review_batch` path
-(`orchestrator.js:1643` `submitReview` → turn → `recordAgentReply` verbs →
+(`orchestrator.ts:1643` `submitReview` → turn → `recordAgentReply` verbs →
 `submit_for_review`); the agent's `reply/dispute/resolve` land as *local* thread
 actions (visible in Greenhouse), not GitHub posts.
 
@@ -601,7 +601,7 @@ are a *second source*, and planning for them now avoids a painful retrofit:
 ## 11. Data-model changes (consolidated, additive)
 
 All nullable, all via the existing `ALTER TABLE ADD COLUMN` migration array
-(`db.js:185`); note there are **no FK constraints** in this schema (joins are by
+(`db.ts:185`); note there are **no FK constraints** in this schema (joins are by
 convention), so new rows must be cleaned up explicitly in `deleteTask`/teardown.
 
 - **`task`**: `github_pr_number`, `github_pr_url`, `github_pr_node_id`,
@@ -629,7 +629,7 @@ convention), so new rows must be cleaned up explicitly in `deleteTask`/teardown.
 - **Auth**: `~/.greenhouse/github.json` (mode 600), consumed by octokit's auth
   strategy (§4).
 
-New IPC commands (alongside `adoptTask`/`refreshUpstream` in `bin/server.js`):
+New IPC commands (alongside `adoptTask`/`refreshUpstream` in `bin/server.ts`):
 `publishToGitHub({taskId, base?, tip?, title, body})`, `syncGitHub({taskId})`,
 `closeRequest({taskId, as: 'merged'|'abandoned'})`, and later the write-back verbs.
 

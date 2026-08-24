@@ -88,7 +88,7 @@ review being scrolled is almost entirely **Markdown**, and that project's
 answers `no-server`, so nothing could ever be
 cached `true`, so `columnAtPoint` could never run twice.
 
-The stub now answers by extension the way `orchestrator/src/lsp.js` does, the
+The stub now answers by extension the way `orchestrator/src/lsp.ts` does, the
 synthetic diff carries a `.md` file, and a `prose-sweep` phase drives the
 pointer over it. A reconstruction that models the LSP as "everything resolves"
 is not a simplified version of the app, it is a different one.
@@ -101,7 +101,7 @@ configures no server for, every one of these round trips and every one of these
 hit tests is spent to learn something the file extension already decided.**
 
 `no-server` is answered synchronously from the extension in
-`orchestrator/src/lsp.js`'s `query`, before anything launches. So it is memoised
+`orchestrator/src/lsp.ts`'s `query`, before anything launches. So it is memoised
 per (tree, extension) in `lsp-peek.tsx`, and three call sites now short-circuit
 on it:
 

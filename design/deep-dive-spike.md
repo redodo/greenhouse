@@ -31,7 +31,7 @@ agent suggests in its first reply.
 
 A dive is already persisted forever. `side_question` and `side_message` rows are
 written on the first send and deleted only when the whole task is
-(`orchestrator.js`'s `deleteTask`). Closing the sheet loses no data at all.
+(`orchestrator.ts`'s `deleteTask`). Closing the sheet loses no data at all.
 
 What is missing is a **path back to it**:
 
@@ -413,8 +413,8 @@ around it. `--tools`, an allowlist over the built-in set, does remove the tool,
 and leaves MCP tools reachable. Both measured.
 
 **Portability.** This needs nested user namespaces inside the container, which
-this one allows. Where a host forbids them, the fallback is the shape `lsp.js`
-and `scc.js` already use: a second container over the same tree with a `:ro`
+this one allows. Where a host forbids them, the fallback is the shape `lsp.ts`
+and `scc.ts` already use: a second container over the same tree with a `:ro`
 mount, paying a container start per dive for the same guarantee. That is also the
 one argument for splitting the container that survives §3.1, and it is a fallback
 rather than the plan.
@@ -562,7 +562,7 @@ per-turn stream logs under `tasks/<id>/turn-*.stream.jsonl`).
   `cache_read` and `cost_usd` are the orchestrator's own per-turn columns.
 - **§1.4** reads each top-level `assistant` event's
   `input + cache_creation + cache_read` (the same expression as
-  `sessionContext` in `orchestrator.js`) from `scroll shadow`'s five retained
+  `sessionContext` in `orchestrator.ts`) from `scroll shadow`'s five retained
   turn streams, and reports the last value of each turn.
 - **§3.3's fresh-session prefix** is the first such value of that task's
   `initial` turn: 38,846.

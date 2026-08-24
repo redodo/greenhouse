@@ -1,5 +1,5 @@
 // A verbatim `podman build` log, recorded through the streaming path this fixture
-// exists to show: podman.js's `ensureImage` with an `onLog`, driving a real
+// exists to show: podman.ts's `ensureImage` with an `onLog`, driving a real
 // `podman build` inside a task container. What it built is a slice of this repo's
 // own sandbox image — orchestrator/sandbox/Containerfile's `FROM node:22-slim`,
 // its apt layer and its uv install, verbatim, plus the two build args

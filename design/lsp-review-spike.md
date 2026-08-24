@@ -1,8 +1,8 @@
 # Spike: language-server–backed "find usages" in the review view
 
 **Status:** design rationale → **now implemented**. The engine is
-`orchestrator/src/lsp.js` (`LspManager`: per-task server, JSON-RPC client,
-definition/references/hover), wired through `orchestrator.js`
+`orchestrator/src/lsp.ts` (`LspManager`: per-task server, JSON-RPC client,
+definition/references/hover), wired through `orchestrator.ts`
 (`lspQuery`/`readSourceFile`, teardown on Adopt/Merge), the stdio server, and
 `preload`; the review UI is `app/src/renderer/src/lsp-peek.tsx` (hover an
 identifier to highlight it, click to inspect → **side sheet**) hooked into
@@ -89,7 +89,7 @@ different pictures of the code*, and this feature has to bridge them:
    in the clone (it's at head, not base_tip), which is why LEFT-anchored clicks
    are a problem (below).
 3. **The Codebase tab** (`readCodebaseFile`/`searchCodebase`,
-   `orchestrator.js:679`, `git.js:407`) — browses the **project's host repo
+   `orchestrator.ts:679`, `git.ts:407`) — browses the **project's host repo
    working tree**, a *different* tree from the task clone, at whatever
    uncommitted state the human's repo is in. References that land in files
    **outside the diff** have to be shown *somewhere*; the Codebase tab (or a
@@ -131,7 +131,7 @@ deliberate and gated. It reframes the options:
   "Resolving the column" for using that to serve LEFT clicks.)
 - **(B) Exec inside the task's own agent container.** That container has the
   toolchain and the checked-out tree, but it's **frozen with `podman pause`
-  during review** (`orchestrator.js:318-355`), so this would entangle the LSP
+  during review** (`orchestrator.ts:318-355`), so this would entangle the LSP
   with the agent container's freeze/thaw lifecycle — thaw to query, re-pause on
   idle, without corrupting `system_paused` bookkeeping. Workable, but it couples
   two concerns that don't need coupling. **Superseded by (C).**
@@ -159,7 +159,7 @@ deliberate and gated. It reframes the options:
     - **It's still a real, isolated boundary** — the code executes in a
       container, never on the host, so the sandbox thesis holds.
     - Mechanically it's a second `podman run` + `podman exec … <server> --stdio`
-      speaking JSON-RPC over the exec's stdio, reusing the same `podman.js`
+      speaking JSON-RPC over the exec's stdio, reusing the same `podman.ts`
       primitives (`run`/`exec`/`rm`) `ClaudeSession` already leans on.
 
 **Recommendation on placement: (C).** A dedicated read-only LSP container per
@@ -219,7 +219,7 @@ file's neighborhood in the same peek pane.
 
 The file content the peek renders must come from **the indexed tree** — the LSP
 container's read-only clone at `head_commit` — not from `readCodebaseFile`
-(`orchestrator.js:679`), which reads the *host working tree*, a different tree at
+(`orchestrator.ts:679`), which reads the *host working tree*, a different tree at
 a different state (see §"three coordinate systems"). So this needs a small new
 orchestrator call: "read file at path from this task's clone." The
 `CodebaseFileView.tsx` viewer is still the right component to reuse for the
@@ -366,7 +366,7 @@ wrong answer, so it isn't worth a config knob. This repo's own
 [`.greenhouse/lsp.json`](../.greenhouse/lsp.json) is the worked example of all
 three.
 
-Two consequences worth knowing, both handled in `orchestrator/src/lsp.js`:
+Two consequences worth knowing, both handled in `orchestrator/src/lsp.ts`:
 
 - **A derived image that isn't built yet.** For a reviewed task it always is (its
   agent container built it), but the Codebase tab of a project no task has run
@@ -471,7 +471,7 @@ as considered-and-rejected, not as a fallback tier.
    separate writable volume for the server's index/cache. Its lifecycle is its
    own — started on review-open, torn down (`rm`) on review-close/idle — and
    **does not touch the agent container's pause state**. Reuses `run`/`exec`/`rm`
-   from `podman.js`.
+   from `podman.ts`.
 2. **`LspSession` in the orchestrator**, modeled on `ClaudeSession`: one
    `podman exec` per (review, language) into that container running the server
    over stdio, JSON-RPC framed (`Content-Length` headers), lazily started on
@@ -503,7 +503,7 @@ whatever `Orchestrator#taskRepoDir(task)` resolves to — the live clone while t
 task is in flight, or, once it's gone, a **read-only checkout of the reviewed
 revision (`adopted_sha`) materialized on demand from the host repo** (which holds
 those objects after Adopt/Merge). Materialization is `git archive <adopted_sha> |
-tar -x` into `lspTreesRoot/<task>/repo` (`git.js`'s `materializeRevision`) —
+tar -x` into `lspTreesRoot/<task>/repo` (`git.ts`'s `materializeRevision`) —
 content-only, no `.git`, kept out of `tasksRoot` so it survives the workspace
 wipe, idempotent via a `revision` marker so re-opening a review reuses it, and
 removed when the task is finally deleted (`removeTaskRevision`, from

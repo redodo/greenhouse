@@ -39,7 +39,7 @@ type LiveRevisionSource =
 // is an alias rather than a second spelling.
 type CodeSource = LiveRevisionSource;
 
-// What an LSP peek lookup answers with (orchestrator/src/lsp.js LspManager#query).
+// What an LSP peek lookup answers with (orchestrator/src/lsp.ts LspManager#query).
 // One type for both query commands — they answer identically, and spelling the
 // shape out twice inline is how it went stale before. The renderer's own copy is
 // `LspResult` in app/src/renderer/src/env.d.ts.
@@ -288,7 +288,7 @@ const api = {
   deleteProjectMemory: (projectId: string, file: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'deleteProjectMemory', { projectId, file }) as Promise<boolean>,
   // Developer-local, uncommitted `.greenhouse/` files for a project
-  // (orchestrator/src/project-config.js) — how a repo nobody has onboarded gets a
+  // (orchestrator/src/project-config.ts) — how a repo nobody has onboarded gets a
   // language server, a derived image or checks. One file per committed
   // counterpart; a local file replaces the committed one outright.
   listProjectConfig: (projectId: string) =>

@@ -6,7 +6,7 @@ import { agoText } from './time-ago';
 import UsageBars from './UsageBars';
 import type { AccountUsage } from './env';
 
-// Mirrors the exact string orchestrator/src/claude-usage.js's fetchUsage() throws for a 403 —
+// Mirrors the exact string orchestrator/src/claude-usage.ts's fetchUsage() throws for a 403 —
 // kept in sync manually since the two live in separate packages/processes.
 const SCOPE_ERROR = 'Usage limits require a full account login (not available with a setup-token)';
 
@@ -117,7 +117,7 @@ describe('UsageBars hold-u shortcut', () => {
 });
 
 // Several full-login subscriptions are shown side by side rather than the
-// orchestrator picking one — see claude-usage.js's usageAccounts().
+// orchestrator picking one — see claude-usage.ts's usageAccounts().
 describe('UsageBars with multiple accounts', () => {
   const two = [
     account({ accountId: 'a1', label: 'Work', session: { utilization: 89, resetsAt: null }, fetchedAt: 3 }),

@@ -66,7 +66,7 @@ export const MAX_ACTIVITY_ITEMS = 4000;
 
 // A **visual image read** — the agent looking at a picture rather than reading a
 // file — reaches the feed as *two* steps: the `Read` naming the file, then its
-// result carrying the picture the model was shown (orchestrator activity.js,
+// result carrying the picture the model was shown (orchestrator activity.ts,
 // which keeps the bytes in the request's workspace and stamps `image` on that
 // result). The picture belongs
 // on the first of those: the path is what a human recognises and points at, and
@@ -157,7 +157,7 @@ export function useActivity(taskId: string): { items: ActivityItem[]; ready: boo
         });
       } else if (name === 'stream:dropped') {
         // The orchestrator shed events to keep its own outbound queue bounded
-        // (event-stream.js), so this feed may have a hole in it — re-read it from
+        // (event-stream.ts), so this feed may have a hole in it — re-read it from
         // the activity.jsonl it was appended to, which never lost anything.
         backfill();
       }
@@ -189,7 +189,7 @@ export function useImageBuildLog(taskId: string, building: boolean): string {
       const build = data as TaskImageBuild;
       if (name === 'task:image_build' && build.taskId === taskId) setLog(build.log ?? '');
       // The orchestrator shed events to keep its outbound queue bounded
-      // (event-stream.js) and this one is droppable, so re-read the tail rather
+      // (event-stream.ts) and this one is droppable, so re-read the tail rather
       // than sit on a stale box.
       else if (name === 'stream:dropped') seed();
     });

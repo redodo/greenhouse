@@ -6,7 +6,7 @@ import { HOVER_TIP_GAP, HOVER_TIP_MARGIN } from './hover-tip';
 import type { ActivityItem } from './env';
 
 // A **visual image read** arrives as two steps — the `Read` naming the file, then
-// the result carrying the picture the model was shown (orchestrator activity.js
+// the result carrying the picture the model was shown (orchestrator activity.ts
 // keeps its bytes in the request's workspace and stamps `image` on that result).
 // The feed folds the two into one row, so the picture hangs off the *path*, which
 // is the row a human recognises; the result step, which for a visual read says

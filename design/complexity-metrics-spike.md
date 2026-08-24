@@ -28,7 +28,7 @@ the TypeScript compiler as a large-repo control; §11 gives the algorithms, tool
 versions and commands.
 
 **Partly built.** Step 1 of §10 is done, in the direction review chose: `scc` is
-now the Codebase tab's only counter (`orchestrator/src/scc.js` — the hand-written
+now the Codebase tab's only counter (`orchestrator/src/scc.ts` — the hand-written
 cloc reimplementation this doc kept citing is deleted), it reports code/comment/
 blank/complexity/ULOC per file, and the sidebar has a **statistic picker** under
 the search box that switches what the tree's rows show (`codebase-metrics.ts`,
@@ -133,7 +133,7 @@ Only the last row is what cyclomatic complexity was built for. The first four ar
 big tangled files and never at the copy-paste.
 
 One caution that survives the reframe: slop and density look alike from a
-distance. This repo's most heavily-commented file (`orchestrator/src/podman.js`,
+distance. This repo's most heavily-commented file (`orchestrator/src/podman.ts`,
 45% comment lines against a p50 of 16%) is not slop, it's the house style. A
 statistic that highlights "unusual" will sometimes highlight "deliberate" — which
 is survivable when the human is exploring and fatal when a badge is calling it
@@ -145,12 +145,12 @@ bad.
 
 | Piece | Where | What it means for metrics |
 |---|---|---|
-| A per-file walk of the tree, at working-tree **or** any revision | `orchestrator/src/scc.js` `countTree()` | One `scc` run per (project, revision), in a container from the project's image (§4.6); a revision is materialized to a read-only checkout — the same one the peek's container mounts — and its result memoized, since a commit's tree can't change. |
+| A per-file walk of the tree, at working-tree **or** any revision | `orchestrator/src/scc.ts` `countTree()` | One `scc` run per (project, revision), in a container from the project's image (§4.6); a revision is materialized to a read-only checkout — the same one the peek's container mounts — and its result memoized, since a commit's tree can't change. |
 | Language attribution and comment/blank classification | `scc` itself, 358 languages | Was a hand-maintained per-extension table (`cloc.js`, deleted); now the tool's problem. |
-| A one-shot IPC returning `path → numbers` for the whole tree | `orchestrator.js` `codebaseLoc()` → `bin/server.js` → `preload/index.ts` | The delivery channel. A metrics call is the same shape with a wider value type. |
+| A one-shot IPC returning `path → numbers` for the whole tree | `orchestrator.ts` `codebaseLoc()` → `bin/server.ts` → `preload/index.ts` | The delivery channel. A metrics call is the same shape with a wider value type. |
 | A right-aligned badge per row with a hover breakdown | `CodebaseTree.tsx` `LocBadge`, `sumLoc`, `fmtLoc` | The display surface, including directory roll-up and a portaled tooltip already rendering a 5-row `<dl>`. |
-| A read-only container per `(repo, revision)` from the **project's** image | `orchestrator/src/lsp.js` `LspManager` | The pattern for running *anything* against a revision without trusting it near the host. §4.6 reuses it. |
-| `node:sqlite`, already open | `orchestrator/src/db.js` | Where a proactive index lives (§8). |
+| A read-only container per `(repo, revision)` from the **project's** image | `orchestrator/src/lsp.ts` `LspManager` | The pattern for running *anything* against a revision without trusting it near the host. §4.6 reuses it. |
+| `node:sqlite`, already open | `orchestrator/src/db.ts` | Where a proactive index lives (§8). |
 
 The shape the rest of this doc argues for, end to end:
 
@@ -227,11 +227,11 @@ p90 3, p95 7). Its worst functions:
 Cognitive  Cyclomatic  Function
       117         116  RequestDetail [function]  RequestDetail.tsx:710
        29          43  DraftDetail  [function]   DraftDetail.tsx:114
-       69          43  runTurn      [method]     orchestrator/src/orchestrator.js:2966
+       69          43  runTurn      [method]     orchestrator/src/orchestrator.ts:2966
        26          37  App          [function]   App.tsx:476
        17          35  NewRequestWindow [function] NewRequestWindow.tsx:107
        40          35  ReviewView   [function]   ReviewView.tsx:523
-       37          34  applySignal  [method]     orchestrator/src/orchestrator.js:3652
+       37          34  applySignal  [method]     orchestrator/src/orchestrator.ts:3652
 ```
 
 That is a *far* more useful sentence than any file-level number: not "this file
@@ -270,7 +270,7 @@ comment handling. On this repo at `--min-lines 6 --min-tokens 50`: **192 clones,
 ```
 231 lines / 12 clones   DraftDetail.tsx  <->  NewRequestWindow.tsx
 122 lines /  8 clones   icons.tsx        <->  icons.tsx          (SVG boilerplate)
- 84 lines /  7 clones   orchestrator.js  <->  orchestrator.js
+ 84 lines /  7 clones   orchestrator.ts  <->  orchestrator.ts
  70 lines /  3 clones   DiffLayoutShortcut.test.tsx <-> FileTreeToggleShortcut.test.tsx
 ```
 
@@ -291,7 +291,7 @@ are both worth having (`--skip-local` gets part of the way).
 10 ms for this whole repo, 0.9 s for 3.4M lines, 358 languages (`scc
 --languages`). Its per-file
 `Complexity` is keyword counting with no AST, and it ranks almost exactly like
-LOC (`orchestrator.js` 472, `ReviewView.tsx` 454, `RequestDetail.tsx` 356 — the
+LOC (`orchestrator.ts` 472, `ReviewView.tsx` 454, `RequestDetail.tsx` 356 — the
 LOC order) — so as a *complexity* statistic it's the redundant one §6.1 rejects.
 But three of its other columns are worth having for nearly free:
 
@@ -308,7 +308,7 @@ But three of its other columns are worth having for nearly free:
 
 - **`lizard`** (27 languages, per-function CCN/NLOC/tokens/params) is the widest
   *function-level* coverage available, but it's lexer-based and it shows: it puts
-  `orchestrator.js`'s `parseMemoryFrontmatter` at **1,002 NLOC spanning lines
+  `orchestrator.ts`'s `parseMemoryFrontmatter` at **1,002 NLOC spanning lines
   696–1810** when the method is ~20 lines (it swallows the rest of the class,
   almost certainly on a regex literal its tokenizer read as division), and
   `RequestDetail.tsx`'s `doDelete` at 512 NLOC / CCN 203 when it's a short arrow.
@@ -325,7 +325,7 @@ But three of its other columns are worth having for nearly free:
 - **`multimetric`** covers hundreds of languages via Pygments lexers, but it's
   file-level only, took 4.0 s for 188 files, and its maintainability index floors
   at **0 for every large file** (`App.tsx`, `RequestDetail.tsx`, `ReviewView.tsx`,
-  `git.js`) — which is the general problem with MI at file scale, not a bug in
+  `git.ts`) — which is the general problem with MI at file scale, not a bug in
   this tool.
 - **Maintainability Index** as a concept: skip it. It's a fixed polynomial over
   Halstead volume, cyclomatic complexity and LOC, it saturates on real files (two
@@ -361,7 +361,7 @@ discover and a feature people would have to opt into.
 
 Where they *run* should be the same place the LSP already runs: a read-only
 container per `(repo, revision)` from the project's derived image, tree mounted
-at `/workspace/repo` (`lsp.js`). That keeps the host free of new dependencies —
+at `/workspace/repo` (`lsp.ts`). That keeps the host free of new dependencies —
 the counter this replaced avoided shelling out to `cloc` precisely because *that*
 isn't installed on most machines — and it means a project that adds its own
 analyzer (§5) gets it run in the image it already controls, next to the defaults.
@@ -553,10 +553,10 @@ functions in the first 4% of the scale (§9 has the fix).
 
 ### 6.1 File-level control flow restates the line count
 
-The top-8 by file cyclomatic is `orchestrator.js`, `ReviewView.tsx`,
-`RequestDetail.tsx`, `App.tsx`, `lsp.js`, `lsp-peek.tsx`, `git.js`,
+The top-8 by file cyclomatic is `orchestrator.ts`, `ReviewView.tsx`,
+`RequestDetail.tsx`, `App.tsx`, `lsp.ts`, `lsp-peek.tsx`, `git.ts`,
 `ActivityPane.tsx` — the top-8 by size with one substitution (`styles.css` drops
-out, having no branches; `git.js` moves up from 9). This is the well-known result
+out, having no branches; `git.ts` moves up from 9). This is the well-known result
 (cyclomatic correlates ~0.9 with LOC in the literature; 0.59 here by Spearman
 rank over a mixed corpus), and it's the reason §4.1's per-function numbers are
 the interesting product.
@@ -595,7 +595,7 @@ Neither file's size hints at it: `NewRequestWindow.tsx` is 20th by line count an
 
 ### 6.4 Churn is a multiplier
 
-On its own it ranks `styles.css` (257 commits), `orchestrator.js` (130),
+On its own it ranks `styles.css` (257 commits), `orchestrator.ts` (130),
 `App.tsx` (90) — the busiest files, busy because they're central. Its value is
 the classic hotspot product (Tornhill): `churn × complexity` puts "complicated
 *and* changing constantly" above "complicated and dormant". A good second axis in
@@ -624,7 +624,7 @@ linter or the LSP `references` request has and we don't.
 test files plus `preload/index.ts`, `icons.tsx` and `ConfigSettings.tsx`. `scc`'s
 `uloc` is the same idea done properly, and clone detection tells you *where*.
 
-**`catch {}`**: 36 in the repo, 15 of them in `orchestrator.js`. Exact and cheap,
+**`catch {}`**: 36 in the repo, 15 of them in `orchestrator.ts`. Exact and cheap,
 but it's a lint rule with a count.
 
 ---
@@ -707,12 +707,12 @@ design follows:
 
 1. **Index on the events that change the answer**, not on tab open: project
    added, `HEAD` moves (the app already learns this — Adopt/Merge go through
-   `orchestrator.js`), and a debounced working-tree watch for the dirty
+   `orchestrator.ts`), and a debounced working-tree watch for the dirty
    revision. A revision that isn't the working tree is **immutable**, so its
    index is computed once, ever — *given the same engines*, which is why the
    engine set and its versions belong in the store's key too: bumping `cccc`
    moves every number, and the stored rows have to be invalidated when it does.
-2. **Store it in the SQLite we already have** (`db.js`), keyed
+2. **Store it in the SQLite we already have** (`db.ts`), keyed
    `(repo, commit, metric, path[, span])`. Two things fall out: the tab paints
    from the store with no compute at all, and *comparing revisions* becomes a
    query — which is what makes "did this request make it worse?" possible later.
@@ -830,7 +830,7 @@ this belongs in the Codebase tab.
 
 1. **Put `cccc`, `jscpd` and `scc` in the base image** — a measured 31 MB layer
    with no runtime, built and exercised in §4.6 — and run them in a read-only
-   container per `(repo, revision)`, exactly as `lsp.js` does. *(Done for `scc`
+   container per `(repo, revision)`, exactly as `lsp.ts` does. *(Done for `scc`
    on 2026-07-31: base `Containerfile` + `podman run --rm` per count. The
    container start dominates it — ~30 ms as a bare process against ~1.4 s as a
    one-shot container — which is the argument for §8's store, and for running

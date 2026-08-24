@@ -35,7 +35,7 @@ const act = (o: Partial<ActivityItem>): ActivityItem => ({
 });
 const STEPS: ActivityItem[] = [
   act({ kind: 'text', text: 'Let me find where the image build is narrated to the app.' }),
-  act({ kind: 'tool', tool: 'Read', text: 'orchestrator/src/orchestrator.js' }),
+  act({ kind: 'tool', tool: 'Read', text: 'orchestrator/src/orchestrator.ts' }),
   act({ kind: 'tool', tool: 'Grep', text: 'building_image' }),
 ];
 

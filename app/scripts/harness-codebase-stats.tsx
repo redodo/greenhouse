@@ -5,7 +5,7 @@
 // the right-aligned numbers and the hover breakdown are all production code.
 //
 // The data is real too: screenshot-codebase-stats.sh runs the orchestrator's own
-// scc wrapper (orchestrator/src/scc.js) over THIS repo and writes the file list +
+// scc wrapper (orchestrator/src/scc.ts) over THIS repo and writes the file list +
 // per-file statistics into harness-codebase-stats.data.js as
 // `window.__CODEBASE_STATS__`, which the stubs below serve as the IPC calls the
 // two components make. Nothing in the numbers is hand-written.

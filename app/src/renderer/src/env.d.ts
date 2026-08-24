@@ -15,7 +15,7 @@ export type TokenStatus = {
 };
 
 // One subscription usage-limit bucket (5h session / weekly) —
-// see orchestrator/src/claude-usage.js. null when the underlying data isn't
+// see orchestrator/src/claude-usage.ts. null when the underlying data isn't
 // available (no matching bucket in the response, or the endpoint hasn't
 // been fetched yet).
 export type UsageBucket = { utilization: number; resetsAt: number | null };
@@ -26,14 +26,14 @@ export type UsageStatus = {
   error: string | null;
 };
 // One configured account's limits. The orchestrator answers with one of these
-// per usage account (claude-usage.js's usageAccounts) — several when the human
+// per usage account (claude-usage.ts's usageAccounts) — several when the human
 // has more than one full-login subscription, which UsageBars.tsx shows side by
 // side. `accountId` is null (and the label empty) for the placeholder entry
 // that carries the "no Claude account configured" error.
 export type AccountUsage = UsageStatus & { accountId: string | null; label: string };
 
 // Claude Code CLI version freshness (installed-in-sandbox-image vs. npm's
-// `latest`) — see orchestrator/src/claude-version.js. installed/latest are
+// `latest`) — see orchestrator/src/claude-version.ts. installed/latest are
 // null when that data isn't available yet (image not built, registry
 // unreachable — see `error`).
 export type ClaudeUpdateStatus = {
@@ -48,7 +48,7 @@ export type ClaudeUpdateStatus = {
 // refreshToken. `type` is 'setup-token' (a `claude setup-token`, inference-only —
 // the only kind that can run a task, see orchestrator's tokenForTask) or 'login'
 // (a full `claude auth login`, carries `user:profile` so the usage endpoint can
-// show real numbers — see orchestrator/src/claude-usage.js). Older accounts
+// show real numbers — see orchestrator/src/claude-usage.ts). Older accounts
 // predate the field and are always 'setup-token'.
 export type Account = {
   id: string;
@@ -120,7 +120,7 @@ export type LspStatus = {
   // exactly as long as there is a build to watch.
   log?: string;
 };
-// A peek lookup's answer (orchestrator/src/lsp.js LspManager#query), tagged so
+// A peek lookup's answer (orchestrator/src/lsp.ts LspManager#query), tagged so
 // each case carries only its own fields — no reading a location off a failure, or
 // a reason off a hit.
 export type LspResult =
@@ -251,7 +251,7 @@ export type ActivityItem = {
   turn?: string; // the turn that produced it (groups activity under the agent's reply)
   // A picture the agent *looked at* — a visual image read, whose bytes the
   // orchestrator kept out of the stream and into the request's own workspace
-  // (`attachment://act/<taskId>/<hash>.<ext>`, activity.js + attachments.js), so
+  // (`attachment://act/<taskId>/<hash>.<ext>`, activity.ts + attachments.ts), so
   // it lasts as long as the request does and no longer. Set on the read's result
   // step as it arrives; the feed then folds it onto the `Read` step's path,
   // which is where it's shown (ActivityPane's mergeImageReads).
@@ -457,7 +457,7 @@ export type Task = {
   // the raw request. Everywhere else it's the first message of the conversation
   // instead, and the orchestrator keeps this column (pasted screenshots as inline
   // `data:` URIs, so the fattest thing on the row) out of the rows it hands us —
-  // see appTaskRow in orchestrator.js.
+  // see appTaskRow in orchestrator.ts.
   request_text?: string;
   base_branch: string; // merge target: diff base, mergeability, rebase target
   tip: string | null; // optional fork point (existing work to rework); null = fork off base_branch
@@ -490,7 +490,7 @@ export type Task = {
   container: string | null;
   // Only present on a CLARIFYING task, where it's the legacy fallback for
   // questions asked before the conversation table existed (RequestDetail). Same
-  // reasoning as request_text above — see appTaskRow in orchestrator.js.
+  // reasoning as request_text above — see appTaskRow in orchestrator.ts.
   pending_payload?: string | null;
   error: string | null;
   context_dirs: string | null;
@@ -560,7 +560,7 @@ export type CodebaseFile = {
   content: string;
 };
 
-// One file's statistics as `scc` reports them (orchestrator/src/scc.js). Files
+// One file's statistics as `scc` reports them (orchestrator/src/scc.ts). Files
 // scc doesn't count are absent from the map rather than present with zeroes.
 // `complexity` is scc's own keyword-based estimate (no parser); `uloc` is unique
 // lines, so `code - uloc` is repetition within the file.

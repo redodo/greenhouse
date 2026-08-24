@@ -4,7 +4,7 @@
 # stylesheet), the same Xvfb + Electron + CDP way scripts/screenshot-convo-thread.sh
 # captures a review comment. The two listings it puts side by side come from
 # scripts/commit-changelog-seed.mjs, which drives a real git rebase through
-# orchestrator/src/git.js, so neither column is hand-written.
+# orchestrator/src/git.ts, so neither column is hand-written.
 #
 # Usage: scripts/screenshot-commit-changelog.sh [output.png]  (needs `bun install`)
 #   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode (the

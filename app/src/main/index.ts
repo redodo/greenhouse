@@ -905,7 +905,7 @@ app.whenReady().then(async () => {
   // Read a *text* attachment back as a string, for the three surfaces that need
   // the bytes rather than a `src`: a Markdown attachment
   // (`attachment://doc/<uuid>.md`, written by the orchestrator's doc-reference
-  // copy-out — see attachments.js) rendered in the doc side sheet
+  // copy-out — see attachments.ts) rendered in the doc side sheet
   // (DocSheet.tsx), a `.excalidraw` scene opened in the drawing editor
   // (drawing.tsx), and a `.cast` terminal recording replayed in the conversation
   // (CastPlayer.tsx — a recording is the program's output, so the player needs
@@ -916,7 +916,7 @@ app.whenReady().then(async () => {
   // handler, narrowed to those types so this can't be used to slurp any other
   // attachment's bytes as text.
   // The ceiling this hands back: the largest copy-out any of these three kinds
-  // has (a terminal recording's 2 MB — orchestrator attachments.js), so nothing
+  // has (a terminal recording's 2 MB — orchestrator attachments.ts), so nothing
   // that was allowed in is unreadable here.
   const MAX_TEXT_ATTACHMENT = 2 * 1024 * 1024;
   ipcMain.handle('read-attachment-text', async (_e, url: string) => {
@@ -940,7 +940,7 @@ app.whenReady().then(async () => {
   // matches what the `attachment:` protocol handler above will serve.
   //
   // The bucket is read off the extension, which is the same thing that decides
-  // it for an agent's attachment (orchestrator attachments.js): a picture lands
+  // it for an agent's attachment (orchestrator attachments.ts): a picture lands
   // in `img/` beside the agent's screenshots, everything else in `file/`. It
   // tells the two apart for the one reader that treats them differently —
   // mountEmbeddedAttachments, which gives a screenshot a keyed name in the clone
@@ -987,7 +987,7 @@ app.whenReady().then(async () => {
   // Open a project's local-configuration folder in the OS file manager (Project
   // settings → Local configuration). The path comes from the orchestrator rather
   // than the renderer — it is the one side that knows where a project's overlay
-  // lives and confines the name to it (project-config.js's localConfigPath) — so
+  // lives and confines the name to it (project-config.ts's localConfigPath) — so
   // what arrives here is already ours, the way show-in-folder above confines a
   // crash artifact to the diagnostics dir.
   ipcMain.handle('open-config-folder', async (_e, projectId: string, name: string) => {

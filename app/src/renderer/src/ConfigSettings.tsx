@@ -431,7 +431,7 @@ function ConfigForm({
   };
 
   // Apply-immediately: the orchestrator server hears its own config:updated and
-  // starts or stops the socket there and then (orchestrator/src/api-server.js's
+  // starts or stops the socket there and then (orchestrator/src/api-server.ts's
   // serveApiWhileEnabled), so a client can connect as soon as this is ticked.
   const chooseApiEnabled = async (enabled: boolean) => {
     setApiEnabled(enabled);

@@ -282,7 +282,7 @@ export type { LspSource, LspTarget, ReviewSource } from './sheets';
 // server actually has something for this exact position: either a definition
 // or a reference (references catches hovering a declaration itself, whose own
 // "go to definition" often has nowhere further to go but which is included in
-// its own reference list via `includeDeclaration` — lsp.js:658). Both are
+// its own reference list via `includeDeclaration` — lsp.ts:658). Both are
 // requests already shipped; no new engine work. A symbol resolving outside the
 // indexed tree (an external dependency — see lsp-features-spike.md's
 // diagnostics section on why those aren't installed here) or an unconfigured
@@ -302,7 +302,7 @@ function resolveKey(source: LspSource, file: string, line: number, character: nu
 // Per-(tree, extension) memo of `{status:'no-server'}`, the one answer that is
 // the same for every position in every file of that type. The orchestrator
 // decides it synchronously from the extension against the project's
-// `.greenhouse/lsp.json` (orchestrator/src/lsp.js `query`), before it launches
+// `.greenhouse/lsp.json` (orchestrator/src/lsp.ts `query`), before it launches
 // anything, so nothing about it can change under us that the per-position
 // `resolvableCache` beside it isn't already assuming stays put.
 //

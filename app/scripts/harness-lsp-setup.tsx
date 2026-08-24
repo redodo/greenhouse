@@ -3,7 +3,7 @@
 // (lsp-peek.tsx) in it, so what gets captured is the production sheet — only the
 // IPC underneath is stubbed, and stubbed with *recorded* answers rather than
 // invented ones: both payloads below are verbatim output of the real LspManager
-// (orchestrator/src/lsp.js), run host-side against a scratch tree.
+// (orchestrator/src/lsp.ts), run host-side against a scratch tree.
 // The engine's answer is deliberately thin — one of three tagged shapes, no prose
 // beyond an error's reason; all the copy on screen is the peek's own
 // (LspSetupHelp in lsp-peek.tsx).

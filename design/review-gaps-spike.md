@@ -67,12 +67,12 @@ Every claim about our own behaviour was checked against the code or reproduced;
 - **The single biggest gap is evidence, not diff ergonomics.** The agent tells you
   "329 tests pass"; the review has no way to show you the run. The full
   stream-json log *is already on disk* (`turn-<id>.stream.jsonl` in the task
-  workspace) — the review just never reads it: `activity.js` truncates every tool
+  workspace) — the review just never reads it: `activity.ts` truncates every tool
   result to **240 characters** and every command to 160 before it reaches the UI
   (§4 B1). That's the highest confidence-per-line-of-code item in this document
   and it needs no new contract.
 - **Round 2 of a review is unnecessarily expensive**, and we caused it ourselves:
-  `prompts.js` orders the agent to fold fixes into existing commits by rewriting
+  `prompts.ts` orders the agent to fold fixes into existing commits by rewriting
   history, which is right for the final branch but destroys the per-commit reading
   path the Commits tab offers. There is no "what changed since I last looked" view
   — even though the previous head is already recorded in the timeline
@@ -181,7 +181,7 @@ This is the part that makes §4 honest. Read it as "do not propose these."
 
 | Capability | Where |
 |---|---|
-| Diff of `base_tip...head`, base always resolved from the **live host branch** (never a stale clone mirror) | `git.js` `structuredDiff` · `orchestrator.js` `reviewRefs` |
+| Diff of `base_tip...head`, base always resolved from the **live host branch** (never a stale clone mirror) | `git.ts` `structuredDiff` · `orchestrator.ts` `reviewRefs` |
 | Unified **and** split layout, one keypress apart (`d`), persisted app-wide | `ReviewView.tsx` `LayoutSwitch` |
 | Syntax highlighting per line + **word-level intra-line** diff | `highlight.ts` · `word-diff.ts` |
 | Expand hidden context around a hunk, in 20-line steps, both directions | `computeGaps` · `getDiffContext` → `fileLinesAtCommit` |
@@ -194,8 +194,8 @@ This is the part that makes §4 honest. Read it as "do not propose these."
 | Per-file tree + rail, active-file tracking, narrow-window sheet; `f` to toggle | `FileTree` · `FileRailSheet` |
 | In-diff find with match stepping (`Mod+F`, Enter / Shift+Enter) | `DiffSearch` |
 | Commits tab → per-commit diff, `n`/`p` to step; force-push shown as such, orphaned commits struck through | `commitList` · `commitChangelog` · `CommitsAction` |
-| Checks tab: mergeability (`merge-tree`), agent state, per-project CI checks with live output in a sheet | `ChecksTab` · `checks.js` · `CheckOutputSheet` |
-| **LSP peek** — definition / references / hover — from any code surface, resolved in the project's own image | `lsp.js` · `lsp-peek.tsx` · [`lsp-review-spike.md`](./lsp-review-spike.md) |
+| Checks tab: mergeability (`merge-tree`), agent state, per-project CI checks with live output in a sheet | `ChecksTab` · `checks.ts` · `CheckOutputSheet` |
+| **LSP peek** — definition / references / hover — from any code surface, resolved in the project's own image | `lsp.ts` · `lsp-peek.tsx` · [`lsp-review-spike.md`](./lsp-review-spike.md) |
 | **Side questions** — select code anywhere, ask the agent, in a chat that never touches the lifecycle | [`review-view.md`](./review-view.md) §7 · `DeepDiveSheet.tsx` |
 | String **search** over the reviewed tree, and whole-**file** sheets at any revision, all on one stack | [`side-sheets.md`](./side-sheets.md) |
 | Selection → **add to a request** as a fenced snippet with its `path:line-range` | `snippet-request.tsx` |
@@ -204,7 +204,7 @@ This is the part that makes §4 honest. Read it as "do not propose these."
 | `suggest_task` follow-ups, inline on the thread they answer | `TaskSuggestion.tsx` |
 | Cross-request references resolved out of prose, with a hover peek | `request-ref.tsx` · `find_requests` |
 | Per-turn activity trace (tool calls, durations, tokens, cost) + per-task context size | `ActivityPane.tsx` · `task-usage.ts` |
-| Adopt / Merge-to-base / Force apply / Rebase-with-agent / Refresh upstream | `git.js` · `MergeMenu` |
+| Adopt / Merge-to-base / Force apply / Rebase-with-agent / Refresh upstream | `git.ts` · `MergeMenu` |
 
 Several of these have **no equivalent in GitHub or GitLab**: side questions, LSP
 peek inside the review, the search/file/peek sheet stack, snippet→request,
@@ -252,7 +252,7 @@ contract and therefore aren't an agent's to take.
 
 #### A1. There is no "what changed since I last looked"
 
-`prompts.js`'s `review_batch` prompt tells the agent, in as many words, *not* to
+`prompts.ts`'s `review_batch` prompt tells the agent, in as many words, *not* to
 add an "address review" commit but to **rewrite history** so the fix lands inside
 the commit it belongs to. That is the right instruction for the branch that
 eventually gets adopted, and it has a cost we currently make the human pay: after
@@ -397,7 +397,7 @@ image extensions and to files inside the checkout, the same containment
 
 The flagship. Today the agent says "329 tests pass and typecheck is green," and the
 review offers no way to see that. The activity feed is a *summary by construction*:
-`activity.js`'s `distillEvent` truncates a tool command to **160 characters** and a
+`activity.ts`'s `distillEvent` truncates a tool command to **160 characters** and a
 tool **result to 240**, `distillLog` keeps the last **400** items, and
 `readActivityItems` tail-reads at 4 MB. A test summary line usually doesn't survive
 240 characters; a failure certainly doesn't.
@@ -468,7 +468,7 @@ matching our own list of token prefixes. Ruled out:
 Right, and it generalises into a rule worth applying to the whole document:
 **knowledge of somebody else's file format is only allowed to arrive as an
 existing tool**, never as our parser. `scc` is the precedent already in the tree
-(`orchestrator/src/scc.js`, [`complexity-metrics-spike.md`](./complexity-metrics-spike.md)
+(`orchestrator/src/scc.ts`, [`complexity-metrics-spike.md`](./complexity-metrics-spike.md)
 §4.6): one static binary in the base image, run per query as a throwaway
 `podman run --rm` in the project's derived image over a read-only mount, and we
 touch only its own JSON. Both risk rules have such a binary, so the feature
@@ -508,7 +508,7 @@ configurable per project ("these paths are sensitive"), it becomes a contract �
 **⚑ decision**, and explicitly *not* in the first version.
 
 **Cost:** ~2 days, most of it the two binaries in the base image and the
-run-in-a-container plumbing `scc.js` already models.
+run-in-a-container plumbing `scc.ts` already models.
 
 #### B4. Not "did it write a test?" but "what values does the test pin?"
 
@@ -721,7 +721,7 @@ string inside an ordinary comment body.
   small two-side diff against the commented lines), and the composer gets a button
   that pre-fills it with the selected lines. `word-diff.ts` is already there for
   the intra-line rendering.
-- **Agent side:** one clause in `prompts.js`'s `review_batch` prompt — *a
+- **Agent side:** one clause in `prompts.ts`'s `review_batch` prompt — *a
   `suggestion` block is the exact replacement text for the commented line range;
   apply it verbatim unless it's wrong, and say so if it is.* The comment body
   already reaches the agent in `submitReview`'s `comments` text, so no field is
@@ -757,7 +757,7 @@ What a commit genuinely cannot carry, precisely:
    expire. Nothing currently asks the agent for them, and they are the highest-value
    sentences an AI author can write.
 2. **A pointer at code it did not change.** "This works because of a behaviour in
-   `podman.js` I didn't touch — check I read it right" has no commit to live in, by
+   `podman.ts` I didn't touch — check I read it right" has no commit to live in, by
    definition.
 
 Both fit in the **reply the agent already sends**, so the whole remainder is a
@@ -788,7 +788,7 @@ nullable range. **Confirm convention.**" It has been waiting for a reason to be
 decided; this is the reason, and it's needed for humans as much as for agents ("this
 whole file is scaffolding, skim it").
 
-What the schema forces (`orchestrator/src/db.js`): `thread` has
+What the schema forces (`orchestrator/src/db.ts`): `thread` has
 `anchor_commit TEXT NOT NULL`, `anchor_file TEXT NOT NULL`, `anchor_side TEXT NOT
 NULL`, `anchor_line INTEGER NOT NULL`. So the three granularities are:
 
@@ -799,7 +799,7 @@ NULL`, `anchor_line INTEGER NOT NULL`. So the three granularities are:
 | **commit** | commit only | two sentinels (`anchor_file = ''` too) |
 
 Relaxing those `NOT NULL`s properly means a table rebuild, and every migration in
-`db.js` so far is `ALTER TABLE ADD COLUMN` plus data backfills — no rebuild has ever
+`db.ts` so far is `ALTER TABLE ADD COLUMN` plus data backfills — no rebuild has ever
 happened there. So the sentinel is the cheaper convention, and the honest cost is
 that every reader must check for it: `threadsByLine`, the diff's per-line render,
 `reanchorThreads`/`migrateLine` (a file anchor follows renames but must not migrate
@@ -835,7 +835,7 @@ comment surface another 1–2.
 
 > **Decided and built** — against this section's own recommendation, and rightly:
 > the anchor is **NULLable**, not sentinelled (`anchor_line` NULL is file-level,
-> `anchor_file` NULL too is commit-level), which cost `db.js` the table rebuild
+> `anchor_file` NULL too is commit-level), which cost `db.ts` the table rebuild
 > argued away above. A sentinel would have every reader that forgets the check
 > render silently on a line that doesn't exist; a NULL makes the same omission a
 > visible blank. Agent notes are the same card as a human's with an author tag,
@@ -927,7 +927,7 @@ told line 100.
 Fix: send `display_line` when set (falling back to `anchor_line`), and for a thread
 whose status is `outdated` say so and name `anchor_commit` instead of quoting a
 number that no longer means anything. Roughly three lines in
-`orchestrator.js`. Suggested as its own request rather than folded into this
+`orchestrator.ts`. Suggested as its own request rather than folded into this
 doc-only branch.
 
 Worth noting the same call site is the natural home for a cheap improvement: the
@@ -1082,7 +1082,7 @@ Every behavioural claim about Greenhouse was read out of the source at `1e43e3f`
 (this branch's base) or reproduced; nothing was taken from the design docs where
 they could disagree with the code ([`CLAUDE.md`](../CLAUDE.md)'s rule).
 
-- **Diff options** — `git.js` `structuredDiff`: literally
+- **Diff options** — `git.ts` `structuredDiff`: literally
   `git diff --no-color -U3 <base>...<head>`; no `-w`, no rename/copy flags beyond
   git's own defaults. `parseDiff` handles `new file` / `deleted file` /
   `rename from|to` / `\ No newline`, and has **no branch** for
@@ -1095,10 +1095,10 @@ they could disagree with the code ([`CLAUDE.md`](../CLAUDE.md)'s rule).
   former shape and reads `task.base_branch` only — `task.tip` appears in task
   create/update, the clone fork point and the container env, nowhere in the review
   path.
-- **Truncation (B1)** — `activity.js`: `truncate(input.command, 160)`,
+- **Truncation (B1)** — `activity.ts`: `truncate(input.command, 160)`,
   `truncate(txt, 240)` for tool results, `truncate(ev.result, 240)`,
   `distillLog(..., limit = 400)`; `ACTIVITY_TAIL_BYTES = 4 MB` in
-  `orchestrator.js`. `readActivityItems` prefers `activity.jsonl` and falls back to
+  `orchestrator.ts`. `readActivityItems` prefers `activity.jsonl` and falls back to
   the newest `turn-*.stream.jsonl` — which is where the untruncated record lives.
 - **Previous head (A1)** — `applySignal`'s `submit_for_review` captures
   `prevHead`, calls `commitChangelog(repo, baseSha, prevHead, head)` and stores

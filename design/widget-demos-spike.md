@@ -245,7 +245,7 @@ Something in the register of the existing `serve_preview` description:
 > columns, no app chrome. If what you want to show does not fit, that is the
 > signal to use `serve_preview` instead, not to add scrollbars.
 
-**The prompt's artifact ladder gains a rung.** `orchestrator/src/prompts.js`
+**The prompt's artifact ladder gains a rung.** `orchestrator/src/prompts.ts`
 already tells the agent to pick the smallest artifact that answers the question
 (screenshot → gif → clip → live demo). A widget slots in *between the clip and
 the live demo*: "interactive, but small enough to live in a comment". Without
@@ -341,7 +341,7 @@ Sketch, not a decision — the sizes are the point:
   became a drawing. The tool is better: a widget is a *card in the submission*,
   like a preview, not an inline element, and a tool call gives it a label and a
   place to put a height without inventing Markdown syntax.
-- **Orchestrator**: one pass in `attachments.js` (a `widget` bucket beside
+- **Orchestrator**: one pass in `attachments.ts` (a `widget` bucket beside
   `img`/`media`/`file`), in-container validation (absolute path, `.html`, real
   file, ≤ 2 MB), and a row per widget if it is a tool rather than a link.
 - **App**: the `widget:` scheme in `main/index.ts` (~20 lines, next to
@@ -415,11 +415,11 @@ a clamp**. What that turned into:
 | Seam | What shipped |
 | --- | --- |
 | Contract | `serve_widget(label, bundle, height?)`, non-terminal. **Superseded**: a widget is a Markdown attachment now, `![label](widget:/tmp/x.html?height=380)` ([`mcp-contract.md`](./mcp-contract.md) §7 "Widget bundles", and [`widget-attachment-spike.md`](./widget-attachment-spike.md) for why). Pre-validation is unchanged in substance: absolute path, `.html`, real file, ≤ 2 MB — plus the two mistakes the form invites, a *directory* and a bare `.js` bundle, each named in the error. |
-| Copy-out | `extractWidget` (`attachments.js`), its own `attachment://widget/{uuid}.html` bucket and its own 2 MB ceiling. A copy-out failure yields null and the row is dropped, rather than storing a container path that means nothing host-side. **Amended**: the bucket and the ceiling are unchanged, but the copy-out is a branch of `extractAttachments` now, and a failure leaves the same `(attachment error: …)` text every other kind leaves. |
-| Storage | a `widget` table beside `preview` (`db.js`), linked to the turn so it renders under the message that ended it — a submission, or the question an `ask_human` turn ended on, since a widget is as often what the agent is *asking about* as what it is delivering. Height clamped to 180–420 host-side, not trusted. **Superseded**: the reference lives in the message body itself, so it renders where it was written, needs no turn link at all, and is reclaimed by the same text scan every other attachment is; the table is dropped on launch and its rows carried into their messages. The clamp survives, on the stored URL's query. |
+| Copy-out | `extractWidget` (`attachments.ts`), its own `attachment://widget/{uuid}.html` bucket and its own 2 MB ceiling. A copy-out failure yields null and the row is dropped, rather than storing a container path that means nothing host-side. **Amended**: the bucket and the ceiling are unchanged, but the copy-out is a branch of `extractAttachments` now, and a failure leaves the same `(attachment error: …)` text every other kind leaves. |
+| Storage | a `widget` table beside `preview` (`db.ts`), linked to the turn so it renders under the message that ended it — a submission, or the question an `ask_human` turn ended on, since a widget is as often what the agent is *asking about* as what it is delivering. Height clamped to 180–420 host-side, not trusted. **Superseded**: the reference lives in the message body itself, so it renders where it was written, needs no turn link at all, and is reclaimed by the same text scan every other attachment is; the table is dropped on launch and its rows carried into their messages. The clamp survives, on the stored URL's query. |
 | Delivery | a second privileged scheme, `widget://{uuid}/index.html`, served by `protocol.handle` out of the same store with `WIDGET_CSP` as a response header (`app/src/main/`). The uuid is the *hostname*, so each widget is its own origin. `frame-src widget:` added to the renderer CSP. |
 | Frame | `WidgetCard.tsx`: `sandbox="allow-scripts"` (nothing else), `allow=""`, lazily mounted 400 px before it scrolls into view, under a caption strip that says "widget". Unchanged by the move to an attachment, except that it is portalled into a placeholder in the message rather than rendered in a strip below it. |
-| Prompt | a rung between the clip and the live demo (`prompts.js`), and the box stated in the tool's own description — which is where an agent actually reads it. **Amended**: stated in every attaching field's own description now, since there is no tool to hang it on. |
+| Prompt | a rung between the clip and the live demo (`prompts.ts`), and the box stated in the tool's own description — which is where an agent actually reads it. **Amended**: stated in every attaching field's own description now, since there is no tool to hang it on. |
 
 Three things worth recording that the spike didn't predict:
 
@@ -442,7 +442,7 @@ Three things worth recording that the spike didn't predict:
 
 - **"828 × 300" read as a fixed size, because that is how it was written.** Both
   places an agent meets the box — the tool description's headline and the
-  `prompts.js` rung — led with a single pair of numbers, and the clamp only
+  `prompts.ts` rung — led with a single pair of numbers, and the clamp only
   appeared in the `height` parameter's own description. In the six widgets built
   since, three took the default 300 and three asked for 320: nobody went near
   either end of 180-420. Both places now say the width is the fixed one and the

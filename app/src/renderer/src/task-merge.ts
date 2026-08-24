@@ -6,7 +6,7 @@ import type { Task, TaskUpdate } from './env';
 // Together they're most of a row's bytes and neither moves when an agent commits
 // or a lifecycle advances, so the event is a *partial* row that we merge into the
 // one we already hold. (The activity snapshot used to be a third such field; it
-// no longer reaches us on the row at all — see appTaskRow in orchestrator.js.)
+// no longer reaches us on the row at all — see appTaskRow in orchestrator.ts.)
 //
 // Each is also only sent for the one lifecycle whose surface reads it — the draft
 // editor's request text, the legacy clarify fallback's payload (appTaskRow's

@@ -26,7 +26,7 @@
   <!-- ============ participants ============ -->
   <rect x="36" y="90" width="212" height="48" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
   <text x="52" y="110" class="who">Orchestrator server</text>
-  <text x="52" y="126" class="where">system node · orchestrator/bin/server.js</text>
+  <text x="52" y="126" class="where">system node · orchestrator/bin/server.ts</text>
 
   <rect x="330" y="90" width="212" height="48" rx="8" fill="#faf6ee" stroke="#a5563f" stroke-width="1.6" stroke-dasharray="1 0"/>
   <text x="346" y="110" class="who">Diagnostics store</text>
@@ -50,7 +50,7 @@
   <text x="26" y="176" class="step">1</text>
   <line x1="142" y1="182" x2="726" y2="182" stroke="#5b6472" stroke-width="1.4" marker-end="url(#arrow)"/>
   <text x="152" y="176" class="mono">stderr: mem tick / mem pressure — pid, rss, heapUsed, % of V8 limit</text>
-  <text x="152" y="200" class="note">one line a minute, plus one per 10% band above 60% (src/mem-log.js)</text>
+  <text x="152" y="200" class="note">one line a minute, plus one per 10% band above 60% (src/mem-log.ts)</text>
   <rect x="744" y="164" width="330" height="40" rx="6" fill="#f2f6fa" stroke="#b9cde3" stroke-width="1.2"/>
   <text x="756" y="181" class="note">forwarded verbatim to our own stderr, and</text>
   <text x="756" y="196" class="note">the last 60 lines kept for the report below</text>

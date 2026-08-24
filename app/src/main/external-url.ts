@@ -25,7 +25,7 @@ export function isAllowedExternalUrl(url: string, githubHosts: ReadonlySet<strin
 
 // The loopback origin one of those previews lives at, or null for anything else.
 //
-// Host ports come from one recycled pool (orchestrator.js's reserveHostPorts
+// Host ports come from one recycled pool (orchestrator.ts's reserveHostPorts
 // packs them from 20000 up and hands a freed one to whoever asks next), so
 // `http://127.0.0.1:<port>` is an origin that different requests, revisions and
 // projects take turns at, while Chromium keys its HTTP cache, its storage and

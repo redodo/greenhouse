@@ -1695,7 +1695,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   );
 
   // Persist which project is open — the one part of "the opened page" that
-  // isn't any single task/project's own data (see settings.js; the page within
+  // isn't any single task/project's own data (see settings.ts; the page within
   // the project is project.last_selected_page) — gated
   // on settingsLoaded so this doesn't overwrite the persisted values with
   // pre-load defaults while the startup fetch above is still in flight.

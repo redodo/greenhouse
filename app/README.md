@@ -26,7 +26,8 @@ ships). Main ↔ orchestrator speak newline-JSON over stdio
 
 - **Bun** installed — package manager + tooling runtime (see toolchain note).
 - System `node` on PATH — runs the orchestrator server (`node:sqlite`; spawned
-  with `--experimental-sqlite`, so Node 22.5+ or newer works).
+  with `--experimental-sqlite`). Node **22.18+**: the server is TypeScript that
+  nothing compiles, and 22.18 is where node started stripping types by default.
 - A Claude subscription token — set it **in-app** under Configuration →
   **Claude login** (see below), or drop it at `~/.greenhouse/oauth-token`
   (`~/.adoption/oauth-token` still works if that's where your data already lives).
@@ -117,6 +118,10 @@ The gesture is reviewable headlessly, real bundle and all, with
   auditor, and its runtime loads the Rollup binary fine. So the **app tooling
   runs under Bun** while the **orchestrator server still runs under system
   `node`** (Bun doesn't implement `node:sqlite`). No Node-version juggling.
+  Both halves are TypeScript, and each is TypeScript in its own way: the app is
+  bundled by electron-vite, while the orchestrator is never compiled at all —
+  node strips its types and runs the source, so the path spawned below is
+  `../orchestrator/bin/server.ts` itself.
 - **Electron's binary is ours to download.** `electron` on npm is a ~1MB package
   that fetches its ~120MB platform binary separately, and **electron 42.0.0
   removed the `postinstall` script** that used to do it (replaced by an
@@ -156,7 +161,7 @@ The gesture is reviewable headlessly, real bundle and all, with
 Creating a task needs a **host repo `.git` path** (absolute), e.g.
 `/home/you/project/.git`. Data persists in `~/.greenhouse/` — or `~/.adoption/`
 if that directory already exists and `~/.greenhouse/` doesn't (see
-`orchestrator/src/config.js`'s `resolveHomeDir`) — shared with the
+`orchestrator/src/config.ts`'s `resolveHomeDir`) — shared with the
 orchestrator CLI demo.
 
 ## Build (no display needed — bundles main/preload/renderer)
@@ -621,7 +626,7 @@ rather than rendering as backwards text. `HARNESS_MODE=light` is worth a second
 run: the ramp is `color-mix`ed from `--accent`, so light mode is where it can go
 wrong.
 Its numbers aren't fixtures: the script runs the orchestrator's own `scc` wrapper
-(`orchestrator/src/scc.js`) over this repo and feeds the result in as the IPC
+(`orchestrator/src/scc.ts`) over this repo and feeds the result in as the IPC
 calls the components make — through that wrapper's host escape hatch (`{ host:
 true }`), since there's no project image to count in here, so it needs `scc` on
 PATH even though the app itself doesn't. It also
@@ -761,7 +766,7 @@ counter. A phase is `name` or `name:n` (pointer samples per frame; for `click`,
 which file to click inside). Unlike the others it has no reimplemented "old"
 phase: every phase drives production, so before/after is two runs across the
 change. Its stubbed `lspQuery` answers by *extension*, the way
-`orchestrator/src/lsp.js` does: what a stub resolves decides which branches of
+`orchestrator/src/lsp.ts` does: what a stub resolves decides which branches of
 the code under test are hot, and answering `ok` for everything once cost this
 harness a finding. `design/review-pointer-perf.md` has the numbers, the real
 DevTools trace they were checked against, and what came of them.
@@ -825,7 +830,7 @@ bash scripts/check-preview-origin.sh    # needs podman; ~30s
 
 Every live demo and Live Revision is framed at `http://127.0.0.1:<host port>`,
 and those ports come from one recycled pool (`reserveHostPorts` in
-`orchestrator/src/orchestrator.js`) — so one origin is shared by revisions of
+`orchestrator/src/orchestrator.ts`) — so one origin is shared by revisions of
 different projects, one after another, while Chromium keys its HTTP cache, its
 storage and its service workers on exactly that string. A frame that just loads
 the URL therefore shows whichever app held the port before, out of the cache,

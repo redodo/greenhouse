@@ -6,7 +6,7 @@ import CodebaseTree from './CodebaseTree';
 import type { MetricId } from './codebase-metrics';
 
 // The Codebase tree's per-row numbers: they come from `codebaseLoc` (one `scc`
-// run for the whole tree, orchestrator/src/scc.js), directories show the sum of
+// run for the whole tree, orchestrator/src/scc.ts), directories show the sum of
 // everything beneath them, the row shows whichever statistic the sidebar's
 // dropdown selected, and hovering reveals all of them at once. The tree must
 // also survive having no numbers at all — they arrive in a second request that

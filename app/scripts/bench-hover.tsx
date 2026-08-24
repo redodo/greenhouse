@@ -168,7 +168,7 @@ installStubApi({
   onEvent: () => () => {},
   lspQuery: async (_s, p) => {
     lspCalls++;
-    // Answer by *extension*, the way orchestrator/src/lsp.js does: a file type
+    // Answer by *extension*, the way orchestrator/src/lsp.ts does: a file type
     // the project configures no server for is refused synchronously, before
     // anything launches, with `no-server`. Answering `ok` for everything (which
     // this stub used to) is not a simplification but a different program: it

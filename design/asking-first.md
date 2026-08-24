@@ -61,7 +61,7 @@ about the request made that path worse.
 
 ## The rule
 
-`orchestrator/src/prompts.js` (`reason='initial'`) now says it, so it reaches
+`orchestrator/src/prompts.ts` (`reason='initial'`) now says it, so it reaches
 every project's agents and not just this repo's:
 
 - A request phrased as a question wants the answer, not a mechanism. If nothing

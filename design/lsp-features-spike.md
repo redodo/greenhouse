@@ -14,14 +14,14 @@ current engine and overlay code, and how it should be sequenced.
 
 ## Where we actually are today
 
-The engine (`orchestrator/src/lsp.js`, `LspManager`) runs one real language
+The engine (`orchestrator/src/lsp.ts`, `LspManager`) runs one real language
 server per `(repo, revision)` source — a task's reviewed clone or the Codebase
 tab's selected revision — in a dedicated read-only container, exactly as
 [`lsp-review-spike.md`](./lsp-review-spike.md) designed and [`code-rendering-spike.md`](./code-rendering-spike.md)'s grand refactor
 generalized. But it answers exactly **three** requests today: `query()`
-(`lsp.js:624-665`) switches on `kind: 'definition' | 'references' | 'hover'`,
+(`lsp.ts:624-665`) switches on `kind: 'definition' | 'references' | 'hover'`,
 and the `initialize` call only ever declares client capabilities for those
-three (`lsp.js:411-425`):
+three (`lsp.ts:411-425`):
 
 ```js
 capabilities: {
@@ -63,7 +63,7 @@ Two things about the current shape matter for every feature below:
    contained addition (not a new mechanism), but a second call site every time,
    not "just pass `marks`."
 3. **The `InitializeResult` is discarded.** `_ensureSession` awaits the
-   `initialize` request only to sequence `initialized` (`lsp.js:412-425`); the
+   `initialize` request only to sequence `initialized` (`lsp.ts:412-425`); the
    server's advertised `capabilities` (which optional requests it actually
    supports, a `semanticTokensProvider.legend`, a `diagnosticProvider` mode)
    are never kept. Every feature below that isn't in the current trio needs
@@ -90,7 +90,7 @@ regardless of how many identifiers it contains — so the right design is:
   file switch, a diff file scrolling into place — not when the user clicks
   anything.
 - **Cache the result per `(source, file)`**, the same way `LspManager` already
-  caches sessions/containers per source (`lsp.js:274-282`), so re-rendering
+  caches sessions/containers per source (`lsp.ts:274-282`), so re-rendering
   the same file doesn't refire the request.
 - **Feed the result straight into `CodeView`'s props.** `semanticTokens`
   becomes more `marks` (Tier 2 below); `documentSymbol` becomes the outline /
@@ -110,10 +110,10 @@ their answer into the tooltip that gesture already opens.
 
 **Session warm-up still matters for the click-triggered features.** The one
 prefetchable thing about `definition`/`references`/`hover` isn't the answer —
-it's the *session*. `_ensureOpen` (`lsp.js:445-454`) only calls `didOpen` for a
+it's the *session*. `_ensureOpen` (`lsp.ts:445-454`) only calls `didOpen` for a
 file the first time it's queried, so today's first click on any file pays a
 cold `didOpen` plus, on a cold `tsserver`, the project-load race
-`_resolveInitialDefinition` already retries around (`lsp.js:504-519`). Calling
+`_resolveInitialDefinition` already retries around (`lsp.ts:504-519`). Calling
 `didOpen` for every file in the diff eagerly, at review-open, removes that
 first-click tax without pretending to prefetch the un-prefetchable per-token
 answers themselves.
@@ -166,11 +166,11 @@ every diff file's session removes this feature's first-click latency too).
 | `textDocument/semanticTokens/full` | resolved-symbol coloring (param vs. local vs. type vs. namespace) layered over hljs's lexical tokens | needs the `legend` from `initialize`'s result (see prerequisite above) + delta-decoding the flat integer array | extra `marks`-like class layer, one per token — more marks than `documentHighlight` but same mechanism |
 
 **Diagnostics is the one item on this whole list that isn't just "add a
-`kind`."** `LspClient._onData` (`lsp.js:191-223`) only ever resolves a pending
-request keyed by `msg.id` (`lsp.js:215`); anything without a matching pending
+`kind`."** `LspClient._onData` (`lsp.ts:191-223`) only ever resolves a pending
+request keyed by `msg.id` (`lsp.ts:215`); anything without a matching pending
 `id` — which is exactly what a server-pushed `textDocument/publishDiagnostics`
 notification is — falls through and is silently dropped today (the comment at
-`lsp.js:220-221` even names it: *"Server-initiated requests… are ignored"*).
+`lsp.ts:220-221` even names it: *"Server-initiated requests… are ignored"*).
 So [`code-rendering-spike.md`](./code-rendering-spike.md)'s claim that "the servers we run already
 `publishDiagnostics`; we just drop them" is accurate, but "just" is doing work:
 (Partly moved since: `LspClient` now *answers* server→client **requests** and
@@ -185,7 +185,7 @@ request to await), and (c) `query()` serving `kind: 'diagnostics'` from that
 cache rather than round-tripping to the server. LSP 3.17 also defines a
 **pull** model (`textDocument/diagnostic`, request/response, fits the existing
 `query()` shape exactly with zero notification plumbing) — but support for it
-is uneven across the servers we bundle (`config.js:66-72`: TS, Python, Go,
+is uneven across the servers we bundle (`config.ts:66-72`: TS, Python, Go,
 Rust), so it can only be an opt-in fast path gated on the server's advertised
 `diagnosticProvider` capability (the same capability-capture prerequisite every
 Tier-2/3 item needs), with push-plus-cache as the universal fallback every
@@ -273,8 +273,8 @@ always-visible — which turns out to change more than the trigger.)*
 
 | Request | What it adds | Cost, shown on hover |
 |---|---|---|
-| `textDocument/inlayHint` | inferred param names / types (e.g. hovering the `3` in `foo(3)` shows "count: number") | folds into the `hoverText` the tooltip already renders (`lsp.js:136-142`) — no injected virtual text, no new primitive. Query a small range around the hovered position, not the whole visible range. |
-| a references count (the useful slice of `textDocument/codeLens`) | "12 references" surfaced when hovering the symbol, not as a permanent inline annotation | reuses the `references` request already shipped (`lsp.js:657-660`) — the count is just `locations.length` from that same query, fired on hover instead of gated behind a click |
+| `textDocument/inlayHint` | inferred param names / types (e.g. hovering the `3` in `foo(3)` shows "count: number") | folds into the `hoverText` the tooltip already renders (`lsp.ts:136-142`) — no injected virtual text, no new primitive. Query a small range around the hovered position, not the whole visible range. |
+| a references count (the useful slice of `textDocument/codeLens`) | "12 references" surfaced when hovering the symbol, not as a permanent inline annotation | reuses the `references` request already shipped (`lsp.ts:657-660`) — the count is just `locations.length` from that same query, fired on hover instead of gated behind a click |
 
 Both were first sketched below (Tier 3) as VS Code's always-visible versions —
 inline virtual text after every parameter, a permanent lens above every
@@ -302,7 +302,7 @@ alongside the Tier 2 items above, not gated behind any Tier 3 UI investment.
 |---|---|---|
 | `workspace/symbol` | fuzzy "go to symbol by name" across the whole indexed tree | no per-line overlay at all — needs a command-palette-style search UI that doesn't exist yet. Complements, doesn't replace, the existing ripgrep `searchCodebase` (text vs. symbol search are different questions). |
 | `textDocument/prepareCallHierarchy` + `callHierarchy/incoming\|outgoingCalls` | "who calls this" / "what does this call," as a directed graph | needs a tree/graph view; the value (tracing an agent's refactor through its callers) is real but this is the most speculative build on the list |
-| `textDocument/documentLink` | clickable links for things like import specifiers | largely subsumed by "click identifier → go to definition," which already resolves import targets (`_followToSource`, `lsp.js:463-493`). Low value here specifically. |
+| `textDocument/documentLink` | clickable links for things like import specifiers | largely subsumed by "click identifier → go to definition," which already resolves import targets (`_followToSource`, `lsp.ts:463-493`). Low value here specifically. |
 | `textDocument/documentColor` | inline swatches for literal color values | real in a CSS/design-heavy repo, niche for a general code-review tool. Cheap if ever prioritized, but not close to the top. |
 
 ### Explicitly out of scope, and why
@@ -323,7 +323,7 @@ completion, refactors/quick-fixes" as out of scope for the same reason.
 
 Almost everything above Tier 1 needs one small, one-time change: keep the
 `InitializeResult` the server returns instead of discarding it
-(`lsp.js:412-425`), stashed on the `session` object next to `client`. That's
+(`lsp.ts:412-425`), stashed on the `session` object next to `client`. That's
 what lets `query()` check `capabilities.documentSymbolProvider`,
 `capabilities.semanticTokensProvider.legend`, `capabilities.diagnosticProvider`
 before firing a request the server never advertised — matching

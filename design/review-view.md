@@ -123,7 +123,7 @@ commit-level thread ignores `anchor_side` (there is no old/new side to a whole
 commit); a file-level one keeps it.
 
 Dropping the `NOT NULL` cost the schema its first **table rebuild**
-(`migrateThreadNullableAnchor` in `db.js` — SQLite can't relax a constraint with
+(`migrateThreadNullableAnchor` in `db.ts` — SQLite can't relax a constraint with
 `ALTER TABLE`); every other migration there is still an added column.
 
 Migration (§5) follows the anchor's granularity:
@@ -362,7 +362,7 @@ even touch, reached by following a definition three peeks deep). Overloading
 `thread` would have meant a second, statusless species of thread leaking into
 the review's pending-comments count and the agent's review-batch prompt.
 
-**Schema.** Two tables (`orchestrator/src/db.js`):
+**Schema.** Two tables (`orchestrator/src/db.ts`):
 
 ```jsonc
 side_question {
@@ -436,7 +436,7 @@ this reads better as a nullish check:
 
 It is deliberately **not** a protocol field. The block travels to the agent
 inside the comment text `submitReview` already batches (§4), so nothing new is on
-the wire, and no `apply` button is needed: one clause in `prompts.js`'s
+the wire, and no `apply` button is needed: one clause in `prompts.ts`'s
 `review_batch` turn asks the agent to apply the block verbatim unless it's wrong
 (and to say so if it is), which it does on the same turn it replies. The
 structured version — a real suggestion payload with an anchor of its own — stays

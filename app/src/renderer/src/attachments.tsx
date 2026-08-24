@@ -51,7 +51,7 @@ export function filesFrom(list: DataTransferItemList | FileList | null | undefin
 }
 
 // A regular file is stored verbatim (no downscale), so cap it — matches the
-// orchestrator's copy-out ceiling (attachments.js MAX_BYTES).
+// orchestrator's copy-out ceiling (attachments.ts MAX_BYTES).
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
 // `name` present → a regular file (rendered as a filename chip, no preview);

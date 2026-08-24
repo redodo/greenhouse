@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Headless before/after capture of the GitHub PRs list for a repo that merges a
 # lot: the same stub `gh` answers both, and the real orchestrator
-# (orchestrator/src/github.js `listPullRequests`) produces the "after" list, so
+# (orchestrator/src/github.ts `listPullRequests`) produces the "after" list, so
 # what the sidebar paints is a real answer rather than a hand-written one.
 #
 # "Before" is that same answer cut to the newest `limit` rows across every state,
@@ -56,7 +56,7 @@ SH
 chmod +x "$FIX/gh"
 
 PATH="$FIX:$PATH" node --input-type=module <<EOF
-import { listPullRequests } from '../orchestrator/src/github.js';
+import { listPullRequests } from '../orchestrator/src/github.ts';
 import fs from 'node:fs';
 const repo = { host: 'github.com', owner: 'acme', repo: 'widgets', slug: 'github.com/acme/widgets' };
 const { prs, hasMore, error } = await listPullRequests({ repo, limit: 50 });

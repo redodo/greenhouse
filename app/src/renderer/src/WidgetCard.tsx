@@ -37,7 +37,7 @@ import React, { useEffect, useRef, useState } from 'react';
 const WIDGET_SANDBOX = 'allow-scripts';
 
 // The range a conversation card can give a frame, mirrored from the host's own
-// clamp (orchestrator/src/attachments.js). Applied again here because what
+// clamp (orchestrator/src/attachments.ts). Applied again here because what
 // arrives is a URL in a message body rather than a validated column.
 const HEIGHT_MIN = 180;
 const HEIGHT_MAX = 420;

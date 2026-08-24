@@ -6,7 +6,7 @@ import Backdrop from './backdrop';
 // Opened from ProjectSettingsModal's "Local configuration…" button. Lets the human
 // keep this project's `.greenhouse/` files *without committing them to the repo*
 // (design/configuration.md §1's "Project — developer" scope, implemented in
-// orchestrator/src/project-config.js).
+// orchestrator/src/project-config.ts).
 //
 // The case this exists for: a repo you review but don't own — someone else's, or
 // your team's before it's onboarded onto Greenhouse. Without it, such a project

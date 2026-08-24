@@ -7,7 +7,7 @@
 //
 // The payloads are not written by hand: scripts/commit-changelog-seed.mjs builds
 // a real git repo where base advances under a task branch, rebases the branch
-// onto it, and asks orchestrator/src/git.js for both listings; the capture script
+// onto it, and asks orchestrator/src/git.ts for both listings; the capture script
 // injects that JSON as __CHANGELOG__ at bundle time.
 import React from 'react';
 import { createRoot } from 'react-dom/client';

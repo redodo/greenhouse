@@ -59,8 +59,8 @@ diagram above is the same list; this is the version with the file names in it.
 | 1 | build | the agent's own toolchain writes one self-contained `.html` |
 | 2 | reference | `serve_widget(label, bundle, height?)` |
 | 3 | pre-validate, in container | `validateServeWidget` (`mcp-server/server.js`) |
-| 4 | copy out, host-side at signal time | `extractWidget` → `storeContainerFile` (`attachments.js`) |
-| 5 | persist | a `widget` row (`db.js`), keyed to the turn |
+| 4 | copy out, host-side at signal time | `extractWidget` → `storeContainerFile` (`attachments.ts`) |
+| 5 | persist | a `widget` row (`db.ts`), keyed to the turn |
 | 6 | render | `WidgetStrip` under the message card (`RequestDetail.tsx`) |
 | 7 | frame | `widget://{uuid}/index.html?theme=…` (`main/attachment-store.ts`, `WidgetCard.tsx`) |
 
@@ -128,7 +128,7 @@ and a reference is not, which is §6.
 **No.** Three reasons, in increasing order of weight.
 
 **The extension is already the discriminator, five times over.** Neither the
-in-container validator nor `attachments.js` looks at anything else. Both are a
+in-container validator nor `attachments.ts` looks at anything else. Both are a
 chain of extension tests: `.cast` before `.webm|.mp3|.wav` before the image
 table, in the image pass; `.excalidraw` before clips before `.md`, in the link
 pass. Adding `.html` to that chain is the same edit that added each of the others,
@@ -225,7 +225,7 @@ Three answers, and one of them overturns §3.
 Markdown one. The tool, the `widget` table, `WidgetStrip`, the table's entry in
 `ATTACHMENT_REF_COLUMNS` and its `DELETE` in `deleteTask` are all gone, and a
 pre-existing row is carried into the body of the message it was already rendering
-under rather than being left behind (`db.js`'s `migrateWidgetRowsIntoMessages`).
+under rather than being left behind (`db.ts`'s `migrateWidgetRowsIntoMessages`).
 This is the version that collects the store-lifetime win in §2: a reference in a
 message body is reclaimed by the text scan every other attachment is reclaimed
 by, so there is no second list to keep in step.

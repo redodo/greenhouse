@@ -86,7 +86,7 @@ localhost bind (the port never answers) and says so.
 
 ## 3. Storage & rendering
 
-- One row per variant in the `preview` table (`db.js`), linked to the task and
+- One row per variant in the `preview` table (`db.ts`), linked to the task and
   the `turn_id` of the submission it preceded. The poster is copied out of the
   container into the attachments store and rewritten to an `attachment://` URL
   in `applySignal` **before storage** (`extractPoster`, same seam as screenshot
@@ -105,7 +105,7 @@ localhost bind (the port never answers) and says so.
 
 ---
 
-## 4. Launch / stop (`orchestrator.js`)
+## 4. Launch / stop (`orchestrator.ts`)
 
 - `launchPreview({taskId, previewId})`: refuse if the task was adopted/merged
   (container gone); bring the container up if frozen (**never** execs `claude`);

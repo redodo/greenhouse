@@ -125,24 +125,24 @@ ranges") could be one shared primitive with one colour, and isn't.
 Also note the diff find widget is **literal, case-insensitive substring only** —
 no regex, case, or whole-word toggles (`collectMatches`, `ReviewView.tsx:1796`);
 codebase search is ripgrep in `--fixed-strings --smart-case` mode
-(`git.js:434`), so also no regex. (VS Code parity gap, Part III.)
+(`git.ts:434`), so also no regex. (VS Code parity gap, Part III.)
 
 ### LSP: powerful, but wired into exactly one surface
 
-The engine ([`lsp-review-spike.md`](./lsp-review-spike.md), `orchestrator/src/lsp.js`) is real and careful:
+The engine ([`lsp-review-spike.md`](./lsp-review-spike.md), `orchestrator/src/lsp.ts`) is real and careful:
 `LspManager` runs a language server **per task** in a **dedicated read-only
-container** mounting the clone at `head_commit` (`lsp.js:296-337`), because it is
+container** mounting the clone at `head_commit` (`lsp.ts:296-337`), because it is
 indexing **agent-authored, untrusted** code (running a language server *is*
 arbitrary code execution — the whole reason for the container). A host mode
 exists but is gated behind `GREENHOUSE_LSP_HOST` for trusted use only. It even
 traces definitions through import/re-export chains (`_followToSource`,
-`lsp.js:446`) and rides out the cold-`tsserver` "echoes your position" race
-(`_resolveInitialDefinition`, `lsp.js:487`). Registry: whatever a repo declares in
+`lsp.ts:446`) and rides out the cold-`tsserver` "echoes your position" race
+(`_resolveInitialDefinition`, `lsp.ts:487`). Registry: whatever a repo declares in
 its `.greenhouse/lsp.json` — command *and* extensions, since Greenhouse ships
 neither.
 
 But it answers only **three** requests — `definition`, `references`, `hover`
-(`lsp.js:399-405,623-642`) — and the client (`lsp-peek.tsx`) is attached to
+(`lsp.ts:399-405,623-642`) — and the client (`lsp-peek.tsx`) is attached to
 exactly **one** place: the diff's `.linetext` span, in both unified and split,
 **RIGHT-side only** (`ReviewView.tsx:1246,1251` — "v1: RIGHT side only", because
 only `head_commit` is checked out in the clone). It is **not** available in:
@@ -157,20 +157,20 @@ slice of its code surfaces. That is the harmonization headline.
 ### The backend: two trees, two read APIs, one indexing mismatch
 
 Cross-availability runs into three concrete backend facts (see the orchestrator
-map in `lsp.js`/`git.js`/`orchestrator.js`):
+map in `lsp.ts`/`git.ts`/`orchestrator.ts`):
 
 1. **Two different trees.** `readCodebaseFile`/`searchCodebase` read the
-   **project's host working tree** (live, uncommitted edits, `orchestrator.js:541,563`);
+   **project's host working tree** (live, uncommitted edits, `orchestrator.ts:541,563`);
    `readSourceFile` and the LSP read the **task clone at `head_commit`**
-   (`orchestrator.js:905`, `lsp.js:2-4`). The Codebase browser and the review are
+   (`orchestrator.ts:905`, `lsp.ts:2-4`). The Codebase browser and the review are
    literally looking at different code.
 2. **Two read APIs with non-overlapping guarantees.** `readCodebaseFile` returns
-   `CodebaseFile` with 2 MiB + binary guards (`orchestrator.js:88`); `readSourceFile`
+   `CodebaseFile` with 2 MiB + binary guards (`orchestrator.ts:88`); `readSourceFile`
    returns `{content|lines, totalLines}` with **no** size/binary guard. A shared
    viewer would have to reconcile these.
 3. **Indexing mismatch.** Diff line numbers, search `line`, and LSP *output* are
    1-based; LSP *input* `line`/`character` are 0-based (LSP-native,
-   `orchestrator.js:897`). Any "peek definition at this search hit" path crosses
+   `orchestrator.ts:897`). Any "peek definition at this search hit" path crosses
    that boundary and is an off-by-one waiting to happen. A shared code-location
    type would remove the hazard.
 
@@ -352,7 +352,7 @@ language server provides — which is striking because *we already run one*.
 
 1. **We pay for a language server and surface ~30% of it.** Diagnostics,
    semantic tokens, `documentSymbol`, `documentHighlight`, `inlayHint` are all
-   answered by the servers we *already launch per review* (`lsp.js`), and each is
+   answered by the servers we *already launch per review* (`lsp.ts`), and each is
    the kind of "usually-right isn't good enough, use the real thing" capability
    the LSP spike argued for. Once `<CodeView>` has an overlay model, these are
    incremental requests + decoration layers, not new infrastructure. This is the

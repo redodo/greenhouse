@@ -28,7 +28,7 @@ Electron main process
   one place.
 - **Bind-mount, not named volume.** `/workspace` is a bind mount from a host dir
   (`~/.greenhouse/tasks/<id>/`, or `~/.adoption/tasks/<id>/` for a home dir
-  that hasn't migrated — `orchestrator/src/config.js`'s `resolveHomeDir`),
+  that hasn't migrated — `orchestrator/src/config.ts`'s `resolveHomeDir`),
   superseding the named-volume example in
   [`container-sandbox.md`](./container-sandbox.md) §4. Reasons: the orchestrator must (a) tail
   `signals.jsonl` directly and (b) run host-side git against the clone for
@@ -172,7 +172,7 @@ one blob:
   `getProject`/`listProjects`), so there's no separate read to race against
   the row's own load.
 - Which *project* is currently open isn't any one row's data, so it stays in
-  `settings.js`'s JSON file (`lastProjectId`) alongside the other app-level
+  `settings.ts`'s JSON file (`lastProjectId`) alongside the other app-level
   preferences (`diffLayout` etc.). The page *within* a project is that
   project's own data, hence the column above rather than a second setting
   here: one global page carried the previous project's page across on every
@@ -413,7 +413,7 @@ Orchestrator → renderer (push), so the inbox and review view stay live:
 Renderer → orchestrator (commands): create task, answer clarification, submit
 review, rebase-with-agent, adopt, abandon, prune, run-checks (§12).
 
-### The stream is bounded (`orchestrator/src/event-stream.js`)
+### The stream is bounded (`orchestrator/src/event-stream.ts`)
 
 Those events cross a **pipe** — the orchestrator server's stdout, which the
 Electron main process parses and re-serializes over IPC per window (§1). Writing
@@ -459,7 +459,7 @@ say a number went up. (A paste is a store URL now — mcp-contract.md §7 — wh
 takes the megabytes out of that column; what stays is a column worth withholding
 on its own, a request text being long-form prose with code snippets in it.)
 The renderer merges the counters into the row it already holds.
-`orchestrator/scripts/bench-event-stream.js` measures both against a pipe nobody
+`orchestrator/scripts/bench-event-stream.ts` measures both against a pipe nobody
 reads (one turn of 200 messages: 428 MiB of peak heap before, 4.6 MiB after).
 
 ### `task:updated` is a partial row (`emitTask`)
@@ -536,7 +536,7 @@ Checks tab alongside the built-in Mergeability + Agent status.
 **Opt-in via a repo-committed manifest.** A repo enables checks by committing
 `.greenhouse/checks.yaml` (sibling of the Containerfile extension in
 [`container-sandbox.md`](./container-sandbox.md); `.adoption/checks.yaml` still works for a repo that
-hasn't migrated off the old dir name — `orchestrator/src/checks.js`'s
+hasn't migrated off the old dir name — `orchestrator/src/checks.ts`'s
 `resolveConfigDir`). It is deliberately **not** Google Cloud Build's
 `cloudbuild.yaml`: real Cloud Build runs each step in its own
 `gcr.io/cloud-builders/*` image pulled over the network and often needs GCP
@@ -560,7 +560,7 @@ labels it; the **exit code** decides pass/fail. Unlike the Containerfile extensi
 (read only from the base branch, since it can alter the sandbox), the manifest
 is read from the task's **working tree at head**, so a request that adds/edits a
 check runs the new version — GitHub-Actions-style. The parser
-(`orchestrator/src/checks.js`) is a tiny dependency-free YAML subset (top-level
+(`orchestrator/src/checks.ts`) is a tiny dependency-free YAML subset (top-level
 `checks:` optional; `|`/`>` block scalars; unknown keys ignored).
 
 **Execution.** `runTaskChecks` mirrors `recomputeMergeability` as a host-driven
@@ -604,7 +604,7 @@ check is an arbitrary command holding the stream open for up to ten minutes, so
 the podman wrapper reading it (`run()`) caps what it keeps per stream and flushes
 a line that never terminates rather than growing one — accumulating a whole
 stream is how the orchestrator process reaches its heap limit and dies
-(`orchestrator/scripts/bench-check-output.js` measures both).
+(`orchestrator/scripts/bench-check-output.ts` measures both).
 
 ---
 

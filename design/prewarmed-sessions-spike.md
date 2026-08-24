@@ -66,7 +66,7 @@ Aggregated token traffic across the 11 stream logs (assistant-message `usage`):
 | `cache_read` | 70,706,127 | **97.3%** |
 
 `tokens_used` = `input + output + cache_creation` (see
-`orchestrator.js:1407-1412` and the comment at `:1364-1372`; `cache_read` is
+`orchestrator.ts:1407-1412` and the comment at `:1364-1372`; `cache_read` is
 deliberately excluded). Two consequences:
 
 - **`cache_read` is 36.5× the counted total** and is excluded from `tokens_used`
@@ -125,7 +125,7 @@ on the rendered prefix). Against that, our traffic is:
   the closest documented analog — toggling `thinking` — preserves the *tools +
   system* cache tier while **invalidating the *messages* tier**, and the message
   history is exactly what a fork reuses. The CLI passes `--effort` per task
-  (`orchestrator.js:1354`), so treat effort as at least messages-tier-invalidating
+  (`orchestrator.ts:1354`), so treat effort as at least messages-tier-invalidating
   until proven otherwise. Covering the fleet means warming per (model, effort) —
   multiplying the keepalive cost below.
 - **Clustered wins are rare.** The amortization only pays when *several* tasks
@@ -167,14 +167,14 @@ Sketch only, to show the change is contained, not to greenlight it.
   `session_id`, its `/workspace/.home/.claude` session JSON, and (optionally) a
   primed API-side cache.
 - **Fork on task start.** Today the first turn does
-  `claude -p --session-id <task-uuid> …` (`orchestrator.js:1349-1358`,
+  `claude -p --session-id <task-uuid> …` (`orchestrator.ts:1349-1358`,
   `session_started` flips to resume after; the session store lives on the
   per-task bind mount at `HOME=/workspace/.home`, `entrypoint.sh:15`). To fork,
   the new task's `/workspace/.home/.claude` would be seeded from the warm
   session's store, and the first turn would run
   `claude -p --resume <warm-session-id> --fork-session …` with the task request
   injected as the *first appended turn* rather than baked into the session's
-  opening message. That last part is a real change to `prompts.js`
+  opening message. That last part is a real change to `prompts.ts`
   (`buildPrompt('initial', …)` currently embeds `task/${task.id}`, the base
   branch, and the request text into the opening message — those must move to a
   post-fork turn so the warm prefix stays byte-stable and cacheable).
@@ -195,7 +195,7 @@ neither depends on cache timing:
    out of the system prompt into the first user message, so the cacheable *prefix*
    is more stable across turns and tasks. This improves cache reuse **within**
    every task with zero new machinery — a one-line addition to `claudeArgs`
-   (`orchestrator.js:1349`).
+   (`orchestrator.ts:1349`).
 
    *Downsides / caveats* (it's not free-of-tradeoffs, just low-risk):
    - **It's a relocation, not a reduction.** The cwd/env/git-status still occupies
@@ -205,7 +205,7 @@ neither depends on cache timing:
      model also match (see cross-session sharing below).
    - **Conditional applicability.** It "only applies with the default system
      prompt (ignored with `--system-prompt`)" — we don't pass `--system-prompt`
-     (`orchestrator.js:1349-1358`), so it applies today, but that coupling is worth
+     (`orchestrator.ts:1349-1358`), so it applies today, but that coupling is worth
      noting if the prompt wiring changes.
    - **Prompt-shape change worth validating.** It shifts machine/git context from
      the `system` role into a `user` message. It's an officially supported flag, so
@@ -236,7 +236,7 @@ perishable cache entry.
 - **Prefix drift** — the container setup pins the *environment-level* prefix
   hard: every task clones the same base from the read-only host `.git`, works in
   `/workspace/repo`, and runs with `HOME=/workspace/.home` (`entrypoint.sh:15,18`,
-  `orchestrator.js:1350`), and `--exclude-dynamic-system-prompt-sections` removes
+  `orchestrator.ts:1350`), and `--exclude-dynamic-system-prompt-sections` removes
   the last per-machine wobble (cwd/env/git-status). So the human is right that
   most of the prefix is stable. The remaining live drift is **base-tip movement**
   — in an actively self-hosting repo the base advances between tasks, which both
@@ -355,7 +355,7 @@ pre-warmed pool.
 ## Recommendation
 
 1. **Take the free wins first:** add `--exclude-dynamic-system-prompt-sections`
-   (`orchestrator.js:1349`) to raise the cache-hit rate on the static prefix and
+   (`orchestrator.ts:1349`) to raise the cache-hit rate on the static prefix and
    unlock cross-session sharing, and keep [`CLAUDE.md`](../CLAUDE.md) sharp to cut fresh
    ingestion. Both help under either metering branch, with near-zero risk. Measure
    usage before/after over a batch of tasks.

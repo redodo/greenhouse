@@ -4,7 +4,7 @@
 // Nothing here is made up: it builds a throwaway git repo where the base branch
 // advances while a task branch is being worked on, rebases the task branch onto
 // the moved base (the "rebase" review action, which ends in a force-push), and
-// then asks the REAL orchestrator/src/git.js for that push's changelog — both
+// then asks the REAL orchestrator/src/git.ts for that push's changelog — both
 // the way it scoped the listing before (merge-base of the two tips → new tip,
 // which is what dragged base's own commits in) and the way it scopes it now.
 //
@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { commitChangelog, commitList } from '../../orchestrator/src/git.js';
+import { commitChangelog, commitList } from '../../orchestrator/src/git.ts';
 
 const git = (dir, args) => {
   const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });

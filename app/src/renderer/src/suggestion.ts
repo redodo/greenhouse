@@ -6,7 +6,7 @@ import { highlightAllLines, wrapRanges } from './highlight';
 // a Markdown *convention* (GitHub's, multi-line since 2020), not a protocol
 // field — the block travels to the agent inside the comment body submitReview
 // already sends, so nothing new is on the wire, and the prompt's review_batch
-// clause (orchestrator/src/prompts.js) is what asks the agent to apply it
+// clause (orchestrator/src/prompts.ts) is what asks the agent to apply it
 // verbatim. Unlike GitHub there is no "apply" button to build: the agent applies
 // it on its next turn.
 //

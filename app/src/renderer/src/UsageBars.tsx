@@ -9,7 +9,7 @@ import { agoText } from './time-ago';
 // nav rail, with a detail popover on hover or while `u` is held — mirrors claude.ai's
 // own "Usage limits" settings page. Data comes from the same undocumented
 // account-usage endpoint that page and the Claude Code CLI itself read from
-// (orchestrator/src/claude-usage.js); a bucket is `null` whenever that data isn't
+// (orchestrator/src/claude-usage.ts); a bucket is `null` whenever that data isn't
 // available (no account configured, fetch failed, or the response didn't have
 // a matching field) rather than showing a fabricated number.
 //
@@ -19,7 +19,7 @@ import { agoText } from './time-ago';
 // the popover. One account renders exactly as it always did — no label, no
 // column rules — since there's nothing to tell apart.
 
-// Mirrors the literal string orchestrator/src/claude-usage.js throws for a 403 (setup-tokens
+// Mirrors the literal string orchestrator/src/claude-usage.ts throws for a 403 (setup-tokens
 // permanently lack the scope the usage endpoint requires) — matched here to render a
 // clean message instead of falling through to the generic "unavailable (...)" case.
 const SCOPE_ERROR = 'Usage limits require a full account login (not available with a setup-token)';

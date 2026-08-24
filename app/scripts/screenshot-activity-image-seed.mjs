@@ -3,7 +3,7 @@
 // **activity feed** in the workspace file the orchestrator actually writes.
 //
 // The feed is not hand-written. It is produced by running the real distiller
-// (orchestrator/src/activity.js) over the stream-json events a turn emits —
+// (orchestrator/src/activity.ts) over the stream-json events a turn emits —
 // including a **visual image read**, whose `tool_result` carries the picture as
 // base64 exactly as Claude Code sends it — with the real `storeActivityImage`
 // behind it. So the PNG lands in the request's own workspace, and the item gets
@@ -15,9 +15,9 @@
 //   one); with it, the read of that file joins the feed.
 import fs from 'node:fs';
 import path from 'node:path';
-import { openDb } from '../../orchestrator/src/db.js';
-import { distillCtx, distillEvent } from '../../orchestrator/src/activity.js';
-import { storeActivityImage } from '../../orchestrator/src/attachments.js';
+import { openDb } from '../../orchestrator/src/db.ts';
+import { distillCtx, distillEvent } from '../../orchestrator/src/activity.ts';
+import { storeActivityImage } from '../../orchestrator/src/attachments.ts';
 
 const [home, pictureFile] = process.argv.slice(2);
 if (!home) {
@@ -97,11 +97,11 @@ const events = [
     },
   ]),
   assistant('m2', [toolUse('t1', 'Grep', { pattern: 'distillEvent|tool_result' })]),
-  toolResult('t1', 'orchestrator/src/activity.js:51\norchestrator/src/orchestrator.js:4462'),
-  assistant('m3', [toolUse('t2', 'Read', { file_path: 'orchestrator/src/activity.js' })]),
+  toolResult('t1', 'orchestrator/src/activity.ts:51\norchestrator/src/orchestrator.ts:4462'),
+  assistant('m3', [toolUse('t2', 'Read', { file_path: 'orchestrator/src/activity.ts' })]),
   toolResult('t2', '// Distill Claude Code stream-json events into a compact, human-readable activity feed…'),
-  assistant('m4', [toolUse('t3', 'Edit', { file_path: 'orchestrator/src/activity.js' })]),
-  toolResult('t3', 'The file orchestrator/src/activity.js has been updated.'),
+  assistant('m4', [toolUse('t3', 'Edit', { file_path: 'orchestrator/src/activity.ts' })]),
+  toolResult('t3', 'The file orchestrator/src/activity.ts has been updated.'),
   assistant('m5', [toolUse('t4', 'Edit', { file_path: 'app/src/renderer/src/ActivityPane.tsx' })]),
   toolResult('t4', 'The file app/src/renderer/src/ActivityPane.tsx has been updated.'),
   assistant('m6', [toolUse('t5', 'Bash', { command: 'cd orchestrator && npm test 2>&1 | tail -8' })]),

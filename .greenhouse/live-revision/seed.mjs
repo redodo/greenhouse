@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-import { openDb } from '/src/orchestrator/src/db.js';
+import { openDb } from '/src/orchestrator/src/db.ts';
 
 const HOME = process.env.HOME || '/root';
 const STATE = path.join(HOME, '.greenhouse');

@@ -86,7 +86,7 @@ await run(async (page) => {
   if (!bubble) throw new Error('no file-level comment affordance in the file header');
   await page.click(bubble, '.file[0] .file-comment');
   await page.wait(900);
-  await write('Worth a line here saying why this is the first table rebuild in db.js.', 'Comment on this file');
+  await write('Worth a line here saying why this is the first table rebuild in db.ts.', 'Comment on this file');
   await caption('Placed under the header — it folds away with the file, like the diff does');
   await page.wait(1600);
   await still('file-comment');

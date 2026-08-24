@@ -2,7 +2,7 @@ import type { FileStats } from './env';
 
 // The statistics the Codebase tree can show on its rows, and the rules for
 // rolling them up a directory. Everything here comes from one `scc` run per
-// (project, revision) — see orchestrator/src/scc.js — so adding an option is a
+// (project, revision) — see orchestrator/src/scc.ts — so adding an option is a
 // matter of naming a field, not of computing anything new.
 //
 // A directory row can't just average its children: "comment %" over a folder is

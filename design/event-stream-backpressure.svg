@@ -31,7 +31,7 @@
 
   <rect x="256" y="96" width="200" height="46" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
   <text x="272" y="116" class="who">Event writer</text>
-  <text x="272" y="131" class="where">src/event-stream.js (bin/server.js)</text>
+  <text x="272" y="131" class="where">src/event-stream.ts (bin/server.ts)</text>
 
   <rect x="496" y="96" width="200" height="46" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
   <text x="512" y="116" class="who">Greenhouse app</text>

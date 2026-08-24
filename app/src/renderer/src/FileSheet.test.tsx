@@ -78,7 +78,7 @@ describe('doc reference → side sheet', () => {
 });
 
 // A doc reference now reads live, keyed by (project, commit, path), instead of
-// a frozen copy-out snapshot (attachments.js's extractDocRefs) — so the sheet
+// a frozen copy-out snapshot (attachments.ts's extractDocRefs) — so the sheet
 // can offer a revision selector, and a doc that links another repo doc can
 // open it as a deeper sheet in the same stack, at the same revision (just like
 // the LSP peek stacks a deeper sheet — lsp-peek.tsx).

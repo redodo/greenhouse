@@ -11,7 +11,7 @@
 #
 # The model comes from `.agent/model.json`, which the orchestrator writes from
 # the model Claude Code announces for the turn (writeModelInfo in
-# orchestrator.js), so the trailer names the exact model and version in use.
+# orchestrator.ts), so the trailer names the exact model and version in use.
 set -euo pipefail
 
 msg_file="$1"

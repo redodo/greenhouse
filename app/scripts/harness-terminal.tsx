@@ -8,7 +8,7 @@
 // the call and reflects it on the page (a caption naming the exact `podman exec`
 // the orchestrator handed back), which is the honest version of "it launched" —
 // the launching itself is covered by app/src/main/terminal.test.ts
-// and orchestrator/test/terminal.test.js.
+// and orchestrator/test/terminal.test.ts.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/renderer/src/App';

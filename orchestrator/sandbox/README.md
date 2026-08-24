@@ -1,8 +1,8 @@
 # Sandbox image — container + entrypoint + MCP server
 
 This is the real per-task container image the orchestrator builds and runs
-(`orchestrator/src/config.js`'s `imageDir`, auto-rebuilt by `ensureImage()` in
-`orchestrator/src/podman.js` whenever these sources change). It started as a
+(`orchestrator/src/config.ts`'s `imageDir`, auto-rebuilt by `ensureImage()` in
+`orchestrator/src/podman.ts` whenever these sources change). It started as a
 standalone de-risking exercise for the hardest sandbox constraints — **read-only
 host `.git`**, **commit-identity enforcement**, a **host-visible signal
 channel** — before the orchestrator existed, which is why `scripts/demo.sh`

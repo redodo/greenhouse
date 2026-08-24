@@ -27,7 +27,7 @@
   <!-- ============ participants ============ -->
   <rect x="26" y="90" width="250" height="46" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
   <text x="42" y="110" class="who">Orchestrator</text>
-  <text x="42" y="125" class="where">emitTask · bulkRevs (src/orchestrator.js)</text>
+  <text x="42" y="125" class="where">emitTask · bulkRevs (src/orchestrator.ts)</text>
 
   <rect x="306" y="90" width="250" height="46" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="1.6"/>
   <text x="322" y="110" class="who">Greenhouse app</text>

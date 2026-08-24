@@ -1,8 +1,8 @@
 # Heap diagnostics: making a heap-limit crash say who died
 
 Status: **implemented**. Behavior described here is live in
-`app/src/main/orchestrator-client.ts`, `orchestrator/bin/server.js`,
-`orchestrator/src/mem-log.js` and `app/src/renderer/src/ServerCrashBanner.tsx`.
+`app/src/main/orchestrator-client.ts`, `orchestrator/bin/server.ts`,
+`orchestrator/src/mem-log.ts` and `app/src/renderer/src/ServerCrashBanner.tsx`.
 
 ## 1. The problem
 
@@ -28,7 +28,7 @@ the cheap ones are always on and the expensive one is a deliberate choice.
 
 | Artifact | Answers | Cost | Default |
 |---|---|---|---|
-| stderr identity + memory ramp (`src/mem-log.js`) | which process, and how fast was it growing | one line/minute | on |
+| stderr identity + memory ramp (`src/mem-log.ts`) | which process, and how fast was it growing | one line/minute | on |
 | fatal-error report (`--report-on-fatalerror`) | which process (its argv), which JS stack, which heap spaces, what rss | ~20 KB, written instantly | on |
 | heap snapshot (`--heapsnapshot-near-heap-limit=1`) | what was **retaining** the memory | minutes of stall, several × the heap in rss | **off** — a setting |
 | in-app crash banner (`ServerCrashBanner.tsx`) | that it died at all, and where the above landed | — | on |
@@ -38,8 +38,8 @@ following `resolveHomeDir`) — next to the DB and tasks the crash came from.
 
 ## 2. What the server says while it's alive
 
-`bin/server.js` writes one line at startup naming itself, and
-`src/mem-log.js` keeps the heap ramp in the same stream the fatal dump lands in:
+`bin/server.ts` writes one line at startup naming itself, and
+`src/mem-log.ts` keeps the heap ramp in the same stream the fatal dump lands in:
 
 A real ramp to death, from a server capped at `--max-old-space-size=64` with the
 heartbeat turned down to 15 s so it fits here (`GREENHOUSE_MEM_LOG_MS=15000`):
@@ -91,7 +91,7 @@ node --experimental-sqlite \
      --diagnostic-dir=~/.greenhouse/diagnostics \
      --report-directory=~/.greenhouse/diagnostics \
      [--heapsnapshot-near-heap-limit=1]      # only when the setting is on
-     orchestrator/bin/server.js
+     orchestrator/bin/server.ts
 ```
 
 **Both** directory flags, and that's not belt-and-braces: measured on Node 22.23,
@@ -107,7 +107,7 @@ before the native stack is even printed:
 "header": {
   "event": "Allocation failed - JavaScript heap out of memory",
   "trigger": "OOMError",
-  "commandLine": ["node", "--experimental-sqlite", …, "bin/server.js"],
+  "commandLine": ["node", "--experimental-sqlite", …, "bin/server.ts"],
   …
 },
 "javascriptStack": { … }, "javascriptHeap": { "heapSpaces": { … } },
@@ -120,9 +120,9 @@ before the native stack is even printed:
 ## 4. Why the heap snapshot is a setting, not a default
 
 The snapshot is the only artifact that names the retainer, so the temptation is to
-arm it always. `orchestrator/scripts/bench-heapsnapshot.js` drives a child to a
+arm it always. `orchestrator/scripts/bench-heapsnapshot.ts` drives a child to a
 real OOM at a given `--max-old-space-size`, with and without the flag, and reports
-the difference (`node scripts/bench-heapsnapshot.js`):
+the difference (`node scripts/bench-heapsnapshot.ts`):
 
 Node 22.23, 32 cpus, 62 GiB RAM (44 GiB free); heap filled with ~1 MiB strings of
 printable text — the shape an undrained event queue, or a pile of diffs and task
@@ -269,7 +269,7 @@ clone is retained the same way:
 
 **The cause.** That object is the review peek's location row, and the array is one
 `textDocument/references` answer, in `LspManager#_normalizeLocations`
-(`orchestrator/src/lsp.js`). It read the file **per location** and cut the preview
+(`orchestrator/src/lsp.ts`). It read the file **per location** and cut the preview
 straight out of the text:
 
 ```js
@@ -294,7 +294,7 @@ copy a short string out of a big one, `Buffer.from(s, 'utf8').toString('utf8')`,
 
 **The fix** (`_normalizeLocations` + `_addPreviews`): group the answer's locations
 by file, read each file once, and copy each preview through a Buffer so it owns its
-characters. `orchestrator/scripts/bench-lsp-preview.js` measures one answer over a
+characters. `orchestrator/scripts/bench-lsp-preview.ts` measures one answer over a
 2 MB file, `before` being the ten lines this replaced:
 
 | locations | mode | wall | retained heap | peak rss | file reads |
@@ -308,7 +308,7 @@ characters. `orchestrator/scripts/bench-lsp-preview.js` measures one answer over
 | 7372 *(the crash's own answer size)* | before | — | **heap OOM** | — | — |
 | 7372 | after | 15 ms | 0.2 MB | 79.3 MB | 5 |
 
-Two `orchestrator/test/lsp.test.js` cases hold it: a 400-hit answer must read its
+Two `orchestrator/test/lsp.test.ts` cases hold it: a 400-hit answer must read its
 file once, and its previews must retain under 32 MB (they retained 644 MB before).
 
 ## 8. Not done here

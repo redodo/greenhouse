@@ -79,7 +79,7 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 A repo can pre-install its own packages on top of the shared base image by
 committing `.greenhouse/Containerfile` at its root (the config dir was renamed
 from `.adoption`; a repo that already has `.adoption/Containerfile` and hasn't
-migrated keeps working — see `orchestrator/src/git.js`'s
+migrated keeps working — see `orchestrator/src/git.ts`'s
 `resolveProjectConfigDir`: whichever dir exists at the base tip wins outright,
 `.greenhouse` first, never a mix of the two). It is **not** a standalone
 Containerfile: it has no `FROM` of its own, and is only ever appended after a
@@ -97,11 +97,11 @@ repo's own dependency manifests.
 
 The orchestrator reads this file from the **base branch tip only** (never the
 task branch or the clone) before creating a task's container — see
-`orchestrator/src/git.js`'s `readProjectContainerfile` and
-`orchestrator/src/orchestrator.js`'s `ensureContainer`. This means the agent
+`orchestrator/src/git.ts`'s `readProjectContainerfile` and
+`orchestrator/src/orchestrator.ts`'s `ensureContainer`. This means the agent
 cannot change its own sandbox mid-task; a change only takes effect once a
 human merges it into base, the same trust boundary as G4/G5. The derived image
-is built by `orchestrator/src/podman.js`'s `ensureProjectImage`, which returns the
+is built by `orchestrator/src/podman.ts`'s `ensureProjectImage`, which returns the
 built image's **ID** — what the callers then run, and what tells a review peek
 that the image under its LSP container has been rebuilt.
 
@@ -157,7 +157,7 @@ opened mid-build renders the same box as one that watched from the first line, a
 ([`lsp-review-spike.md`](./lsp-review-spike.md)); same box, same tail, one
 component (`app/src/renderer/src/build-log.tsx`).
 
-Both builds take an `onLog` for it (`podman.js`), and `ensureProjectImage` drops
+Both builds take an `onLog` for it (`podman.ts`), and `ensureProjectImage` drops
 its `-q` when handed one: that flag suppresses the whole `STEP n/m` narration,
 which is the part of a build log worth watching.
 
@@ -186,7 +186,7 @@ falls back to an unpinned `latest` — what it always did — and the next launc
 retries the resolve, so a task never fails to start because npm is down; and a
 failed Update leaves the existing pin in place rather than unpinning it. Every
 path that can trigger a base-image build passes the pin it read from settings,
-including the review peek's LSP path (`orchestrator/src/lsp.js`), which reads but
+including the review peek's LSP path (`orchestrator/src/lsp.ts`), which reads but
 never resolves it: since every launch builds, a path passing a different value
 would reinstall the CLI underneath the tasks pinned to it, on every peek.
 
@@ -196,7 +196,7 @@ Layering *system* packages needs nothing from the repo, but pre-installing the
 repo's **own** dependencies (`bun install`, `uv sync`, `cargo fetch`, …) needs
 the files that pin them — and the build context is otherwise empty. So before
 each build the orchestrator stages every dependency manifest and lockfile
-committed at the base tip (`orchestrator/src/git.js`'s
+committed at the base tip (`orchestrator/src/git.ts`'s
 `readProjectDepManifests` — `package.json`, `bun.lock`, `uv.lock`, `Cargo.lock`,
 `go.sum`, … anywhere in the tree, minus vendored trees like `node_modules/`)
 into it, each at its repo-relative path — and copies nothing itself. Bringing
@@ -254,7 +254,7 @@ project pays for another's toolchain. This repo's own
 [`.greenhouse/Containerfile`](../.greenhouse/Containerfile) is the worked example.
 A peek whose derived image still needs building **waits it out**, showing the
 build (above), and that wait comes off the lookup's own deadline
-(`orchestrator/src/lsp.js`). It does *not* substitute the base image, which would
+(`orchestrator/src/lsp.ts`). It does *not* substitute the base image, which would
 answer "server not installed" about a project that installs one perfectly well.
 
 The **mapping** from a language to that server's launch command is declared the
@@ -318,15 +318,15 @@ caps — G6 (§8) is this design doc's intent for the running *task* container,
 not something implemented in the current code for either container or build
 (no `--network`/`--memory` flags exist yet anywhere in `orchestrator/src/`).
 Of §4's resource caps only the CPU one is real: `ensureContainer` passes
-`--cpus`, from Configuration → Agent settings (`settings.js`'s `agentCpus`,
+`--cpus`, from Configuration → Agent settings (`settings.ts`'s `agentCpus`,
 `Orchestrator#agentCpus`), and re-applies it to an existing container with
 `podman update` at the start of each turn. An unset allowance resolves to the
 host's core count rather than to no flag at all, because `podman update
 --cpus` can tighten and loosen a quota but (through podman 4.3) cannot clear
 one. The same settings section also decides which **GPUs** the container is
-given (`settings.js`'s `gpuDevices`, `Orchestrator#gpuDevices`): a list of
+given (`settings.ts`'s `gpuDevices`, `Orchestrator#gpuDevices`): a list of
 podman `--device` values, empty by default, spliced into the same `podman run`
-and into a Live Revision's (`live-revision.js`) as well. A privileged container
+and into a Live Revision's (`live-revision.ts`) as well. A privileged container
 already sees the host's device nodes, so what stating them adds for an agent is
 the CDI case — `nvidia.com/gpu=all` mounts the NVIDIA driver libraries beside
 the nodes, which is what a CUDA program needs — while a Live Revision, which
@@ -376,7 +376,7 @@ one host's containers, measured 2026-08-07. `--init` puts podman's catatonit at
 PID 1 instead, which reaps them; the entrypoint runs as its child and `podman
 stop`'s SIGTERM still reaches it through catatonit's signal forwarding. A zombie
 holds a PID and a task_struct, not memory, so this is a PID-exhaustion fix and
-nothing else. The review-peek LSP container (`lsp.js`) gets it for the same
+nothing else. The review-peek LSP container (`lsp.ts`) gets it for the same
 reason: its `sleep` PID 1 would otherwise never reap the language servers
 `podman exec`ed into it.
 
@@ -391,7 +391,7 @@ Raising the tmpfs's *ceiling* preallocates nothing — it still occupies only wh
 is written to it.
 
 **Live-preview ports ([`live-preview.md`](./live-preview.md)).** The real `podman run`
-(`orchestrator/src/orchestrator.js`'s `ensureContainer`) additionally publishes
+(`orchestrator/src/orchestrator.ts`'s `ensureContainer`) additionally publishes
 a small port range — `config.previewPortMin..Max`, default `30000-30010` — to
 host **loopback**, each container port to a **fixed, per-task-unique host
 port** (`-p 127.0.0.1:<host>:30000` … one per port). The host block is reserved
@@ -467,7 +467,7 @@ host's real upstream URL, seeded with a one-time snapshot of the host's own
 `refs/remotes/origin/*` — sourced from the read-only `host` mount, never the
 network. The agent can inspect it (URL, refs) for future integration, but it
 has no credentials and no egress to actually fetch/push there itself; kept
-current later via `Orchestrator#refreshUpstream` (`orchestrator/src/orchestrator.js`),
+current later via `Orchestrator#refreshUpstream` (`orchestrator/src/orchestrator.ts`),
 which re-syncs that same namespace without touching `host/*`.
 
 That snapshot is also **load-bearing for the checkout below**, not just context:

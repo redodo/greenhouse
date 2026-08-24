@@ -58,7 +58,7 @@ export function resolveRepoPath(dir: string, href: string): string {
   return out.join('/');
 }
 
-// `repo-file://<project>/<commit>/<url-encoded/repo/path>` (attachments.js) —
+// `repo-file://<project>/<commit>/<url-encoded/repo/path>` (attachments.ts) —
 // every segment individually percent-encoded, so a path with slashes stays a
 // single opaque path.
 export function parseRepoFileUrl(url: string): { projectId: string; commit: string; path: string } | null {

@@ -11,7 +11,7 @@
 // Usage: node scripts/screenshot-chalkboard-seed.mjs <homeDir>
 import fs from 'node:fs';
 import path from 'node:path';
-import { openDb } from '../../orchestrator/src/db.js';
+import { openDb } from '../../orchestrator/src/db.ts';
 
 const home = process.argv[2];
 if (!home) {

@@ -37,7 +37,7 @@ work-in-progress narration and ignored for control flow.
 ## 2. Turn model (persistent session)
 
 Each task runs **one long-lived `claude` process**, driven turn-by-turn: the
-orchestrator (`ClaudeSession` in `orchestrator/src/orchestrator.js`) spawns
+orchestrator (`ClaudeSession` in `orchestrator/src/orchestrator.ts`) spawns
 `claude -p --input-format stream-json --output-format stream-json` once, then
 each turn writes a single stream-json user message to its stdin and reads until
 that turn's `result` event. The process **stays alive between turns** — frozen
@@ -55,7 +55,7 @@ dies with it).
 Tools split into two kinds:
 
 - **Terminal** — the agent calls it, then ends its turn. A well-behaved agent
-  stops right after the call (`orchestrator/src/prompts.js` instructs it to), so
+  stops right after the call (`orchestrator/src/prompts.ts` instructs it to), so
   the turn's `result` arrives on its own, the concurrency slot frees, and the
   container freezes with the process still warm. If the agent keeps going, after
   a short grace (`TERMINAL_SIGNAL_GRACE_MS`, `applySignal` → `endTurnSoon`) the
@@ -101,13 +101,13 @@ prompt text**, not as a tool return value.
   self-hosting, so `config.imageDir` sits inside the very working tree a task's
   own Merge-to-base/Adopt just advanced. Mounting it live would let a task
   created after such a merge (but before the next app restart) run against a
-  newer contract than the still-running `orchestrator.js`'s signal handling
+  newer contract than the still-running `orchestrator.ts`'s signal handling
   expects — silently dropping whatever the contract change added/removed (this
   actually happened: a task created right after a merge that dropped
   `submit_for_review`'s `head_commit`/`commits` args, without an app restart,
   got the new schema in-container while the stale process still read those
   payload fields as `undefined`). A restart re-snapshots, picking up the new
-  contract and the new `orchestrator.js` together.
+  contract and the new `orchestrator.ts` together.
 - **Signal channel:** every tool appends one JSON line to
   `/workspace/.agent/signals.jsonl` on the clone volume. The host orchestrator
   tails this file. File-based (not stdout) so it survives container restarts and
@@ -443,7 +443,7 @@ and rewritten by every force-push.
 signals. The signal channel is one-way (§3), so instead of a request/response
 path that doesn't exist, the host writes the whole searchable set to
 `<repo>/.agent/requests.json` before each turn (`writeRequestIndex` →
-`src/request-index.js`), the same way it drops `turn.json`, and the in-container
+`src/request-index.ts`), the same way it drops `turn.json`, and the in-container
 server searches that. A lookup therefore costs no round-trip and works while the
 host is busy. The snapshot is per-turn, so it is as fresh as the turn: a request
 filed while this turn runs isn't in it. The tool call still appends its usual
@@ -573,7 +573,7 @@ to a `.md` file in the container, which the human opens rendered in a side sheet
 See [Design notes](/workspace/repo/design/notes.md) for the plan.
 ```
 
-The same mechanism also covers **diagrams**: `orchestrator/src/prompts.js`'s guardrails nudge
+The same mechanism also covers **diagrams**: `orchestrator/src/prompts.ts`'s guardrails nudge
 the agent to attach one when a change reshapes the architecture, a data flow, or an interaction
 between components — but to first pick the diagram vocabulary that fits the one question it
 needs to answer (a C4-style context/container/component diagram, a sequence diagram, a
@@ -595,7 +595,7 @@ This one is base-image rather than per-project, unlike the language servers, bec
 nudge itself is handed to every project's agent.
 
 Because the raster path is the one that's habitual, both the guardrails
-(`orchestrator/src/prompts.js`) and every image-bearing field's own description in
+(`orchestrator/src/prompts.ts`) and every image-bearing field's own description in
 `mcp-server/server.js` (one shared `IMAGE_ATTACH_NOTE`) say explicitly that `svg` is a supported
 type and that an SVG must **not** be rasterized to PNG: it renders directly in the review and
 stays sharp when the human zooms in (`ImageModal`). Prior wording only ever showed `.png`
@@ -631,12 +631,12 @@ scheme, because `.html` alone does not say what to do with the file ("Widget
 bundles" below).
 
 **Copy-out, host-side, at signal time.** In `applySignal`, before the payload is
-stored, `orchestrator/src/attachments.js`'s `extractAttachments` (and
+stored, `orchestrator/src/attachments.ts`'s `extractAttachments` (and
 `extractPoster` for the bare poster) rewrites every such Markdown image: it
 copies the referenced file **out of the container** with `podman cp` into the
 attachments store (`config.attachmentsDir`, `~/.greenhouse/attachments/` — or
 `~/.adoption/attachments/` for a home dir that hasn't migrated, see
-`orchestrator/src/config.js`'s `resolveHomeDir`) as
+`orchestrator/src/config.ts`'s `resolveHomeDir`) as
 `{uuid}.{ext}`, and swaps the src for an `attachment://img/{uuid}.{ext}` URL. The
 store is global (not per-task) so attachments outlive the task workspace that
 Adopt/Merge destroy — the conversation that references them persists. The
@@ -686,12 +686,12 @@ apart by.
 
 A screenshot pasted before the store held them is an inline
 `data:image/...;base64,…` URI in the stored text instead. A one-time migration
-(`db.js`'s `migrateInlineScreenshots`) moves those into the store on the next
+(`db.ts`'s `migrateInlineScreenshots`) moves those into the store on the next
 launch, over every column a compose box can reach; the renderer goes on
 rendering `data:image/*` images, so a picture the migration could not read is
 still shown rather than lost.
 
-The mirror-image `mountEmbeddedAttachments` (`attachments.js`) handles the
+The mirror-image `mountEmbeddedAttachments` (`attachments.ts`) handles the
 human→agent leg for all three: right before a turn runs it materializes each
 attachment in that turn's prompt as a real file under
 `.agent/review-attachments/<turn-id>-<n>…` in the workspace and swaps the
@@ -891,7 +891,7 @@ a widget can be introduced, shown and then talked about without breaking the
 paragraph. It was a `serve_widget` tool call and a `widget` row until
 [`widget-attachment-spike.md`](./widget-attachment-spike.md); both are gone, and
 a pre-existing row is carried into the body of the message it was rendering under
-on the next launch (`db.js`'s `migrateWidgetRowsIntoMessages`).
+on the next launch (`db.ts`'s `migrateWidgetRowsIntoMessages`).
 
 **Why a scheme here and nowhere else.** Every other kind is told apart by its
 extension, and `.html` is a general type in a way `.excalidraw` and `.cast` are
@@ -962,7 +962,7 @@ Only a link whose target *looks like* a Markdown path (`.md`/`.markdown`) is
 treated this way; a `.excalidraw` link is a **drawing** (below), and an `http(s)`
 link, or a link to any other kind of file, is left exactly as written. Unlike a
 screenshot, the file is never copied out —
-`extractLinkRefs` (`attachments.js`, run from `extractAttachments` after the image
+`extractLinkRefs` (`attachments.ts`, run from `extractAttachments` after the image
 pass) resolves the clone's current tip commit and rewrites the link to
 
 ```
@@ -980,7 +980,7 @@ though only the working-tree half of that check runs in-container; a reference t
 a file that exists but isn't yet committed still comes back as a doc reference
 error once `extractLinkRefs` looks for it at the resolved commit. The commit
 itself is pulled into the host repo under a namespaced ref
-(`refs/greenhouse/tasks/{taskId}`, `preserveTaskRevision` in `git.js`) the first
+(`refs/greenhouse/tasks/{taskId}`, `preserveTaskRevision` in `git.ts`) the first
 time it's actually referenced — invisible to `git branch`, but enough to keep the
 commit (and everything it can reach) from being garbage-collected, so the
 reference — and the revision selector — keeps working long after the task's own

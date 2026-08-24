@@ -221,7 +221,7 @@ function reviewStateApi(): StubApi {
 
 const HUNK_EXPANSION_FILES: DiffFile[] = [
   makeFile({
-    path: 'orchestrator/src/signals.js',
+    path: 'orchestrator/src/signals.ts',
     hunks: [
       // Starts at 14, so there is a top gap with an "Expand up" arrow.
       {
@@ -751,7 +751,7 @@ function tallHunk(start: number, count: number, header: string) {
 
 const STICKY_FILES: DiffFile[] = [
   makeFile({
-    path: 'orchestrator/src/orchestrator.js',
+    path: 'orchestrator/src/orchestrator.ts',
     hunks: [
       tallHunk(20, 40, '  tick()'),
       tallHunk(90, 40, '  applySignal()'),
@@ -802,7 +802,7 @@ function hunkViewedApi(review: () => Review): StubApi {
 // but every file the search below finds is really in here — the file sheet a hit
 // opens reads its lines from the same corpus.
 const CORPUS: Record<string, string> = {
-  'orchestrator/src/orchestrator.js': `  // A submitted task waits for a human: it holds no concurrency slot and its
+  'orchestrator/src/orchestrator.ts': `  // A submitted task waits for a human: it holds no concurrency slot and its
   // container is frozen in place until the review moves it on.
   submitForReview(taskId, payload) {
     this.updateTask(taskId, { lifecycle: 'AWAITING_REVIEW', run_state: 'idle' });
@@ -846,7 +846,7 @@ const linesOf = (path: string): string[] => CORPUS[path].split('\n');
 
 const SEARCH_FILES: DiffFile[] = [
   makeFile({
-    path: 'orchestrator/src/orchestrator.js',
+    path: 'orchestrator/src/orchestrator.ts',
     hunks: [
       {
         oldStart: 1,
@@ -1058,7 +1058,7 @@ const COARSE_FILES: DiffFile[] = [
     ],
   }),
   makeFile({
-    path: 'orchestrator/src/db.js',
+    path: 'orchestrator/src/db.ts',
     hunks: [
       {
         oldStart: 102,
@@ -1394,7 +1394,7 @@ function submitReviewApi(): StubApi {
 
 const SUGGESTION_FILES: DiffFile[] = [
   makeFile({
-    path: 'orchestrator/src/git.js',
+    path: 'orchestrator/src/git.ts',
     hunks: [
       {
         oldStart: 510,
@@ -1424,7 +1424,7 @@ const SUGGESTION_FILES: DiffFile[] = [
 // ---------------------------------------------------------------------------
 
 // The merge really fails, with the shape of message the orchestrator actually
-// raises when the host repo's working tree is in the way (git.js's mergeToBase).
+// raises when the host repo's working tree is in the way (git.ts's mergeToBase).
 // A stub that quietly succeeded would capture the confirm and nothing else.
 function integrateApi(): StubApi {
   return {
@@ -1493,7 +1493,7 @@ const COMMIT_VIEWED_COMMITS = [
 ];
 
 const signalsFile = (hunk: DiffFile['hunks'][number]): DiffFile =>
-  makeFile({ path: 'orchestrator/src/signals.js', hunks: [hunk] });
+  makeFile({ path: 'orchestrator/src/signals.ts', hunks: [hunk] });
 
 // The same file, changed by both commits — the one the demo ticks off.
 const COMMIT_VIEWED_BY_SHA: Record<string, DiffFile[]> = {
@@ -1552,11 +1552,11 @@ const COMMIT_VIEWED_BY_SHA: Record<string, DiffFile[]> = {
     }),
   ],
 };
-// The whole-branch diff: signals.js carries *both* commits' hunks, so it hashes
+// The whole-branch diff: signals.ts carries *both* commits' hunks, so it hashes
 // differently again — ticking it off in one commit leaves the full diff unread.
 const COMMIT_VIEWED_FILES: DiffFile[] = [
   makeFile({
-    path: 'orchestrator/src/signals.js',
+    path: 'orchestrator/src/signals.ts',
     hunks: [COMMIT_VIEWED_BY_SHA[OLDER][0].hunks[0], COMMIT_VIEWED_BY_SHA[HEAD][0].hunks[0]],
   }),
   ...COMMIT_VIEWED_BY_SHA[OLDER].slice(1),

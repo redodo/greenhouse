@@ -3,11 +3,11 @@
 # request is read commit-by-commit. Same Xvfb + Electron + CDP mechanism as
 # scripts/screenshot-review-state.sh: esbuild-bundle the review harness
 # (harness-review.tsx's `commit-viewed` fixture — the REAL ReviewView, stubbed
-# window.api, two commits that both touch orchestrator/src/signals.js), open it
+# window.api, two commits that both touch orchestrator/src/signals.ts), open it
 # in Electron, then drive the actual gestures while Chromium's own screencast
 # streams frames.
 #
-# The sequence: tick signals.js off in the older commit (it folds away), step to
+# The sequence: tick signals.ts off in the older commit (it folds away), step to
 # the newer one with Next — where the same file is a different change, so it
 # arrives unticked and unfolded — then step back, where the older commit is
 # still ticked off.
@@ -53,11 +53,11 @@ await run(async (page) => {
   const cast = await page.screencast();
   await page.wait(700);
 
-  await caption('Commit 1 of 2 — signals.js is changed by both commits');
+  await caption('Commit 1 of 2 — signals.ts is changed by both commits');
   await page.wait(1600);
 
   // 1. tick the file off in the older commit: it folds away, as before
-  await caption('1 · Mark signals.js viewed here');
+  await caption('1 · Mark signals.ts viewed here');
   await page.clickSel('.file .viewed-toggle input');
   await page.wait(1400);
   await still('viewed');

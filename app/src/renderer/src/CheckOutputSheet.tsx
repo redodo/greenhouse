@@ -12,7 +12,7 @@ import type { CheckRun } from './env';
 // review reloads land (on `checks:updated`). Real-time output *while running*
 // doesn't wait on that, though — a review reload is a full git-diff recompute
 // (getReview), too expensive to drive several times a second. Instead
-// orchestrator.js's runTaskChecks broadcasts a whole output-so-far snapshot
+// orchestrator.ts's runTaskChecks broadcasts a whole output-so-far snapshot
 // via `checks:output` at most every 200ms; this just renders whatever
 // snapshot arrived last, seeded from `check.output` so a sheet opened mid-run
 // (or a check that already finished) shows something before the first event.

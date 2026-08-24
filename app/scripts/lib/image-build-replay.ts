@@ -9,7 +9,7 @@
 // should carry its own copy of the orchestrator's dials.
 import { BUILD } from '../harness-image-build.rec';
 
-// The orchestrator's own two dials for this stream (orchestrator.js:
+// The orchestrator's own two dials for this stream (orchestrator.ts:
 // PROJECT_IMAGE_LOG_LINES, IMAGE_BUILD_EVENT_INTERVAL_MS).
 const TAIL_LINES = 400;
 const FLUSH_MS = 300;

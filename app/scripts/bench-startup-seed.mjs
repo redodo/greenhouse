@@ -13,7 +13,7 @@
 // Usage: node scripts/bench-startup-seed.mjs <homeDir>   (writes <homeDir>/.greenhouse)
 import fs from 'node:fs';
 import path from 'node:path';
-import { openDb } from '../../orchestrator/src/db.js';
+import { openDb } from '../../orchestrator/src/db.ts';
 
 const home = process.argv[2];
 if (!home) {
@@ -36,7 +36,7 @@ const filler = (n, seed) => {
 };
 // Stand-in for a pasted screenshot: the human's paste rides in request_text as
 // an inline data: URI, which is what makes a row megabytes (see
-// BULK_TASK_FIELDS in orchestrator.js).
+// BULK_TASK_FIELDS in orchestrator.ts).
 const pastedScreenshot = (kb) => `\n\n![pasted](data:image/png;base64,${'A'.repeat(kb * 1024)})\n`;
 
 const projects = [

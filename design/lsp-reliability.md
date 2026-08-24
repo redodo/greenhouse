@@ -113,9 +113,9 @@ file's boundary. `orchestrator/` is exactly this shape: plain ESM, no tsconfig
 anywhere.
 
 ```
-click `spawnPodman` in orchestrator/src/podman.js
+click `spawnPodman` in orchestrator/src/podman.ts
   before: 1 location   (its own declaration)
-  after:  5 locations  (podman.js, lsp.js ×2, orchestrator.js ×2)
+  after:  5 locations  (podman.ts, lsp.ts ×2, orchestrator.ts ×2)
 ```
 
 *Fix:* when the clicked file has no project file above it, `didOpen` the tree's

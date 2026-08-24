@@ -3,7 +3,7 @@
 # is serving there now, or the one that served there before?
 #
 # Live Revision and live-demo host ports come from one recycled pool
-# (orchestrator.js's reserveHostPorts), so `http://127.0.0.1:<port>` is an origin
+# (orchestrator.ts's reserveHostPorts), so `http://127.0.0.1:<port>` is an origin
 # that different revisions of different projects take turns at, and Chromium keys
 # its HTTP cache on exactly that string. This drives the real Electron, two real
 # containers and one real port through the sequence a human hits: frame project
@@ -22,7 +22,7 @@ EL=node_modules/electron/dist/electron
 
 STATE="$(mktemp -d)"
 DISPLAY_NUM=$(( (RANDOM % 800) + 100 ))
-# The first free port from where the orchestrator packs them (config.js's
+# The first free port from where the orchestrator packs them (config.ts's
 # hostPreviewPortBase), the way a launch gets one.
 PORT=$(python3 - <<'PY'
 import socket

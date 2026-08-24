@@ -20,7 +20,7 @@ function check(overrides: Partial<CheckRun> = {}): CheckRun {
 }
 
 // Stubs window.api.onEvent so a test can push events the same way the
-// orchestrator broadcasts `checks:output` (see orchestrator.js's
+// orchestrator broadcasts `checks:output` (see orchestrator.ts's
 // runTaskChecks). Mirrors the installApi helper in SidebarAnimations.test.tsx.
 function installApi() {
   let emit: ((evt: { name: string; data: any }) => void) | null = null;

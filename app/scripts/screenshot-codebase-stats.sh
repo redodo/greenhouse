@@ -5,7 +5,7 @@
 # captures its sheet.
 #
 # The numbers are the real thing: the orchestrator's own scc wrapper
-# (orchestrator/src/scc.js) is run over THIS repo's working tree and handed to the
+# (orchestrator/src/scc.ts) is run over THIS repo's working tree and handed to the
 # harness as the IPC calls the components make, so what the capture shows is what
 # the app shows for this project. The app runs that wrapper's scc inside the
 # project's container image; this capture has no project and no podman, so it uses

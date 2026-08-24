@@ -38,7 +38,7 @@ export type ServerExit = {
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
-// The Configuration modal's heap-snapshot setting (orchestrator/src/settings.js).
+// The Configuration modal's heap-snapshot setting (orchestrator/src/settings.ts).
 // Read straight off disk rather than over the protocol, because it decides how to
 // *spawn* the process that would otherwise serve it. Default off, and that's a
 // measured decision, not caution: serializing a full heap costs minutes and ~10×
