@@ -38,7 +38,6 @@ async function main() {
   orch.on('task:updated', (t) => {
     const bits = [t.lifecycle, `run=${t.run_state}`];
     if (t.waiting_for) bits.push(`waiting=${t.waiting_for}`);
-    if (t.progress) bits.push(`progress="${t.progress}"`);
     if (t.mergeability !== 'UNKNOWN') bits.push(`merge=${t.mergeability}`);
     if (t.error) bits.push(`error="${t.error}"`);
     console.log(`  [${t.id}] ${bits.join('  ')}`);

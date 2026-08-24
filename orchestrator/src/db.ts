@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS task (
   title          TEXT NOT NULL,
   request_text   TEXT NOT NULL,
   base_branch    TEXT NOT NULL,
-  host_gitdir    TEXT NOT NULL,            -- absolute path to <repo>/.git (RO mount source)
+  host_gitdir    TEXT NOT NULL,            -- the project's repo path, copied at create time (worktree, its .git, or bare); RO mount source
   project_id     TEXT NOT NULL,            -- REFERENCES project(id) — the request's repository
   session_id     TEXT NOT NULL,
   session_started INTEGER NOT NULL DEFAULT 0, -- 0 = use --session-id, 1 = --resume
@@ -56,7 +56,11 @@ CREATE TABLE IF NOT EXISTS task (
   adopted_sha    TEXT,
   adopted_base_sha TEXT,
   activity_log   TEXT,                     -- JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
-  docker_enabled INTEGER NOT NULL DEFAULT 0, -- vestigial: every task now runs DinD unconditionally
+  -- @deprecated 2026-08-24, vestigial: every task now runs DinD unconditionally
+  -- and nothing has read or written this since. Safe to remove once a migration
+  -- drops it and deletes its MIGRATIONS entry in the same change, since
+  -- migrate() re-adds any column whose entry remains.
+  docker_enabled INTEGER NOT NULL DEFAULT 0,
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
   system_paused  INTEGER NOT NULL DEFAULT 0, -- container frozen by app shutdown, not the human — resume() on next boot, and only these
   unread         INTEGER NOT NULL DEFAULT 0, -- set on ai->human turn-take, cleared by markTaskRead; both directions also settable by hand (markTaskUnread, the row's right-click menu)
@@ -126,7 +130,10 @@ CREATE TABLE IF NOT EXISTS thread (
   anchor_line    INTEGER,              -- NULL = file-level (the whole file)
   display_line   INTEGER,              -- derived; null while pending
   status         TEXT NOT NULL,        -- open | resolved | outdated
-  agent_action   TEXT,                 -- reply | dispute | NULL
+  -- reply | dispute | NULL, plus 'resolve' on rows written before the
+  -- resolve_comment tool was dropped (ce71f67); the renderer treats anything
+  -- non-null but non-'dispute' as "the agent acted".
+  agent_action   TEXT,
   submitted      INTEGER NOT NULL DEFAULT 0,  -- 0 = pending (composing), 1 = sent to agent
   created_at     INTEGER NOT NULL
 );
@@ -150,7 +157,7 @@ CREATE TABLE IF NOT EXISTS message (
   id         TEXT PRIMARY KEY,
   task_id    TEXT NOT NULL,
   author     TEXT NOT NULL,        -- human | agent
-  kind       TEXT NOT NULL,        -- request | answer | review | rebase | questions | reply | submission | commits | integration
+  kind       TEXT NOT NULL,        -- request | answer | review | rebase | questions | submission | commits | integration
   body       TEXT NOT NULL,        -- markdown
   payload    TEXT,                 -- JSON extras (questions, thread ids, …)
   turn_id    TEXT,                 -- agent messages: the turn that produced this reply; human messages: the turn this one interrupted (sendMessage)
