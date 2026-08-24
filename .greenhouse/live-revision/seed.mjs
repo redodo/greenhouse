@@ -4,10 +4,13 @@
 // boot, from nothing: a git repository to be the project, two clones with a
 // task branch each so a review has a real diff to render, the screenshots one
 // of them talks in (painted below, since this base ships no image tool), and
-// the rows that make them requests. There are no secrets in it and none is
-// needed: the Claude account is the human's to add from inside the running Live
-// Revision (Configuration → Claude login), which is the one thing this
-// deliberately leaves empty.
+// the rows that make them requests. Then, at the bottom, the rest of an
+// install's worth of it — twenty projects and a thousand requests — so the
+// surfaces that only misbehave at scale (a rail that has to scroll, a list two
+// hundred rows long, a badge that runs out of digits) can be tried here at all.
+// There are no secrets in it and none is needed: the Claude account is the
+// human's to add from inside the running Live Revision (Configuration → Claude
+// login), which is the one thing this deliberately leaves empty.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -143,9 +146,9 @@ const db = openDb(path.join(STATE, 'orchestrator.db'));
 
 const projectId = 'p1demo00';
 db.prepare(
-  `INSERT INTO project (id,name,host_gitdir,last_used_branch,context_dirs,request_query_enabled,created_at,updated_at)
-   VALUES (?,?,?,?,?,?,?,?)`,
-).run(projectId, 'acme-web', path.join(repo, '.git'), 'main', '[]', 1, now - 8.64e7, now);
+  `INSERT INTO project (id,name,host_gitdir,last_used_branch,context_dirs,request_query_enabled,sort_order,created_at,updated_at)
+   VALUES (?,?,?,?,?,?,?,?,?)`,
+).run(projectId, 'acme-web', path.join(repo, '.git'), 'main', '[]', 1, 0, now - 8.64e7, now);
 
 const task = (row) => {
   const cols = {
@@ -414,6 +417,285 @@ task({
   created_at: now - 1.7e8, updated_at: now - 1.6e8,
 });
 
+// ---- and the rest of an install: twenty projects, a thousand requests -------
+// One project with five requests exercises the panes. It does not exercise the
+// rail once it has more projects than fit, the request list at two hundred rows,
+// the unread badge past the hundred it stops counting at, or a project with
+// nothing in it at all — so the rest of the install is generated: nineteen more
+// projects, each with a repository of its own so the Codebase tab, the revision
+// picker and mergeability have something real to read per project, and requests
+// spread over six months across the lifecycles an install accumulates.
+//
+// Deterministic — a seeded PRNG, no Math.random — so every boot of a revision
+// seeds the same install and anything found in it can be found again.
+const rand = (() => {
+  let s = 0x9e3779b9;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+})();
+const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+const between = (lo, hi) => lo + Math.floor(rand() * (hi - lo + 1));
+
+// A project's repository: a few files and two commits, which is all the Codebase
+// tab needs to draw a tree, `scc` to have something to count and the revision
+// picker to have more than one revision to offer.
+const projectRepo = (name) => {
+  const dir = path.join(DEMO, name);
+  fs.mkdirSync(dir, { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main', dir]);
+  const g = (...args) => git(dir, ...args);
+  g('config', 'user.email', 'dev@acme.example');
+  g('config', 'user.name', 'Acme Developer');
+  const put = (rel, body) => {
+    const abs = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, body);
+  };
+  const module_ = name.replace(/[^a-z0-9]+/g, '_');
+  put('README.md', `# ${name}\n\nOne of the twenty services this install is made of.\n`);
+  put('src/index.js', `import { settings } from './config.js';\n\nexport function start(port = settings.port) {\n  return { name: '${name}', port };\n}\n`);
+  put('src/config.js', `export const settings = {\n  port: ${between(3000, 9000)},\n  timeoutMs: ${between(200, 5000)},\n  retries: ${between(0, 5)},\n};\n`);
+  put(`test/${module_}.test.js`, `import { start } from '../src/index.js';\n\ntest('${name} starts on its configured port', () => {\n  expect(start().name).toBe('${name}');\n});\n`);
+  g('add', '-A');
+  g('commit', '-qm', `${name}: the service skeleton`);
+  put('src/health.js', `import { settings } from './config.js';\n\nexport function health() {\n  return { ok: true, timeoutMs: settings.timeoutMs };\n}\n`);
+  g('add', '-A');
+  g('commit', '-qm', `${name}: report health on its own endpoint`);
+  return path.join(dir, '.git');
+};
+
+// One clone per project with a change committed on a branch, shared by every one
+// of that project's requests that is awaiting review. The review reads the branch
+// named after the request out of the request's own clone (taskReviewRefs), so
+// each of them gets a `task/<id>` ref pointed at this one commit: they show the
+// same diff, which is the price of every request in a list this long opening on a
+// real one instead of an error where its workspace should be.
+const reviewSpot = (repoDir, name) => {
+  const workspace = path.join(STATE, 'tasks', `${name}-review`);
+  const clone = path.join(workspace, 'repo');
+  fs.mkdirSync(workspace, { recursive: true });
+  execFileSync('git', ['clone', '-q', repoDir, clone]);
+  git(clone, 'config', 'user.email', 'agent@greenhouse.local');
+  git(clone, 'config', 'user.name', 'Greenhouse Agent');
+  git(clone, 'checkout', '-qb', 'task/seed');
+  const readme = path.join(clone, 'README.md');
+  fs.writeFileSync(readme, `${fs.readFileSync(readme, 'utf8')}
+## Retries
+
+Every outbound call retries three times, with a delay that doubles each time and
+a cap so a slow dependency can never hold a request open indefinitely.
+`);
+  fs.writeFileSync(path.join(clone, 'src/retry.js'), `const CAP_MS = 5_000;
+
+// Wait a little longer each time, and never longer than the cap allows.
+export function backoffMs(attempt) {
+  return Math.min(CAP_MS, 100 * 2 ** attempt);
+}
+
+export async function withRetries(work, attempts = 3) {
+  let last;
+  for (let i = 0; i <= attempts; i++) {
+    try {
+      return await work(i);
+    } catch (e) {
+      last = e;
+      await new Promise((done) => setTimeout(done, backoffMs(i)));
+    }
+  }
+  throw last;
+}
+`);
+  git(clone, 'add', '-A');
+  git(clone, 'commit', '-qm', 'retry: back off between attempts, and cap the wait');
+  return { workspace, clone, head: git(clone, 'rev-parse', 'HEAD') };
+};
+
+// How many requests each project carries. Three of them are past the two hundred
+// the list has to stay quick at, one has none at all, and the rest fill in the
+// long tail an install really has. acme-web's count is on top of the five written
+// out by hand above.
+const PROJECTS = [
+  { name: 'acme-api', requests: 240, unread: 128 }, // more unread than the badge counts
+  { name: 'design-system', requests: 212, unread: 6 },
+  { name: 'edge-router', requests: 201, unread: 2 },
+  { name: 'docs-site', requests: 0 }, // a project nobody has filed anything against
+  { name: 'acme-mobile', requests: 64, unread: 3 },
+  { name: 'billing-service', requests: 56, unread: 1 },
+  { name: 'checkout-api', requests: 48, unread: 4 },
+  { name: 'fulfilment', requests: 40 },
+  { name: 'identity', requests: 32, unread: 2 },
+  { name: 'inventory', requests: 26 },
+  { name: 'ledger', requests: 20, unread: 1 },
+  { name: 'notifications', requests: 16 },
+  { name: 'pricing-engine', requests: 12, unread: 5 },
+  { name: 'search-index', requests: 9 },
+  { name: 'support-tools', requests: 7, unread: 1 },
+  { name: 'telemetry', requests: 5 },
+  { name: 'warehouse', requests: 3 },
+  { name: 'growth-experiments', requests: 2 },
+  { name: 'marketing-site', requests: 1, unread: 1 },
+];
+
+// What a generated request says. A verb, something to do it to and a reason,
+// which is enough for a thousand titles that read like requests rather than like
+// filler — and long enough, in the odd one, to be a title the row has to ellipse.
+const VERBS = ['Fix', 'Speed up', 'Add', 'Rework', 'Simplify', 'Document', 'Retire',
+  'Cache', 'Paginate', 'Rate-limit', 'Log', 'Validate', 'Batch', 'Debounce'];
+const SUBJECTS = ['the basket page', 'the login flow', 'the search box', 'the order webhook',
+  'the settings sheet', 'the export job', 'the address form', 'the price cache',
+  'the audit trail', 'the retry loop', 'the session cookie', 'the image pipeline',
+  'the invoice PDF', 'the stock counter', 'the refund path', 'the sitemap',
+  'the health check', 'the feature flags', 'the CSV import', 'the email templates'];
+const BECAUSE = ['it times out on large accounts', 'nobody can tell what it did',
+  'it fires twice on a slow connection', 'the numbers disagree with the ledger',
+  'it has been on the list for a year', 'support asks about it every week',
+  'it falls over at the end of the month', 'the old one predates the rewrite',
+  'it is the slowest thing on the page', 'it loses the last row every time'];
+
+// The lifecycles an install accumulates, in the proportions it accumulates them:
+// mostly finished work, a handful in flight, a few that were given up on. Each
+// carries the columns that lifecycle really has — a MERGED request its adopted
+// sha, a FAILED one its error, a CLARIFYING one the questions it is waiting on —
+// so the rows exercise the panes rather than only the list.
+const LIFECYCLES = [
+  ...Array(26).fill('MERGED'),
+  ...Array(9).fill('ADOPTED'),
+  ...Array(8).fill('AWAITING_REVIEW'),
+  ...Array(7).fill('ABANDONED'),
+  ...Array(6).fill('CLARIFYING'),
+  ...Array(5).fill('WORKING'),
+  ...Array(2).fill('DRAFT'),
+  ...Array(3).fill('QUEUED'),
+  ...Array(3).fill('FAILED'),
+];
+
+const insertTask = (() => {
+  const cols = ['id', 'title', 'request_text', 'base_branch', 'host_gitdir', 'project_id',
+    'session_id', 'workspace_dir', 'lifecycle', 'run_state', 'waiting_for', 'phase',
+    'mergeability', 'unread', 'paused', 'draft_saved', 'abandoned_from', 'error',
+    'head_commit', 'pending_payload', 'adopted_branch', 'adopted_sha', 'adopted_base_sha',
+    'tokens_used', 'cache_read_tokens', 'context_tokens', 'cost_usd', 'created_at', 'updated_at'];
+  const stmt = db.prepare(
+    `INSERT INTO task (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
+  );
+  return (row) => stmt.run(...cols.map((c) => row[c] ?? null));
+})();
+const insertMessage = db.prepare(
+  `INSERT INTO message (id,task_id,author,kind,body,created_at) VALUES (?,?,?,?,?,?)`,
+);
+
+const mainSha = git(repo, 'rev-parse', 'HEAD');
+let serial = 0x10000000; // ids that look like the eight hex characters a real one is
+const DAY = 8.64e7;
+
+// One generated request, in the shape its lifecycle really has.
+const generate = (project, gitdir, review, ageDays, unread) => {
+  const id = (serial++).toString(16);
+  const lifecycle = pick(LIFECYCLES);
+  const title = `${pick(VERBS)} ${pick(SUBJECTS)}`;
+  const text = `${title}: ${pick(BECAUSE)}.`;
+  const created = now - ageDays * DAY - between(0, 20) * 3.6e6;
+  const finished = ['MERGED', 'ADOPTED', 'ABANDONED'].includes(lifecycle);
+  const row = {
+    id,
+    title: lifecycle === 'DRAFT' && rand() < 0.3 ? '' : title,
+    request_text: text,
+    base_branch: 'main',
+    host_gitdir: gitdir,
+    project_id: project,
+    session_id: `s-${id}`,
+    // A request awaiting review borrows its project's review clone, which is
+    // where its `task/<id>` branch is about to be created; every other lifecycle
+    // either never had a workspace or has had it destroyed.
+    workspace_dir: lifecycle === 'AWAITING_REVIEW' ? review.workspace : path.join(STATE, 'tasks', id),
+    lifecycle,
+    run_state: lifecycle === 'WORKING' ? 'running' : 'idle',
+    waiting_for: lifecycle === 'CLARIFYING' ? 'human' : lifecycle === 'QUEUED' ? 'slot' : null,
+    mergeability: lifecycle === 'AWAITING_REVIEW' ? (rand() < 0.2 ? 'CONFLICTS' : 'CLEAN') : 'UNKNOWN',
+    unread: unread ? 1 : 0,
+    paused: lifecycle === 'WORKING' && rand() < 0.15 ? 1 : 0,
+    draft_saved: lifecycle === 'DRAFT' ? 1 : 0,
+    abandoned_from: lifecycle === 'ABANDONED' ? pick(['WORKING', 'AWAITING_REVIEW', 'CLARIFYING']) : null,
+    error: lifecycle === 'FAILED'
+      ? pick(['the agent stopped without submitting', 'container exited during the turn',
+          'the rebase left conflicts the agent could not resolve'])
+      : null,
+    tokens_used: finished || lifecycle === 'AWAITING_REVIEW' ? between(8_000, 480_000) : between(0, 60_000),
+    cache_read_tokens: between(0, 2_000_000),
+    context_tokens: lifecycle === 'WORKING' ? between(20_000, 160_000) : 0,
+    cost_usd: Number((rand() * 3).toFixed(2)),
+    created_at: created,
+    updated_at: created + between(1, 6) * 3.6e6,
+  };
+  if (lifecycle === 'AWAITING_REVIEW') {
+    row.head_commit = review.head;
+    review.ids.push(id);
+  }
+  if (lifecycle === 'MERGED' || lifecycle === 'ADOPTED') {
+    row.adopted_branch = `greenhouse/${id}`;
+    row.adopted_sha = mainSha;
+    row.adopted_base_sha = mainSha;
+  }
+  if (lifecycle === 'CLARIFYING') {
+    row.pending_payload = JSON.stringify({
+      questions: [{ id: 'q1', text: `Should this cover ${pick(SUBJECTS)} as well, or only what the request names?` }],
+      context: 'Two ways to read the request, and they lead to different diffs.',
+    });
+  }
+  insertTask(row);
+  const mid = () => `m${(serial++).toString(16)}`;
+  insertMessage.run(mid(), id, 'human', 'request', text, created);
+  if (lifecycle === 'CLARIFYING') {
+    insertMessage.run(mid(), id, 'agent', 'questions',
+      JSON.parse(row.pending_payload).questions[0].text, created + 6e5);
+  } else if (finished || lifecycle === 'AWAITING_REVIEW') {
+    insertMessage.run(mid(), id, 'agent', 'submission',
+      `Done: ${text.slice(0, 1).toLowerCase()}${text.slice(1, -1)}, and the existing tests still pass.`,
+      row.updated_at);
+  }
+  return row;
+};
+
+// Every `task/<id>` branch a generated review row needs, written into its
+// project's review clone in one pass rather than one `git branch` per request.
+const pointBranchesAt = (review) => {
+  if (!review.ids.length) return;
+  execFileSync('git', ['-C', review.clone, 'update-ref', '--stdin'], {
+    input: review.ids.map((id) => `create refs/heads/task/${id} ${review.head}\n`).join(''),
+  });
+};
+
+db.exec('BEGIN');
+// acme-web's own long tail, under the five hand-written requests above.
+const acmeReview = { ...reviewSpot(repo, 'acme-web'), ids: [] };
+for (let i = 0; i < 60; i++) {
+  generate(projectId, path.join(repo, '.git'), acmeReview, 3 + i * 3, i % 17 === 0);
+}
+let order = 1;
+const reviews = [acmeReview];
+for (const spec of PROJECTS) {
+  const gitdir = projectRepo(spec.name);
+  const review = { ...reviewSpot(path.dirname(gitdir), spec.name), ids: [] };
+  reviews.push(review);
+  const id = `p${String(order).padStart(2, '0')}demo`;
+  db.prepare(
+    `INSERT INTO project (id,name,host_gitdir,last_used_branch,context_dirs,request_query_enabled,sort_order,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+  ).run(id, spec.name, gitdir, 'main', '[]', 1, order, now - 200 * DAY, now - between(0, 40) * DAY);
+  // Newest first, so the ages fan out from today the way a real list does.
+  for (let i = 0; i < spec.requests; i++) {
+    generate(id, gitdir, review, 1 + i * (180 / Math.max(1, spec.requests)), i < (spec.unread ?? 0));
+  }
+  order++;
+}
+db.exec('COMMIT');
+for (const review of reviews) pointBranchesAt(review);
+
 // `editorCommand` is set because this image has an editor to name (gedit, on the
 // GNOME session start.sh brings up), so "Open in editor" on a file header opens
 // a real window here. Clearing the field in Configuration → Code review is worth
@@ -441,7 +723,10 @@ fs.writeFileSync(
   JSON.stringify({ x: 0, y: 0, width: 1600, height: 1000, isMaximized: true, isMinimized: false }),
 );
 
+const counted = (sql) => db.prepare(sql).get().n;
 console.log(
-  `[seed] ${os.hostname()}: project acme-web + 5 requests, review head ${head.slice(0, 8)}, ` +
-    `${fs.readdirSync(attachments).length} screenshots`,
+  `[seed] ${os.hostname()}: ${counted('SELECT count(*) n FROM project')} projects, ` +
+    `${counted('SELECT count(*) n FROM task')} requests, ` +
+    `${counted('SELECT count(*) n FROM message')} messages, ` +
+    `review head ${head.slice(0, 8)}, ${fs.readdirSync(attachments).length} screenshots`,
 );
