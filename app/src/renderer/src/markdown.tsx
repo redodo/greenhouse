@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Marked, Renderer, type Tokens } from 'marked';
 import ImageModal from './ImageModal';
@@ -633,12 +633,17 @@ export function Markdown({
   // real player portaled into it (CastPlayer). The list is recomputed when the
   // HTML changes and otherwise kept identical, so a player keeps playing across
   // an unrelated re-render of the message.
-  const html = mdToHtml(source, {
-    anyExt: !!fileContext,
-    refs,
-    suggestBase,
-    ...(fileContext ? { images } : {}),
-  });
+  // Parsing is the expensive half of rendering a message: a conversation whose
+  // screenshots are pasted inline is megabytes of `data:` URI for marked to
+  // tokenize through, and opening a request re-renders its timeline several
+  // times over as the conversation, the activity, the project and the review's
+  // tab badges each land. Memoized on exactly the inputs `mdToHtml` reads, so
+  // those later renders reuse the HTML instead of re-parsing every message.
+  const anyExt = !!fileContext;
+  const html = useMemo(
+    () => mdToHtml(source, { anyExt, refs, suggestBase, ...(anyExt ? { images } : {}) }),
+    [source, anyExt, refs, suggestBase, images],
+  );
   const casts = useCastMounts(bodyRef, html);
   return (
     <>

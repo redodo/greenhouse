@@ -526,7 +526,11 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   "Benchmarking scroll jank" section) drives the `sticky-head.ts` sticky-header
   shrink effect over a synthetic large diff and reports Chromium's own
   recalc/layout counters before vs. after — include those numbers in the
-  review reply rather than describing the improvement qualitatively.
+  review reply rather than describing the improvement qualitatively. The rest of
+  `scripts/bench-*.sh` each pin one such fix; `bench-open-request.sh` is the one
+  that drives the **real bundle** end to end, timing a request opening in the
+  pane and as a popout ([`request-open-cost.md`](./design/request-open-cost.md)
+  has what an open is made of, and what a pasted screenshot costs it).
 - **Commit messages** use a `<area>: <what>` prefix matching the top-level dir
   or subsystem touched — `app:`, `orchestrator:`, `conversation:`, `sandbox:`,
   `new-request:`, etc. — imperative mood, no period. Task branches are merged to

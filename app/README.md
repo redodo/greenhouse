@@ -778,6 +778,20 @@ teleport and a glide cost exactly the same. `bash scripts/bench-project-drop.sh
 [drop-after-ms]` picks how deep into the neighbour's slide the drop lands
 (default 70); `TRACE=1` prints the frames themselves.
 
+`bench-open-request.sh` measures the **open** itself, both ways a request
+opens: it launches the real bundle against its own seeded `HOME`
+(`bench-open-request-seed.mjs` — a pair of requests at each of three
+conversation weights) and reports, per request, when its header lands and when
+its conversation replaces the loading line. Each measured request is opened
+*from* the other half of its pair, because switching panes costs the request
+being left as well: `App` renders the pane off `useDeferredValue`, so the
+outgoing `RequestDetail` re-renders once or twice before the new one takes over.
+It also opens each request as a popout, timed from the moment the popout is
+asked for, which is a different cost again — mostly the bundle's own load.
+`GH_BENCH_HOME` points it at a copy of a real `~/.greenhouse` instead, with
+`TASKS` and `AWAY` naming request ids from it.
+`design/request-open-cost.md` has the numbers and what still holds the popout up.
+
 ## Checking colour contrast (headless)
 
 ```sh

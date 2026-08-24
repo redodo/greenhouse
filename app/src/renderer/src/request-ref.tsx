@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RequestRef } from './env';
 import { LIFECYCLE_COLORS } from './lifecycle';
@@ -65,20 +65,35 @@ const resolved = (tokens: string[]): Record<string, RequestRef> => {
   return out;
 };
 
+// Two resolutions of the same tokens hold the same cards: `resolved` reads them
+// out of the module-level cache, so equal maps are equal key-by-key on identity.
+const sameRefs = (a: Record<string, RequestRef>, b: Record<string, RequestRef>): boolean => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
+};
+
 // The resolved references of one message. Starts from whatever the cache already
 // knows (so the second message citing a request renders it linked on first paint)
 // and fills in after the round trip. An unresolved token stays plain text, which
 // is also what the very first paint shows — the same words, not a placeholder, so
 // nothing moves when the answer lands.
+//
+// Both halves keep the same identity while the answer is the same one: the token
+// scan is a regex over the whole message (megabytes, once a screenshot is pasted
+// into it inline) and the returned map is what memoizes the message's rendered
+// HTML, so a resolve that learns nothing new leaves the timeline alone rather
+// than re-parsing every message in it.
 export function useRequestRefs(source: string): Record<string, RequestRef> {
-  const tokens = requestRefTokens(source);
+  const tokens = useMemo(() => requestRefTokens(source), [source]);
   const key = tokens.join(',');
   const [refs, setRefs] = useState<Record<string, RequestRef>>(() => resolved(tokens));
   useEffect(() => {
     if (!tokens.length) return;
     let live = true;
     resolve(tokens).then(() => {
-      if (live) setRefs(resolved(tokens));
+      if (!live) return;
+      const next = resolved(tokens);
+      setRefs((prev) => (sameRefs(prev, next) ? prev : next));
     });
     return () => {
       live = false;
