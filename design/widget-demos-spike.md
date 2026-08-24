@@ -397,6 +397,14 @@ Item 1 and item 2 are contract decisions in the sense of
 new scheme are all things every project would inherit — which is why this branch
 stops at the document.
 
+Item 2 was reopened later, from the other side: the review asked whether the
+tool should instead become an ordinary Markdown attachment, so a widget can be
+written mid-sentence with prose after it. It should, and it now is — the answer,
+and what shipped from it, are in
+[`widget-attachment-spike.md`](./widget-attachment-spike.md). Everything §9
+records about the *frame* still holds; what changed is how a bundle is
+referenced, and the rows below say so where they were overtaken.
+
 ## 9. Amended as built
 
 The review answered §8 with "please wire it up", so it is wired up, taking the
@@ -406,12 +414,12 @@ a clamp**. What that turned into:
 
 | Seam | What shipped |
 | --- | --- |
-| Contract | `serve_widget(label, bundle, height?)`, non-terminal ([`mcp-contract.md`](./mcp-contract.md) §4.3c). Pre-validated in-container: absolute path, `.html`, real file, ≤ 2 MB — plus the two mistakes the tool invites, a *directory* and a bare `.js` bundle, each named in the error. |
-| Copy-out | `extractWidget` (`attachments.js`), its own `attachment://widget/{uuid}.html` bucket and its own 2 MB ceiling. A copy-out failure yields null and the row is dropped, rather than storing a container path that means nothing host-side. |
-| Storage | a `widget` table beside `preview` (`db.js`), linked to the turn so it renders under the message that ended it — a submission, or the question an `ask_human` turn ended on, since a widget is as often what the agent is *asking about* as what it is delivering. Height clamped to 180–420 host-side, not trusted. |
+| Contract | `serve_widget(label, bundle, height?)`, non-terminal. **Superseded**: a widget is a Markdown attachment now, `![label](widget:/tmp/x.html?height=380)` ([`mcp-contract.md`](./mcp-contract.md) §7 "Widget bundles", and [`widget-attachment-spike.md`](./widget-attachment-spike.md) for why). Pre-validation is unchanged in substance: absolute path, `.html`, real file, ≤ 2 MB — plus the two mistakes the form invites, a *directory* and a bare `.js` bundle, each named in the error. |
+| Copy-out | `extractWidget` (`attachments.js`), its own `attachment://widget/{uuid}.html` bucket and its own 2 MB ceiling. A copy-out failure yields null and the row is dropped, rather than storing a container path that means nothing host-side. **Amended**: the bucket and the ceiling are unchanged, but the copy-out is a branch of `extractAttachments` now, and a failure leaves the same `(attachment error: …)` text every other kind leaves. |
+| Storage | a `widget` table beside `preview` (`db.js`), linked to the turn so it renders under the message that ended it — a submission, or the question an `ask_human` turn ended on, since a widget is as often what the agent is *asking about* as what it is delivering. Height clamped to 180–420 host-side, not trusted. **Superseded**: the reference lives in the message body itself, so it renders where it was written, needs no turn link at all, and is reclaimed by the same text scan every other attachment is; the table is dropped on launch and its rows carried into their messages. The clamp survives, on the stored URL's query. |
 | Delivery | a second privileged scheme, `widget://{uuid}/index.html`, served by `protocol.handle` out of the same store with `WIDGET_CSP` as a response header (`app/src/main/`). The uuid is the *hostname*, so each widget is its own origin. `frame-src widget:` added to the renderer CSP. |
-| Frame | `WidgetCard.tsx`: `sandbox="allow-scripts"` (nothing else), `allow=""`, lazily mounted 400 px before it scrolls into view, under a caption strip that says "widget". |
-| Prompt | a rung between the clip and the live demo (`prompts.js`), and the box stated in the tool's own description — which is where an agent actually reads it. |
+| Frame | `WidgetCard.tsx`: `sandbox="allow-scripts"` (nothing else), `allow=""`, lazily mounted 400 px before it scrolls into view, under a caption strip that says "widget". Unchanged by the move to an attachment, except that it is portalled into a placeholder in the message rather than rendered in a strip below it. |
+| Prompt | a rung between the clip and the live demo (`prompts.js`), and the box stated in the tool's own description — which is where an agent actually reads it. **Amended**: stated in every attaching field's own description now, since there is no tool to hang it on. |
 
 Three things worth recording that the spike didn't predict:
 

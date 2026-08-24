@@ -7,7 +7,7 @@ strip (`styles.css` `.rail-item` / `.nav-rail`), and that is a looking question.
 
 The widget is `app/scripts/widget-project-counts.ts`, built by
 `scripts/build-widget-project-counts.sh` and captured at the size a
-`serve_widget` frame gives it by `scripts/screenshot-project-counts-widget.sh`
+widget frame gives it by `scripts/screenshot-project-counts-widget.sh`
 (`?on=attn,active&v=ring` narrows the buckets and picks the blow-up, so a
 particular state can be captured). Nothing in `app/src/` changed.
 

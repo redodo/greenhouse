@@ -73,7 +73,6 @@ Tools split into two kinds:
 | `submit_for_review`     | terminal     |
 | `answer_side_question`  | terminal     |
 | `serve_preview`         | non-terminal |
-| `serve_widget`          | non-terminal |
 | `suggest_task`          | non-terminal |
 | `reply_to_comment`      | non-terminal |
 | `dispute_comment`       | non-terminal |
@@ -316,46 +315,6 @@ integrated (live commits stay clickable — they survive in the host repo).
 tip; freeze the container; update the Adoption Request view; append the derived
 commit changelog and the agent's `reply` to the task conversation as time-stamped
 messages.
-
----
-
-### 4.3c `serve_widget` — non-terminal
-
-The live preview's small sibling (design/[`widget-demos-spike.md`](./widget-demos-spike.md)):
-**one self-contained HTML file** — inline CSS + JS, no requests of any kind — framed
-directly inside the agent's comment. Nothing is launched, no container is needed,
-and it keeps working after Adopt/Merge, because the bundle itself was copied out
-of the container at signal time like a screenshot rather than left behind as a
-command to re-run.
-
-```jsonc
-// input
-{
-  "label": "string",      // name on the widget card (e.g. "Sound palette")
-  "bundle": "string",     // ABSOLUTE path to the .html file in the container (§7)
-  "height": 300           // optional frame height in CSS px, clamped to 180-420
-}
-// result
-{ "ok": true }
-```
-
-The one thing the tool description spends its words on is the **box**: a widget
-is **828 × 300 CSS pixels** — the measured inner width of a conversation card —
-not a screen, it is never fullscreened and cannot ask to be. An agent that lays
-out for a screen gets clipped on both axes, and it cannot see that happen unless
-it screenshots its own bundle at that size first, so the description says to —
-and says, just as plainly, that the screenshot is a check on itself and is not
-attached to the review. A widget is already in the comment and already works
-there; a still of it beside it reads as something to click and isn't.
-A demo that genuinely needs more (or needs a server at all) is a `serve_preview`.
-
-**Orchestrator:** copy `bundle` out into the attachments store as
-`attachment://widget/{uuid}.html` (§7) *before* storage, then persist a `widget`
-row linked to the current turn, clamping the height. A copy-out failure drops the
-row rather than storing a container path that means nothing host-side.
-**Renderer:** frame it as `widget://{uuid}/index.html?theme=light|dark`, sandboxed
-`allow-scripts` with `allow=""` — see §7 "Widget bundles" for why it gets its own
-scheme instead of `srcdoc`.
 
 ---
 
@@ -665,6 +624,12 @@ so scripts in it don't run and the CSP blocks external fetches); the same
 mechanism carries **audio and video** (`webm`, `mp3`, `wav` — "Audio & video"
 below).
 
+Which kind a reference is, is decided by the **extension** — `.cast` is a
+recording, `.webm` a clip, `.excalidraw` a drawing, `.md` a doc. The single
+exception is a **widget bundle**, which prefixes the path with a `widget:`
+scheme, because `.html` alone does not say what to do with the file ("Widget
+bundles" below).
+
 **Copy-out, host-side, at signal time.** In `applySignal`, before the payload is
 stored, `orchestrator/src/attachments.js`'s `extractAttachments` (and
 `extractPoster` for the bare poster) rewrites every such Markdown image: it
@@ -905,13 +870,62 @@ worth knowing before recording one:
   resizes mid-session is replayed at the size the header declares.
 
 **Widget bundles.** The fifth thing the copy-out carries, and the only one that
-is *executed* rather than displayed: the single self-contained `.html` file
-`serve_widget` (§4.3c) attaches. It travels exactly like a screenshot — copied
+is *executed* rather than displayed: a single self-contained `.html` file, framed
+as a live demo inside the comment. It is written as a Markdown **image**, like
+every other artifact, and it is the one kind whose **scheme the agent writes**:
+
+```
+Try it: ![Sound palette](widget:/tmp/widget.html) and note the third row.
+Taller, for a demo that needs the room: ![Palette](widget:/tmp/widget.html?height=380)
+```
+
+One slash after the scheme, and no authority: that is a complete URI (RFC 3986's
+`path-absolute`, the shape of the minimal `file:/etc/passwd` form), and it is the
+reading that makes sense for a path inside a container, which has no host to name.
+`widget:///tmp/x.html` is the same path written with an empty authority and works
+too; `widget://tmp/x.html` really means the *host* `tmp`, so it is refused
+in-container with the fix spelled out rather than guessed at.
+
+Being a reference in the message rather than a card under it is the whole point:
+a widget can be introduced, shown and then talked about without breaking the
+paragraph. It was a `serve_widget` tool call and a `widget` row until
+[`widget-attachment-spike.md`](./widget-attachment-spike.md); both are gone, and
+a pre-existing row is carried into the body of the message it was rendering under
+on the next launch (`db.js`'s `migrateWidgetRowsIntoMessages`).
+
+**Why a scheme here and nowhere else.** Every other kind is told apart by its
+extension, and `.html` is a general type in a way `.excalidraw` and `.cast` are
+not: more than one future thing could take an HTML file as input, so the
+reference has to say which one this is. The word is the same one the bucket uses,
+so what the agent writes and what Greenhouse stores name the same kind, and the
+host stays free to split or version the bucket without changing what agents type.
+An `.html` written *without* the scheme is refused in-container with that
+sentence rather than with the list of image types, and a widget written as a
+*link* is refused too, since it would otherwise pass every check and reach the
+human as literal Markdown source.
+
+**`?height=`** is the one dimension a widget chooses (180-420, default 300; the
+width is the conversation column and is not negotiable). It rides in the query
+because that is the only channel it has: a widget has no row to carry a number,
+and the frame cannot measure its own content — a sandboxed opaque-origin document
+exposes no size to its embedder, and its one channel out, `postMessage`, is
+deliberately not listened for. It is clamped host-side at rewrite time, so the
+renderer reads the stored URL at face value.
+
+Otherwise it travels exactly like a screenshot — copied
 out by absolute container path at signal time, `/tmp` fine, no commit — into its
-own `attachment://widget/{uuid}.html` bucket, with a **2 MB** ceiling rather than
+own `attachment://widget/{uuid}.html?height={n}` bucket, with a **2 MB** ceiling rather than
 15 MB (a bundle is parsed and run on render, not streamed on demand) and the same
 in-container pre-validation as everything else, plus the two mistakes this one
 invites: a directory, and a bare `.js` bundle.
+
+Renderer-side it is a **frame**, and like a terminal recording it can be neither
+an image nor an element built from a URL — so it takes the same shape: `markdown.tsx`
+emits an empty placeholder where the reference was written and the `Markdown`
+component portals a real `WidgetCard` into it (`useWidgetMounts`). The alt text
+becomes the card's label, beside the strip that says "widget"; the frame is
+mounted lazily, 400 px before it scrolls into view, so a conversation carrying
+ten widgets does not start ten of them at once.
 
 The bucket is separate because the renderer serves it over a **separate scheme**:
 `widget://{uuid}/index.html` (`app/src/main/index.ts`, `widgetFile` +

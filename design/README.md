@@ -91,7 +91,16 @@ framed *inside* a comment instead of a container-backed live preview — the
 measured reason it needs its own URL scheme rather than `srcdoc`, what a
 sandboxed widget can and cannot reach, the 828 × 300 px of real estate that has
 to be conveyed to the agent, and how many of this instance's own live demos
-would have been widgets; **built**, see its §9), and
+would have been widgets; the tool it shipped has since been replaced by the
+attachment below, though everything it measured about the *frame* still holds,
+see its §9), and its sequel
+[`widget-attachment-spike.md`](./widget-attachment-spike.md) (reopening that
+spike's §8 question of a tool versus an extension of the attachment rules, and
+answering it the other way: the seven seams a bundle passes through and the four
+that moved, the one place a scheme the agent writes beats dispatch on the
+extension, which of `serve_widget`'s eight validations were already shared, and
+why a frame that cannot measure itself leaves the stored URL as the only thing
+that can carry a height; **asked, then built**), and
 [`live-revision-spike.md`](./live-revision-spike.md) (a whole revision built and
 served from a `.greenhouse/live-revision/Containerfile`, launched from a request,
 the Codebase tab or a GitHub PR: which seven mechanisms it already has, the measured cost of

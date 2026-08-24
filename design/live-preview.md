@@ -10,8 +10,10 @@ agents already attach several screenshots to compare options).
 > [`container-sandbox.md`](./container-sandbox.md) (the published port range). This documents behavior
 > that exists in `orchestrator/src/` and `app/src/`, not a proposal.
 >
-> Its **smaller sibling** is [`widget-demos-spike.md`](./widget-demos-spike.md)'s
-> `serve_widget`: one self-contained HTML bundle framed *inside* the comment, with
+> Its **smaller sibling** is the **widget** of
+> [`widget-demos-spike.md`](./widget-demos-spike.md): one self-contained HTML
+> bundle framed *inside* the comment, attached as a Markdown image like any other
+> artifact ([`widget-attachment-spike.md`](./widget-attachment-spike.md)), with
 > nothing to launch and nothing to thaw. Everything below — the port range, the
 > recipe-not-the-demo storage, the thaw, the health-check, the idle timer — is the
 > price of being able to run *anything*, and a demo that is really just a page
