@@ -94,9 +94,11 @@ templates):
 cd orchestrator && npm install     # ~1s
 ```
 
-On **Node ≥ 26** only, Electron's postinstall extracts its binary partially and
-exits 0, so `bun run dev` reports `Electron uninstall`. Run
-`bash scripts/fix-electron-install.sh` once after installing.
+That `bun install` in `app/` also downloads Electron's ~120MB platform binary,
+via a `postinstall` script in `app/package.json` — electron 42.0.0 dropped its
+own, so this is what fetches it. Nothing extra to run; if you install with
+`--ignore-scripts`, `bun run dev` will report `Electron uninstall` and `node
+node_modules/electron/install.js` puts it right.
 
 ### 3. First run
 
@@ -131,6 +133,6 @@ copies. This repo is self-hosting, so its own
 | Symptom | Cause / fix |
 | --- | --- |
 | `podman run --userns keep-id` errors, or prints `0` | No subuid range. Redo step 1. |
-| `Electron uninstall` from `bun run dev` | Node ≥ 26 extraction bug. Run `bash scripts/fix-electron-install.sh`, or install under Node 22 LTS. |
+| `Electron uninstall` from `bun run dev` | Electron's binary was never downloaded — `app/`'s `postinstall` didn't run. `cd app && node node_modules/electron/install.js`. |
 | The app can't find the orchestrator at startup | `bun run dev` was run from somewhere other than `app/`. |
 | A red banner says the orchestrator server died | Its last 60 stderr lines are in the banner; the fatal-error report is in `~/.greenhouse/diagnostics`. |

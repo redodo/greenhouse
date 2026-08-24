@@ -5,6 +5,7 @@
   "description": "Desktop UI for the greenhouse-agent tool (Electron + React + Vite).",
   "main": "./out/main/index.js",
   "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
     "dev": "electron-vite dev --watch",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
@@ -38,6 +39,5 @@
     "marked": "^18.0.7",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
-  },
-  "trustedDependencies": ["electron"]
+  }
 }

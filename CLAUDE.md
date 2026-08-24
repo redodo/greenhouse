@@ -81,11 +81,16 @@ a task container, zero bytes fetched). What the image can't do is ship the
 container start, so nothing baked at the clone's path is visible to a task (see
 [`container-sandbox.md`](./design/container-sandbox.md) §3.1).
 
-If `bun run dev` fails with "Electron uninstall" (a Node ≥26 extraction bug),
-run `bash scripts/fix-electron-install.sh` once after install (see the script's
-header for why, and [`app/README.md`](./app/README.md)'s "Toolchain notes" for the fuller story of
-why app tooling runs under Bun while the orchestrator server runs under system
-Node).
+Downloading Electron's ~120MB platform binary is `app/`'s own `postinstall`
+script, not electron's: **electron 42.0.0 dropped its `postinstall`** in favour
+of an `install-electron` bin, so nothing fetches the binary unless something
+asks. Without it `dist/electron` never exists and `bun run dev` fails with
+`Error: Electron uninstall` — if you see that, `bun install` was run by
+something that skipped lifecycle scripts (`--ignore-scripts`), and `node
+node_modules/electron/install.js` fixes it in place; it early-exits when the
+binary is already there. See [`app/README.md`](./app/README.md)'s "Toolchain
+notes" for the fuller story of why app tooling runs under Bun while the
+orchestrator server runs under system Node.
 
 Creating a task via the UI needs a **host repo `.git` path** (absolute). Runtime
 data (tasks, DB, settings, token) lives in `~/.greenhouse/` — or `~/.adoption/`

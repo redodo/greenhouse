@@ -22,21 +22,31 @@
 ENV BUN_INSTALL=/usr/local
 RUN curl -fsSL https://bun.sh/install | bash
 
-# app/'s `electron` devDependency triggers a ~100MB platform-binary download
-# from GitHub on every fresh `bun install` in app/ — one per task, since each
-# task gets its own clone/container. Electron's installer (@electron/get) skips
-# that download if it finds a matching zip in a cache dir named by
+# app/'s `electron` devDependency needs a ~120MB platform-binary download from
+# GitHub on every fresh `bun install` in app/ — one per task, since each task
+# gets its own clone/container. Electron's installer (@electron/get) skips that
+# download if it finds a matching zip in a cache dir named by
 # `electron_config_cache`, so warm that cache once here at image-build time
-# instead of paying for it on every task. Pinned to the exact resolved version
-# in app/bun.lock (not the `^43.4.1` package.json range) — if that version
-# bumps, this just goes stale and silently falls back to a normal download
-# until the pin below is updated to match, no breakage either way. Fixed
-# system path rather than the installer's default $HOME/.cache/electron, same
-# reasoning as Bun/uv/Playwright: the entrypoint rewrites HOME to the
-# workspace bind mount at runtime.
+# instead of paying for it on every task. Fixed system path rather than the
+# installer's default $HOME/.cache/electron, same reasoning as
+# Bun/uv/Playwright: the entrypoint rewrites HOME to the workspace bind mount
+# at runtime.
+#
+# `install.js` is invoked explicitly because **electron 42.0.0 dropped its
+# `postinstall` script** and replaced it with an `install-electron` bin — so
+# `npm install electron@…` alone downloads the ~1MB npm package and nothing
+# else, and this step warmed an empty cache from the electron 43 upgrade until
+# it was fixed (measured: 0 files in the cache dir). It is app/package.json's
+# own `postinstall` that consumes what this leaves behind, for the same reason.
+#
+# Pinned to the exact resolved version in app/bun.lock (not the `^43.4.1`
+# package.json range) — if that version bumps, this just goes stale and
+# silently falls back to a normal download until the pin here is updated to
+# match, no breakage either way.
 ENV electron_config_cache=/opt/electron-cache
 RUN mkdir /tmp/electron-warm && cd /tmp/electron-warm && npm init -y >/dev/null \
     && npm install electron@43.4.1 --no-save --loglevel=error \
+    && node node_modules/electron/install.js \
     && cd / && rm -rf /tmp/electron-warm
 
 # The language servers the review peek uses on this repo. They live here, not in
@@ -212,8 +222,9 @@ RUN printf 'node:1:999\nnode:1001:64536\n' > /etc/subuid \
 # everything after it — so keeping it at the bottom means bumping a dependency
 # re-runs this and nothing else: the Bun install, the electron-cache warm, the
 # language server and ffmpeg above all stay cached. Everything it needs is
-# already in place by here, including the electron cache, which this install's
-# electron postinstall is what consumes.
+# already in place by here, including the electron cache, which app/'s own
+# `postinstall` script is what consumes — measured 0.66s to extract with the
+# network namespace cut off.
 #
 # --frozen-lockfile so the cache is warmed for exactly the pins the lockfile
 # names, and fails loudly if it can't be. node_modules is dropped in the same

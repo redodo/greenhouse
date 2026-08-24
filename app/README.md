@@ -38,9 +38,7 @@ ships). Main ↔ orchestrator speak newline-JSON over stdio
 ## Run (dev)
 
 ```sh
-bun install
-# if `bun run dev` errors with "Electron uninstall" (Node ≥26 extract bug):
-bash scripts/fix-electron-install.sh
+bun install        # also downloads Electron's binary, via our own postinstall
 bun run dev        # launches the Electron window
 ```
 
@@ -119,15 +117,32 @@ The gesture is reviewable headlessly, real bundle and all, with
   auditor, and its runtime loads the Rollup binary fine. So the **app tooling
   runs under Bun** while the **orchestrator server still runs under system
   `node`** (Bun doesn't implement `node:sqlite`). No Node-version juggling.
-- **Electron binary, two gotchas.** (1) Bun blocks postinstall scripts by
-  default, so `electron` is listed in `trustedDependencies` in package.json to
-  let its download script run. (2) On **Node ≥26** the download succeeds but the
-  extractor (`extract-zip`/yauzl) silently unpacks only part of the zip and exits
-  0, leaving no `dist/electron` → electron-vite says **"Electron uninstall"**.
-  Fix: `bash scripts/fix-electron-install.sh` (unzips the already-cached artifact
-  with system `unzip` + writes `path.txt`; idempotent), or run the install under
-  Node 22 LTS. In a locked-down network, the download itself needs GitHub —
-  set `ELECTRON_MIRROR` if blocked.
+- **Electron's binary is ours to download.** `electron` on npm is a ~1MB package
+  that fetches its ~120MB platform binary separately, and **electron 42.0.0
+  removed the `postinstall` script** that used to do it (replaced by an
+  `install-electron` bin — upstream now expects the consumer to invoke it). So
+  `package.json` has its own `"postinstall": "node
+  node_modules/electron/install.js"`. Bun runs a *root* package's lifecycle
+  scripts unconditionally, so this needs no `trustedDependencies` entry — the
+  one that used to be there for electron's own script is gone, being dead
+  config once there was no script to trust.
+
+  Without that hook nothing populates `node_modules/electron/dist`, and
+  electron-vite's `getElectronPath` throws **`Error: Electron uninstall`** —
+  which is what the electron 33 → 43 upgrade caused until the hook was added.
+  `install.js` early-exits when `dist/version` already matches, so re-running
+  `bun install` costs ~50ms rather than a re-download. In a locked-down network
+  the download needs GitHub — set `ELECTRON_MIRROR` if blocked, or prime
+  `$electron_config_cache` with the zip (which is what
+  [`.greenhouse/Containerfile`](../.greenhouse/Containerfile) does for task
+  containers: extracting from a warmed cache takes 0.66s with no network at
+  all).
+
+  Historical note, in case it resurfaces: under Node ≥26 the *old* extractor
+  (`extract-zip`/yauzl) silently unpacked only part of the zip and exited 0,
+  which needed a `scripts/fix-electron-install.sh` workaround to unzip by hand.
+  Electron 43 bundles `@electron-internal/extract-zip` instead, which extracts
+  correctly there, so both the bug and the script are gone.
 - **Electron's Chromium is part of the product, not just the shell.** A Live
   Revision and an agent's live demo are *someone else's* web app framed in an
   iframe (`preview-modal.tsx`), so Electron's bundled Chromium is the browser
