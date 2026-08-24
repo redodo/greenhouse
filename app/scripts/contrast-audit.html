@@ -145,6 +145,7 @@
         ['activity', 'activity copy', 'var(--activity-text)', 'var(--activity-bg)', 4.5, '.act-step'],
         ['activity', 'activity copy on a header', 'var(--activity-text)', 'var(--activity-bg2)', 4.5, '.act-head'],
         ['activity', 'tool-call mono copy', 'var(--activity-mono-text)', 'var(--activity-bg)', 4.5, '.act-tool'],
+        ['activity', 'expanded header stats', 'var(--activity-head-stat)', 'var(--activity-bg2)', 4.5, '.activity-head .peek-open'],
       ];
 
       // Resolve ANY computed colour syntax to sRGB bytes by letting the browser
@@ -228,7 +229,7 @@
         'code-bg','code-bg-alt','file-head-bg','diff-text','diff-ln','diff-hunk',
         'diff-add-bg','diff-del-bg','activity-bg','activity-bg2','activity-text',
         'status-info','status-error','status-success','status-warning',
-        'code-match-current-fg','code-match-current-bg','activity-mono-text',
+        'code-match-current-fg','code-match-current-bg','activity-mono-text','activity-head-stat',
         'row-hover','row-selected','control-border','dot-fg',
       ];
       window.__tokens = (theme, mode) => {

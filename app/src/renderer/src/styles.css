@@ -76,6 +76,13 @@
      color-mix toward white/black, which stayed true to the background's hue
      but washed out its saturation. */
   --activity-mono-text: hsl(from var(--activity-bg) h s calc(l + 44));
+  /* The expanded activity header's stats and its ✕ (see .activity-head): the
+     same relative-color shift off the surface they sit on as
+     --activity-mono-text, so they read as part of the header's own orange
+     chrome instead of standing off it as bright cream and sage. A smaller
+     step than the mono copy's, since these sit on the *raised*
+     --activity-bg2. */
+  --activity-head-stat: hsl(from var(--activity-bg2) h s calc(l + 46));
   /* Diff/code-view text — separate from --text since the diff body has always
      used a slightly different gruvbox tone; kept as its own var (rather than
      just reusing --text) so dark mode stays byte-identical. */
@@ -636,6 +643,7 @@
   --activity-border: #e0a860;
   --activity-text: #8a3a00; /* Material-style deep orange for activity copy */
   --activity-mono-text: hsl(from var(--activity-bg) h s calc(l - 65));
+  --activity-head-stat: hsl(from var(--activity-bg2) h s calc(l - 58));
   --diff-text: #2b2417;
   --diff-ln: #4d4d63;
   --diff-hunk: #4d4d63;
@@ -5306,6 +5314,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-head-label {
   display: inline-flex; /* a plain inline box couldn't be transformed */
   align-items: center;
+}
+/* The stats and the ✕ at the strip's right end, in the header surface's own
+   hue rather than the collapsed row's --muted: over --activity-bg2 the sage
+   and the cream sat on top of the orange chrome instead of in it. The
+   collapsed row keeps --muted, whose backdrop is the darker --activity-bg. */
+.activity-head .peek-open,
+.activity-head .chev-close .close-glyph {
+  color: var(--activity-head-stat);
 }
 /* Trailing chevron/close glyph (see ActivityStats): one fixed-size slot that
    both the collapsed boxes (chevron, inert) and the open sheet (close,
