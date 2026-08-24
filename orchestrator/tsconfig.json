@@ -1,0 +1,42 @@
+{
+  // The orchestrator is TypeScript that nothing compiles: node 22.18+ strips the
+  // types out of a .ts file on its own and runs what's left, so this file
+  // configures a *checker*, never an emitter (`noEmit`), and `bin/server.ts` is
+  // both the source and the thing the app spawns.
+  //
+  // Two options are what make that safe rather than merely convenient:
+  //   * `erasableSyntaxOnly` (TypeScript 5.8+) rejects the syntax node's
+  //     stripper cannot erase — enums, namespaces, constructor parameter
+  //     properties — so a construct that would typecheck here but die at
+  //     startup is a compile error instead.
+  //   * `verbatimModuleSyntax` forces a type-only import to say `import type`.
+  //     Nothing here rewrites imports, so a type imported as a value survives
+  //     into the running code and fails to resolve.
+  // `allowImportingTsExtensions` is the other half of the same story: the
+  // specifiers say `./git.ts` because that is the file node opens.
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+
+    // `strict` in full: every parameter has a type, every value that can be
+    // absent says so, and every `catch` binding is `unknown` until it is
+    // narrowed. The row types in src/rows.ts are what make that affordable —
+    // they are where the database stops being `any` and starts being the
+    // fifteen shapes this code actually reads.
+    "strict": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["src/**/*.ts", "bin/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "scripts/**/*.mts"]
+}

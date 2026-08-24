@@ -12,10 +12,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { extractAttachments, mountEmbeddedAttachments } from '../src/attachments.ts';
+import type { AttachmentCtx } from '../src/attachments.ts';
 
 const SRC = new URL('../sandbox/mcp-server/server.js', import.meta.url).pathname;
-let root;
-let serverJs;
+let root: string;
+let serverJs: string;
 
 before(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-drawing-test-'));
@@ -27,17 +28,17 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const signalFile = () => path.join(root, 'repo', '.agent', 'signals.jsonl');
 
-function rpc(method, params) {
-  return new Promise((resolve, reject) => {
+function rpc(method: string, params: unknown) {
+  return new Promise<any>((resolve, reject) => {
     const p = spawn('node', [serverJs], {
       env: { ...process.env, SIGNAL_FILE: signalFile(), TASK_ID: 'task1' },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     let buf = '';
-    p.stdout.on('data', (d) => {
+    p.stdout!.on('data', (d: Buffer) => {
       buf += d;
       const lines = buf.split('\n');
-      buf = lines.pop();
+      buf = lines.pop()!;
       for (const line of lines) {
         const msg = JSON.parse(line);
         if (msg.id !== 1) continue;
@@ -46,11 +47,11 @@ function rpc(method, params) {
       }
     });
     p.on('error', reject);
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
+    p.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
   });
 }
 
-const callTool = (name, args) => rpc('tools/call', { name, arguments: args });
+const callTool = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args });
 
 const SCENE = JSON.stringify({ type: 'excalidraw', version: 2, elements: [], appState: {} });
 
@@ -89,18 +90,18 @@ test('every image-bearing field points the agent at drawings too', async () => {
     ['reply_to_comment', 'text'],
     ['dispute_comment', 'reasoning'],
   ]) {
-    const desc = result.tools.find((t) => t.name === tool).inputSchema.properties[field].description;
+    const desc = result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
     assert.match(desc, /excalidraw/i, `${tool}.${field} mentions the editable-diagram option`);
   }
 });
 
 test('the copy-out stores a drawing under the shared file bucket', () => {
   const attachmentsDir = path.join(root, 'store');
-  const copied = [];
+  const copied: string[] = [];
   const ctx = {
     container: 'task-1',
     attachmentsDir,
-    copyOut: (_c, from, dest) => {
+    copyOut: (_c: string, from: string, dest: string) => {
       copied.push(from);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, SCENE);
@@ -113,7 +114,7 @@ test('the copy-out stores a drawing under the shared file bucket', () => {
   assert.deepEqual(copied, ['/tmp/system.excalidraw']);
   // The human's own file attachments live in the same bucket, so the renderer,
   // the chip and the way back to the agent are all the existing ones.
-  const url = /\(([^)]+)\)/.exec(out)[1];
+  const url = /\(([^)]+)\)/.exec(out)![1];
   assert.match(url, /^attachment:\/\/file\/[0-9a-f-]+\.excalidraw$/);
   assert.ok(fs.existsSync(path.join(attachmentsDir, path.basename(url))));
 
@@ -127,17 +128,17 @@ test('the copy-out stores a drawing under the shared file bucket', () => {
     'turn9',
     attachmentsDir,
   );
-  const rel = /\(([^)]+)\)/.exec(prompt)[1];
+  const rel = /\(([^)]+)\)/.exec(prompt)![1];
   assert.match(rel, /system\.excalidraw$/);
   assert.equal(fs.readFileSync(path.join(repoRoot, rel), 'utf8'), SCENE);
 });
 
 test('a Markdown doc link is still a live repo reference, not a copy-out', () => {
-  const copied = [];
-  const ctx = {
+  const copied: string[] = [];
+  const ctx: AttachmentCtx = {
     container: 'task-1',
     attachmentsDir: path.join(root, 'store'),
-    copyOut: (_c, from) => copied.push(from),
+    copyOut: (_c: string, from: string) => copied.push(from),
     cloneDir: null,
     commit: 'abc123',
     projectId: 'p1',

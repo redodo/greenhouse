@@ -5,9 +5,9 @@
 // death took, how much memory the snapshot machinery itself needed, and whether
 // a usable file came out the other side.
 //
-//   node scripts/bench-heapsnapshot.js                  # 1024,2048,4096 MiB
-//   node scripts/bench-heapsnapshot.js 4096             # one heap size
-//   node scripts/bench-heapsnapshot.js 4096 objects     # one shape too
+//   node scripts/bench-heapsnapshot.ts                  # 1024,2048,4096 MiB
+//   node scripts/bench-heapsnapshot.ts 4096             # one heap size
+//   node scripts/bench-heapsnapshot.ts 4096 objects     # one shape too
 //
 // Two heap shapes, because snapshot cost turns out to track the number of heap
 // objects far more than the bytes in them (see design/heap-diagnostics.md):
@@ -34,7 +34,7 @@ const SHAPES = process.argv[3] ? [process.argv[3]] : ['strings', 'objects'];
 const MB = 1024 * 1024;
 
 // Runs in the child: retain until V8 gives up.
-function allocate(shape) {
+function allocate(shape: string) {
   const keep = [];
   if (shape === 'strings') {
     const { randomBytes } = require('node:crypto');
@@ -51,7 +51,7 @@ allocate(process.argv[2]);
 
 // Peak resident memory of the child, from the kernel's own high-water mark —
 // the cost that decides whether a snapshot attempt survives on a 16 GiB laptop.
-function peakRssBytes(pid) {
+function peakRssBytes(pid: number | undefined) {
   try {
     const m = /VmHWM:\s+(\d+) kB/.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf8'));
     return m ? Number(m[1]) * 1024 : 0;
@@ -63,7 +63,7 @@ function peakRssBytes(pid) {
 // A complete V8 snapshot is one JSON object; a run the kernel killed mid-write
 // leaves a plausible-looking file that DevTools then refuses. Cheap check: it
 // must close.
-function looksComplete(file) {
+function looksComplete(file: string) {
   const size = fs.statSync(file).size;
   const fd = fs.openSync(file, 'r');
   const tail = Buffer.alloc(Math.min(64, size));
@@ -72,7 +72,7 @@ function looksComplete(file) {
   return tail.toString().trimEnd().endsWith('}');
 }
 
-async function run(shape, limitMb, withFlag) {
+async function run(shape: string, limitMb: number, withFlag: boolean) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heapbench-'));
   const args = [`--max-old-space-size=${limitMb}`, `--diagnostic-dir=${dir}`];
   if (withFlag) args.push('--heapsnapshot-near-heap-limit=1');
@@ -86,14 +86,14 @@ async function run(shape, limitMb, withFlag) {
     tStart = process.hrtime.bigint();
   });
   let stderr = '';
-  child.stderr.on('data', (d) => {
+  child.stderr!.on('data', (d: Buffer) => {
     stderr += d.toString();
   });
   let peak = 0;
   const sampler = setInterval(() => {
     peak = Math.max(peak, peakRssBytes(child.pid));
   }, 200);
-  const [code, signal] = await new Promise((res) => child.on('exit', (c, s) => res([c, s])));
+  const [code, signal] = await new Promise<any>((res) => child.on('exit', (c, s) => res([c, s])));
   clearInterval(sampler);
   const ms = Number(process.hrtime.bigint() - tStart) / 1e6;
 
@@ -109,8 +109,8 @@ async function run(shape, limitMb, withFlag) {
   return { shape, limitMb, withFlag, ms, code, signal, oom, peak, snaps };
 }
 
-const secs = (ms) => `${(ms / 1000).toFixed(1)}s`;
-const gib = (b) => `${(b / 1024 / MB).toFixed(1)}G`;
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+const gib = (b: number) => `${(b / 1024 / MB).toFixed(1)}G`;
 console.log(`node ${process.version}, ${os.cpus().length} cpus, ${gib(os.totalmem())} RAM\n`);
 console.log('shape    limit  flag   died in   peak rss  died as        snapshot');
 const rows = [];

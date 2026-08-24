@@ -25,7 +25,7 @@ const MODEL_ID = new RegExp(
   String.raw`^claude(?:-(?<early>${VERSION}))?-(?<family>${FAMILY})(?:-(?<late>${VERSION}))?(?:-(?<snapshot>\d{8}))?$`,
 );
 
-export function modelDisplayName(modelId) {
+export function modelDisplayName(modelId: string | null | undefined): string | null {
   if (!modelId) return null;
 
   const { early, family, late } = MODEL_ID.exec(modelId)?.groups ?? {};
@@ -44,7 +44,7 @@ export function modelDisplayName(modelId) {
 // the `claude` CLI args that actually produce it.
 export const FAST_MODE_MODEL = 'opus (fast mode)';
 
-export function claudeModelArgs(model) {
+export function claudeModelArgs(model: string | null | undefined): string[] {
   if (model === FAST_MODE_MODEL) {
     return ['--model', 'opus', '--settings', JSON.stringify({ fastMode: true })];
   }

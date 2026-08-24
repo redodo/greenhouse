@@ -33,13 +33,15 @@
 // design/lsp-reliability.md for the defects that motivated it, with
 // measurements.
 
+import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnPodman, run, ensureImage, isRunning } from './podman.ts';
 import { readSettings } from './settings.ts';
+import { errorMessage } from './errors.ts';
 
-function extOf(filePath) {
+function extOf(filePath: string) {
   return (filePath.split('.').pop() || '').toLowerCase();
 }
 
@@ -47,9 +49,9 @@ function extOf(filePath) {
 // name the same thing. This is the *only* source of ext → language: we ship no
 // table of our own, the same way we ship no servers and no commands, so a file
 // whose extension no entry claims has no language server.
-function entryExtensions(entry) {
+function entryExtensions(entry: LspServerSpec | null | undefined) {
   const raw = entry && Array.isArray(entry.extensions) ? entry.extensions : [];
-  return raw.map((e) => String(e).replace(/^\./, '').toLowerCase()).filter(Boolean);
+  return raw.map((e: string) => String(e).replace(/^\./, '').toLowerCase()).filter(Boolean);
 }
 
 // The languageId for a file's textDocument/didOpen. It is an *override* of the
@@ -66,15 +68,42 @@ function entryExtensions(entry) {
 // with a JSX element (the most common thing a reviewer clicks in a React file,
 // and the bug this fixes). 'plaintext' backstops a hopped-into file with an
 // extension we don't map.
-const JSX_LANGID_OVERRIDES = { tsx: 'typescriptreact', jsx: 'javascriptreact' };
+const JSX_LANGID_OVERRIDES: Record<string, string> = { tsx: 'typescriptreact', jsx: 'javascriptreact' };
 
-function pathToUri(absPath) {
+// The pieces of the LSP wire protocol this client reads. Everything is optional:
+// which of them a server fills in is the server's business, and the readers below
+// take whichever arrived.
+// The protocol requires both fields of a Position and both ends of a Range; it
+// is only whether a message carries a Range at all that varies.
+type Position = { line: number; character: number };
+type Range = { start: Position; end: Position };
+type Location = {
+  uri?: string;
+  targetUri?: string;
+  range?: Range;
+  targetSelectionRange?: Range;
+  targetRange?: Range;
+};
+type Diagnostic = { severity?: number; message?: string; range?: Range };
+type Hover = { contents?: unknown };
+
+// One JSON-RPC frame, either direction.
+type JsonRpcMessage = {
+  jsonrpc?: string;
+  id?: number;
+  method?: string;
+  params?: any;
+  result?: unknown;
+  error?: { message?: string };
+};
+
+function pathToUri(absPath: string) {
   // Minimal file:// URI. Encode each segment but keep the separators.
   const enc = absPath.split('/').map(encodeURIComponent).join('/');
   return 'file://' + (enc.startsWith('/') ? enc : '/' + enc);
 }
 
-function uriToPath(uri) {
+function uriToPath(uri: string) {
   if (!uri.startsWith('file://')) return null;
   return decodeURIComponent(uri.slice('file://'.length));
 }
@@ -82,9 +111,9 @@ function uriToPath(uri) {
 // Pull the (uri, selection-range) out of an LSP Location | LocationLink. For a
 // LocationLink we want the *selection* range (the identifier), not targetRange
 // (the whole declaration body), so re-querying definition lands on the symbol.
-function locUriRange(loc) {
-  const uri = loc.uri || loc.targetUri;
-  const range = loc.range || loc.targetSelectionRange || loc.targetRange;
+function locUriRange(loc: Location | null | undefined): { uri: string; range: Range } | null {
+  const uri = loc?.uri || loc?.targetUri;
+  const range = loc?.range || loc?.targetSelectionRange || loc?.targetRange;
   return uri && range ? { uri, range } : null;
 }
 
@@ -103,15 +132,15 @@ const PREVIEW_CHARS = 200;
 // copies of one `electron.d.ts` in a 4.3 GB heap (design/heap-diagnostics.md §7).
 // Round-tripping through a Buffer copies the characters into a string of their
 // own, so the file text becomes collectable.
-const detached = (s) => (s ? Buffer.from(s, 'utf8').toString('utf8') : s);
+const detached = (s: string) => (s ? Buffer.from(s, 'utf8').toString('utf8') : s);
 
 // Does a definition/references result carry at least one usable location? Lets
 // us tell an empty result (a genuine "no definition") apart from an echo of the
 // query position (the cold-server fallback that's worth retrying).
-function hasLocations(result) {
+function hasLocations(result: unknown) {
   if (!result) return false;
   const arr = Array.isArray(result) ? result : [result];
-  return arr.some((loc) => locUriRange(loc));
+  return arr.some((loc: Location) => locUriRange(loc as Location));
 }
 
 // Follow a definition chain across at most this many hops. A usage → import
@@ -135,7 +164,7 @@ const DEF_RESOLVE_RETRY_MS = 250;
 const DIAG_WAIT_MS = 2_000;
 const DIAG_POLL_MS = 100;
 
-const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+const delay = (ms: number) => new Promise<any>((r) => setTimeout(r, ms));
 
 // ---- Patience budget -------------------------------------------------------
 // Everything below is "wait, then retry a couple of times" rather than "fail on
@@ -153,7 +182,9 @@ const QUERY_DEADLINE_MS = 90_000;
 // each deserve the same patience they'd have had on a warm image. Every timeout
 // downstream reads `.at`, so extending it once covers all of them at any depth.
 class Deadline {
-  constructor(ms) {
+  declare at: number;
+
+  constructor(ms: number) {
     this.at = Date.now() + ms;
   }
 
@@ -165,7 +196,7 @@ class Deadline {
     return this.at - Date.now();
   }
 
-  extend(ms) {
+  extend(ms: number) {
     this.at += ms;
   }
 }
@@ -198,7 +229,7 @@ const INITIALIZE_TIMEOUT_MS = 60_000;
 // Deliberately narrow, so a server that merely *logs* an ENOENT on its way down
 // isn't misread as absent: an exec that couldn't run the command at all (127/126,
 // or the runtime saying so in words), or a host-mode spawn that never started.
-function missingServerBinary(err, server) {
+function missingServerBinary(err: Error | null | undefined, server: LspServerSpec) {
   const msg = err?.message || '';
   const missing =
     /exited \(code 12[67]\)/.test(msg) ||
@@ -233,10 +264,10 @@ const INDEX_WARMUP_MS = 20_000;
 
 // How many locations a definition/references result carries — the signal both
 // retry loops key off ("did the answer get better?").
-function countLocations(result) {
+function countLocations(result: unknown) {
   if (!result) return 0;
   const arr = Array.isArray(result) ? result : [result];
-  return arr.filter((loc) => locUriRange(loc)).length;
+  return arr.filter((loc: Location) => locUriRange(loc as Location)).length;
 }
 
 // Directories never worth handing to a language server up front
@@ -262,16 +293,20 @@ const PREOPEN_MAX_BYTES = 8 * 1024 * 1024;
 // whose presence means the server can find the project by itself after all. No
 // `preopenFiles`, no pre-opening — right for every server that walks the
 // workspace on its own.
-function preopenRule(server) {
+// A registry entry's `preopenFiles`, normalized: which extensions to pre-open,
+// and the project files whose presence means the server indexes for itself.
+type PreopenRule = { exts: string[]; projectFiles: string[] };
+
+function preopenRule(server: LspServerSpec | null | undefined): PreopenRule | null {
   const rule = server?.preopenFiles;
   if (!rule || typeof rule !== 'object') return null;
   const exts = (Array.isArray(rule.extensions) && rule.extensions.length
     ? rule.extensions
     : server.extensions || []
-  ).map((e) => (e.startsWith('.') ? e : `.${e}`).toLowerCase());
+  ).map((e: string) => (e.startsWith('.') ? e : `.${e}`).toLowerCase());
   if (!exts.length) return null;
   const projectFiles = Array.isArray(rule.skipIfProjectFile)
-    ? rule.skipIfProjectFile.filter((n) => typeof n === 'string' && n)
+    ? rule.skipIfProjectFile.filter((n: unknown): n is string => typeof n === 'string' && !!n)
     : [];
   return { exts, projectFiles };
 }
@@ -285,7 +320,7 @@ function preopenRule(server) {
 // the file, while the registry key it resolves to is a name the project picked.
 // Unlike pre-opening, this needs nothing from the project — a wrong guess costs at
 // most a couple of wasted definition hops, never a wrong answer.
-const IMPORT_LINE = [
+const IMPORT_LINE: [string[], (text: string) => boolean][] = [
   // `import ...`, or a re-export `export { x } from '...'` / `export * from '...'`.
   [['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
     (t) => /^import\b/.test(t) || (/^export\b/.test(t) && /\bfrom\b/.test(t))],
@@ -293,7 +328,7 @@ const IMPORT_LINE = [
   [['.rs'], (t) => /^(pub\s+)?use\b/.test(t)],
   [['.go'], (t) => /^import\b/.test(t)],
 ];
-function isImportLine(filePath, text) {
+function isImportLine(filePath: string, text: string) {
   if (!text) return false;
   const ext = `.${extOf(filePath)}`;
   const rule = IMPORT_LINE.find(([exts]) => exts.includes(ext));
@@ -302,10 +337,11 @@ function isImportLine(filePath, text) {
 
 // Pull plain text out of an LSP Hover result (MarkupContent | MarkedString |
 // MarkedString[]). We only want the type/signature line for the peek header.
-function hoverText(hover) {
+function hoverText(hover: Hover | null | undefined) {
   if (!hover || !hover.contents) return null;
   const c = hover.contents;
-  const one = (v) => (typeof v === 'string' ? v : v && typeof v.value === 'string' ? v.value : '');
+  const one = (v: unknown): string =>
+    typeof v === 'string' ? v : (v as { value?: unknown })?.value as string ?? '';
   const raw = Array.isArray(c) ? c.map(one).join('\n') : one(c);
   return raw.trim() || null;
 }
@@ -313,10 +349,30 @@ function hoverText(hover) {
 // One language server process speaking LSP JSON-RPC (Content-Length framing)
 // over a child's stdio. Not a full client — just request/notify + response
 // routing, which is all the review peek needs.
+// One in-flight JSON-RPC request: the promise's two ends plus the timer that
+// gives up on it.
+type Pending = {
+  resolve: (value: any) => void;
+  reject: (reason: Error) => void;
+  timer: NodeJS.Timeout;
+};
+
 class LspClient {
+  declare proc: ChildProcess;
+  declare nextId: number;
+  declare pending: Map<number, Pending>;
+  declare buf: Buffer;
+  declare dead: boolean;
+  declare progressTokens: Set<string>;
+  declare progressOpen: number;
+  declare progressCycles: number;
+  declare diagnostics: Map<string, unknown[]>;
+  declare startedAt: number;
+  declare stderr: string;
+
   // onExit: called once when the server process dies (exit or spawn failure),
   // so the manager can drop the now-dead session instead of caching it.
-  constructor(proc, { onExit } = {}) {
+  constructor(proc: ChildProcess, { onExit }: { onExit?: () => void } = {}) {
     this.proc = proc;
     this.nextId = 1;
     this.pending = new Map();
@@ -347,18 +403,18 @@ class LspClient {
     // draining the pipe also stops a chatty server from stalling once the OS
     // buffer fills. Bounded so a long-running noisy server can't grow unbounded.
     this.stderr = '';
-    proc.stdout.on('data', (d) => this._onData(d));
+    proc.stdout!.on('data', (d: Buffer) => this._onData(d));
     // Writing to a server that has already exited emits an async EPIPE on stdin;
     // without this listener Node rethrows it as an unhandled 'error' and crashes
     // the orchestrator. Swallow it — the `exit` handler below is what actually
     // reports the failure and rejects pending requests.
-    proc.stdin.on('error', () => {});
+    proc.stdin!.on('error', () => {});
     if (proc.stderr) {
       proc.stderr.on('data', (d) => {
         this.stderr = (this.stderr + d.toString('utf8')).slice(-4000);
       });
     }
-    const die = (reason) => {
+    const die = (reason: string) => {
       if (this.dead) return;
       this.dead = true;
       const err = new Error(reason);
@@ -377,7 +433,7 @@ class LspClient {
     });
   }
 
-  _onData(chunk) {
+  _onData(chunk: Buffer) {
     this.buf = Buffer.concat([this.buf, chunk]);
     // Parse as many complete `Content-Length: N\r\n\r\n<body>` frames as buffered.
     for (;;) {
@@ -402,7 +458,7 @@ class LspClient {
         continue;
       }
       if (msg.method == null && msg.id != null && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
+        const { resolve, reject } = this.pending.get(msg.id)!;
         this.pending.delete(msg.id);
         msg.error ? reject(new Error(msg.error.message || 'lsp error')) : resolve(msg.result);
       } else if (msg.method && msg.id != null) {
@@ -426,7 +482,7 @@ class LspClient {
   // `workspace/configuration` gets "defaults please" (one empty object per
   // requested item), everything else (registerCapability,
   // window/workDoneProgress/create, the various …/refresh) gets a plain ack.
-  _onServerRequest(msg) {
+  _onServerRequest(msg: JsonRpcMessage) {
     const result =
       msg.method === 'workspace/configuration'
         ? Array.from({ length: msg.params?.items?.length || 1 }, () => ({}))
@@ -436,7 +492,7 @@ class LspClient {
     } catch { /* server already gone — the exit handler reports it */ }
   }
 
-  _onProgress(params) {
+  _onProgress(params: any) {
     const kind = params?.value?.kind;
     const token = JSON.stringify(params?.token ?? null);
     if (kind === 'begin') {
@@ -453,8 +509,8 @@ class LspClient {
   // the server dies). This is the "give the LSP enough time to index" primitive:
   // it waits exactly as long as the server says it needs, instead of guessing a
   // sleep.
-  async awaitQuiet(deadline) {
-    while (!this.dead && this.progressOpen > 0 && Date.now() < deadline) {
+  async awaitQuiet(deadlineAt: number) {
+    while (!this.dead && this.progressOpen > 0 && Date.now() < deadlineAt) {
       await delay(50);
     }
   }
@@ -465,42 +521,43 @@ class LspClient {
   // the project finishes loading), so a lookup that gets there first has to give
   // them a moment. Null when the server says nothing is wrong with the line,
   // which is the honest answer for a server that publishes no diagnostics at all.
-  async errorOnLine(uri, line, deadline) {
+  async errorOnLine(uri: string, line: number, deadlineAt: number) {
     for (;;) {
       const hit = (this.diagnostics.get(uri) || []).find(
-        (d) => d.severity === 1 && d.range?.start?.line === line,
+        (d): d is Diagnostic => (d as Diagnostic)?.severity === 1 && (d as Diagnostic).range?.start?.line === line,
       );
-      if (hit) return typeof hit.message === 'string' ? hit.message.trim() : null;
-      if (this.dead || Date.now() >= deadline) return null;
+      if (hit && typeof hit.message === 'string') return hit.message.trim();
+      if (this.dead || Date.now() >= deadlineAt) return null;
       await delay(DIAG_POLL_MS);
     }
   }
 
-  _send(obj) {
+  _send(obj: Record<string, unknown>) {
     if (this.dead) throw new Error('language server is not running');
     const body = Buffer.from(JSON.stringify(obj), 'utf8');
     try {
-      this.proc.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
-      this.proc.stdin.write(body);
+      this.proc.stdin!.write(`Content-Length: ${body.length}\r\n\r\n`);
+      this.proc.stdin!.write(body);
     } catch (e) {
-      throw new Error(`language server write failed: ${e.message}`);
+      throw new Error(`language server write failed: ${(e as Error).message}`);
     }
   }
 
-  notify(method, params) {
+  notify(method: string, params?: unknown) {
     this._send({ jsonrpc: '2.0', method, params });
   }
 
-  request(method, params, timeoutMs = 15000) {
+  request(method: string, params?: unknown, timeoutMs = 15000) {
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
+    return new Promise<any>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`lsp ${method} timed out`));
       }, timeoutMs);
       this.pending.set(id, {
-        resolve: (v) => { clearTimeout(timer); resolve(v); },
-        reject: (e) => { clearTimeout(timer); reject(e); },
+        timer,
+        resolve: (v: any) => { clearTimeout(timer); resolve(v); },
+        reject: (e: Error) => { clearTimeout(timer); reject(e); },
       });
       this._send({ jsonrpc: '2.0', id, method, params });
     });
@@ -527,9 +584,99 @@ class LspClient {
 // both surfaces — and what keeps every notion of tasks/projects/git out of this
 // file: `image`/`servers` are the two places a project's own configuration
 // enters, and both arrive pre-resolved on the source.
+// What a peek answers with. Mirrored by the app in two places it cannot import
+// from here — `LspQueryResult` in app/src/preload/index.ts and `LspResult` in
+// app/src/renderer/src/env.d.ts — so this is the copy the other two follow.
+export type LspLocation = { path: string; line: number; character: number; preview: string };
+// What a peek asks for: a position in a file, which of the three lookups, and
+// the renderer's handle on it (see query).
+export type LspQueryParams = {
+  file: string;
+  line: number;
+  character: number;
+  kind: 'definition' | 'references' | 'hover';
+  queryId?: string;
+};
+
+export type LspQueryResult =
+  | {
+      status: 'ok';
+      kind: 'definition' | 'references' | 'hover';
+      hover?: string | null;
+      locations?: LspLocation[];
+      note?: string;
+    }
+  // Conclusive, and distinct from a lookup that failed: this project configures
+  // no language server for that file type.
+  | { status: 'no-server'; ext: string }
+  | { status: 'error'; reason: string };
+
+// An error the retry loops must not spend their budget on, tagged rather than
+// subclassed because what raises it is several unrelated failures that share
+// one property: trying again cannot help. `missingBinary` names the command a
+// project's lsp.json asked for and its image does not have.
+type FatalError = Error & { fatal?: boolean; missingBinary?: string | boolean };
+
+// The tree a peek runs against, resolved by the Orchestrator before it gets
+// here: which container to run in, which image, where the tree is on the host,
+// and the project's own language-server registry (its `.greenhouse/lsp.json`).
+export type LspSource = {
+  key: string;
+  hostDir: string;
+  containerName: string;
+  cacheVol: string;
+  // A string names the image; a thunk resolves (and may build) the project's
+  // own. Absent means the base image, which is what a caller with no project
+  // image to offer passes.
+  image?: string | null | ((opts?: { onLog?: (line: string) => void }) => Promise<string>);
+  servers: Record<string, LspServerSpec> | null;
+};
+
+// The names one source's container and cache volume are known by — the whole
+// of what tearing one down needs, and all a caller holding a finished task has.
+export type LspNames = Pick<LspSource, 'key' | 'containerName' | 'cacheVol'>;
+
+// One language's entry in that registry.
+export type LspServerSpec = {
+  command: string[];
+  extensions?: string[];
+  preopenFiles?: { extensions?: string[]; skipIfProjectFile?: string[] };
+};
+
+// A live server for one language against one source, once its handshake is done.
+type Session = {
+  client: LspClient;
+  opened: Set<string>;
+  rootDir: string;
+  preopened: boolean;
+};
+
+// The little the manager asks of the Orchestrator, so a test can stand in for it.
+export type LspHost = {
+  emit: (name: string, data: any) => void;
+  getConfig?: () => { settings?: Record<string, any> };
+  // The live setting, when there is an Orchestrator behind this rather than a
+  // bare manager built by a test or a bench.
+  lspIdleTimeoutMs?: () => number;
+};
+
 export class LspManager {
+  declare orch: LspHost;
+  declare config: Record<string, any>;
+  declare sessions: Map<string, Map<string, Promise<Session> & { settled?: boolean }>>;
+  declare containers: Map<string, any>;
+  declare containerOps: Map<string, Promise<any>>;
+  // Remembered so a teardown can recover a source's names once the query that
+  // created it is gone; those names are all a teardown reads.
+  declare sources: Map<string, LspNames>;
+  declare watchers: Map<string, Set<string>>;
+  declare idleTimers: Map<string, NodeJS.Timeout>;
+  declare phases: Map<string, { phase: string } & Record<string, any>>;
+  declare imageLogs: Map<string, any>;
+  declare imageLogTimers: Map<string, NodeJS.Timeout>;
+
   // orch: the Orchestrator, used for settings/config.
-  constructor(orch, cfg) {
+  constructor(orch: LspHost, cfg: Record<string, any>) {
     this.orch = orch;
     this.config = cfg;
     // source.key -> Map<langId, Promise<{ client, opened: Set<abs>, rootDir, seeded }>>
@@ -577,7 +724,7 @@ export class LspManager {
   // the renderer maps to copy (see app/src/renderer/src/lsp-peek.tsx); `detail`
   // carries the error text for the retry phases, and the build log for 'image'.
   // Fire-and-forget: status is a nicety and must never break a lookup.
-  _status(source, phase, detail) {
+  _status(source: LspSource, phase: string, detail: Record<string, any> | null = null) {
     const status = { phase, ...(detail || {}) };
     this.phases.set(source.key, status);
     for (const queryId of this.watchers.get(source.key) || []) this._statusTo(queryId, status);
@@ -587,7 +734,7 @@ export class LspManager {
   // source as a whole. Startup is shared (every peek waiting on this source is
   // waiting on the same container), but "looking up" is not: broadcasting it
   // would let the hover prefetch's own queries narrate over an open sheet.
-  _statusTo(queryId, status) {
+  _statusTo(queryId: string, status: Record<string, any>) {
     if (!queryId) return;
     try {
       this.orch.emit('lsp:status', { queryId, ...status });
@@ -601,11 +748,11 @@ export class LspManager {
   // image is built from the project's own `.greenhouse/Containerfile`. Naming a
   // command anywhere else would be configuring half of a thing whose other half
   // has to be committed to the repo regardless.
-  _registry(source) {
+  _registry(source: LspSource) {
     return source?.servers || {};
   }
 
-  serverFor(langId, source) {
+  serverFor(langId: string, source: LspSource) {
     const entry = this._registry(source)[langId];
     return entry && Array.isArray(entry.command) && entry.command.length ? entry : null;
   }
@@ -615,21 +762,21 @@ export class LspManager {
   // (`.greenhouse/lsp.json`), and an extension nobody claims has no language and
   // so no server. Later entries win, i.e. the project's mapping beats the global
   // settings' for the same extension.
-  _extMap(source) {
-    const map = {};
+  _extMap(source: LspSource) {
+    const map: any = {};
     for (const [langId, entry] of Object.entries(this._registry(source))) {
       for (const ext of entryExtensions(entry)) map[ext] = langId;
     }
     return map;
   }
 
-  _langIdFor(source, filePath) {
+  _langIdFor(source: LspSource, filePath: string) {
     return this._extMap(source)[extOf(filePath)] || null;
   }
 
   // See JSX_LANGID_OVERRIDES: the didOpen languageId, which differs from the
   // server-registry key only for the JSX dialects.
-  _lspLanguageIdFor(source, filePath) {
+  _lspLanguageIdFor(source: LspSource, filePath: string) {
     return JSX_LANGID_OVERRIDES[extOf(filePath)] || this._langIdFor(source, filePath) || 'plaintext';
   }
 
@@ -650,11 +797,11 @@ export class LspManager {
   // Serialized with every other launch for this source (_ensureContainer's chain),
   // so the two queries of one peek wait on one build, and the build itself is
   // shared with whatever else asked for the image (Orchestrator#projectImageFor).
-  async _prepareImage(source, deadline) {
+  async _prepareImage(source: LspSource, deadline: Deadline) {
     const started = Date.now();
     this._resetImageLog(source);
     this._status(source, 'image');
-    const onLog = (line) => this._imageLog(source, line);
+    const onLog = (line: string) => this._imageLog(source, line);
     try {
       // Rebuild the sandbox image if its sources changed since it was last built,
       // the same guard the task-container path uses (Orchestrator#ensureContainer).
@@ -687,7 +834,7 @@ export class LspManager {
       // and nothing about a second and third container launch would fix it — so
       // mark it fatal and let the peek report it rather than spending the retry
       // budget on the same failure twice more.
-      const err = new Error(`could not prepare this project's image: ${e?.message || e}`);
+      const err: FatalError = new Error(`could not prepare this project's image: ${errorMessage(e)}`);
       err.fatal = true;
       throw err;
     } finally {
@@ -704,7 +851,7 @@ export class LspManager {
   // anything to say; the flood that follows is coalesced into one message per
   // IMAGE_LOG_FLUSH_MS, since a build prints far more lines than a reviewer can
   // read (an `npm install` alone is thousands).
-  _imageLog(source, line) {
+  _imageLog(source: LspSource, line: string) {
     const text = String(line).replace(/\s+$/, '');
     if (!text) return;
     let buf = this.imageLogs.get(source.key);
@@ -726,14 +873,14 @@ export class LspManager {
     this.imageLogTimers.set(source.key, timer);
   }
 
-  _flushImageLog(source) {
+  _flushImageLog(source: LspSource) {
     const buf = this.imageLogs.get(source.key);
     if (buf?.lines.length) this._status(source, 'image', { log: buf.lines.join('\n') });
   }
 
   // Drop a build's log once it's over (either way), so the next phase's status
   // carries no log and the sheet's box goes away with the build it belonged to.
-  _resetImageLog(source) {
+  _resetImageLog(source: LspNames) {
     const timer = this.imageLogTimers.get(source.key);
     if (timer) clearTimeout(timer);
     this.imageLogTimers.delete(source.key);
@@ -742,14 +889,14 @@ export class LspManager {
 
   // (Re)start a source's idle countdown, after which its server processes and
   // container are dropped — the peek's half of the container idle-stop
-  // (orchestrator.js's scheduleContainerIdleStop), and a separate clock on
+  // (orchestrator.ts's scheduleContainerIdleStop), and a separate clock on
   // purpose: a human can browse a request's code long after its agent container
   // has been reclaimed, so what keeps a peek container alive is being peeked at.
   // Armed when a query *finishes* (see query's finally for why not when it
   // starts), so the clock measures time since the last answer. The index cache
   // survives (see close's keepCache), so what a reclaimed container costs the
   // next peek is a container start, not a reindex.
-  _touchIdle(source) {
+  _touchIdle(source: LspSource) {
     const prev = this.idleTimers.get(source.key);
     if (prev) clearTimeout(prev);
     const timer = setTimeout(() => {
@@ -764,7 +911,7 @@ export class LspManager {
   // the next query rather than to the next restart. Falls back to the config
   // default, then to our own, for the bare manager the tests/benches build.
   _idleTimeoutMs() {
-    const live = this.orch?.lspIdleTimeoutMs?.();
+    const live = this.orch?.lspIdleTimeoutMs?.() ?? 0;
     if (live > 0) return live;
     return (this.config.lspIdleTimeoutSec || 0) * 1000 || IDLE_TIMEOUT_MS;
   }
@@ -772,7 +919,7 @@ export class LspManager {
   // Forget the container we believe is up so the next launch recreates it. Called
   // when a server exec fails: a dead/missing container is by far the likeliest
   // cause.
-  _dropContainer(source) {
+  _dropContainer(source: LspSource) {
     this.containers.delete(source.key);
   }
 
@@ -780,7 +927,7 @@ export class LspManager {
   // the same as being able to exec into it. Poll until an actual `exec … true`
   // succeeds so the first thing we run inside it isn't the language server
   // gambling on the container being up.
-  async _awaitContainerReady(name, until) {
+  async _awaitContainerReady(name: string, until: number) {
     let lastErr = '';
     while (Date.now() < until) {
       if (await isRunning(name).catch(() => false)) {
@@ -809,7 +956,7 @@ export class LspManager {
   // it into `podman run --name <same name>` — the first wins, the other crashes
   // with "container name ... is already in use". Chaining makes the second peek
   // wait for the first launch and then just re-verify it, one `podman inspect`.
-  _ensureContainer(source, deadline = new Deadline(QUERY_DEADLINE_MS)) {
+  _ensureContainer(source: LspSource, deadline = new Deadline(QUERY_DEADLINE_MS)) {
     const prev = this.containerOps.get(source.key);
     const next = (prev ? prev.catch(() => {}) : Promise.resolve()).then(() =>
       this._resolveContainer(source, deadline),
@@ -821,7 +968,7 @@ export class LspManager {
     return next;
   }
 
-  async _resolveContainer(source, deadline) {
+  async _resolveContainer(source: LspSource, deadline: Deadline) {
     const image = await this._prepareImage(source, deadline);
     // Reuse the container we already have only if it is *actually still there*,
     // and still running the image we just resolved. The reuse used to be
@@ -866,7 +1013,7 @@ export class LspManager {
       const { code, err } = await run([
         'run', '-d', '--name', name,
         // …and `--init`, for the same reason the agent's container gets one
-        // (orchestrator.js's ensureContainer): with `sleep` as PID 1 nothing
+        // (orchestrator.ts's ensureContainer): with `sleep` as PID 1 nothing
         // ever calls wait(), so every language server we exec in here — and
         // every child it spawns — becomes a permanent zombie when it exits,
         // and a peek container that outlives many servers accumulates them.
@@ -883,7 +1030,7 @@ export class LspManager {
         this.containers.set(source.key, { name, image });
         return name;
       } catch (e) {
-        lastErr = e?.message || String(e);
+        lastErr = errorMessage(e);
         if (attempt === CONTAINER_START_ATTEMPTS || deadline.passed) break;
       }
     }
@@ -892,7 +1039,7 @@ export class LspManager {
 
   // Launch the language server process for a source+language. Container by
   // default; host-side spawn over the tree when config.lspHost (dev/base).
-  async _spawnServer(source, server, deadline = new Deadline(QUERY_DEADLINE_MS)) {
+  async _spawnServer(source: LspSource, server: LspServerSpec, deadline = new Deadline(QUERY_DEADLINE_MS)) {
     if (this.config.lspHost) {
       return spawn(server.command[0], server.command.slice(1), {
         cwd: source.hostDir,
@@ -906,7 +1053,7 @@ export class LspManager {
   // The dir the server sees as its root — the host path in host mode, the
   // in-container mount path otherwise. URIs the server returns are relative to
   // whichever this is.
-  _rootDir(source) {
+  _rootDir(source: LspSource) {
     return this.config.lspHost ? source.hostDir : '/workspace/repo';
   }
 
@@ -916,7 +1063,7 @@ export class LspManager {
   // The map holds the in-flight promise so they all await one server launch.
   // The launch itself is retried — a failed exec usually means a container that
   // vanished, which the next attempt recreates.
-  _ensureSession(source, langId, deadline = new Deadline(QUERY_DEADLINE_MS)) {
+  _ensureSession(source: LspSource, langId: string, deadline = new Deadline(QUERY_DEADLINE_MS)) {
     let byLang = this.sessions.get(source.key);
     if (!byLang) { byLang = new Map(); this.sessions.set(source.key, byLang); }
     const existing = byLang.get(langId);
@@ -925,8 +1072,8 @@ export class LspManager {
     const server = this.serverFor(langId, source);
     if (!server) return Promise.reject(new Error(`no language server configured for ${langId}`));
 
-    const promise = (async () => {
-      let lastErr = null;
+    const promise: Promise<any> & { settled?: boolean } = (async () => {
+      let lastErr: FatalError | null = null;
       for (let attempt = 1; attempt <= SERVER_START_ATTEMPTS; attempt++) {
         if (attempt > 1) this._status(source, 'server-retry', { attempt, error: lastErr?.message });
         let client = null;
@@ -1026,7 +1173,7 @@ export class LspManager {
   // has its content. Read host-side from the clone regardless of launcher. The
   // languageId is derived from the file's own extension (_lspLanguageIdFor), not
   // the session's server key, so a .tsx/.jsx file is opened with JSX enabled.
-  _ensureOpen(source, session, relPath) {
+  _ensureOpen(source: LspSource, session: Session, relPath: string) {
     const abs = path.posix.join(session.rootDir, relPath);
     if (session.opened.has(abs)) return;
     const hostAbs = path.join(source.hostDir, relPath);
@@ -1063,7 +1210,7 @@ export class LspManager {
   // tree's other source files once per session. Bounded by PREOPEN_MAX_FILES /
   // PREOPEN_MAX_BYTES so a huge repo degrades to "sees a subset" rather than
   // stalling the peek.
-  _preopenProject(source, session, langId, relPath) {
+  _preopenProject(source: LspSource, session: Session, langId: string, relPath: string) {
     if (session.preopened) return;
     session.preopened = true; // one attempt per session either way
     const rule = preopenRule(this.serverFor(langId, source));
@@ -1073,7 +1220,7 @@ export class LspManager {
 
     let files = 0;
     let bytes = 0;
-    const walk = (dir) => {
+    const walk = (dir: string) => {
       if (files >= PREOPEN_MAX_FILES || bytes >= PREOPEN_MAX_BYTES) return;
       let entries;
       try {
@@ -1113,7 +1260,7 @@ export class LspManager {
   // Does one of the rule's project files (tsconfig.json/jsconfig.json, for
   // tsserver) sit at or above `relPath`, inside the tree? If so the server
   // already knows the whole project and pre-opening would be pure cost.
-  _hasProjectFile(source, rule, relPath) {
+  _hasProjectFile(source: LspSource, rule: PreopenRule, relPath: string) {
     let dir = path.dirname(relPath);
     for (;;) {
       if (this._hasProjectFileIn(source, rule, dir)) return true;
@@ -1123,9 +1270,9 @@ export class LspManager {
   }
 
   // …and the single-directory form the tree walk uses.
-  _hasProjectFileIn(source, rule, relDir) {
+  _hasProjectFileIn(source: LspSource, rule: PreopenRule, relDir: string) {
     const base = relDir === '.' ? source.hostDir : path.join(source.hostDir, relDir);
-    return rule.projectFiles.some((n) => fs.existsSync(path.join(base, n)));
+    return rule.projectFiles.some((name: string) => fs.existsSync(path.join(base, name)));
   }
 
   // "Go to definition" on an imported symbol resolves only to the nearest
@@ -1143,7 +1290,7 @@ export class LspManager {
   // LspClient#errorOnLine), set only when there is one. That's the one case where
   // the binding is worse than no answer at all: the peek would otherwise present
   // the import line the reviewer clicked as its own definition.
-  async _followToSource(source, session, loc, deadline) {
+  async _followToSource(source: LspSource, session: Session, loc: Location, deadline: Deadline) {
     let current = loc;
     const seen = new Set();
     for (let hop = 0; hop < MAX_DEF_HOPS; hop++) {
@@ -1215,9 +1362,9 @@ export class LspManager {
   // costs all 8 attempts (~1.9s) against bash-language-server, which reports no
   // progress at all, but 844ms against a tsserver still loading its project and
   // 3ms against a warm one.
-  async _resolveInitialDefinition(session, uri, position, thorough) {
-    const from = { uri, range: { start: position } };
-    let locs;
+  async _resolveInitialDefinition(session: Session, uri: string, position: Position, thorough: boolean) {
+    const from = { uri, range: { start: position, end: position } };
+    let locs: unknown;
     for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
       const before = this._progressMark(session.client);
       try {
@@ -1236,7 +1383,7 @@ export class LspManager {
 
   // The progress state to compare an answer against afterwards (see
   // _keepRetryingDef).
-  _progressMark(client) {
+  _progressMark(client: LspClient) {
     return { cycles: client.progressCycles, busy: client.progressOpen > 0 };
   }
 
@@ -1253,7 +1400,9 @@ export class LspManager {
   //
   // A server that reports no `$/progress` at all keeps the old blind patience
   // during its warm-up window — for those we have nothing better to go on.
-  _keepRetryingDef(client, before) {
+  // What the server was doing when the last attempt started, so "has anything
+  // moved since?" is answerable.
+  _keepRetryingDef(client: LspClient, before: { cycles: number; busy: boolean }) {
     if (before.busy || client.progressOpen > 0 || client.progressCycles !== before.cycles) return true;
     return client.progressCycles === 0 && Date.now() - client.startedAt < INDEX_WARMUP_MS;
   }
@@ -1263,7 +1412,7 @@ export class LspManager {
   // project-load race (see DEF_RESOLVE_RETRIES): a cold tsserver first echoes the
   // import specifier, then resolves the same query to the declaration once the
   // project finishes loading. Returns null if it never gets past the binding.
-  async _resolveForward(session, ur) {
+  async _resolveForward(session: Session, ur: { uri: string; range: Range }) {
     for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
       const before = this._progressMark(session.client);
       let res;
@@ -1305,7 +1454,7 @@ export class LspManager {
   //      only needs a yes/no, so paying (2) hundreds of times over would slow
   //      the warm-up to a crawl for nothing.
   // Keep the best (largest) answer seen, so a retry can never lose ground.
-  async _resolveReferences(session, uri, position, deadline, thorough) {
+  async _resolveReferences(session: Session, uri: string, position: Position, deadline: Deadline, thorough: boolean) {
     const client = session.client;
     const params = { textDocument: { uri }, position, context: { includeDeclaration: true } };
     let best = null;
@@ -1329,7 +1478,7 @@ export class LspManager {
   // location that moves *forward* from `from` (different file, or different
   // position in the same file). Returns null when every candidate is the
   // location we queried at — i.e. the binding didn't resolve any further.
-  _pickForward(result, from) {
+  _pickForward(result: unknown, from: { uri: string; range: Range }) {
     if (!result) return null;
     const arr = Array.isArray(result) ? result : [result];
     for (const loc of arr) {
@@ -1348,7 +1497,7 @@ export class LspManager {
   // unreadable. Used to classify a definition hop as import vs declaration.
   // Detached (see `detached`) because the caller holds the line across the awaits
   // of the rest of its hop, and a view onto a whole .d.ts is a lot to hold.
-  _lineAt(source, rel, line) {
+  _lineAt(source: LspSource, rel: string, line: number) {
     try {
       const text = fs.readFileSync(path.join(source.hostDir, rel), 'utf8');
       return detached(text.split('\n')[line] || '');
@@ -1362,7 +1511,7 @@ export class LspManager {
   // whose chain dead-ended on an import the server itself reports an error for is
   // dropped (it's the clicked import line, not a definition) and that error
   // returned as `why` instead.
-  async _traceDefinitions(source, session, locs, deadline) {
+  async _traceDefinitions(source: LspSource, session: Session, locs: unknown, deadline: Deadline) {
     if (!locs) return { locs, why: null };
     const arr = Array.isArray(locs) ? locs : [locs];
     const traced = [];
@@ -1385,7 +1534,7 @@ export class LspManager {
 
   // Normalize an LSP Location | Location[] | LocationLink[] into our shape,
   // repo-relative with a one-line preview read from the clone.
-  _normalizeLocations(source, session, locs) {
+  _normalizeLocations(source: LspSource, session: Session, locs: unknown) {
     if (!locs) return [];
     const arr = Array.isArray(locs) ? locs : [locs];
     const out = [];
@@ -1417,16 +1566,18 @@ export class LspManager {
   // used symbol names the same file hundreds of times, and the files it names are
   // often the biggest in the tree (`electron.d.ts`: 2 MB). Only one file's text is
   // live at a time here, and none of it outlives the loop — see `detached`.
-  _addPreviews(source, byFile) {
+  // repo-relative path -> the answers found in it, each paired with the line to
+  // read a preview off.
+  _addPreviews(source: LspSource, byFile: Map<string, [LspLocation, number][]>) {
     for (const [rel, hits] of byFile) {
-      let lines;
+      let lines: string[] | null;
       try {
         lines = fs.readFileSync(path.join(source.hostDir, rel), 'utf8').split('\n');
       } catch {
         continue; // file outside clone or unreadable → no preview
       }
       for (const [entry, line] of hits) {
-        entry.preview = detached((lines[line] || '').trim().slice(0, PREVIEW_CHARS));
+        entry.preview = detached((lines?.[line] || '').trim().slice(0, PREVIEW_CHARS));
       }
     }
   }
@@ -1442,13 +1593,11 @@ export class LspManager {
   // sheet can open immediately and narrate the wait instead of showing one
   // undifferentiated spinner. Omit it (the hover-resolvability prefetch does)
   // and the lookup is silent.
-  // Answers one of exactly three shapes, tagged by `status`, so a caller can't
-  // read a location off a failure or a reason off a hit:
-  //   { status: 'ok',        kind, locations | hover, note? }
-  //   { status: 'no-server', ext }   — nothing is configured for this file type
-  //   { status: 'error',     reason } — a lookup that should have worked didn't
-  async query(source, params) {
-    const { file, kind, queryId } = params;
+  // Answers one of exactly three shapes, tagged by `status` (LspQueryResult
+  // below), so a caller can't read a location off a failure or a reason off a
+  // hit.
+  async query(source: LspSource, params: LspQueryParams): Promise<LspQueryResult> {
+    const { file, queryId } = params;
     // Both "we don't know this extension" and "we know it but have no server"
     // are the same thing: this project configures no language server for the
     // file. It carries only the extension, which is all the UI needs to say so
@@ -1475,10 +1624,10 @@ export class LspManager {
     // message it isn't waiting on; on a cold one — including when the hover
     // prefetch is already mid-launch — pick up wherever that launch has got to.
     const live = this.sessions.get(source.key)?.get(langId);
-    if (live?.settled) this._statusTo(queryId, { phase: 'query' });
+    if (live?.settled) this._statusTo(queryId ?? '', { phase: 'query' });
     else {
       const pending = (live || this.containerOps.has(source.key)) && this.phases.get(source.key);
-      this._statusTo(queryId, pending || { phase: 'starting' });
+      this._statusTo(queryId ?? '', pending || { phase: 'starting' });
     }
     // A server that won't start or dies mid-request is a degraded-but-expected
     // condition for a best-effort peek — not an orchestrator error. Report it as
@@ -1487,7 +1636,7 @@ export class LspManager {
     // But try again first: a failure here is usually a container or a server
     // process that went away, and both are re-creatable.
     try {
-      let lastErr = null;
+      let lastErr: FatalError | null = null;
       for (let attempt = 1; attempt <= QUERY_ATTEMPTS; attempt++) {
         if (attempt > 1) {
           this._status(source, 'retry', { attempt, error: lastErr?.message });
@@ -1524,7 +1673,7 @@ export class LspManager {
   // one — the language servers a peek can use are the ones the project's image
   // carries (container-sandbox.md §3), and that's a line in a file the reviewer
   // can open. Everything else reports the underlying error as before.
-  _failureReason(err, langId) {
+  _failureReason(err: FatalError | null, langId: string) {
     if (!err?.missingBinary) return err?.message || 'language server unavailable';
     const where = this.config.lspHost
       ? 'is not on PATH'
@@ -1534,14 +1683,19 @@ export class LspManager {
 
   // One attempt at a lookup: session up, file (and, when needed, the project)
   // open, then the request itself. Throws so query() can retry it.
-  async _queryOnce(source, langId, { file, line, character, kind, queryId }, deadline) {
+  async _queryOnce(
+    source: LspSource,
+    langId: string,
+    { file, line, character, kind, queryId }: LspQueryParams,
+    deadline: Deadline,
+  ): Promise<LspQueryResult> {
     const session = await this._ensureSession(source, langId, deadline);
     try {
       this._ensureOpen(source, session, file);
     } catch (e) {
       // Nothing about a fresh server would make an unreadable file readable, so
       // don't spend the retry budget (and two container launches) finding out.
-      const err = new Error(`cannot read ${file}: ${e.message}`);
+      const err: FatalError = new Error(`cannot read ${file}: ${errorMessage(e)}`);
       err.fatal = true;
       throw err;
     }
@@ -1551,7 +1705,7 @@ export class LspManager {
     }
     const uri = pathToUri(path.posix.join(session.rootDir, file));
     const position = { line, character };
-    this._statusTo(queryId, { phase: 'query' });
+    this._statusTo(queryId ?? '', { phase: 'query' });
 
     if (kind === 'hover') {
       const hover = await session.client.request('textDocument/hover', {
@@ -1581,11 +1735,11 @@ export class LspManager {
   // Drop (and kill) a source's server for one language so the next query starts
   // a fresh one. The session may be a still-pending launch promise, so settle it
   // before disposing rather than leaking a process that arrives late.
-  _evictSession(source, langId) {
+  _evictSession(source: LspSource, langId: string) {
     const byLang = this.sessions.get(source.key);
     const entry = byLang?.get(langId);
     if (!entry) return;
-    byLang.delete(langId);
+    byLang!.delete(langId);
     Promise.resolve(entry).then((s) => s?.client?.dispose(), () => {});
   }
 
@@ -1598,7 +1752,7 @@ export class LspManager {
   // aren't the end of the thing being browsed: the idle sweep (_touchIdle) and
   // app shutdown. Those reclaim memory, and the volume is disk — dropping it
   // would only mean the next peek re-indexes the same tree from scratch.
-  async close(source, { keepCache = false } = {}) {
+  async close(source: LspNames, { keepCache = false }: { keepCache?: boolean } = {}) {
     const idle = this.idleTimers.get(source.key);
     if (idle) clearTimeout(idle);
     this.idleTimers.delete(source.key);
@@ -1628,7 +1782,7 @@ export class LspManager {
   // one just queried). The shape both browsing surfaces want: they keep at most
   // one live server per project, so switching what you're looking at leaves the
   // previous one's server/container orphaned unless it's dropped here.
-  async closeByPrefix(prefix, keepKey = null) {
+  async closeByPrefix(prefix: string, keepKey: string | null = null) {
     const stale = [...this.sources.values()].filter((s) => s.key.startsWith(prefix) && s.key !== keepKey);
     await Promise.all(stale.map((s) => this.close(s).catch(() => {})));
   }
@@ -1637,14 +1791,14 @@ export class LspManager {
   // distinct container, so the previous revision's is dropped when the new one is
   // queried. With no keepKey, closes all of them (project deletion). Task sessions
   // (key `task:*`) are untouched.
-  async closeProjectCodebase(projectId, keepKey = null) {
+  async closeProjectCodebase(projectId: string, keepKey: string | null = null) {
     await this.closeByPrefix(`cb:${projectId}:`, keepKey);
   }
 
   // The same for a project's GitHub PR reviews (key `pr:<projectId>:<n>:<headOid>`):
   // a PR review is a sitting, not a long-lived entity like a task, so switching to
   // another PR evicts the one before it.
-  async closeProjectPrs(projectId, keepKey = null) {
+  async closeProjectPrs(projectId: string, keepKey: string | null = null) {
     await this.closeByPrefix(`pr:${projectId}:`, keepKey);
   }
 
@@ -1654,7 +1808,7 @@ export class LspManager {
   // tab's, which used to be the only kind dropped here on the grounds that task
   // sessions "are torn down with their tasks": true of Adopt/Merge/Delete, and
   // no help at all to a request still under review when the app quits.
-  async closeAll(opts = {}) {
+  async closeAll(opts: any = {}) {
     await Promise.all([...this.sources.values()].map((s) => this.close(s, opts).catch(() => {})));
   }
 }

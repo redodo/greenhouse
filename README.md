@@ -44,7 +44,7 @@ Prerequisites:
 | Install | Why |
 | --- | --- |
 | **Podman**, rootless (configured in step 1) | One sandbox container per request. |
-| **Node** ≥ 22.5, as `node` on `PATH` | Runs the orchestrator server, which needs `node:sqlite`. It is spawned as plain `node`, *not* Electron's bundled Node, so a system install is required even though the app ships its own runtime. |
+| **Node** ≥ 22.18, as `node` on `PATH` | Runs the orchestrator server, which needs `node:sqlite` and is written in TypeScript node runs directly (type stripping became the default in 22.18). It is spawned as plain `node`, *not* Electron's bundled Node, so a system install is required even though the app ships its own runtime. |
 | **Bun** | The app's package manager and tooling runtime ([why not npm](./app/README.md#toolchain-notes)). |
 | **git** | Host-side diffs, mergeability checks, and the adopt/merge write-back. |
 | **Claude Code CLI** (`claude`) + a Claude subscription | Yours is for auth: the app shells out to it to mint a token (step 3). The copy the *agents* run is a separate one, inside the container image Greenhouse builds. |
@@ -86,7 +86,7 @@ bun run dev          # launches the Electron window
 ```
 
 Run `bun run dev` **from `app/`**: the main process resolves the orchestrator at
-`../orchestrator/bin/server.js` relative to the working directory. The
+`../orchestrator/bin/server.ts` relative to the working directory. The
 orchestrator needs one `npm install` of its own (nunjucks, for the turn-prompt
 templates):
 

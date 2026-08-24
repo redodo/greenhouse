@@ -22,8 +22,8 @@ import { buildPrompt } from '../src/prompts.ts';
 
 const SRC = new URL('../sandbox/mcp-server/server.js', import.meta.url).pathname;
 const CONTAINERFILE = new URL('../sandbox/Containerfile', import.meta.url).pathname;
-let root;
-let serverJs;
+let root: string;
+let serverJs: string;
 
 before(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-attach-test-'));
@@ -36,17 +36,17 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 const signalFile = () => path.join(root, 'repo', '.agent', 'signals.jsonl');
 
 // One JSON-RPC request against a fresh server, resolving its raw result/error.
-function rpc(method, params) {
-  return new Promise((resolve, reject) => {
+function rpc(method: string, params: unknown) {
+  return new Promise<any>((resolve, reject) => {
     const p = spawn('node', [serverJs], {
       env: { ...process.env, SIGNAL_FILE: signalFile(), TASK_ID: 'task1' },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     let buf = '';
-    p.stdout.on('data', (d) => {
+    p.stdout!.on('data', (d: Buffer) => {
       buf += d;
       const lines = buf.split('\n');
-      buf = lines.pop();
+      buf = lines.pop()!;
       for (const line of lines) {
         const msg = JSON.parse(line);
         if (msg.id !== 1) continue;
@@ -55,11 +55,11 @@ function rpc(method, params) {
       }
     });
     p.on('error', reject);
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
+    p.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
   });
 }
 
-const callTool = (name, args) => rpc('tools/call', { name, arguments: args });
+const callTool = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args });
 
 test('an SVG attachment passes validation, an unsupported type does not', async () => {
   fs.rmSync(signalFile(), { force: true });
@@ -93,11 +93,11 @@ test('every image-bearing field says svg is supported and must not be rasterized
     ['dispute_comment', 'reasoning'],
   ];
   for (const [tool, field] of fields) {
-    const desc = result.tools.find((t) => t.name === tool).inputSchema.properties[field].description;
+    const desc = result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
     assert.match(desc, /`svg`/, `${tool}.${field} names svg as a supported type`);
     assert.match(desc, /rasterize/i, `${tool}.${field} warns against rasterizing an SVG`);
   }
-  const poster = result.tools.find((t) => t.name === 'serve_preview').inputSchema.properties.poster;
+  const poster = result.tools.find((t: { name: string; }) => t.name === 'serve_preview').inputSchema.properties.poster;
   assert.match(poster.description, /svg/);
 });
 

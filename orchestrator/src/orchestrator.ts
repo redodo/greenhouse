@@ -8,15 +8,39 @@ import path from 'node:path';
 
 import { config as defaultConfig } from './config.ts';
 import { openDb } from './db.ts';
+import type { LspQueryParams } from './lsp.ts';
+import type {
+  Author,
+  ChalkboardRow,
+  Side,
+  PortOwnerKind,
+  Lifecycle,
+  TurnReason,
+  CheckStatus,
+  CommentRow,
+  GithubPrRow,
+  HostPortRow,
+  MessageRow,
+  PreviewRow,
+  ProjectRow,
+  SideMessageRow,
+  SideQuestionRow,
+  TaskRow,
+  TaskSuggestionRow,
+  ThreadRow,
+  TurnRow,
+} from './rows.ts';
 import {
-  run, isRunning, start, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused,
+  run, isRunning, start, stop, rm, rmWorkspace, pause, unpause, isPaused,
   publishedPort, execDetached, spawnPodman,
   ensureImage, ensureProjectImage, validateProjectContainerfile, getInstalledClaudeVersion,
 } from './podman.ts';
 import { SignalWatcher } from './signals.ts';
+import type { Signal, SignalPayloads, SignalType } from './signals.ts';
 import { ClaudeSession } from './claude-session.ts';
 import { LspManager } from './lsp.ts';
 import { buildPrompt, buildSideQuestionPrompt, NUDGE_PROMPT, SIDE_QUESTION_NUDGE } from './prompts.ts';
+import type { PromptExtra } from './prompts.ts';
 import {
   validateToken,
   extractToken,
@@ -30,7 +54,9 @@ import {
   isRunnable,
   defaultAccountId,
 } from './accounts.ts';
+import type { Account, LoginAccount, SetupTokenAccount } from './accounts.ts';
 import { usageAccounts, usageForAccount } from './claude-usage.ts';
+import type { Usage } from './claude-usage.ts';
 import { fetchLatestClaudeVersion } from './claude-version.ts';
 import { readSettings, writeSettings } from './settings.ts';
 import { readChecksConfig, hasChecksConfig } from './checks.ts';
@@ -62,7 +88,6 @@ import {
   readProjectConfigFile,
   listTrackedFiles,
   searchWorkingTree,
-  searchFilenames,
   resolveCommitish,
   listFilesAtRevision,
   readFileAtRevision,
@@ -74,8 +99,9 @@ import {
 } from './git.ts';
 import { countTree } from './scc.ts';
 import { distillCtx, distillEvent, distillLog } from './activity.ts';
+import type { StreamEvent } from './activity.ts';
+import type { SQLInputValue } from 'node:sqlite';
 import {
-  ATTACHMENT_SCHEME,
   extractAttachments,
   extractPoster,
   mountEmbeddedAttachments,
@@ -92,6 +118,8 @@ import {
   listPullRequests,
   prHeadRef,
 } from './github.ts';
+import type { GitHubRepo, PullRequest } from './github.ts';
+import type { CommitSummary, DiffFile } from './git.ts';
 import {
   LOCAL_CONFIG_ENTRIES,
   localConfigDir,
@@ -105,8 +133,10 @@ import {
   LiveRevisionManager,
   resolveLiveRevisionContainerfile,
 } from './live-revision.ts';
+import type { LaunchedRevision, LiveRevisionStatus } from './live-revision.ts';
+import { errorMessage } from './errors.ts';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<any>((r) => setTimeout(r, ms));
 const now = () => Date.now();
 
 // CI-checks tuning (design/orchestrator.md §12): hard per-check wall-clock cap
@@ -143,7 +173,20 @@ const USAGE_EVENT_INTERVAL_MS = 250;
 // smaller context (`parent_tool_use_id` set — see ClaudeSession's header) and
 // would otherwise stomp the session's, and an event with no usage at all (the
 // terminal `result`, which only brings cost) measures nothing.
-export function sessionContext(ev) {
+// A Claude Code `assistant` event, as the usage accounting reads it: the same
+// stream as activity.ts's, plus the token counts that only this reads.
+export type UsageEvent = StreamEvent & {
+  parent_tool_use_id?: string;
+  message?: { id?: string; usage?: Record<string, number>; model?: string };
+  // On the `system`/`init` event: which model this session actually resolved to.
+  subtype?: string;
+  model?: string;
+  // On the terminal `result` event: what the whole turn cost.
+  total_cost_usd?: number;
+  session_id?: string;
+};
+
+export function sessionContext(ev: UsageEvent) {
   if (ev.parent_tool_use_id) return null;
   const u = ev.message?.usage || {};
   const context =
@@ -194,15 +237,15 @@ const REQUEST_REF_EXCERPT_CHARS = 280;
 // beginLogin) — a redrawing TUI streams for as long as the human takes.
 const SETUP_OUTPUT_MAX = 256 * 1024;
 
-const tailString = (s, max) => (s.length > max ? s.slice(s.length - max) : s);
+const tailString = (s: string, max: number) => (s.length > max ? s.slice(s.length - max) : s);
 
 // Append to a buffer that only ever gets read as its last `max` chars, dropping
 // anything older. Trimmed lazily at 2×max so a long stream pays one slice per
 // `max` chars streamed instead of one per chunk. Used wherever the orchestrator
 // reads a stream whose length it does not control — a check's output, the
 // `claude setup-token`/`claude auth login` TUIs — since holding one of those
-// whole is how the process reaches its heap cap (see podman.js's run()).
-const appendTail = (buf, chunk, max) => {
+// whole is how the process reaches its heap cap (see podman.ts's run()).
+const appendTail = (buf: string, chunk: string, max: number) => {
   const next = buf + chunk;
   return next.length > 2 * max ? next.slice(next.length - max) : next;
 };
@@ -214,10 +257,10 @@ const appendTail = (buf, chunk, max) => {
 // order — the same interleaving a human watching a real terminal would see —
 // rather than two streams we'd otherwise have to stitch back together after
 // the fact. Never rejects.
-function execCheck(container, command, timeoutMs, onLine) {
-  return new Promise((resolve) => {
+function execCheck(container: string, command: string, timeoutMs: number, onLine: (line: string) => void) {
+  return new Promise<any>((resolve) => {
     let timedOut = false;
-    let timer = null;
+    let timer: NodeJS.Timeout | null = null;
     run(['exec', container, 'bash', '-lc', `cd /workspace/repo && (${command}) 2>&1`], {
       // Only the tail is ever persisted or shown, and the command is arbitrary
       // (`bun run build`, a test suite, a docker build) with a ten-minute leash:
@@ -253,7 +296,7 @@ const ACTIVITY_TAIL_BYTES = 4 * 1024 * 1024;
 // The last `maxBytes` of a file, as utf8, dropping a leading partial line when
 // the file was longer than that (so the caller only ever sees whole lines).
 // Throws like readFileSync when the file isn't there.
-function readFileTail(filePath, maxBytes) {
+function readFileTail(filePath: string, maxBytes: number) {
   const size = fs.statSync(filePath).size;
   if (size <= maxBytes) return fs.readFileSync(filePath, 'utf8');
   const fd = fs.openSync(filePath, 'r');
@@ -269,7 +312,7 @@ function readFileTail(filePath, maxBytes) {
 }
 
 // Claude Code's own configured model, read from the host's `claude` settings
-// (not the Configuration-modal's `settings.js`, which is this app's separate
+// (not the Configuration-modal's `settings.ts`, which is this app's separate
 // per-project default) — used as the last-resort fallback so a task's model
 // is never left null when nothing else specifies one.
 function readClaudeDefaultModel() {
@@ -292,7 +335,7 @@ const ATTACHMENT_LINE = /^(?:!\[screenshot\]\(.+\)|\[[^\]]+\]\((?:data:[^)]+|att
 
 // `existing` request text with `block` added after its body, keeping any
 // attachment block last. Exported for its own test.
-export function appendToRequestText(existing, block) {
+export function appendToRequestText(existing: string | null | undefined, block: string) {
   const lines = String(existing ?? '').replace(/\n+$/, '').split('\n');
   let end = lines.length;
   while (end > 0 && ATTACHMENT_LINE.test(lines[end - 1])) end--;
@@ -307,8 +350,8 @@ export function appendToRequestText(existing, block) {
 // written) holding the same dirs in the same order — how pruneEmptyDrafts tells
 // a draft still carrying its project's inherited defaults from one the human
 // edited the dirs of.
-function sameDirs(a, b) {
-  const parse = (raw) => {
+function sameDirs(a: string | null, b: string | null) {
+  const parse = (raw: string | null) => {
     try {
       const arr = JSON.parse(raw || '[]');
       return Array.isArray(arr) ? arr : [];
@@ -317,14 +360,14 @@ function sameDirs(a, b) {
     }
   };
   const [x, y] = [parse(a), parse(b)];
-  return x.length === y.length && x.every((d, i) => d === y[i]);
+  return x.length === y.length && x.every((d: string, i) => d === y[i]);
 }
 
 // Which field of each signal type may carry image attachments (mcp-contract.md
 // §7) — copied out of the container into the attachments store in applySignal,
 // before the payload is stored. All are Markdown-image text fields except the
 // last two, which are bare srcs handled separately.
-const ATTACHMENT_FIELDS = {
+const ATTACHMENT_FIELDS: Partial<Record<SignalType, string>> = {
   ask_human: 'context',
   submit_for_review: 'reply',
   reply_to_comment: 'text',
@@ -392,7 +435,7 @@ const MAX_CODEBASE_FILE_SIZE = 2 * 1024 * 1024;
 // renderer base64-inlined in one stdio reply, so it gets its own, tighter cap
 // than a text file — a doc's diagram is kilobytes, and anything much larger is
 // not something to widen the event pipe for. Which extensions count as an image
-// mirrors attachments.js's EXT_MIME (the agent-attachment path) and main's
+// mirrors attachments.ts's EXT_MIME (the agent-attachment path) and main's
 // ATTACHMENT_MIME: same set, so a `.svg` diagram renders wherever it appears.
 const MAX_CODEBASE_IMAGE_SIZE = 4 * 1024 * 1024;
 const CODEBASE_IMAGE_MIME = {
@@ -438,9 +481,9 @@ const PR_PAGE_SIZE = 50;
 // One of a review's two viewed-mark maps, off whichever row that source keeps its
 // local reading state on. Parsing (and tolerating a corrupt column) is the same
 // either way, so only the *storage* is per kind — that's `readMarks` below.
-function viewedMarks(src, column) {
+function viewedMarks(src: { readMarks: (c: MarkColumn) => unknown }, column: MarkColumn) {
   try {
-    const parsed = JSON.parse(src.readMarks(column) || '{}');
+    const parsed = JSON.parse(String(src.readMarks(column) ?? '') || '{}');
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   } catch {
     return {};
@@ -455,8 +498,123 @@ function viewedMarks(src, column) {
 // Each entry validates its own source and throws if it can't be resolved (no such
 // task, a PR nobody has listed), so a bad source fails at resolve time rather than
 // halfway through a read.
+// Which review a read is about. Every read command in the protocol takes one of
+// these rather than a task id, which is what puts "a pull request review is
+// read-only" in the shape of the API: the mutating commands stay taskId-keyed
+// and cannot be handed a PR at all. The renderer mirrors this union as
+// `ReviewSource` in app/src/renderer/src/sheets.tsx.
+// The two columns a review's viewed marks live in, on whichever row holds them.
+export type MarkColumn = 'viewed_files' | 'viewed_hunks';
+
+// ---- what the app asks this orchestrator to do -----------------------------
+//
+// Each of these is one command's arguments. bin/server.ts's table forwards to
+// the method rather than restating them
+// (`Parameters<Orchestrator['createTask']>[0]`), so these *are* the protocol's
+// argument schema, and a change here reaches the app's own typecheck.
+
+export type NewTask = {
+  title: string;
+  requestText: string;
+  baseBranch: string;
+  projectId: string;
+  // Fork the branch from existing work rather than from the base tip.
+  tip?: string | null;
+  contextDirs?: string[];
+  model?: string | null;
+  effort?: string | null;
+  accountId?: string | null;
+};
+
+// Everything a draft can carry before it is sent. Every field is optional: a
+// draft is edited a field at a time, and its autosave sends only what changed.
+export type DraftPatch = {
+  title?: string;
+  requestText?: string;
+  baseBranch?: string;
+  tip?: string | null;
+  contextDirs?: string[];
+  model?: string | null;
+  effort?: string | null;
+  accountId?: string | null;
+  saved?: boolean;
+};
+
+export type ProjectPatch = {
+  name?: string;
+  contextDirs?: string[];
+  memoriesEnabled?: boolean;
+  requestQueryEnabled?: boolean;
+  githubPrsEnabled?: boolean;
+};
+
+// A review comment as the composer sends it. `line` and `file` fall away as the
+// anchor gets coarser: a whole file has no line, a whole commit has neither
+// (design/review-view.md §2).
+export type NewComment = {
+  taskId: string;
+  file?: string | null;
+  line?: number | null;
+  startLine?: number | null;
+  side?: Side;
+  body: string;
+  commit?: string | null;
+  author?: Author;
+  submitted?: number;
+};
+
+// A reviewer's question about a span of code (design/review-view.md §7).
+// `questionId` continues an existing chat instead of anchoring a new one.
+export type NewSideQuestion = {
+  taskId: string;
+  questionId?: string | null;
+  file: string;
+  startLine: number;
+  endLine: number;
+  snippet?: string;
+  body: string;
+};
+
+// Every project the app is handed carries its GitHub remote alongside its row.
+export type ProjectView = ProjectRow & { github: GitHubRepo | null };
+
+// A task row as getTask hands it over: the columns, plus the running turn's own
+// counters, selected alongside so the live "agent is working" readout shows this
+// turn's usage rather than the task's accumulated total. Null when no turn is
+// running, which is most of the time.
+export type TaskView = TaskRow & {
+  current_turn_tokens_used: number | null;
+  current_turn_cache_read_tokens: number | null;
+  current_turn_input_tokens: number | null;
+  current_turn_output_tokens: number | null;
+  current_turn_cache_creation_tokens: number | null;
+  current_turn_cost_usd: number | null;
+};
+
+// The two ends of a review's diff, and the repository holding both. Either end
+// can be absent — an adopted task whose base was never recorded, a PR whose
+// objects have not been fetched — and reviewCode reports that rather than
+// failing, which is why they are nullable here.
+export type ReviewRefs = {
+  repo: string;
+  base: string | null;
+  head: string | null;
+  adopted?: boolean;
+};
+
+export type ReviewSource =
+  | { kind: 'task'; taskId: string }
+  | { kind: 'pr'; projectId: string; number: number | string };
+
+// The Codebase tab's own arm: a project's working tree, or one revision of it.
+export type CodebaseSource = { kind: 'codebase'; projectId: string; revision?: string | null };
+
+// Everything that can render code, which is what a language server or an "Open
+// in editor" is asked about.
+export type CodeSource = ReviewSource | CodebaseSource;
+
 const REVIEW_SOURCE_KINDS = {
-  task(orch, s) {
+  task(orch: Orchestrator, s: ReviewSource & { kind: 'task' }) {
     const task = orch.getTask(s.taskId);
     if (!task) throw new Error('no such task');
     return {
@@ -471,14 +629,14 @@ const REVIEW_SOURCE_KINDS = {
       review: () => orch.taskReview(task),
       // Viewed marks live on the task row, and moving them is what a review reload
       // is waiting on — hence the event.
-      readMarks: (column) => task[column],
-      writeMarks: (column, json) => {
+      readMarks: (column: MarkColumn) => task[column],
+      writeMarks: (column: MarkColumn, json: string) => {
         orch.updateTask(task.id, { [column]: json });
         orch.emit('thread:updated', { taskId: task.id }); // ReviewView reloads on this
       },
     };
   },
-  pr(orch, s) {
+  pr(orch: Orchestrator, s: ReviewSource & { kind: 'pr' }) {
     const project = orch.getProject(s.projectId);
     if (!project) throw new Error('no such project');
     const number = Number(s.number);
@@ -495,11 +653,11 @@ const REVIEW_SOURCE_KINDS = {
       treeDir: () => orch.materializePrRevision(project, pr),
       lsp: () => orch.prLspSource(project, pr),
       review: () => orch.prReview(project, pr),
-      readMarks: (column) => orch.prRow(project.id, number)?.[column],
+      readMarks: (column: MarkColumn) => orch.prRow(project.id, number)?.[column],
       // Keyed to the head the marks were taken against, so a force-push resets them
       // rather than showing ticks for a revision that no longer exists. No event:
       // nothing else is watching a PR, and its list refresh is the human's own.
-      writeMarks: (column, json) => {
+      writeMarks: (column: MarkColumn, json: string) => {
         orch.db
           .prepare(`UPDATE github_pr SET ${column}=?, head_oid=?, updated_at=? WHERE id=?`)
           .run(json, pr.headRefOid ?? null, now(), `${project.id}:${number}`);
@@ -516,12 +674,12 @@ const REVIEW_SOURCE_KINDS = {
 // materializes it — so every surface that renders code has a real path to hand
 // over.
 const SOURCE_TREE_DIRS = {
-  task: (orch, s) => orch.resolveReviewSource(s).treeDir(),
-  pr: (orch, s) => orch.resolveReviewSource(s).treeDir(),
-  codebase: (orch, s) => {
+  task: (orch: Orchestrator, s: ReviewSource) => orch.resolveReviewSource(s).treeDir(),
+  pr: (orch: Orchestrator, s: ReviewSource) => orch.resolveReviewSource(s).treeDir(),
+  codebase: (orch: Orchestrator, s: CodebaseSource) => {
     const project = orch.getProject(s.projectId);
     if (!project) throw new Error('no such project');
-    const rev = orch.resolveCodebaseRev(project, s.revision);
+    const rev = orch.resolveCodebaseRev(project, s.revision ?? null);
     return rev ? orch.materializeCodebaseRevision(project, rev) : resolveHostRepoDir(project.host_gitdir);
   },
 };
@@ -534,11 +692,11 @@ const SOURCE_TREE_DIRS = {
 //
 // Each entry answers with a `sha` and the repository holding it, which is all the
 // launcher needs: the build context is that revision's whole tree
-// (live-revision.js's stageLiveRevisionContext) and the Containerfile is read at
+// (live-revision.ts's stageLiveRevisionContext) and the Containerfile is read at
 // that same revision. An entry returns `{ reason }` instead when there is nothing
 // to launch yet — the button stays visible and disabled, saying that (§5.1).
 const LIVE_REVISION_SOURCE_KINDS = {
-  task(orch, s) {
+  task(orch: Orchestrator, s: ReviewSource & { kind: 'task' }) {
     const task = orch.getTask(s.taskId);
     if (!task) throw new Error('no such task');
     const sha = task.adopted_sha || task.head_commit;
@@ -553,7 +711,7 @@ const LIVE_REVISION_SOURCE_KINDS = {
         : orch.hostRepoDir(task);
     return { key: `task:${task.id}`, label: task.title || task.id, projectId: task.project_id, repoDir, sha };
   },
-  codebase(orch, s) {
+  codebase(orch: Orchestrator, s: CodebaseSource) {
     const project = orch.getProject(s.projectId);
     if (!project) throw new Error('no such project');
     const key = `codebase:${project.id}`;
@@ -566,7 +724,7 @@ const LIVE_REVISION_SOURCE_KINDS = {
     if (!sha) return { key, projectId: project.id, reason: `no such revision: ${s.revision}` };
     return { key: `${key}:${sha}`, label: s.revision, projectId: project.id, repoDir, sha };
   },
-  pr(orch, s) {
+  pr(orch: Orchestrator, s: ReviewSource & { kind: 'pr' }) {
     const project = orch.getProject(s.projectId);
     if (!project) throw new Error('no such project');
     const number = Number(s.number);
@@ -591,18 +749,79 @@ const LIVE_REVISION_SOURCE_KINDS = {
 // is deliberately absent: it's a side channel that answers a reviewer's
 // question without touching the branch, so the task stays exactly where it was
 // (normally AWAITING_REVIEW) for its duration — see runTurn.
-const START_LIFECYCLE = {
+const START_LIFECYCLE: Partial<Record<TurnReason, Lifecycle>> = {
   initial: 'WORKING',
   clarify_answers: 'WORKING',
   review_batch: 'WORKING',
   rebase: 'REBASING',
 };
 
+// What the Live Revision button knows about one revision: whether it can be
+// launched at all, why not when it can't, and — once it has been — whatever the
+// running one is doing (LiveRevisionStatus, spread in).
+export type LiveRevisionAvailability = Partial<LiveRevisionStatus> & {
+  key: string;
+  available: boolean;
+  reason: string | null;
+  local?: boolean;
+  revision?: string;
+};
+
+// One check run as the review's Checks tab reads it: the row's columns, aliased
+// to the camelCase names the app speaks.
+export type CheckRunView = {
+  id: string;
+  name: string;
+  command: string;
+  status: CheckStatus;
+  exitCode: number | null;
+  output: string | null;
+  headCommit: string | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+};
+
 // Orchestrator: owns the task lifecycle, schedules turns under a fixed
 // concurrency cap, drives each task's container, and maps signals.jsonl onto
 // state transitions. See design/orchestrator.md.
 export class Orchestrator extends EventEmitter {
-  constructor(cfg = {}) {
+  // Every field the constructor and the methods below assign, declared so the
+  // checker knows them. `declare` rather than a plain field because a plain one
+  // is not type-only: node's stripper leaves `x;` behind, which defines an own
+  // property before the constructor runs and changes what Object.keys sees.
+  // What each of these is *for* is documented where it is assigned.
+  declare config: typeof defaultConfig;
+  declare db: ReturnType<typeof openDb>;
+  declare accounts: Account[];
+  declare watcher: SignalWatcher;
+  declare liveSessions: Map<string, ClaudeSession>;
+  declare deleting: Set<string>;
+  declare searchAborters: Map<string, AbortController>;
+  declare previewIdleTimers: Map<string, NodeJS.Timeout>;
+  declare containerIdleTimers: Map<string, NodeJS.Timeout>;
+  declare usageEmits: Map<string, any>;
+  declare imageBuildLogs: BuildLogFeed;
+  declare liveRevisions: LiveRevisionManager;
+  declare bulkRevs: Map<string, any>;
+  declare lsp: LspManager;
+  declare _lspImageThunks: Map<string, any>;
+  declare _lspProjectServers: Map<string, any>;
+  declare _githubRemotes: Map<string, any>;
+  declare _prLists: Map<string, any>;
+  declare _mcpServerSnapshotDir: string;
+  declare usage: any;
+  declare claudeUpdate: any;
+  declare wakeTimer: NodeJS.Timeout;
+  declare usageTimer: NodeJS.Timeout;
+  declare claudeUpdateTimer: NodeJS.Timeout;
+  declare _checksBusy: Set<string>;
+  declare _terminals: Map<string, any>;
+  declare tokenSetupProc: any;
+  declare loginProc: any;
+  declare baseCommitIndexes: Map<string, any>;
+  declare _appTaskRowsSql: string;
+
+  constructor(cfg: Partial<typeof defaultConfig> = {}) {
     super();
     this.config = { ...defaultConfig, ...cfg };
     this.db = openDb(this.config.dbPath, {
@@ -613,7 +832,7 @@ export class Orchestrator extends EventEmitter {
     this.loadAccounts(); // tolerant: empty until the user configures a subscription
     this.watcher = new SignalWatcher({
       pollMs: this.config.signalPollMs,
-      onSignal: (taskId, sig) => this.applySignal(taskId, sig),
+      onSignal: (taskId: string, sig: Signal) => this.applySignal(taskId, sig),
     });
     // taskId -> the task's long-lived ClaudeSession (a `podman exec ... claude
     // -p --input-format stream-json` process kept alive across turns and frozen
@@ -646,22 +865,22 @@ export class Orchestrator extends EventEmitter {
     // read that, so they go out at USAGE_EVENT_INTERVAL_MS.
     this.usageEmits = new Map();
     // The tail of the `podman build` each task is currently waiting on, coalesced
-    // into one `task:image_build` snapshot per interval (build-log.js, shared with
+    // into one `task:image_build` snapshot per interval (build-log.ts, shared with
     // the review peek's build box and the Live Revision's). An entry exists only
     // while a build runs — see appendImageBuildLog / resetImageBuildLog.
     this.imageBuildLogs = new BuildLogFeed({
       maxLines: PROJECT_IMAGE_LOG_LINES,
       intervalMs: IMAGE_BUILD_EVENT_INTERVAL_MS,
-      emit: (taskId, log) => this.emit('task:image_build', { taskId, log }),
+      emit: (taskId: string, log) => this.emit('task:image_build', { taskId, log }),
     });
     // Live Revisions (design/live-revision-spike.md): a revision built into one
     // image and served on one port for a human to click through. Owns its own
     // containers and images, and the countdowns that reclaim both after a close.
     this.liveRevisions = new LiveRevisionManager({
       config: this.config,
-      emit: (status) => this.emit('live_revision:status', status),
-      waitForPort: (port, timeout) => this.waitForPort(port, timeout),
-      release: (key) => this.releaseHostPorts('live_revision', key),
+      emit: (status: LiveRevisionStatus) => this.emit('live_revision:status', status),
+      waitForPort: (port: number, timeout: number) => this.waitForPort(port, timeout),
+      release: (key: string) => this.releaseHostPorts('live_revision', key),
       gpuDevices: () => this.gpuDevices(),
     });
     // No Live Revision survives this process (their containers are removed on
@@ -691,9 +910,9 @@ export class Orchestrator extends EventEmitter {
     // to the page paints from memory while a refresh runs behind it.
     this._prLists = new Map();
     // Lazily set by mcpServerDir() the first time a container is started.
-    this._mcpServerSnapshotDir = null;
+    this._mcpServerSnapshotDir = '';
     // Cached subscription usage limits (5h/weekly), one entry per usage account
-    // — see refreshUsage()/claude-usage.js. Populated on start() and refreshed
+    // — see refreshUsage()/claude-usage.ts. Populated on start() and refreshed
     // on a timer, so a fresh renderer window gets the last-known values
     // immediately from getUsage() instead of waiting on a network round trip.
     // `null` until the first fetch answers; UsageBars.tsx renders that as the
@@ -701,18 +920,18 @@ export class Orchestrator extends EventEmitter {
     this.usage = null;
     // Cached Claude Code CLI version-freshness check (installed-in-image vs.
     // npm's `latest`) — same cache-then-poll shape as `usage` above, see
-    // refreshClaudeUpdate()/claude-version.js.
+    // refreshClaudeUpdate()/claude-version.ts.
     this.claudeUpdate = { installed: null, latest: null, updateAvailable: false, error: null, fetchedAt: null };
   }
 
   // The MCP server sources bind-mounted read-only into every task container.
   // This is snapshotted into a process-lifetime tmp dir on first use instead of
   // bind-mounting `imageDir/mcp-server` directly, so it can't drift out from
-  // under the orchestrator.js code that's actually parsing the signals it
+  // under the orchestrator.ts code that's actually parsing the signals it
   // produces: this repo is self-hosting (CLAUDE.md), so `imageDir/mcp-server`
   // sits in the very working tree a task's own "Merge to base"/Adopt just
   // advanced — its content changes on disk the moment such a task lands, but
-  // this already-running process's orchestrator.js does NOT reload (Node
+  // this already-running process's orchestrator.ts does NOT reload (Node
   // caches ES modules at import time; only a restart picks up new code). Live-
   // mounting the on-disk copy would let a task created after such a merge (and
   // before the next restart) run against a NEWER mcp-contract than the code
@@ -720,12 +939,12 @@ export class Orchestrator extends EventEmitter {
   // after 79c103a/f8d3f35 landed on main (which dropped
   // submit_for_review's head_commit/commits args) without an app restart: the
   // container got the new schema, the agent stopped sending those args as
-  // instructed, and the still-old orchestrator.js in memory read
+  // instructed, and the still-old orchestrator.ts in memory read
   // `payload.head_commit`/`payload.commits` as undefined and silently recorded
   // no commit changelog and a null head_commit. Snapshotting here ties the
   // contract an agent sees to the same code version handling it for as long as
   // this process lives; a restart (which is what actually picks up new
-  // orchestrator.js anyway) takes a fresh snapshot too.
+  // orchestrator.ts anyway) takes a fresh snapshot too.
   mcpServerDir() {
     if (this._mcpServerSnapshotDir && fs.existsSync(this._mcpServerSnapshotDir)) {
       return this._mcpServerSnapshotDir;
@@ -769,7 +988,7 @@ export class Orchestrator extends EventEmitter {
   // never a container the human explicitly paused (task.paused), which must
   // stay exactly as they left it.
   async unpauseSystemPaused() {
-    const rows = this.db.prepare(`SELECT id, container FROM task WHERE system_paused=1`).all();
+    const rows = this.db.prepare<Pick<TaskRow, 'id' | 'container'>>(`SELECT id, container FROM task WHERE system_paused=1`).all();
     for (const { id, container } of rows) {
       if (container) await unpause(container).catch(() => {});
       this.updateTask(id, { system_paused: 0 });
@@ -781,13 +1000,13 @@ export class Orchestrator extends EventEmitter {
   // reset it to idle and requeue its in-flight turn so it replays (resumed via
   // --resume, since the session persists on the workspace volume).
   reconcile() {
-    const stale = this.db.prepare(`SELECT id FROM task WHERE run_state='running'`).all();
+    const stale = this.db.prepare<Pick<TaskRow, 'id'>>(`SELECT id FROM task WHERE run_state='running'`).all();
     for (const { id } of stale) {
       this.updateTask(id, { run_state: 'idle' });
       // mark that the session likely exists so replay resumes rather than recreates
       this.updateTask(id, { session_started: 1 });
       const t = this.db
-        .prepare(`SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY enqueued_at DESC LIMIT 1`)
+        .prepare<Pick<TurnRow, 'id'>>(`SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY enqueued_at DESC LIMIT 1`)
         .get(id);
       if (t) this.updateTurn(t.id, { status: 'queued', started_at: null });
     }
@@ -805,7 +1024,7 @@ export class Orchestrator extends EventEmitter {
   // still here are all leftovers: sweep them.
   async pruneEmptyDrafts() {
     const rows = this.db
-      .prepare(
+      .prepare<Pick<TaskRow, 'id' | 'project_id' | 'context_dirs'>>(
         `SELECT id, project_id, context_dirs FROM task
           WHERE lifecycle='DRAFT' AND draft_saved=0
             AND trim(title)='' AND trim(request_text)=''`,
@@ -814,7 +1033,7 @@ export class Orchestrator extends EventEmitter {
     let pruned = 0;
     for (const row of rows) {
       const project = this.getProject(row.project_id);
-      if (!sameDirs(row.context_dirs, project?.context_dirs)) continue; // the human did touch it
+      if (!sameDirs(row.context_dirs, project?.context_dirs ?? null)) continue; // the human did touch it
       await this.deleteTask(row.id);
       pruned++;
     }
@@ -860,12 +1079,12 @@ export class Orchestrator extends EventEmitter {
     await this.liveRevisions.stopAll().catch(() => {});
 
     const containers = this.db
-      .prepare(`SELECT id, container FROM task WHERE container IS NOT NULL AND paused=0`)
+      .prepare<Pick<TaskRow, 'id' | 'container'>>(`SELECT id, container FROM task WHERE container IS NOT NULL AND paused=0`)
       .all();
-    const pausedIds = new Set();
+    const pausedIds = new Set<string>();
     await Promise.all(
       containers.map(async ({ id, container }) => {
-        if (!(await isRunning(container))) return;
+        if (!container || !(await isRunning(container))) return;
         if (await pause(container).catch(() => false)) {
           this.updateTask(id, { system_paused: 1 });
           pausedIds.add(id);
@@ -878,7 +1097,7 @@ export class Orchestrator extends EventEmitter {
         .filter(([taskId]) => !pausedIds.has(taskId))
         .map(
           ([, session]) =>
-            new Promise((resolve) => {
+            new Promise<void>((resolve) => {
               if (!session.alive) return resolve();
               const t = setTimeout(() => session.kill('SIGKILL'), TERMINAL_SIGNAL_GRACE_MS);
               session.proc.once('exit', () => {
@@ -892,7 +1111,7 @@ export class Orchestrator extends EventEmitter {
 
     if (this._mcpServerSnapshotDir) {
       fs.rmSync(this._mcpServerSnapshotDir, { recursive: true, force: true });
-      this._mcpServerSnapshotDir = null;
+      this._mcpServerSnapshotDir = '';
     }
   }
 
@@ -904,7 +1123,7 @@ export class Orchestrator extends EventEmitter {
   // ensureContainer's `.greenhouse/Containerfile` handling. Requests are
   // created within a project and inherit its repo, so the new-request form
   // never asks for one.
-  createProject({ name, hostGitDir }) {
+  createProject({ name, hostGitDir }: { name: string; hostGitDir: string }) {
     const n = String(name || '').trim();
     if (!n) throw new Error('project name required');
     // Check the raw input, not path.resolve(hostGitDir || '') — path.resolve('')
@@ -916,33 +1135,44 @@ export class Orchestrator extends EventEmitter {
     const t = now();
     // New projects join the end of the nav rail — one past the current max
     // sort_order (COALESCE handles the very first project, where MAX is NULL).
-    const { next } = this.db.prepare(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM project`).get();
+    const { next } = this.db.prepare<{ next: number }>(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM project`).get()!;
     this.db
       .prepare(`INSERT INTO project (id,name,host_gitdir,sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?)`)
       .run(id, n, dir, next, t, t);
-    const project = this.getProject(id);
+    const project = this.requireProject(id);
     this.emit('project:created', project);
     return project;
   }
 
   listProjects() {
     return this.db
-      .prepare(`SELECT * FROM project ORDER BY sort_order ASC`)
+      .prepare<ProjectRow>(`SELECT * FROM project ORDER BY sort_order ASC`)
       .all()
       .map((p) => this.withGitHubRemote(p));
   }
 
-  getProject(id) {
-    return this.withGitHubRemote(this.db.prepare(`SELECT * FROM project WHERE id=?`).get(id));
+  getProject(id: string) {
+    const row = this.db.prepare<ProjectRow>(`SELECT * FROM project WHERE id=?`).get(id);
+    return row ? this.withGitHubRemote(row) : undefined;
+  }
+
+  // The project, or an error naming it — `requireTask`'s counterpart, and there
+  // for the same reason: most callers have already established that it exists.
+  requireProject(id: string): ProjectView {
+    const project = this.getProject(id);
+    if (!project) throw new Error(`no such project: ${id}`);
+    return project;
   }
 
   // Whether this project's repo is on GitHub at all, as `{host, owner, repo, slug}`
-  // or null — read from `remote.origin.url` (github.js's githubRepoFor). Carried on
+  // or null — read from `remote.origin.url` (github.ts's githubRepoFor). Carried on
   // the row rather than fetched separately so the tab strip can decide from data
   // listProjects already hands over, with no round trip of its own; memoized per
   // repo dir because it's two subprocess spawns and listProjects runs on every
   // project event.
-  withGitHubRemote(project) {
+  // A project row plus which GitHub repository its `remote.origin.url` names,
+  // which is what decides whether it has a GitHub PRs page at all.
+  withGitHubRemote(project: ProjectRow): ProjectView {
     if (!project) return project;
     let github = this._githubRemotes.get(project.host_gitdir);
     if (github === undefined) {
@@ -958,7 +1188,7 @@ export class Orchestrator extends EventEmitter {
 
   // Move the selected project up (-1) or down (+1) in the nav rail
   // (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown) — one step, and a no-op at either end.
-  moveProject(id, direction) {
+  moveProject(id: string, direction: number) {
     const i = this.listProjects().findIndex((p) => p.id === id);
     if (i < 0) return;
     this.reorderProject(id, i + direction);
@@ -974,7 +1204,7 @@ export class Orchestrator extends EventEmitter {
   // can cross any number of neighbors at once (and it normalizes whatever gaps
   // earlier deletes left behind). Only rows whose sort_order actually changes are
   // written and announced, so the rail animates the projects that moved.
-  reorderProject(id, toIndex) {
+  reorderProject(id: string, toIndex: number) {
     const projects = this.listProjects();
     const from = projects.findIndex((p) => p.id === id);
     const to = Math.trunc(toIndex);
@@ -1002,10 +1232,10 @@ export class Orchestrator extends EventEmitter {
   // patch are touched. The repository path is intentionally not editable:
   // moving a project's repo isn't supported yet. Emits project:updated so the
   // sidebar title and open settings refresh live.
-  updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled } = {}) {
+  updateProject(id: string, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }: ProjectPatch = {}) {
     const project = this.getProject(id);
     if (!project) throw new Error('no such project');
-    const fields = {};
+    const fields: any = {};
     if (name !== undefined) {
       const n = String(name || '').trim();
       if (!n) throw new Error('project name required');
@@ -1013,7 +1243,7 @@ export class Orchestrator extends EventEmitter {
     }
     if (contextDirs !== undefined) {
       const ctx = Array.isArray(contextDirs)
-        ? contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+        ? contextDirs.map((d: string) => path.resolve(d)).filter(Boolean)
         : [];
       fields.context_dirs = JSON.stringify(ctx);
     }
@@ -1030,7 +1260,7 @@ export class Orchestrator extends EventEmitter {
       const sets = Object.keys(fields).map((k) => `${k}=?`).join(', ');
       this.db
         .prepare(`UPDATE project SET ${sets}, updated_at=? WHERE id=?`)
-        .run(...Object.values(fields), now(), id);
+        .run(...(Object.values(fields) as any[]), now(), id);
     }
     const updated = this.getProject(id);
     this.emit('project:updated', updated);
@@ -1045,10 +1275,10 @@ export class Orchestrator extends EventEmitter {
   // another project with an identical base image + `.greenhouse/Containerfile`,
   // so they're left alone here for podman's normal image GC rather than
   // risk deleting something still in use.
-  async deleteProject(id) {
+  async deleteProject(id: string) {
     const project = this.getProject(id);
     if (!project) throw new Error('no such project');
-    const taskIds = this.db.prepare(`SELECT id FROM task WHERE project_id=?`).all(id).map((r) => r.id);
+    const taskIds = this.db.prepare<Pick<TaskRow, 'id'>>(`SELECT id FROM task WHERE project_id=?`).all(id).map((r) => r.id);
     for (const taskId of taskIds) await this.deleteTask(taskId);
     // Tear down any Codebase-tab LSP server/container for this project and drop
     // its materialized revision checkout.
@@ -1073,7 +1303,7 @@ export class Orchestrator extends EventEmitter {
   // `.git`, a bare repo), so resolving it is git's answer rather than a guess at
   // trimming a `.git` off the end. The app hands the result to the OS file
   // manager for the nav rail's "Open folder".
-  projectRepoDir(projectId) {
+  projectRepoDir(projectId: string) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     return resolveHostRepoDir(project.host_gitdir);
@@ -1085,7 +1315,7 @@ export class Orchestrator extends EventEmitter {
   // at the exact path Claude Code itself would default to for this repo
   // (HOME and the repo's cwd inside the container are fixed, so that default
   // path is deterministic — see MEMORY_MOUNT_DEST below).
-  projectMemoryDir(projectId) {
+  projectMemoryDir(projectId: string) {
     return path.join(this.config.projectsDir, projectId, 'memory');
   }
 
@@ -1097,9 +1327,9 @@ export class Orchestrator extends EventEmitter {
   // deleteProject with everything else. Every reader of a `.greenhouse/` file
   // consults it first (whole-file, per file, never a merge), which is what lets a
   // repo nobody has onboarded still get a language server, a derived image or
-  // checks. See project-config.js for the rules, and note that unlike memory/
+  // checks. See project-config.ts for the rules, and note that unlike memory/
   // this directory is NEVER mounted into a container.
-  projectConfigOverlayDir(projectId) {
+  projectConfigOverlayDir(projectId: string) {
     return projectId ? projectConfigDir(this.config.projectsDir, projectId) : null;
   }
 
@@ -1110,14 +1340,14 @@ export class Orchestrator extends EventEmitter {
   // `live-revision` is a directory rather than a file, so what "overridden" means
   // for it is "the overlay holds a bundle": its own files are listed instead of a
   // size, since that is what the human edits in their file manager.
-  listProjectConfig(projectId) {
+  listProjectConfig(projectId: string) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     let repoDir = null;
     try {
       repoDir = resolveHostRepoDir(project.host_gitdir);
     } catch { /* repo moved/unmounted — report local-only state rather than fail */ }
-    return LOCAL_CONFIG_ENTRIES.map(({ name, kind }) => {
+    return LOCAL_CONFIG_ENTRIES.map(({ name, kind }: { name: string; kind: string }) => {
       const readAt = kind === 'dir' ? `${name}/Containerfile` : name;
       const abs = localConfigPath(this.config.projectsDir, projectId, readAt);
       let local = null;
@@ -1143,7 +1373,7 @@ export class Orchestrator extends EventEmitter {
   // The local override's text (empty string when there is none yet, so the editor
   // opens on a blank file rather than an error), plus the committed version it
   // would replace — the settings UI offers that as the starting point.
-  readProjectConfig(projectId, name) {
+  readProjectConfig(projectId: string, name: string) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const abs = localConfigPath(this.config.projectsDir, projectId, name);
@@ -1161,7 +1391,7 @@ export class Orchestrator extends EventEmitter {
   // Save a local override, validated with the same parser its real reader uses so
   // a mistake surfaces here and not as a peek that silently never appears.
   // Returns any non-fatal warnings (entries the reader will drop).
-  writeProjectConfig(projectId, name, content) {
+  writeProjectConfig(projectId: string, name: string, content: string) {
     if (!this.getProject(projectId)) throw new Error('no such project');
     const abs = localConfigPath(this.config.projectsDir, projectId, name);
     const warnings = validateLocalConfigFile(name, content);
@@ -1177,20 +1407,21 @@ export class Orchestrator extends EventEmitter {
   // app opens it in the OS file manager (decision 2): the overlay holds a whole
   // `live-revision/` bundle now, and a file manager is the file manager we don't
   // then have to build.
-  projectConfigEditDir(projectId, name) {
+  projectConfigEditDir(projectId: string, name: string) {
     if (!this.getProject(projectId)) throw new Error('no such project');
     const entry = LOCAL_CONFIG_ENTRIES.find((e) => e.name === name);
     const dir =
       entry?.kind === 'dir'
         ? localConfigDir(this.config.projectsDir, projectId, name)
         : this.projectConfigOverlayDir(projectId);
+    if (!dir) throw new Error('no such project');
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   }
 
   // Drop a local override, falling back to whatever the repo commits (or to
   // nothing at all).
-  deleteProjectConfig(projectId, name) {
+  deleteProjectConfig(projectId: string, name: string) {
     if (!this.getProject(projectId)) throw new Error('no such project');
     fs.rmSync(localConfigPath(this.config.projectsDir, projectId, name), { force: true });
     this.invalidateProjectConfigCaches(projectId);
@@ -1201,7 +1432,7 @@ export class Orchestrator extends EventEmitter {
   // projectLspConfig memoizes the parsed `lsp.json` for PROJECT_LSP_TTL_MS, which
   // would otherwise leave an overlay edit invisible for ten seconds. The image
   // thunk needs nothing — it re-reads on every settled call by design.
-  invalidateProjectConfigCaches(projectId) {
+  invalidateProjectConfigCaches(projectId: string) {
     for (const key of this._lspProjectServers.keys()) {
       if (key.startsWith(`${projectId} `)) this._lspProjectServers.delete(key);
     }
@@ -1211,10 +1442,10 @@ export class Orchestrator extends EventEmitter {
   // block — just enough to surface a title/description in the management UI.
   // Not a general YAML parser: only flat `key: value` lines are read (the
   // shape our own memory-writing convention uses), nested blocks are ignored.
-  parseMemoryFrontmatter(content) {
+  parseMemoryFrontmatter(content: string) {
     const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
     if (!m) return { name: null, description: null, body: content };
-    const data = {};
+    const data: any = {};
     for (const line of m[1].split('\n')) {
       const kv = line.match(/^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/);
       if (kv) data[kv[1]] = kv[2].trim().replace(/^(["'])(.*)\1$/, '$2');
@@ -1226,7 +1457,7 @@ export class Orchestrator extends EventEmitter {
   // memory dir — filenames are reachable from the renderer as plain strings,
   // so guard against escaping via `..` or an absolute path the same way
   // readTaskFile guards the task clone.
-  resolveMemoryPath(projectId, file) {
+  resolveMemoryPath(projectId: string, file: string) {
     const dir = this.projectMemoryDir(projectId);
     const abs = path.resolve(dir, String(file || ''));
     if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes memory dir');
@@ -1236,7 +1467,7 @@ export class Orchestrator extends EventEmitter {
   // List the memories Claude has written for this project — every `.md` note
   // under projectMemoryDir except MEMORY.md itself, which is Claude's own
   // index rather than a memory (design/configuration.md §5). Newest first.
-  listProjectMemories(projectId) {
+  listProjectMemories(projectId: string) {
     const dir = this.projectMemoryDir(projectId);
     let names;
     try {
@@ -1246,7 +1477,7 @@ export class Orchestrator extends EventEmitter {
     }
     const files = names.filter((n) => n.toLowerCase().endsWith('.md') && n !== 'MEMORY.md');
     return files
-      .map((file) => {
+      .map((file: string) => {
         const abs = path.join(dir, file);
         const stat = fs.statSync(abs);
         const content = fs.readFileSync(abs, 'utf8');
@@ -1263,13 +1494,13 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Full content of one memory note, for the edit view.
-  readProjectMemory(projectId, file) {
+  readProjectMemory(projectId: string, file: string) {
     const abs = this.resolveMemoryPath(projectId, file);
     return { file, content: fs.readFileSync(abs, 'utf8') };
   }
 
   // Overwrite a memory note's content (the human editing what Claude wrote).
-  writeProjectMemory(projectId, file, content) {
+  writeProjectMemory(projectId: string, file: string, content: string) {
     const abs = this.resolveMemoryPath(projectId, file);
     fs.writeFileSync(abs, String(content ?? ''));
     return this.readProjectMemory(projectId, file);
@@ -1278,19 +1509,19 @@ export class Orchestrator extends EventEmitter {
   // Delete one memory note, and drop its line from MEMORY.md (Claude's own
   // index) if present, so a later task's agent doesn't find a dangling
   // reference to a note the human just removed.
-  deleteProjectMemory(projectId, file) {
+  deleteProjectMemory(projectId: string, file: string) {
     const abs = this.resolveMemoryPath(projectId, file);
     fs.rmSync(abs, { force: true });
     const indexPath = path.join(this.projectMemoryDir(projectId), 'MEMORY.md');
     try {
       const lines = fs.readFileSync(indexPath, 'utf8').split('\n');
-      const kept = lines.filter((line) => !line.includes(`](${file})`));
+      const kept = lines.filter((line: string) => !line.includes(`](${file})`));
       if (kept.length !== lines.length) fs.writeFileSync(indexPath, kept.join('\n'));
     } catch { /* no index file — nothing to clean up */ }
     return true;
   }
 
-  createTask({ title, requestText, baseBranch, tip, projectId, contextDirs, model, effort, accountId }) {
+  createTask({ title, requestText, baseBranch, tip, projectId, contextDirs, model, effort, accountId }: NewTask) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     // Re-validate the project's repo still resolves — it was only checked once,
@@ -1299,14 +1530,14 @@ export class Orchestrator extends EventEmitter {
     try {
       resolveHostRepoDir(project.host_gitdir);
     } catch (e) {
-      throw new Error(`project repository no longer resolves: ${e.message}`);
+      throw new Error(`project repository no longer resolves: ${errorMessage(e)}`);
     }
     const uuid = randomUUID(); // Claude Code --session-id must be a valid UUID
     const id = uuid.slice(0, 8); // short id for display/paths
     const ws = path.join(this.config.tasksRoot, id);
     const t = now();
     const ctx = Array.isArray(contextDirs)
-      ? contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+      ? contextDirs.map((d: string) => path.resolve(d)).filter(Boolean)
       : [];
     // If the caller didn't specify model/effort (e.g. the new-request form's
     // "default" option), fall back to the Configuration-modal defaults so the
@@ -1339,7 +1570,7 @@ export class Orchestrator extends EventEmitter {
     this.db
       .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
       .run(baseBranch, t, projectId);
-    const task = this.getTask(id);
+    const task = this.requireTask(id);
     // the request is nothing special: it's the first message of the conversation
     this.addMessage(id, { author: 'human', kind: 'request', body: requestText, ts: t });
     this.enqueueTurn(id, 'initial', this.turnPrompt('initial', task));
@@ -1356,13 +1587,13 @@ export class Orchestrator extends EventEmitter {
   // until the draft is started. draft_saved=0 marks it as freshly-composed —
   // the compose form still offers Cancel (which just deleteTask's it) until the
   // human explicitly keeps it via "Create as draft" (updateDraft {saved:true}).
-  createDraft({ projectId }) {
+  createDraft({ projectId }: { projectId: string }) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     try {
       resolveHostRepoDir(project.host_gitdir);
     } catch (e) {
-      throw new Error(`project repository no longer resolves: ${e.message}`);
+      throw new Error(`project repository no longer resolves: ${errorMessage(e)}`);
     }
     const uuid = randomUUID();
     const id = uuid.slice(0, 8);
@@ -1385,7 +1616,7 @@ export class Orchestrator extends EventEmitter {
          VALUES (?,?,?,?,?,?,?,?,?, 'DRAFT','idle',0, ?, ?)`,
       )
       .run(id, '', '', baseBranch, project.host_gitdir, projectId, uuid, ws, JSON.stringify(inheritedCtx), t, t);
-    const task = this.getTask(id);
+    const task = this.requireTask(id);
     this.emitTask(task);
     return id;
   }
@@ -1396,11 +1627,11 @@ export class Orchestrator extends EventEmitter {
   // draft_saved (the "Create as draft" action). Doesn't touch `updated_at` —
   // autosaving edits shouldn't bump the sidebar's timestamp/ordering; that only
   // advances once the draft is actually submitted (startDraft).
-  updateDraft(taskId, patch = {}) {
+  updateDraft(taskId: string, patch: DraftPatch = {}): TaskRow {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     if (task.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
-    const fields = {};
+    const fields: any = {};
     if ('title' in patch) fields.title = String(patch.title ?? '');
     if ('requestText' in patch) fields.request_text = String(patch.requestText ?? '');
     if (patch.baseBranch) fields.base_branch = String(patch.baseBranch);
@@ -1408,7 +1639,7 @@ export class Orchestrator extends EventEmitter {
     if ('tip' in patch) fields.tip = patch.tip && String(patch.tip).trim() ? String(patch.tip).trim() : null;
     if ('contextDirs' in patch) {
       const ctx = Array.isArray(patch.contextDirs)
-        ? patch.contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+        ? patch.contextDirs.map((d: string) => path.resolve(d)).filter(Boolean)
         : [];
       fields.context_dirs = JSON.stringify(ctx);
     }
@@ -1421,7 +1652,7 @@ export class Orchestrator extends EventEmitter {
     if ('saved' in patch) fields.draft_saved = patch.saved ? 1 : 0;
     // What this edit stopped naming — the human took a chip off the compose
     // box's strip, so the file behind it is now referenced by nothing.
-    const dropped = new Set();
+    const dropped = new Set<string>();
     if ('requestText' in patch) {
       const kept = storedAttachmentNames(fields.request_text);
       for (const name of storedAttachmentNames(task.request_text)) {
@@ -1431,7 +1662,7 @@ export class Orchestrator extends EventEmitter {
     this.updateTask(taskId, fields);
     this.reclaimAttachments(dropped); // after the write, so the check reads the new text
     this.emitTask(taskId);
-    return this.getTask(taskId);
+    return this.requireTask(taskId);
   }
 
   // Add a block of Markdown (the review's "add this selection to a request"
@@ -1444,7 +1675,7 @@ export class Orchestrator extends EventEmitter {
   // land on whatever is *persisted* right now, not on a snapshot the caller read
   // a while ago. The form adopts the result when it sees the row change
   // (DraftDetail.tsx).
-  appendToDraft({ taskId, projectId, text }) {
+  appendToDraft({ taskId, projectId, text }: { taskId?: string | null; projectId: string; text: string }) {
     const block = String(text ?? '').trim();
     if (!block) throw new Error('nothing to add');
     let id = taskId;
@@ -1455,9 +1686,9 @@ export class Orchestrator extends EventEmitter {
     } else {
       id = this.createDraft({ projectId });
     }
-    const requestText = appendToRequestText(this.getTask(id).request_text, block);
+    const requestText = appendToRequestText(this.requireTask(id).request_text, block);
     this.updateDraft(id, { requestText });
-    const draft = this.getTask(id);
+    const draft = this.requireTask(id);
     // Deliberately not the whole row — a draft that already carries a pasted
     // screenshot is megabytes of data: URI the caller doesn't need back.
     return { id, title: draft.title, created: !taskId };
@@ -1468,12 +1699,12 @@ export class Orchestrator extends EventEmitter {
   // first conversation message, enqueue the initial turn, and hand off to the
   // scheduler. From here the task is a normal QUEUED task and can't be edited
   // as a draft anymore.
-  startDraft(taskId, patch = {}) {
+  startDraft(taskId: string, patch: DraftPatch = {}) {
     const draft = this.getTask(taskId);
     if (!draft) throw new Error('no such task');
     if (draft.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
     this.updateDraft(taskId, patch); // fold in the form's latest values first
-    const task = this.getTask(taskId);
+    const task = this.requireTask(taskId);
     const requestText = task.request_text;
     if (!requestText.trim()) throw new Error('request text required');
     const settings = readSettings(this.config.settingsFile);
@@ -1491,7 +1722,7 @@ export class Orchestrator extends EventEmitter {
     this.db
       .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
       .run(task.base_branch, t, task.project_id);
-    const started = this.getTask(taskId);
+    const started = this.requireTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'request', body: requestText, ts: t });
     this.enqueueTurn(taskId, 'initial', this.turnPrompt('initial', started));
     this.emitTask(started);
@@ -1503,19 +1734,19 @@ export class Orchestrator extends EventEmitter {
   // Validate a candidate host repo path for the New Project form: does it
   // resolve to a git repo (worktree, its .git dir, or a bare repo)? Never
   // throws — the form just wants a yes/no plus a reason to show.
-  checkHostRepo(hostGitDir) {
+  checkHostRepo(hostGitDir: string) {
     try {
       const dir = resolveHostRepoDir(path.resolve(hostGitDir || ''));
       return { valid: true, dir };
     } catch (e) {
-      return { valid: false, error: e.message };
+      return { valid: false, error: errorMessage(e) };
     }
   }
 
   // Branch names for the new-request form's base-branch autocomplete.
   // Returns [] (rather than throwing) whenever the path isn't a git repo yet —
   // the user may still be mid-typing it.
-  listBranches(hostGitDir) {
+  listBranches(hostGitDir: string) {
     try {
       const dir = resolveHostRepoDir(path.resolve(hostGitDir || ''));
       return gitListBranches(dir);
@@ -1530,7 +1761,7 @@ export class Orchestrator extends EventEmitter {
   // other value is a commit-ish read via git. A revision string is validated to
   // a real commit here so a bogus value fails loud rather than silently falling
   // back to the working tree.
-  resolveCodebaseRev(project, revision) {
+  resolveCodebaseRev(project: ProjectRow, revision: string | null) {
     const rev = revision == null ? null : String(revision);
     if (!rev || rev === WORKTREE_REV) return null;
     const dir = resolveHostRepoDir(project.host_gitdir);
@@ -1541,7 +1772,7 @@ export class Orchestrator extends EventEmitter {
   // Flat file list (tracked + untracked-but-not-ignored on the working tree, or
   // the tree's files at a revision); the renderer builds the nested directory
   // tree client-side.
-  listCodebaseFiles(projectId, revision) {
+  listCodebaseFiles(projectId: string, revision: string | null) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
@@ -1551,7 +1782,7 @@ export class Orchestrator extends EventEmitter {
 
   // Per-file code statistics for every file in the tree, keyed by repo-relative
   // path: `{ 'src/a.ts': { language, lines, code, comment, blank, complexity,
-  // uloc, … } }` — whatever `scc` reports (scc.js). The tree shows one of them
+  // uloc, … } }` — whatever `scc` reports (scc.ts). The tree shows one of them
   // per row (which one is the user's pick) and sums directories client-side, so
   // one call per (project, revision) covers the whole tab — fetched alongside
   // the file list and deliberately separate from it, so the tree paints
@@ -1562,13 +1793,13 @@ export class Orchestrator extends EventEmitter {
   // countless rows with no explanation. scc walks the tree itself, so unlike the
   // counter this replaced there's no file list to pass it.
   //
-  // It runs in a container (scc.js), which makes this the same two preparations
+  // It runs in a container (scc.ts), which makes this the same two preparations
   // the peek does on the same tab: the tree the container will mount — the
   // working tree, or the checkout materialized for a revision, *shared* with the
   // peek's container rather than extracted a second time — and the project's
   // derived image (codebaseImage). Both are memoized, so the second of the two
   // features to ask pays nothing.
-  async codebaseLoc(projectId, revision) {
+  async codebaseLoc(projectId: string, revision: string) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const repoDir = resolveHostRepoDir(project.host_gitdir);
@@ -1582,7 +1813,7 @@ export class Orchestrator extends EventEmitter {
       if (this.config.sccHost) return { files: await countTree(dir, { rev, host: true }) };
       return { files: await countTree(dir, { rev, image: await this.codebaseImage(projectId, repoDir) }) };
     } catch (err) {
-      return { files: {}, error: String(err?.message || err) };
+      return { files: {}, error: errorMessage(err) };
     }
   }
 
@@ -1591,11 +1822,11 @@ export class Orchestrator extends EventEmitter {
   // same memoized thunk the peek uses (projectImageFor), so the two features
   // share one build rather than racing two.
   //
-  // The base image is ensured first for the reason lsp.js gives at its own call:
+  // The base image is ensured first for the reason lsp.ts gives at its own call:
   // scc lives in that Containerfile, so an image built before it landed has no
   // scc and every count would fail with 127. Skipped when imageDir isn't a real
   // Containerfile (a packaged deployment that pre-builds the image).
-  async codebaseImage(projectId, repoDir) {
+  async codebaseImage(projectId: string, repoDir: string) {
     if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
       await ensureImage(this.config.image, this.config.imageDir, {
         claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
@@ -1607,7 +1838,7 @@ export class Orchestrator extends EventEmitter {
   // Raw file content for the Codebase tab's viewer. On the working tree it reads
   // straight off disk (not `git show HEAD:path`) so uncommitted edits show up
   // too; at a revision it reads the blob from that commit.
-  readCodebaseFile(projectId, filePath, revision) {
+  readCodebaseFile(projectId: string, filePath: string, revision: string | null) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
@@ -1633,12 +1864,12 @@ export class Orchestrator extends EventEmitter {
   // CSP already allows. Read the same two ways readCodebaseFile is (working tree
   // off disk, or the blob at a revision) so the picture matches the prose the
   // sheet is showing.
-  readCodebaseImage(projectId, filePath, revision) {
+  readCodebaseImage(projectId: string, filePath: string, revision: string | null) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
     const rel = String(filePath || '');
-    const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase()];
+    const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase() as keyof typeof CODEBASE_IMAGE_MIME];
     if (!mime) throw new Error('not an image');
     const rev = this.resolveCodebaseRev(project, revision);
     let buf;
@@ -1659,7 +1890,7 @@ export class Orchestrator extends EventEmitter {
 
   // A window of a Codebase file's lines (the readTaskFile analog for the LSP
   // peek's snippets), read from the working tree or the selected revision.
-  readCodebaseFileLines(projectId, revision, filePath, fromLine, count) {
+  readCodebaseFileLines(projectId: string, revision: string, filePath: string, fromLine: number, count: number) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
@@ -1681,7 +1912,7 @@ export class Orchestrator extends EventEmitter {
   // (always) plus the repo's branches, with the current branch flagged so the
   // picker can label it. Arbitrary commits are entered free-text and validated
   // by resolveCodebaseRev on selection, so they don't need listing here.
-  listCodebaseRevisions(projectId) {
+  listCodebaseRevisions(projectId: string) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
@@ -1695,7 +1926,7 @@ export class Orchestrator extends EventEmitter {
   // Content + filename search across the Codebase tab's tree — ripgrep over the
   // working tree, or `git grep` at the selected revision. Same literal, smart-
   // case matching and result shape either way, so hits line up with the tree.
-  async searchCodebase(projectId, query, revision) {
+  async searchCodebase(projectId: string, query: string, revision: string) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const dir = resolveHostRepoDir(project.host_gitdir);
@@ -1707,7 +1938,7 @@ export class Orchestrator extends EventEmitter {
   // as the agent left it rather than as the host repo still has it. Drives the
   // review's search sheet (design/side-sheets.md §1): select a string in a diff,
   // search it here.
-  async searchSource(source, query) {
+  async searchSource(source: ReviewSource, query: string) {
     const src = this.resolveReviewSource(source);
     // A clone/checkout on disk, never a git revision — a task's head is nothing
     // the host repo can name (see taskRepoDir), so it's the rg path.
@@ -1717,7 +1948,7 @@ export class Orchestrator extends EventEmitter {
   // One tree's content + filename search, shared by both of the above: ripgrep
   // over a working tree, `git grep` at a revision. `key` scopes the abort so a
   // project's and a task's searches don't cancel each other.
-  async searchTree(key, dir, query, rev) {
+  async searchTree(key: string, dir: string, query: string, rev: string | null) {
     // Real-time search fires one call per keystroke; abort this tree's previous
     // in-flight search so a stale one can't hold CPU or outrace this.
     this.searchAborters.get(key)?.abort();
@@ -1739,7 +1970,7 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
-  renameTask(taskId, title) {
+  renameTask(taskId: string, title: string) {
     const t = String(title || '').trim();
     if (!t) throw new Error('title required');
     this.updateTask(taskId, { title: t });
@@ -1760,7 +1991,7 @@ export class Orchestrator extends EventEmitter {
   // and mergeability become a true comparison against the new base. A task that
   // hasn't submitted yet simply retargets — its branch (if one exists) is rebased
   // at merge time or on demand.
-  changeBaseBranch(taskId, baseBranch) {
+  changeBaseBranch(taskId: string, baseBranch: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     if (task.lifecycle === 'DRAFT') throw new Error('change a draft’s base in the compose form');
@@ -1789,7 +2020,7 @@ export class Orchestrator extends EventEmitter {
         // full comment card; body stays as the fallback for pre-payload messages.
         payload: { event: 'base-change', from: prev, to: next },
       });
-      this.enqueueTurn(taskId, 'rebase', this.turnPrompt('rebase', this.getTask(taskId)));
+      this.enqueueTurn(taskId, 'rebase', this.turnPrompt('rebase', this.requireTask(taskId)));
       this.updateTask(taskId, { unread: 0 }); // turn-take: human -> ai
       this.tick();
     }
@@ -1798,7 +2029,7 @@ export class Orchestrator extends EventEmitter {
     return this.getTask(taskId);
   }
 
-  markTaskRead(taskId) {
+  markTaskRead(taskId: string) {
     const task = this.getTask(taskId);
     if (!task || !task.unread) return;
     this.updateTask(taskId, { unread: 0 });
@@ -1811,7 +2042,7 @@ export class Orchestrator extends EventEmitter {
   // it's meaningful on anything that shows up in that list. `updated_at` is
   // left alone: this is a note-to-self about the *reader*, not activity on the
   // request, and touching it would reshuffle the list under the cursor.
-  markTaskUnread(taskId) {
+  markTaskUnread(taskId: string) {
     const task = this.getTask(taskId);
     if (!task || task.unread) return;
     this.updateTask(taskId, { unread: 1 });
@@ -1879,7 +2110,7 @@ export class Orchestrator extends EventEmitter {
 
   // The GPUs an agent container and a Live Revision container are given, as the
   // list of values podman's `--device` takes (Configuration → Agent settings,
-  // settings.js's gpuDevices; commas or whitespace separate them). An empty list
+  // settings.ts's gpuDevices; commas or whitespace separate them). An empty list
   // means the flag is left off entirely, which is the default.
   //
   // Whichever value a host wants is the host's to know: `nvidia.com/gpu=all` is
@@ -1896,7 +2127,7 @@ export class Orchestrator extends EventEmitter {
 
   // The above as `run` argv, ready to splice into a `podman run`.
   gpuDeviceArgs() {
-    return this.gpuDevices().flatMap((d) => ['--device', d]);
+    return this.gpuDevices().flatMap((d: string) => ['--device', d]);
   }
 
   // Same override pattern as maxConcurrent(), for the idle-timeout before an
@@ -1924,7 +2155,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // ...and for a review peek's own container, which keeps a separate clock
-  // (lsp.js reads this through us so the human's override applies live).
+  // (lsp.ts reads this through us so the human's override applies live).
   lspIdleTimeoutMs() {
     const n = Number(readSettings(this.config.settingsFile).lspIdleTimeoutSec);
     return (Number.isFinite(n) && n > 0 ? n : this.config.lspIdleTimeoutSec) * 1000;
@@ -1937,7 +2168,7 @@ export class Orchestrator extends EventEmitter {
   // property of the request. Side-question turns deliberately don't get it
   // (buildSideQuestionPrompt): they're not work, and a "when you change
   // code, ..." rule has nothing to say about answering a question.
-  turnPrompt(reason, task, extra = {}) {
+  turnPrompt(reason: string, task: TaskRow, extra: PromptExtra = {}) {
     const { additionalPrompt, mode } = readSettings(this.config.settingsFile);
     // Whether to tell the agent `find_requests` is there at all: read live off
     // the project (same reasoning as the standing instructions above) so turning
@@ -1953,7 +2184,7 @@ export class Orchestrator extends EventEmitter {
   // Persist Configuration-modal edits (base dir / model / effort defaults).
   // Broadcasts so every open window (main + any popout config window) stays
   // in sync.
-  saveSettings(patch) {
+  saveSettings(patch: Record<string, any>) {
     writeSettings(this.config.settingsFile, patch);
     const cfg = this.getConfig();
     this.emit('config:updated', cfg);
@@ -1966,48 +2197,48 @@ export class Orchestrator extends EventEmitter {
   // so there's no separate read to race against the row's own load. No event
   // emitted: these fire on every debounced scroll tick and nothing else needs
   // to react live to another window's scroll position.
-  saveTaskScroll(taskId, scrollTop) {
+  saveTaskScroll(taskId: string, scrollTop: number) {
     this.db.prepare(`UPDATE task SET scroll_top=? WHERE id=?`).run(scrollTop, taskId);
   }
 
-  saveProjectScroll(projectId, scrollTop) {
+  saveProjectScroll(projectId: string, scrollTop: number) {
     this.db.prepare(`UPDATE project SET list_scroll=? WHERE id=?`).run(scrollTop, projectId);
   }
 
   // Remembers, per project, which request was last open (nav-rail "server"
   // switch restores it) — the DB-column analog of last_used_branch above.
-  saveLastSelectedTask(projectId, taskId) {
+  saveLastSelectedTask(projectId: string, taskId: string) {
     this.db.prepare(`UPDATE project SET last_selected_task_id=? WHERE id=?`).run(taskId, projectId);
   }
 
   // Codebase tab "where you left off": which directories are expanded in the
   // tree, which file is open, and that file's scroll offset — same
   // row-column, no-separate-read approach as the scroll/last-open state above.
-  saveCodebaseExpanded(projectId, expandedDirs) {
+  saveCodebaseExpanded(projectId: string, expandedDirs: string[]) {
     this.db
       .prepare(`UPDATE project SET codebase_expanded_dirs=? WHERE id=?`)
       .run(JSON.stringify(expandedDirs), projectId);
   }
 
-  saveCodebaseActiveFile(projectId, filePath) {
+  saveCodebaseActiveFile(projectId: string, filePath: string) {
     this.db.prepare(`UPDATE project SET codebase_active_file=?, codebase_scroll_top=0 WHERE id=?`).run(filePath, projectId);
   }
 
-  saveCodebaseScroll(projectId, scrollTop) {
+  saveCodebaseScroll(projectId: string, scrollTop: number) {
     this.db.prepare(`UPDATE project SET codebase_scroll_top=? WHERE id=?`).run(scrollTop, projectId);
   }
 
   // The Codebase tab's selected revision (branch/commit, or null/@worktree for
   // the working tree). Persisted like the other per-project "where you left off"
   // state so reopening the tab lands on the same revision.
-  saveCodebaseRevision(projectId, revision) {
+  saveCodebaseRevision(projectId: string, revision: string) {
     this.db.prepare(`UPDATE project SET codebase_revision=? WHERE id=?`).run(revision || null, projectId);
   }
 
   // Which statistic the Codebase tree shows on its rows. The id is the
   // renderer's (codebase-metrics.ts) and is stored opaquely — an id we no longer
   // know falls back to the default there rather than failing here.
-  saveCodebaseMetric(projectId, metric) {
+  saveCodebaseMetric(projectId: string, metric: string) {
     this.db.prepare(`UPDATE project SET codebase_metric=? WHERE id=?`).run(metric || null, projectId);
   }
 
@@ -2015,16 +2246,16 @@ export class Orchestrator extends EventEmitter {
   // and handed back as opaque text: what's in it is the renderer's format
   // (app/src/renderer/src/chalkboard.ts), and nothing here ever reads a stroke.
   // Unlike the "where you left off" state above this is fetched on its own
-  // rather than carried on the project row — see the table comment in db.js.
-  getChalkboard(projectId) {
-    return this.db.prepare(`SELECT data FROM chalkboard WHERE project_id=?`).get(projectId)?.data ?? null;
+  // rather than carried on the project row — see the table comment in db.ts.
+  getChalkboard(projectId: string) {
+    return this.db.prepare<Pick<ChalkboardRow, 'data'>>(`SELECT data FROM chalkboard WHERE project_id=?`).get(projectId)?.data ?? null;
   }
 
   // Null deletes the row rather than storing "nothing drawn" — wiping a
   // chalkboard should leave the DB as it was before anyone drew on it. The
   // renderer sends null for an empty board, so deciding that stays with the side
   // that understands the format.
-  saveChalkboard(projectId, data) {
+  saveChalkboard(projectId: string, data: string | null) {
     if (!projectId) return;
     const board = typeof data === 'string' ? data : '';
     if (!board) {
@@ -2039,8 +2270,8 @@ export class Orchestrator extends EventEmitter {
       .run(projectId, board, now());
   }
 
-  answerClarification(taskId, answers) {
-    const task = this.getTask(taskId);
+  answerClarification(taskId: string, answers: string) {
+    const task = this.requireTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });
     this.enqueueTurn(taskId, 'clarify_answers', this.turnPrompt('clarify_answers', task, { answers }));
     // Clear waiting_for: the human just answered, so the agent (not the human)
@@ -2059,7 +2290,7 @@ export class Orchestrator extends EventEmitter {
   // Pause the agent: freeze the container mid-turn (podman pause suspends the
   // running claude exactly where it is) and mark the task so the scheduler
   // won't start new turns. Resume unfreezes and re-schedules.
-  async pauseTask(taskId) {
+  async pauseTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     this.updateTask(taskId, { paused: 1 });
@@ -2069,7 +2300,7 @@ export class Orchestrator extends EventEmitter {
     this.emitTask(taskId);
   }
 
-  async resumeTask(taskId) {
+  async resumeTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     this.updateTask(taskId, { paused: 0 });
@@ -2097,7 +2328,7 @@ export class Orchestrator extends EventEmitter {
   // and the on-disk Claude session all live on the /workspace bind mount, so
   // Unabandon costs exactly one `--resume` rebuild, the same one every app
   // restart already absorbs.
-  async abandonTask(taskId) {
+  async abandonTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     if (task.lifecycle === 'ABANDONED') return this.getTask(taskId);
@@ -2139,7 +2370,7 @@ export class Orchestrator extends EventEmitter {
   // start-a-stopped-container path, exactly like a container the idle-stop
   // reclaimed — and the review, which is what Unabandon usually leads to, reads
   // off the clone on the bind mount and needs no container at all.
-  async unabandonTask(taskId) {
+  async unabandonTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     if (task.lifecycle !== 'ABANDONED') return this.getTask(taskId);
@@ -2156,14 +2387,14 @@ export class Orchestrator extends EventEmitter {
 
   // Re-run a FAILED task by replaying its last turn (same reason + prompt). The
   // container/session persist, so the resumed turn continues where it left off.
-  async retryTask(taskId) {
+  async retryTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     // The last turn that was actually *work* — a side question the human asked
     // in the meantime (which never fails the task, see failTurn) is not what
     // "Retry" means, and replaying it would leave the real failure unretried.
     const last = this.db
-      .prepare(
+      .prepare<TurnRow>(
         `SELECT * FROM turn WHERE task_id=? AND reason != 'side_question' ORDER BY enqueued_at DESC LIMIT 1`,
       )
       .get(taskId);
@@ -2194,7 +2425,7 @@ export class Orchestrator extends EventEmitter {
 
   // Append one time-stamped message to the task's linear conversation. Agent
   // messages pass turnId so the UI can attach that turn's activity to the reply.
-  addMessage(taskId, { author, kind, body, payload, turnId, ts }) {
+  addMessage(taskId: string, { author, kind, body, payload, turnId, ts }: any) {
     const id = randomUUID().slice(0, 8);
     this.db
       .prepare(
@@ -2205,7 +2436,7 @@ export class Orchestrator extends EventEmitter {
         id, taskId, author, kind, body || '',
         payload ? JSON.stringify(payload) : null, turnId || null, ts ?? now(),
       );
-    const message = this.db.prepare(`SELECT * FROM message WHERE id=?`).get(id);
+    const message = this.db.prepare<MessageRow>(`SELECT * FROM message WHERE id=?`).get(id);
     this.emit('message:added', { taskId, message });
     return id;
   }
@@ -2213,16 +2444,16 @@ export class Orchestrator extends EventEmitter {
   // Patch the turn's questions/submission message with this turn's final own
   // tokens_used/cost_usd (see the sawTerminal branch in runTurn for why this
   // can't just be set when the message is created).
-  finalizeTurnCost(taskId, turnId) {
+  finalizeTurnCost(taskId: string, turnId: string) {
     const t = this.db
-      .prepare(
+      .prepare<Pick<TurnRow, 'tokens_used' | 'cache_read_tokens' | 'input_tokens' | 'output_tokens' | 'cache_creation_tokens' | 'cost_usd' | 'started_at' | 'ended_at'>>(
         `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd,
                 started_at, ended_at
          FROM turn WHERE id=?`,
       )
       .get(turnId);
     const msg = this.db
-      .prepare(`SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission')`)
+      .prepare<Pick<MessageRow, 'id' | 'payload'>>(`SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission')`)
       .get(turnId);
     if (!t || !msg) return;
     // How long the agent actually worked this turn (started_at → ended_at, both
@@ -2239,22 +2470,22 @@ export class Orchestrator extends EventEmitter {
       duration_ms,
     };
     this.db.prepare(`UPDATE message SET payload=? WHERE id=?`).run(JSON.stringify(payload), msg.id);
-    const message = this.db.prepare(`SELECT * FROM message WHERE id=?`).get(msg.id);
+    const message = this.db.prepare<MessageRow>(`SELECT * FROM message WHERE id=?`).get(msg.id);
     this.emit('message:updated', { taskId, message });
   }
 
   // The turn currently executing for this task (agent replies born from a
   // signal are attributed to it). If the signal lands just after the turn row
   // left 'running' (watcher poll race), the newest turn is the right owner.
-  runningTurnId(taskId) {
+  runningTurnId(taskId: string) {
     const t =
       this.db
-        .prepare(
+        .prepare<Pick<TurnRow, 'id'>>(
           `SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`,
         )
         .get(taskId) ||
       this.db
-        .prepare(`SELECT id FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
+        .prepare<Pick<TurnRow, 'id'>>(`SELECT id FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
         .get(taskId);
     return t ? t.id : null;
   }
@@ -2266,15 +2497,15 @@ export class Orchestrator extends EventEmitter {
   // unlike getTask, whose whole row plus running-turn subqueries this deliberately
   // does not pay for (FILED_REQUEST_TEXT_SQL is the same expression
   // listRequestRows selects for a whole page of requests in one statement).
-  filedRequestText(taskId) {
+  filedRequestText(taskId: string) {
     const row = this.db
-      .prepare(`SELECT ${FILED_REQUEST_TEXT_SQL} AS text FROM task WHERE id=?`)
+      .prepare<{ text: string | null }>(`SELECT ${FILED_REQUEST_TEXT_SQL} AS text FROM task WHERE id=?`)
       .get(taskId);
     return row?.text || '';
   }
 
   /**
-   * The rows behind the Greenhouse API's `list_requests` (src/api-server.js),
+   * The rows behind the Greenhouse API's `list_requests` (src/api-server.ts),
    * newest-filed first: only the columns that projection reads, the filed text
    * resolved in the same statement, and `since`/`limit` applied by SQLite rather
    * than by filtering a full `SELECT *` of every task in the install afterwards.
@@ -2285,7 +2516,7 @@ export class Orchestrator extends EventEmitter {
    * and would silently lose a request updated in the same millisecond as the
    * watermark; re-sending a row a client can match by id is the cheaper mistake.
    */
-  listRequestRows({ projectId = null, since = null, limit = null } = {}) {
+  listRequestRows({ projectId = null, since = null, limit = null }: any = {}) {
     const where = [];
     const params = [];
     if (projectId) {
@@ -2306,17 +2537,17 @@ export class Orchestrator extends EventEmitter {
       sql += ' LIMIT ?';
       params.push(Math.max(0, Math.trunc(limit)));
     }
-    return this.db.prepare(sql).all(...params);
+    return this.db.prepare<TaskRow & { text: string | null }>(sql).all(...params);
   }
 
   // The task's conversation, oldest first. Tasks created before the message
   // table existed get their request synthesized from the task row so the
   // conversation always opens with the first human message.
-  getConversation(taskId) {
+  getConversation(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     let messages = this.db
-      .prepare(`SELECT * FROM message WHERE task_id=? ORDER BY created_at, rowid`)
+      .prepare<MessageRow>(`SELECT * FROM message WHERE task_id=? ORDER BY created_at, rowid`)
       .all(taskId);
     if (!messages.length) {
       messages = [
@@ -2343,7 +2574,7 @@ export class Orchestrator extends EventEmitter {
 
   // ---- review view (review-view.md) ----------------------------------------
 
-  cloneRepoDir(task) {
+  cloneRepoDir(task: TaskRow) {
     return path.join(task.workspace_dir, 'repo');
   }
 
@@ -2357,7 +2588,7 @@ export class Orchestrator extends EventEmitter {
   // it's gone this materializes a read-only checkout of the reviewed revision
   // (adopted_sha) from the host repo on demand and reuses it, which is what
   // makes LSP work on finished requests.
-  taskRepoDir(task) {
+  taskRepoDir(task: TaskRow) {
     if (['ADOPTED', 'MERGED'].includes(task.lifecycle)) return this.materializeTaskRevision(task);
     const clone = this.cloneRepoDir(task);
     if (fs.existsSync(clone)) return clone;
@@ -2371,7 +2602,7 @@ export class Orchestrator extends EventEmitter {
   // re-extracting. The tree is content-only (no `.git`) — enough for a language
   // server to index and for readTaskFile — and is removed when the task is
   // deleted (removeTaskRevision, from destroyTask).
-  materializeTaskRevision(task) {
+  materializeTaskRevision(task: TaskRow) {
     if (!task.adopted_sha)
       throw new Error('task has no reviewed revision to materialize');
     const base = path.join(this.config.lspTreesRoot, task.id);
@@ -2389,16 +2620,16 @@ export class Orchestrator extends EventEmitter {
 
   // Drop any materialized done-task LSP tree (see materializeTaskRevision).
   // Called from destroyTask; a no-op while the task's live clone was in use.
-  removeTaskRevision(task) {
+  removeTaskRevision(task: TaskRow) {
     fs.rmSync(path.join(this.config.lspTreesRoot, task.id), { recursive: true, force: true });
   }
-  hostRepoDir(task) {
+  hostRepoDir(task: TaskRow) {
     // host_gitdir may be the worktree, its .git dir, or a bare repo — resolve
     // to a dir git can run in either way.
     return resolveHostRepoDir(task.host_gitdir);
   }
 
-  // The LSP "source" (lsp.js) for a task's reviewed tree. Container/cache names
+  // The LSP "source" (lsp.ts) for a task's reviewed tree. Container/cache names
   // are derived from the task id rather than stored, so renaming the scheme
   // (`adoption-lsp-<id>` → `greenhouse-lsp-<id>`) leaves any container created
   // under the old name unmatched: it is neither reused nor torn down, and has to
@@ -2406,14 +2637,14 @@ export class Orchestrator extends EventEmitter {
   // cache, not state — but it is the one place the rename orphans something.
   // hostDir is resolved lazily (may materialize a finished task's tree),
   // so use taskLspNames — not this — where only the names are needed (teardown).
-  taskLspNames(task) {
+  taskLspNames(task: TaskRow) {
     return {
       key: `task:${task.id}`,
       containerName: `greenhouse-lsp-${task.id}`,
       cacheVol: `greenhouse-lsp-cache-${task.id}`,
     };
   }
-  taskLspSource(task) {
+  taskLspSource(task: TaskRow) {
     const repoDir = this.hostRepoDir(task);
     return {
       ...this.taskLspNames(task),
@@ -2422,14 +2653,14 @@ export class Orchestrator extends EventEmitter {
     };
   }
 
-  // The two project-supplied halves of a source's LSP config (lsp.js's `image` /
+  // The two project-supplied halves of a source's LSP config (lsp.ts's `image` /
   // `servers`), read from the same ref and the same committed `.greenhouse/` dir
   // as everything else about the sandbox: the servers a project can use are the
   // ones its own image installs, and the language→command mapping for them can
   // ride along in `lsp.json` when our defaults don't cover the language.
   //
   // `image` is a thunk, not a value: resolving it means a `git show` plus a
-  // possible `podman build`, and lsp.js only wants that when it actually has to
+  // possible `podman build`, and lsp.ts only wants that when it actually has to
   // launch a container (and bounds how long it will wait for it). One thunk per
   // (repoDir, ref), so a build that outlived the lookup that started it is
   // shared with — not restarted by — the next one.
@@ -2443,7 +2674,7 @@ export class Orchestrator extends EventEmitter {
   // developer-local overlay (projectConfigOverlayDir) can replace `lsp.json`
   // outright, so two projects on the same repo at the same ref legitimately
   // resolve to different registries.
-  projectLspConfig(projectId, repoDir, ref) {
+  projectLspConfig(projectId: string, repoDir: string, ref: string) {
     const key = `${projectId} ${repoDir} ${ref}`;
     let cached = this._lspProjectServers.get(key);
     if (!cached || now() - cached.at >= PROJECT_LSP_TTL_MS) {
@@ -2467,26 +2698,26 @@ export class Orchestrator extends EventEmitter {
   // broadcast, because the build is shared: each waiter gets the lines from here
   // on, preceded by the tail of what the build has printed already, so a peek
   // that joins a build in flight still opens on a full box of output.
-  projectImageFor(projectId, repoDir, ref) {
+  projectImageFor(projectId: string, repoDir: string, ref: string) {
     // U+001F (unit separator), not a literal NUL: it has the same "can't appear
     // in a path or a git ref" property, but one raw NUL byte anywhere in a file
     // makes grep call the whole thing binary and print no matches at all — on
     // this, the largest source file in the repo. (`rg`, and `grep -a`, are
     // unaffected either way.)
     const key = `${projectId}\u001f${repoDir}\u001f${ref}`;
-    let thunk = this._lspImageThunks.get(key);
+    let thunk: (opts?: any) => Promise<any> = this._lspImageThunks.get(key);
     if (!thunk) {
-      let inflight = null;
-      let log = [];
-      const listeners = new Set();
-      const emit = (line) => {
+      let inflight: Promise<string> | null = null;
+      let log: string[] = [];
+      const listeners = new Set<(line: string) => void>();
+      const emit = (line: string) => {
         log.push(line);
         if (log.length > PROJECT_IMAGE_LOG_LINES) log.splice(0, log.length - PROJECT_IMAGE_LOG_LINES);
         for (const fn of listeners) {
           try { fn(line); } catch { /* a log line never breaks a build */ }
         }
       };
-      thunk = ({ onLog = null } = {}) => {
+      thunk = ({ onLog = null }: any = {}) => {
         // A resolution in flight is shared; a settled one is re-run, so an edited
         // `.greenhouse/Containerfile` (or a base-image rebuild) is picked up on
         // the next container launch rather than being cached for the session.
@@ -2517,7 +2748,7 @@ export class Orchestrator extends EventEmitter {
           inflight.then(done, done);
         }
         const off = () => { if (onLog) listeners.delete(onLog); };
-        return inflight.then((image) => { off(); return image; }, (e) => { off(); throw e; });
+        return inflight!.then((image: string) => { off(); return image; }, (e) => { off(); throw e; });
       };
       this._lspImageThunks.set(key, thunk);
     }
@@ -2529,7 +2760,7 @@ export class Orchestrator extends EventEmitter {
   // per (project, revision) — switching revision spins up a distinct container,
   // and closeProjectCodebase drops the previous one. Names are sanitized to the
   // podman-legal charset.
-  codebaseLspSource(project, revision) {
+  codebaseLspSource(project: ProjectRow, revision: string) {
     const rev = this.resolveCodebaseRev(project, revision);
     const revKey = rev || WORKTREE_REV;
     const safe = `${project.id}-${revKey}`.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 200);
@@ -2551,7 +2782,7 @@ export class Orchestrator extends EventEmitter {
   // LSP to index — the codebase analog of materializeTaskRevision, keyed per
   // project (one live checkout at a time) with a `revision` sha marker so
   // re-querying the same revision reuses it. Content-only (no `.git`).
-  materializeCodebaseRevision(project, rev) {
+  materializeCodebaseRevision(project: ProjectRow, rev: string) {
     const dir = resolveHostRepoDir(project.host_gitdir);
     const sha = resolveCommitish(dir, rev);
     if (!sha) throw new Error(`no such revision: ${rev}`);
@@ -2572,14 +2803,14 @@ export class Orchestrator extends EventEmitter {
   // identifier to its definition / references / hover-type. `params` is
   // { file, line, character (0-based), kind }; `file` is repo-relative and
   // `line`/`character` index the clone at head_commit (RIGHT-side diff lines).
-  async lspQuery(source, params) {
+  async lspQuery(source: ReviewSource, params: LspQueryParams) {
     return this.lsp.query(this.resolveReviewSource(source).lsp(), params);
   }
 
   // Codebase-tab LSP lookup — the same peek, driven by the tab's selected
   // revision (working tree by default). `line`/`character` index the file as it
   // is in that revision, which is the tree the server indexes, so they line up.
-  async lspQueryCodebase(projectId, revision, params) {
+  async lspQueryCodebase(projectId: string, revision: string, params: LspQueryParams) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     const source = this.codebaseLspSource(project, revision);
@@ -2593,7 +2824,7 @@ export class Orchestrator extends EventEmitter {
   // the tree the LSP indexed, whether that's a task's live clone, its materialized
   // adopted_sha checkout, or a PR's materialized head — for the review peek pane.
   // Distinct from readCodebaseFile, which reads the project's *host* working tree.
-  readSourceFile(source, filePath, fromLine, count) {
+  readSourceFile(source: ReviewSource, filePath: string, fromLine: number, count: number) {
     const dir = this.resolveReviewSource(source).treeDir();
     const abs = path.resolve(dir, String(filePath || ''));
     // Reachable from the renderer with an arbitrary string — confine to the tree.
@@ -2613,7 +2844,7 @@ export class Orchestrator extends EventEmitter {
   // resolved here rather than in the renderer for the same reason
   // projectConfigEditDir is: this side is the one that knows where each tree
   // lives, and confines a renderer-supplied name to it.
-  sourceFilePath(source, filePath) {
+  sourceFilePath(source: CodeSource, filePath: string) {
     const dir = this.sourceTreeDir(source);
     const abs = path.resolve(dir, String(filePath || ''));
     // Reachable from the renderer with an arbitrary string — confine to the tree.
@@ -2624,11 +2855,11 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Where each kind of code surface's tree is on disk (SOURCE_TREE_DIRS).
-  sourceTreeDir(source) {
-    const s = source || {};
-    const dir = SOURCE_TREE_DIRS[s.kind];
+  sourceTreeDir(source: CodeSource) {
+    const s = source || ({} as CodeSource);
+    const dir = SOURCE_TREE_DIRS[s.kind as keyof typeof SOURCE_TREE_DIRS];
     if (!dir) throw new Error(`unknown source: ${s.kind || JSON.stringify(source)}`);
-    return dir(this, s);
+    return dir(this, s as never);
   }
 
   // An image file in a review source's reviewed tree, as a `data:` URI —
@@ -2636,10 +2867,10 @@ export class Orchestrator extends EventEmitter {
   // readCodebaseFile's. Needed because a file sheet opened from a diff's file
   // header reads that tree, and readSourceFile utf8-decodes: a PNG came back as
   // mojibake flagged binary.
-  readSourceImage(source, filePath) {
+  readSourceImage(source: ReviewSource, filePath: string) {
     const dir = this.resolveReviewSource(source).treeDir();
     const rel = String(filePath || '');
-    const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase()];
+    const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase() as keyof typeof CODEBASE_IMAGE_MIME];
     if (!mime) throw new Error('not an image');
     // Same confinement as readSourceFile: an arbitrary renderer string.
     const abs = path.resolve(dir, rel);
@@ -2651,7 +2882,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Extra read-only context dirs → unique /context/<name> mount points.
-  contextMounts(task) {
+  contextMounts(task: TaskRow) {
     let dirs = [];
     try {
       dirs = JSON.parse(task.context_dirs || '[]');
@@ -2659,7 +2890,7 @@ export class Orchestrator extends EventEmitter {
       dirs = [];
     }
     const used = new Set();
-    return dirs.map((host) => {
+    return dirs.map((host: string) => {
       let name = path.basename(host).replace(/[^A-Za-z0-9._-]/g, '_') || 'ctx';
       let dest = `/context/${name}`;
       let i = 2;
@@ -2691,27 +2922,28 @@ export class Orchestrator extends EventEmitter {
   // The *mutating* commands (addComment, submitReview, adoptTask, …) deliberately
   // do NOT accept a source: they stay taskId-keyed, which puts "a PR review is
   // read-only" in the shape of the API rather than in a runtime check.
-  resolveReviewSource(source) {
-    const s = source || {};
-    const make = REVIEW_SOURCE_KINDS[s.kind];
+  resolveReviewSource(source: ReviewSource) {
+    const s = source || ({} as CodeSource);
+    const make = REVIEW_SOURCE_KINDS[s.kind as keyof typeof REVIEW_SOURCE_KINDS];
     if (!make) throw new Error(`unknown review source: ${s.kind || JSON.stringify(source)}`);
-    return make(this, s);
+    return make(this, s as never);
   }
 
   // The code half of a review — a pure function of the triple, shared by every
   // source. Neither failure is fatal: a review that can't compute its diff still
   // renders, saying so.
-  reviewCode(refs) {
-    let diff = { files: [] };
-    let diffError = null;
+  reviewCode(refs: ReviewRefs) {
+    let diff: { files: DiffFile[] } = { files: [] };
+    let diffError: string | null = null;
     try {
+      if (!refs.base || !refs.head) throw new Error('this review has no revisions to compare yet');
       diff = structuredDiff(refs.repo, refs.base, refs.head);
     } catch (e) {
-      diffError = String(e.message || e);
+      diffError = String(errorMessage(e) || e);
     }
-    let commits = [];
+    let commits: CommitSummary[] = [];
     try {
-      commits = commitList(refs.repo, refs.base, refs.head);
+      if (refs.base && refs.head) commits = commitList(refs.repo, refs.base, refs.head);
     } catch {
       /* leave empty */
     }
@@ -2720,7 +2952,7 @@ export class Orchestrator extends EventEmitter {
 
   // Where to read a task's review diff from: the live clone normally, or the host
   // repo (using the recorded refs) once adopted — the clone is gone by then.
-  taskReviewRefs(task) {
+  taskReviewRefs(task: TaskRow) {
     if (task.adopted_sha) {
       return {
         repo: this.hostRepoDir(task),
@@ -2750,32 +2982,32 @@ export class Orchestrator extends EventEmitter {
   // annotations the source has. Dispatches per source kind rather than branching
   // inside one body, because the annotation halves have nothing in common: a task
   // has threads/checks/mergeability, a PR has none of them by construction.
-  getReview(source) {
+  getReview(source: ReviewSource) {
     return this.resolveReviewSource(source).review();
   }
 
   // ---- GitHub pull requests -----------------------------------------------
   //
   // Read-only throughout, and that's the absence of code rather than a policy:
-  // the only outward calls are `gh pr list` (github.js) and a `git fetch`.
+  // the only outward calls are `gh pr list` (github.ts) and a `git fetch`.
   // Everything else is the review surface we already have, pointed at a different
   // `{repo, base, head}` triple.
 
   // Is this project's PR page available at all? A GitHub `origin` *and* the
   // per-project toggle — the tab isn't rendered unless both hold.
-  prsEnabledFor(project) {
+  prsEnabledFor(project: ProjectView | null | undefined) {
     return !!(project?.github && project.github_prs_enabled);
   }
 
-  prRow(projectId, number) {
-    return this.db.prepare(`SELECT * FROM github_pr WHERE id=?`).get(`${projectId}:${number}`);
+  prRow(projectId: string, number: number) {
+    return this.db.prepare<GithubPrRow>(`SELECT * FROM github_pr WHERE id=?`).get(`${projectId}:${number}`);
   }
 
   // What we know about a PR *right now*: the live list if it's been fetched this
   // session, else the cached snapshot on its row — so a review opened from a
   // restored selection works before (and without) a network round trip.
-  knownPr(projectId, number) {
-    const listed = this._prLists.get(projectId)?.prs?.find((p) => p.number === number);
+  knownPr(projectId: string, number: number): PullRequest | null {
+    const listed = this._prLists.get(projectId)?.prs?.find((p: PullRequest) => p.number === number);
     if (listed) return listed;
     const row = this.prRow(projectId, number);
     if (!row?.snapshot) return null;
@@ -2788,7 +3020,7 @@ export class Orchestrator extends EventEmitter {
 
   // Remember a listed PR: the snapshot the list paints from before the network
   // answers, and the row the reviewer's own viewed marks hang off.
-  rememberPrs(projectId, prs) {
+  rememberPrs(projectId: string, prs: PullRequest[]) {
     const t = now();
     const ins = this.db.prepare(
       `INSERT INTO github_pr (id,project_id,number,snapshot,updated_at) VALUES (?,?,?,?,?)
@@ -2803,7 +3035,7 @@ export class Orchestrator extends EventEmitter {
   // `limit` is how "Load more" works: `gh pr list` exposes no cursor, so a longer
   // page is re-requested rather than a next one fetched (§2b). No background
   // polling anywhere — read-only means there is nothing to notify about.
-  async listProjectPrs({ projectId, limit = PR_PAGE_SIZE, refresh = false } = {}) {
+  async listProjectPrs({ projectId, limit = PR_PAGE_SIZE, refresh = false }: any = {}) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     if (!project.github) {
@@ -2846,13 +3078,13 @@ export class Orchestrator extends EventEmitter {
 
   // Every PR this install has seen in this project, newest-opened first — what the
   // page shows when `gh` can't be reached at all.
-  cachedPrSnapshots(projectId) {
+  cachedPrSnapshots(projectId: string) {
     return this.db
-      .prepare(`SELECT snapshot FROM github_pr WHERE project_id=? AND snapshot IS NOT NULL`)
+      .prepare<Pick<GithubPrRow, 'snapshot'>>(`SELECT snapshot FROM github_pr WHERE project_id=? AND snapshot IS NOT NULL`)
       .all(projectId)
       .map((r) => {
         try {
-          return JSON.parse(r.snapshot);
+          return JSON.parse(r.snapshot!);
         } catch {
           return null;
         }
@@ -2866,7 +3098,7 @@ export class Orchestrator extends EventEmitter {
   // PR was opened — the fork point is the same either way, which is also why a
   // merged or closed PR still shows its historical diff. Using `baseRefOid` (what
   // GitHub is showing right now) keeps the diff identical to the PR page.
-  prReviewRefs(project, pr) {
+  prReviewRefs(project: ProjectRow, pr: PullRequest) {
     const repo = resolveHostRepoDir(project.host_gitdir);
     this.ensurePrObjects(project, repo, pr);
     return {
@@ -2883,12 +3115,12 @@ export class Orchestrator extends EventEmitter {
   // being garbage-collected, so a head that happens to be reachable some other way
   // is still fetched once to get its own ref. Two `rev-parse`s to re-check, so
   // re-opening a PR costs no network.
-  ensurePrObjects(project, repo, pr) {
-    const have = (rev) => !rev || git(repo, ['cat-file', '-e', `${rev}^{commit}`]).code === 0;
-    const pinned = git(repo, ['rev-parse', '--verify', '--quiet', prHeadRef(pr.number)]).out;
+  ensurePrObjects(project: ProjectRow, repoDir: string, pr: PullRequest) {
+    const have = (rev: string | null) => !rev || git(repoDir, ['cat-file', '-e', `${rev}^{commit}`]).code === 0;
+    const pinned = git(repoDir, ['rev-parse', '--verify', '--quiet', prHeadRef(pr.number)]).out;
     const headPinned = pr.headRefOid ? pinned === pr.headRefOid : !!pinned;
     if (headPinned && have(pr.baseRefOid)) return;
-    const { error } = fetchPrObjects(repo, { number: pr.number, baseRefName: pr.baseRefName });
+    const { error } = fetchPrObjects(repoDir, { number: pr.number, baseRefName: pr.baseRefName });
     if (error) {
       // A merged PR whose branches are gone upstream can no longer be fetched, but
       // if we pinned it earlier everything the diff needs is already here.
@@ -2905,14 +3137,14 @@ export class Orchestrator extends EventEmitter {
   // annotations — a PR has no threads, no checks and no mergeability of ours, and
   // its `task` is null, which is what makes the view read-only (ReviewView already
   // renders exactly this shape for an integrated request).
-  prReview(project, pr) {
+  prReview(project: ProjectRow, pr: PullRequest) {
     const refs = this.prReviewRefs(project, pr);
     const { diff, diffError, commits } = this.reviewCode(refs);
     const row = this.prRow(project.id, pr.number);
     // Local marks belong to the head they were taken against; a force-push makes
     // them meaningless rather than merely stale.
     const marksCurrent = !row?.head_oid || !pr.headRefOid || row.head_oid === pr.headRefOid;
-    const parse = (raw) => {
+    const parse = (raw: string | null) => {
       try {
         const v = JSON.parse(raw || '{}');
         return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -2934,8 +3166,8 @@ export class Orchestrator extends EventEmitter {
       headCommit: pr.headRefOid,
       adopted: true,
       adoptedBranch: null,
-      viewedFiles: marksCurrent ? parse(row?.viewed_files) : {},
-      viewedHunks: marksCurrent ? parse(row?.viewed_hunks) : {},
+      viewedFiles: marksCurrent ? parse(row?.viewed_files ?? null) : {},
+      viewedHunks: marksCurrent ? parse(row?.viewed_hunks ?? null) : {},
       checks: [],
       checksConfigured: false,
       baseRemote: null,
@@ -2946,11 +3178,11 @@ export class Orchestrator extends EventEmitter {
   // part of a PR review that needs a container at all (everything else is
   // ref-addressed git against the host repo).
   //
-  // `headRefOid` is in the KEY, not just the materialized tree's marker: lsp.js
+  // `headRefOid` is in the KEY, not just the materialized tree's marker: lsp.ts
   // keeps a container only while the image it started from is current, so putting
   // the head in the key means a force-pushed PR gets a new session and a new tree
   // rather than a server indexing a checkout that no longer matches the diff.
-  prLspSource(project, pr) {
+  prLspSource(project: ProjectRow, pr: PullRequest) {
     const repoDir = resolveHostRepoDir(project.host_gitdir);
     const safe = `${project.id}-${pr.number}`.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 200);
     return {
@@ -2976,7 +3208,7 @@ export class Orchestrator extends EventEmitter {
   // analog of materializeCodebaseRevision, one live checkout per project with a
   // `revision` marker so re-opening the same PR reuses it and a force-push
   // rebuilds it. Content-only (no `.git`), under lspTreesRoot like the others.
-  materializePrRevision(project, pr) {
+  materializePrRevision(project: ProjectRow, pr: PullRequest) {
     const dir = resolveHostRepoDir(project.host_gitdir);
     this.ensurePrObjects(project, dir, pr);
     const sha = resolveCommitish(dir, pr.headRefOid || prHeadRef(pr.number));
@@ -2996,7 +3228,7 @@ export class Orchestrator extends EventEmitter {
 
   // Per-project "return me where I was" for the PR page, matching the request
   // list's own last_selected_task_id / list_scroll.
-  saveLastSelectedPr(projectId, number) {
+  saveLastSelectedPr(projectId: string, number: number) {
     this.db
       .prepare(`UPDATE project SET last_selected_pr=?, updated_at=? WHERE id=?`)
       .run(number == null ? null : Number(number), now(), projectId);
@@ -3006,28 +3238,28 @@ export class Orchestrator extends EventEmitter {
   // last left on. The key is the renderer's (PROJECT_PAGES) and is stored
   // opaquely — one we no longer know falls back to Requests there, the same way
   // codebase_metric's does.
-  saveLastSelectedPage(projectId, page) {
+  saveLastSelectedPage(projectId: string, page: string) {
     this.db.prepare(`UPDATE project SET last_selected_page=? WHERE id=?`).run(page || null, projectId);
   }
 
-  savePrListScroll(projectId, scrollTop) {
+  savePrListScroll(projectId: string, scrollTop: number) {
     this.db
       .prepare(`UPDATE project SET pr_list_scroll=?, updated_at=? WHERE id=?`)
       .run(Math.max(0, Math.round(Number(scrollTop) || 0)), now(), projectId);
   }
 
-  taskReview(task) {
+  taskReview(task: TaskRow) {
     const taskId = task.id;
     const refs = this.taskReviewRefs(task);
     const { diff, diffError, commits } = this.reviewCode(refs);
     const suggestions = this.listTaskSuggestions(taskId);
     const threads = this.db
-      .prepare(`SELECT * FROM thread WHERE task_id=? ORDER BY created_at`)
+      .prepare<ThreadRow>(`SELECT * FROM thread WHERE task_id=? ORDER BY created_at`)
       .all(taskId)
       .map((t) => ({
         ...t,
         comments: this.db
-          .prepare(`SELECT * FROM comment WHERE thread_id=? ORDER BY created_at`)
+          .prepare<CommentRow>(`SELECT * FROM comment WHERE thread_id=? ORDER BY created_at`)
           .all(t.id),
         // An array, not just the newest one: the agent can suggest_task the
         // same comment_id more than once across review rounds (e.g. to refine
@@ -3037,7 +3269,7 @@ export class Orchestrator extends EventEmitter {
         suggestions: suggestions.filter((s) => s.comment_id === t.id),
       }));
     return {
-      // Only ever read by the app (bin/server.js is the sole caller), so the same
+      // Only ever read by the app (bin/server.ts is the sole caller), so the same
       // row it gets everywhere else — a review that was left open is part of what
       // a launch waits for, and this row is the one carrying the whole last agent
       // reply (appTaskRow).
@@ -3063,9 +3295,9 @@ export class Orchestrator extends EventEmitter {
   // ---- CI checks (design/orchestrator.md §12) ------------------------------
 
   // Current checks for a task (latest run of each), for the review's Checks tab.
-  getChecks(taskId) {
+  getChecks(taskId: string) {
     return this.db
-      .prepare(
+      .prepare<CheckRunView>(
         `SELECT id, name, command, status,
                 exit_code AS exitCode, output,
                 head_commit AS headCommit,
@@ -3078,10 +3310,10 @@ export class Orchestrator extends EventEmitter {
   // Does this task's repo define a `.greenhouse/checks.yaml`? True also when a
   // prior run left rows behind (e.g. an adopted task whose live clone is gone),
   // so the Checks tab keeps showing the last result rather than "not configured".
-  hasChecks(task) {
+  hasChecks(task: TaskRow) {
     const clone = this.cloneRepoDir(task);
     if (fs.existsSync(clone) && hasChecksConfig(clone, this.projectConfigOverlayDir(task.project_id))) return true;
-    return this.db.prepare(`SELECT 1 FROM check_run WHERE task_id=? LIMIT 1`).get(task.id) != null;
+    return this.db.prepare<{ 1: number }>(`SELECT 1 FROM check_run WHERE task_id=? LIMIT 1`).get(task.id) != null;
   }
 
   // Run the repo's `.greenhouse/checks.yaml` checks against the task's head, in
@@ -3094,7 +3326,7 @@ export class Orchestrator extends EventEmitter {
   // Replaces the task's prior check rows wholesale; each check's exit code
   // decides pass/fail. Advisory only — never gates Adopt/Merge.
   // Fire-and-forget safe (returns the final rows; callers may ignore).
-  async runTaskChecks(taskId, { trigger = 'manual' } = {}) {
+  async runTaskChecks(taskId: string, { trigger: _trigger = 'manual' }: { trigger?: string } = {}) {
     const task = this.getTask(taskId);
     if (!task) return { checks: [] };
     // Only meaningful while a live container + clone exist.
@@ -3151,7 +3383,7 @@ export class Orchestrator extends EventEmitter {
           // ordering/dedup to get right, just render whatever arrived last.
           let buf = '';
           let lastEmit = 0;
-          const emitSnapshot = (force) => {
+          const emitSnapshot = (force: boolean) => {
             const t = now();
             if (!force && t - lastEmit < CHECK_STREAM_INTERVAL_MS) return;
             lastEmit = t;
@@ -3159,7 +3391,7 @@ export class Orchestrator extends EventEmitter {
             this.db.prepare(`UPDATE check_run SET output=? WHERE id=?`).run(snapshot, r.id);
             this.emit('checks:output', { taskId, checkId: r.id, output: snapshot });
           };
-          const { code, out, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS, (line) => {
+          const { code, out, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS, (line: string) => {
             // Bounded to the snapshot size for the same reason execCheck caps
             // its own capture: `buf` exists only to be tailed below.
             buf = appendTail(buf, (buf ? '\n' : '') + line, CHECK_OUTPUT_MAX);
@@ -3183,7 +3415,7 @@ export class Orchestrator extends EventEmitter {
           `INSERT INTO check_run (id,task_id,name,command,status,output,created_at)
            VALUES (?,?,?,?,'error',?,?)`,
         )
-        .run(randomUUID().slice(0, 8), taskId, 'checks', '', String(e.message || e), now());
+        .run(randomUUID().slice(0, 8), taskId, 'checks', '', String(errorMessage(e) || e), now());
       this.emit('checks:updated', { taskId });
     } finally {
       // Restore the review-frozen state if nothing else needs it running (no
@@ -3218,7 +3450,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Renderer-triggered manual (re-)run from the Checks tab's "Run checks" button.
-  async runChecks({ taskId }) {
+  async runChecks({ taskId }: { taskId: string }) {
     return this.runTaskChecks(taskId, { trigger: 'manual' });
   }
 
@@ -3233,7 +3465,7 @@ export class Orchestrator extends EventEmitter {
   // finishing) skip this container and leave it to us — the same "one owner of
   // the frozen state at a time" arrangement runTaskChecks has with runTurn.
   // Refcounted: two open terminals on one request hold it once each.
-  async beginTerminal(taskId) {
+  async beginTerminal(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such request');
     if (!task.container || !LIVE_CONTAINER_LIFECYCLES.includes(task.lifecycle)) {
@@ -3249,13 +3481,13 @@ export class Orchestrator extends EventEmitter {
       // down — see its comment), rebuilding it from the /workspace mount instead
       // of handing the human a shell into something dead.
       try {
-        await this.ensureContainer(this.getTask(taskId));
+        await this.ensureContainer(this.requireTask(taskId));
       } catch (e) {
         this._terminals.delete(taskId);
         throw e;
       }
     }
-    const container = this.getTask(taskId).container;
+    const container = this.requireTask(taskId).container;
     return {
       container,
       // `exec -it`: the emulator gives it the tty. `exec bash` so the shell the
@@ -3269,7 +3501,7 @@ export class Orchestrator extends EventEmitter {
   // `pause` while the long-lived claude process is alive so the next turn reuses
   // its warm session, `stop` otherwise). Leaves it running when someone else
   // still needs it thawed: a checks run in flight, or a turn actually running.
-  async endTerminal(taskId) {
+  async endTerminal(taskId: string) {
     const held = this._terminals?.get(taskId);
     if (!held) return { held: 0 };
     held.count -= 1;
@@ -3300,7 +3532,7 @@ export class Orchestrator extends EventEmitter {
   // UI supplies, so it auto-unmarks when that file's diff changes (GitHub-style).
   // Per *reviewer*, not per author, so it's local state on whichever source is
   // being read — hence a source rather than a taskId, even though it writes.
-  setFileViewed({ source, file, hash }) {
+  setFileViewed({ source, file, hash }: { source: ReviewSource; file: string; hash: string | null }) {
     const src = this.resolveReviewSource(source);
     const map = viewedMarks(src, 'viewed_files');
     if (hash) map[file] = hash;
@@ -3313,7 +3545,7 @@ export class Orchestrator extends EventEmitter {
   // above it, and clears when the hunk itself is rewritten). Deliberately a
   // separate column from `viewed_files` — the two marks don't imply each other
   // in either direction (design/review-view.md §9).
-  setHunkViewed({ source, file, hash, viewed }) {
+  setHunkViewed({ source, file, hash, viewed }: { source: ReviewSource; file: string; hash: string; viewed: boolean }) {
     const src = this.resolveReviewSource(source);
     const map = viewedMarks(src, 'viewed_hunks');
     const marks = new Set(Array.isArray(map[file]) ? map[file] : []);
@@ -3326,15 +3558,16 @@ export class Orchestrator extends EventEmitter {
 
   // Diff for the review screen: the complete branch diff (ref 'ALL') or a
   // single commit's diff (ref = sha). GitHub-style commit-by-commit review.
-  getDiff({ source, ref }) {
+  getDiff({ source, ref }: { source: ReviewSource; ref: string }) {
     const refs = this.resolveReviewSource(source).refs();
     try {
       if (!ref || ref === 'ALL') {
+        if (!refs.base || !refs.head) return { ref: 'ALL', files: [] };
         return { ref: 'ALL', ...structuredDiff(refs.repo, refs.base, refs.head) };
       }
       return { ref, ...commitDiff(refs.repo, ref) };
     } catch (e) {
-      return { ref: ref || 'ALL', files: [], error: String(e.message || e) };
+      return { ref: ref || 'ALL', files: [], error: String(errorMessage(e) || e) };
     }
   }
 
@@ -3342,7 +3575,10 @@ export class Orchestrator extends EventEmitter {
   // GitHub-style expand arrows) — reads from the same commit `getDiff` used as
   // the diff's head side for `ref`, since a gap between hunks is identical
   // content on both sides of the diff.
-  getDiffContext({ source, ref, filePath, fromLine, count }) {
+  getDiffContext(
+    { source, ref, filePath, fromLine, count }:
+      { source: ReviewSource; ref: string; filePath: string; fromLine: number; count: number },
+  ) {
     const refs = this.resolveReviewSource(source).refs();
     const commit = !ref || ref === 'ALL' ? refs.head : ref;
     return { lines: fileLinesAtCommit(refs.repo, commit, filePath, fromLine, count) };
@@ -3352,7 +3588,7 @@ export class Orchestrator extends EventEmitter {
   // it opens; live updates arrive via 'agent:activity' events). Reads the live
   // workspace while the task exists; falls back to the snapshot persisted on
   // Adopt/Merge once the workspace has been destroyed.
-  getActivity({ taskId }) {
+  getActivity({ taskId }: { taskId: string }) {
     const task = this.getTask(taskId);
     if (!task) return { items: [] };
     const items = this.readActivityItems(task);
@@ -3375,7 +3611,7 @@ export class Orchestrator extends EventEmitter {
   // the agent has ever done, and the feed is the recent tail of that anyway
   // (the stream-log path was already capped to its last 400 items by
   // distillLog; this stops it having to parse gigabytes to get there).
-  readActivityItems(task) {
+  readActivityItems(task: TaskRow) {
     try {
       const text = readFileTail(
         path.join(task.workspace_dir, 'activity.jsonl'),
@@ -3415,11 +3651,11 @@ export class Orchestrator extends EventEmitter {
   // workspace. Called on Adopt/Merge before teardown.
   //
   // What is deliberately NOT snapshotted is a **visual image read**'s picture:
-  // it lives in the workspace that is about to be wiped (attachments.js's
+  // it lives in the workspace that is about to be wiped (attachments.ts's
   // storeActivityImage), and keeping a request's screenshots for the life of the
   // install is not what they are for. So the reference goes with them, and the
   // step stays what it always was — the path the agent looked at.
-  persistActivity(taskId) {
+  persistActivity(taskId: string) {
     const task = this.getTask(taskId);
     if (!task || task.activity_log) return; // already snapshotted
     const items = this.readActivityItems(task).map(({ image, ...it }) => it);
@@ -3432,9 +3668,9 @@ export class Orchestrator extends EventEmitter {
   // either — so it is resolved against the requests that still have a workspace,
   // which is also exactly how long a picture exists: destroyTask takes it with
   // the rest of the workspace on Adopt/Merge.
-  activityImage(imageId) {
+  activityImage(imageId: string) {
     const rows = this.db
-      .prepare(`SELECT workspace_dir FROM task WHERE workspace_dir IS NOT NULL AND workspace_dir != ''`)
+      .prepare<Pick<TaskRow, 'workspace_dir'>>(`SELECT workspace_dir FROM task WHERE workspace_dir IS NOT NULL AND workspace_dir != ''`)
       .all();
     return readActivityImage(imageId, rows.map((r) => r.workspace_dir));
   }
@@ -3448,16 +3684,18 @@ export class Orchestrator extends EventEmitter {
   // (review-view.md §2): no `line` anchors the whole file, no `file` either
   // anchors the whole commit. Both are the shape a note about a file or a
   // commit as a whole wants, human-written or agent-written (insertAgentNote).
-  addComment({ taskId, file, line, side, body, commit, startLine, author = 'human', submitted = 0 }) {
-    const task = this.getTask(taskId);
+  addComment({ taskId, file, line, side, body, commit, startLine, author = 'human', submitted = 0 }: NewComment) {
+    const task = this.requireTask(taskId);
     const tid = randomUUID().slice(0, 8);
     const t = now();
     const anchorCommit = commit || task.head_commit || '';
     const anchorFile = file || null;
     // A line without a file would anchor nowhere — drop it with the file.
-    const anchorLine = anchorFile && Number.isInteger(line) ? line : null;
+    const anchorLine = anchorFile && Number.isInteger(line) ? line! : null;
     const start =
-      anchorLine != null && Number.isInteger(startLine) && startLine < anchorLine ? startLine : null;
+      anchorLine != null && startLine != null && Number.isInteger(startLine) && startLine < anchorLine
+        ? startLine
+        : null;
     this.db
       .prepare(
         `INSERT INTO thread (id,task_id,anchor_commit,anchor_file,anchor_side,anchor_line,
@@ -3483,11 +3721,11 @@ export class Orchestrator extends EventEmitter {
   // unsent draft; and it anchors by default at the task branch's current tip
   // rather than task.head_commit, which only advances on submit_for_review and
   // so doesn't yet name the commits the note is about.
-  insertAgentNote(taskId, payload) {
+  insertAgentNote(taskId: string, payload: SignalPayloads['add_comment']) {
     const task = this.getTask(taskId);
-    if (!task) return;
+    if (!task) return undefined;
     const repo = this.cloneRepoDir(task);
-    const resolve = (rev) => {
+    const resolve = (rev: string) => {
       try {
         return git(repo, ['rev-parse', rev]).out || null;
       } catch {
@@ -3511,8 +3749,8 @@ export class Orchestrator extends EventEmitter {
   // Append a human reply to an existing thread. Marks the thread as having
   // unsent content so the next Submit re-sends it (with full conversation) to
   // the agent. A reply on a resolved thread reopens it.
-  replyToThread({ taskId, threadId, body }) {
-    const th = this.db.prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
+  replyToThread({ taskId, threadId, body }: { taskId: string; threadId: string; body: string }) {
+    const th = this.db.prepare<ThreadRow>(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
     if (!th) throw new Error('no such thread');
     this.db
       .prepare(`INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`)
@@ -3525,9 +3763,9 @@ export class Orchestrator extends EventEmitter {
   // Human marks a thread resolved or reopens it. Resolving is human-only —
   // the agent only ever replies to a thread (recordAgentReply); nothing it does
   // flips thread status.
-  setThreadStatus({ taskId, threadId, status }) {
+  setThreadStatus({ taskId, threadId, status }: { taskId: string; threadId: string; status: string }) {
     if (!['open', 'resolved'].includes(status)) throw new Error(`bad status: ${status}`);
-    const th = this.db.prepare(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
+    const th = this.db.prepare<Pick<ThreadRow, 'id'>>(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
     if (!th) throw new Error('no such thread');
     this.db.prepare(`UPDATE thread SET status=? WHERE id=?`).run(status, threadId);
     this.emit('thread:updated', { taskId, threadId });
@@ -3539,13 +3777,13 @@ export class Orchestrator extends EventEmitter {
   // history the agent has seen, so it can't be silently thrown away. A thread
   // is "unsent" when it's pending (submitted=0), the agent hasn't acted on it,
   // and it contains no agent-authored comments.
-  deleteThread({ taskId, threadId }) {
+  deleteThread({ taskId, threadId }: { taskId: string; threadId: string }) {
     const th = this.db
-      .prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`)
+      .prepare<ThreadRow>(`SELECT * FROM thread WHERE id=? AND task_id=?`)
       .get(threadId, taskId);
     if (!th) throw new Error('no such thread');
     const agentComment = this.db
-      .prepare(`SELECT 1 FROM comment WHERE thread_id=? AND author='agent' LIMIT 1`)
+      .prepare<{ 1: number }>(`SELECT 1 FROM comment WHERE thread_id=? AND author='agent' LIMIT 1`)
       .get(threadId);
     // suggest_task can attach a suggestion to a thread without also replying to
     // or disputing it, so agent_action/agentComment alone don't prove
@@ -3553,13 +3791,13 @@ export class Orchestrator extends EventEmitter {
     // later human reply (which resets submitted back to 0, mcp-contract.md
     // §4.4) would make an already-suggested-from thread look freshly unsent.
     const hasSuggestion = this.db
-      .prepare(`SELECT 1 FROM task_suggestion WHERE comment_id=? LIMIT 1`)
+      .prepare<{ 1: number }>(`SELECT 1 FROM task_suggestion WHERE comment_id=? LIMIT 1`)
       .get(threadId);
     if (th.submitted !== 0 || th.agent_action || agentComment || hasSuggestion) {
       throw new Error('only an unsent pending comment can be deleted');
     }
-    const named = new Set();
-    for (const c of this.db.prepare(`SELECT body FROM comment WHERE thread_id=?`).all(threadId)) {
+    const named = new Set<string>();
+    for (const c of this.db.prepare<Pick<CommentRow, 'body'>>(`SELECT body FROM comment WHERE thread_id=?`).all(threadId)) {
       for (const name of storedAttachmentNames(c.body)) named.add(name);
     }
     this.db.prepare(`DELETE FROM comment WHERE thread_id=?`).run(threadId);
@@ -3569,16 +3807,16 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Submit the pending comments as one review batch to the agent.
-  submitReview(taskId, note) {
-    const task = this.getTask(taskId);
+  submitReview(taskId: string, note: string | null = null) {
+    const task = this.requireTask(taskId);
     const pending = this.db
-      .prepare(`SELECT * FROM thread WHERE task_id=? AND submitted=0`)
+      .prepare<ThreadRow>(`SELECT * FROM thread WHERE task_id=? AND submitted=0`)
       .all(taskId);
     if (!pending.length && !note) throw new Error('no pending comments to submit');
 
     const lines = pending.map((th) => {
       const convo = this.db
-        .prepare(`SELECT author, body FROM comment WHERE thread_id=? ORDER BY created_at`)
+        .prepare<Pick<CommentRow, 'author' | 'body'>>(`SELECT author, body FROM comment WHERE thread_id=? ORDER BY created_at`)
         .all(th.id)
         .map((c) => `    ${c.author}: ${c.body}`)
         .join('\n');
@@ -3623,24 +3861,24 @@ export class Orchestrator extends EventEmitter {
   // Every side question on a task, each with its chat, oldest first. Small
   // enough to hand over whole: the sheet finds its own by anchor and the rest
   // costs nothing.
-  listSideQuestions(taskId) {
+  listSideQuestions(taskId: string) {
     const questions = this.db
-      .prepare(`SELECT * FROM side_question WHERE task_id=? ORDER BY created_at`)
+      .prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE task_id=? ORDER BY created_at`)
       .all(taskId);
-    const msgs = this.db.prepare(
+    const msgs = this.db.prepare<Pick<SideMessageRow, 'id' | 'author' | 'body' | 'turn_id' | 'created_at'>>(
       `SELECT id, author, body, turn_id, created_at FROM side_message WHERE question_id=? ORDER BY created_at, rowid`,
     );
     return questions.map((q) => ({ ...q, messages: msgs.all(q.id) }));
   }
 
-  sideQuestionForTurn(turn) {
+  sideQuestionForTurn(turn: Pick<TurnRow, 'id'>) {
     const m = this.db
-      .prepare(`SELECT question_id FROM side_message WHERE turn_id=? ORDER BY created_at LIMIT 1`)
+      .prepare<Pick<SideMessageRow, 'question_id'>>(`SELECT question_id FROM side_message WHERE turn_id=? ORDER BY created_at LIMIT 1`)
       .get(turn.id);
-    return m ? this.db.prepare(`SELECT * FROM side_question WHERE id=?`).get(m.question_id) : null;
+    return m ? this.db.prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE id=?`).get(m.question_id) : null;
   }
 
-  addSideMessage(taskId, questionId, author, body, turnId) {
+  addSideMessage(taskId: string, questionId: string, author: Author, body: string, turnId: string | null) {
     const t = now();
     this.db
       .prepare(
@@ -3655,7 +3893,7 @@ export class Orchestrator extends EventEmitter {
   // file:startLine-endLine, and hands the agent a turn to answer it.
   // `questionId` continues an existing chat; without one the anchor is
   // find-or-created, so re-selecting the same lines resumes rather than forks.
-  askSideQuestion({ taskId, questionId, file, startLine, endLine, snippet, body }) {
+  askSideQuestion({ taskId, questionId, file, startLine, endLine, snippet, body }: NewSideQuestion) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     // The answer needs the agent's own container/session. Once a request is
@@ -3666,10 +3904,10 @@ export class Orchestrator extends EventEmitter {
     }
     if (!String(body || '').trim()) throw new Error('empty question');
 
-    let q = questionId
-      ? this.db.prepare(`SELECT * FROM side_question WHERE id=? AND task_id=?`).get(questionId, taskId)
+    let q: SideQuestionRow | undefined = questionId
+      ? this.db.prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE id=? AND task_id=?`).get(questionId, taskId)
       : this.db
-          .prepare(
+          .prepare<SideQuestionRow>(
             `SELECT * FROM side_question WHERE task_id=? AND file=? AND start_line=? AND end_line=?`,
           )
           .get(taskId, file, startLine, endLine);
@@ -3682,12 +3920,12 @@ export class Orchestrator extends EventEmitter {
            VALUES (?,?,?,?,?,?,?,?,?)`,
         )
         .run(id, taskId, file, startLine, endLine, snippet || '', task.head_commit || null, t, t);
-      q = this.db.prepare(`SELECT * FROM side_question WHERE id=?`).get(id);
+      q = this.db.prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE id=?`).get(id)!;
     }
 
     const conversation = [
       ...this.db
-        .prepare(`SELECT author, body FROM side_message WHERE question_id=? ORDER BY created_at, rowid`)
+        .prepare<Pick<SideMessageRow, 'author' | 'body'>>(`SELECT author, body FROM side_message WHERE question_id=? ORDER BY created_at, rowid`)
         .all(q.id),
       { author: 'human', body },
     ]
@@ -3707,9 +3945,9 @@ export class Orchestrator extends EventEmitter {
   // The agent's answer (answer_side_question, mcp-contract.md §4.6). Marks the
   // request unread like every other ai→human hand-off, so an answer that lands
   // after the reviewer moved on is still visible in the inbox.
-  recordSideAnswer(taskId, questionId, text) {
+  recordSideAnswer(taskId: string, questionId: string, text: string) {
     const q = this.db
-      .prepare(`SELECT * FROM side_question WHERE id=? AND task_id=?`)
+      .prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE id=? AND task_id=?`)
       .get(questionId, taskId);
     if (!q) return; // unknown question_id — ignore rather than crash the turn
     this.addSideMessage(taskId, q.id, 'agent', text, this.runningTurnId(taskId));
@@ -3717,7 +3955,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // A sensible default branch name from the task title.
-  defaultBranchName(task) {
+  defaultBranchName(task: TaskRow) {
     const slug = (task.title || '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
@@ -3745,7 +3983,7 @@ export class Orchestrator extends EventEmitter {
   // at container creation (entrypoint.sh, if the host repo has a real origin
   // configured); this just brings that snapshot forward on demand. Keeping
   // these under separate names lets both be resolved unambiguously.
-  refreshUpstream(taskId) {
+  refreshUpstream(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     const hostRepo = this.hostRepoDir(task);
@@ -3758,12 +3996,12 @@ export class Orchestrator extends EventEmitter {
     }
     this.recomputeMergeability(taskId);
     this.emitTask(taskId);
-    return { mergeability: this.getTask(taskId).mergeability, baseRemote: remote };
+    return { mergeability: this.requireTask(taskId).mergeability, baseRemote: remote };
   }
 
   // Ask the agent to rebase its branch onto the (latest) base so the delivered
   // branch stays mergeable into real origin/master.
-  rebaseWithAgent(taskId) {
+  rebaseWithAgent(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     this.addMessage(taskId, {
@@ -3782,7 +4020,7 @@ export class Orchestrator extends EventEmitter {
 
   // Adopt: import the task's work into the host repo as a NEW branch (never
   // touches the base branch), then destroy the task.
-  async adoptTask(taskId, branch) {
+  async adoptTask(taskId: string, branch: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     const newBranch = (branch && branch.trim()) || this.defaultBranchName(task);
@@ -3820,7 +4058,7 @@ export class Orchestrator extends EventEmitter {
   // branch (advances base), then destroy the task. For small projects where a
   // separate branch + PR is overkill. The recorded refs let the diff be
   // recomputed from the host repo afterward (same as Adopt).
-  async mergeTask(taskId) {
+  async mergeTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     const cloneDir = this.cloneRepoDir(task);
@@ -3885,7 +4123,7 @@ export class Orchestrator extends EventEmitter {
   // the point is to let a rework that diverged from base *become* base,
   // discarding whatever is currently on base. Lands as the same MERGED
   // lifecycle (base advanced to this work), just via an overwrite.
-  async forceApplyTask(taskId) {
+  async forceApplyTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     const cloneDir = this.cloneRepoDir(task);
@@ -3917,12 +4155,12 @@ export class Orchestrator extends EventEmitter {
 
   // Recompute each open thread's display line against the current head, marking
   // outdated where the anchored line was rewritten (review-view.md §5).
-  reanchorThreads(taskId) {
-    const task = this.getTask(taskId);
+  reanchorThreads(taskId: string) {
+    const task = this.requireTask(taskId);
     if (!task.head_commit) return;
     const repo = this.cloneRepoDir(task);
     const threads = this.db
-      .prepare(`SELECT * FROM thread WHERE task_id=? AND status='open'`)
+      .prepare<ThreadRow>(`SELECT * FROM thread WHERE task_id=? AND status='open'`)
       .all(taskId);
     for (const th of threads) {
       if (!th.anchor_commit || th.anchor_commit === task.head_commit) continue;
@@ -3962,7 +4200,7 @@ export class Orchestrator extends EventEmitter {
   // ---- account management (subscription auth) ------------------------------
   //
   // Multiple Claude subscriptions ("accounts"), each a labelled setup-token,
-  // live in config.accountsFile (see accounts.js). A task picks one at creation
+  // live in config.accountsFile (see accounts.ts). A task picks one at creation
   // (task.account_id); ensureContainer bakes that account's token into the
   // container env. The single-token file that predates this is migrated in once.
 
@@ -3991,12 +4229,12 @@ export class Orchestrator extends EventEmitter {
     this.refreshUsage(); // new/changed account → don't wait for the poll timer
   }
 
-  // ---- usage limits (subscription 5h/weekly, claude-usage.js) --------------
+  // ---- usage limits (subscription 5h/weekly, claude-usage.ts) --------------
   //
   // Polled on a timer (start()/stop()) and refreshed on demand (accounts
   // changing, or the sidebar's manual refresh). Which accounts are asked, the
   // token refresh that keeps a 'login' account usable and the never-throw
-  // contract all live in claude-usage.js; what stays here is the cached state
+  // contract all live in claude-usage.ts; what stays here is the cached state
   // and the event that carries it to the renderer. A token refreshed along the
   // way is persisted quietly, without an accounts:updated on every poll.
   //
@@ -4007,18 +4245,22 @@ export class Orchestrator extends EventEmitter {
   // list apart from a not-yet-fetched one.
   async refreshUsage() {
     const accounts = usageAccounts(this.accounts);
-    const previous = new Map((this.usage || []).map((u) => [u.accountId, u]));
+    const previous = new Map<string | null, Usage>(
+      ((this.usage || []) as (Usage & { accountId: string | null })[]).map((u) => [u.accountId, u]),
+    );
     const opts = { onRefreshed: () => writeAccounts(this.config.accountsFile, this.accounts) };
-    const forAccount = async (account) => {
+    const forAccount = async (account: Account) => {
       const accountId = account?.id ?? null;
-      const { accountId: _id, label: _label, ...prev } = previous.get(accountId) || {};
+      const { accountId: _id, label: _label, ...prev } = previous.get(accountId) || ({} as any);
       return {
         accountId,
         label: account ? account.label || 'Untitled' : '',
         ...(await usageForAccount(account, previous.has(accountId) ? prev : null, opts)),
       };
     };
-    this.usage = await Promise.all((accounts.length ? accounts : [null]).map(forAccount));
+    this.usage = await Promise.all(
+      (accounts.length ? accounts : [null as unknown as Account]).map(forAccount),
+    );
     this.emit('usage:updated', this.usage);
     return this.usage;
   }
@@ -4027,7 +4269,7 @@ export class Orchestrator extends EventEmitter {
     return this.usage;
   }
 
-  // ---- Claude Code version freshness (claude-version.js) --------------------
+  // ---- Claude Code version freshness (claude-version.ts) --------------------
   //
   // Compares what's actually baked into the sandbox image against npm's
   // published `latest`, so the sidebar can flag "an update is available" (a
@@ -4049,7 +4291,7 @@ export class Orchestrator extends EventEmitter {
         fetchedAt: Date.now(),
       };
     } catch (e) {
-      this.claudeUpdate = { ...this.claudeUpdate, error: (e && e.message) || String(e) };
+      this.claudeUpdate = { ...this.claudeUpdate, error: errorMessage(e) };
     }
     this.emit('claude:updated', this.claudeUpdate);
     return this.claudeUpdate;
@@ -4060,7 +4302,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Which Claude Code version the sandbox image is built to install: settings'
-  // `claudeCodeVersion` (see settings.js), resolved from npm's `latest` the
+  // `claudeCodeVersion` (see settings.ts), resolved from npm's `latest` the
   // first time anything needs a version and then persisted — so every later
   // build reinstalls that same CLI instead of drifting with the registry, and
   // the version reaching the Containerfile is a real input the layer cache can
@@ -4103,7 +4345,7 @@ export class Orchestrator extends EventEmitter {
     try {
       latest = await fetchLatestClaudeVersion();
     } catch (e) {
-      this.claudeUpdate = { ...this.claudeUpdate, error: (e && e.message) || String(e) };
+      this.claudeUpdate = { ...this.claudeUpdate, error: errorMessage(e) };
       this.emit('claude:updated', this.claudeUpdate);
       return this.claudeUpdate;
     }
@@ -4124,7 +4366,9 @@ export class Orchestrator extends EventEmitter {
   // default. Empty when none. A 'login' account never runs a task (see
   // beginLogin) — its broader-than-inference scope has no business inside a
   // sandboxed container, so it's skipped here even if explicitly selected.
-  tokenForTask(task) {
+  // Only the account the request names is read, so this takes just that — a
+  // caller with a whole row can still pass it.
+  tokenForTask(task: Pick<TaskRow, 'account_id'> | null | undefined) {
     if (task && task.account_id) {
       const a = this.accounts.find((x) => x.id === task.account_id);
       if (a && isRunnable(a)) return a.token;
@@ -4136,9 +4380,12 @@ export class Orchestrator extends EventEmitter {
 
   // The runnable account a task without one of its own runs under — the human's
   // pick (setDefaultAccount) or the first runnable one. Undefined when none.
-  defaultAccount() {
+  // Which account a task runs under when it names none. Always a setup-token
+  // one: defaultAccountId picks among the runnable accounts, and a login
+  // account is never runnable (accounts.ts).
+  defaultAccount(): SetupTokenAccount | undefined {
     const id = defaultAccountId(this.accounts);
-    return this.accounts.find((a) => a.id === id);
+    return this.accounts.find((a): a is SetupTokenAccount => a.id === id && isRunnable(a));
   }
 
   // Backward-compatible single-token status (App's "no token → tasks can't
@@ -4149,10 +4396,14 @@ export class Orchestrator extends EventEmitter {
     const a = this.defaultAccount();
     if (!a) return { present: false };
     const p = publicAccount(a);
+    // Only a setup-token account has a shape to report; the default account is
+    // always one of those (accounts.ts's defaultAccountId picks among runnable
+    // accounts, and a login account is never runnable).
+    if (p.type !== 'setup-token') return { present: false };
     return { present: true, validPrefix: p.validPrefix, prefix: p.prefix, length: p.length, savedAt: p.savedAt };
   }
 
-  addAccount({ label, token }) {
+  addAccount({ label, token }: { label: string; token: string }) {
     const v = validateToken(token);
     if (!v.ok) throw new Error(v.error);
     const acct = {
@@ -4166,7 +4417,7 @@ export class Orchestrator extends EventEmitter {
     return this.listAccounts();
   }
 
-  removeAccount({ id }) {
+  removeAccount({ id }: { id: string }) {
     this.accounts = this.accounts.filter((a) => a.id !== id);
     this.persistAccounts();
     return this.listAccounts();
@@ -4174,7 +4425,7 @@ export class Orchestrator extends EventEmitter {
 
   // Rename an account (either kind). The label is all that changes — tasks
   // reference accounts by id, so nothing that picked this one is disturbed.
-  renameAccount({ id, label }) {
+  renameAccount({ id, label }: { id: string; label: string }) {
     const a = this.accounts.find((x) => x.id === id);
     if (!a) throw new Error(`no such account: ${id}`);
     a.label = String(label || '').trim() || 'Untitled';
@@ -4185,7 +4436,7 @@ export class Orchestrator extends EventEmitter {
   // Pick which account tasks run under when they name none. Only a runnable
   // (setup-token) account can be it — a 'login' account can't run a task at
   // all, so offering it as the fallback would be a silently-overridden choice.
-  setDefaultAccount({ id }) {
+  setDefaultAccount({ id }: { id: string }) {
     const target = this.accounts.find((x) => x.id === id);
     if (!target) throw new Error(`no such account: ${id}`);
     if (!isRunnable(target)) throw new Error('a full-login account cannot run tasks');
@@ -4199,7 +4450,7 @@ export class Orchestrator extends EventEmitter {
 
   // Save a token the user pasted (paste fallback of the hybrid flow), as a new
   // labelled account.
-  saveToken({ token, label }) {
+  saveToken({ token, label }: { token: string; label: string }) {
     this.addAccount({ label, token });
     return this.getTokenStatus();
   }
@@ -4209,9 +4460,9 @@ export class Orchestrator extends EventEmitter {
   // Emits 'token:setup' events; on success saves the scraped token as a new
   // account under `label`. If no token is scraped, emits phase 'failed' so the
   // UI can show the paste fallback.
-  beginTokenSetup({ label } = {}) {
+  beginTokenSetup({ label = '' }: { label?: string } = {}) {
     if (this.tokenSetupProc) return { started: false, reason: 'already running' };
-    const emit = (phase, extra = {}) => this.emit('token:setup', { phase, ...extra });
+    const emit = (phase: string, extra: any = {}) => this.emit('token:setup', { phase, ...extra });
     let buf = '';
     let urlSent = false;
 
@@ -4219,7 +4470,7 @@ export class Orchestrator extends EventEmitter {
     this.tokenSetupProc = proc;
     emit('started');
 
-    const onChunk = (d) => {
+    const onChunk = (d: string) => {
       // An ANSI TUI redraws itself for as long as the human takes to finish in
       // the browser, so this stream has no natural end: keep only the tail the
       // scrapers actually read (the URL is matched as it arrives, the token is
@@ -4245,7 +4496,7 @@ export class Orchestrator extends EventEmitter {
           this.addAccount({ label, token });
           emit('done', { status: this.getTokenStatus() });
         } catch (e) {
-          emit('failed', { error: String(e && e.message ? e.message : e) });
+          emit('failed', { error: errorMessage(e) });
         }
       } else {
         emit('failed', { error: 'could not read token from setup output — paste it instead' });
@@ -4279,12 +4530,12 @@ export class Orchestrator extends EventEmitter {
   // the resulting {accessToken, refreshToken, expiresAt, scopes} straight out
   // of the scratch dir's .credentials.json (the same file+shape `claude auth
   // login` itself writes, under its `claudeAiOauth` key) and saves it as a new
-  // 'login'-type account (accounts.js) — claude-usage.js's refreshLogin() keeps it
+  // 'login'-type account (accounts.ts) — claude-usage.ts's refreshLogin() keeps it
   // alive going forward without ever spawning the CLI again. Emits
   // 'login:setup' events mirroring token:setup's phases.
-  beginLogin({ label } = {}) {
+  beginLogin({ label }: { label?: string } = {}) {
     if (this.loginProc) return { started: false, reason: 'already running' };
-    const emit = (phase, extra = {}) => this.emit('login:setup', { phase, ...extra });
+    const emit = (phase: string, extra: any = {}) => this.emit('login:setup', { phase, ...extra });
     const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-login-'));
     const cleanup = () => {
       try {
@@ -4303,7 +4554,7 @@ export class Orchestrator extends EventEmitter {
     this.loginProc = proc;
     emit('started');
 
-    const onChunk = (d) => {
+    const onChunk = (d: string) => {
       // An ANSI TUI redraws itself for as long as the human takes to finish in
       // the browser, so this stream has no natural end: keep only the tail the
       // scrapers actually read (the URL is matched as it arrives, the token is
@@ -4321,7 +4572,7 @@ export class Orchestrator extends EventEmitter {
     proc.stdout.on('data', onChunk);
     proc.stderr.on('data', onChunk);
 
-    const finish = (code) => {
+    const finish = (code: number | null) => {
       this.loginProc = null;
       try {
         if (code !== 0) throw new Error(`login exited with code ${code}`);
@@ -4330,7 +4581,7 @@ export class Orchestrator extends EventEmitter {
         if (!creds || !creds.accessToken || !creds.refreshToken || !creds.expiresAt) {
           throw new Error('no credentials written — login did not complete');
         }
-        const acct = {
+        const acct: LoginAccount = {
           id: newAccountId(),
           label: String(label || '').trim() || 'Untitled',
           type: 'login',
@@ -4345,7 +4596,7 @@ export class Orchestrator extends EventEmitter {
         this.persistAccounts();
         emit('done', { status: publicAccount(acct) });
       } catch (e) {
-        emit('failed', { error: String(e && e.message ? e.message : e) });
+        emit('failed', { error: errorMessage(e) });
       } finally {
         cleanup();
       }
@@ -4369,12 +4620,12 @@ export class Orchestrator extends EventEmitter {
   // ---- scheduler -----------------------------------------------------------
 
   runningCount() {
-    return this.db.prepare(`SELECT COUNT(*) n FROM task WHERE run_state='running'`).get().n;
+    return this.db.prepare<{ n: number }>(`SELECT COUNT(*) n FROM task WHERE run_state='running'`).get()!.n;
   }
 
   nextQueuedTurn() {
     return this.db
-      .prepare(
+      .prepare<TurnRow>(
         // An ABANDONED task keeps its queued turn (Unabandon ticks again) but
         // must never be picked up while abandoned — its container is stopped.
         `SELECT tn.* FROM turn tn JOIN task tk ON tk.id = tn.task_id
@@ -4389,7 +4640,7 @@ export class Orchestrator extends EventEmitter {
   // scheduler can replay its still-queued turn.
   unblockElapsed() {
     const rows = this.db
-      .prepare(`SELECT id FROM task WHERE run_state='blocked' AND blocked_until <= ?`)
+      .prepare<Pick<TaskRow, 'id'>>(`SELECT id FROM task WHERE run_state='blocked' AND blocked_until <= ?`)
       .all(now());
     for (const { id } of rows) {
       this.updateTask(id, { run_state: 'idle', blocked_until: null, error: null });
@@ -4410,8 +4661,8 @@ export class Orchestrator extends EventEmitter {
 
   // ---- turn execution ------------------------------------------------------
 
-  async runTurn(turn) {
-    const task = this.getTask(turn.task_id);
+  async runTurn(turn: TurnRow) {
+    const task = this.requireTask(turn.task_id);
     this.updateTurn(turn.id, { status: 'running', started_at: now() });
     this.updateTask(task.id, {
       // A side-question turn leaves the lifecycle alone (no entry in
@@ -4423,8 +4674,8 @@ export class Orchestrator extends EventEmitter {
     this.emitTask(task.id);
 
     try {
-      await this.ensureContainer(this.getTask(task.id));
-      const t = this.getTask(task.id);
+      const container = await this.ensureContainer(this.requireTask(task.id));
+      const t = this.requireTask(task.id);
       const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
       this.writeTurnMode(t, turn);
       this.writeRequestIndex(t);
@@ -4441,8 +4692,8 @@ export class Orchestrator extends EventEmitter {
       // — a prompt embedding an inline screenshot (base64 data URI) can run past
       // the kernel's argv size limit and fail the spawn with E2BIG. `-i` keeps
       // stdin attached through podman exec so that pipe reaches the container.
-      const claudeArgs = (resume) => [
-        'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', t.container,
+      const claudeArgs = (resume: boolean) => [
+        'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', container,
         'claude', '-p',
         ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
         ...claudeModelArgs(t.model),
@@ -4456,14 +4707,14 @@ export class Orchestrator extends EventEmitter {
       // stream distilled activity to the UI as the agent works; host-stamp each
       // event and persist it so timestamps survive reloads/backfill.
       const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
-      // The distiller's state for this turn (activity.js): what pairs a **visual
+      // The distiller's state for this turn (activity.ts): what pairs a **visual
       // image read**'s two halves, and where the picture it carries is kept. The
       // bytes arrive in the stream itself — nothing is copied out of the
       // container for this — and they are kept in this task's own workspace, so
-      // they last exactly as long as the feed that shows them (attachments.js's
+      // they last exactly as long as the feed that shows them (attachments.ts's
       // storeActivityImage).
       const distill = distillCtx({
-        saveImage: (data, mediaType) =>
+        saveImage: (data: string, mediaType) =>
           storeActivityImage(data, mediaType, t.workspace_dir, t.id),
       });
 
@@ -4474,7 +4725,7 @@ export class Orchestrator extends EventEmitter {
       let session = this.liveSessions.get(task.id);
       if (session && !session.alive) {
         this.liveSessions.delete(task.id);
-        session = null;
+        session = undefined;
       }
 
       // Live token/cost accounting, updated as the turn streams. Claude emits
@@ -4496,8 +4747,8 @@ export class Orchestrator extends EventEmitter {
       // current context length (sessionContext above), so it's assigned rather
       // than accumulated, and only on the task — the Claude Code session spans
       // every turn of the task, so there's no per-turn version of it.
-      const countedMsgs = new Set();
-      const addUsage = (usage, cost, context = null) => {
+      const countedMsgs = new Set<string>();
+      const addUsage = (usage: Record<string, number>, cost: number, context: number | null = null) => {
         const input = usage.input_tokens || 0;
         const output = usage.output_tokens || 0;
         const cacheCreation = usage.cache_creation_input_tokens || 0;
@@ -4516,7 +4767,7 @@ export class Orchestrator extends EventEmitter {
           cost_usd: (cur.cost_usd || 0) + cost,
         });
         const curTurn = this.db
-          .prepare(
+          .prepare<Pick<TurnRow, 'tokens_used' | 'cache_read_tokens' | 'input_tokens' | 'output_tokens' | 'cache_creation_tokens' | 'cost_usd'>>(
             `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd
              FROM turn WHERE id=?`,
           )
@@ -4533,8 +4784,8 @@ export class Orchestrator extends EventEmitter {
       };
 
       let engaged = false;
-      const onLine = (line) => {
-        let ev;
+      const onLine = (line: string) => {
+        let ev: UsageEvent;
         try {
           ev = JSON.parse(line);
         } catch {
@@ -4554,7 +4805,7 @@ export class Orchestrator extends EventEmitter {
           // Which model Claude Code actually resolved this session to — the task
           // only carries an alias ('opus'), and the exact version is what the
           // commit trailer must name (recordModelInfo).
-          this.recordModelInfo(this.getTask(task.id), ev.model);
+          this.recordModelInfo(this.requireTask(task.id), ev.model);
         }
         if (ev.type === 'assistant' && ev.message?.id && !countedMsgs.has(ev.message.id)) {
           countedMsgs.add(ev.message.id);
@@ -4593,7 +4844,7 @@ export class Orchestrator extends EventEmitter {
       // to the model materializes those as real files under the
       // now-guaranteed-to-exist clone, so it isn't handed a dead `attachment://`
       // URL, nor forced to read a screenshot back out of its own base64
-      // (attachments.js's mountEmbeddedAttachments).
+      // (attachments.ts's mountEmbeddedAttachments).
       let promptForStdin = mountEmbeddedAttachments(
         turn.prompt,
         this.cloneRepoDir(t),
@@ -4622,15 +4873,15 @@ export class Orchestrator extends EventEmitter {
         // one; session_id is unique per task/container, so pkill can only match
         // this task's own orphan (exit 1 = nothing to kill, the normal case).
         if (!session || !session.alive) {
-          await run(['exec', t.container, 'pkill', '-f', t.session_id]);
+          await run(['exec', container, 'pkill', '-f', t.session_id]);
           for (
             let i = 0;
-            i < 20 && (await run(['exec', t.container, 'pgrep', '-f', t.session_id])).code === 0;
+            i < 20 && (await run(['exec', container, 'pgrep', '-f', t.session_id])).code === 0;
             i++
           ) {
             await sleep(TERMINAL_SIGNAL_GRACE_MS / 20);
           }
-          await run(['exec', t.container, 'pkill', '-9', '-f', t.session_id]);
+          await run(['exec', container, 'pkill', '-9', '-f', t.session_id]);
           session = new ClaudeSession(spawnPodman(claudeArgs(!!t.session_started)));
           this.liveSessions.set(task.id, session);
         }
@@ -4644,7 +4895,7 @@ export class Orchestrator extends EventEmitter {
           this.updateTask(task.id, { session_started: 1 });
           t.session_started = 1;
           this.killSession(task.id);
-          session = null;
+          session = undefined;
           continue;
         }
         // Any process that emitted a line established the on-disk session; a
@@ -4674,7 +4925,7 @@ export class Orchestrator extends EventEmitter {
         const sawTerminal =
           turn.reason === 'side_question'
             ? !!this.db
-                .prepare(`SELECT 1 FROM side_message WHERE turn_id=? AND author='agent'`)
+                .prepare<{ 1: number }>(`SELECT 1 FROM side_message WHERE turn_id=? AND author='agent'`)
                 .get(turn.id)
             : ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
         // Classify off the in-memory result event (present on a normal turn end
@@ -4742,7 +4993,7 @@ export class Orchestrator extends EventEmitter {
       if (fresh) {
         // don't clobber a 'blocked' run_state set by rate-limit classification.
         if (fresh.run_state === 'running') this.updateTask(task.id, { run_state: 'idle', phase: null });
-        const t2 = this.getTask(task.id);
+        const t2 = this.requireTask(task.id);
         // Freeze the container between turns while idle/blocked (releases the
         // slot). How we freeze depends on whether the task's long-lived claude
         // process survived: if it did (the normal AWAITING_REVIEW/CLARIFYING
@@ -4795,7 +5046,7 @@ export class Orchestrator extends EventEmitter {
   // Best-effort: the gate is a courtesy that lets the agent correct itself
   // inside its turn, not the guarantee. The host enforces the same rule when
   // signals land (applySignal), so a missing file only costs the nicer error.
-  writeTurnMode(task, turn) {
+  writeTurnMode(task: TaskRow, turn: TurnRow) {
     try {
       const dir = path.join(task.workspace_dir, 'repo', '.agent');
       fs.mkdirSync(dir, { recursive: true });
@@ -4825,7 +5076,7 @@ export class Orchestrator extends EventEmitter {
   //
   // Best effort on the file: not writing it only costs the trailer (the hook
   // leaves the message as the agent wrote it), never the turn.
-  recordModelInfo(task, modelId) {
+  recordModelInfo(task: TaskRow, modelId: string) {
     const name = modelDisplayName(modelId);
     if (!task || !name) return;
     if (task.resolved_model !== modelId) {
@@ -4846,7 +5097,7 @@ export class Orchestrator extends EventEmitter {
 
   // Drop this project's request index next to the signal channel, so the
   // in-container `find_requests` tool can search the project's *other* requests
-  // (mcp-contract.md §4.7, src/request-index.js). Written per turn for the same
+  // (mcp-contract.md §4.7, src/request-index.ts). Written per turn for the same
   // reason turn.json is: the MCP server is spawned once with the long-lived
   // `claude` process, so anything it must read fresh has to arrive as a file on
   // the bind mount rather than as env.
@@ -4857,7 +5108,7 @@ export class Orchestrator extends EventEmitter {
   //
   // Best-effort: an unwritable/unbuildable index costs the agent a lookup, never
   // the turn.
-  writeRequestIndex(task) {
+  writeRequestIndex(task: TaskRow) {
     const file = path.join(task.workspace_dir, 'repo', '.agent', 'requests.json');
     try {
       const project = this.getProject(task.project_id);
@@ -4866,16 +5117,16 @@ export class Orchestrator extends EventEmitter {
         return;
       }
       const tasks = this.db
-        .prepare(`SELECT * FROM task WHERE project_id=? ORDER BY created_at DESC`)
+        .prepare<TaskRow>(`SELECT * FROM task WHERE project_id=? ORDER BY created_at DESC`)
         .all(task.project_id);
-      const lastSubmission = this.db.prepare(
+      const lastSubmission = this.db.prepare<Pick<MessageRow, 'body'>>(
         `SELECT body FROM message WHERE task_id=? AND kind='submission' ORDER BY created_at DESC LIMIT 1`,
       );
       const index = buildRequestIndex({
         tasks,
         projectId: task.project_id,
         selfId: task.id,
-        summaryFor: (id) => lastSubmission.get(id)?.body || '',
+        summaryFor: (id: string) => lastSubmission.get(id)?.body || '',
         commitsInRange: this.baseCommitRanger(task),
       });
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -4887,7 +5138,7 @@ export class Orchestrator extends EventEmitter {
 
   // The base branch's FIRST-PARENT commits, newest first, plus the positions to
   // slice it by — from ONE `git log` of the host repo rather than a `rev-list`
-  // per request. Merge-to-base always fast-forwards (git.js's mergeToBase), so a
+  // per request. Merge-to-base always fast-forwards (git.ts's mergeToBase), so a
   // request that landed that way *is* a contiguous slice of this line, between
   // the base it was merged onto (adopted_base_sha) and the tip it left behind
   // (adopted_sha) — which is what turns "which request produced this commit?"
@@ -4904,7 +5155,7 @@ export class Orchestrator extends EventEmitter {
   // — one `rev-parse` per call, a fresh walk only when the branch has moved.
   // `pos7` is the same order keyed by 7-char prefix, since an abbreviated sha is
   // how a commit is written in prose (see resolveRequestRefs).
-  baseCommitIndex(hostRepo, base) {
+  baseCommitIndex(hostRepo: string, base: string) {
     const tip = git(hostRepo, ['rev-parse', '--verify', '--quiet', base]).out;
     if (!tip) return null;
     const key = `${hostRepo}\u001f${base}`;
@@ -4925,15 +5176,15 @@ export class Orchestrator extends EventEmitter {
 
   // `(baseSha, tipSha) -> [shas]` over that history, or null when either end
   // isn't on the branch (a request adopted to a side branch, or merged back when
-  // the base was some other branch) — request-index.js then falls back to the
+  // the base was some other branch) — request-index.ts then falls back to the
   // recorded tip.
-  baseCommitRanger(task) {
+  baseCommitRanger(task: TaskRow): ((from: string | null, to: string) => string[]) | undefined {
     const index = this.baseCommitIndex(this.hostRepoDir(task), task.base_branch);
-    if (!index) return null;
-    return (baseSha, tipSha) => {
+    if (!index) return undefined;
+    return (baseSha: string | null, tipSha: string) => {
       const a = index.pos.get(tipSha);
-      const b = index.pos.get(baseSha);
-      return a === undefined || b === undefined || b < a ? null : index.order.slice(a, b);
+      const b = baseSha == null ? undefined : index.pos.get(baseSha);
+      return a === undefined || b === undefined || b < a ? [] : index.order.slice(a, b);
     };
   }
 
@@ -4954,8 +5205,8 @@ export class Orchestrator extends EventEmitter {
   //   3. any other commit on a base branch, by finding the request whose merged
   //      range covers it — which is what makes a sha pasted out of `git log`
   //      resolve, not just the one commit a request happened to end at.
-  resolveRequestRefs(tokens) {
-    const out = {};
+  resolveRequestRefs(tokens: string[]) {
+    const out: any = {};
     const want = [
       ...new Set(
         (Array.isArray(tokens) ? tokens : [])
@@ -4970,9 +5221,9 @@ export class Orchestrator extends EventEmitter {
     // request text with the human's pasted screenshots inline — once per token:
     // 50ms a token measured against a real 47 MB database, against ~2ms for this
     // whole read. A DRAFT has never been sent to an agent and has no work behind
-    // it, so it is no more referenceable than it is findable (request-index.js).
+    // it, so it is no more referenceable than it is findable (request-index.ts).
     const rows = this.db
-      .prepare(`SELECT id, adopted_sha, head_commit FROM task WHERE lifecycle<>'DRAFT'`)
+      .prepare<Pick<TaskRow, 'id' | 'adopted_sha' | 'head_commit'>>(`SELECT id, adopted_sha, head_commit FROM task WHERE lifecycle<>'DRAFT'`)
       .all();
     const unresolved = [];
     for (const token of want) {
@@ -4989,12 +5240,12 @@ export class Orchestrator extends EventEmitter {
       );
       if (tips.length === 1) {
         const tip = [tips[0].adopted_sha, tips[0].head_commit].find((s) => s?.startsWith(token));
-        out[token] = this.requestRefCard(tips[0].id, { matched: 'commit', commit: tip });
+        out[token] = this.requestRefCard(tips[0].id, { matched: 'commit', commit: tip ?? undefined });
         continue;
       }
       if (!tips.length) unresolved.push(token);
     }
-    for (const [token, hit] of Object.entries(this.requestsForCommits(unresolved))) {
+    for (const [token, hit] of Object.entries<any>(this.requestsForCommits(unresolved))) {
       out[token] = this.requestRefCard(hit.taskId, { matched: 'commit', commit: hit.commit });
     }
     return out;
@@ -5009,11 +5260,11 @@ export class Orchestrator extends EventEmitter {
   // (repo, branch) pair costs a `git rev-parse` to revalidate its cached walk —
   // per commit that turned a message full of shas into a subprocess per sha
   // (measured 1.5s for 32 of them; this is one round of git for all of them).
-  requestsForCommits(prefixes) {
-    const found = {};
+  requestsForCommits(prefixes: string[]) {
+    const found: any = {};
     if (!prefixes.length) return found;
     const branches = this.db
-      .prepare(
+      .prepare<Pick<TaskRow, 'host_gitdir' | 'base_branch'>>(
         `SELECT DISTINCT host_gitdir, base_branch FROM task
           WHERE adopted_sha IS NOT NULL AND adopted_base_sha IS NOT NULL`,
       )
@@ -5030,7 +5281,7 @@ export class Orchestrator extends EventEmitter {
       }
       if (!index) continue;
       const candidates = this.db
-        .prepare(
+        .prepare<Pick<TaskRow, 'id' | 'adopted_sha' | 'adopted_base_sha'>>(
           `SELECT id, adopted_sha, adopted_base_sha FROM task
             WHERE host_gitdir=? AND base_branch=?
               AND adopted_sha IS NOT NULL AND adopted_base_sha IS NOT NULL`,
@@ -5062,9 +5313,10 @@ export class Orchestrator extends EventEmitter {
   //
   // Read by id, and by column: request_text is the widest column in the table,
   // and this is the one row that actually needs it (see resolveRequestRefs).
-  requestRefCard(taskId, extra) {
+  // How the reference was resolved, which is what the card says under the title.
+  requestRefCard(taskId: string, extra: { matched: 'id' | 'commit'; commit?: string }) {
     const task = this.db
-      .prepare(
+      .prepare<Pick<TaskRow, 'id' | 'title' | 'lifecycle' | 'base_branch' | 'adopted_branch' | 'project_id' | 'request_text' | 'created_at' | 'updated_at'>>(
         `SELECT id, title, lifecycle, base_branch, adopted_branch, project_id,
                 request_text, created_at, updated_at
            FROM task WHERE id=?`,
@@ -5087,9 +5339,9 @@ export class Orchestrator extends EventEmitter {
 
   // The reason of the turn currently executing for this task, or null. Used to
   // reject a terminal signal that doesn't belong to the running turn.
-  runningTurnReason(taskId) {
+  runningTurnReason(taskId: string) {
     const t = this.db
-      .prepare(`SELECT reason FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`)
+      .prepare<Pick<TurnRow, 'reason'>>(`SELECT reason FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`)
       .get(taskId);
     return t ? t.reason : null;
   }
@@ -5102,7 +5354,7 @@ export class Orchestrator extends EventEmitter {
   // A turn whose task is being deleted fails no request either: the process died
   // because deleteTask killed it, and the row it would mark FAILED is about to be
   // erased — so nothing may touch the task (see `this.deleting`).
-  failTurn(taskId, turn, why) {
+  failTurn(taskId: string, turn: Pick<TurnRow, 'id' | 'reason'>, why: string) {
     this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
     if (this.deleting.has(taskId)) return;
     if (turn.reason === 'side_question') {
@@ -5119,7 +5371,7 @@ export class Orchestrator extends EventEmitter {
   // fresh one and resumes from the on-disk session (--resume). Used wherever the
   // warm session can't be safely reused: a failed/rate-limited turn (a retry
   // would re-send the same message into a still-live transcript), or teardown.
-  killSession(taskId) {
+  killSession(taskId: string) {
     const s = this.liveSessions.get(taskId);
     if (s) s.kill('SIGKILL');
     this.liveSessions.delete(taskId);
@@ -5132,7 +5384,7 @@ export class Orchestrator extends EventEmitter {
   // survives for the next turn); a SIGKILL backstop bounds a runaway agent that
   // ignores the interrupt (dropping the session — the next turn resumes). No-op
   // if no turn is in flight. See ClaudeSession.scheduleTurnEnd.
-  endTurnSoon(taskId) {
+  endTurnSoon(taskId: string) {
     const s = this.liveSessions.get(taskId);
     if (s?.alive) s.scheduleTurnEnd(TERMINAL_SIGNAL_GRACE_MS);
   }
@@ -5141,10 +5393,10 @@ export class Orchestrator extends EventEmitter {
   // limit") — {resetAt, message} — or not (null). The turn hands us the result
   // event in memory (ClaudeSession tracks the last one seen), so there's no log
   // re-read and no flush race.
-  rateLimitFromResult(ev) {
+  rateLimitFromResult(ev: StreamEvent) {
     if (!ev || ev.type !== 'result') return null;
     const msg = String(ev.result || '');
-    const isRl = ev.api_error_status === 429 || /limit/i.test(msg);
+    const isRl = (ev as { api_error_status?: number }).api_error_status === 429 || /limit/i.test(msg);
     if (!isRl) return null;
     // default backoff 15 min; try to honor an explicit reset time in the msg.
     let resetAt = now() + 15 * 60 * 1000;
@@ -5157,7 +5409,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // "resets 4:30pm (UTC)" -> epoch ms (next occurrence of that UTC wall-clock).
-  parseResetClock([, hh, mm, ap]) {
+  parseResetClock([, hh, mm, ap]: any[]) {
     let h = Number(hh);
     const min = Number(mm);
     if (ap) {
@@ -5179,7 +5431,7 @@ export class Orchestrator extends EventEmitter {
   // base+i. Idempotent: a task that already has a base keeps it (so a recreated
   // container re-binds the exact same host ports). A block is released back to
   // the pool by destroyTask (host_port_base → null) when the container is gone.
-  allocateHostPortBase(task) {
+  allocateHostPortBase(task: TaskRow) {
     if (task.host_port_base != null) return task.host_port_base;
     const range = this.config.previewPortMax - this.config.previewPortMin + 1;
     const base = this.reserveHostPorts('task', task.id, range);
@@ -5187,7 +5439,7 @@ export class Orchestrator extends EventEmitter {
     return base;
   }
 
-  // The host-port pool itself, one row per reservation (db.js's `host_port`).
+  // The host-port pool itself, one row per reservation (db.ts's `host_port`).
   // Everything that publishes a container port to the host allocates from here —
   // a task's preview block and a Live Revision's single port — because they share
   // one range and neither can see the other's bookkeeping otherwise: a Live
@@ -5197,15 +5449,15 @@ export class Orchestrator extends EventEmitter {
   //
   // Idempotent per owner: an owner that already holds a block keeps it, so a
   // recreated container re-binds the exact same host ports.
-  reserveHostPorts(ownerKind, ownerKey, count) {
+  reserveHostPorts(ownerKind: PortOwnerKind, ownerKey: string, count: number) {
     const held = this.db
-      .prepare(`SELECT port FROM host_port WHERE owner_kind=? AND owner_key=?`)
+      .prepare<Pick<HostPortRow, 'port'>>(`SELECT port FROM host_port WHERE owner_kind=? AND owner_key=?`)
       .get(ownerKind, ownerKey);
     if (held) return held.port;
-    const used = this.db.prepare(`SELECT port, count FROM host_port`).all();
+    const used = this.db.prepare<Pick<HostPortRow, 'port' | 'count'>>(`SELECT port, count FROM host_port`).all();
     // A candidate collides if its [port, port+count) window touches a reserved
     // one's — robust for blocks of different widths sharing the range.
-    const collides = (p) => used.some((u) => p < u.port + u.count && u.port < p + count);
+    const collides = (p: number) => used.some((u) => p < u.port + u.count && u.port < p + count);
     let port = this.config.hostPreviewPortBase;
     while (collides(port)) port++;
     this.db
@@ -5215,7 +5467,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Release one owner's block, or (with no key) every block of that kind.
-  releaseHostPorts(ownerKind, ownerKey = null) {
+  releaseHostPorts(ownerKind: PortOwnerKind, ownerKey: string | null = null) {
     if (ownerKey == null) {
       this.db.prepare(`DELETE FROM host_port WHERE owner_kind=?`).run(ownerKind);
       return;
@@ -5223,7 +5475,9 @@ export class Orchestrator extends EventEmitter {
     this.db.prepare(`DELETE FROM host_port WHERE owner_kind=? AND owner_key=?`).run(ownerKind, ownerKey);
   }
 
-  async ensureContainer(task, { recreate = false } = {}) {
+  // Answers the container's name, which is what every caller actually wants —
+  // the row's own column is null until this has run once.
+  async ensureContainer(task: TaskRow, { recreate = false }: { recreate?: boolean } = {}): Promise<string> {
     const name = task.container || `greenhouse-${task.id}`;
     if (recreate && task.container) {
       // Tear the existing (unstartable) container down so the create branch
@@ -5277,7 +5531,7 @@ export class Orchestrator extends EventEmitter {
       // activity box is already showing (appendImageBuildLog). Cleared in the
       // `finally`, so the box goes away with the build — including when a broken
       // `.greenhouse/Containerfile` ends the turn here.
-      const onLog = (line) => this.appendImageBuildLog(task.id, line);
+      const onLog = (line: string) => this.appendImageBuildLog(task.id, line);
       let image = this.config.image;
       const hostRepoDir = this.hostRepoDir(task);
       try {
@@ -5303,10 +5557,10 @@ export class Orchestrator extends EventEmitter {
 
         // Projects can pre-install their own packages on top of the shared base
         // image via a `.greenhouse/Containerfile` — read from the BASE branch tip
-        // only (git.js's readProjectContainerfile), never the task branch, so the
+        // only (git.ts's readProjectContainerfile), never the task branch, so the
         // agent can't alter its own sandbox without a human merging the change
         // into base first, or from the project's developer-local overlay, which
-        // replaces the committed one outright (project-config.js) and is likewise
+        // replaces the committed one outright (project-config.ts) and is likewise
         // nothing the agent can reach. Falls back to the plain base image when
         // neither has one.
         // Alongside it goes the repo's own dependency manifests (same ref, same
@@ -5337,7 +5591,7 @@ export class Orchestrator extends EventEmitter {
       const envFile = path.join(task.workspace_dir, 'agent.env');
       fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${token}\n`, { mode: 0o600 });
       // Extra read-only context directories mounted under /context/<name>.
-      const ctxMounts = this.contextMounts(task).flatMap((m) => ['-v', `${m.host}:${m.dest}:ro`]);
+      const ctxMounts = this.contextMounts(task).flatMap((m: { host: string; dest: string }) => ['-v', `${m.host}:${m.dest}:ro`]);
       // Developer-local Claude Code auto-memory (design/configuration.md §5/§7
       // Phase 1), gated per-project. HOME (/workspace/.home) and the clone's
       // path (/workspace/repo) are both fixed for every task, so Claude Code's
@@ -5464,8 +5718,8 @@ export class Orchestrator extends EventEmitter {
     // otherwise a terminal signal a prior process appended but never ingested
     // is lost and the submitted work strands in FAILED (see SignalWatcher.watch).
     const applied = this.db
-      .prepare(`SELECT COUNT(*) AS c FROM signal WHERE task_id=?`)
-      .get(task.id).c;
+      .prepare<{ c: number }>(`SELECT COUNT(*) AS c FROM signal WHERE task_id=?`)
+      .get(task.id)!.c;
     this.watcher.watch(
       task.id,
       path.join(task.workspace_dir, 'repo', '.agent', 'signals.jsonl'),
@@ -5501,12 +5755,16 @@ export class Orchestrator extends EventEmitter {
       if (code === 0) break;
       await sleep(500);
     }
+    return name;
   }
 
   // ---- signal → state transition (mcp-contract.md §6) ----------------------
 
-  applySignal(taskId, signal) {
-    const payload = signal.payload || {};
+  applySignal(taskId: string, signal: Signal) {
+    // The attachment pass reads one named free-text field per tool, and each
+    // handler below reads its own; both go through the payload as a plain bag
+    // of fields, which is what the discriminated union is narrowed *from*.
+    const payload = (signal.payload || {}) as Record<string, any>;
     const attachmentField = ATTACHMENT_FIELDS[signal.type];
     if (attachmentField && typeof payload[attachmentField] === 'string') {
       const task = this.getTask(taskId);
@@ -5522,7 +5780,7 @@ export class Orchestrator extends EventEmitter {
           // A doc reference reads its target live via readCodebaseFile, keyed
           // by (projectId, commit) — this pulls that commit's objects into the
           // host repo the first time one is actually referenced (see
-          // preserveTaskRevision in git.js), so the reference stays resolvable
+          // preserveTaskRevision in git.ts), so the reference stays resolvable
           // long after the clone that produced it is gone. Lazy + memoized:
           // only paid for a message that actually contains a doc reference,
           // and only once no matter how many it contains.
@@ -5557,7 +5815,7 @@ export class Orchestrator extends EventEmitter {
     // a side-question turn ends, so it can't end a work turn (which would cut
     // that turn short and strand its actual work).
     if (TERMINAL_TOOLS.has(signal.type)) {
-      const allowed = TURN_TERMINAL_TOOLS[this.runningTurnReason(taskId)];
+      const allowed = TURN_TERMINAL_TOOLS[this.runningTurnReason(taskId) as TurnReason];
       if (allowed && !allowed.has(signal.type)) return;
     }
     // Terminal signals (mcp-contract.md §2) end the turn. In the old model every
@@ -5588,7 +5846,7 @@ export class Orchestrator extends EventEmitter {
         // Resolve the branch tip from the clone ourselves rather than trusting
         // an agent-reported head_commit — the clone is the source of truth, and
         // the orchestrator derives the timeline changelog from it below.
-        const task = this.getTask(taskId);
+        const task = this.requireTask(taskId);
         const prevHead = task.head_commit || null;
         const repo = this.cloneRepoDir(task);
         let head = git(repo, ['rev-parse', '--verify', '--quiet', `task/${taskId}`]).out || null;
@@ -5613,7 +5871,7 @@ export class Orchestrator extends EventEmitter {
           const baseSha =
             resolveBaseTip(this.hostRepoDir(task), repo, task.base_branch) ||
             resolveRef(repo, task.base_branch);
-          changelog = commitChangelog(repo, baseSha, prevHead, head);
+          if (baseSha && prevHead && head) changelog = commitChangelog(repo, baseSha, prevHead, head);
         } catch {
           /* leave changelog null */
         }
@@ -5680,7 +5938,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Host-side `git merge-tree` of the task branch onto the base (orchestrator.md §8).
-  // Resolves the base exactly the way the real merge (git.js's mergeToBase)
+  // Resolves the base exactly the way the real merge (git.ts's mergeToBase)
   // does — `rev-parse <base>` against the host repo directly — and pulls that
   // exact commit into the clone by SHA before diffing. This deliberately
   // avoids checking against the clone's own `origin/<base>`/local `<base>`
@@ -5688,8 +5946,8 @@ export class Orchestrator extends EventEmitter {
   // explicit refresh, so a base that has since moved (e.g. another task
   // merged into it) left this check reporting a false CLEAN right up until
   // the real merge hit the now-current, actually-conflicting tip.
-  recomputeMergeability(taskId) {
-    const task = this.getTask(taskId);
+  recomputeMergeability(taskId: string) {
+    const task = this.requireTask(taskId);
     let m = 'UNKNOWN';
     try {
       const hostRepo = this.hostRepoDir(task);
@@ -5708,8 +5966,8 @@ export class Orchestrator extends EventEmitter {
   // Persist an agent review-reply signal (mcp-contract.md §4.5) onto its
   // thread. Never touches thread.status — the agent only replies (or disputes);
   // only the human (setThreadStatus) can resolve a thread.
-  recordAgentReply(taskId, commentId, action, text) {
-    const th = this.db.prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(commentId, taskId);
+  recordAgentReply(taskId: string, commentId: string, action: 'reply' | 'dispute', text: string) {
+    const th = this.db.prepare<ThreadRow>(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(commentId, taskId);
     if (!th) return; // unknown comment_id — ignore rather than crash
     this.db
       .prepare(
@@ -5730,12 +5988,12 @@ export class Orchestrator extends EventEmitter {
   // server entirely). Previews are HTTP by contract (the URL is loaded in the
   // review iframe/browser), so send a minimal request and require at least one
   // byte back before declaring the port live.
-  waitForPort(hostPort, timeoutMs = 30000) {
+  waitForPort(hostPort: number, timeoutMs = 30000) {
     const deadline = now() + timeoutMs;
     const tryOnce = () =>
-      new Promise((resolve) => {
+      new Promise<any>((resolve) => {
         const sock = net.connect({ host: '127.0.0.1', port: hostPort });
-        const done = (ok) => {
+        const done = (ok: boolean) => {
           sock.destroy();
           resolve(ok);
         };
@@ -5760,7 +6018,7 @@ export class Orchestrator extends EventEmitter {
   // orchestrator server's stderr (inherited by the app's main process — see
   // orchestrator-client.ts), so a failed launch can be traced without a
   // debugger.
-  logPreview(taskId, msg) {
+  logPreview(taskId: string, msg: string) {
     process.stderr.write(`[preview ${taskId}] ${msg}\n`);
   }
 
@@ -5770,17 +6028,17 @@ export class Orchestrator extends EventEmitter {
   // the iframe/browser should load once the port answers. Idempotent-ish: if
   // the port is already live (a prior launch), it skips straight to returning
   // the URL. See design/live-preview.md.
-  async launchPreview({ taskId, previewId }) {
-    let task = this.getTask(taskId);
+  async launchPreview({ taskId, previewId }: { taskId: string; previewId: string }) {
+    let task = this.requireTask(taskId);
     if (!task) throw new Error('no such task');
     if (task.adopted_sha || ['ADOPTED', 'MERGED'].includes(task.lifecycle)) {
       throw new Error('the demo container was removed when this request was adopted/merged');
     }
-    const preview = this.db.prepare(`SELECT * FROM preview WHERE id=? AND task_id=?`).get(previewId, taskId);
+    const preview = this.db.prepare<PreviewRow>(`SELECT * FROM preview WHERE id=? AND task_id=?`).get(previewId, taskId);
     if (!preview) throw new Error('no such preview');
     if (!task.container) throw new Error('this request has no container yet');
 
-    const fail = (message) => {
+    const fail = (message: string) => {
       this.logPreview(taskId, `FAILED: ${message}`);
       return new Error(message);
     };
@@ -5831,10 +6089,10 @@ export class Orchestrator extends EventEmitter {
           await this.ensureContainer(task, { recreate: true });
         } catch (e) {
           throw fail(
-            `could not upgrade this request's older demo container: ${(e && e.message) || e}`,
+            `could not upgrade this request's older demo container: ${errorMessage(e)}`,
           );
         }
-        task = this.getTask(taskId);
+        task = this.requireTask(taskId);
         this.logPreview(taskId, `recreated with host_port_base=${task.host_port_base}`);
       } else {
         // Post-fix container: thaw with `podman start` — it re-binds the exact
@@ -5855,10 +6113,10 @@ export class Orchestrator extends EventEmitter {
           } catch (e) {
             throw fail(
               `could not start the demo container (podman: ${err || 'unknown error'}) ` +
-              `and recreating it failed: ${(e && e.message) || e}`,
+              `and recreating it failed: ${errorMessage(e)}`,
             );
           }
-          task = this.getTask(taskId);
+          task = this.requireTask(taskId);
           this.logPreview(taskId, 'recreated after failed thaw');
         } else {
           this.logPreview(taskId, 'thaw succeeded');
@@ -5868,7 +6126,11 @@ export class Orchestrator extends EventEmitter {
       this.logPreview(taskId, 'container already running — reusing');
     }
 
-    const hostPort = await publishedPort(task.container, preview.port);
+    // Every branch above either found the container running or brought it back,
+    // so the row's column is set by here; ensureContainer must NOT be called —
+    // it would create one, and a demo has nothing to serve from a fresh one.
+    const container = task.container!;
+    const hostPort = await publishedPort(container, preview.port);
     this.logPreview(taskId, `published host port for container port ${preview.port} = ${hostPort ?? 'none'}`);
     if (!hostPort) {
       throw fail(
@@ -5890,7 +6152,7 @@ export class Orchestrator extends EventEmitter {
     // bind 0.0.0.0:<port> itself (a localhost bind is unreachable via publish).
     this.logPreview(taskId, `starting server on container port ${preview.port} (detached)`);
     const { code: execCode, err: execErr } = await execDetached(
-      task.container, preview.command, { HOST: '0.0.0.0', PORT: String(preview.port) },
+      container, preview.command, { HOST: '0.0.0.0', PORT: String(preview.port) },
     );
     if (execCode !== 0) {
       this.logPreview(taskId, `execDetached exited ${execCode}${execErr ? `: ${execErr}` : ''}`);
@@ -5914,7 +6176,7 @@ export class Orchestrator extends EventEmitter {
   // closes it (closePreview → stopPreview, which stops the container and so
   // does the container idle-stop's job for it), and the container's own clock
   // restarts at the end of the next turn.
-  previewLaunched(taskId, previewId, url) {
+  previewLaunched(taskId: string, previewId: string, url: string) {
     this.emit('preview:launched', { taskId, previewId, url });
     this.clearPreviewIdleStop(taskId);
     this.clearContainerIdleStop(taskId);
@@ -5926,7 +6188,7 @@ export class Orchestrator extends EventEmitter {
   // round thaws cleanly. There's no human-triggered "Stop" anymore (see
   // design/live-preview.md) — this only fires from the idle timer, Adopt/Merge,
   // or the next turn's freeze.
-  async stopPreview({ taskId }) {
+  async stopPreview({ taskId }: { taskId: string }) {
     this.clearPreviewIdleStop(taskId);
     const task = this.getTask(taskId);
     if (!task || !task.container) return { stopped: false };
@@ -5943,7 +6205,7 @@ export class Orchestrator extends EventEmitter {
   // it fires clears the timer (see launchPreview) rather than resetting it,
   // since at that point the demo is being watched again, not merely "still
   // alive".
-  closePreview({ taskId }) {
+  closePreview({ taskId }: { taskId: string }) {
     this.clearPreviewIdleStop(taskId);
     const timer = setTimeout(() => {
       this.previewIdleTimers.delete(taskId);
@@ -5952,7 +6214,7 @@ export class Orchestrator extends EventEmitter {
     this.previewIdleTimers.set(taskId, timer);
   }
 
-  clearPreviewIdleStop(taskId) {
+  clearPreviewIdleStop(taskId: string) {
     const timer = this.previewIdleTimers.get(taskId);
     if (timer) clearTimeout(timer);
     this.previewIdleTimers.delete(taskId);
@@ -5964,16 +6226,16 @@ export class Orchestrator extends EventEmitter {
   // a Live Revision is the whole revision, built from a Containerfile the
   // *project* commits and served on one port, launched by a human from any of the
   // three surfaces that show a revision. Everything specific to that lives in
-  // live-revision.js — this is the resolution of "which revision" and the settings
+  // live-revision.ts — this is the resolution of "which revision" and the settings
   // that bound its container and its image.
 
   // Take a live-revision source apart, once, and hand back the revision it names
   // plus the reservations and overlay a launch needs (LIVE_REVISION_SOURCE_KINDS).
-  resolveLiveRevisionSource(source) {
-    const s = source || {};
-    const make = LIVE_REVISION_SOURCE_KINDS[s.kind];
+  resolveLiveRevisionSource(source: CodeSource) {
+    const s = source || ({} as CodeSource);
+    const make = LIVE_REVISION_SOURCE_KINDS[s.kind as keyof typeof LIVE_REVISION_SOURCE_KINDS];
     if (!make) throw new Error(`unknown live revision source: ${s.kind || JSON.stringify(source)}`);
-    const src = make(this, s);
+    const src = make(this, s as never);
     return { ...src, overlayDir: this.projectConfigOverlayDir(src.projectId) };
   }
 
@@ -5981,10 +6243,10 @@ export class Orchestrator extends EventEmitter {
   // call per (source, revision): a `git cat-file` for the committed Containerfile
   // and a stat for the overlay's. `local` is what puts "this came from your local
   // configuration" in the button's tooltip (decision 1).
-  liveRevisionAvailability(source) {
+  liveRevisionAvailability(source: CodeSource): LiveRevisionAvailability {
     const src = this.resolveLiveRevisionSource(source);
     if (src.reason) return { key: src.key, available: false, reason: src.reason };
-    const found = resolveLiveRevisionContainerfile(src.repoDir, src.sha, src.overlayDir);
+    const found = src.sha ? resolveLiveRevisionContainerfile(src.repoDir, src.sha, src.overlayDir) : null;
     return {
       key: src.key,
       available: !!found,
@@ -5998,7 +6260,7 @@ export class Orchestrator extends EventEmitter {
   // Build the revision and serve it. Returns once the port answers — which is not
   // the same as the product being ready (§4.3), so the frame is shown from here
   // and the loader stays up until it has loaded.
-  async launchLiveRevision(source) {
+  async launchLiveRevision(source: CodeSource): Promise<LaunchedRevision> {
     const src = this.resolveLiveRevisionSource(source);
     if (src.reason) throw new Error(src.reason);
     // One port per live revision, reserved here rather than at resolve time —
@@ -6012,7 +6274,7 @@ export class Orchestrator extends EventEmitter {
 
   // The human closed it: start both countdowns (container first, image after the
   // retention window). Reopening inside either one cancels them.
-  closeLiveRevision(source) {
+  closeLiveRevision(source: CodeSource) {
     const src = this.resolveLiveRevisionSource(source);
     this.liveRevisions.close(src.key, {
       containerMs: this.previewIdleTimeoutMs(),
@@ -6026,7 +6288,7 @@ export class Orchestrator extends EventEmitter {
   // Between turns a task's container is frozen with `podman pause` rather than
   // stopped, so the next turn reuses the warm `claude` process and the prompt
   // cache it holds instead of paying `--resume`'s full cache rebuild
-  // (claude-session.js). That is deliberate and stays — but a paused container
+  // (claude-session.ts). That is deliberate and stays — but a paused container
   // is *suspended*, not ended: it holds its whole memory footprint (~290 MB
   // measured) for as long as it stays that way, and until this existed the only
   // thing that ever undid it was a human pressing Adopt, Merge or Delete. A
@@ -6046,7 +6308,7 @@ export class Orchestrator extends EventEmitter {
   // `rm` would force a whole re-clone for nothing.
   //
   // Same timer shape as the live preview's idle-stop above.
-  scheduleContainerIdleStop(taskId, delayMs = this.containerIdleTimeoutMs()) {
+  scheduleContainerIdleStop(taskId: string, delayMs = this.containerIdleTimeoutMs()) {
     this.clearContainerIdleStop(taskId);
     const timer = setTimeout(() => {
       this.stopIdleContainer(taskId).catch(() => {});
@@ -6057,7 +6319,7 @@ export class Orchestrator extends EventEmitter {
     this.containerIdleTimers.set(taskId, timer);
   }
 
-  clearContainerIdleStop(taskId) {
+  clearContainerIdleStop(taskId: string) {
     const timer = this.containerIdleTimers.get(taskId);
     if (timer) clearTimeout(timer);
     this.containerIdleTimers.delete(taskId);
@@ -6066,7 +6328,7 @@ export class Orchestrator extends EventEmitter {
   // Anything actively using the container defers its idle-stop. Checked when
   // the timer fires rather than at every thaw, so no new path has to remember
   // to disarm and re-arm one: a busy container just gets a fresh full timeout.
-  containerInUse(taskId, task = this.getTask(taskId)) {
+  containerInUse(taskId: string, task = this.getTask(taskId)) {
     if (!task) return false;
     // A running turn covers the frozen-mid-turn case too (pauseTask): the agent
     // hasn't handed the turn back, so its clock hasn't started — and stopping
@@ -6077,11 +6339,11 @@ export class Orchestrator extends EventEmitter {
     if (this._terminals?.has(taskId)) return true; // a human's shell is attached
     // A turn already waiting for a slot: tick() is about to thaw this anyway.
     return !!this.db
-      .prepare(`SELECT 1 AS x FROM turn WHERE task_id=? AND status='queued' LIMIT 1`)
+      .prepare<{ x: number }>(`SELECT 1 AS x FROM turn WHERE task_id=? AND status='queued' LIMIT 1`)
       .get(taskId);
   }
 
-  async stopIdleContainer(taskId) {
+  async stopIdleContainer(taskId: string) {
     this.containerIdleTimers.delete(taskId);
     const task = this.getTask(taskId);
     if (!task || !task.container) return false;
@@ -6114,7 +6376,7 @@ export class Orchestrator extends EventEmitter {
   // stopped moments after boot rather than two hours later.
   resumeContainerIdleStops() {
     const rows = this.db
-      .prepare(
+      .prepare<{ id: string; idle_since: number }>(
         `SELECT t.id AS id,
                 COALESCE((SELECT MAX(ended_at) FROM turn WHERE task_id=t.id), t.updated_at) AS idle_since
            FROM task t WHERE t.container IS NOT NULL`,
@@ -6136,7 +6398,7 @@ export class Orchestrator extends EventEmitter {
   // forget deferred job instead of awaiting it inline is what makes Adopt/Merge
   // return to the human immediately instead of blocking on cleanup they can't
   // see and don't need to wait for.
-  deferDestroyTask(taskId) {
+  deferDestroyTask(taskId: string) {
     this.destroyTask(taskId).catch((e) => {
       process.stderr.write(`[destroyTask ${taskId}] deferred teardown failed: ${e?.stack || e}\n`);
     });
@@ -6144,7 +6406,7 @@ export class Orchestrator extends EventEmitter {
 
   // Free the task's resources (container + workspace) but keep its DB rows.
   // Used by Adopt, which keeps the task as history.
-  async destroyTask(taskId) {
+  async destroyTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) return;
     this.watcher.unwatch(taskId);
@@ -6166,25 +6428,25 @@ export class Orchestrator extends EventEmitter {
 
   // Which files in the attachments store this request's own rows name. Read
   // before its rows are deleted — afterwards there is nothing left to ask.
-  taskAttachmentNames(taskId) {
-    const names = new Set();
+  taskAttachmentNames(taskId: string) {
+    const names = new Set<string>();
     for (const [table, column, scope] of ATTACHMENT_REF_COLUMNS) {
       const rows = this.db
-        .prepare(
+        .prepare<{ text: string | null }>(
           `SELECT ${column} AS text FROM ${table} WHERE (${scope}) AND ${column} LIKE '%attachment://%'`,
         )
         .all(taskId);
-      for (const row of rows) for (const name of storedAttachmentNames(row.text)) names.add(name);
+      for (const row of rows) for (const name of storedAttachmentNames(row.text ?? '')) names.add(name);
     }
     return names;
   }
 
   /** Whether any row still names this stored file — asked once the request's own rows are gone. */
-  attachmentReferenced(name) {
+  attachmentReferenced(name: string) {
     const needle = `/${name}`;
     return ATTACHMENT_REF_COLUMNS.some(
       ([table, column]) =>
-        this.db.prepare(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(needle) !=
+        this.db.prepare<{ 1: number }>(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(needle) !=
         null,
     );
   }
@@ -6207,9 +6469,9 @@ export class Orchestrator extends EventEmitter {
   // makes this incapable of blanking an image something still shows.
   //
   // Call it *after* the write that dropped the reference, never before.
-  reclaimAttachments(names) {
+  reclaimAttachments(names: Set<string>) {
     if (!names.size) return;
-    const orphans = [...names].filter((name) => !this.attachmentReferenced(name));
+    const orphans = [...names].filter((name: string) => !this.attachmentReferenced(name));
     removeStoredAttachments(orphans, this.config.attachmentsDir);
   }
 
@@ -6218,7 +6480,7 @@ export class Orchestrator extends EventEmitter {
   // draft form, whose own autosave reclaims whatever its text drops
   // (`updateDraft`); this is for every other box, whose attachments exist
   // nowhere but on that strip until the message is sent.
-  deleteAttachment(url) {
+  deleteAttachment(url: string) {
     this.reclaimAttachments(storedAttachmentNames(url));
     return true;
   }
@@ -6226,7 +6488,7 @@ export class Orchestrator extends EventEmitter {
   // Fully delete a task: resources AND all its DB rows (task/turn/signal/
   // thread/comment). Works from any state, including mid-turn (the running
   // turn's classify/finally are null-safe).
-  async deleteTask(taskId) {
+  async deleteTask(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) return false;
     const attachmentNames = this.taskAttachmentNames(taskId);
@@ -6239,11 +6501,11 @@ export class Orchestrator extends EventEmitter {
       this.deleting.delete(taskId);
       throw e;
     }
-    const threadIds = this.db.prepare(`SELECT id FROM thread WHERE task_id=?`).all(taskId);
+    const threadIds = this.db.prepare<Pick<ThreadRow, 'id'>>(`SELECT id FROM thread WHERE task_id=?`).all(taskId);
     const delComments = this.db.prepare(`DELETE FROM comment WHERE thread_id=?`);
     for (const { id } of threadIds) delComments.run(id);
     this.db.prepare(`DELETE FROM thread WHERE task_id=?`).run(taskId);
-    const questionIds = this.db.prepare(`SELECT id FROM side_question WHERE task_id=?`).all(taskId);
+    const questionIds = this.db.prepare<Pick<SideQuestionRow, 'id'>>(`SELECT id FROM side_question WHERE task_id=?`).all(taskId);
     const delSideMsgs = this.db.prepare(`DELETE FROM side_message WHERE question_id=?`);
     for (const { id } of questionIds) delSideMsgs.run(id);
     this.db.prepare(`DELETE FROM side_question WHERE task_id=?`).run(taskId);
@@ -6259,7 +6521,7 @@ export class Orchestrator extends EventEmitter {
     // a task that no longer exists.
     this.db.prepare(`DELETE FROM task_suggestion WHERE task_id=?`).run(taskId);
     const spunFrom = this.db
-      .prepare(`SELECT id, task_id, comment_id FROM task_suggestion WHERE created_task_id=?`)
+      .prepare<Pick<TaskSuggestionRow, 'id' | 'task_id' | 'comment_id'>>(`SELECT id, task_id, comment_id FROM task_suggestion WHERE created_task_id=?`)
       .all(taskId);
     if (spunFrom.length) {
       this.db.prepare(`UPDATE task_suggestion SET created_task_id=NULL WHERE created_task_id=?`).run(taskId);
@@ -6282,9 +6544,9 @@ export class Orchestrator extends EventEmitter {
   // (turn.tokens_used/cost_usd, not the task's lifetime cumulative total) —
   // what the live "agent is working" view should show, since that total
   // includes every earlier turn's usage too.
-  getTask(id) {
+  getTask(id: string) {
     return this.db
-      .prepare(
+      .prepare<TaskView>(
         `SELECT task.*,
                 (SELECT tokens_used FROM turn WHERE task_id = task.id AND status = 'running'
                    ORDER BY started_at DESC LIMIT 1) AS current_turn_tokens_used,
@@ -6303,8 +6565,20 @@ export class Orchestrator extends EventEmitter {
       .get(id);
   }
 
+  // The task, or an error naming it. Nearly every caller in this file has
+  // already established that the request exists — it arrived on a row, or a
+  // guard a few lines up threw — and threading `TaskRow | undefined` through
+  // each of those points states nothing except that the invariant is untyped.
+  // This is where it is typed; `getTask` stays the one that admits absence, for
+  // the callers that really are asking whether it is there.
+  requireTask(id: string): TaskView {
+    const task = this.getTask(id);
+    if (!task) throw new Error(`no such task: ${id}`);
+    return task;
+  }
+
   listTasks() {
-    return this.db.prepare(`SELECT * FROM task ORDER BY created_at DESC`).all();
+    return this.db.prepare<TaskRow>(`SELECT * FROM task ORDER BY created_at DESC`).all();
   }
 
   // A task row as the *app* sees it — which is not the whole row. Three columns
@@ -6324,14 +6598,14 @@ export class Orchestrator extends EventEmitter {
   // before it could paint its inbox, and it grew with every request ever filed —
   // 17 MB across 199 requests on the install this was measured against, ~1 MB of
   // which is the columns anything reads. Applied at the protocol boundary
-  // (bin/server.js, and taskUpdatePayload for the event stream); the
+  // (bin/server.ts, and taskUpdatePayload for the event stream); the
   // orchestrator's own getTask/listTasks stay complete rows, since the code in
   // here does read these columns.
-  appTaskRow(task) {
+  appTaskRow(task: TaskRow) {
     if (!task) return task;
     const { activity_log: _activityLog, ...row } = task;
     for (const [field, lifecycle] of Object.entries(APP_ROW_LIFECYCLE)) {
-      if (row.lifecycle !== lifecycle) delete row[field];
+      if (row.lifecycle !== lifecycle) delete (row as Record<string, unknown>)[field];
     }
     return row;
   }
@@ -6356,7 +6630,10 @@ export class Orchestrator extends EventEmitter {
   // written yet) so the two stay identical by construction.
   listAppTaskRows() {
     if (!this._appTaskRowsSql) {
-      const cols = this.db.prepare(`PRAGMA table_info(task)`).all().map((c) => c.name);
+      const cols = this.db
+        .prepare<{ name: string }>(`PRAGMA table_info(task)`)
+        .all()
+        .map((c) => c.name);
       const selected = cols
         .filter((c) => c !== 'activity_log')
         .map((c) => {
@@ -6366,10 +6643,10 @@ export class Orchestrator extends EventEmitter {
         });
       this._appTaskRowsSql = `SELECT ${selected.join(', ')} FROM task ORDER BY created_at DESC`;
     }
-    const rows = this.db.prepare(this._appTaskRowsSql).all();
+    const rows = this.db.prepare<TaskRow>(this._appTaskRowsSql).all();
     for (const row of rows) {
       for (const [field, lifecycle] of Object.entries(APP_ROW_LIFECYCLE)) {
-        if (row.lifecycle !== lifecycle) delete row[field];
+        if (row.lifecycle !== lifecycle) delete (row as Record<string, unknown>)[field];
       }
     }
     return rows;
@@ -6378,7 +6655,7 @@ export class Orchestrator extends EventEmitter {
   // Every `task:updated` goes out through here, and it is a **partial row**: the
   // whole row minus the BULK_TASK_FIELDS columns that haven't changed since the
   // last one we sent for this task. Consumers merge it into the row they already
-  // hold instead of replacing it (app: `task-merge.ts`, and event-stream.js
+  // hold instead of replacing it (app: `task-merge.ts`, and event-stream.ts
   // merges rather than substitutes when coalescing a congested burst).
   //
   // A row for a request composed with a couple of pasted screenshots is
@@ -6394,13 +6671,13 @@ export class Orchestrator extends EventEmitter {
   //   - `bulk_rev` stamps every event with the write count of each withheld
   //     column, so a consumer whose copy came from an older rev can tell (its
   //     own stamp won't match) and refetch the row instead of merging into it.
-  emitTask(taskOrId) {
+  emitTask(taskOrId: string | TaskRow) {
     const task = typeof taskOrId === 'string' ? this.getTask(taskOrId) : taskOrId;
     if (!task) return;
     this.emit('task:updated', this.taskUpdatePayload(task));
   }
 
-  taskUpdatePayload(task) {
+  taskUpdatePayload(task: TaskRow) {
     const row = this.appTaskRow(task);
     let st = this.bulkRevs.get(task.id);
     if (!st) {
@@ -6411,14 +6688,15 @@ export class Orchestrator extends EventEmitter {
       }
       this.bulkRevs.set(task.id, st);
     }
-    const out = {};
-    for (const k of Object.keys(row)) {
-      if (!BULK_TASK_FIELDS.includes(k)) out[k] = row[k];
+    const out: Record<string, unknown> = {};
+    const bag = row as unknown as Record<string, unknown>;
+    for (const k of Object.keys(bag)) {
+      if (!BULK_TASK_FIELDS.includes(k)) out[k] = bag[k];
     }
     for (const f of BULK_TASK_FIELDS) {
-      if (!(f in row)) continue; // not the app's to see at all (appTaskRow)
+      if (!(f in bag)) continue; // not the app's to see at all (appTaskRow)
       if (st.sent[f] === st.rev[f]) continue; // unchanged since our last event
-      out[f] = row[f] ?? null;
+      out[f] = bag[f] ?? null;
       st.sent[f] = st.rev[f];
     }
     out.bulk_rev = { ...st.rev };
@@ -6436,7 +6714,7 @@ export class Orchestrator extends EventEmitter {
   // times a turn, to say that a number went up. The renderer merges these
   // counters into the row it already has (App.tsx / RequestWindow.tsx); a
   // missed one is harmless, the next event carries the whole current total.
-  emitUsage(taskId) {
+  emitUsage(taskId: string) {
     let st = this.usageEmits.get(taskId);
     if (!st) {
       st = { last: 0, timer: null };
@@ -6482,20 +6760,20 @@ export class Orchestrator extends EventEmitter {
   // The first line goes out at once, so the box appears as soon as the build has
   // anything to say; the flood that follows is coalesced into one event per
   // IMAGE_BUILD_EVENT_INTERVAL_MS.
-  appendImageBuildLog(taskId, line) {
+  appendImageBuildLog(taskId: string, line: string) {
     this.imageBuildLogs.append(taskId, line);
   }
 
   // The tail of the build a task is waiting on right now, or '' when it isn't
   // waiting on one. Read by the app to seed its box (a window opened mid-build
   // has missed every event so far), and to recover if the event stream shed one.
-  imageBuildLog(taskId) {
+  imageBuildLog(taskId: string) {
     return this.imageBuildLogs.text(taskId);
   }
 
   // Drop a build's tail once it's over (either way), and say so, so the box goes
   // away with the build it belonged to and the next build starts on an empty one.
-  resetImageBuildLog(taskId) {
+  resetImageBuildLog(taskId: string) {
     if (!this.imageBuildLogs.text(taskId)) return;
     this.imageBuildLogs.reset(taskId);
     this.emit('task:image_build', { taskId, log: '' });
@@ -6505,13 +6783,13 @@ export class Orchestrator extends EventEmitter {
   // (human -> ai / ai -> human), not on every field write (token counters,
   // container bookkeeping, …). Callers that mark a turn-take
   // pass `updated_at: now()` explicitly alongside their other fields.
-  updateTask(id, fields) {
+  updateTask(id: string, fields: Record<string, unknown>) {
     const keys = Object.keys(fields);
     if (!keys.length) return;
     const set = keys.map((k) => `${k}=?`).join(', ');
     this.db
       .prepare(`UPDATE task SET ${set} WHERE id=?`)
-      .run(...keys.map((k) => fields[k]), id);
+      .run(...(keys.map((k) => fields[k]) as SQLInputValue[]), id);
     // The single funnel for writes to a task row, so it's also where a fat
     // column earns its way back into the next `task:updated` (emitTask). A task
     // we've never emitted has no entry yet — its first payload is complete
@@ -6520,7 +6798,7 @@ export class Orchestrator extends EventEmitter {
     if (st) for (const k of keys) if (k in st.rev) st.rev[k]++;
   }
 
-  enqueueTurn(taskId, reason, prompt) {
+  enqueueTurn(taskId: string, reason: string, prompt: string) {
     const id = randomUUID().slice(0, 8);
     this.db
       .prepare(
@@ -6531,13 +6809,13 @@ export class Orchestrator extends EventEmitter {
     return id;
   }
 
-  updateTurn(id, fields) {
+  updateTurn(id: string, fields: Record<string, unknown>) {
     const keys = Object.keys(fields);
     const set = keys.map((k) => `${k}=?`).join(', ');
-    this.db.prepare(`UPDATE turn SET ${set} WHERE id=?`).run(...keys.map((k) => fields[k]), id);
+    this.db.prepare(`UPDATE turn SET ${set} WHERE id=?`).run(...(keys.map((k) => fields[k]) as SQLInputValue[]), id);
   }
 
-  insertSignal(taskId, sig) {
+  insertSignal(taskId: string, sig: Signal) {
     this.db
       .prepare(
         `INSERT INTO signal (task_id,seq,ts,type,payload,created_at) VALUES (?,?,?,?,?,?)`,
@@ -6552,12 +6830,12 @@ export class Orchestrator extends EventEmitter {
   // runs), so it's durable once stored. Ports outside the published range are
   // dropped defensively (the in-container MCP server already rejects them, so
   // this only guards a hand-written/legacy signal).
-  insertPreview(taskId, p) {
+  insertPreview(taskId: string, p: SignalPayloads['serve_preview']) {
     const port = Number(p.port);
     if (!Number.isInteger(port) || port < this.config.previewPortMin || port > this.config.previewPortMax) {
-      return; // out of the published range → unreachable; ignore
+      return undefined; // out of the published range → unreachable; ignore
     }
-    if (!p.command || typeof p.command !== 'string') return;
+    if (!p.command || typeof p.command !== 'string') return undefined;
     const id = randomUUID().slice(0, 8);
     this.db
       .prepare(
@@ -6568,13 +6846,13 @@ export class Orchestrator extends EventEmitter {
         id, taskId, this.runningTurnId(taskId), (p.label || 'Preview').trim() || 'Preview',
         p.command, port, p.path || '/', typeof p.poster === 'string' ? p.poster : null, now(),
       );
-    const preview = this.db.prepare(`SELECT * FROM preview WHERE id=?`).get(id);
+    const preview = this.db.prepare<PreviewRow>(`SELECT * FROM preview WHERE id=?`).get(id);
     this.emit('preview:added', { taskId, preview });
     return id;
   }
 
-  listPreviews(taskId) {
-    return this.db.prepare(`SELECT * FROM preview WHERE task_id=? ORDER BY created_at`).all(taskId);
+  listPreviews(taskId: string) {
+    return this.db.prepare<PreviewRow>(`SELECT * FROM preview WHERE task_id=? ORDER BY created_at`).all(taskId);
   }
 
   // ---- suggested follow-up requests (mcp-contract.md §4.3b) ----------------
@@ -6584,12 +6862,12 @@ export class Orchestrator extends EventEmitter {
   // resolves to one of this task's own threads, so a stale/foreign id just
   // falls back to a general (turn-linked) suggestion rather than erroring the
   // turn out.
-  insertTaskSuggestion(taskId, p) {
-    if (!p || !String(p.title || '').trim() || !String(p.request_text || '').trim()) return;
-    const task = this.getTask(taskId);
+  insertTaskSuggestion(taskId: string, p: SignalPayloads['suggest_task']) {
+    if (!p || !String(p.title || '').trim() || !String(p.request_text || '').trim()) return undefined;
+    const task = this.requireTask(taskId);
     let commentId = null;
     if (typeof p.comment_id === 'string' && p.comment_id) {
-      const th = this.db.prepare(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(p.comment_id, taskId);
+      const th = this.db.prepare<Pick<ThreadRow, 'id'>>(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(p.comment_id, taskId);
       if (th) commentId = th.id;
     }
     const id = randomUUID().slice(0, 8);
@@ -6611,12 +6889,12 @@ export class Orchestrator extends EventEmitter {
     return id;
   }
 
-  getTaskSuggestion(id) {
-    return this.db.prepare(`SELECT * FROM task_suggestion WHERE id=?`).get(id);
+  getTaskSuggestion(id: string) {
+    return this.db.prepare<TaskSuggestionRow>(`SELECT * FROM task_suggestion WHERE id=?`).get(id);
   }
 
-  listTaskSuggestions(taskId) {
-    return this.db.prepare(`SELECT * FROM task_suggestion WHERE task_id=? ORDER BY created_at`).all(taskId);
+  listTaskSuggestions(taskId: string) {
+    return this.db.prepare<TaskSuggestionRow>(`SELECT * FROM task_suggestion WHERE task_id=? ORDER BY created_at`).all(taskId);
   }
 
   // Human-triggered only (never the agent): turn a suggestion into a real
@@ -6626,7 +6904,7 @@ export class Orchestrator extends EventEmitter {
   // directly. Idempotent re-click (the button becomes a link once
   // created_task_id is set, but a stale double-invoke shouldn't file a
   // second draft) as long as that draft hasn't since been deleted.
-  createTaskFromSuggestion(suggestionId) {
+  createTaskFromSuggestion(suggestionId: string) {
     const sug = this.getTaskSuggestion(suggestionId);
     if (!sug) throw new Error('no such suggestion');
     if (sug.created_task_id && this.getTask(sug.created_task_id)) return sug.created_task_id;
@@ -6649,7 +6927,7 @@ export class Orchestrator extends EventEmitter {
   // (setTaskSuggestionDismissed(id, false) un-dismisses it) — unlike
   // createTaskFromSuggestion this never touches another task, so there's
   // nothing else to undo.
-  setTaskSuggestionDismissed(suggestionId, dismissed) {
+  setTaskSuggestionDismissed(suggestionId: string, dismissed: boolean) {
     const sug = this.getTaskSuggestion(suggestionId);
     if (!sug) throw new Error('no such suggestion');
     this.db.prepare(`UPDATE task_suggestion SET dismissed=? WHERE id=?`).run(dismissed ? 1 : 0, suggestionId);

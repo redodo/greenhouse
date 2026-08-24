@@ -6,7 +6,7 @@
 // raw path where the demo should be.
 //
 // Its own file because the module mock below has to be installed before
-// attachments.js is imported for the first time, and node:test gives each file
+// attachments.ts is imported for the first time, and node:test gives each file
 // its own process (the rest of the widget tests import it directly).
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
@@ -15,18 +15,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { MessageRow } from '../src/rows.ts';
+import type { ExecFileSyncOptionsWithStringEncoding } from 'child_process';
 
 const BUNDLE = '<!doctype html><body><script>document.title="hi"</script>';
 
 test('a widget reference in a reply becomes a stored bundle framed in place', async (t) => {
   const real = await import('node:child_process');
-  const copied = [];
-  // Intercept only `podman cp` (attachments.js's copy-out); everything else —
+  const copied: string[] = [];
+  // Intercept only `podman cp` (attachments.ts's copy-out); everything else —
   // git above all, which applySignal calls — stays the real thing.
   t.mock.module('node:child_process', {
     namedExports: {
       ...real,
-      execFileSync: (cmd, args, opts) => {
+      execFileSync: (cmd: string, args: readonly string[], opts: ExecFileSyncOptionsWithStringEncoding) => {
         if (cmd === 'podman' && args[0] === 'cp') {
           copied.push(args[1]);
           fs.writeFileSync(args[2], BUNDLE);
@@ -67,8 +69,8 @@ test('a widget reference in a reply becomes a stored bundle framed in place', as
 
   assert.deepEqual(copied, ['gh-task-wsig0001:/tmp/widget.html']);
   const msg = orch.db
-    .prepare(`SELECT body FROM message WHERE task_id=? AND kind='submission'`)
-    .get('wsig0001');
+    .prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE task_id=? AND kind='submission'`)
+    .get('wsig0001')!;
   const m = /!\[Sound palette\]\((attachment:\/\/widget\/[0-9a-f-]+\.html\?height=\d+)\)/.exec(msg.body);
   assert.ok(m, `no widget reference in ${JSON.stringify(msg.body)}`);
   // Clamped host-side, so the renderer can read the stored URL at face value.

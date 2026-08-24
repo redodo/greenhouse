@@ -18,8 +18,8 @@ import path from 'node:path';
 const ctl = {
   paused: false,
   running: true,
-  calls: [],
-  reset(next = {}) {
+  calls: [] as string[],
+  reset(next: any = {}) {
     this.paused = false;
     this.running = true;
     this.calls = [];
@@ -30,7 +30,7 @@ const ctl = {
 const podmanUrl = new URL('../src/podman.ts', import.meta.url).href;
 mock.module(podmanUrl, {
   namedExports: {
-    run: async (args) => {
+    run: async (args: string[]) => {
       ctl.calls.push(args[0]);
       if (args[0] === 'start') ctl.running = true;
       return { code: 0, out: '', err: '' };
@@ -53,7 +53,7 @@ mock.module(podmanUrl, {
       ctl.running = false;
       return true;
     },
-    rm: async (n) => n,
+    rm: async (n: any) => n,
     start: async () => ({ ok: true }),
     rmWorkspace: async () => {},
     execRepo: async () => '',
@@ -88,7 +88,7 @@ function makeOrch() {
 }
 
 let n = 0;
-function seedTask(orch, { lifecycle = 'AWAITING_REVIEW', container = true, paused = 0 } = {}) {
+function seedTask(orch: InstanceType<typeof Orchestrator>, { lifecycle = 'AWAITING_REVIEW', container = true, paused = 0 }: any = {}) {
   const id = `term${String(++n).padStart(4, '0')}`;
   const t = Date.now();
   orch.db
@@ -101,7 +101,7 @@ function seedTask(orch, { lifecycle = 'AWAITING_REVIEW', container = true, pause
       id, 'terminal', 'req', 'main', '/tmp/host.git', 'proj', '00000000-0000-4000-8000-000000000000',
       container ? `greenhouse-${id}` : null, path.join(orch.config.tasksRoot, id), lifecycle, paused, t, t,
     );
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 test('launching thaws the container and hands back the exec argv', async () => {

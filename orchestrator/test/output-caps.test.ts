@@ -1,5 +1,5 @@
 // Regression test for "memory limit exceeded" (FATAL ERROR: Ineffective
-// mark-compacts near heap limit — JavaScript heap out of memory): podman.js's
+// mark-compacts near heap limit — JavaScript heap out of memory): podman.ts's
 // run() used to accumulate a child's ENTIRE stdout/stderr in memory, so a CI
 // check (design/orchestrator.md §12 — an arbitrary command with a ten-minute
 // leash) that printed a lot took the orchestrator's heap with it, even though
@@ -8,7 +8,7 @@
 // grew the onLine line buffer forever *and* rescanned all of it per chunk, so
 // the cost was quadratic on top of unbounded.
 //
-// Measured before the cap (scripts/bench-check-output.js): 256 MiB of
+// Measured before the cap (scripts/bench-check-output.ts): 256 MiB of
 // newline-delimited output = 527 MiB of heap; 1 GiB threw `RangeError: Invalid
 // string length` out of the stdout data handler (an uncaught crash); 32 MiB of
 // \r-separated output = 817 MiB of heap and 5s of pure rescan.
@@ -23,7 +23,7 @@ import { run } from '../src/podman.ts';
 
 // Put a fake `podman` on PATH that ignores its args and writes `mb` MiB to
 // stdout, separated by `sep` ('\n' for a normal log, '\r' for a progress bar).
-function withSpewingPodman(mb, sep) {
+function withSpewingPodman(mb: number, sep: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'caps-podman-'));
   fs.writeFileSync(
     path.join(dir, 'spew.js'),
@@ -70,7 +70,7 @@ test('run() keeps only the tail of a huge stream, not the whole thing', async ()
     // 64 MiB streamed. Retaining it whole costs at least 2× that (V8 holds
     // strings as UTF-16), so a quarter of the stream size is a wide margin that
     // still fails loudly on a regression — this is a live heapUsed delta with no
-    // forced GC, not a precise measurement (that's scripts/bench-check-output.js).
+    // forced GC, not a precise measurement (that's scripts/bench-check-output.ts).
     assert.ok(grew < 16 * MiB, `heap grew by ${(grew / MiB).toFixed(1)} MiB over a 64 MiB stream`);
   } finally {
     restore();

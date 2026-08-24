@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Memory bench for the orchestrator → app event stream (bin/server.js's writes
-// on stdout, src/event-stream.js). The app is the *reader* of that pipe, and
+// Memory bench for the orchestrator → app event stream (bin/server.ts's writes
+// on stdout, src/event-stream.ts). The app is the *reader* of that pipe, and
 // nothing on our side used to care whether it kept up: a `write()` that returns
 // false still leaves everything after it queued in this process's heap, and the
 // producer is a firehose — one `task:updated` per assistant message of a turn,
@@ -18,7 +18,7 @@
 // `head_commit` moved. They're now partial rows (`emitTask`) that the renderer
 // merges.
 //
-//   node scripts/bench-event-stream.js [--mode before|writer|bounded|after]
+//   node scripts/bench-event-stream.ts [--mode before|writer|bounded|after]
 //                                      [--messages 200] [--screenshot-kb 512]
 //                                      [--turn-seconds 120] [--updates 40]
 //
@@ -38,8 +38,9 @@
 // only the first one carries the request.
 import { spawn } from 'node:child_process';
 import { createEventWriter } from '../src/event-stream.ts';
+import type { OutgoingFrame } from '../src/event-stream.ts';
 
-const arg = (name, dflt) => {
+const arg = (name: string, dflt: string | number) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : dflt;
 };
@@ -52,7 +53,7 @@ const TURN_SECONDS = Number(arg('turn-seconds', 120));
 // Genuine `task:updated`s in the same turn: each commit the agent makes, each
 // lifecycle/mergeability/thread move. Not a firehose — but each one was a row.
 const UPDATES = Number(arg('updates', 40));
-const USAGE_EVENT_INTERVAL_MS = 250; // must match orchestrator.js
+const USAGE_EVENT_INTERVAL_MS = 250; // must match orchestrator.ts
 const ACTIVITY_PER_MESSAGE = 3; // an assistant message ≈ prose + a tool call + its result
 
 // A child that never reads its stdin: the OS pipe buffer fills (~64 KiB) and
@@ -65,7 +66,7 @@ sink.stdin.on('error', () => {});
 // A task row as getTask returns it, with the human's two pasted screenshots in
 // request_text as inline data: URIs — the reason this event is fat.
 const shot = `![shot](data:image/png;base64,${'A'.repeat(SHOT_KB * 1024)})`;
-const taskRow = (tokens) => ({
+const taskRow = (tokens: number) => ({
   id: 'bench001',
   title: 'Bound the orchestrator → app event stream',
   request_text: `Here is what I see:\n\n${shot}\n\nand after:\n\n${shot}\n`,
@@ -85,7 +86,7 @@ const taskRow = (tokens) => ({
   created_at: 1_700_000_000_000,
   updated_at: 1_700_000_000_000,
 });
-const usageRow = (tokens) => ({
+const usageRow = (tokens: number) => ({
   taskId: 'bench001',
   tokens_used: tokens,
   cache_read_tokens: tokens * 20,
@@ -100,14 +101,14 @@ const usageRow = (tokens) => ({
   current_turn_cache_creation_tokens: 0,
   current_turn_cost_usd: tokens / 1e6,
 });
-const activity = (i) => ({
+const activity = (i: number) => ({
   taskId: 'bench001',
-  item: { kind: 'tool', tool: 'Bash', text: `sed -n '1,120p' orchestrator/src/orchestrator.js # ${i}`, ts: i },
+  item: { kind: 'tool', tool: 'Bash', text: `sed -n '1,120p' orchestrator/src/orchestrator.ts # ${i}`, ts: i },
 });
 // A genuine `task:updated` as emitTask sends it now: the same row minus the fat
 // fields, which only the first event carries (shape must match
-// orchestrator.js's BULK_TASK_FIELDS/taskUpdatePayload).
-const partialRow = (tokens, first) => {
+// orchestrator.ts's BULK_TASK_FIELDS/taskUpdatePayload).
+const partialRow = (tokens: number, first: boolean) => {
   const { request_text, pending_payload, activity_log, ...rest } = taskRow(tokens);
   const out = { ...rest, bulk_rev: { request_text: 0, pending_payload: 0, activity_log: 0 } };
   if (first) Object.assign(out, { request_text, pending_payload, activity_log });
@@ -116,7 +117,7 @@ const partialRow = (tokens, first) => {
 
 // `before` is the shape server.js had: JSON.stringify onto stdout, return value
 // ignored.
-const bare = { send: (obj) => sink.stdin.write(JSON.stringify(obj) + '\n'), stats: () => null };
+const bare = { send: (obj: any) => sink.stdin!.write(JSON.stringify(obj) + '\n'), stats: () => null };
 const writer = MODE === 'before' ? bare : createEventWriter(sink.stdin);
 
 let peakRss = 0;
@@ -153,7 +154,7 @@ for (let i = 1; i <= MESSAGES; i++) {
   }
   if (i % updateEvery === 0) {
     const data = PARTIAL_ROWS ? partialRow(i * 1500, rowEvents === 0) : taskRow(i * 1500);
-    const ev = { type: 'event', name: 'task:updated', data };
+    const ev: OutgoingFrame = { type: 'event', name: 'task:updated', data };
     writer.send(ev);
     rows.push(JSON.stringify(ev) + '\n');
     rowEvents++;
@@ -166,7 +167,7 @@ clearInterval(sampler);
 sample();
 sink.kill('SIGKILL');
 
-const size = (n) =>
+const size = (n: number) =>
   n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1024 / 1024).toFixed(1)} MiB`;
 const fat = JSON.stringify({ type: 'event', name: 'task:updated', data: taskRow(1) }).length + 1;
 const lean = JSON.stringify({ type: 'event', name: 'task:usage', data: usageRow(1) }).length + 1;

@@ -6,6 +6,8 @@ import path from 'node:path';
 import { BuildLogFeed } from './build-log.ts';
 import { materializeRevision, resolveProjectConfigDir, resolveProjectConfigFile } from './git.ts';
 import { run, rm } from './podman.ts';
+import { errorMessage } from './errors.ts';
+import type { ChildProcess } from 'node:child_process';
 
 // Live Revisions (design/live-revision-spike.md): a whole revision — a request's
 // head commit, a revision of the project's codebase, a pull request's head —
@@ -23,7 +25,7 @@ import { run, rm } from './podman.ts';
 // Anything else in that directory rides along inside the context, which is what
 // makes "put a start script and a seed script next to it" work.
 //
-// Three things separate this from the derived project image (podman.js's
+// Three things separate this from the derived project image (podman.ts's
 // ensureProjectImage) and they all follow from "the image IS the revision":
 //
 //   - The build context is the **tree**, not the dependency manifests. Rebuilding
@@ -67,7 +69,7 @@ const RUN_LOG_SEPARATOR = '──────── container output ───�
 //
 // `ARG` before `FROM` is legal and common (`ARG NODE=22` / `FROM node:$NODE`), so
 // it is allowed ahead of it rather than counted as the first instruction.
-export function validateLiveRevisionContainerfile(content) {
+export function validateLiveRevisionContainerfile(content: string) {
   const lines = String(content ?? '').split('\n');
   let continued = false; // previous line ended with a line-continuation backslash
   for (const raw of lines) {
@@ -96,10 +98,10 @@ export function validateLiveRevisionContainerfile(content) {
 
 // The Containerfile for a revision, and which layer it came from: the project's
 // developer-local overlay wins over the committed one, exactly as every other
-// `.greenhouse/` reader resolves it (project-config.js, and §2.2 — the button's
+// `.greenhouse/` reader resolves it (project-config.ts, and §2.2 — the button's
 // tooltip is where that fact is said). Null when neither layer has one, which is
 // what disables the button.
-export function resolveLiveRevisionContainerfile(repoDir, ref, overlayDir = null) {
+export function resolveLiveRevisionContainerfile(repoDir: string, ref: string, overlayDir: string | null = null) {
   return resolveProjectConfigFile(repoDir, ref, LIVE_REVISION_CONTAINERFILE, overlayDir);
 }
 
@@ -108,15 +110,17 @@ export function resolveLiveRevisionContainerfile(repoDir, ref, overlayDir = null
 // script, a seed script, a landing page, a `wheels/` directory of prebuilt
 // dependencies — so subdirectories come along with the same names they have on
 // the host, and `COPY .greenhouse/live-revision/wheels /wheels` resolves.
-function overlayBundleFiles(overlayDir, prefix = '') {
+// The bundle-relative paths of every file in the project's local
+// `live-revision/` overlay, walked depth-first.
+function overlayBundleFiles(overlayDir: string | null, prefix = ''): string[] {
   if (!overlayDir) return [];
-  let entries;
+  let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(path.join(overlayDir, LIVE_REVISION_DIR, prefix), { withFileTypes: true });
   } catch {
     return []; // no overlay bundle for this project
   }
-  const files = [];
+  const files: string[] = [];
   for (const entry of entries) {
     const rel = path.join(prefix, entry.name);
     if (entry.isDirectory()) files.push(...overlayBundleFiles(overlayDir, rel));
@@ -135,7 +139,7 @@ function overlayBundleFiles(overlayDir, prefix = '') {
 // rides along" — the last word about it is ours too: dockerignore's last match
 // wins, so appending a negation for the bundle keeps the project's patterns
 // intact over the tree and exempts the one directory this contract is about (§3.1).
-function exemptBundleFromDockerignore(contextDir, bundlePath) {
+function exemptBundleFromDockerignore(contextDir: string, bundlePath: string) {
   const file = path.join(contextDir, '.dockerignore');
   let current;
   try {
@@ -159,15 +163,18 @@ function exemptBundleFromDockerignore(contextDir, bundlePath) {
 // the same way whichever layer won — the overlay's siblings live on the host, not
 // in the tree, so without it a local Containerfile could only ever copy the repo's
 // version of its own start script.
-export function stageLiveRevisionContext(destDir, { repoDir, sha, overlayDir }) {
+export function stageLiveRevisionContext(
+  destDir: string,
+  { repoDir, sha, overlayDir }: { repoDir: string; sha: string; overlayDir: string | null },
+) {
   materializeRevision(repoDir, sha, destDir);
   const bundlePath = path.join(resolveProjectConfigDir(repoDir, sha), LIVE_REVISION_DIR);
   const bundleDir = path.join(destDir, bundlePath);
-  const staged = [];
+  const staged: string[] = [];
   for (const name of overlayBundleFiles(overlayDir)) {
     const dest = path.join(bundleDir, name);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(overlayDir, LIVE_REVISION_DIR, name), dest);
+    fs.copyFileSync(path.join(overlayDir!, LIVE_REVISION_DIR, name), dest);
     staged.push(name);
   }
   exemptBundleFromDockerignore(destDir, bundlePath);
@@ -177,7 +184,7 @@ export function stageLiveRevisionContext(destDir, { repoDir, sha, overlayDir }) 
 // A stable, podman-legal name per (project, revision), so relaunching a revision
 // reuses its image (the 0.74s cache hit of §3.2) and `podman images` stays at one
 // row per revision anyone has launched.
-function tagFor(key) {
+function tagFor(key: string) {
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 12);
 }
 
@@ -189,8 +196,70 @@ function tagFor(key) {
 // live demo *pauses* its container this one stops and removes it, and where a
 // derived project image is kept forever this one is collected on a timer (§4.2,
 // §3.3).
+// What one live revision is doing right now. `phase` is 'idle' until something
+// asks for it; the url and the error are what the frame and the banner read.
+export type LiveRevisionStatus = {
+  phase: string;
+  url?: string | null;
+  error?: string | null;
+  log: string;
+};
+
+// The revision a launch is of, resolved by the Orchestrator before it gets here
+// (LIVE_REVISION_SOURCE_KINDS): which commit of which repository, where the
+// project's local overlay is, and the one host port it may publish on.
+export type LiveRevisionSource = {
+  key: string;
+  label?: string;
+  projectId: string;
+  // Absent when there is nothing to launch yet — the button stays visible and
+  // disabled, and `reason` is what its tooltip says.
+  repoDir?: string;
+  sha?: string;
+  reason?: string;
+  overlayDir: string | null;
+  hostPort: number;
+};
+
+// One revision's state while it is being built, served, or torn down.
+type LiveState = {
+  phase?: string;
+  url?: string | null;
+  error?: string | null;
+  inflight?: Promise<LaunchedRevision> | null;
+  container?: string;
+  image?: string;
+  hostPort?: number;
+};
+
+// What a launch answers with: where to point the frame, and the image and
+// container it is being served from (which is how a caller tells one launch's
+// artifacts from the next one's).
+export type LaunchedRevision = { url: string; hostPort: number; image: string; container: string };
+
+export type LiveRevisionOptions = {
+  config: Record<string, any>;
+  emit: (status: LiveRevisionStatus & { key: string }) => void;
+  waitForPort: (port: number, timeoutMs: number) => Promise<boolean>;
+  release?: (key: string) => void;
+  gpuDevices?: () => string[];
+};
+
 export class LiveRevisionManager {
-  constructor({ config, emit, waitForPort, release = () => {}, gpuDevices = () => [] }) {
+  declare config: Record<string, any>;
+  declare emitStatus: LiveRevisionOptions['emit'];
+  declare waitForPort: LiveRevisionOptions['waitForPort'];
+  declare gpuDevices: () => string[];
+  declare release: (key: string) => void;
+  declare live: Map<string, LiveState>;
+  declare stopTimers: Map<string, NodeJS.Timeout>;
+  declare reapTimers: Map<string, NodeJS.Timeout>;
+  declare logs: BuildLogFeed;
+
+  constructor(
+    { config, emit, waitForPort, release = (_key: string) => {}, gpuDevices = (): string[] => [] }:
+      LiveRevisionOptions,
+  ) {
     this.config = config;
     this.emitStatus = emit;
     this.waitForPort = waitForPort;
@@ -210,24 +279,24 @@ export class LiveRevisionManager {
     this.stopTimers = new Map();
     this.reapTimers = new Map();
     this.logs = new BuildLogFeed({
-      emit: (key, log) => this._emit(key, { log }),
+      emit: (key: string, log) => this._emit(key, { log }),
     });
   }
 
   // What this source is doing right now, for a UI joining late.
-  status(key) {
+  status(key: string): LiveRevisionStatus {
     const st = this.live.get(key);
     if (!st) return { phase: 'idle', log: '' };
-    return { phase: st.phase, url: st.url ?? null, error: st.error ?? null, log: this.logs.text(key) };
+    return { phase: st.phase ?? 'idle', url: st.url ?? null, error: st.error ?? null, log: this.logs.text(key) };
   }
 
-  _set(key, fields) {
+  _set(key: string, fields: Partial<LiveState>) {
     const st = { ...(this.live.get(key) || {}), ...fields };
     this.live.set(key, st);
     this._emit(key, {});
   }
 
-  _emit(key, extra) {
+  _emit(key: string, extra: Record<string, unknown>) {
     const st = this.live.get(key) || {};
     try {
       this.emitStatus({
@@ -247,7 +316,7 @@ export class LiveRevisionManager {
   //
   // Serialized per source: two windows pressing the button at once wait on one
   // build rather than racing two `podman run`s onto one host port.
-  launch(src) {
+  launch(src: LiveRevisionSource): Promise<LaunchedRevision> {
     const running = this.live.get(src.key);
     if (running?.inflight) return running.inflight;
     const inflight = this._launch(src).finally(() => {
@@ -258,7 +327,8 @@ export class LiveRevisionManager {
     return inflight;
   }
 
-  async _launch(src) {
+  async _launch(src: LiveRevisionSource): Promise<LaunchedRevision> {
+    if (!src.repoDir || !src.sha) throw new Error(src.reason || 'nothing to launch at this revision');
     this._cancelReclaim(src.key);
     const image = `greenhouse-live-revision:${tagFor(`${src.projectId} ${src.sha}`)}`;
     const container = `greenhouse-lr-${tagFor(src.key)}`;
@@ -285,12 +355,16 @@ export class LiveRevisionManager {
 
     this.logs.reset(src.key);
     this._set(src.key, { phase: 'building', url: null, error: null, image, container });
-    const onLine = (line) => this.logs.append(src.key, line);
+    const onLine = (line: string) => this.logs.append(src.key, line);
     const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-live-revision-'));
     try {
       const contextDir = path.join(buildDir, 'context');
       fs.mkdirSync(contextDir);
-      const { containerfile } = stageLiveRevisionContext(contextDir, src);
+      const { containerfile } = stageLiveRevisionContext(contextDir, {
+        repoDir: src.repoDir,
+        sha: src.sha,
+        overlayDir: src.overlayDir,
+      });
       if (!fs.existsSync(containerfile)) {
         throw new Error(`no ${LIVE_REVISION_CONTAINERFILE} at ${src.sha.slice(0, 8)}`);
       }
@@ -306,14 +380,14 @@ export class LiveRevisionManager {
       );
       if (code !== 0) throw new Error(`podman build failed: ${err || 'see the build log'}`);
     } catch (e) {
-      this._set(src.key, { phase: 'error', error: (e && e.message) || String(e) });
+      this._set(src.key, { phase: 'error', error: errorMessage(e) });
       throw e;
     } finally {
       fs.rmSync(buildDir, { recursive: true, force: true });
     }
 
     this._set(src.key, { phase: 'starting' });
-    let logStream = null;
+    let logStream: ChildProcess | null = null;
     try {
       // Recreated rather than restarted: the port publish is fixed at `run` time,
       // and a container from a previous launch may hold a stale image.
@@ -344,7 +418,7 @@ export class LiveRevisionManager {
       run(['logs', '-f', container], {
         onLine,
         onErrLine: onLine,
-        onSpawn: (p) => { logStream = p; },
+        onSpawn: (p: ChildProcess) => { logStream = p; },
       }).catch(() => {});
       const up = await this.waitForPort(src.hostPort, PORT_TIMEOUT_MS);
       if (!up) {
@@ -356,10 +430,12 @@ export class LiveRevisionManager {
         );
       }
     } catch (e) {
-      this._set(src.key, { phase: 'error', error: (e && e.message) || String(e) });
+      this._set(src.key, { phase: 'error', error: errorMessage(e) });
       throw e;
     } finally {
-      try { logStream?.kill(); } catch { /* it already exited with its container */ }
+      // Read through the declared type: the only assignment is inside the
+      // onSpawn callback above, which control-flow analysis cannot follow.
+      try { (logStream as ChildProcess | null)?.kill(); } catch { /* it already exited with its container */ }
       this.logs.reset(src.key);
     }
 
@@ -372,7 +448,7 @@ export class LiveRevisionManager {
   // memory for something nobody is watching), and the image follows after the
   // longer, configurable retention — reopening within it costs a cache hit
   // instead of a whole rebuild (§3.3).
-  close(key, { containerMs, imageMs }) {
+  close(key: string, { containerMs, imageMs }: { containerMs: number; imageMs: number }) {
     this._cancelReclaim(key);
     const stop = setTimeout(() => {
       this.stopTimers.delete(key);
@@ -388,7 +464,7 @@ export class LiveRevisionManager {
     this.reapTimers.set(key, reap);
   }
 
-  _cancelReclaim(key) {
+  _cancelReclaim(key: string) {
     for (const timers of [this.stopTimers, this.reapTimers]) {
       const timer = timers.get(key);
       if (timer) clearTimeout(timer);
@@ -403,7 +479,7 @@ export class LiveRevisionManager {
   // container can flush something, and a Live Revision holds nothing — no clone,
   // no session, no state anybody will look at again. Waiting it out just makes
   // closing one feel slow.
-  async stop(key) {
+  async stop(key: string) {
     const st = this.live.get(key);
     if (!st?.container) return false;
     await run(['rm', '-f', '-t', '1', st.container]);
@@ -413,7 +489,7 @@ export class LiveRevisionManager {
 
   // …and drop the image too, which is what bounds the disk a session of reviewing
   // different revisions costs (2.12 GB each, measured).
-  async reap(key) {
+  async reap(key: string) {
     const st = this.live.get(key);
     await this.stop(key);
     this.live.delete(key);

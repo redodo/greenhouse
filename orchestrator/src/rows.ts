@@ -1,0 +1,259 @@
+// The shape of every row this orchestrator reads out of its SQLite database.
+//
+// One type per table in db.ts's SCHEMA, column for column, and the two are kept
+// in step by test/row-types.test.ts rather than by memory: it parses both files
+// and fails when a column exists in one and not the other.
+//
+// Nullability is the schema's own: a column declared NOT NULL (or PRIMARY KEY)
+// is required here, and every other one admits `null`, because that is what
+// node:sqlite hands back for it. Where a column's comment enumerates its values
+// the type says so, so a misspelt lifecycle or status is a compile error rather
+// than a branch that silently never runs.
+//
+// These are a *claim* about the database rather than a proof: `db.prepare(…).get()`
+// answers `Record<string, SQLOutputValue>`, and asserting one of these types over
+// it is what the readers below do. The claim is checked where it enters — a row
+// this process wrote through the same schema — not on every read.
+
+// ---- enumerated columns -----------------------------------------------------
+
+export type Lifecycle =
+  | 'DRAFT' | 'QUEUED' | 'CLARIFYING' | 'WORKING' | 'AWAITING_REVIEW'
+  | 'REBASING' | 'ADOPTED' | 'MERGED' | 'ABANDONED' | 'FAILED';
+export type RunState = 'idle' | 'running' | 'blocked';
+export type Mergeability = 'UNKNOWN' | 'CLEAN' | 'CONFLICTS';
+export type TurnReason = 'initial' | 'clarify_answers' | 'review_batch' | 'rebase' | 'side_question';
+export type TurnStatus = 'queued' | 'running' | 'done' | 'failed';
+export type ThreadStatus = 'open' | 'resolved' | 'outdated';
+export type CheckStatus = 'pending' | 'running' | 'passed' | 'failed' | 'error';
+export type Author = 'human' | 'agent';
+export type Side = 'LEFT' | 'RIGHT';
+export type PortOwnerKind = 'task' | 'live_revision';
+
+// ---- one type per table -----------------------------------------------------
+
+export type ProjectRow = {
+  id: string;
+  name: string;
+  host_gitdir: string; // absolute path to the repo (worktree, its .git, or bare)
+  last_used_branch: string | null; // base branch of the last request created for this project
+  context_dirs: string | null; // JSON array of default extra context dirs new requests inherit
+  request_query_enabled: number; // agents may look up this project's other requests (find_requests)
+  created_at: number;
+  updated_at: number;
+  list_scroll: number | null; // request-list scrollTop, this project
+  last_selected_task_id: string | null; // last request open in this project
+  codebase_expanded_dirs: string | null; // JSON array of expanded dir paths, Codebase tab tree
+  codebase_active_file: string | null; // last file selected in the Codebase tab
+  codebase_scroll_top: number | null; // codebase file viewer scrollTop, this project's active file
+  codebase_revision: string | null; // Codebase tab's selected revision (branch/commit); null/@worktree = working tree
+  codebase_metric: string | null; // Codebase tab's selected tree statistic (app codebase-metrics.ts MetricId); null = code lines
+  sort_order: number | null;
+  memories_enabled: number; // Let this project's agents look up its *other* requests (find_requests,
+  github_prs_enabled: number; // Same per-project "return me where I was" state the request list already keeps
+  last_selected_pr: number | null;
+  pr_list_scroll: number | null; // Which of the project's pages (app PROJECT_PAGES: requests/prs/codebase) its
+  last_selected_page: string | null;
+};
+
+export type TaskRow = {
+  id: string;
+  title: string;
+  request_text: string;
+  base_branch: string;
+  host_gitdir: string; // absolute path to <repo>/.git (RO mount source)
+  project_id: string; // REFERENCES project(id) — the request's repository
+  session_id: string;
+  session_started: number; // 0 = use --session-id, 1 = --resume
+  container: string | null;
+  host_port_base: number | null; // base of this task's unique host preview-port block (null = unassigned/freed)
+  workspace_dir: string;
+  context_dirs: string | null; // JSON array of extra host dirs (RO context)
+  model: string | null; // claude --model (null = default)
+  resolved_model: string | null; // exact model that alias resolved to ('claude-opus-5'), as Claude Code reported it for this session (recordModelInfo)
+  effort: string | null; // claude --effort (null = default)
+  account_id: string | null; // chosen Claude subscription (accounts.ts; null = default account)
+  adopted_branch: string | null; // set on Adopt (for read-only history)
+  adopted_sha: string | null;
+  adopted_base_sha: string | null;
+  activity_log: string | null; // JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
+  docker_enabled: number; // vestigial: every task now runs DinD unconditionally
+  paused: number; // agent paused (container frozen / scheduler skips)
+  system_paused: number; // container frozen by app shutdown, not the human — resume() on next boot, and only these
+  unread: number; // set on ai->human turn-take, cleared by markTaskRead; both directions also settable by hand (markTaskUnread, the row's right-click menu)
+  viewed_files: string | null; // JSON {path: contentHash} of files marked viewed
+  viewed_hunks: string | null; // JSON {path: [hunkHash]} of individual hunks marked viewed; independent of viewed_files
+  draft_saved: number; // DRAFT lifecycle only: 0 = freshly-composed (Cancel discards), 1 = kept via "Create as draft"
+  lifecycle: Lifecycle; // DRAFT|QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
+  abandoned_from: Lifecycle | null; // ABANDONED only: the lifecycle Abandon interrupted, so Unabandon can put it back
+  run_state: RunState; // idle|running|blocked
+  phase: string | null; // sub-status while run_state='running': building_image|launching|NULL (agent engaged)
+  waiting_for: string | null; // human|slot|NULL
+  mergeability: Mergeability;
+  tokens_used: number; // cumulative agent tokens (in+out+cache_creation) across turns — presentation total, derived from the raw columns below
+  cache_read_tokens: number; // cumulative cache_read_input_tokens across turns (not part of tokens_used)
+  input_tokens: number; // cumulative raw input_tokens across turns (the breakdown behind tokens_used, broken out in the activity readout)
+  output_tokens: number; // cumulative raw output_tokens across turns
+  cache_creation_tokens: number; // cumulative raw cache_creation_input_tokens across turns
+  context_tokens: number; // NOT cumulative: the live Claude Code session's current context length (last main-chain request's whole prompt)
+  cost_usd: number; // cumulative agent cost (USD) across turns
+  head_commit: string | null;
+  pending_payload: string | null; // last ask_human / submit_for_review payload (JSON)
+  blocked_until: number | null;
+  error: string | null;
+  created_at: number;
+  updated_at: number;
+  scroll_top: number | null; // review-pane scrollTop, this task (renamed from scroll_gap — was bottom-anchored, now top-anchored, see orchestrator.md)
+  tip: string | null; // Human dismissed this follow-up suggestion without filing it — still
+};
+
+export type TurnRow = {
+  id: string;
+  task_id: string;
+  reason: TurnReason; // initial|clarify_answers|review_batch|rebase
+  prompt: string;
+  status: TurnStatus; // queued|running|done|failed
+  enqueued_at: number;
+  started_at: number | null;
+  ended_at: number | null;
+  tokens_used: number; // this turn's own agent tokens (not cumulative)
+  cache_read_tokens: number; // this turn's own cache_read_input_tokens (not cumulative)
+  input_tokens: number; // this turn's own raw input_tokens (not cumulative)
+  output_tokens: number; // this turn's own raw output_tokens (not cumulative)
+  cache_creation_tokens: number; // this turn's own raw cache_creation_input_tokens (not cumulative)
+  cost_usd: number; // this turn's own agent cost (USD, not cumulative)
+};
+
+export type SignalRow = {
+  id: number;
+  task_id: string;
+  seq: number | null;
+  ts: number | null; // host-stamped
+  type: string;
+  payload: string | null; // JSON
+  created_at: number;
+};
+
+export type ThreadRow = {
+  id: string;
+  task_id: string;
+  anchor_commit: string;
+  anchor_file: string | null; // NULL = commit-level (the whole commit)
+  anchor_side: Side; // LEFT | RIGHT
+  anchor_line: number | null; // NULL = file-level (the whole file)
+  display_line: number | null; // derived; null while pending
+  status: ThreadStatus; // open | resolved | outdated
+  agent_action: string | null; // reply | dispute | NULL
+  submitted: number; // 0 = pending (composing), 1 = sent to agent
+  created_at: number;
+  anchor_start_line: number | null; // range comments: first line (null = single-line)
+  display_file: string | null;
+};
+
+export type CommentRow = {
+  id: string;
+  thread_id: string;
+  author: Author; // human | agent
+  body: string;
+  linked_commits: string | null; // JSON array
+  created_at: number;
+};
+
+export type MessageRow = {
+  id: string;
+  task_id: string;
+  author: Author; // human | agent
+  kind: string; // request | answer | review | rebase | questions | reply | submission | commits | integration
+  body: string; // markdown
+  payload: string | null; // JSON extras (questions, thread ids, …)
+  turn_id: string | null; // agent messages: the turn that produced this reply
+  created_at: number;
+};
+
+export type SideQuestionRow = {
+  id: string;
+  task_id: string;
+  file: string;
+  start_line: number; // 1-based, inclusive
+  end_line: number; // 1-based, inclusive
+  snippet: string; // the selected text itself (what the agent is asked about)
+  head_commit: string | null; // head the selection was read at (provenance)
+  created_at: number;
+  updated_at: number;
+};
+
+export type SideMessageRow = {
+  id: string;
+  question_id: string;
+  author: Author; // human | agent
+  body: string; // markdown
+  turn_id: string | null;
+  created_at: number;
+};
+
+export type PreviewRow = {
+  id: string;
+  task_id: string;
+  turn_id: string | null; // the turn that advertised it (submission card)
+  label: string; // variant name shown on the card
+  command: string; // shell command (in /workspace/repo) that (re)starts the server
+  port: number; // container port it listens on (config.previewPortMin..Max)
+  path: string; // initial path the iframe opens
+  poster: string | null; // resolved data: URI screenshot, or null
+  created_at: number;
+};
+
+export type CheckRunRow = {
+  id: string;
+  task_id: string;
+  name: string; // check label (from .greenhouse/checks.yaml)
+  command: string; // the shell command run in the container's /workspace/repo
+  status: CheckStatus; // pending | running | passed | failed | error
+  exit_code: number | null; // process exit code (null until it exits)
+  output: string | null; // captured tail of combined stdout+stderr
+  head_commit: string | null; // the head the check ran against
+  started_at: number | null;
+  finished_at: number | null;
+  created_at: number;
+};
+
+export type TaskSuggestionRow = {
+  id: string;
+  task_id: string; // the task that suggested it
+  turn_id: string | null; // turn that suggested it
+  comment_id: string | null; // thread id this follows up on, or NULL
+  title: string;
+  request_text: string;
+  base_branch: string;
+  created_task_id: string | null; // set once a human files it
+  dismissed: number;
+  created_at: number;
+};
+
+export type GithubPrRow = {
+  id: string; // <projectId>:<number>
+  project_id: string;
+  number: number;
+  snapshot: string | null; // JSON: the last "gh pr list" entry (title/state/refs/...)
+  head_oid: string | null; // the head the local marks below were recorded against
+  viewed_files: string | null; // JSON {path: contentHash}, same shape as task.viewed_files
+  viewed_hunks: string | null; // JSON {path: [hunkHash]}
+  scroll_top: number | null;
+  fetched_at: number | null; // last successful objects fetch
+  updated_at: number;
+};
+
+export type ChalkboardRow = {
+  project_id: string;
+  data: string; // JSON {v, strokes, view}
+  updated_at: number;
+};
+
+export type HostPortRow = {
+  port: number; // first host port of the block
+  count: number; // how many consecutive ports it holds
+  owner_kind: PortOwnerKind; // 'task' | 'live_revision'
+  owner_key: string; // task id, or a live-revision source key
+  created_at: number;
+};
+

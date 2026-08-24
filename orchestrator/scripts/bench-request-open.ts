@@ -14,7 +14,7 @@
 // byte past the median being base64 — then reports the same three costs before
 // and after `migrateInlineScreenshots` has moved those pictures into the store.
 //
-//   node --experimental-sqlite scripts/bench-request-open.js [requests]
+//   node --experimental-sqlite scripts/bench-request-open.ts [requests]
 //
 // The pictures are random bytes rather than real PNGs, which is the honest shape
 // for this: base64 of incompressible data is what a screenshot's base64 is, and
@@ -27,6 +27,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { Orchestrator } from '../src/orchestrator.ts';
+import type { MessageRow } from '../src/rows.ts';
 
 const N = Number(process.argv[2] || 370);
 
@@ -35,7 +36,7 @@ const N = Number(process.argv[2] || 370);
 // there and say so when it isn't.
 let marked = null;
 try {
-  ({ marked } = await import(new URL('../../app/node_modules/marked/lib/marked.esm.js', import.meta.url)));
+  ({ marked } = await import(new URL('../../app/node_modules/marked/lib/marked.esm.js', import.meta.url).href));
 } catch {
   /* not installed; the two other legs still measure */
 }
@@ -59,7 +60,7 @@ const project = orch.createProject({ name: 'repo', hostGitDir: path.join(repo, '
 
 // One pasted screenshot of roughly `kb` kilobytes, as the Markdown it used to be
 // stored as. base64 is 4 bytes per 3, so ask for three quarters of the target.
-const shot = (kb) =>
+const shot = (kb: number) =>
   `![screenshot](data:image/png;base64,${randomBytes(Math.round(kb * 1024 * 0.75)).toString('base64')})`;
 
 // The measured distribution, as body kilobytes at four percentiles: prose alone
@@ -68,14 +69,14 @@ const shot = (kb) =>
 // reproduces the numbers it was built from.
 const PROSE = 'Here is what I want, and why. '.repeat(68); // ~2 KB
 const KB_AT = [[50, 2], [75, 33], [90, 190], [100, 1850]];
-const bodyKb = (pct) => {
+const bodyKb = (pct: number) => {
   if (pct <= 50) return 2;
   const i = KB_AT.findIndex(([p]) => pct <= p);
   const [p0, k0] = KB_AT[i - 1];
   const [p1, k1] = KB_AT[i];
   return k0 + ((k1 - k0) * (pct - p0)) / (p1 - p0);
 };
-const bodyFor = (i) => {
+const bodyFor = (i: number) => {
   const kb = bodyKb((i / (N - 1)) * 100);
   return kb <= 2 ? PROSE : `${PROSE}\n\n${shot(kb - 2)}`;
 };
@@ -93,11 +94,11 @@ for (let i = 0; i < N; i++) {
 const heaviest = ids[ids.length - 1];
 
 // The bytes an open ships: the conversation, as the reply JSON the app parses.
-const openPayload = (o, taskId) => JSON.stringify({ type: 'reply', result: o.getConversation(taskId) });
+const openPayload = (o: Orchestrator, taskId: string) => JSON.stringify({ type: 'reply', result: o.getConversation(taskId) });
 
 // Serialize → through a real pipe → parse, which is the leg the app pays on the
-// far side of bin/server.js's stdout. Averaged over `runs` passes.
-function transferMs(payload, runs = 20) {
+// far side of bin/server.ts's stdout. Averaged over `runs` passes.
+function transferMs(payload: string, runs = 20) {
   const file = path.join(home, 'pipe.json');
   const t0 = process.hrtime.bigint();
   for (let i = 0; i < runs; i++) {
@@ -107,23 +108,23 @@ function transferMs(payload, runs = 20) {
   return Number(process.hrtime.bigint() - t0) / 1e6 / runs;
 }
 
-const parseMs = (o, taskId, runs = 20) => {
+const parseMs = (o: Orchestrator, taskId: string, runs = 20) => {
   if (!marked) return null;
-  const bodies = o.getConversation(taskId).messages.map((m) => m.body);
+  const bodies = o.getConversation(taskId).messages.map((m: MessageRow) => m.body);
   const t0 = process.hrtime.bigint();
   for (let i = 0; i < runs; i++) for (const b of bodies) marked.parse(b);
   return Number(process.hrtime.bigint() - t0) / 1e6 / runs;
 };
 
-function sample(label) {
+function sample(label: string) {
   const payload = openPayload(orch, heaviest);
   // Percentiles over the human's own request messages, which is the population
   // the distribution above models (an agent's reply is a sentence either way).
   const bodies = orch.db
-    .prepare(`SELECT length(body) AS n FROM message WHERE kind='request' ORDER BY n`)
+    .prepare<{ n: number }>(`SELECT length(body) AS n FROM message WHERE kind='request' ORDER BY n`)
     .all()
     .map((r) => r.n);
-  const at = (p) => bodies[Math.round(((bodies.length - 1) * p) / 100)];
+  const at = (p: number) => bodies[Math.round(((bodies.length - 1) * p) / 100)];
   // Fold the WAL back in, so the file size is the file rather than how recently
   // it was written to.
   orch.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -147,9 +148,9 @@ orch = newOrch();
 const migrateMs = Number(process.hrtime.bigint() - t0) / 1e6;
 const after = sample('after');
 
-const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
-const ms = (n) => (n == null ? '—' : `${n.toFixed(1)} ms`);
-const row = (name, f, fmt) => `${name.padEnd(26)} ${fmt(before[f]).padStart(12)} ${fmt(after[f]).padStart(12)}`;
+const kb = (n: number) => `${(n / 1024).toFixed(0)} KB`;
+const ms = (n: number | null) => (n == null ? '—' : `${n.toFixed(1)} ms`);
+const row = (name: string, f: keyof typeof before, fmt: (n: any) => string) => `${name.padEnd(26)} ${fmt(before[f]).padStart(12)} ${fmt(after[f]).padStart(12)}`;
 console.log(`${N} requests, two messages each; the heaviest holds a 1.85 MB screenshot.\n`);
 console.log(`${''.padEnd(26)} ${'before'.padStart(12)} ${'after'.padStart(12)}`);
 console.log(row('request bytes, all rows', 'bodies', kb));
@@ -160,7 +161,7 @@ console.log(row('  heaviest request', 'max', kb));
 console.log(row('open payload (heaviest)', 'open', kb));
 console.log(row('  serialize+pipe+parse', 'transfer', ms));
 console.log(row('  marked tokenize', 'parse', ms));
-// No VACUUM after the migration (db.js says why), so the file keeps the pages
+// No VACUUM after the migration (db.ts says why), so the file keeps the pages
 // it freed for SQLite to reuse rather than shrinking.
 console.log(row('database file', 'db', kb));
 console.log(`\nmigration: ${migrateMs.toFixed(0)} ms once, ${kb(

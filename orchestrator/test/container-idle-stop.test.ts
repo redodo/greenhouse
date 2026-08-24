@@ -1,7 +1,7 @@
 // The idle-stop that bounds how long a frozen container stays resident.
 //
 // Between turns a task's container is `podman pause`d, not stopped, so the next
-// turn reuses its warm claude process (claude-session.js) — but a paused
+// turn reuses its warm claude process (claude-session.ts) — but a paused
 // container keeps its whole memory footprint, and until this existed nothing
 // but Adopt/Merge/Delete ever ended one. These pin the bound: a container whose
 // last turn ended more than containerIdleTimeoutSec ago is stopped (never
@@ -16,6 +16,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { LspNames } from '../src/lsp.ts';
+import type { TaskView } from '../src/orchestrator.ts';
 
 const HOST_PORT = 20000;
 
@@ -23,9 +25,9 @@ const ctl = {
   running: true,
   paused: false,
   serving: false, // is the demo's dev server answering on HOST_PORT?
-  calls: [], // ['stop greenhouse-x', 'unpause greenhouse-x', ...]
-  argv: [], // full argv of every `run([...])`
-  reset(next) {
+  calls: [] as string[], // ['stop greenhouse-x', 'unpause greenhouse-x', ...]
+  argv: [] as string[][], // full argv of every `run([...])`
+  reset(next: Record<string, unknown> | null = null) {
     this.running = true;
     this.paused = false;
     this.serving = false;
@@ -38,7 +40,7 @@ const ctl = {
 const podmanUrl = new URL('../src/podman.ts', import.meta.url).href;
 mock.module(podmanUrl, {
   namedExports: {
-    run: async (args) => {
+    run: async (args: string[]) => {
       ctl.argv.push(args);
       ctl.calls.push(args.slice(0, 2).join(' '));
       if (args[0] === 'run') ctl.running = true;
@@ -48,23 +50,23 @@ mock.module(podmanUrl, {
     // Running=true — the trap launchPreview/ensureContainer have to test for.
     isRunning: async () => ctl.running || ctl.paused,
     isPaused: async () => ctl.paused,
-    unpause: async (c) => {
+    unpause: async (c: string) => {
       ctl.calls.push(`unpause ${c}`);
       ctl.paused = false;
       ctl.running = true;
       return true;
     },
-    pause: async (c) => {
+    pause: async (c: string) => {
       ctl.calls.push(`pause ${c}`);
       ctl.paused = true;
       return true;
     },
-    stop: async (c) => {
+    stop: async (c: string) => {
       ctl.calls.push(`stop ${c}`);
       ctl.running = false;
       ctl.paused = false;
     },
-    start: async (c) => {
+    start: async (c: string) => {
       ctl.calls.push(`start ${c}`);
       ctl.running = true;
       return { ok: true };
@@ -75,7 +77,7 @@ mock.module(podmanUrl, {
     publishedPort: async () => HOST_PORT,
     // The demo's own server: only ever reachable while the container is
     // actually thawed, which is the whole point of the two tests below.
-    execDetached: async (c, cmd) => {
+    execDetached: async (_c: string, cmd: string) => {
       ctl.calls.push(`exec ${cmd}`);
       if (ctl.running && !ctl.paused) ctl.serving = true;
       return { code: 0, err: '' };
@@ -93,7 +95,7 @@ mock.module(podmanUrl, {
 const { Orchestrator } = await import('../src/orchestrator.ts');
 const { LspManager } = await import('../src/lsp.ts');
 
-function makeOrch(settings = {}) {
+function makeOrch(settings: any = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-idle-test-'));
   const settingsFile = path.join(home, 'settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify(settings));
@@ -114,7 +116,7 @@ function makeOrch(settings = {}) {
 
 // A submitted task, frozen with its container still assigned — the state that
 // used to hold ~290 MB indefinitely.
-function seedFrozenTask(orch, { id = 'idle0001', lastTurnEndedAt = null } = {}) {
+function seedFrozenTask(orch: InstanceType<typeof Orchestrator>, { id = 'idle0001', lastTurnEndedAt = null }: any = {}) {
   const t = Date.now();
   orch.db
     .prepare(
@@ -135,7 +137,7 @@ function seedFrozenTask(orch, { id = 'idle0001', lastTurnEndedAt = null } = {}) 
       )
       .run(`turn-${id}`, id, lastTurnEndedAt, lastTurnEndedAt, lastTurnEndedAt);
   }
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 test('an idle frozen container is stopped, and its session handle dropped', async () => {
@@ -143,7 +145,7 @@ test('an idle frozen container is stopped, and its session handle dropped', asyn
   const task = seedFrozenTask(orch);
   ctl.reset();
   let killed = false;
-  orch.liveSessions.set(task.id, { alive: true, kill: () => (killed = true) });
+  orch.liveSessions.set(task.id, { alive: true, kill: () => (killed = true) } as any);
 
   assert.equal(await orch.stopIdleContainer(task.id), true);
 
@@ -153,7 +155,7 @@ test('an idle frozen container is stopped, and its session handle dropped', asyn
   assert.equal(orch.liveSessions.has(task.id), false);
   // Never `rm`: the clone, the branch and the on-disk session have to survive.
   assert.ok(!ctl.calls.some((c) => c.startsWith('rm')), 'the workspace is left alone');
-  assert.equal(orch.getTask(task.id).container, `greenhouse-${task.id}`, 'still its container');
+  assert.equal(orch.requireTask(task.id).container, `greenhouse-${task.id}`, 'still its container');
 });
 
 test('a container already stopped is left alone', async () => {
@@ -208,7 +210,7 @@ test('the timer fires the stop on its own', async () => {
   ctl.reset();
 
   orch.scheduleContainerIdleStop(task.id, 5);
-  await new Promise((r) => setTimeout(r, 60));
+  await new Promise<any>((r) => setTimeout(r, 60));
 
   assert.ok(ctl.calls.includes(`stop ${task.container}`));
   assert.equal(orch.containerIdleTimers.has(task.id), false);
@@ -216,16 +218,16 @@ test('the timer fires the stop on its own', async () => {
 
 test('a restart resumes each clock from the last turn end, not from boot', () => {
   const orch = makeOrch({ containerIdleTimeoutSec: '7200' });
-  const scheduled = [];
-  orch.scheduleContainerIdleStop = (id, ms) => scheduled.push({ id, ms });
+  const scheduled: { id: string; ms: number; }[] = [];
+  orch.scheduleContainerIdleStop = (id: string, ms: number) => scheduled.push({ id, ms });
 
   const eightDays = Date.now() - 8 * 24 * 3600_000;
   seedFrozenTask(orch, { id: 'stale001', lastTurnEndedAt: eightDays });
   seedFrozenTask(orch, { id: 'fresh001', lastTurnEndedAt: Date.now() - 600_000 }); // 10 min ago
   orch.resumeContainerIdleStops();
 
-  const stale = scheduled.find((s) => s.id === 'stale001');
-  const fresh = scheduled.find((s) => s.id === 'fresh001');
+  const stale = scheduled.find((s) => s.id === 'stale001')!;
+  const fresh = scheduled.find((s) => s.id === 'fresh001')!;
   assert.ok(stale.ms <= 15_000, `long-frozen container goes almost at once (got ${stale.ms}ms)`);
   // 7200s timeout - 600s idle, i.e. the rest of ITS timeout, not a fresh one.
   assert.ok(Math.abs(fresh.ms - 6600_000) < 5000, `got ${fresh.ms}ms`);
@@ -233,7 +235,7 @@ test('a restart resumes each clock from the last turn end, not from boot', () =>
 
 // A task with a demo the agent advertised (serve_preview), and an orchestrator
 // whose port probe answers off `ctl.serving` instead of a real socket.
-function seedPreview(orch, task) {
+function seedPreview(orch: InstanceType<typeof Orchestrator>, task: TaskView) {
   orch.db
     .prepare(
       `INSERT INTO preview (id,task_id,label,command,port,path,created_at)
@@ -301,15 +303,15 @@ test('containers are created with --init so orphans are reaped', async () => {
     .run(path.join(orch.config.tasksRoot, 'init0001'), t, t);
   ctl.reset();
 
-  await orch.ensureContainer(orch.getTask('init0001'));
+  await orch.ensureContainer(orch.requireTask('init0001'));
 
-  const created = ctl.argv.find((a) => a[0] === 'run');
+  const created = ctl.argv.find((a) => a[0] === 'run')!;
   assert.ok(created.includes('--init'), 'PID 1 must reap, or every orphan is a zombie forever');
 });
 
 test('an idle LSP teardown keeps the index cache; a real one drops it', async () => {
-  const manager = new LspManager({}, { lspIdleTimeoutSec: 1800 });
-  const source = { key: 'task:x', containerName: 'gh-lsp-x', cacheVol: 'gh-lsp-cache-x' };
+  const manager = new LspManager({ emit: () => {} }, { lspIdleTimeoutSec: 1800 });
+  const source: LspNames = { key: 'task:x', containerName: 'gh-lsp-x', cacheVol: 'gh-lsp-cache-x' };
   const volumeRms = () => ctl.argv.filter((a) => a[0] === 'volume').length;
 
   ctl.reset();

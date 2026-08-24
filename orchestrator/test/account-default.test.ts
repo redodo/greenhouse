@@ -1,4 +1,4 @@
-// Accounts are labelled Claude subscriptions (src/accounts.js). Two things
+// Accounts are labelled Claude subscriptions (src/accounts.ts). Two things
 // about them are the human's to change after the fact: the label (either kind)
 // and which setup-token account a request runs under when it names none. The
 // default used to be "whichever is first in the file"; this pins that an
@@ -15,7 +15,7 @@ import path from 'node:path';
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-const TOKEN = (n) => `sk-ant-oat01-${'x'.repeat(40)}${n}`;
+const TOKEN = (n: number) => `sk-ant-oat01-${'x'.repeat(40)}${n}`;
 
 function makeOrch(home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-accounts-test-'))) {
   const orch = new Orchestrator({
@@ -71,7 +71,7 @@ test('the default is the first account until one is picked, then the pick', () =
 
   // The pick is persisted, not just in memory.
   const { orch: reloaded } = makeOrch(home);
-  assert.equal(reloaded.listAccounts().find((a) => a.isDefault).label, 'Work');
+  assert.equal(reloaded.listAccounts().find((a) => a.isDefault)!.label, 'Work');
 
   // Removing the default falls back to the first remaining account.
   reloaded.refreshUsage = async () => {};
@@ -84,7 +84,10 @@ test('the default is the first account until one is picked, then the pick', () =
 
 test('a full-login account is never the default — it cannot run a task', () => {
   const { orch } = makeOrch();
-  orch.accounts.push({ id: 'l1', label: 'Usage only', type: 'login', savedAt: Date.now() });
+  orch.accounts.push({
+    id: 'l1', label: 'Usage only', type: 'login', savedAt: Date.now(),
+    accessToken: 'at', refreshToken: 'rt', expiresAt: Date.now() + 3600_000,
+  });
   orch.addAccount({ label: 'Personal', token: TOKEN(1) });
 
   assert.deepEqual(

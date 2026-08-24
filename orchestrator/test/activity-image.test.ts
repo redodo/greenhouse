@@ -2,7 +2,7 @@
 // at a picture, and Claude Code answers the call with an `image` content block
 // carrying the exact bytes it showed the model rather than with text. So the
 // picture the agent looked at is already in the stream the orchestrator parses —
-// nothing is copied out of the container for it — and all activity.js has to do
+// nothing is copied out of the container for it — and all activity.ts has to do
 // is put those bytes where the feed can load them (the request's own workspace,
 // content-addressed, so Adopt/Merge take them with it) and say which step they
 // belong to.
@@ -25,24 +25,25 @@ import { createHash } from 'node:crypto';
 import { distillCtx, distillEvent, distillLog } from '../src/activity.ts';
 import { ACTIVITY_IMAGES_DIR, readActivityImage, storeActivityImage } from '../src/attachments.ts';
 import { Orchestrator } from '../src/orchestrator.ts';
+import type { ActivityItem } from '../src/activity.ts';
 
 // A stand-in for one request's workspace — the directory `destroyTask` wipes,
 // which is the whole of a picture's lifetime.
 const TASK = 'a1b2c3d4';
-let workspace;
+let workspace: string;
 beforeEach(() => {
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-activity-img-'));
 });
 afterEach(() => fs.rmSync(workspace, { recursive: true, force: true }));
 
 const ctx = () =>
-  distillCtx({ saveImage: (data, mime) => storeActivityImage(data, mime, workspace, TASK) });
+  distillCtx({ saveImage: (data: any, mime) => storeActivityImage(data, mime, workspace, TASK) });
 
-const readCall = (id, file) => ({
+const readCall = (id: string, file: string) => ({
   type: 'assistant',
   message: { id: `msg-${id}`, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: file } }] },
 });
-const picture = (id, bytes, mediaType = 'image/png') => ({
+const picture = (id: string, bytes: Buffer<ArrayBuffer>, mediaType = 'image/png') => ({
   type: 'user',
   message: {
     content: [
@@ -75,9 +76,9 @@ test('a visual read keeps its picture, and the step says which file it is of', (
   // also what pairs it with the call above (app ActivityPane's mergeImageReads).
   assert.equal(result.text, '/tmp/shot.png');
   // The URL names the request the picture belongs to, which is where it is kept.
-  assert.match(result.image, new RegExp(`^attachment://act/${TASK}/[0-9a-f]{64}\\.png$`));
+  assert.match(result.image!, new RegExp(`^attachment://act/${TASK}/[0-9a-f]{64}\\.png$`));
   // Content-addressed, and byte-for-byte what the model was shown.
-  const name = result.image.split('/').pop();
+  const name = result.image!.split('/').pop();
   assert.equal(name, `${createHash('sha256').update(bytes).digest('hex')}.png`);
   assert.deepEqual(fs.readFileSync(path.join(workspace, ACTIVITY_IMAGES_DIR, name)), bytes);
 });
@@ -87,17 +88,17 @@ test('a picture goes when the request does — nothing outlives the workspace', 
   const c = ctx();
   distillEvent(readCall('toolu_1', '/tmp/shot.png'), c);
   const [result] = distillEvent(picture('toolu_1', bytes), c);
-  const id = result.image.split('/').pop();
+  const id = result.image!.split('/').pop();
 
   // While the request is alive the bytes come back (the Greenhouse API's
   // read_activity_image, given the workspaces that still exist).
-  assert.equal(readActivityImage(id, [workspace]).size, bytes.length);
+  assert.equal(readActivityImage(id!, [workspace])!.size, bytes.length);
 
   // Adopt/Merge wipe the workspace (destroyTask's rmWorkspace); the picture is
   // in it, so it goes too, and the id stops answering rather than pointing at a
   // file the install would have kept forever.
   fs.rmSync(workspace, { recursive: true, force: true });
-  assert.equal(readActivityImage(id, [workspace]), null);
+  assert.equal(readActivityImage(id!, [workspace])!, null);
 });
 
 test('the same picture read again is the same stored file, not a second copy', () => {
@@ -156,7 +157,7 @@ test('a tool result carrying both text and an image keeps its text', () => {
   // An MCP tool that answers with a screenshot has no `Read` path to be labelled
   // with, and its own words are the better label anyway.
   assert.equal(item.text, 'captured the window');
-  assert.match(item.image, /^attachment:\/\/act\//);
+  assert.match(item.image!, /^attachment:\/\/act\//);
 });
 
 test('an unusable picture costs the step its image, not the turn', () => {
@@ -235,7 +236,7 @@ test('the snapshot Adopt/Merge keeps has the steps, but not their pictures', (t)
     baseBranch: 'main',
   });
 
-  const ws = orch.getTask(id).workspace_dir;
+  const ws = orch.requireTask(id).workspace_dir;
   fs.mkdirSync(ws, { recursive: true });
   const url = storeActivityImage(Buffer.from('shot').toString('base64'), 'image/png', ws, id);
   fs.writeFileSync(
@@ -252,14 +253,14 @@ test('the snapshot Adopt/Merge keeps has the steps, but not their pictures', (t)
   assert.equal(orch.getActivity({ taskId: id }).items[1].image, url);
 
   orch.persistActivity(id);
-  const snapshot = JSON.parse(orch.getTask(id).activity_log);
+  const snapshot = JSON.parse(orch.requireTask(id).activity_log!);
   // …snapshotted, it has every step, and every step's text, and no picture.
   assert.deepEqual(
-    snapshot.map((i) => [i.kind, i.text]),
+    snapshot.map((i: ActivityItem) => [i.kind, i.text]),
     [
       ['tool', '/tmp/shot.png'],
       ['result', '/tmp/shot.png'],
     ],
   );
-  assert.deepEqual(snapshot.map((i) => i.image), [undefined, undefined]);
+  assert.deepEqual(snapshot.map((i: ActivityItem) => i.image), [undefined, undefined]);
 });

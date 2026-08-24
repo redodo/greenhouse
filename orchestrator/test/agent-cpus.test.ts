@@ -1,5 +1,5 @@
 // The CPU allowance an agent container runs under (Configuration -> Agent
-// settings, settings.js's agentCpus): podman's `--cpus`, a cgroup cpu.max quota
+// settings, settings.ts's agentCpus): podman's `--cpus`, a cgroup cpu.max quota
 // covering everything the agent starts. These pin the two halves of it: a fresh
 // container is created with the human's figure, and a container that already
 // exists is updated to it, so an edit reaches the next turn rather than waiting
@@ -16,14 +16,14 @@ import path from 'node:path';
 
 const ctl = {
   running: false,
-  argv: [], // full argv of every `run([...])`
-  reset(next) {
+  argv: [] as string[][], // full argv of every `run([...])`
+  reset(next: Record<string, unknown> | null = null) {
     this.running = false;
     this.argv = [];
     Object.assign(this, next);
   },
   // The argv of the one call whose verb is `verb`, or undefined.
-  call(verb) {
+  call(verb: string) {
     return this.argv.find((a) => a[0] === verb);
   },
 };
@@ -31,7 +31,7 @@ const ctl = {
 const podmanUrl = new URL('../src/podman.ts', import.meta.url).href;
 mock.module(podmanUrl, {
   namedExports: {
-    run: async (args) => {
+    run: async (args: string[]) => {
       ctl.argv.push(args);
       if (args[0] === 'run') ctl.running = true;
       return { code: 0, out: '', err: '' };
@@ -59,7 +59,7 @@ mock.module(podmanUrl, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(settings = {}) {
+function makeOrch(settings: any = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-cpus-test-'));
   const settingsFile = path.join(home, 'settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify(settings));
@@ -78,7 +78,7 @@ function makeOrch(settings = {}) {
   return orch;
 }
 
-function seedTask(orch, { container = null } = {}) {
+function seedTask(orch: InstanceType<typeof Orchestrator>, { container = null }: any = {}) {
   const id = 'cpus0001';
   const t = Date.now();
   orch.db
@@ -92,11 +92,11 @@ function seedTask(orch, { container = null } = {}) {
       '00000000-0000-4000-8000-000000000000',
       container, path.join(orch.config.tasksRoot, id), t, t,
     );
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 // The figure that flag was given, as a number.
-function cpusFlag(argv) {
+function cpusFlag(argv: string[]) {
   const i = argv.indexOf('--cpus');
   assert.notEqual(i, -1, `--cpus missing from: ${argv.join(' ')}`);
   return Number(argv[i + 1]);
@@ -125,7 +125,7 @@ test('a fresh container is created with the allowance', async () => {
 
   await orch.ensureContainer(task);
 
-  assert.equal(cpusFlag(ctl.call('run')), 2.5);
+  assert.equal(cpusFlag(ctl.call('run')!), 2.5);
 });
 
 test('an existing container is updated to the current allowance', async () => {
@@ -136,7 +136,7 @@ test('an existing container is updated to the current allowance', async () => {
   await orch.ensureContainer(task);
 
   assert.equal(ctl.call('run'), undefined, 'reuses the container rather than rebuilding it');
-  const update = ctl.call('update');
+  const update = ctl.call('update')!;
   assert.equal(cpusFlag(update), 3);
   assert.equal(update.at(-1), 'greenhouse-cpus0001');
 });

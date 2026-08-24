@@ -1,5 +1,5 @@
 // The stderr breadcrumbs that make a "JavaScript heap out of memory" dump
-// attributable (src/mem-log.js). What's worth pinning: the line names the
+// attributable (src/mem-log.ts). What's worth pinning: the line names the
 // process and pid, and the cadence keeps a healthy run quiet while still giving
 // resolution in the minute before a crash.
 //
@@ -14,7 +14,7 @@ const MB = 1024 * 1024;
 // 4 GiB (the default ceiling on the machines these crashes came from). `total`
 // follows `used` unless a test sets it, which is what a real heap does.
 function fakeHeap(limitMb = 4096) {
-  const state = { used: 100 * MB, total: null, rss: 200 * MB, clock: 0 };
+  const state = { used: 100 * MB, total: null as number | null, rss: 200 * MB, clock: 0 };
   return {
     state,
     deps: {
@@ -32,8 +32,8 @@ function fakeHeap(limitMb = 4096) {
 }
 
 function collect() {
-  const lines = [];
-  return { lines, write: (l) => lines.push(l) };
+  const lines: string[] = [];
+  return { lines, write: (l: string) => lines.push(l) };
 }
 
 test('a line names the process and pid, and reports the heap against V8 limit', () => {
@@ -118,7 +118,7 @@ test('a band re-arms once the heap drops back below it', () => {
   state.used = 2600 * MB; // and it climbs again — worth saying so
   log.poll();
   assert.deepEqual(
-    out.lines.map((l) => l.match(/mem (\w+)/)[1]),
+    out.lines.map((l) => l.match(/mem (\w+)/)![1]),
     ['start', 'pressure', 'pressure'],
   );
   log.stop();

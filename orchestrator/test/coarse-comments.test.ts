@@ -3,7 +3,7 @@
 // agent's own note in that shape (`add_comment`, mcp-contract.md §4.8).
 //
 // Three things are worth pinning here: the NULLs survive the schema (this is
-// the first table *rebuild* in db.js, so a pre-existing DB's rows have to come
+// the first table *rebuild* in db.ts, so a pre-existing DB's rows have to come
 // through it intact), the coarse anchors migrate by their own rules rather than
 // through migrateLine, and an agent note is a thread the review never hands
 // back to the agent as a review comment.
@@ -19,6 +19,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Orchestrator } from '../src/orchestrator.ts';
 import { openDb } from '../src/db.ts';
 import { migrateFile } from '../src/git.ts';
+import type { CommentRow, TaskRow, ThreadRow, TurnRow } from '../src/rows.ts';
 
 function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-coarse-test-'));
@@ -33,7 +34,7 @@ function makeOrch() {
 
 // A task parked where a reviewer comments from: submitted, awaiting review.
 // run_state 'running' keeps the scheduler's hands off any turn queued here.
-function seedTask(orch) {
+function seedTask(orch: Orchestrator) {
   const id = 'coarse01';
   const t = Date.now();
   orch.db
@@ -44,14 +45,14 @@ function seedTask(orch) {
     )
     .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1',
          path.join(orch.config.tasksRoot, id), 'headsha', t, t);
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
-const git = (dir, args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+const git = (dir: string, args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
 
 // A real one-commit clone at the task's workspace path, so insertAgentNote can
 // resolve `task/<id>` the way it does against a live container's clone.
-function seedClone(orch, task, { branch = `task/${task.id}` } = {}) {
+function seedClone(_orch: Orchestrator, task: TaskRow, { branch = `task/${task.id}` }: any = {}) {
   const repo = path.join(task.workspace_dir, 'repo');
   fs.mkdirSync(repo, { recursive: true });
   git(repo, ['init', '-q', '-b', branch]);
@@ -86,13 +87,13 @@ test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', () =
 
   const db = openDb(dbPath);
   const cols = db.prepare(`PRAGMA table_info(thread)`).all();
-  const notnull = (name) => cols.find((c) => c.name === name).notnull;
+  const notnull = (name: string) => cols.find((c) => c.name === name)!.notnull;
   assert.equal(notnull('anchor_file'), 0, 'anchor_file is nullable after the rebuild');
   assert.equal(notnull('anchor_line'), 0, 'anchor_line is nullable after the rebuild');
   assert.equal(notnull('task_id'), 1, 'the constraints that should stay, stayed');
 
   // Every column of the pre-existing row came across by name, not by position.
-  const row = db.prepare(`SELECT * FROM thread WHERE id='old'`).get();
+  const row = db.prepare<ThreadRow>(`SELECT * FROM thread WHERE id='old'`).get()!;
   assert.deepEqual(
     [row.task_id, row.anchor_commit, row.anchor_file, row.anchor_side, row.anchor_line,
      row.anchor_start_line, row.display_line, row.status, row.agent_action, row.submitted, row.created_at],
@@ -101,7 +102,7 @@ test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', () =
   // Idempotent: a second open (the common case) leaves the rebuilt table alone.
   db.close();
   const again = openDb(dbPath);
-  assert.equal(again.prepare(`SELECT COUNT(*) n FROM thread`).get().n, 1);
+  assert.equal(again.prepare<{ n: number }>(`SELECT COUNT(*) n FROM thread`).get()!.n, 1);
   again.close();
 });
 
@@ -115,7 +116,8 @@ test('omitting line anchors to the file; omitting file too anchors to the commit
   // A line without a file would anchor nowhere — it goes with the file.
   const stray = orch.addComment({ taskId: task.id, line: 7, side: 'RIGHT', body: 'stray' });
 
-  const get = (id) => orch.db.prepare(`SELECT * FROM thread WHERE id=?`).get(id);
+  // Each of these threads was just inserted, so the read always finds one.
+  const get = (id: string) => orch.db.prepare<ThreadRow>(`SELECT * FROM thread WHERE id=?`).get(id)!;
   assert.deepEqual([get(line).anchor_file, get(line).anchor_line, get(line).display_line], ['a.txt', 2, 2]);
   assert.deepEqual([get(file).anchor_file, get(file).anchor_line, get(file).display_line], ['a.txt', null, null]);
   assert.deepEqual([get(commit).anchor_file, get(commit).anchor_line], [null, null]);
@@ -133,7 +135,7 @@ test('the review batch names each anchor as coarsely as it is', () => {
   orch.addComment({ taskId: task.id, side: 'RIGHT', body: 'commit note' });
 
   orch.submitReview(task.id);
-  const turn = orch.db.prepare(`SELECT * FROM turn WHERE task_id=? ORDER BY id DESC`).get(task.id);
+  const turn = orch.db.prepare<TurnRow>(`SELECT * FROM turn WHERE task_id=? ORDER BY id DESC`).get(task.id)!!!!;
   assert.match(turn.prompt, /a\.txt:2-4 \(RIGHT, status open\)/);
   assert.match(turn.prompt, /a\.txt \(whole file\) \(RIGHT, status open\)/);
   // No file, so no side either — a whole commit has no LEFT/RIGHT to speak of.
@@ -151,14 +153,14 @@ test('an agent note is a submitted thread the review never hands back to the age
     payload: { file: 'a.txt', body: 'this whole file is generated' },
   });
 
-  const [th] = orch.db.prepare(`SELECT * FROM thread WHERE task_id=?`).all(task.id);
+  const [th] = orch.db.prepare<ThreadRow>(`SELECT * FROM thread WHERE task_id=?`).all(task.id);
   assert.equal(th.anchor_file, 'a.txt');
   assert.equal(th.anchor_line, null, 'a file-level note carries no line');
   assert.equal(th.submitted, 1, 'created submitted, so it is not the human’s unsent draft');
   assert.equal(th.status, 'open');
   assert.equal(th.agent_action, null, 'agent_action is for replies to the human, not for a note');
   assert.equal(th.anchor_commit, sha, 'anchored at the branch tip, not the stale head_commit');
-  const [c] = orch.db.prepare(`SELECT * FROM comment WHERE thread_id=?`).all(th.id);
+  const [c] = orch.db.prepare<CommentRow>(`SELECT * FROM comment WHERE thread_id=?`).all(th.id);
   assert.equal(c.author, 'agent');
   assert.equal(c.body, 'this whole file is generated');
 
@@ -169,7 +171,7 @@ test('an agent note is a submitted thread the review never hands back to the age
   assert.throws(() => orch.deleteThread({ taskId: task.id, threadId: th.id }), /only an unsent pending/);
   // The human resolving it is the dismissal gesture (review-view.md §3).
   orch.setThreadStatus({ taskId: task.id, threadId: th.id, status: 'resolved' });
-  assert.equal(orch.db.prepare(`SELECT status FROM thread WHERE id=?`).get(th.id).status, 'resolved');
+  assert.equal(orch.db.prepare<Pick<ThreadRow, 'status'>>(`SELECT status FROM thread WHERE id=?`).get(th.id)!.status, 'resolved');
   orch.stop?.();
 });
 
@@ -185,7 +187,7 @@ test('an agent note can name an earlier commit, or no file at all', () => {
     payload: { commit: first.slice(0, 8), body: 'the mechanical half of the rename' },
   });
 
-  const [th] = orch.db.prepare(`SELECT * FROM thread WHERE task_id=?`).all(task.id);
+  const [th] = orch.db.prepare<ThreadRow>(`SELECT * FROM thread WHERE task_id=?`).all(task.id);
   assert.equal(th.anchor_file, null, 'no file → a whole-commit note');
   assert.equal(th.anchor_commit, first, 'the abbreviated sha is resolved to the full one');
   orch.stop?.();
@@ -208,7 +210,8 @@ test('re-anchoring: a commit anchor migrates nothing, a file anchor follows a re
   orch.updateTask(task.id, { head_commit: second });
 
   orch.reanchorThreads(task.id);
-  const get = (id) => orch.db.prepare(`SELECT * FROM thread WHERE id=?`).get(id);
+  // Every thread here was just inserted, so the read always finds one.
+  const get = (id: string) => orch.db.prepare<ThreadRow>(`SELECT * FROM thread WHERE id=?`).get(id)!;
   assert.equal(get(fileTh).display_file, 'b.txt', 'the file anchor followed the rename');
   assert.equal(get(fileTh).status, 'open', '…and did not go outdated: it has no line to invalidate');
   assert.equal(get(fileTh).display_line, null, 'nor did it acquire one');

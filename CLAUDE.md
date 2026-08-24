@@ -28,16 +28,19 @@ agent/orchestrator flow and adopted back in.
   the detailed companion docs. Read [`README.md`](./design/README.md) → the others.
 - **`orchestrator/`** — the real, running implementation of [`orchestrator.md`](./design/orchestrator.md):
   task lifecycle, turn scheduler, SQLite persistence, Podman driving, git ops
-  (mergeability/adopt/rebase). Plain ESM Node with **one npm dependency**,
-  nunjucks, which renders the turn prompts in `orchestrator/prompts/`; storage is
-  `node:sqlite`, not `better-sqlite3` as the design doc's schema comment
-  suggests — the doc's SQL is a reference shape, not the literal source.
+  (mergeability/adopt/rebase). **TypeScript that nothing compiles**: node 22.18+
+  strips the types out of a `.ts` file and runs what is left, so `bin/server.ts`
+  is both the source and the thing the app spawns, and there is no `dist/` to
+  build or to get stale (see below). One runtime dependency, nunjucks, which
+  renders the turn prompts in `orchestrator/prompts/`; storage is `node:sqlite`,
+  not `better-sqlite3` as the design doc's schema comment suggests — the doc's
+  SQL is a reference shape, not the literal source.
 - **`app/`** — the Electron + React + TypeScript desktop UI (inbox, clarify chat,
   review view, GitHub PRs). Talks to the orchestrator over a child-process stdio
   protocol, not by importing it directly (see Architecture below).
 - **`orchestrator/sandbox/`** — the container image sources (Containerfile,
-  entrypoint, git hooks, MCP server) that `orchestrator/src/podman.js`'s
-  `ensureImage()` builds and auto-rebuilds on change; `orchestrator/src/config.js`
+  entrypoint, git hooks, MCP server) that `orchestrator/src/podman.ts`'s
+  `ensureImage()` builds and auto-rebuilds on change; `orchestrator/src/config.ts`
   points at it by default. Started life as `prototype/`, an earlier standalone
   de-risking exercise proving the sandbox guarantees (read-only host `.git`,
   forced commit identity, host-visible signal file) before the real
@@ -95,20 +98,56 @@ orchestrator server runs under system Node.
 Creating a task via the UI needs a **host repo `.git` path** (absolute). Runtime
 data (tasks, DB, settings, token) lives in `~/.greenhouse/` — or `~/.adoption/`
 if that's where it already lived and `~/.greenhouse/` doesn't exist yet (see
-`orchestrator/src/config.js`'s `resolveHomeDir`) — shared between the app
+`orchestrator/src/config.ts`'s `resolveHomeDir`) — shared between the app
 and the orchestrator CLI demo.
 
-### Orchestrator (`orchestrator/`) — plain Node, no build step
+### Orchestrator (`orchestrator/`) — TypeScript, run directly, no build step
 
 ```sh
 cd orchestrator
-npm install                      # once: nunjucks, for the prompt templates
-node bin/demo.js                 # bin: greenhouse-demo; needs node >=22.5
+npm install                      # once: nunjucks, plus typescript for the typecheck
+node bin/demo.ts                 # bin: greenhouse-demo; needs node >=22.18
 # or: npm run demo
-npm test                         # node:test suite (test/*.test.js), no podman needed
+npm test                         # node:test suite (test/*.test.ts), no podman needed
+npm run typecheck                # tsc --noEmit over src, bin, test and scripts
 ```
 
-`bin/demo.js` is the closest thing to an integration test: it spins up a scratch
+The sources are `.ts` and **nothing compiles them**: node strips the types
+itself, which is why the engine floor is 22.18 (where that became the default)
+and why every relative import specifier names the file node actually opens —
+`./git.ts`, not `./git.js`. `tsc` is a checker here and never an emitter;
+`tsconfig.json` says why in full, but the two options that make this safe rather
+than merely convenient are `erasableSyntaxOnly`, which rejects the TypeScript
+node's stripper cannot erase (enums, namespaces, constructor parameter
+properties), and `verbatimModuleSyntax`, which forces a type-only import to say
+`import type` so it cannot survive into the running code as a value.
+
+**`strict` is on in full**, plus `noUnusedLocals`/`noUnusedParameters`. Two
+things carry most of that weight:
+
+* **[`src/rows.ts`](./orchestrator/src/rows.ts)** is one type per table in
+  `db.ts`'s SCHEMA, column for column, with the schema's own nullability and a
+  literal union wherever a column's comment enumerates its values. `openDb`
+  answers a handle whose `prepare` is generic in the row, so a query says what it
+  selects — `prepare<TaskRow>(…)`, or `prepare<Pick<TaskRow, 'id' | 'container'>>(…)`
+  for a projection — and `get()` admits `undefined`. Nothing at run time can
+  check that file still matches the schema, so `test/row-types.test.ts` parses
+  both and fails when a column exists in one and not the other.
+* **`Orchestrator#requireTask`/`#requireProject`** are `getTask`/`getProject`
+  with the absence removed. `getTask` returning `TaskView | undefined` is right —
+  a request can be missing — but most callers here have already established that
+  it exists, and these state that invariant once instead of at every use.
+
+A class declares the fields it assigns as `declare` members — type-only, so
+nothing reaches the runtime, where a plain `x: any;` would define an own property
+before the constructor body runs and change what `Object.keys` sees. The command
+table in `bin/server.ts` derives each command's argument type from the
+Orchestrator method it forwards to (`Parameters<Orchestrator['createTask']>[0]`),
+so that table is the app protocol's argument schema rather than a restatement of
+it. `src/errors.ts` is where a `catch` binding — `unknown`, under `strict` —
+becomes a message or an errno.
+
+`bin/demo.ts` is the closest thing to an integration test: it spins up a scratch
 git repo + a real `Orchestrator`, creates a task against the real
 `greenhouse-agent:real` container image, and asserts the task reaches
 `AWAITING_REVIEW` with the agent's commit landed under its own identity. On top
@@ -139,11 +178,11 @@ rootless Podman configured, and the `greenhouse-agent:real` image built (see
 `orchestrator/sandbox/`) — or just let the orchestrator build it on first task
 creation via `ensureImage()`. Two host binaries are shelled out to and aren't
 bundled: **ripgrep** (`rg`) for the Codebase tab's content search
-(`searchWorkingTree` in `git.js`), and the **GitHub CLI** (`gh`) for the GitHub PRs
-page's `gh pr list` (`orchestrator/src/github.js`); each reports its own absence
+(`searchWorkingTree` in `git.ts`), and the **GitHub CLI** (`gh`) for the GitHub PRs
+page's `gh pr list` (`orchestrator/src/github.ts`); each reports its own absence
 rather than failing obscurely — the tree says to install it. `gh` owns its own
 credential, so that feature stores no secret of ours. The same tab's per-file statistics come
-from **[`scc`](https://github.com/boyter/scc)** (`scc.js`), which needs no host
+from **[`scc`](https://github.com/boyter/scc)** (`scc.ts`), which needs no host
 install: it's baked into the base sandbox image and run per count as a
 `podman run --rm` in the project's derived image over a read-only mount of the
 tree, the same isolation the review's LSP peek uses (`GREENHOUSE_SCC_HOST=1` spawns
@@ -200,11 +239,11 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
       ▲                                                          │  spawns (system node)
       └──────────────── 'orchestrator:event' ───────────────────┤
                                                                   ▼
-                                       orchestrator server (orchestrator/bin/server.js)
-                                       ├── Orchestrator (orchestrator/src/orchestrator.js)
+                                       orchestrator server (orchestrator/bin/server.ts)
+                                       ├── Orchestrator (orchestrator/src/orchestrator.ts)
                                        │     — task lifecycle, scheduler, SignalWatcher, GitHost ops
-                                       ├── SQLite (node:sqlite, orchestrator/src/db.js)
-                                       └── podman.js — spawns/execs one container per task
+                                       ├── SQLite (node:sqlite, orchestrator/src/db.ts)
+                                       └── podman.ts — spawns/execs one container per task
 ```
 
 - The renderer never touches git/Podman/the DB directly; everything is IPC to
@@ -224,8 +263,8 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `--report-directory`; `--diagnostic-dir` alone only places heap snapshots),
   its stderr is piped through so the last 60 lines survive the exit, and every
   window renders the crash as an error banner (`ServerCrashBanner.tsx`) naming
-  the exit and the artifacts. `bin/server.js` logs rss/heapUsed on a slow
-  interval (`orchestrator/src/mem-log.js`) so a V8 "heap out of memory" dump has
+  the exit and the artifacts. `bin/server.ts` logs rss/heapUsed on a slow
+  interval (`orchestrator/src/mem-log.ts`) so a V8 "heap out of memory" dump has
   the ramp that led to it in the same stream. The heap snapshot that names the
   *retainer* is a Configuration → Development setting, **off by default** —
   [`heap-diagnostics.md`](./design/heap-diagnostics.md) has the measurements
@@ -247,7 +286,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   reload, and a merely wedged one (`unresponsive`) gets the same offer.
   `app/scripts/screenshot-renderer-crash.sh` captures the whole path from a real
   kill.
-- `orchestrator/src/orchestrator.js` (`Orchestrator` class, ~1300 lines) is the
+- `orchestrator/src/orchestrator.ts` (`Orchestrator` class, ~1300 lines) is the
   center of gravity: task CRUD, the turn scheduler/semaphore (`tick()`), signal
   application (`applySignal`), review/comment plumbing, and the git-host
   operations (mergeability, rebase-with-agent, adopt) all live here. Read
@@ -258,9 +297,9 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
 ### The Greenhouse API (per install)
 
 - A **second, much smaller protocol** sits beside the app's stdio one:
-  `orchestrator/src/api-server.js` serves fifteen verbs over a **0600 unix socket**
+  `orchestrator/src/api-server.ts` serves fifteen verbs over a **0600 unix socket**
   at `~/.greenhouse/api.sock` (`config.apiSocket`; `GREENHOUSE_API_SOCKET=''`
-  serves none), started by `bin/server.js` and dying with it. It is **off unless
+  serves none), started by `bin/server.ts` and dying with it. It is **off unless
   the human switched it on** in Configuration → Development (`settings.apiEnabled`,
   default false), and it follows that switch live: `serveApiWhileEnabled` hears
   the settings save on `config:updated` and starts or stops the socket there and
@@ -276,7 +315,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   one named. The socket's mode is the whole of the authorization; there is no
   token.
 - It has **its own verb table on purpose** (`apiVerbs()`), so the ~110 commands
-  `bin/server.js` exposes to the app stay ours to change, and every reply is a
+  `bin/server.ts` exposes to the app stay ours to change, and every reply is a
   projection rather than a task row. `create_request` lands a *saved DRAFT* — the
   human still presses send — and `delete_request` is the one that erases a request.
   The two that reach outside Greenhouse's own state are `merge_request` and
@@ -284,7 +323,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   spends a turn asking the agent to rebase, the way `submit_request` does); Force
   apply stays app-only. Adding to that table is a contract change: read
   [`greenhouse-api.md`](./design/greenhouse-api.md) §5 first.
-- `node orchestrator/bin/api-probe.js <verb> '<json>'` is a client for driving it
+- `node orchestrator/bin/api-probe.ts <verb> '<json>'` is a client for driving it
   by hand.
 
 ### The sandbox contract (per task)
@@ -308,7 +347,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   which also stores it on the task as `resolved_model` — the `model` column holds
   only the alias the human picked).
 - **One task = one long-lived Claude Code session AND (where possible) one
-  long-lived `claude` process** (`ClaudeSession` in `orchestrator.js`), spawned
+  long-lived `claude` process** (`ClaudeSession` in `orchestrator.ts`), spawned
   once as `podman exec -i ... claude -p --input-format stream-json` and driven
   turn-by-turn by writing each turn's prompt as a stream-json user message to its
   stdin. The process is **kept alive between turns**, frozen in place with
@@ -327,11 +366,11 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `reply_to_comment`, `dispute_comment`) return immediately
   within the same turn. A task waiting on a human still holds no concurrency slot
   (its container is frozen) — see [`mcp-contract.md`](./design/mcp-contract.md) §2 and
-  `orchestrator/src/prompts.js` for how each turn's prompt is built per `reason`.
+  `orchestrator/src/prompts.ts` for how each turn's prompt is built per `reason`.
   The prompt **text** is not in that file: it lives in `orchestrator/prompts/` as
   **nunjucks** templates (`.njk`, which is also what gets them highlighted), one
   per reason under `reasons/` plus the fragments they include (some of them
-  conditionally) under `subprompts/`. `prompts.js` works out the values and holds
+  conditionally) under `subprompts/`. `prompts.ts` works out the values and holds
   the environment that renders them (`{{ var }}`,
   `{% include "subprompts/x.njk" %}`, `{% if var %}`, `{# note #}`, with
   `trimBlocks`/`lstripBlocks` on). A template is laid out the way the agent reads
@@ -339,7 +378,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   rather than on where a line breaks.
 - Every MCP tool call appends one JSON line to
   `<workspace>/repo/.agent/signals.jsonl`; the orchestrator's `SignalWatcher`
-  (`orchestrator/src/signals.js`) tails it and calls `applySignal`. This file
+  (`orchestrator/src/signals.ts`) tails it and calls `applySignal`. This file
   doubles as the audit log and is **never committed** — it's a per-task runtime
   artifact under each task's workspace dir (not this repo's own root — if you
   see `.agent/signals.jsonl` untracked at the repo root, that's this very repo
@@ -348,7 +387,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `find_requests`, which searches the project's other requests
   ([`mcp-contract.md`](./design/mcp-contract.md) §4.7) — is served from a file
   instead: the orchestrator writes `<workspace>/repo/.agent/requests.json`
-  (`writeRequestIndex` → `orchestrator/src/request-index.js`) before each turn,
+  (`writeRequestIndex` → `orchestrator/src/request-index.ts`) before each turn,
   the same way it drops `turn.json`, and the in-container server searches that.
   Per project, on by default (`project.request_query_enabled`); off means the file
   isn't written at all. When an agent then cites a request in a reply it just
@@ -357,7 +396,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   (`resolveRequestRefs` → `app/src/renderer/src/request-ref.tsx`), so old messages
   get references too.
 - The only paths that write back into the host repo are **Adopt** and **Merge
-  to base** (`orchestrator/src/git.js`'s `adopt`/`mergeToBase`, wired up as
+  to base** (`orchestrator/src/git.ts`'s `adopt`/`mergeToBase`, wired up as
   `Orchestrator#adoptTask`/`#mergeTask`); both destroy the container + workspace
   afterward. They differ in what they touch: **Adopt** fetches the task branch's
   objects into the host repo and creates a **new branch** pointing at its tip —
@@ -410,14 +449,14 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `Containerfile` from the head would run their `RUN` lines on the reviewer's
   machine at image-build time.
 - A project's `.greenhouse/` files can also come from an **uncommitted overlay**
-  under `~/.greenhouse/projects/<id>/greenhouse/` (`orchestrator/src/project-config.js`,
+  under `~/.greenhouse/projects/<id>/greenhouse/` (`orchestrator/src/project-config.ts`,
   pointed at by Project settings → Local configuration, which opens that folder in
   the OS file manager rather than editing the files itself) — how a repo nobody has
   onboarded still gets a language server, a derived image, checks or a Live
   Revision. Whole-file, per file, never a merge, and it applies everywhere a
   `.greenhouse/` file is read, task containers included. It is **never mounted into
   a container**, which is what keeps the base-tip gating's rationale intact.
-- A **Live Revision** (`orchestrator/src/live-revision.js`,
+- A **Live Revision** (`orchestrator/src/live-revision.ts`,
   [`live-revision-spike.md`](./design/live-revision-spike.md)) is the fourth
   `.greenhouse/` surface and the only one that is a **directory**: a *standalone*
   `live-revision/Containerfile` (its own `FROM`, its own `CMD`) plus whatever it
@@ -437,7 +476,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   anchored immutably to `(commit, file, side, line-range)`; the **display**
   position is *derived* and re-migrated forward whenever `head_commit` advances
   (agent commits, rebase) — see [`review-view.md`](./design/review-view.md) §5 for the line-mapping
-  algorithm and `orchestrator/src/git.js`'s `migrateLine` for the implementation.
+  algorithm and `orchestrator/src/git.ts`'s `migrateLine` for the implementation.
   A bad migration is a display bug only; the anchor is never lost.
 - A comment can carry a **suggested change**: a fenced ```` ```suggestion ````
   block holding the exact replacement text for its line range (GitHub's
@@ -465,7 +504,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   and why `ask` is withheld off the *source* (only a task's own clone is the tree
   the agent has).
 - The **language servers** a peek can use come from the project, not from us: its
-  LSP container (`orchestrator/src/lsp.js`) runs the same **derived project
+  LSP container (`orchestrator/src/lsp.ts`) runs the same **derived project
   image** the agent works in, and the shared base image installs **no** server —
   a repo installs what its stack needs in its own `.greenhouse/Containerfile`
   (this repo: `typescript@5 typescript-language-server bash-language-server@5
@@ -496,7 +535,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   downscales it and `save-attachment` writes it into that store, so the message
   holds an `attachment://img/{uuid}.{ext}` URL rather than the picture. One
   pasted before that (an inline `data:image/...;base64,...` URI) is moved into the
-  store by `db.js`'s `migrateInlineScreenshots` on the next launch, and still
+  store by `db.ts`'s `migrateInlineScreenshots` on the next launch, and still
   renders either way. A store file goes as soon as nothing names it: a deleted
   request, an edit that drops it from a draft, a chip taken off a compose box, a
   thrown-away review comment (`Orchestrator#reclaimAttachments`). Plain `http(s)` image URLs are intentionally not fetched/rendered
@@ -519,7 +558,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   path such as `/tmp/screenshot.png` ([`mcp-contract.md`](./design/mcp-contract.md) §7). The
   orchestrator copies the file out of the container into its attachments store
   and rewrites the reference host-side. It must be a saved file, not a URL.
-- **Terminal-program changes** (a CLI, a TUI, `bin/demo.js`) are shown the same
+- **Terminal-program changes** (a CLI, a TUI, `bin/demo.ts`) are shown the same
   way, as a **recording** rather than a screenshot: `asciinema rec /tmp/demo.cast
   -c "<command>"` is in the sandbox image, and attaching the `.cast` like an
   image (`![demo](/tmp/demo.cast)`) makes the review replay it in the
@@ -549,7 +588,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   / other `~/.greenhouse`- or `~/.adoption`-style runtime state.
 - Design docs describe the target model and sometimes lead the implementation
   (e.g. `better-sqlite3` in [`orchestrator.md`](./design/orchestrator.md)'s schema vs. the actual
-  `node:sqlite` in `orchestrator/src/db.js`) — when the two disagree, the code
+  `node:sqlite` in `orchestrator/src/db.ts`) — when the two disagree, the code
   under `orchestrator/src/` and `app/src/` is the source of truth; treat
   `design/*.md` as the rationale/intent layer, and update it if you deliberately
   change behavior it documents.
@@ -560,7 +599,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `@deprecated <YYYY-MM-DD> — <why it still exists> Safe to remove once
   <condition>.` The date is when it became deprecated; grep `@deprecated` to
   audit what's collectable and since when (e.g. `reauthorForHost` in
-  `orchestrator/src/git.js`, dead since commits-as-user).
+  `orchestrator/src/git.ts`, dead since commits-as-user).
 - **A new project-config surface is a decision, not an implementation detail.**
   The files a project commits for this tool to read (`.greenhouse/Containerfile`,
   `lsp.json`, `checks.yaml`, `live-revision/`) are a contract every project inherits — adding to

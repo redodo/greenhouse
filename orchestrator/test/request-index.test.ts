@@ -14,13 +14,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
 import { stripAttachments, excerpt } from '../src/request-index.ts';
+import type { TaskRow } from '../src/rows.ts';
+import type { ProjectRow } from '../src/rows.ts';
+import type { IndexedRequest } from '../src/request-index.ts';
 
 // A linear five-commit history, the shape Merge-to-base leaves behind (it always
 // fast-forwards, so a request's commits are a contiguous slice of the base).
 // Returns the shas newest-first, like `git log`.
 function makeRepo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-reqidx-repo-'));
-  const run = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const run = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
   run('init', '-q', '-b', 'main');
   run('config', 'user.email', 'test@example.com');
   run('config', 'user.name', 'Test');
@@ -32,7 +35,7 @@ function makeRepo() {
   return { dir, shas: run('log', '--format=%H').split('\n') };
 }
 
-function makeOrch(repoDir) {
+function makeOrch(repoDir: string) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-reqidx-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
@@ -46,7 +49,7 @@ function makeOrch(repoDir) {
 }
 
 // run_state 'running' keeps the scheduler's hands off anything we seed.
-function seedTask(orch, project, row) {
+function seedTask(orch: Orchestrator, project: ProjectRow, row: { id: any; title: any; request_text?: any; lifecycle: any; adopted_branch?: any; adopted_sha?: any; adopted_base_sha?: any; created_at?: any; head_commit?: any; }) {
   const t = row.created_at ?? Date.now();
   orch.db
     .prepare(
@@ -60,12 +63,12 @@ function seedTask(orch, project, row) {
       `s-${row.id}`, path.join(orch.config.tasksRoot, row.id), row.lifecycle, row.head_commit ?? null,
       row.adopted_branch ?? null, row.adopted_sha ?? null, row.adopted_base_sha ?? null, t, t,
     );
-  return orch.getTask(row.id);
+  return orch.requireTask(row.id);
 }
 
 // The cast used by most tests below: two merged requests covering commits 2-3 and
 // 4-5, one still in review, one unsent draft, and the request being worked on.
-function seedProject(orch, project, shas) {
+function seedProject(orch: Orchestrator, project: ProjectRow, shas: string[] | [any, any, any, any, any]) {
   const [c5, c4, c3, c2, c1] = shas;
   const a = seedTask(orch, project, {
     id: 'aaaa1111', title: 'Teach the scroll container to shrink its header',
@@ -89,7 +92,7 @@ function seedProject(orch, project, shas) {
   return { a, b, self, c1, c2, c3, c4, c5 };
 }
 
-const readIndex = (task) =>
+const readIndex = (task: TaskRow) =>
   JSON.parse(fs.readFileSync(path.join(task.workspace_dir, 'repo', '.agent', 'requests.json'), 'utf8'));
 
 test('the snapshot holds the project’s other requests, with the commits they landed as', () => {
@@ -103,19 +106,19 @@ test('the snapshot holds the project’s other requests, with the commits they l
   assert.equal(index.self, self.id);
   // Newest first, and neither the agent's own request nor the unsent draft is in
   // here — one would read as prior art, the other has never been sent.
-  assert.deepEqual(index.requests.map((r) => r.id), ['cccc3333', 'bbbb2222', 'aaaa1111']);
+  assert.deepEqual(index.requests.map((r: IndexedRequest) => r.id), ['cccc3333', 'bbbb2222', 'aaaa1111']);
 
-  const b = index.requests.find((r) => r.id === 'bbbb2222');
+  const b = index.requests.find((r: { id: string; }) => r.id === 'bbbb2222');
   assert.equal(b.status, 'MERGED');
   assert.equal(b.branch, 'main');
   assert.equal(b.summary, 'Added the column and the toggle.');
   // A merged request's commits are the slice its fast-forward covered, newest
   // first — derived from the base branch's history, not just its recorded tip.
   assert.deepEqual(b.commits, [c5, c4]);
-  assert.deepEqual(index.requests.find((r) => r.id === 'aaaa1111').commits, [c3, c2]);
+  assert.deepEqual(index.requests.find((r: { id: string; }) => r.id === 'aaaa1111').commits, [c3, c2]);
   // Still in review: its commits live in its own clone, unreachable from the host
   // repo and rewritten by every force-push, so it claims none.
-  assert.deepEqual(index.requests.find((r) => r.id === 'cccc3333').commits, []);
+  assert.deepEqual(index.requests.find((r: { id: string; }) => r.id === 'cccc3333').commits, []);
 });
 
 test('a pasted screenshot never rides along in the snapshot', () => {
@@ -126,7 +129,7 @@ test('a pasted screenshot never rides along in the snapshot', () => {
   seedTask(orch, project, { id: 'ffff6666', title: 'With a screenshot', request_text: fat, lifecycle: 'MERGED' });
 
   orch.writeRequestIndex(self);
-  const hit = readIndex(self).requests.find((r) => r.id === 'ffff6666');
+  const hit = readIndex(self).requests.find((r: { id: string; }) => r.id === 'ffff6666')!;
   assert.equal(hit.request, 'look at this\n\n[image]\n\nand fix it');
 });
 
@@ -136,7 +139,7 @@ test('turning the project setting off removes the snapshot and stops advertising
   const { self } = seedProject(orch, project, repo.shas);
 
   // Default is on: every project gets the lookup without being configured for it.
-  assert.equal(orch.getProject(project.id).request_query_enabled, 1);
+  assert.equal(orch.requireProject(project.id).request_query_enabled, 1);
   orch.writeRequestIndex(self);
   const file = path.join(self.workspace_dir, 'repo', '.agent', 'requests.json');
   assert.ok(fs.existsSync(file));

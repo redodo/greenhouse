@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in language server for orchestrator/test/lsp.test.js. Speaks the same
+// A stand-in language server for orchestrator/test/lsp.test.ts. Speaks the same
 // Content-Length-framed JSON-RPC a real one does, so the tests drive the real
 // LspClient/LspManager rather than a mock of them — but with each failure mode
 // this file cares about (a slow project load, a declaration-only cold answer, a
@@ -71,7 +71,7 @@ const isFirstLaunch = s.launches === 1;
 saveState();
 if (cfg.exitCode != null) process.exit(cfg.exitCode);
 
-const send = (obj) => {
+const send = (obj: { jsonrpc: string; id?: any; result?: any; method?: string; params?: { items: { section: string; }[]; } | { token: string; } | { token: string; value: { kind: string; title: string; }; } | { token: string; value: { kind: string; }; } | { uri: any; diagnostics: any; }; }) => {
   const body = Buffer.from(JSON.stringify(obj), 'utf8');
   process.stdout.write(`Content-Length: ${body.length}\r\n\r\n`);
   process.stdout.write(body);
@@ -84,7 +84,7 @@ let thinLeft = cfg.thinRefsForCalls || 0;
 let emptyDefsLeft = cfg.emptyDefsForCalls || 0;
 
 function refLocations() {
-  const all = (cfg.refs || []).map(([p, line]) => ({
+  const all = ((cfg.refs || []) as [string, number][]).map(([p, line]) => ({
     uri: `${rootUri}/${p}`,
     range: { start: { line, character: 0 }, end: { line, character: 1 } },
   }));
@@ -97,7 +97,7 @@ function refLocations() {
   return all;
 }
 
-function onMessage(msg) {
+function onMessage(msg: { method: string | null; params: { rootUri: string; textDocument: { uri: any; languageId?: any; }; position: any; }; id: number | null; result: string | any[]; }) {
   if (msg.method === 'initialize') {
     rootUri = msg.params.rootUri;
     s.initialize = msg.params;
@@ -127,7 +127,7 @@ function onMessage(msg) {
     s.opened.push(rel);
     s.languageIds[rel] = msg.params.textDocument.languageId;
     saveState();
-    const mine = (cfg.diagnostics || []).filter(([p]) => p === rel);
+    const mine = ((cfg.diagnostics || []) as [string, number, string][]).filter(([p]) => p === rel);
     if (mine.length) {
       const uri = msg.params.textDocument.uri;
       setTimeout(() => {

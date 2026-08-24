@@ -14,8 +14,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { TurnRow } from '../src/rows.ts';
+import type { TaskView } from '../src/orchestrator.ts';
 
-const ctl = { onRm: null };
+const ctl: { onRm: (() => void) | null } = { onRm: null };
 
 mock.module(new URL('../src/podman.ts', import.meta.url).href, {
   namedExports: {
@@ -58,7 +60,7 @@ function makeOrch() {
 }
 
 let n = 0;
-function seedWorkingTask(orch) {
+function seedWorkingTask(orch: InstanceType<typeof Orchestrator>) {
   const id = `del${String(++n).padStart(3, '0')}`;
   const t = Date.now();
   orch.db
@@ -71,36 +73,36 @@ function seedWorkingTask(orch) {
          path.join(orch.config.tasksRoot, id), t, t);
   const turnId = orch.enqueueTurn(id, 'initial', 'do the thing');
   orch.updateTurn(turnId, { status: 'running', started_at: t });
-  return { id, turn: orch.db.prepare(`SELECT * FROM turn WHERE id=?`).get(turnId) };
+  return { id, turn: orch.db.prepare<TurnRow>(`SELECT * FROM turn WHERE id=?`).get(turnId)! };
 }
 
 test('a turn dying under a delete does not mark the request FAILED', async () => {
   const orch = makeOrch();
   const { id, turn } = seedWorkingTask(orch);
 
-  const lifecycles = [];
+  const lifecycles: string[] = [];
   orch.on('task:updated', (p) => p.lifecycle && lifecycles.push(p.lifecycle));
 
   // Mid-teardown — the row still exists here, which is what made this a race:
   // this is the classify that runs when the killed claude process's turn resolves.
   // Read the row back into `mid` rather than asserting in here: destroyTask
   // swallows what its teardown steps throw, which would swallow the assertion.
-  let mid = null;
-  let midTurn = null;
+  let mid: TaskView | undefined;
+  let midTurn: Pick<TurnRow, 'status'> | undefined;
   ctl.onRm = () => {
     orch.failTurn(id, turn, 'claude exit 137');
     // What runTurn's finally would then broadcast — the moment the human saw.
     orch.emitTask(id);
     mid = orch.getTask(id);
-    midTurn = orch.db.prepare(`SELECT status FROM turn WHERE id=?`).get(turn.id);
+    midTurn = orch.db.prepare<Pick<TurnRow, 'status'>>(`SELECT status FROM turn WHERE id=?`).get(turn.id)!;
   };
 
   assert.equal(await orch.deleteTask(id), true);
   assert.equal(mid?.lifecycle, 'WORKING'); // not FAILED, so nothing to narrate
-  assert.equal(mid.error, null);
+  assert.equal(mid!.error, null);
   assert.equal(orch.getTask(id), undefined);
   assert.ok(!lifecycles.includes('FAILED'), `emitted ${lifecycles.join(',')}`);
-  assert.equal(midTurn.status, 'failed'); // the turn itself is still the failure it was
+  assert.equal(midTurn!.status, 'failed'); // the turn itself is still the failure it was
   assert.equal(orch.deleting.size, 0); // the guard doesn't outlive the delete
   ctl.onRm = null;
   orch.stop?.();
@@ -112,7 +114,7 @@ test('a turn that fails on its own still fails its request', async () => {
 
   orch.failTurn(id, turn, 'claude exit 1');
 
-  const after = orch.getTask(id);
+  const after = orch.requireTask(id);
   assert.equal(after.lifecycle, 'FAILED');
   assert.equal(after.error, 'claude exit 1');
   orch.stop?.();

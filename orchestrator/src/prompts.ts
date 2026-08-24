@@ -20,6 +20,7 @@
 import nunjucks from 'nunjucks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { SideQuestionRow, TaskRow } from './rows.ts';
 
 const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'prompts');
 
@@ -32,7 +33,7 @@ const env = new nunjucks.Environment(new nunjucks.FileSystemLoader(TEMPLATE_DIR)
 });
 
 /** Render `prompts/reasons/<name>.njk` with `vars`. */
-function renderPrompt(name, vars = {}) {
+function renderPrompt(name: string, vars: Record<string, unknown> = {}) {
   return env.render(`reasons/${name}.njk`, vars).trim();
 }
 
@@ -45,7 +46,12 @@ export const SIDE_QUESTION_NUDGE = renderPrompt('side_question_nudge');
 
 // A side question is not a work request, so it skips the guardrails entirely —
 // prompts/reasons/side_question.njk says why.
-export function buildSideQuestionPrompt({ question, conversation }) {
+export function buildSideQuestionPrompt(
+  { question, conversation }: {
+    question: Partial<Pick<SideQuestionRow, 'id' | 'file' | 'start_line' | 'end_line' | 'snippet'>>;
+    conversation: string;
+  },
+) {
   return renderPrompt('side_question', {
     location:
       question.start_line === question.end_line
@@ -61,7 +67,20 @@ export function buildSideQuestionPrompt({ question, conversation }) {
 // the caller, not a prompt we should improvise.
 const REASONS = new Set(['initial', 'clarify_answers', 'review_batch', 'rebase']);
 
-export function buildPrompt(reason, task, extra = {}) {
+// Everything a turn's template needs that is not on the task row.
+export type PromptExtra = {
+  canFindRequests?: boolean;
+  uiMode?: string;
+  additionalPrompt?: string;
+  answers?: unknown;
+  comments?: string;
+};
+
+export function buildPrompt(
+  reason: string,
+  task: Partial<Pick<TaskRow, 'id' | 'base_branch' | 'tip' | 'title' | 'request_text' | 'context_dirs'>>,
+  extra: PromptExtra = {},
+) {
   if (!REASONS.has(reason)) throw new Error(`unknown turn reason: ${reason}`);
   let hasContext = false;
   try {

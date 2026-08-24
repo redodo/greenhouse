@@ -8,14 +8,17 @@
 //                 {"type":"reply","id":<n>,"ok":false,"error":"..."}
 //                 {"type":"event","name":"task:updated","data":...}
 // Event payloads are snapshots of what changed, except `task:updated`, which is a
-// *partial* task row the app merges into the one it holds (orchestrator.js's
+// *partial* task row the app merges into the one it holds (orchestrator.ts's
 // emitTask) — a whole row is megabytes once the human pasted a screenshot.
 // stderr is free-form logging.
 import readline from 'node:readline';
 import { Orchestrator, config } from '../src/index.ts';
+import type { CodeSource, DraftPatch, ReviewSource } from '../src/orchestrator.ts';
+import type { LspQueryParams } from '../src/lsp.ts';
 import { createEventWriter } from '../src/event-stream.ts';
 import { serveApiWhileEnabled } from '../src/api-server.ts';
 import { startMemoryLog } from '../src/mem-log.ts';
+import { errorMessage } from '../src/errors.ts';
 
 // First line out names the process, its pid and the diagnostics it was armed with
 // (the app passes --report-on-fatalerror, the two directory flags and — only when
@@ -25,7 +28,7 @@ import { startMemoryLog } from '../src/mem-log.ts';
 process.stderr.write(
   `[orchestrator-server] up pid=${process.pid} node=${process.version} flags="${process.execArgv.join(' ')}"\n`,
 );
-// The heap ramp, on stderr, next to whatever kills us (src/mem-log.js).
+// The heap ramp, on stderr, next to whatever kills us (src/mem-log.ts).
 const mem = startMemoryLog((line) => process.stderr.write(line), {
   intervalMs: config.memLogIntervalMs,
 });
@@ -34,7 +37,7 @@ const orch = new Orchestrator();
 orch.start();
 
 // Not a bare stdout.write: when the app reads slower than we produce, Node
-// queues the rest in our heap without a ceiling. event-stream.js keeps that
+// queues the rest in our heap without a ceiling. event-stream.ts keeps that
 // queue bounded (coalescing snapshot events, never dropping a reply) — read its
 // header for what happens to which event.
 const { send } = createEventWriter(process.stdout, {
@@ -78,138 +81,150 @@ for (const ev of [
   'project:deleted',
   'github:pr_list_updated',
 ]) {
-  orch.on(ev, (data) => send({ type: 'event', name: ev, data }));
+  orch.on(ev, (data: any) => send({ type: 'event', name: ev, data }));
 }
+
+// One command's arguments, as they arrived over the wire. Every handler below
+// says what it takes: most destructure the fields they need, and the ones that
+// forward the whole object take exactly what the Orchestrator method they hand it
+// to takes — `Parameters<Orchestrator['createProject']>[0]` rather than a shape
+// restated here and free to drift from it. So this table *is* the protocol's
+// argument schema, and a command whose method changes stops compiling.
+//
+// Nothing re-validates on the way in, on purpose: the app is this protocol's
+// only client and ships in the same commit as this table.
+type Args = Record<string, any>;
 
 const handlers = {
   // listAppTaskRows, not listTasks+appTaskRow: the app gets no activity_log and
-  // no request_text/pending_payload it can't use (see orchestrator.js), and
+  // no request_text/pending_payload it can't use (see orchestrator.ts), and
   // unlike appTaskRow the SQL itself never reads those columns for a row that's
   // going to discard them — on a real install that's most of the bytes, and
   // most of the time, of the launch's opening listTasks.
   listTasks: () => orch.listAppTaskRows(),
-  getTask: ({ id }) => orch.appTaskRow(orch.getTask(id)),
+  getTask: ({ id }: { id: string }) => orch.appTaskRow(orch.requireTask(id)),
   getConfig: () => orch.getConfig(),
-  saveSettings: (args) => orch.saveSettings(args),
-  saveTaskScroll: ({ taskId, scrollTop }) => orch.saveTaskScroll(taskId, scrollTop),
-  saveProjectScroll: ({ projectId, scrollTop }) => orch.saveProjectScroll(projectId, scrollTop),
-  saveLastSelectedTask: ({ projectId, taskId }) => orch.saveLastSelectedTask(projectId, taskId),
-  saveCodebaseExpanded: ({ projectId, expandedDirs }) => orch.saveCodebaseExpanded(projectId, expandedDirs),
-  saveCodebaseActiveFile: ({ projectId, filePath }) => orch.saveCodebaseActiveFile(projectId, filePath),
-  saveCodebaseScroll: ({ projectId, scrollTop }) => orch.saveCodebaseScroll(projectId, scrollTop),
-  saveCodebaseRevision: ({ projectId, revision }) => orch.saveCodebaseRevision(projectId, revision),
-  listProjectPrs: (args) => orch.listProjectPrs(args),
-  saveLastSelectedPr: ({ projectId, number }) => orch.saveLastSelectedPr(projectId, number),
-  savePrListScroll: ({ projectId, scrollTop }) => orch.savePrListScroll(projectId, scrollTop),
-  saveLastSelectedPage: ({ projectId, page }) => orch.saveLastSelectedPage(projectId, page),
+  saveSettings: (args: Parameters<Orchestrator['saveSettings']>[0]) => orch.saveSettings(args),
+  saveTaskScroll: ({ taskId, scrollTop }: { taskId: string; scrollTop: number }) => orch.saveTaskScroll(taskId, scrollTop),
+  saveProjectScroll: ({ projectId, scrollTop }: { projectId: string; scrollTop: number }) => orch.saveProjectScroll(projectId, scrollTop),
+  saveLastSelectedTask: ({ projectId, taskId }: { projectId: string; taskId: string }) => orch.saveLastSelectedTask(projectId, taskId),
+  saveCodebaseExpanded: ({ projectId, expandedDirs }: { projectId: string; expandedDirs: string[] }) => orch.saveCodebaseExpanded(projectId, expandedDirs),
+  saveCodebaseActiveFile: ({ projectId, filePath }: { projectId: string; filePath: string }) => orch.saveCodebaseActiveFile(projectId, filePath),
+  saveCodebaseScroll: ({ projectId, scrollTop }: { projectId: string; scrollTop: number }) => orch.saveCodebaseScroll(projectId, scrollTop),
+  saveCodebaseRevision: ({ projectId, revision }: { projectId: string; revision: string }) => orch.saveCodebaseRevision(projectId, revision),
+  listProjectPrs: (args: Parameters<Orchestrator['listProjectPrs']>[0]) => orch.listProjectPrs(args),
+  saveLastSelectedPr: ({ projectId, number }: { projectId: string; number: number }) => orch.saveLastSelectedPr(projectId, number),
+  savePrListScroll: ({ projectId, scrollTop }: { projectId: string; scrollTop: number }) => orch.savePrListScroll(projectId, scrollTop),
+  saveLastSelectedPage: ({ projectId, page }: { projectId: string; page: string }) => orch.saveLastSelectedPage(projectId, page),
   listProjects: () => orch.listProjects(),
-  getProject: ({ id }) => orch.getProject(id),
-  createProject: (args) => orch.createProject(args),
-  updateProject: ({ id, name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }) =>
+  getProject: ({ id }: { id: string }) => orch.getProject(id),
+  createProject: (args: Parameters<Orchestrator['createProject']>[0]) => orch.createProject(args),
+  updateProject: ({ id, name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }: { id: string; name: string; contextDirs: string[]; memoriesEnabled: boolean; requestQueryEnabled: boolean; githubPrsEnabled: boolean }) =>
     orch.updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }),
-  moveProject: ({ id, direction }) => orch.moveProject(id, direction),
-  reorderProject: ({ id, index }) => orch.reorderProject(id, index),
-  deleteProject: ({ id }) => orch.deleteProject(id),
-  projectRepoDir: ({ projectId }) => orch.projectRepoDir(projectId),
-  listProjectMemories: ({ projectId }) => orch.listProjectMemories(projectId),
-  readProjectMemory: ({ projectId, file }) => orch.readProjectMemory(projectId, file),
-  writeProjectMemory: ({ projectId, file, content }) => orch.writeProjectMemory(projectId, file, content),
-  deleteProjectMemory: ({ projectId, file }) => orch.deleteProjectMemory(projectId, file),
-  listProjectConfig: ({ projectId }) => orch.listProjectConfig(projectId),
-  getProjectConfigDir: ({ projectId }) => orch.projectConfigOverlayDir(projectId),
-  readProjectConfig: ({ projectId, name }) => orch.readProjectConfig(projectId, name),
-  writeProjectConfig: ({ projectId, name, content }) => orch.writeProjectConfig(projectId, name, content),
-  deleteProjectConfig: ({ projectId, name }) => orch.deleteProjectConfig(projectId, name),
-  projectConfigEditDir: ({ projectId, name }) => orch.projectConfigEditDir(projectId, name),
-  liveRevisionAvailability: ({ source }) => orch.liveRevisionAvailability(source),
-  launchLiveRevision: ({ source }) => orch.launchLiveRevision(source),
-  closeLiveRevision: ({ source }) => orch.closeLiveRevision(source),
-  createTask: (args) => orch.createTask(args),
-  createDraft: ({ projectId }) => orch.createDraft({ projectId }),
-  updateDraft: ({ taskId, patch }) => orch.updateDraft(taskId, patch),
-  startDraft: ({ taskId, patch }) => orch.startDraft(taskId, patch),
-  appendToDraft: ({ taskId, projectId, text }) => orch.appendToDraft({ taskId, projectId, text }),
-  checkHostRepo: ({ hostGitDir }) => orch.checkHostRepo(hostGitDir),
-  listBranches: ({ hostGitDir }) => orch.listBranches(hostGitDir),
-  listCodebaseFiles: ({ projectId, revision }) => orch.listCodebaseFiles(projectId, revision),
-  codebaseLoc: ({ projectId, revision }) => orch.codebaseLoc(projectId, revision),
-  saveCodebaseMetric: ({ projectId, metric }) => orch.saveCodebaseMetric(projectId, metric),
-  getChalkboard: ({ projectId }) => orch.getChalkboard(projectId),
-  saveChalkboard: ({ projectId, data }) => orch.saveChalkboard(projectId, data),
-  readCodebaseFile: ({ projectId, filePath, revision }) => orch.readCodebaseFile(projectId, filePath, revision),
-  readCodebaseImage: ({ projectId, filePath, revision }) => orch.readCodebaseImage(projectId, filePath, revision),
-  readCodebaseFileLines: ({ projectId, revision, filePath, fromLine, count }) =>
+  moveProject: ({ id, direction }: { id: string; direction: number }) => orch.moveProject(id, direction),
+  reorderProject: ({ id, index }: { id: string; index: number }) => orch.reorderProject(id, index),
+  deleteProject: ({ id }: { id: string }) => orch.deleteProject(id),
+  projectRepoDir: ({ projectId }: { projectId: string }) => orch.projectRepoDir(projectId),
+  listProjectMemories: ({ projectId }: { projectId: string }) => orch.listProjectMemories(projectId),
+  readProjectMemory: ({ projectId, file }: { projectId: string; file: string }) => orch.readProjectMemory(projectId, file),
+  writeProjectMemory: ({ projectId, file, content }: { projectId: string; file: string; content: string }) => orch.writeProjectMemory(projectId, file, content),
+  deleteProjectMemory: ({ projectId, file }: { projectId: string; file: string }) => orch.deleteProjectMemory(projectId, file),
+  listProjectConfig: ({ projectId }: { projectId: string }) => orch.listProjectConfig(projectId),
+  getProjectConfigDir: ({ projectId }: { projectId: string }) => orch.projectConfigOverlayDir(projectId),
+  readProjectConfig: ({ projectId, name }: { projectId: string; name: string }) => orch.readProjectConfig(projectId, name),
+  writeProjectConfig: ({ projectId, name, content }: { projectId: string; name: string; content: string }) => orch.writeProjectConfig(projectId, name, content),
+  deleteProjectConfig: ({ projectId, name }: { projectId: string; name: string }) => orch.deleteProjectConfig(projectId, name),
+  projectConfigEditDir: ({ projectId, name }: { projectId: string; name: string }) => orch.projectConfigEditDir(projectId, name),
+  liveRevisionAvailability: ({ source }: { source: CodeSource }) => orch.liveRevisionAvailability(source),
+  launchLiveRevision: ({ source }: { source: CodeSource }) => orch.launchLiveRevision(source),
+  closeLiveRevision: ({ source }: { source: CodeSource }) => orch.closeLiveRevision(source),
+  createTask: (args: Parameters<Orchestrator['createTask']>[0]) => orch.createTask(args),
+  createDraft: ({ projectId }: { projectId: string }) => orch.createDraft({ projectId }),
+  updateDraft: ({ taskId, patch }: { taskId: string; patch: DraftPatch }) => orch.updateDraft(taskId, patch),
+  startDraft: ({ taskId, patch }: { taskId: string; patch: DraftPatch }) => orch.startDraft(taskId, patch),
+  appendToDraft: ({ taskId, projectId, text }: { taskId: string; projectId: string; text: string }) => orch.appendToDraft({ taskId, projectId, text }),
+  checkHostRepo: ({ hostGitDir }: { hostGitDir: string }) => orch.checkHostRepo(hostGitDir),
+  listBranches: ({ hostGitDir }: { hostGitDir: string }) => orch.listBranches(hostGitDir),
+  listCodebaseFiles: ({ projectId, revision }: { projectId: string; revision: string }) => orch.listCodebaseFiles(projectId, revision),
+  codebaseLoc: ({ projectId, revision }: { projectId: string; revision: string }) => orch.codebaseLoc(projectId, revision),
+  saveCodebaseMetric: ({ projectId, metric }: { projectId: string; metric: string }) => orch.saveCodebaseMetric(projectId, metric),
+  getChalkboard: ({ projectId }: { projectId: string }) => orch.getChalkboard(projectId),
+  saveChalkboard: ({ projectId, data }: { projectId: string; data: string }) => orch.saveChalkboard(projectId, data),
+  readCodebaseFile: ({ projectId, filePath, revision }: { projectId: string; filePath: string; revision: string }) => orch.readCodebaseFile(projectId, filePath, revision),
+  readCodebaseImage: ({ projectId, filePath, revision }: { projectId: string; filePath: string; revision: string }) => orch.readCodebaseImage(projectId, filePath, revision),
+  readCodebaseFileLines: ({ projectId, revision, filePath, fromLine, count }: { projectId: string; revision: string; filePath: string; fromLine: number; count: number }) =>
     orch.readCodebaseFileLines(projectId, revision, filePath, fromLine, count),
-  searchCodebase: ({ projectId, query, revision }) => orch.searchCodebase(projectId, query, revision),
-  listCodebaseRevisions: ({ projectId }) => orch.listCodebaseRevisions(projectId),
-  lspQuery: ({ source, params }) => orch.lspQuery(source, params),
-  lspQueryCodebase: ({ projectId, revision, params }) => orch.lspQueryCodebase(projectId, revision, params),
-  searchSource: ({ source, query }) => orch.searchSource(source, query),
-  readSourceFile: ({ source, filePath, fromLine, count }) =>
+  searchCodebase: ({ projectId, query, revision }: { projectId: string; query: string; revision: string }) => orch.searchCodebase(projectId, query, revision),
+  listCodebaseRevisions: ({ projectId }: { projectId: string }) => orch.listCodebaseRevisions(projectId),
+  lspQuery: ({ source, params }: { source: ReviewSource; params: LspQueryParams }) => orch.lspQuery(source, params),
+  lspQueryCodebase: ({ projectId, revision, params }: { projectId: string; revision: string; params: LspQueryParams }) => orch.lspQueryCodebase(projectId, revision, params),
+  searchSource: ({ source, query }: { source: ReviewSource; query: string }) => orch.searchSource(source, query),
+  readSourceFile: ({ source, filePath, fromLine, count }: { source: ReviewSource; filePath: string; fromLine: number; count: number }) =>
     orch.readSourceFile(source, filePath, fromLine, count),
-  readSourceImage: ({ source, filePath }) => orch.readSourceImage(source, filePath),
-  sourceFilePath: ({ source, filePath }) => orch.sourceFilePath(source, filePath),
-  renameTask: ({ taskId, title }) => orch.renameTask(taskId, title),
-  changeBaseBranch: ({ taskId, baseBranch }) => orch.changeBaseBranch(taskId, baseBranch),
-  markTaskRead: ({ taskId }) => orch.markTaskRead(taskId),
-  markTaskUnread: ({ taskId }) => orch.markTaskUnread(taskId),
-  answerClarification: ({ taskId, answers }) => orch.answerClarification(taskId, answers),
-  retryTask: ({ taskId }) => orch.retryTask(taskId),
-  pauseTask: ({ taskId }) => orch.pauseTask(taskId),
-  resumeTask: ({ taskId }) => orch.resumeTask(taskId),
-  abandonTask: ({ taskId }) => orch.abandonTask(taskId),
-  unabandonTask: ({ taskId }) => orch.unabandonTask(taskId),
-  getReview: ({ source }) => orch.getReview(source),
-  getDiff: (args) => orch.getDiff(args),
-  getDiffContext: (args) => orch.getDiffContext(args),
-  setFileViewed: (args) => orch.setFileViewed(args),
-  setHunkViewed: (args) => orch.setHunkViewed(args),
-  getActivity: (args) => orch.getActivity(args),
-  taskImageBuildLog: ({ taskId }) => ({ log: orch.imageBuildLog(taskId) }),
-  getConversation: ({ taskId }) => orch.getConversation(taskId),
-  resolveRequestRefs: ({ tokens }) => orch.resolveRequestRefs(tokens),
-  addComment: (args) => orch.addComment(args),
-  replyToThread: (args) => orch.replyToThread(args),
-  setThreadStatus: (args) => orch.setThreadStatus(args),
-  deleteThread: (args) => orch.deleteThread(args),
-  submitReview: ({ taskId, note }) => orch.submitReview(taskId, note),
-  listSideQuestions: ({ taskId }) => orch.listSideQuestions(taskId),
-  askSideQuestion: (args) => orch.askSideQuestion(args),
-  adoptTask: ({ taskId, branch }) => orch.adoptTask(taskId, branch),
-  mergeTask: ({ taskId }) => orch.mergeTask(taskId),
-  forceApplyTask: ({ taskId }) => orch.forceApplyTask(taskId),
-  launchPreview: (args) => orch.launchPreview(args),
-  closePreview: (args) => orch.closePreview(args),
-  createTaskFromSuggestion: ({ suggestionId }) => orch.createTaskFromSuggestion(suggestionId),
-  setTaskSuggestionDismissed: ({ suggestionId, dismissed }) =>
+  readSourceImage: ({ source, filePath }: { source: ReviewSource; filePath: string }) => orch.readSourceImage(source, filePath),
+  sourceFilePath: ({ source, filePath }: { source: ReviewSource; filePath: string }) => orch.sourceFilePath(source, filePath),
+  renameTask: ({ taskId, title }: { taskId: string; title: string }) => orch.renameTask(taskId, title),
+  changeBaseBranch: ({ taskId, baseBranch }: { taskId: string; baseBranch: string }) => orch.changeBaseBranch(taskId, baseBranch),
+  markTaskRead: ({ taskId }: { taskId: string }) => orch.markTaskRead(taskId),
+  markTaskUnread: ({ taskId }: { taskId: string }) => orch.markTaskUnread(taskId),
+  answerClarification: ({ taskId, answers }: { taskId: string; answers: string }) =>
+    orch.answerClarification(taskId, answers),
+  retryTask: ({ taskId }: { taskId: string }) => orch.retryTask(taskId),
+  pauseTask: ({ taskId }: { taskId: string }) => orch.pauseTask(taskId),
+  resumeTask: ({ taskId }: { taskId: string }) => orch.resumeTask(taskId),
+  abandonTask: ({ taskId }: { taskId: string }) => orch.abandonTask(taskId),
+  unabandonTask: ({ taskId }: { taskId: string }) => orch.unabandonTask(taskId),
+  getReview: ({ source }: { source: ReviewSource }) => orch.getReview(source),
+  getDiff: (args: Parameters<Orchestrator['getDiff']>[0]) => orch.getDiff(args),
+  getDiffContext: (args: Parameters<Orchestrator['getDiffContext']>[0]) => orch.getDiffContext(args),
+  setFileViewed: (args: Parameters<Orchestrator['setFileViewed']>[0]) => orch.setFileViewed(args),
+  setHunkViewed: (args: Parameters<Orchestrator['setHunkViewed']>[0]) => orch.setHunkViewed(args),
+  getActivity: (args: Parameters<Orchestrator['getActivity']>[0]) => orch.getActivity(args),
+  taskImageBuildLog: ({ taskId }: { taskId: string }) => ({ log: orch.imageBuildLog(taskId) }),
+  getConversation: ({ taskId }: { taskId: string }) => orch.getConversation(taskId),
+  resolveRequestRefs: ({ tokens }: { tokens: string[] }) => orch.resolveRequestRefs(tokens),
+  addComment: (args: Parameters<Orchestrator['addComment']>[0]) => orch.addComment(args),
+  replyToThread: (args: Parameters<Orchestrator['replyToThread']>[0]) => orch.replyToThread(args),
+  setThreadStatus: (args: Parameters<Orchestrator['setThreadStatus']>[0]) => orch.setThreadStatus(args),
+  deleteThread: (args: Parameters<Orchestrator['deleteThread']>[0]) => orch.deleteThread(args),
+  submitReview: ({ taskId, note }: { taskId: string; note: string }) => orch.submitReview(taskId, note),
+  listSideQuestions: ({ taskId }: { taskId: string }) => orch.listSideQuestions(taskId),
+  askSideQuestion: (args: Parameters<Orchestrator['askSideQuestion']>[0]) => orch.askSideQuestion(args),
+  adoptTask: ({ taskId, branch }: { taskId: string; branch: string }) => orch.adoptTask(taskId, branch),
+  mergeTask: ({ taskId }: { taskId: string }) => orch.mergeTask(taskId),
+  forceApplyTask: ({ taskId }: { taskId: string }) => orch.forceApplyTask(taskId),
+  launchPreview: (args: Parameters<Orchestrator['launchPreview']>[0]) => orch.launchPreview(args),
+  closePreview: (args: Parameters<Orchestrator['closePreview']>[0]) => orch.closePreview(args),
+  createTaskFromSuggestion: ({ suggestionId }: { suggestionId: string }) => orch.createTaskFromSuggestion(suggestionId),
+  setTaskSuggestionDismissed: ({ suggestionId, dismissed }: { suggestionId: string; dismissed: boolean }) =>
     orch.setTaskSuggestionDismissed(suggestionId, dismissed),
-  refreshUpstream: ({ taskId }) => orch.refreshUpstream(taskId),
-  rebaseWithAgent: ({ taskId }) => orch.rebaseWithAgent(taskId),
-  runChecks: ({ taskId }) => orch.runChecks({ taskId }),
-  beginTerminal: ({ taskId }) => orch.beginTerminal(taskId),
-  endTerminal: ({ taskId }) => orch.endTerminal(taskId),
-  destroyTask: async ({ taskId }) => {
+  refreshUpstream: ({ taskId }: { taskId: string }) => orch.refreshUpstream(taskId),
+  rebaseWithAgent: ({ taskId }: { taskId: string }) => orch.rebaseWithAgent(taskId),
+  runChecks: ({ taskId }: { taskId: string }) => orch.runChecks({ taskId }),
+  beginTerminal: ({ taskId }: { taskId: string }) => orch.beginTerminal(taskId),
+  endTerminal: ({ taskId }: { taskId: string }) => orch.endTerminal(taskId),
+  destroyTask: async ({ taskId }: { taskId: string }) => {
     await orch.destroyTask(taskId);
     return true;
   },
-  deleteTask: async ({ taskId }) => orch.deleteTask(taskId),
-  deleteAttachment: ({ url }) => orch.deleteAttachment(url),
+  deleteTask: async ({ taskId }: { taskId: string }) => orch.deleteTask(taskId),
+  deleteAttachment: ({ url }: { url: string }) => orch.deleteAttachment(url),
   tokenStatus: () => orch.getTokenStatus(),
-  saveToken: (args) => orch.saveToken(args),
-  beginTokenSetup: (args) => orch.beginTokenSetup(args),
-  beginLogin: (args) => orch.beginLogin(args),
+  saveToken: (args: Parameters<Orchestrator['saveToken']>[0]) => orch.saveToken(args),
+  beginTokenSetup: (args: Parameters<Orchestrator['beginTokenSetup']>[0]) => orch.beginTokenSetup(args),
+  beginLogin: (args: Parameters<Orchestrator['beginLogin']>[0]) => orch.beginLogin(args),
   listAccounts: () => orch.listAccounts(),
-  addAccount: (args) => orch.addAccount(args),
-  removeAccount: (args) => orch.removeAccount(args),
-  renameAccount: (args) => orch.renameAccount(args),
-  setDefaultAccount: (args) => orch.setDefaultAccount(args),
+  addAccount: (args: Parameters<Orchestrator['addAccount']>[0]) => orch.addAccount(args),
+  removeAccount: (args: Parameters<Orchestrator['removeAccount']>[0]) => orch.removeAccount(args),
+  renameAccount: (args: Parameters<Orchestrator['renameAccount']>[0]) => orch.renameAccount(args),
+  setDefaultAccount: (args: Parameters<Orchestrator['setDefaultAccount']>[0]) => orch.setDefaultAccount(args),
   usageStatus: () => orch.getUsage(),
   refreshUsage: () => orch.refreshUsage(),
   claudeUpdateStatus: () => orch.getClaudeUpdate(),
   updateClaudeCode: () => orch.updateClaudeCode(),
 };
 
-// The Greenhouse API (src/api-server.js): the same Orchestrator, a much smaller
+// The Greenhouse API (src/api-server.ts): the same Orchestrator, a much smaller
 // verb table, over a unix socket other local programs can open. Its own table, so
 // the 110 commands above stay ours to change. Nothing else in this process
 // depends on it starting.
@@ -222,7 +237,7 @@ const api = config.apiSocket
   ? serveApiWhileEnabled({
       orch,
       socketPath: config.apiSocket,
-      log: (line) => process.stderr.write(line),
+      log: (line) => { process.stderr.write(line); },
     })
   : null;
 
@@ -237,13 +252,13 @@ rl.on('line', async (line) => {
     return;
   }
   const { id, cmd, args } = msg;
-  const fn = handlers[cmd];
+  const fn = handlers[cmd as keyof typeof handlers] as ((args: Args) => unknown) | undefined;
   if (!fn) return send({ type: 'reply', id, ok: false, error: `unknown cmd: ${cmd}` });
   try {
     const data = await fn(args || {});
     send({ type: 'reply', id, ok: true, data });
   } catch (e) {
-    send({ type: 'reply', id, ok: false, error: String(e && e.message ? e.message : e) });
+    send({ type: 'reply', id, ok: false, error: errorMessage(e) });
   }
 });
 

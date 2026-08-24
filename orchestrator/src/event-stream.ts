@@ -1,4 +1,4 @@
-// The orchestrator → app half of the stdio protocol (bin/server.js): one JSON
+// The orchestrator → app half of the stdio protocol (bin/server.ts): one JSON
 // line per reply or event on stdout, and — this file's actual job — what happens
 // when the app can't read them as fast as we write them.
 //
@@ -7,11 +7,11 @@
 // it falls behind, `stdout.write()` returns false and Node queues everything
 // written after that *in this process's heap*, with no ceiling. Meanwhile the
 // producer is a firehose: one `agent:activity` per stream-json line of a turn,
-// and (before the throttle in orchestrator.js's `emitUsage`) one whole task row
+// and (before the throttle in orchestrator.ts's `emitUsage`) one whole task row
 // per assistant message — a row that carries `request_text`, i.e. the human's
 // pasted screenshots as inline `data:` URIs. That is how the process reaches its
 // 4 GiB heap cap without anything holding a single big object; same family of
-// bug as the unbounded stream captures (see podman.js's `run`).
+// bug as the unbounded stream captures (see podman.ts's `run`).
 //
 // So every write goes through a queue that is bounded by construction:
 //
@@ -56,27 +56,54 @@ export const STREAM_DROPPED = 'stream:dropped';
 // the task's activity.jsonl, a check's output snapshot is also a column
 // `getReview` returns, an image build's log tail is also what
 // `taskImageBuildLog` answers.
-export const EVENT_BEHAVIOR = {
-  'task:updated': { key: (d) => d?.id, scope: (d) => d?.id, merge: true },
-  'task:usage': { key: (d) => d?.taskId, scope: (d) => d?.taskId },
-  'task:image_build': { key: (d) => d?.taskId, scope: (d) => d?.taskId, droppable: true },
-  'task:deleted': { scope: (d) => d?.taskId, tombstone: true },
-  'thread:updated': { key: (d) => `${d?.taskId}/${d?.threadId ?? ''}`, scope: (d) => d?.taskId },
+// The payload of any event this table describes: the fields it reads off one to
+// coalesce it, all optional because each event carries only its own.
+export type EventPayload = {
+  id?: string;
+  taskId?: string;
+  projectId?: string;
+  threadId?: string;
+  questionId?: string;
+  checkId?: string;
+  queryId?: string;
+  message?: { id?: string; [key: string]: unknown };
+  suggestion?: { id?: string; [key: string]: unknown };
+  // Whatever else the event is about. Only the fields above are read here —
+  // everything else rides through to the app untouched, and an event is free to
+  // carry it without this table having to know.
+  [key: string]: unknown;
+};
+
+// How one event behaves under congestion.
+export type EventBehavior = {
+  key?: (d?: EventPayload) => string | undefined;
+  scope?: (d?: EventPayload) => string | undefined;
+  merge?: boolean;
+  tombstone?: boolean;
+  droppable?: boolean;
+};
+
+export const EVENT_BEHAVIOR: Record<string, EventBehavior> = {
+  'task:updated': { key: (d?: EventPayload) => d?.id, scope: (d?: EventPayload) => d?.id, merge: true },
+  'task:usage': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId },
+  'task:image_build': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId, droppable: true },
+  'task:deleted': { scope: (d?: EventPayload) => d?.taskId, tombstone: true },
+  'thread:updated': { key: (d?: EventPayload) => `${d?.taskId}/${d?.threadId ?? ''}`, scope: (d?: EventPayload) => d?.taskId },
   'side_question:updated': {
-    key: (d) => `${d?.taskId}/${d?.questionId ?? ''}`,
-    scope: (d) => d?.taskId,
+    key: (d?: EventPayload) => `${d?.taskId}/${d?.questionId ?? ''}`,
+    scope: (d?: EventPayload) => d?.taskId,
   },
-  'checks:updated': { key: (d) => d?.taskId, scope: (d) => d?.taskId },
-  'checks:output': { key: (d) => `${d?.taskId}/${d?.checkId}`, scope: (d) => d?.taskId, droppable: true },
-  'agent:activity': { scope: (d) => d?.taskId, droppable: true },
-  'message:added': { scope: (d) => d?.taskId },
-  'message:updated': { key: (d) => d?.message?.id, scope: (d) => d?.taskId },
-  'preview:added': { scope: (d) => d?.taskId },
-  'task_suggestion:added': { scope: (d) => d?.taskId },
-  'task_suggestion:updated': { key: (d) => d?.suggestion?.id, scope: (d) => d?.taskId },
-  'lsp:status': { key: (d) => d?.queryId },
-  'project:updated': { key: (d) => d?.id, scope: (d) => d?.id },
-  'project:deleted': { scope: (d) => d?.projectId, tombstone: true },
+  'checks:updated': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId },
+  'checks:output': { key: (d?: EventPayload) => `${d?.taskId}/${d?.checkId}`, scope: (d?: EventPayload) => d?.taskId, droppable: true },
+  'agent:activity': { scope: (d?: EventPayload) => d?.taskId, droppable: true },
+  'message:added': { scope: (d?: EventPayload) => d?.taskId },
+  'message:updated': { key: (d?: EventPayload) => d?.message?.id, scope: (d?: EventPayload) => d?.taskId },
+  'preview:added': { scope: (d?: EventPayload) => d?.taskId },
+  'task_suggestion:added': { scope: (d?: EventPayload) => d?.taskId },
+  'task_suggestion:updated': { key: (d?: EventPayload) => d?.suggestion?.id, scope: (d?: EventPayload) => d?.taskId },
+  'lsp:status': { key: (d?: EventPayload) => d?.queryId },
+  'project:updated': { key: (d?: EventPayload) => d?.id, scope: (d?: EventPayload) => d?.id },
+  'project:deleted': { scope: (d?: EventPayload) => d?.projectId, tombstone: true },
   // Process-wide singletons: the payload is the whole current state each time.
   'usage:updated': { key: () => '' },
   'token:updated': { key: () => '' },
@@ -85,30 +112,69 @@ export const EVENT_BEHAVIOR = {
   'config:updated': { key: () => '' },
 };
 
-const APPEND = {};
+const APPEND: EventBehavior = {};
 
 // `stream` is anything with Node's writable contract (process.stdout in the
 // server, a socket/fake in the tests). `onOverflow` is called once per congested
 // period if the ceiling is reached and nothing droppable is left to shed — the
 // queue then grows, because the alternative is losing a reply.
-export function createEventWriter(stream, { maxQueueBytes = MAX_QUEUE_BYTES, onOverflow } = {}) {
+// Anything with the part of Node's writable contract this uses.
+export type EventStream = {
+  write(chunk: string): boolean;
+  once(event: 'drain', listener: () => void): unknown;
+};
+
+// A frame on the way out. `ready` is the one-off handshake, `event` is something
+// the orchestrator raised, `reply` answers a command. Only an event is ever
+// coalesced or shed; a reply is never dropped, merged or reordered.
+export type OutgoingFrame = {
+  type: 'ready' | 'event' | 'reply';
+  name?: string;
+  // An event's payload is one of the shapes above; a reply's is whatever the
+  // command answered with, which only the app knows how to read.
+  data?: unknown;
+  id?: number | null;
+  ok?: boolean;
+  error?: string;
+};
+
+// One queued line: the frame to write, and what it was about.
+type Entry = {
+  // The whole frame, newline included: what goes on the wire, and what its
+  // length is charged against the byte ceiling.
+  line: string;
+  // Set for a snapshot event, so a newer one can replace it in place.
+  mapKey: string | null;
+  // The task or project it belongs to, so that entity's delete can clear it.
+  scope?: string;
+  droppable?: boolean;
+  // Set on `task:updated`, whose payload is a partial row rather than a whole one.
+  merge?: boolean;
+  data?: EventPayload;
+};
+
+export function createEventWriter(
+  stream: EventStream,
+  { maxQueueBytes = MAX_QUEUE_BYTES, onOverflow }:
+    { maxQueueBytes?: number; onOverflow?: (bytes: number) => void } = {},
+) {
   // Entries oldest-first; a removed one becomes a null hole rather than a splice
   // (removals happen mid-queue and a shift/splice per event is O(n) memmove on a
   // queue this long). `head` is the next entry to write; both reset on drain.
-  const queue = [];
+  const queue: (Entry | null)[] = [];
   let head = 0;
   // How far `shed` has already looked. Only ever forward: an entry it passed is
   // written, a hole, or not droppable, and none of those can change — without
   // this, a long congested period rescans the growing null prefix per drop.
   let shedFrom = 0;
-  const keyed = new Map(); // `${name} ${key}` → entry, for in-place coalescing
-  const tombstoned = new Set();
+  const keyed = new Map<string, Entry>(); // `${name} ${key}` → entry, for in-place coalescing
+  const tombstoned = new Set<string>();
   let bytes = 0;
   let blocked = false;
   let dropped = 0;
   let warned = false;
 
-  const forget = (entry) => {
+  const forget = (entry: Entry) => {
     bytes -= entry.line.length;
     if (entry.mapKey && keyed.get(entry.mapKey) === entry) keyed.delete(entry.mapKey);
   };
@@ -116,7 +182,7 @@ export function createEventWriter(stream, { maxQueueBytes = MAX_QUEUE_BYTES, onO
   // Everything still queued for a deleted entity: the app is about to forget the
   // row, so these are pure waste (and, for a task, the fattest waste there is).
   // Not counted as dropped — there's nothing for anyone to refetch.
-  const clearScope = (scope) => {
+  const clearScope = (scope: string) => {
     for (let i = head; i < queue.length; i++) {
       const e = queue[i];
       if (e && e.scope === scope) {
@@ -156,7 +222,7 @@ export function createEventWriter(stream, { maxQueueBytes = MAX_QUEUE_BYTES, onO
     shedFrom = 0; // re-examining a kept entry is harmless, and there are few
   };
 
-  const enqueue = (entry) => {
+  const enqueue = (entry: Entry) => {
     queue.push(entry);
     bytes += entry.line.length;
     if (entry.mapKey) keyed.set(entry.mapKey, entry);
@@ -192,9 +258,13 @@ export function createEventWriter(stream, { maxQueueBytes = MAX_QUEUE_BYTES, onO
     blocked = false;
   };
 
-  const send = (obj) => {
-    const behavior = (obj.type === 'event' && EVENT_BEHAVIOR[obj.name]) || APPEND;
-    const scope = behavior.scope ? behavior.scope(obj.data) : undefined;
+  // Either half of the protocol: an event the orchestrator raised, or a reply to
+  // a command the app sent. Coalescing only ever applies to the first — a reply
+  // is never dropped, merged or reordered.
+  const send = (obj: OutgoingFrame) => {
+    const behavior = (obj.type === 'event' && obj.name ? EVENT_BEHAVIOR[obj.name] : undefined) || APPEND;
+    const payload = obj.data as EventPayload | undefined;
+    const scope = behavior.scope ? behavior.scope(payload) : undefined;
     if (blocked && scope !== undefined) {
       if (behavior.tombstone) {
         tombstoned.add(scope);
@@ -211,7 +281,7 @@ export function createEventWriter(stream, { maxQueueBytes = MAX_QUEUE_BYTES, onO
       }
       return;
     }
-    const mapKey = behavior.key ? `${obj.name} ${behavior.key(obj.data)}` : null;
+    const mapKey = behavior.key ? `${obj.name} ${behavior.key(payload)}` : null;
     const prev = mapKey ? keyed.get(mapKey) : null;
     if (prev) {
       // Same key, still unsent: this payload supersedes it, at its queue slot.
@@ -221,7 +291,7 @@ export function createEventWriter(stream, { maxQueueBytes = MAX_QUEUE_BYTES, onO
       // the fat column.
       let next = line;
       if (behavior.merge) {
-        prev.data = { ...prev.data, ...obj.data };
+        prev.data = { ...prev.data, ...payload };
         next = JSON.stringify({ ...obj, data: prev.data }) + '\n';
       }
       bytes += next.length - prev.line.length;
@@ -233,7 +303,7 @@ export function createEventWriter(stream, { maxQueueBytes = MAX_QUEUE_BYTES, onO
     // nothing but its serialized line. (The retained object doesn't count toward
     // `bytes` — a partial row is a few hundred bytes, and there's at most one
     // queued per task.)
-    enqueue({ line, mapKey, scope, droppable: !!behavior.droppable, data: behavior.merge ? obj.data : null });
+    enqueue({ line, mapKey, scope, droppable: !!behavior.droppable, data: behavior.merge ? payload : undefined });
     if (bytes > maxQueueBytes) shed();
   };
 

@@ -40,7 +40,7 @@ const DEFAULTS = {
   lspIdleTimeoutSec: '',
   liveRevisionImageTimeoutSec: '',
   // Free-text house rules appended to every work turn's prompt, after the
-  // guardrails (Orchestrator#turnPrompt → prompts.js's `standing` block) —
+  // guardrails (Orchestrator#turnPrompt → prompts.ts's `standing` block) —
   // e.g. "apply the Boy Scout Rule". Global and live: it applies to every
   // project's requests, and is read per turn rather than snapshotted onto a
   // task, so editing it steers the turns enqueued after the edit.
@@ -96,12 +96,12 @@ const DEFAULTS = {
   narrationSpeed: 1,
   narrationVolume: 0.8,
   devMode: false,
-  // Serve the Greenhouse API (src/api-server.js, design/greenhouse-api.md): the
+  // Serve the Greenhouse API (src/api-server.ts, design/greenhouse-api.md): the
   // unix socket at config.apiSocket that another program on this machine drives
   // this install's requests through. Off by default because nothing in this repo
   // consumes it: it is there for the tools *around* an install, so an install
   // running none of them is better off with no socket at all. Read by
-  // bin/server.js, which listens for the save and starts or stops the socket
+  // bin/server.ts, which listens for the save and starts or stops the socket
   // there and then; no restart either way.
   apiEnabled: false,
   // Spawn the orchestrator server with --heapsnapshot-near-heap-limit=1, so a
@@ -128,7 +128,13 @@ const DEFAULTS = {
   claudeCodeVersion: '',
 };
 
-export function readSettings(settingsFile) {
+// The settings object every reader gets: DEFAULTS's own keys, typed by what each
+// default is, plus whatever else is on disk. The open-ended part is what lets a
+// settings key be added by the app in one release and read by an older
+// orchestrator without either of them lying about the shape.
+export type Settings = typeof DEFAULTS & Record<string, unknown>;
+
+export function readSettings(settingsFile: string): Settings {
   try {
     const raw = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
     return { ...DEFAULTS, ...raw };
@@ -137,7 +143,7 @@ export function readSettings(settingsFile) {
   }
 }
 
-export function writeSettings(settingsFile, patch) {
+export function writeSettings(settingsFile: string, patch: Partial<Settings>): Settings {
   const next = { ...readSettings(settingsFile), ...patch };
   fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
   fs.writeFileSync(settingsFile, JSON.stringify(next, null, 2));

@@ -15,11 +15,13 @@ import { fileURLToPath } from 'node:url';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { LspManager } from '../src/lsp.ts';
+import type { LspQueryParams } from '../src/lsp.ts';
+import type { LspLocation } from '../src/lsp.ts';
 
 const STUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'stub-lsp.ts');
 
 let treeSeq = 0;
-function makeTree(files) {
+function makeTree(files: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lsp-test-${treeSeq++}-`));
   for (const [rel, content] of Object.entries(files)) {
     const abs = path.join(dir, rel);
@@ -36,7 +38,7 @@ function makeTree(files) {
 // global layer. It defaults to a JS/TS/Python stand-in stack, where every entry
 // carries its own extensions and only `javascript` asks to have the tree opened
 // at it (`python` stands in for a server that indexes the workspace itself).
-const STUB_SERVERS = (command) => ({
+const STUB_SERVERS = (command: string) => ({
   javascript: {
     command,
     extensions: ['.js', '.mjs', '.cjs', '.jsx'],
@@ -49,13 +51,13 @@ const STUB_SERVERS = (command) => ({
   python: { command, extensions: ['.py', '.pyi'] },
 });
 
-function makeManager(stubConfig, { hostDir, lspHost = true, servers = STUB_SERVERS } = {}) {
+function makeManager(stubConfig: { progressMs?: number; refsWhileBusy?: number; refs?: (string | number)[][] | (string | number)[][]; thinRefsForCalls?: number; emptyDefsForCalls?: number; needsConfiguration?: boolean; dieOnFirstLaunchAfterRequests?: number; exitCode?: number; defEchoes?: boolean; diagnostics?: (string | number)[][]; defBinding?: number[]; diagnosticsAfterMs?: number; }, { hostDir, lspHost = true, servers = STUB_SERVERS }: any = {}) {
   const statePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-state-')), 'state.json');
   const command = [process.execPath, STUB, '--serve', JSON.stringify({ statePath, ...stubConfig })];
-  const events = [];
+  const events: { name: string; [key: string]: unknown }[] = [];
   const orch = {
     getConfig: () => ({ settings: {} }),
-    emit: (name, data) => events.push({ name, ...data }),
+    emit: (name: string, data: any) => events.push({ name, ...data }),
   };
   const manager = new LspManager(orch, { lspHost, image: 'unused', imageDir: null });
   const source = {
@@ -71,7 +73,7 @@ const JS_TREE = {
   'src/main.js': "import { frobnicate } from './util.js';\nexport const a = frobnicate(1);\n",
   'src/other.js': "import { frobnicate } from './util.js';\nexport const b = frobnicate(2);\n",
 };
-const QUERY = { file: 'src/util.js', line: 0, character: 16, kind: 'references', queryId: 'q1' };
+const QUERY: LspQueryParams = { file: 'src/util.js', line: 0, character: 16, kind: 'references', queryId: 'q1' };
 
 test('references wait for the server to finish loading its project', async () => {
   // The bug this guards: the peek fired references at a cold server, got the
@@ -86,10 +88,13 @@ test('references wait for the server to finish loading its project', async () =>
     },
     { hostDir },
   );
-  const res = await manager.query(source, QUERY);
+  // Held untyped on purpose: query answers a tagged union (LspQueryResult)
+  // and these assertions deliberately read across its arms, printing the
+  // failure `reason` as the message on the assertion that the status is ok.
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(
-    res.locations.map((l) => `${l.path}:${l.line}`),
+    res.locations.map((l: LspLocation) => `${l.path}:${l.line}`),
     ['src/util.js:1', 'src/main.js:2', 'src/other.js:2'],
   );
   await manager.close(source);
@@ -103,7 +108,7 @@ test('a declaration-only answer from a fresh server is retried even with no prog
     { thinRefsForCalls: 2, refs: [['src/util.js', 0], ['src/main.js', 1]] },
     { hostDir },
   );
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.locations.length, 2);
   await manager.close(source);
 });
@@ -117,7 +122,7 @@ test('the silent prefetch does not pay for the declaration-only retry', async ()
     { thinRefsForCalls: 2, refs: [['src/util.js', 0], ['src/main.js', 1]] },
     { hostDir },
   );
-  const thin = await manager.query(source, { ...QUERY, queryId: undefined });
+  const thin: any = await manager.query(source, { ...QUERY, queryId: undefined });
   assert.equal(thin.locations.length, 1, 'takes the first answer as-is');
   await manager.close(source);
 });
@@ -133,8 +138,8 @@ test('an empty definition from a fresh server is retried too, not read as "none"
     { emptyDefsForCalls: 2, refs: [['src/util.js', 0]] },
     { hostDir },
   );
-  const res = await manager.query(source, { ...QUERY, kind: 'definition' });
-  assert.deepEqual(res.locations.map((l) => l.path), ['src/util.js']);
+  const res: any = await manager.query(source, { ...QUERY, kind: 'definition' });
+  assert.deepEqual(res.locations.map((l: LspLocation) => l.path), ['src/util.js']);
   await manager.close(source);
 });
 
@@ -147,7 +152,7 @@ test('the silent prefetch does not pay for the empty-definition retry either', a
     { emptyDefsForCalls: 2, refs: [['src/util.js', 0]] },
     { hostDir },
   );
-  const res = await manager.query(source, { ...QUERY, kind: 'definition', queryId: undefined });
+  const res: any = await manager.query(source, { ...QUERY, kind: 'definition', queryId: undefined });
   assert.deepEqual(res.locations, []);
   assert.equal(readState().defCalls, 1, 'asked once and took the answer');
   await manager.close(source);
@@ -156,8 +161,8 @@ test('the silent prefetch does not pay for the empty-definition retry either', a
 test('a genuinely single-location answer is still returned', async () => {
   const hostDir = makeTree(JS_TREE);
   const { manager, source } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
-  const res = await manager.query(source, QUERY);
-  assert.deepEqual(res.locations.map((l) => l.path), ['src/util.js']);
+  const res: any = await manager.query(source, QUERY);
+  assert.deepEqual(res.locations.map((l: LspLocation) => l.path), ['src/util.js']);
   await manager.close(source);
 });
 
@@ -170,7 +175,7 @@ test('server-initiated requests are answered', async () => {
     { needsConfiguration: true, refs: [['src/util.js', 0], ['src/main.js', 1]] },
     { hostDir },
   );
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.locations.length, 2);
   assert.equal(readState().configReplied, true);
   await manager.close(source);
@@ -182,12 +187,12 @@ test('a server that dies mid-request is respawned and the lookup retried', async
     { dieOnFirstLaunchAfterRequests: 1, refs: [['src/util.js', 0], ['src/main.js', 1]] },
     { hostDir },
   );
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'ok', res.reason);
   assert.equal(res.locations.length, 2);
   const retry = events.find((e) => e.phase === 'retry');
   assert.ok(retry, 'a retry status was reported to the UI');
-  assert.match(retry.error, /exited/);
+  assert.match(String(retry!.error), /exited/);
   await manager.close(source);
 });
 
@@ -242,7 +247,7 @@ test('pre-opening skips dependency and build directories', async () => {
   const { manager, source, readState } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
   await manager.query(source, QUERY);
   const opened = readState().opened;
-  assert.ok(!opened.some((f) => f.startsWith('node_modules/') || f.startsWith('dist/')), opened.join());
+  assert.ok(!opened.some((f: string) => f.startsWith('node_modules/') || f.startsWith('dist/')), opened.join());
   await manager.close(source);
 });
 
@@ -256,7 +261,7 @@ test('pre-opening is the entry\'s own rule, whatever the project calls the langu
     { refs: [['src/util.js', 0]] },
     {
       hostDir,
-      servers: (command) => ({
+      servers: (command: string) => ({
         'js-by-another-name': { command, extensions: ['.js'], preopenFiles: {} },
       }),
     },
@@ -308,11 +313,11 @@ test("a project's own registry entry serves any language it likes", async () => 
   const hostDir = makeTree({ 'src/main.zig': 'const std = @import("std");\nfn frobnicate() void {}\n' });
   const { manager, source, readState } = makeManager(
     { refs: [['src/main.zig', 1]] },
-    { hostDir, servers: (command) => ({ zig: { command, extensions: ['.zig'] } }) },
+    { hostDir, servers: (command: string) => ({ zig: { command, extensions: ['.zig'] } }) },
   );
-  const res = await manager.query(source, { ...QUERY, file: 'src/main.zig', line: 1, character: 3 });
+  const res: any = await manager.query(source, { ...QUERY, file: 'src/main.zig', line: 1, character: 3 });
   assert.equal(res.status, 'ok', res.reason);
-  assert.deepEqual(res.locations.map((l) => `${l.path}:${l.line}`), ['src/main.zig:2']);
+  assert.deepEqual(res.locations.map((l: LspLocation) => `${l.path}:${l.line}`), ['src/main.zig:2']);
   // The extension it declared also decides the didOpen languageId, so the server
   // parses the file as what it is.
   assert.equal(readState().languageIds['src/main.zig'], 'zig');
@@ -332,7 +337,7 @@ test("the project's entry is the one launched — there is nothing else to fall 
       }),
     },
   );
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'error');
   assert.match(res.reason, /greenhouse-no-such-language-server/);
   await manager.close(source);
@@ -344,7 +349,7 @@ test('an extension the project maps nowhere has no language server', async () =>
   // conclusive "no server", not a lookup against the wrong one.
   const hostDir = makeTree({ 'src/main.zig': 'fn frobnicate() void {}\n' });
   const { manager, source } = makeManager({}, { hostDir });
-  const res = await manager.query(source, { ...QUERY, file: 'src/main.zig', line: 0, character: 3 });
+  const res: any = await manager.query(source, { ...QUERY, file: 'src/main.zig', line: 0, character: 3 });
   assert.equal(res.status, 'no-server');
   await manager.close(source);
 });
@@ -357,7 +362,7 @@ test('a language with no configured server is answered conclusively, not as a fa
   // app/src/renderer/src/lsp-peek.tsx), not instructions built here.
   const hostDir = makeTree({ 'main.zig': 'fn frobnicate() void {}\n' });
   const { manager, source } = makeManager({}, { hostDir });
-  const res = await manager.query(source, { ...QUERY, file: 'main.zig', line: 0, character: 3 });
+  const res: any = await manager.query(source, { ...QUERY, file: 'main.zig', line: 0, character: 3 });
   assert.deepEqual(res, { status: 'no-server', ext: '.zig' });
   await manager.close(source);
 });
@@ -367,7 +372,7 @@ test('a lookup that fails is an error, not a "no server"', async () => {
   // configuration gap to walk someone through.
   const hostDir = makeTree(JS_TREE);
   const { manager, source } = makeManager({ exitCode: 1 }, { hostDir });
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'error', 'a crashed server is not a missing configuration');
   await manager.close(source);
 });
@@ -387,7 +392,7 @@ test('a server binary missing from the image is reported as such, and not retrie
   });
   manager._rootDir = () => hostDir;
 
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'error');
   assert.match(res.reason, /is not installed in this project's image/);
   assert.match(res.reason, /\.greenhouse\/Containerfile/);
@@ -406,14 +411,14 @@ test('a server binary missing from the image is reported as such, and not retrie
 const DEP_TREE = {
   'src/app.js': "import { useThing } from 'widgets';\nexport const x = useThing();\n",
 };
-const DEP_QUERY = { file: 'src/app.js', line: 0, character: 9, kind: 'definition', queryId: 'q1' };
+const DEP_QUERY: LspQueryParams = { file: 'src/app.js', line: 0, character: 9, kind: 'definition', queryId: 'q1' };
 const CANNOT_FIND = "Cannot find module 'widgets' or its corresponding type declarations.";
 const DEP_DIAGS = [['src/app.js', 0, CANNOT_FIND]];
 
 test("an import the server can't resolve is explained in its own words, not answered with the import line", async () => {
   const hostDir = makeTree(DEP_TREE);
   const { manager, source } = makeManager({ defEchoes: true, diagnostics: DEP_DIAGS }, { hostDir });
-  const res = await manager.query(source, DEP_QUERY);
+  const res: any = await manager.query(source, DEP_QUERY);
   assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(res.locations, [], 'the import line is not its own definition');
   assert.match(res.note, /Cannot find module 'widgets'/);
@@ -428,7 +433,7 @@ test('the same dead end is reported from a usage site, not just the import line'
     { defEchoes: true, defBinding: [0, 9], diagnostics: DEP_DIAGS },
     { hostDir },
   );
-  const res = await manager.query(source, { ...DEP_QUERY, line: 1, character: 19 });
+  const res: any = await manager.query(source, { ...DEP_QUERY, line: 1, character: 19 });
   assert.deepEqual(res.locations, []);
   assert.match(res.note, /Cannot find module 'widgets'/);
   await manager.close(source);
@@ -442,7 +447,7 @@ test("diagnostics that arrive after the lookup are still waited for", async () =
     { defEchoes: true, diagnostics: DEP_DIAGS, diagnosticsAfterMs: 700 },
     { hostDir },
   );
-  const res = await manager.query(source, DEP_QUERY);
+  const res: any = await manager.query(source, DEP_QUERY);
   assert.match(res.note, /Cannot find module 'widgets'/);
   await manager.close(source);
 });
@@ -454,8 +459,8 @@ test('a binding the server has no complaint about is kept as the answer', async 
   // error is ever repeated.
   const hostDir = makeTree(DEP_TREE);
   const { manager, source } = makeManager({ defEchoes: true }, { hostDir });
-  const res = await manager.query(source, DEP_QUERY);
-  assert.deepEqual(res.locations.map((l) => `${l.path}:${l.line}`), ['src/app.js:1']);
+  const res: any = await manager.query(source, DEP_QUERY);
+  assert.deepEqual(res.locations.map((l: LspLocation) => `${l.path}:${l.line}`), ['src/app.js:1']);
   assert.equal(res.note, undefined);
   await manager.close(source);
 });
@@ -470,7 +475,7 @@ test('a definition that will not move forward stops once the server reports itse
     { defEchoes: true, progressMs: 50, diagnostics: DEP_DIAGS },
     { hostDir },
   );
-  const res = await manager.query(source, DEP_QUERY);
+  const res: any = await manager.query(source, DEP_QUERY);
   assert.match(res.note, /Cannot find module 'widgets'/);
   assert.ok(readState().defCalls <= 4, `asked ${readState().defCalls} times, not the full budget`);
   await manager.close(source);
@@ -509,12 +514,12 @@ test('a many-hit answer reads each file once, not once per hit', async (t) => {
   // *result* — i.e. a copy of the file per read, the very thing under test.
   const realReadFileSync = fs.readFileSync;
   let bigReads = 0;
-  fs.readFileSync = function counted(p, ...rest) {
+  fs.readFileSync = function counted(this: any, p, ...rest) {
     if (String(p).endsWith('big.d.ts')) bigReads++;
     return realReadFileSync.call(this, p, ...rest);
-  };
+  } as typeof fs.readFileSync;
   try {
-    const res = await manager.query(source, QUERY);
+    const res: any = await manager.query(source, QUERY);
     assert.equal(res.locations.length, BIG_HITS);
     assert.equal(bigReads, 1, `read big.d.ts ${bigReads} times for ${BIG_HITS} hits`);
     assert.equal(
@@ -534,7 +539,7 @@ test('previews do not retain the file text they were cut from', async (t) => {
 
   forceGc();
   const before = process.memoryUsage().heapUsed;
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   forceGc();
   const retained = process.memoryUsage().heapUsed - before;
   // The previews themselves are ~30 KB all told; the budget is loose because it
@@ -554,11 +559,11 @@ test('a source nobody is peeking at any more is torn down when idle', async () =
   const { manager, source } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });
   manager.orch.lspIdleTimeoutMs = () => 40;
 
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'ok', res.reason);
   assert.ok(manager.sessions.get(source.key)?.size, 'the server is up right after a peek');
 
-  await new Promise((r) => setTimeout(r, 300));
+  await new Promise<any>((r) => setTimeout(r, 300));
   assert.equal(manager.sessions.has(source.key), false, 'and gone once nothing asks it anything');
   assert.equal(manager.idleTimers.has(source.key), false);
 });

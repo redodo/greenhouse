@@ -15,13 +15,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDb } from '../src/db.ts';
+import type { MessageRow } from '../src/rows.ts';
 
 const UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
 // A database as it was before this change: the widget table, one row in it, and
 // the submission it was rendering under. Written with the old schema by hand,
 // since openDb no longer creates that table.
-function seedOldDb(dir) {
+function seedOldDb(dir: string) {
   const dbPath = path.join(dir, 'db.sqlite');
   const db = openDb(dbPath);
   db.exec(`CREATE TABLE IF NOT EXISTS widget (
@@ -43,13 +44,13 @@ test('a widget row is carried into the message it was rendering under', () => {
   const dbPath = seedOldDb(dir);
 
   const db = openDb(dbPath); // the launch that migrates
-  const body = db.prepare(`SELECT body FROM message WHERE id='m1'`).get().body;
+  const body = db.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body;
   // The reply keeps its own words, and the demo follows them.
   assert.match(body, /^Rebuilt the palette\./);
   assert.match(body, /!\[Sound palette\]\(attachment:\/\/widget\/aaaaaaaa-[0-9a-f-]+\.html\?height=380\)/);
   // And the table it lived in is gone, so nothing can write another one.
   assert.equal(
-    db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='widget'`).get(),
+    db.prepare<{ 1: number }>(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='widget'`).get(),
     undefined,
   );
   db.close();
@@ -60,10 +61,10 @@ test('running it again adds nothing, because the table is already gone', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-widget-mig2-'));
   const dbPath = seedOldDb(dir);
   const first = openDb(dbPath);
-  const once = first.prepare(`SELECT body FROM message WHERE id='m1'`).get().body;
+  const once = first.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body;
   first.close();
   const second = openDb(dbPath);
-  const twice = second.prepare(`SELECT body FROM message WHERE id='m1'`).get().body;
+  const twice = second.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body;
   second.close();
   assert.equal(twice, once);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -76,7 +77,7 @@ test('a row whose reference is already in the body is left alone', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-widget-mig3-'));
   const dbPath = seedOldDb(dir);
   const db = openDb(dbPath);
-  const body = db.prepare(`SELECT body FROM message WHERE id='m1'`).get().body;
+  const body = db.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body;
   db.close();
   // Put the table and the row back, the way restoring a backup over a migrated
   // DB would, and migrate again.
@@ -90,7 +91,7 @@ test('a row whose reference is already in the body is left alone', () => {
   again.close();
 
   const third = openDb(dbPath);
-  assert.equal(third.prepare(`SELECT body FROM message WHERE id='m1'`).get().body, body);
+  assert.equal(third.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body, body);
   third.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });

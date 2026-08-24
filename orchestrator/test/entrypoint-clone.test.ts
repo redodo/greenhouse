@@ -24,9 +24,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 const ENTRYPOINT = new URL('../sandbox/entrypoint.sh', import.meta.url).pathname;
-let root;
+let root: string;
 
-const git = (cwd, args) => {
+const git = (cwd: string, args: any[]) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout.trim();
@@ -34,7 +34,7 @@ const git = (cwd, args) => {
 
 // A host repo shaped like a human's: a working directory with a .git subdir, a
 // GitHub origin, and remote-tracking refs the human's own fetches left behind.
-function makeHostRepo(name) {
+function makeHostRepo(name: string) {
   const dir = path.join(root, name);
   fs.mkdirSync(dir);
   git(dir, ['init', '-q', '-b', 'master']);
@@ -46,7 +46,7 @@ function makeHostRepo(name) {
 
 // Run the real entrypoint with /origin.git pointed at `mount` and the workspace
 // at a fresh temp dir.
-function runEntrypoint({ mount, baseBranch, taskId }) {
+function runEntrypoint({ mount, baseBranch, taskId }: { mount: string; baseBranch: string; taskId: string }) {
   const workspace = path.join(root, `ws-${taskId}`);
   const script = path.join(root, `entrypoint-${taskId}.sh`);
   fs.writeFileSync(

@@ -17,7 +17,7 @@
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 
 // A 403 means a plain `claude setup-token` — this app's original, still-
-// default credential kind (accounts.js) — which mints an inference-only token
+// default credential kind (accounts.ts) — which mints an inference-only token
 // permanently lacking the `user:profile` scope this endpoint requires
 // (confirmed by inspecting the Claude Code CLI binary). A 'login' account
 // (Orchestrator#beginLogin, a full `claude auth login`) has that scope and
@@ -25,17 +25,29 @@ const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 // setup-token case plainly instead of a raw HTTP dump; UsageBars.tsx matches
 // this exact string to render it without the generic wrapper.
 import { defaultAccountId } from './accounts.ts';
+import type { Account } from './accounts.ts';
 
 export const SCOPE_ERROR =
   'Usage limits require a full account login (not available with a setup-token)';
 
-function bucket(raw) {
-  if (!raw || typeof raw.utilization !== 'number') return null;
-  const resetsAt = raw.resets_at ? Date.parse(raw.resets_at) : NaN;
-  return { utilization: raw.utilization, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null };
+// One usage window as the endpoint reports it, and as the app renders it.
+export type UsageBucket = { utilization: number; resetsAt: number | null };
+export type Usage = {
+  fetchedAt: number | null;
+  session: UsageBucket | null;
+  week: UsageBucket | null;
+  error?: string | null;
+};
+
+function bucket(raw: unknown): UsageBucket | null {
+  const b = raw as { utilization?: unknown; resets_at?: string } | null;
+  if (!b || typeof b.utilization !== 'number') return null;
+  const resetsAt = b.resets_at ? Date.parse(b.resets_at) : NaN;
+  return { utilization: b.utilization, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null };
 }
 
-export function normalizeUsage(body) {
+
+export function normalizeUsage(body: { five_hour?: unknown; seven_day?: unknown }): Usage {
   return {
     fetchedAt: Date.now(),
     session: bucket(body.five_hour),
@@ -43,7 +55,7 @@ export function normalizeUsage(body) {
   };
 }
 
-export async function fetchUsage(token, fetchImpl = fetch) {
+export async function fetchUsage(token: string, fetchImpl: typeof fetch = fetch): Promise<Usage> {
   const res = await fetchImpl(USAGE_URL, {
     headers: {
       Authorization: `Bearer ${token}`,
@@ -56,12 +68,12 @@ export async function fetchUsage(token, fetchImpl = fetch) {
     const body = await res.text().catch(() => '');
     throw new Error(`usage fetch failed: HTTP ${res.status}${body ? ` — ${body.slice(0, 200)}` : ''}`);
   }
-  return normalizeUsage(await res.json());
+  return normalizeUsage((await res.json()) as { five_hour?: unknown; seven_day?: unknown });
 }
 
 // ---- refresh machinery for 'login' accounts ------------------------------
 //
-// A "login" account (accounts.js) is the second, higher-privilege credential
+// A "login" account (accounts.ts) is the second, higher-privilege credential
 // kind, obtained via `claude auth login` (full interactive browser OAuth) as
 // opposed to `claude setup-token`'s inference-only token. It carries
 // `user:profile`, the scope the endpoint above requires (see SCOPE_ERROR) —
@@ -87,7 +99,17 @@ export const CLAUDE_CODE_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 // than treat it as a transient failure worth retrying.
 export class LoginExpiredError extends Error {}
 
-export async function refreshLogin({ refreshToken, clientId, scopes }, fetchImpl = fetch) {
+export type RefreshedLogin = {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number;
+  scopes: string[] | undefined;
+};
+
+export async function refreshLogin(
+  { refreshToken, clientId, scopes }: { refreshToken: string; clientId?: string; scopes?: string[] },
+  fetchImpl: typeof fetch = fetch,
+): Promise<RefreshedLogin> {
   const res = await fetchImpl(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -100,7 +122,7 @@ export async function refreshLogin({ refreshToken, clientId, scopes }, fetchImpl
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    let parsed;
+    let parsed: { error?: string } | undefined;
     try {
       parsed = JSON.parse(body);
     } catch {
@@ -111,7 +133,12 @@ export async function refreshLogin({ refreshToken, clientId, scopes }, fetchImpl
     }
     throw new Error(`token refresh failed: HTTP ${res.status}${body ? ` — ${body.slice(0, 200)}` : ''}`);
   }
-  const data = await res.json();
+  const data = (await res.json()) as {
+    access_token: string;
+    refresh_token?: string;
+    expires_in: number;
+    scope?: string;
+  };
   return {
     accessToken: data.access_token,
     refreshToken: data.refresh_token || refreshToken,
@@ -128,9 +155,12 @@ export async function refreshLogin({ refreshToken, clientId, scopes }, fetchImpl
 // poll), and the next call reuses it rather than refreshing again. Throws
 // LoginExpiredError if the refresh_token itself is dead — usageForAccount
 // surfaces that message as-is, distinct from a transient network failure.
-export async function accessTokenFor(account, { onRefreshed } = {}) {
+export async function accessTokenFor(
+  account: Account | null | undefined,
+  { onRefreshed }: { onRefreshed?: (a: Account) => void } = {},
+): Promise<string> {
   if (!account) return '';
-  if ((account.type || 'setup-token') !== 'login') return account.token || '';
+  if (account.type !== 'login') return account.token || '';
   const EXPIRY_SKEW_MS = 60_000;
   if (account.expiresAt && account.expiresAt - EXPIRY_SKEW_MS > Date.now()) return account.accessToken || '';
   Object.assign(
@@ -153,11 +183,11 @@ export async function accessTokenFor(account, { onRefreshed } = {}) {
 // here than a login account): a setup-token-only setup still hits SCOPE_ERROR,
 // which is the correct, honest outcome, and showing that once beats repeating
 // it per account. Empty when there are no accounts at all.
-export function usageAccounts(accounts) {
+export function usageAccounts(accounts: Account[]): Account[] {
   const logins = accounts.filter((a) => a.type === 'login');
   if (logins.length) return logins;
   const id = defaultAccountId(accounts);
-  const fallback = accounts.find((a) => a.id === id) || accounts[0];
+  const fallback = accounts.find((a: Account) => a.id === id) || accounts[0];
   return fallback ? [fallback] : [];
 }
 
@@ -167,13 +197,17 @@ export function usageAccounts(accounts) {
 //
 // Never throws — a missing account, a network blip, a dead refresh_token and
 // an unrecognized response all arrive as that same `error` string.
-export async function usageForAccount(account, previous = null, { onRefreshed } = {}) {
-  const failed = (error) => ({ fetchedAt: null, session: null, week: null, ...previous, error });
+export async function usageForAccount(
+  account: Account | null | undefined,
+  previous: Usage | null = null,
+  { onRefreshed }: { onRefreshed?: (a: Account) => void } = {},
+): Promise<Usage> {
+  const failed = (error: string): Usage => ({ fetchedAt: null, session: null, week: null, ...previous, error });
   if (!account) return failed('no Claude account configured');
   try {
     const token = await accessTokenFor(account, { onRefreshed });
     return { ...(await fetchUsage(token)), error: null };
   } catch (e) {
-    return failed((e && e.message) || String(e));
+    return failed((e instanceof Error && e.message) || String(e));
   }
 }

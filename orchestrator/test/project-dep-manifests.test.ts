@@ -17,9 +17,9 @@ import { readProjectDepManifests } from '../src/git.ts';
 import { renderProjectContainerfile, validateProjectContainerfile } from '../src/podman.ts';
 
 // A repo on `main` with `files` (path → string|Buffer contents) committed.
-function repoWith(files) {
+function repoWith(files: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'project-deps-'));
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
@@ -27,7 +27,7 @@ function repoWith(files) {
   return dir;
 }
 
-function commit(dir, files, message) {
+function commit(dir: string, files: Record<string, string>, message: string) {
   for (const [rel, content] of Object.entries(files)) {
     const p = path.join(dir, rel);
     fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -77,7 +77,7 @@ test('dependency manifests are staged with their repo-relative paths, nothing el
 
 test('what gets staged tracks the lockfile, and nothing else', () => {
   const dir = repoWith({ 'app/package.json': '{"name":"app"}', 'app/bun.lock': 'v1\n' });
-  const staged = (d) => {
+  const staged = (d: string) => {
     const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'project-deps-ctx-'));
     readProjectDepManifests(d, 'main').stage(dest);
     return fs.readFileSync(path.join(dest, 'app', 'bun.lock'), 'utf8');
@@ -96,7 +96,7 @@ test('what gets staged tracks the lockfile, and nothing else', () => {
 
 test('a binary lockfile survives staging byte for byte', () => {
   const lockb = Buffer.from([0x00, 0x01, 0xff, 0xfe, 0x62, 0x75, 0x6e, 0x00, 0x80]);
-  const dir = repoWith({ 'app/package.json': '{"name":"app"}', 'app/bun.lockb': lockb });
+  const dir = repoWith({ 'app/package.json': '{"name":"app"}', 'app/bun.lockb': lockb as unknown as string });
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'project-deps-ctx-'));
   readProjectDepManifests(dir, 'main').stage(dest);
   assert.deepEqual(fs.readFileSync(path.join(dest, 'app', 'bun.lockb')), lockb);

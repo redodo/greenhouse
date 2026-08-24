@@ -3,11 +3,11 @@
 // reads an *unbounded* stream from a container (design/orchestrator.md §12: a
 // check may run for up to CHECK_TIMEOUT_MS = 10 minutes and print whatever it
 // likes, while only the last CHECK_OUTPUT_MAX bytes are ever persisted or
-// shown). Drives podman.js's run() through a fake `podman` on PATH that spews a
+// shown). Drives podman.ts's run() through a fake `podman` on PATH that spews a
 // given amount of output, with the same options runTaskChecks uses, and reports
 // peak RSS / peak V8 heap.
 //
-//   node scripts/bench-check-output.js [--mb 512] [--mode lines|progress]
+//   node scripts/bench-check-output.ts [--mb 512] [--mode lines|progress]
 //
 //   --mode lines      newline-delimited output (a normal build/test log)
 //   --mode progress   one giant line, \r-separated (a progress bar: npm, apt,
@@ -20,13 +20,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { run } from '../src/podman.ts';
 
-const arg = (name, dflt) => {
+const arg = (name: string, dflt: string | number) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : dflt;
 };
 const MB = Number(arg('mb', 512));
 const MODE = arg('mode', 'lines');
-const CHECK_OUTPUT_MAX = 16 * 1024; // must match orchestrator.js
+const CHECK_OUTPUT_MAX = 16 * 1024; // must match orchestrator.ts
 
 // A fake `podman` that ignores its args and writes MB megabytes to stdout.
 const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-podman-'));
@@ -65,7 +65,7 @@ const sampler = setInterval(sample, 20);
 // Mirrors runTaskChecks' per-line accumulator: keep the output-so-far a live
 // snapshot is taken from, bounded to the tail that snapshot actually uses.
 let buf = '';
-const append = (line) => {
+const append = (line: string | number) => {
   buf += (buf ? '\n' : '') + line;
   if (buf.length > 2 * CHECK_OUTPUT_MAX) buf = buf.slice(-CHECK_OUTPUT_MAX);
 };
@@ -80,7 +80,7 @@ clearInterval(sampler);
 sample();
 fs.rmSync(shimDir, { recursive: true, force: true });
 
-const size = (n) =>
+const size = (n: number) =>
   n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1024 / 1024).toFixed(1)} MiB`;
 console.log(`mode=${MODE} streamed=${MB} MiB in ${ms} ms`);
 console.log(`peak rss        ${size(peakRss)}`);

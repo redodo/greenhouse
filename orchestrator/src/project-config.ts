@@ -20,7 +20,7 @@ import { LIVE_REVISION_CONTAINERFILE, validateLiveRevisionContainerfile } from '
 //
 //   - **Per file, whole file, never a merge.** If the overlay has `lsp.json`, it
 //     *is* the `lsp.json` and the committed one isn't consulted. Same rule
-//     git.js's resolveProjectConfigDir already applies to `.greenhouse` vs
+//     git.ts's resolveProjectConfigDir already applies to `.greenhouse` vs
 //     `.adoption`: never a mix of the two. A Containerfile is a layer stack and an
 //     `lsp.json` is a registry; half-merging either produces a config nobody
 //     wrote. Per-*file* granularity is still right, because the files are
@@ -44,7 +44,7 @@ import { LIVE_REVISION_CONTAINERFILE, validateLiveRevisionContainerfile } from '
 
 // Every `.greenhouse/` surface the overlay can hold, in the order the settings UI
 // lists them. `checks.yml` is accepted as an alternative spelling on read
-// (checks.js takes both) but never the one we write.
+// (checks.ts takes both) but never the one we write.
 //
 // `live-revision/` is a **directory** rather than a file, and the only one
 // (design/live-revision-spike.md §2.1): its Containerfile has siblings — a start
@@ -68,7 +68,7 @@ const READABLE_CONFIG_FILES = new Set([
 // `greenhouse/` without the leading dot: it isn't hidden inside a repo, it's a
 // normal directory in our own state dir, and the dot would only invite confusion
 // with the repo's own `.greenhouse/`.
-export function projectConfigDir(projectsDir, projectId) {
+export function projectConfigDir(projectsDir: string, projectId: string): string {
   return path.join(projectsDir, projectId, 'greenhouse');
 }
 
@@ -77,7 +77,7 @@ export function projectConfigDir(projectsDir, projectId) {
 // directory segment is allowed (`live-revision/Containerfile`), and the resolved
 // path is checked to still be inside the overlay dir rather than trusting the
 // allowlist to have covered every way of writing `..`.
-export function localConfigPath(projectsDir, projectId, name) {
+export function localConfigPath(projectsDir: string, projectId: string, name: string): string {
   const rel = String(name || '');
   if (!READABLE_CONFIG_FILES.has(rel)) {
     throw new Error(
@@ -95,7 +95,7 @@ export function localConfigPath(projectsDir, projectId, name) {
 // The overlay's own `live-revision/` bundle directory, whether or not it exists —
 // what the settings UI opens in the file manager, since a directory of arbitrary
 // siblings is a thing to edit with a file manager rather than in a textarea.
-export function localConfigDir(projectsDir, projectId, name) {
+export function localConfigDir(projectsDir: string, projectId: string, name: string): string {
   const entry = LOCAL_CONFIG_ENTRIES.find((e) => e.name === name && e.kind === 'dir');
   if (!entry) throw new Error(`not a project config directory: ${name}`);
   return path.join(projectConfigDir(projectsDir, projectId), entry.name);
@@ -106,9 +106,9 @@ export function localConfigDir(projectsDir, projectId, name) {
 // file's validator is the one its real reader already uses, so what passes here is
 // exactly what will take effect. Returns a list of non-fatal warnings (entries the
 // reader will drop); throws for a body that is outright invalid.
-export function validateLocalConfigFile(name, text) {
+export function validateLocalConfigFile(name: string, text: unknown): string[] {
   const body = String(text ?? '');
-  const warnings = [];
+  const warnings: string[] = [];
   if (name === 'Containerfile') {
     validateProjectContainerfile(body); // throws with the offending line number
     if (!body.trim()) warnings.push('Empty — the project will use the plain base image.');
@@ -121,11 +121,11 @@ export function validateLocalConfigFile(name, text) {
     return warnings;
   }
   if (name === 'lsp.json') {
-    let parsed;
+    let parsed: Record<string, unknown>;
     try {
       parsed = JSON.parse(body);
     } catch (e) {
-      throw new Error(`lsp.json is not valid JSON: ${e.message}`);
+      throw new Error(`lsp.json is not valid JSON: ${(e as Error).message}`);
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('lsp.json must be a JSON object mapping a language id to its server');

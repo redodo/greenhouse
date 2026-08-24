@@ -17,16 +17,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<any>((r) => setTimeout(r, ms));
 
 const ctl = {
   // What the build prints, as the chunks it prints them in: a real build emits a
   // burst per step and then works quietly for a while, which is the shape the
   // event throttle is built around. GAP_MS of quiet follows each chunk.
-  chunks: [],
+  chunks: [] as string[],
   fail: null, // an Error it throws after printing them
-  onLine: null, // called after each line reaches the orchestrator
-  reset(next) {
+  onLine: null as ((line: string) => void) | null, // called after each line reaches the orchestrator
+  reset(next: Record<string, unknown> | null = null) {
     this.chunks = [];
     this.fail = null;
     this.onLine = null;
@@ -53,10 +53,11 @@ mock.module(podmanUrl, {
     execRepo: async () => '',
     publishedPort: async () => null,
     execDetached: async () => ({}),
-    spawnPodman: () => {
+    // This mock exists to fail loudly: ensureContainer must never reach it.
+    spawnPodman: (): never => {
       throw new Error('spawnPodman must not be called by ensureContainer');
     },
-    ensureImage: async (_image, _dir, { onLog } = {}) => {
+    ensureImage: async (_image: string, _dir: string, { onLog }: { onLog?: (line: string) => void } = {}) => {
       for (const chunk of ctl.chunks) {
         for (const line of chunk) {
           onLog?.(line);
@@ -95,13 +96,13 @@ function makeOrch() {
   orch.mcpServerDir = () => home;
   orch.hostRepoDir = () => home; // not a git repo: readProjectContainerfile finds nothing
   orch.claudeCodeVersion = async () => ''; // never reach npm from a test
-  const events = [];
+  const events: { name: string; [key: string]: unknown }[] = [];
   orch.on('task:image_build', (e) => events.push(e));
   return { orch, events };
 }
 
 // A task with no container yet: ensureContainer builds the image and creates one.
-function seedFreshTask(orch, id = 'build001') {
+function seedFreshTask(orch: InstanceType<typeof Orchestrator>, id = 'build001') {
   const t = Date.now();
   orch.db
     .prepare(
@@ -114,14 +115,14 @@ function seedFreshTask(orch, id = 'build001') {
       '00000000-0000-4000-8000-000000000000',
       path.join(orch.config.tasksRoot, id), t, t,
     );
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 test("a build's log reaches the request, tail and all, and is readable mid-build", async () => {
   const { orch, events } = makeOrch();
   const task = seedFreshTask(orch);
   // What the app's own seed fetch would have got, asked from inside the build.
-  const midBuild = [];
+  const midBuild: string[] = [];
   ctl.reset({
     chunks: [['STEP 1/9: FROM docker.io/library/node:22'], ['STEP 2/9: RUN apt-get install -y ripgrep']],
     onLine: () => midBuild.push(orch.imageBuildLog(task.id)),
@@ -131,16 +132,16 @@ test("a build's log reaches the request, tail and all, and is readable mid-build
 
   const withLog = events.filter((e) => e.log);
   assert.ok(withLog.length, 'the build said something');
-  assert.equal(withLog.at(-1).taskId, task.id);
-  assert.match(withLog.at(-1).log, /RUN apt-get install -y ripgrep/);
-  assert.match(withLog.at(-1).log, /STEP 1\/9/, 'the whole tail each time, not one line');
+  assert.equal(withLog.at(-1)!.taskId, task.id);
+  assert.match(String(withLog.at(-1)!.log), /RUN apt-get install -y ripgrep/);
+  assert.match(String(withLog.at(-1)!.log), /STEP 1\/9/, 'the whole tail each time, not one line');
   assert.deepEqual(
     midBuild.map((log) => log.split('\n').length),
     [1, 2],
     'the tail is readable while the build runs, growing as it prints',
   );
   // …and it goes away with the build, so the box goes with it.
-  assert.equal(events.at(-1).log, '');
+  assert.equal(events.at(-1)!.log, '');
   assert.equal(orch.imageBuildLog(task.id), '');
   orch.stop?.();
 });
@@ -157,8 +158,8 @@ test('a build that fails takes its log off the request with it', async () => {
 
   await assert.rejects(() => orch.ensureContainer(task), /Unable to locate package|podman build failed/);
 
-  assert.ok(events.some((e) => /nonesuch/.test(e.log)), 'the failing build was still shown');
-  assert.equal(events.at(-1).log, '', 'the last word is "no build any more"');
+  assert.ok(events.some((e) => /nonesuch/.test(String(e.log))), 'the failing build was still shown');
+  assert.equal(String(events.at(-1)!.log), '', 'the last word is "no build any more"');
   assert.equal(orch.imageBuildLog(task.id), '');
   orch.stop?.();
 });
@@ -177,9 +178,9 @@ test('the throttle coalesces a flood into snapshots, keeping the latest line', a
 
   const withLog = events.filter((e) => e.log);
   assert.ok(withLog.length < 20, `coalesced, not one per line (got ${withLog.length})`);
-  assert.match(withLog.at(-1).log, /line 500$/, 'the last event holds the last line');
+  assert.match(String(withLog.at(-1)!.log), /line 500$/, 'the last event holds the last line');
   assert.equal(
-    withLog.at(-1).log.split('\n').length,
+    String(withLog.at(-1)!.log).split('\n').length,
     400,
     'and only the tail of it (PROJECT_IMAGE_LOG_LINES)',
   );

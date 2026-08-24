@@ -47,7 +47,11 @@ const PR_FIELDS = [
 // wild (scp-style ssh, https, ssh://, with or without `.git`). Returns null for
 // anything that isn't a recognizable host/owner/repo — which is how a project
 // gets no GitHub PRs tab at all.
-export function parseGitHubRemote(url) {
+// A GitHub remote taken apart: the host (github.com, or an Enterprise one), the
+// owner and repository, and the `host/owner/repo` slug `gh -R` takes.
+export type GitHubRepo = { host: string; owner: string; repo: string; slug: string };
+
+export function parseGitHubRemote(url: string): GitHubRepo | null {
   const raw = String(url || '').trim();
   if (!raw) return null;
   // scp-style: git@github.com:owner/repo(.git)
@@ -83,7 +87,7 @@ export function parseGitHubRemote(url) {
 // cwd being a non-bare worktree, and a project's host_gitdir may be a bare repo or
 // a `.git` dir. Parsing it ourselves and always passing `-R <host>/<owner>/<repo>`
 // makes the behaviour deterministic.
-export function githubRepoFor(repoDir) {
+export function githubRepoFor(repoDir: string) {
   const r = git(repoDir, ['config', '--get', 'remote.origin.url']);
   return r.code === 0 ? parseGitHubRemote(r.out) : null;
 }
@@ -93,21 +97,24 @@ export function githubRepoFor(repoDir) {
 // and a missing login are the two the human can act on, so they read as
 // instructions; anything else surfaces `gh`'s own stderr verbatim, since it is a
 // good error reporter and paraphrasing it loses the actionable half.
-function runGh(args) {
-  return new Promise((resolve) => {
-    let child;
+// What one `gh` invocation answers with: its stdout, or the reason there is none.
+type GhResult = { out?: string; error?: string; code?: number };
+
+function runGh(args: readonly string[]): Promise<GhResult> {
+  return new Promise<GhResult>((resolve) => {
+    let child: ReturnType<typeof spawn>;
     try {
       child = spawn('gh', args, { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
-      resolve({ error: String((e && e.message) || e) });
+      resolve({ error: String((e instanceof Error && e.message) || e) });
       return;
     }
-    const out = [];
-    const err = [];
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
     const timer = setTimeout(() => child.kill('SIGKILL'), GH_TIMEOUT_MS);
-    child.stdout.on('data', (d) => out.push(d));
-    child.stderr.on('data', (d) => err.push(d));
-    child.on('error', (e) => {
+    child.stdout!.on('data', (d: Buffer) => out.push(d));
+    child.stderr!.on('data', (d: Buffer) => err.push(d));
+    child.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
       resolve({
         error:
@@ -120,7 +127,7 @@ function runGh(args) {
       clearTimeout(timer);
       const stderr = Buffer.concat(err).toString('utf8').trim();
       if (code !== 0) {
-        resolve({ error: stderr || `gh ${args[0]} exited ${code}`, code });
+        resolve({ error: stderr || `gh ${args[0]} exited ${code}`, code: code ?? undefined });
         return;
       }
       resolve({ out: Buffer.concat(out).toString('utf8') });
@@ -131,7 +138,7 @@ function runGh(args) {
 // Is `gh` authenticated for this host? `gh auth status --hostname <host>` exits
 // non-zero and writes its reason to stderr when it isn't, so this is one probe
 // whose own message is the one worth showing.
-export async function ghAuthStatus(host) {
+export async function ghAuthStatus(host: string) {
   const r = await runGh(['auth', 'status', '--hostname', host]);
   return r.error ? { ok: false, error: r.error } : { ok: true };
 }
@@ -139,7 +146,28 @@ export async function ghAuthStatus(host) {
 // One PR as the list renders it. Parsed defensively: `gh`'s field names are a CLI
 // contract rather than a typed API, so unknown fields are ignored and missing ones
 // tolerated (the user's `gh` is whatever their package manager gave them).
-function normalizePr(raw) {
+// One pull request as the list renders it: `gh`'s own field names, narrowed to
+// the ones this reads and to the types it forces them into.
+export type PullRequest = {
+  number: number;
+  title: string;
+  state: string;
+  isDraft: boolean;
+  createdAt: number;
+  updatedAt: number;
+  url: string | null;
+  author: string | null;
+  headRefName: string | null;
+  headRefOid: string | null;
+  baseRefName: string | null;
+  baseRefOid: string | null;
+  isCrossRepository: boolean;
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+};
+
+function normalizePr(raw: Record<string, any>): PullRequest | null {
   const number = Number(raw?.number);
   if (!Number.isFinite(number)) return null;
   // `state` is OPEN | CLOSED | MERGED and `isDraft` is a *separate* boolean, so a
@@ -176,7 +204,7 @@ function normalizePr(raw) {
 const OPEN_FLOOR = 100;
 
 // One `gh pr list` call, parsed into rows. Returns `{ prs, error }` — never throws.
-async function ghPrList({ repo, state, limit }) {
+async function ghPrList({ repo, state, limit }: { repo: GitHubRepo; state: string; limit: number }) {
   const r = await runGh([
     'pr', 'list',
     '-R', repo.slug,
@@ -185,14 +213,14 @@ async function ghPrList({ repo, state, limit }) {
     '--json', PR_FIELDS,
   ]);
   if (r.error) return { prs: [], error: r.error };
-  let parsed;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(r.out || '[]');
   } catch (e) {
-    return { prs: [], error: `could not parse gh output: ${e.message}` };
+    return { prs: [], error: `could not parse gh output: ${(e as Error).message}` };
   }
   if (!Array.isArray(parsed)) return { prs: [], error: 'gh returned an unexpected shape' };
-  return { prs: parsed.map(normalizePr).filter(Boolean) };
+  return { prs: parsed.map(normalizePr).filter((pr): pr is PullRequest => pr !== null) };
 }
 
 // A page of a repo's pull requests, newest-opened first, **with every open and
@@ -209,7 +237,7 @@ async function ghPrList({ repo, state, limit }) {
 // `state: OPEN`) plus the newest-`limit` across all states, unioned by number.
 // `hasMore` is about the recency half — the only one a bigger limit adds to.
 // Returns `{ prs, hasMore, error }` — never throws.
-export async function listPullRequests({ repo, limit = 50 }) {
+export async function listPullRequests({ repo, limit = 50 }: { repo: GitHubRepo; limit?: number }) {
   const capped = Math.max(1, Math.min(500, Number(limit) || 50));
   const [recent, open] = await Promise.all([
     ghPrList({ repo, state: 'all', limit: capped }),
@@ -245,7 +273,10 @@ export async function listPullRequests({ repo, limit = 50 }) {
 //
 // The base ref is fetched in the same call so `base...head` resolves locally.
 // Returns `{ ok }` or `{ error }`.
-export function fetchPrObjects(repoDir, { number, baseRefName }) {
+export function fetchPrObjects(
+  repoDir: string,
+  { number, baseRefName }: { number: number; baseRefName: string | null },
+) {
   const refspecs = [`+refs/pull/${number}/head:refs/greenhouse/pr/${number}`];
   if (baseRefName) refspecs.push(`+refs/heads/${baseRefName}:refs/remotes/origin/${baseRefName}`);
   const r = git(repoDir, ['fetch', '--no-tags', 'origin', ...refspecs]);
@@ -253,6 +284,6 @@ export function fetchPrObjects(repoDir, { number, baseRefName }) {
 }
 
 // The local ref a fetched PR head lives at.
-export function prHeadRef(number) {
+export function prHeadRef(number: number) {
   return `refs/greenhouse/pr/${number}`;
 }

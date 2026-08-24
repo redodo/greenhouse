@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { Orchestrator } from '../src/orchestrator.ts';
+import type { CodeSource } from '../src/orchestrator.ts';
 
 // A project over a real (tiny) repo whose committed file differs from the one on
 // disk, so "the working tree" and "a revision" are distinguishable.
@@ -24,7 +25,7 @@ function makeProject() {
   });
   orch.watcher.watch = () => {};
   const repo = path.join(home, 'repo');
-  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
   fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
@@ -64,5 +65,5 @@ test('a directory, a missing file and an unknown kind of source each say so', ()
   const { orch, projectId } = makeProject();
   assert.throws(() => orch.sourceFilePath({ kind: 'codebase', projectId, revision: null }, 'src'), /not a file/);
   assert.throws(() => orch.sourceFilePath({ kind: 'codebase', projectId, revision: null }, 'src/nope.js'), /ENOENT/);
-  assert.throws(() => orch.sourceFilePath({ kind: 'nonsense' }, 'src/foo.js'), /unknown source/);
+  assert.throws(() => orch.sourceFilePath({ kind: 'nonsense' } as unknown as CodeSource, 'src/foo.js'), /unknown source/);
 });

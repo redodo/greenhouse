@@ -35,7 +35,7 @@ test('files a new draft with the snippet in it', () => {
   const { orch, projectId } = makeOrch();
   const res = orch.appendToDraft({ projectId, text: SNIPPET });
   assert.equal(res.created, true);
-  const draft = orch.getTask(res.id);
+  const draft = orch.requireTask(res.id);
   assert.equal(draft.lifecycle, 'DRAFT');
   assert.equal(draft.request_text.trim(), SNIPPET);
 });
@@ -47,10 +47,10 @@ test('adds to an existing draft after what is already there', () => {
   const res = orch.appendToDraft({ taskId: id, projectId, text: SNIPPET });
   assert.equal(res.created, false);
   assert.equal(res.id, id);
-  assert.equal(orch.getTask(id).request_text.trim(), `Please do this.\n\n${SNIPPET}`);
+  assert.equal(orch.requireTask(id).request_text.trim(), `Please do this.\n\n${SNIPPET}`);
   // And again — two snippets stack rather than replace.
   orch.appendToDraft({ taskId: id, projectId, text: '`src/bar.ts:9`\n\n```\nx\n```' });
-  assert.match(orch.getTask(id).request_text, /src\/foo\.ts[\s\S]*src\/bar\.ts/);
+  assert.match(orch.requireTask(id).request_text, /src\/foo\.ts[\s\S]*src\/bar\.ts/);
 });
 
 test('refuses a request that is no longer a draft, and an empty snippet', () => {

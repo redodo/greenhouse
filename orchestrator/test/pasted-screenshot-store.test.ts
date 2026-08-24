@@ -42,7 +42,7 @@ const PNG = Buffer.from(
 const PNG_URI = `data:image/png;base64,${PNG.toString('base64')}`;
 const PNG_NAME = `${createHash('sha256').update(PNG).digest('hex')}.png`;
 
-const tmp = (tag) => fs.mkdtempSync(path.join(os.tmpdir(), `greenhouse-${tag}-`));
+const tmp = (tag: string) => fs.mkdtempSync(path.join(os.tmpdir(), `greenhouse-${tag}-`));
 
 test('an inline screenshot becomes a stored file and an attachment:// URL', () => {
   const dir = path.join(tmp('inline'), 'attachments');
@@ -98,18 +98,18 @@ test('the migration rewrites every column a compose box can reach', () => {
 
   db = openDb(dbPath, { attachmentsDir: attachments });
   const expected = `see this\n\n![screenshot](attachment://img/${PNG_NAME})\n`;
-  assert.equal(db.prepare(`SELECT request_text AS v FROM task WHERE id='t1'`).get().v, expected);
-  assert.equal(db.prepare(`SELECT body AS v FROM message WHERE id='m1'`).get().v, expected);
-  assert.equal(db.prepare(`SELECT body AS v FROM comment WHERE id='c1'`).get().v, expected);
-  assert.equal(db.prepare(`SELECT body AS v FROM side_message WHERE id='sm1'`).get().v, expected);
-  assert.equal(db.prepare(`SELECT prompt AS v FROM turn WHERE id='tu1'`).get().v, expected);
+  assert.equal(db.prepare<{ v: string }>(`SELECT request_text AS v FROM task WHERE id='t1'`).get()!.v, expected);
+  assert.equal(db.prepare<{ v: string }>(`SELECT body AS v FROM message WHERE id='m1'`).get()!.v, expected);
+  assert.equal(db.prepare<{ v: string }>(`SELECT body AS v FROM comment WHERE id='c1'`).get()!.v, expected);
+  assert.equal(db.prepare<{ v: string }>(`SELECT body AS v FROM side_message WHERE id='sm1'`).get()!.v, expected);
+  assert.equal(db.prepare<{ v: string }>(`SELECT prompt AS v FROM turn WHERE id='tu1'`).get()!.v, expected);
   // Five rows held the same picture; the store holds it once.
   assert.deepEqual(fs.readdirSync(attachments), [PNG_NAME]);
   db.close();
 
   // Reopening finds nothing left to migrate and changes nothing.
   db = openDb(dbPath, { attachmentsDir: attachments });
-  assert.equal(db.prepare(`SELECT body AS v FROM message WHERE id='m1'`).get().v, expected);
+  assert.equal(db.prepare<{ v: string }>(`SELECT body AS v FROM message WHERE id='m1'`).get()!.v, expected);
   assert.deepEqual(fs.readdirSync(attachments), [PNG_NAME]);
   db.close();
 });
@@ -145,7 +145,7 @@ test('a stored screenshot is materialized in the clone for the agent', () => {
 });
 
 // A real Orchestrator over a temp DB, with `names` already sitting in its store.
-function makeOrch(tag, names) {
+function makeOrch(tag: string, names: string[]) {
   const home = tmp(tag);
   const attachments = path.join(home, 'attachments');
   const orch = new Orchestrator({
@@ -190,7 +190,7 @@ test('deleting a draft reclaims the store files nothing else names', async () =>
 test('editing a draft reclaims the attachments its text dropped', () => {
   const { orch, projectId, stored } = makeOrch('draft-edit', ['aa-1.png', 'bb-2.png']);
   const id = orch.createDraft({ projectId });
-  const line = (n) => `![screenshot](attachment://img/${n})`;
+  const line = (n: string) => `![screenshot](attachment://img/${n})`;
   orch.updateDraft(id, { requestText: `look\n\n${line('aa-1.png')}\n${line('bb-2.png')}\n` });
   assert.deepEqual(stored(), ['aa-1.png', 'bb-2.png']);
 

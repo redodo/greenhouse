@@ -9,12 +9,18 @@
   },
   "scripts": {
     "demo": "node bin/demo.ts",
-    "test": "node --experimental-sqlite --experimental-test-module-mocks --test-concurrency=6 --test"
+    "test": "node --experimental-sqlite --experimental-test-module-mocks --test-concurrency=6 --test",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "engines": {
     "node": ">=22.18"
   },
   "dependencies": {
     "nunjucks": "^3.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "@types/nunjucks": "^3.2.6",
+    "typescript": "^5.9.3"
   }
 }

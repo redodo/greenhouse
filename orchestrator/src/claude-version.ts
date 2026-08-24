@@ -9,7 +9,7 @@ const REGISTRY_URL = 'https://registry.npmjs.org/@anthropic-ai/claude-code/lates
 export async function fetchLatestClaudeVersion(fetchImpl = fetch) {
   const res = await fetchImpl(REGISTRY_URL, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`npm registry fetch failed: HTTP ${res.status}`);
-  const body = await res.json();
+  const body = (await res.json()) as { version?: string };
   if (!body.version) throw new Error('npm registry response missing version');
   return body.version;
 }

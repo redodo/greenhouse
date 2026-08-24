@@ -39,7 +39,7 @@ export const config = {
   // is deleted.
   lspTreesRoot: process.env.GREENHOUSE_LSP_TREES_ROOT || path.join(homeDir, 'lsp-trees'),
   // Attachments the agent references in its messages are copied out of the
-  // container into here as `{uuid}.{ext}` at signal time (attachments.js's
+  // container into here as `{uuid}.{ext}` at signal time (attachments.ts's
   // extractAttachments) and served to the renderer via the `attachment://`
   // protocol; what the human pastes or drops into a compose box lands here too,
   // written by the app's own `save-attachment`. Global (not per-task) so they
@@ -51,7 +51,7 @@ export const config = {
   // Per-project developer-local state that outlives any single task's
   // workspace (design/configuration.md §5 "Memory" / §7 Phase 1) — chiefly
   // each project's persistent Claude Code auto-memory store
-  // (projectMemoryDir in orchestrator.js), mounted into a task's container
+  // (projectMemoryDir in orchestrator.ts), mounted into a task's container
   // only when that project has memories enabled. Uncommitted, private to
   // this install — never touches the repo itself.
   projectsDir: process.env.GREENHOUSE_PROJECTS_DIR || path.join(homeDir, 'projects'),
@@ -59,21 +59,21 @@ export const config = {
   maxConcurrent: Number(process.env.GREENHOUSE_MAX_CONCURRENT || 2),
   // Default CPU allowance for one agent container, as podman's `--cpus` figure.
   // 0 means "every core the host has". The Configuration -> Agent settings field
-  // (settings.js's agentCpus) is what usually sets this.
+  // (settings.ts's agentCpus) is what usually sets this.
   agentCpus: Number(process.env.GREENHOUSE_AGENT_CPUS || 0),
   // Default GPU passthrough for an agent container and a Live Revision container,
   // as `--device` values separated by commas or whitespace (`nvidia.com/gpu=all`,
   // `/dev/dri`). Empty asks for no GPU. The Configuration -> Agent settings field
-  // (settings.js's gpuDevices) is what usually sets this.
+  // (settings.ts's gpuDevices) is what usually sets this.
   gpuDevices: process.env.GREENHOUSE_GPU_DEVICES || '',
-  // How often bin/server.js writes an rss/heapUsed line to stderr (src/mem-log.js
+  // How often bin/server.ts writes an rss/heapUsed line to stderr (src/mem-log.ts
   // adds extra lines under heap pressure regardless). A heartbeat, not a metric:
   // its only job is to leave a visible ramp around a "JavaScript heap out of
   // memory" dump, so it's slow enough to stay readable in a scrolled-back
   // terminal.
   memLogIntervalMs: Number(process.env.GREENHOUSE_MEM_LOG_MS || 60_000),
   signalPollMs: Number(process.env.GREENHOUSE_SIGNAL_POLL_MS || 200),
-  // The Greenhouse API's unix socket (src/api-server.js, design/greenhouse-api.md):
+  // The Greenhouse API's unix socket (src/api-server.ts, design/greenhouse-api.md):
   // the local surface another program on this machine drives an install's requests
   // through. Lives beside the rest of the runtime state so a client finds it the
   // same way it finds this directory; set GREENHOUSE_API_SOCKET='' to serve no API
@@ -107,7 +107,7 @@ export const config = {
   // itself is `podman pause`, which *suspends* a container rather than ending
   // it — it keeps its entire memory footprint resident (~290 MB measured) to
   // keep the warm `claude` process and its prompt cache alive for the next turn
-  // (claude-session.js). That cache is short-lived (5-minute default TTL, 1 hour
+  // (claude-session.ts). That cache is short-lived (5-minute default TTL, 1 hour
   // maximum — design/prewarmed-sessions-spike.md), so past an hour the freeze is
   // holding memory for nothing. Default 2h: the 1h cache ceiling plus an hour of
   // margin for a human who stepped away mid-review.
@@ -120,7 +120,7 @@ export const config = {
   // is the 0.74s cache hit rather than the whole build, short enough that an
   // afternoon of launching different revisions doesn't fill a disk.
   liveRevisionImageTimeoutSec: Number(process.env.GREENHOUSE_LIVE_REVISION_IMAGE_TIMEOUT_SEC || 7200),
-  // The same bound for a review peek's LSP container (lsp.js), which is a
+  // The same bound for a review peek's LSP container (lsp.ts), which is a
   // separate lifetime deliberately: a human can browse a request's code long
   // after its agent container was reclaimed, so the peek keeps its own clock,
   // reset by every lookup. Shorter than a task's because nothing warm is being
@@ -139,14 +139,14 @@ export const config = {
   // Review-time peek (design/lsp-review-spike.md). Only *where* a language server
   // runs is ours to configure; *which* one is entirely the project's, declared in
   // the `.greenhouse/lsp.json` it commits next to the Containerfile line that
-  // installs the binary (git.js's readProjectLspServers, LspManager#_registry).
+  // installs the binary (git.ts's readProjectLspServers, LspManager#_registry).
   //
   // When set (GREENHOUSE_LSP_HOST=1), language servers are spawned directly on the
   // host over the clone instead of in a container. Safe only for the human's own
   // trusted base-side code; used in dev/tests. Default off — production uses the
   // isolated per-review container.
   lspHost: process.env.GREENHOUSE_LSP_HOST === '1',
-  // The same escape hatch for the Codebase tab's code counter (scc.js): when set
+  // The same escape hatch for the Codebase tab's code counter (scc.ts): when set
   // (GREENHOUSE_SCC_HOST=1) it is spawned from the host's PATH instead of run in
   // the project's image. Default off — the binary lives in the base sandbox
   // image, so nothing has to be installed on the host.

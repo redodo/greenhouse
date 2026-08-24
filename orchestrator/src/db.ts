@@ -1,4 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
+import type { StatementSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
+import type {
+  MessageRow,
+  ProjectRow,
+  TaskRow,
+} from './rows.ts';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +45,7 @@ CREATE TABLE IF NOT EXISTS task (
   model          TEXT,                     -- claude --model (null = default)
   resolved_model TEXT,                     -- exact model that alias resolved to ('claude-opus-5'), as Claude Code reported it for this session (recordModelInfo)
   effort         TEXT,                     -- claude --effort (null = default)
-  account_id     TEXT,                     -- chosen Claude subscription (accounts.js; null = default account)
+  account_id     TEXT,                     -- chosen Claude subscription (accounts.ts; null = default account)
   adopted_branch TEXT,                     -- set on Adopt (for read-only history)
   adopted_sha    TEXT,
   adopted_base_sha TEXT,
@@ -371,7 +377,7 @@ const MIGRATIONS = [
   // How much context this task's Claude Code session is currently holding — a
   // *level*, not a total like every other column above, so it's overwritten per
   // assistant message rather than added to. Task-only: the session outlives any
-  // one turn (see sessionContext in orchestrator.js).
+  // one turn (see sessionContext in orchestrator.ts).
   ['task', 'context_tokens', 'INTEGER NOT NULL DEFAULT 0'],
   // Manual nav-rail position (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown move the
   // selected project up/down). Nullable here for the same ALTER-TABLE-can't-
@@ -435,10 +441,10 @@ const MIGRATIONS = [
   ['project', 'last_selected_page', 'TEXT'],
 ];
 
-function migrate(db) {
+function migrate(db: Db) {
   for (const [table, col, decl] of MIGRATIONS) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all();
-    if (!cols.some((c) => c.name === col)) {
+    if (!cols.some((c: Record<string, any>) => c.name === col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`);
     }
   }
@@ -449,10 +455,10 @@ function migrate(db) {
 // task into a single synthesized "Orchard" project (this repo's own working
 // project at the time Projects was introduced) rather than leaving them
 // unreachable from the new project-scoped nav.
-function migrateProjects(db) {
-  const orphans = db.prepare(`SELECT id FROM task WHERE project_id IS NULL OR project_id = ''`).all();
+function migrateProjects(db: Db) {
+  const orphans = db.prepare<Pick<TaskRow, 'id'>>(`SELECT id FROM task WHERE project_id IS NULL OR project_id = ''`).all();
   if (!orphans.length) return;
-  let project = db.prepare(`SELECT id FROM project WHERE name = ?`).get('Orchard');
+  let project = db.prepare<Pick<ProjectRow, 'id'>>(`SELECT id FROM project WHERE name = ?`).get('Orchard');
   if (!project) {
     const id = randomUUID().slice(0, 8);
     const t = Date.now();
@@ -482,10 +488,10 @@ const THREAD_COLUMNS = [
   'submitted', 'created_at',
 ];
 
-function migrateThreadNullableAnchor(db) {
+function migrateThreadNullableAnchor(db: Db) {
   const cols = db.prepare(`PRAGMA table_info(thread)`).all();
-  const coarse = cols.filter((c) => c.name === 'anchor_file' || c.name === 'anchor_line');
-  if (!coarse.some((c) => c.notnull)) return; // already nullable (fresh schema, or rebuilt before)
+  const coarse = cols.filter((c: Record<string, any>) => c.name === 'anchor_file' || c.name === 'anchor_line');
+  if (!coarse.some((c: Record<string, any>) => c.notnull)) return; // already nullable (fresh schema, or rebuilt before)
   const list = THREAD_COLUMNS.join(',');
   db.exec(`
     BEGIN;
@@ -514,19 +520,19 @@ function migrateThreadNullableAnchor(db) {
 // One-time data migration: backfill sort_order for rows that predate the
 // column, in their existing created_at order — so adding manual reordering
 // doesn't itself reorder anyone's nav rail.
-function migrateProjectOrder(db) {
-  const rows = db.prepare(`SELECT id FROM project WHERE sort_order IS NULL ORDER BY created_at ASC`).all();
+function migrateProjectOrder(db: Db) {
+  const rows = db.prepare<Pick<ProjectRow, 'id'>>(`SELECT id FROM project WHERE sort_order IS NULL ORDER BY created_at ASC`).all();
   const stmt = db.prepare(`UPDATE project SET sort_order=? WHERE id=?`);
-  rows.forEach((row, i) => stmt.run(i, row.id));
+  rows.forEach((row: Row, i: number) => stmt.run(i, row.id));
 }
 
 // One-time data migration: every task that already holds a host-port block took
 // it from a pool that only it could see, so seed the shared table with those
 // blocks — otherwise the first Live Revision allocates a port straight into a
 // live task's published range.
-function migrateHostPorts(db, blockSize) {
+function migrateHostPorts(db: Db, blockSize: number) {
   const rows = db
-    .prepare(`SELECT id, host_port_base FROM task WHERE host_port_base IS NOT NULL`)
+    .prepare<Pick<TaskRow, 'id' | 'host_port_base'>>(`SELECT id, host_port_base FROM task WHERE host_port_base IS NOT NULL`)
     .all();
   const stmt = db.prepare(
     `INSERT OR IGNORE INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,'task',?,?)`,
@@ -546,7 +552,7 @@ function migrateHostPorts(db, blockSize) {
 // Every column below holds human-authored Markdown that a compose box can put a
 // screenshot in. `turn.prompt` is there because it is built *from* those columns
 // and so holds a second copy of the same base64 per turn — the picture is
-// content-addressed (attachments.js's storeInlineImages), so all of those copies
+// content-addressed (attachments.ts's storeInlineImages), so all of those copies
 // collapse onto one file.
 //
 // The rows are read one at a time rather than in one `SELECT`: on the install
@@ -563,14 +569,14 @@ const INLINE_IMAGE_COLUMNS = [
   ['turn', 'prompt'],
 ];
 
-function migrateInlineScreenshots(db, attachmentsDir) {
+function migrateInlineScreenshots(db: Db, attachmentsDir: string | null) {
   if (!attachmentsDir) return;
   for (const [table, column] of INLINE_IMAGE_COLUMNS) {
     const ids = db
-      .prepare(`SELECT rowid AS rid FROM ${table} WHERE ${column} LIKE '%data:image/%'`)
+      .prepare<{ rid: number }>(`SELECT rowid AS rid FROM ${table} WHERE ${column} LIKE '%data:image/%'`)
       .all();
     if (!ids.length) continue;
-    const read = db.prepare(`SELECT ${column} AS text FROM ${table} WHERE rowid=?`);
+    const read = db.prepare<{ text: string | null }>(`SELECT ${column} AS text FROM ${table} WHERE rowid=?`);
     const write = db.prepare(`UPDATE ${table} SET ${column}=? WHERE rowid=?`);
     for (const { rid } of ids) {
       const before = read.get(rid)?.text;
@@ -580,6 +586,18 @@ function migrateInlineScreenshots(db, attachmentsDir) {
     }
   }
 }
+
+// The dropped `widget` table's row, named only so the migration below can read
+// one: nothing creates these any more (design/widget-attachment-spike.md).
+type WidgetRow = {
+  id: string;
+  task_id: string;
+  turn_id: string | null;
+  label: string | null;
+  url: string | null;
+  height: number | null;
+  created_at: number;
+};
 
 // A widget demo used to be a `widget` row of its own, advertised by a
 // `serve_widget` tool call and rendered in a strip under the message whose turn
@@ -597,13 +615,13 @@ function migrateInlineScreenshots(db, attachmentsDir) {
 //
 // Runs before the DROP, and both are idempotent: after the first launch there is
 // no table to read.
-function migrateWidgetRowsIntoMessages(db) {
+function migrateWidgetRowsIntoMessages(db: Db) {
   const hasTable = db
-    .prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='widget'`)
+    .prepare<{ 1: number }>(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='widget'`)
     .get();
   if (!hasTable) return;
-  const rows = db.prepare(`SELECT * FROM widget ORDER BY created_at`).all();
-  const findMessage = db.prepare(
+  const rows = db.prepare<WidgetRow>(`SELECT * FROM widget ORDER BY created_at`).all();
+  const findMessage = db.prepare<Pick<MessageRow, 'id' | 'body'>>(
     `SELECT id, body FROM message
       WHERE task_id=? AND turn_id=? AND kind IN ('submission','questions')
       ORDER BY created_at LIMIT 1`,
@@ -621,9 +639,37 @@ function migrateWidgetRowsIntoMessages(db) {
   }
 }
 
-export function openDb(dbPath, { hostPortBlockSize = 11, attachmentsDir = null } = {}) {
+// The handle every caller gets back. node:sqlite hands each column out as
+// `SQLOutputValue` (null | number | bigint | string | Uint8Array), which is the
+// honest type of a column nobody has said anything about — so a statement is
+// generic in the row it answers with, and a query says which of rows.ts's shapes
+// that is: `prepare<TaskRow>('SELECT * FROM task WHERE id=?')`. A query nobody
+// annotates still answers that honest union, and reading a field off it is an
+// error until someone does.
+//
+// `get` admits `undefined` because a SELECT matching nothing returns exactly
+// that, which is the most common way a caller here can be wrong.
+export type Row = Record<string, SQLOutputValue>;
+export type Statement<T> = Omit<StatementSync, 'get' | 'all'> & {
+  get(...params: SQLInputValue[]): T | undefined;
+  all(...params: SQLInputValue[]): T[];
+};
+export type Db = Omit<DatabaseSync, 'prepare'> & {
+  prepare<T = Row>(sql: string): Statement<T>;
+};
+
+export function openDb(
+  dbPath: string,
+  { hostPortBlockSize = 11, attachmentsDir = null }:
+    { hostPortBlockSize?: number; attachmentsDir?: string | null } = {},
+): Db {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  const db = new DatabaseSync(dbPath);
+  // The one place the row types are asserted over the handle. node:sqlite's own
+  // `prepare` answers a statement whose rows are the honest SQLOutputValue
+  // record; `Db` is the same handle with the query saying which of rows.ts's
+  // shapes it selects, and this is where that claim is made rather than at each
+  // of the two hundred call sites.
+  const db = new DatabaseSync(dbPath) as unknown as Db;
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
   migrate(db);

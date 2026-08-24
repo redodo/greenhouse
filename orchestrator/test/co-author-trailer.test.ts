@@ -34,11 +34,11 @@ const IDENT = {
 
 // A clone laid out the way a task's workspace is (`<workspace_dir>/repo`), so
 // the same paths `recordModelInfo` writes are the ones the hook reads.
-function scratchRepo({ model }) {
+function scratchRepo({ model }: { model: { id: string; name: string } | string | null }) {
   const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'coauthor-'));
   const dir = path.join(workspaceDir, 'repo');
   fs.mkdirSync(dir);
-  const g = (...args) => {
+  const g = (...args: string[]) => {
     const r = spawnSync('git', ['-C', dir, ...args], {
       encoding: 'utf8',
       env: { ...process.env, ...IDENT },
@@ -56,7 +56,7 @@ function scratchRepo({ model }) {
     dir,
     workspaceDir,
     git: g,
-    commit(message) {
+    commit(message: string) {
       fs.writeFileSync(path.join(dir, `f${Math.floor(g('rev-list', '--count', '--all').length)}.txt`), 'x');
       g('add', '-A');
       g('commit', '-m', message);
@@ -73,12 +73,12 @@ function makeOrch() {
     attachmentsDir: path.join(home, 'attachments'),
   });
   orch.watcher.watch = () => {};
-  const events = [];
+  const events: { name: string; [key: string]: unknown }[] = [];
   orch.on('task:updated', (d) => events.push(d));
   return { orch, events };
 }
 
-function seedTask(orch, { workspaceDir, model }) {
+function seedTask(orch: Orchestrator, { workspaceDir, model }: { workspaceDir: string; model: string }) {
   const id = 'coauth01';
   const t = Date.now();
   orch.db
@@ -156,7 +156,7 @@ test('amending a commit does not stack a second trailer', () => {
   repo.commit('sandbox: add a thing');
   repo.git('commit', '--amend', '--no-edit');
   const body = repo.git('log', '-1', '--format=%B');
-  assert.equal(body.match(/Co-Authored-By:/gi).length, 1);
+  assert.equal(body.match(/Co-Authored-By:/gi)!.length, 1);
 });
 
 test('recordModelInfo stores the resolved model on the task and in the file the hook reads', () => {
@@ -167,10 +167,10 @@ test('recordModelInfo stores the resolved model on the task and in the file the 
   const { orch, events } = makeOrch();
   const id = seedTask(orch, { workspaceDir: repo.workspaceDir, model: 'opus' });
 
-  orch.recordModelInfo(orch.getTask(id), 'claude-opus-4-8');
+  orch.recordModelInfo(orch.requireTask(id), 'claude-opus-4-8');
 
-  assert.equal(orch.getTask(id).model, 'opus', 'the alias the human picked is untouched');
-  assert.equal(orch.getTask(id).resolved_model, 'claude-opus-4-8');
+  assert.equal(orch.requireTask(id).model, 'opus', 'the alias the human picked is untouched');
+  assert.equal(orch.requireTask(id).resolved_model, 'claude-opus-4-8');
   assert.equal(events.length, 1, 'the app hears about it');
   assert.equal(
     repo.commit('sandbox: add a thing'),
@@ -178,7 +178,7 @@ test('recordModelInfo stores the resolved model on the task and in the file the 
   );
 
   // Same model again (a later turn respawning the process) is not a change.
-  orch.recordModelInfo(orch.getTask(id), 'claude-opus-4-8');
+  orch.recordModelInfo(orch.requireTask(id), 'claude-opus-4-8');
   assert.equal(events.length, 1);
 });
 

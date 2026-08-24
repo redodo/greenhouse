@@ -15,12 +15,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { TurnRow } from '../src/rows.ts';
 
 const ctl = {
   running: true,
   paused: true, // how a task waiting on the human sits between turns
-  calls: [],
-  reset(next) {
+  calls: [] as string[],
+  reset(next: Record<string, unknown> | null = null) {
     this.running = true;
     this.paused = true;
     this.calls = [];
@@ -35,22 +36,22 @@ mock.module(new URL('../src/podman.ts', import.meta.url).href, {
     // Running=true — the trap abandonTask has to thaw through before stopping.
     isRunning: async () => ctl.running || ctl.paused,
     isPaused: async () => ctl.paused,
-    pause: async (c) => {
+    pause: async (c: string) => {
       ctl.calls.push(`pause ${c}`);
       ctl.paused = true;
       return true;
     },
-    unpause: async (c) => {
+    unpause: async (c: string) => {
       ctl.calls.push(`unpause ${c}`);
       ctl.paused = false;
       return true;
     },
-    stop: async (c) => {
+    stop: async (c: string) => {
       ctl.calls.push(`stop ${c}`);
       ctl.running = false;
       ctl.paused = false;
     },
-    start: async (c) => {
+    start: async (c: string) => {
       ctl.calls.push(`start ${c}`);
       ctl.running = true;
       return { ok: true };
@@ -86,8 +87,8 @@ function makeOrch() {
 
 let n = 0;
 function seedTask(
-  orch,
-  { lifecycle = 'AWAITING_REVIEW', headCommit = 'headsha', waitingFor = null, container = null } = {},
+  orch: InstanceType<typeof Orchestrator>,
+  { lifecycle = 'AWAITING_REVIEW', headCommit = 'headsha', waitingFor = null, container = null }: any = {},
 ) {
   const id = `aband${String(++n).padStart(3, '0')}`;
   const t = Date.now();
@@ -99,7 +100,7 @@ function seedTask(
     )
     .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1', container,
          path.join(orch.config.tasksRoot, id), lifecycle, headCommit, waitingFor, t, t);
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 test('abandoning records where it came from and stops owing the human anything', async () => {
@@ -108,7 +109,7 @@ test('abandoning records where it came from and stops owing the human anything',
 
   await orch.abandonTask(task.id);
 
-  const after = orch.getTask(task.id);
+  const after = orch.requireTask(task.id);
   assert.equal(after.lifecycle, 'ABANDONED');
   assert.equal(after.abandoned_from, 'CLARIFYING');
   assert.equal(after.waiting_for, null); // no longer "needs you"
@@ -124,7 +125,7 @@ test('an abandoned request keeps its queued turn but the scheduler skips it', as
   const turnId = orch.enqueueTurn(task.id, 'review_batch', 'do the thing');
 
   await orch.abandonTask(task.id);
-  assert.equal(orch.db.prepare(`SELECT status FROM turn WHERE id=?`).get(turnId).status, 'queued');
+  assert.equal(orch.db.prepare<Pick<TurnRow, 'status'>>(`SELECT status FROM turn WHERE id=?`).get(turnId)!.status, 'queued');
   assert.equal(orch.nextQueuedTurn(), undefined);
 
   // …and it's runnable again the moment it's unabandoned. (Unabandon ticks the
@@ -135,8 +136,8 @@ test('an abandoned request keeps its queued turn but the scheduler skips it', as
   await orch.unabandonTask(task.id);
   assert.equal(ticked, 1);
   assert.equal(orch.nextQueuedTurn()?.id, turnId);
-  assert.equal(orch.getTask(task.id).lifecycle, 'WORKING');
-  assert.equal(orch.getTask(task.id).abandoned_from, null);
+  assert.equal(orch.requireTask(task.id).lifecycle, 'WORKING');
+  assert.equal(orch.requireTask(task.id).abandoned_from, null);
   orch.stop?.();
 });
 
@@ -148,8 +149,8 @@ test('unabandoning a task abandoned before abandoned_from existed infers a lifec
   await orch.unabandonTask(submitted.id);
   await orch.unabandonTask(early.id);
 
-  assert.equal(orch.getTask(submitted.id).lifecycle, 'AWAITING_REVIEW'); // has a head to review
-  assert.equal(orch.getTask(early.id).lifecycle, 'QUEUED'); // never delivered one
+  assert.equal(orch.requireTask(submitted.id).lifecycle, 'AWAITING_REVIEW'); // has a head to review
+  assert.equal(orch.requireTask(early.id).lifecycle, 'QUEUED'); // never delivered one
   orch.stop?.();
 });
 
@@ -161,7 +162,7 @@ test('an integrated request cannot be abandoned, and a draft is discarded instea
   await assert.rejects(() => orch.abandonTask(merged.id), /already integrated/);
   await assert.rejects(() => orch.abandonTask(draft.id), /discard a draft/);
   // Both calls are idempotent no-ops in the other direction.
-  assert.equal((await orch.unabandonTask(merged.id)).lifecycle, 'MERGED');
+  assert.equal((await orch.unabandonTask(merged.id))!.lifecycle, 'MERGED');
   orch.stop?.();
 });
 
@@ -170,7 +171,7 @@ test('abandoning stops the container and drops the warm claude process', async (
   const task = seedTask(orch, { lifecycle: 'AWAITING_REVIEW', container: 'greenhouse-aband-c' });
   ctl.reset();
   let killed = false;
-  orch.liveSessions.set(task.id, { alive: true, kill: () => (killed = true) });
+  orch.liveSessions.set(task.id, { alive: true, kill: () => (killed = true) } as any);
 
   await orch.abandonTask(task.id);
 
@@ -182,8 +183,8 @@ test('abandoning stops the container and drops the warm claude process', async (
   assert.equal(orch.liveSessions.has(task.id), false);
   // Nothing on disk was touched, and the task keeps its container name so
   // ensureContainer can start that same one again.
-  assert.equal(orch.getTask(task.id).container, 'greenhouse-aband-c');
-  assert.equal(orch.getTask(task.id).workspace_dir, task.workspace_dir);
+  assert.equal(orch.requireTask(task.id).container, 'greenhouse-aband-c');
+  assert.equal(orch.requireTask(task.id).workspace_dir, task.workspace_dir);
   orch.stop?.();
 });
 
@@ -199,6 +200,6 @@ test('unabandoning leaves the container stopped for the next turn to start', asy
   // No boot on the off-chance: the review reads off the clone, and a turn that
   // does need the container starts it through ensureContainer.
   assert.deepEqual(ctl.calls, []);
-  assert.equal(orch.getTask(task.id).lifecycle, 'AWAITING_REVIEW');
+  assert.equal(orch.requireTask(task.id).lifecycle, 'AWAITING_REVIEW');
   orch.stop?.();
 });

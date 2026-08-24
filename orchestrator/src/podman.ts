@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,12 +10,12 @@ import path from 'node:path';
 // newline in it may get before onLine is handed it anyway. Nothing the
 // orchestrator runs through run() legitimately produces megabytes on a single
 // stream — but a *check* is an arbitrary user command with a ten-minute leash
-// (orchestrator.js's CHECK_TIMEOUT_MS), so run() must never assume the stream
+// (orchestrator.ts's CHECK_TIMEOUT_MS), so run() must never assume the stream
 // ends before memory does: `podman logs`, a `podman build`, and a check that
 // dumps a build log all used to be accumulated whole, at ~2 bytes per byte in
 // V8, until the process hit its heap cap (measured: 256 MiB of check output =
 // 527 MiB of heap; 1 GiB threw `RangeError: Invalid string length` from inside
-// this data handler, i.e. an uncaught crash — scripts/bench-check-output.js).
+// this data handler, i.e. an uncaught crash — scripts/bench-check-output.ts).
 const MAX_CAPTURE = 8 * 1024 * 1024;
 const MAX_LINE = 64 * 1024;
 
@@ -29,27 +30,45 @@ const MAX_LINE = 64 * 1024;
 // past it with `spawn E2BIG` well before total argv/env size is a factor —
 // see callers passing `input` instead of an argv element.
 // onErrLine (optional): the same, for stderr — which is where `podman build`
-// prints its log, so it's how a build is narrated live (lsp.js's _prepareImage
+// prints its log, so it's how a build is narrated live (lsp.ts's _prepareImage
 // streams it into the peek sheet).
 // maxOut (optional): how much of each stream to keep, overriding MAX_CAPTURE —
 // pass the caller's own cap when it only ever uses a bounded tail (the checks
 // runner keeps CHECK_OUTPUT_MAX). `out`/`err` are that tail, with `truncated`
 // set when anything ahead of it was dropped.
-export function run(args, { outFile, onLine, onErrLine, onSpawn, input, maxOut = MAX_CAPTURE } = {}) {
-  return new Promise((resolve) => {
+// What every podman invocation answers with. `code` is -1 when the process
+// could not be spawned at all, `out`/`err` are the trimmed tail each stream
+// ended on, and `truncated` says whether anything ahead of that tail was dropped.
+export type RunResult = { code: number; out: string; err: string; truncated: boolean };
+
+export type RunOptions = {
+  // Where to stream stdout in full, for output too big to hold (an image build).
+  outFile?: string | null;
+  onLine?: (line: string) => void;
+  onErrLine?: (line: string) => void;
+  onSpawn?: (child: ChildProcess) => void;
+  input?: string | null;
+  maxOut?: number;
+};
+
+export function run(
+  args: readonly string[],
+  { outFile, onLine, onErrLine, onSpawn, input, maxOut = MAX_CAPTURE }: RunOptions = {},
+): Promise<RunResult> {
+  return new Promise<RunResult>((resolve) => {
     const p = spawn('podman', args, { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     if (onSpawn) onSpawn(p);
-    if (input != null) p.stdin.end(input);
+    if (input != null) p.stdin!.end(input);
     let out = '';
     let err = '';
     let truncated = false;
     // One buffered line-splitter per stream that wants one. Kept as a factory so
     // stdout and stderr each get their own buffer: interleaving two streams into
     // one would splice a build's stderr into the middle of an stdout line.
-    const feeder = (sink) => {
+    const feeder = (sink: (line: string) => void) => {
       let lineBuf = '';
       return {
-        push(chunk) {
+        push(chunk: Buffer | string) {
           lineBuf += chunk.toString();
           let i;
           while ((i = lineBuf.indexOf('\n')) >= 0) {
@@ -78,19 +97,19 @@ export function run(args, { outFile, onLine, onErrLine, onSpawn, input, maxOut =
     const errFeeder = onErrLine ? feeder(onErrLine) : null;
     // Keep only the tail, trimmed lazily at 2×maxOut so a long stream pays one
     // slice per `maxOut` chars streamed rather than one per chunk.
-    const capture = (buf, chunk) => {
+    const capture = (buf: string, chunk: Buffer | string) => {
       const next = buf + chunk;
       if (next.length <= 2 * maxOut) return next;
       truncated = true;
       return next.slice(next.length - maxOut);
     };
     const ws = outFile ? fs.createWriteStream(outFile) : null;
-    p.stdout.on('data', (d) => {
+    p.stdout!.on('data', (d: Buffer) => {
       if (ws) ws.write(d);
       else out = capture(out, d);
       outFeeder?.push(d);
     });
-    p.stderr.on('data', (d) => {
+    p.stderr!.on('data', (d: Buffer) => {
       err = capture(err, d);
       errFeeder?.push(d);
     });
@@ -99,7 +118,7 @@ export function run(args, { outFile, onLine, onErrLine, onSpawn, input, maxOut =
       if (ws) ws.end();
       outFeeder?.flush();
       errFeeder?.flush();
-      resolve({ code, out: out.trim(), err: err.trim(), truncated });
+      resolve({ code: code ?? -1, out: out.trim(), err: err.trim(), truncated });
     });
   });
 }
@@ -107,15 +126,15 @@ export function run(args, { outFile, onLine, onErrLine, onSpawn, input, maxOut =
 // Spawn a raw `podman` child with streaming stdio and hand it back — unlike
 // run(), this neither collects output nor resolves on exit. It's for a
 // long-lived `podman exec -i ... claude` that stays alive across turns, driven
-// turn-by-turn over stdin (orchestrator.js's ClaudeSession): the caller owns
+// turn-by-turn over stdin (orchestrator.ts's ClaudeSession): the caller owns
 // its stdin/stdout parsing and lifecycle. Keeping one process alive is what
 // lets us avoid `claude --resume`, whose per-resume cache rebuild is the whole
 // reason this exists (see ClaudeSession's header).
-export function spawnPodman(args) {
+export function spawnPodman(args: readonly string[]) {
   return spawn('podman', args, { stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
-export async function execRepo(container, cmd) {
+export async function execRepo(container: string, cmd: string) {
   const { code, out, err } = await run([
     'exec', container, 'bash', '-lc', `cd /workspace/repo && ${cmd}`,
   ]);
@@ -123,7 +142,7 @@ export async function execRepo(container, cmd) {
   return out;
 }
 
-export async function isRunning(container) {
+export async function isRunning(container: string) {
   const { out } = await run(['inspect', '-f', '{{.State.Running}}', container]);
   return out === 'true';
 }
@@ -132,7 +151,7 @@ export async function isRunning(container) {
 // mcp-contract.md §2). Does NOT resume the Claude session — that only happens
 // when the orchestrator explicitly execs `claude -r`. Used to bring a task's
 // live-preview port back after it was frozen for review.
-export async function start(container) {
+export async function start(container: string) {
   const { code, err } = await run(['start', container]);
   return { ok: code === 0, err };
 }
@@ -141,7 +160,7 @@ export async function start(container) {
 // 127.0.0.1 at `run`, so `podman port` reports e.g. "127.0.0.1:49153"). Returns
 // the host port number, or null if that container port isn't published (e.g. a
 // container created before live-preview support added the -p flags).
-export async function publishedPort(container, containerPort) {
+export async function publishedPort(container: string, containerPort: number) {
   const { code, out } = await run(['port', container, `${containerPort}/tcp`]);
   if (code !== 0 || !out) return null;
   const m = out.split('\n')[0].trim().match(/:(\d+)$/);
@@ -152,44 +171,44 @@ export async function publishedPort(container, containerPort) {
 // keeps running in the container after this returns. Used to (re)start a
 // preview's dev server; readiness is confirmed out-of-band by probing the
 // published host port, since -d gives us no completion signal.
-export async function execDetached(container, cmd, env = {}) {
+export async function execDetached(container: string, cmd: string, env: Record<string, string> = {}) {
   const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
   return run(['exec', '-d', ...envArgs, '-w', '/workspace/repo', container, 'bash', '-lc', cmd]);
 }
 
-export async function stop(container) {
+export async function stop(container: string) {
   await run(['stop', '-t', '3', container]);
 }
 
-export async function pause(container) {
+export async function pause(container: string) {
   return (await run(['pause', container])).code === 0;
 }
 
-export async function unpause(container) {
+export async function unpause(container: string) {
   return (await run(['unpause', container])).code === 0;
 }
 
-export async function isPaused(container) {
+export async function isPaused(container: string) {
   const { out } = await run(['inspect', '-f', '{{.State.Status}}', container]);
   return out === 'paused';
 }
 
-export async function rm(container) {
+export async function rm(container: string) {
   await run(['rm', '-f', container]);
 }
 
-// Every task runs Docker-in-Docker (orchestrator.js's ensureContainer), so a
+// Every task runs Docker-in-Docker (orchestrator.ts's ensureContainer), so a
 // task's workspace can contain files created by a UID other than container-root
 // (e.g. a postgres container running as uid 999) — that UID maps into our own
 // rootless userns to a subuid range the host user doesn't own, so a plain host
 // `rm` gets EACCES. `podman unshare` re-enters that same userns as its root,
 // which can see and remove files owned by any UID mapped into it.
-export async function rmWorkspace(dir) {
+export async function rmWorkspace(dir: string) {
   const { code, err } = await run(['unshare', 'rm', '-rf', '--', dir]);
   if (code !== 0) throw new Error(`podman unshare rm failed: ${err}`);
 }
 
-export async function imageExists(image) {
+export async function imageExists(image: string) {
   return (await run(['image', 'exists', image])).code === 0;
 }
 
@@ -210,8 +229,8 @@ export async function imageExists(image) {
 // infinity`, so it never execs the command args at all. A plain `podman run
 // --rm <image> claude --version` therefore just dies with "TASK_ID required"
 // (exit 2) and this reported "not installed" forever, however many images had
-// been built. Same trap as the LSP container's `--entrypoint sleep` (lsp.js).
-export async function getInstalledClaudeVersion(image) {
+// been built. Same trap as the LSP container's `--entrypoint sleep` (lsp.ts).
+export async function getInstalledClaudeVersion(image: string) {
   if (!(await imageExists(image))) return null;
   const { code, out, err } = await run(['run', '--rm', '--entrypoint', 'claude', image, '--version']);
   if (code !== 0) {
@@ -241,9 +260,10 @@ export async function getInstalledClaudeVersion(image) {
 // caller that shows the build to a human while they wait on it (the review
 // peek's side sheet).
 export async function ensureImage(
-  image,
-  imageDir,
-  { installClaude = true, claudeVersion = '', onLog = null } = {},
+  image: string,
+  imageDir: string,
+  { installClaude = true, claudeVersion = '', onLog = null }:
+    { installClaude?: boolean; claudeVersion?: string; onLog?: ((line: string) => void) | null } = {},
 ) {
   const { code, err } = await run([
     'build',
@@ -260,7 +280,7 @@ export async function ensureImage(
 }
 
 // A project's Containerfile extension (`.greenhouse/Containerfile`, or
-// `.adoption/Containerfile` for repos that haven't migrated — git.js's
+// `.adoption/Containerfile` for repos that haven't migrated — git.ts's
 // readProjectContainerfile/resolveProjectConfigDir) only ever gets appended
 // after a synthesized `FROM <base image>` — it can't declare its own base,
 // agent internals (git/uv/Claude Code/the MCP server/the enforced hooks) are
@@ -278,7 +298,7 @@ export async function ensureImage(
 // tar-autoextract behaviour, and `COPY` is the instruction to reach for.
 const ALLOWED_PROJECT_INSTRUCTIONS = new Set(['RUN', 'COPY', 'ENV', 'ARG', 'LABEL']);
 
-export function validateProjectContainerfile(content) {
+export function validateProjectContainerfile(content: string) {
   const lines = content.split('\n');
   let continued = false; // previous line ended with a line-continuation backslash
   for (let i = 0; i < lines.length; i++) {
@@ -305,17 +325,17 @@ export function validateProjectContainerfile(content) {
 // takes from the build context is the project's own `COPY` to write, at the point
 // in its own layer stack where it wants the cost (see ensureProjectImage for what
 // the context holds).
-export function renderProjectContainerfile(baseImage, containerfileBody) {
+export function renderProjectContainerfile(baseImage: string, containerfileBody: string) {
   return `FROM ${baseImage}\n${containerfileBody}\n`;
 }
 
 // Build the derived image = `baseImage` + a project's Containerfile extension
-// body layered on top, and return the built image's **ID**: lsp.js keeps its LSP
+// body layered on top, and return the built image's **ID**: lsp.ts keeps its LSP
 // container only while the image it started from is still current, which an ID
 // says and a tag can't. Caller must have already validated `containerfileBody`
 // (validateProjectContainerfile).
 //
-// The **build context** is the project's own: `deps` (git.js's
+// The **build context** is the project's own: `deps` (git.ts's
 // readProjectDepManifests) writes the repo's dependency manifests into it at their
 // repo-relative paths, and the project's Containerfile copies whatever it wants
 // out of it — `COPY app/package.json app/bun.lock ./` reads exactly as it would in
@@ -338,12 +358,16 @@ export function renderProjectContainerfile(baseImage, containerfileBody) {
 // which is the only way a name costs a rebuild at all — otherwise sharing one
 // just retags back and forth over cached layers), and `podman images` stays at one
 // entry per project instead of one per content version.
+// What stages the project's dependency manifests into the build context — the
+// only thing a project image's build sees besides its own Containerfile.
+export type DepManifests = { stage: (contextDir: string) => void };
+
 export async function ensureProjectImage(
-  baseImage,
-  containerfileBody,
-  deps = null,
+  baseImage: string,
+  containerfileBody: string,
+  deps: DepManifests | null = null,
   tagKey = '',
-  { onLog = null } = {},
+  { onLog = null }: { onLog?: ((line: string) => void) | null } = {},
 ) {
   const [repo, tag = 'latest'] = baseImage.split(':');
   const name = crypto.createHash('sha256').update(tagKey).digest('hex').slice(0, 12);

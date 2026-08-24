@@ -15,7 +15,7 @@ import { buildSideQuestionPrompt } from '../src/prompts.ts';
 
 // A prompt is wrapped wherever its template in orchestrator/prompts/ is wrapped,
 // so assert on what it says, not on where a line happens to break.
-const flat = (s) => s.replace(/\s+/g, ' ');
+const flat = (s: string) => s.replace(/\s+/g, ' ');
 
 function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-uimode-test-'));
@@ -29,7 +29,7 @@ function makeOrch() {
   return orch;
 }
 
-function seedTask(orch) {
+function seedTask(orch: Orchestrator) {
   const id = 'uimode01';
   const t = Date.now();
   orch.db
@@ -40,7 +40,7 @@ function seedTask(orch) {
     )
     .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1',
          path.join(orch.config.tasksRoot, id), 'headsha', t, t);
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 test('light by default; every work turn reason states the mode', () => {
@@ -53,7 +53,7 @@ test('light by default; every work turn reason states the mode', () => {
     ['clarify_answers', { answers: 'yes' }],
     ['review_batch', { comments: 'fix it' }],
     ['rebase', {}],
-  ]) {
+  ] as [string, any][]) {
     const p = flat(orch.turnPrompt(reason, task, extra));
     assert.match(p, /right now in \*\*light mode\*\*/, reason);
     assert.match(p, /make yours suit light mode/, reason);

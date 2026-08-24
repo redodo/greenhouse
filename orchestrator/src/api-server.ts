@@ -3,7 +3,7 @@
 // Nothing in this repo consumes it — it is here for the tools around an install,
 // which are not ours and are not shipped with it.
 //
-// It is deliberately NOT the app's protocol. bin/server.js exposes ~110 commands
+// It is deliberately NOT the app's protocol. bin/server.ts exposes ~110 commands
 // over its stdio pipe to a client that ships with it and can be changed in the
 // same commit; this file has its own small verb table so that protocol stays free
 // to move without breaking a separately released client. Every reply is a
@@ -29,6 +29,45 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { activityImageId } from './attachments.ts';
+import type { ActivityItem } from './activity.ts';
+import type { EventPayload } from './event-stream.ts';
+
+// Which project a task belongs to, resolved once per fan-out rather than per
+// watcher.
+// One verb's arguments, off the socket. The client is not ours and ships on its
+// own schedule, so nothing here is trusted: every verb coerces what it reads
+// (`String(id ?? '')`) rather than assuming a shape, and `unknown` is what makes
+// the compiler insist on that.
+type ApiArgs = Record<string, unknown>;
+
+type ProjectOf = (taskId: string) => string | null;
+
+// The two calls a streaming verb reaches its own connection through. Absent for
+// a transport that cannot stream, which is what `watch` checks.
+// One kind of frame a `watch` connection is sent: which orchestrator events
+// produce it, what it is about (so a filter can match), and its payload.
+type StreamFrame = {
+  on: string[];
+  subject: (orch: Orchestrator, ev: any, projectOf: ProjectOf) => FrameSubject;
+  data: (orch: Orchestrator, ev: any, subject: FrameSubject) => unknown;
+};
+
+// What a frame is about, which is the whole of what a watcher's filter matches
+// on: one request, one project, or neither.
+type FrameSubject = { id: string | null; projectId: string | null };
+
+type VerbCtx = {
+  watch?: (filter: { events: string[] | null; id: string | null; projectId: string | null }) => void;
+  unwatch?: () => void;
+};
+import type { Orchestrator } from './orchestrator.ts';
+import type { ProjectRow, TaskRow } from './rows.ts';
+import { errorMessage } from './errors.ts';
+import type { Settings } from './settings.ts';
+
+// A task row as listRequestRows hands it over: the columns the projection
+// reads, plus the filed request text it selects alongside them.
+type RequestRow = TaskRow & { text?: string | null };
 
 // Bumped only for a breaking change to the shapes below. A client asks `hello`
 // first and refuses a major it does not know; so do we, if it names one.
@@ -49,7 +88,24 @@ export const API_VERSION = 0;
  * it has — where the work landed. Without them a client could only find out by
  * trying.
  */
-function requestFacts(task) {
+// A request as the API describes one, and the whole of what its verbs answer
+// with about a request. Named so a client — and this repo's own tests — can hold
+// the API to its own projection rather than to whatever a row happens to carry.
+export type RequestView = {
+  id: string;
+  projectId: string;
+  title: string;
+  lifecycle: string;
+  baseBranch: string;
+  mergeability: string;
+  integratedBranch: string | null;
+  integratedSha: string | null;
+  createdAt: number;
+  updatedAt: number;
+  text?: string;
+};
+
+function requestFacts(task: TaskRow): RequestView {
   return {
     id: task.id,
     projectId: task.project_id,
@@ -70,7 +126,7 @@ function requestFacts(task) {
  * `task.text` is the filed text when the row came from `listRequestRows`, which
  * resolves it in SQL; a plain task row hasn't got one, so it is read per row.
  */
-function requestView(orch, task) {
+function requestView(orch: Orchestrator, task: RequestRow) {
   return {
     ...requestFacts(task),
     text: task.text != null ? task.text : requestText(orch, task),
@@ -85,7 +141,7 @@ function requestView(orch, task) {
  * `filedRequestText` reads it from. A client that shows a request's text wants it
  * whatever lifecycle the request is in, so "started" must not read as "blank".
  */
-function requestText(orch, task) {
+function requestText(orch: Orchestrator, task: TaskRow) {
   return orch.filedRequestText(task.id);
 }
 
@@ -104,7 +160,7 @@ const WATCH_QUEUE_BYTES = 1_000_000;
 
 /**
  * One activity step as the API describes one: the five fields worth handing over
- * of what the distilled feed carries (orchestrator/src/activity.js), and none of
+ * of what the distilled feed carries (orchestrator/src/activity.ts), and none of
  * the internals it also stamps on an item (`ts`, `turn`).
  *
  * Shared by `request_activity` and the stream's `activity` frame on purpose — a
@@ -122,7 +178,7 @@ const WATCH_QUEUE_BYTES = 1_000_000;
  * A client that actually shows one asks `read_activity_image` for it, one round
  * trip per picture — design/greenhouse-api.md §3.
  */
-function stepView(it) {
+function stepView(it: ActivityItem) {
   return {
     kind: String(it.kind ?? ''),
     tool: String(it.tool ?? ''),
@@ -139,7 +195,7 @@ function stepView(it) {
  * Two rules keep this table honest, and both are the reason it is a table:
  *
  *   - **A frame is named and shaped by the API, not by the orchestrator.** The
- *     ~30 events `bin/server.js` relays to the app are the app's protocol and stay
+ *     ~30 events `bin/server.ts` relays to the app are the app's protocol and stay
  *     ours to rename; `on` is the only place their names appear here.
  *   - **The stream says nothing the verbs cannot already answer.** It carries the
  *     API's own world — requests, projects, and the activity of the agents working
@@ -151,13 +207,13 @@ function stepView(it) {
  * is *about*, so "follow this one request" drops everything else, project frames
  * included. `data` is the frame's payload; it may return null to send nothing.
  */
-const STREAM_FRAMES = {
+const STREAM_FRAMES: Record<string, StreamFrame> = {
   // What the agent working on a request is doing, step by step: the same distilled
   // feed `request_activity` answers the tail of.
   activity: {
     on: ['agent:activity'],
-    subject: (orch, { taskId }, projectOf) => ({ id: taskId, projectId: projectOf(taskId) }),
-    data: (orch, { item }, subject) => ({ ...subject, step: stepView(item) }),
+    subject: (_orch: Orchestrator, { taskId }: { taskId: string }, projectOf: ProjectOf) => ({ id: taskId, projectId: projectOf(taskId) }),
+    data: (_orch: Orchestrator, { item }: { item: ActivityItem }, subject: FrameSubject) => ({ ...subject, step: stepView(item) }),
   },
   // A request moved: filed, started, a commit landed, a lifecycle change, a
   // mergeability recompute. Everything `list_requests` answers **except the
@@ -166,8 +222,8 @@ const STREAM_FRAMES = {
   // must not do. A client that wants it asks `get_request` once.
   request: {
     on: ['task:updated'],
-    subject: (orch, task) => ({ id: task.id, projectId: task.project_id }),
-    data: (orch, task) => requestFacts(task),
+    subject: (_orch: Orchestrator, task: TaskRow) => ({ id: task.id, projectId: task.project_id }),
+    data: (_orch: Orchestrator, task: TaskRow) => requestFacts(task),
   },
   // …and a request that is gone, which a `list_requests {since}` delta can never
   // report (there is no row left to answer with). Its project is whatever this
@@ -175,19 +231,19 @@ const STREAM_FRAMES = {
   // this fires, so a request never streamed before is reported with a null one.
   request_deleted: {
     on: ['task:deleted'],
-    subject: (orch, { taskId }, projectOf) => ({ id: taskId, projectId: projectOf(taskId) }),
-    data: (orch, ev, subject) => subject,
+    subject: (_orch: Orchestrator, { taskId }: { taskId: string }, projectOf: ProjectOf) => ({ id: taskId, projectId: projectOf(taskId) }),
+    data: (_orch: Orchestrator, _ev: EventPayload, subject: FrameSubject) => subject,
   },
   // A project appeared or was renamed — the same two fields `list_projects` has.
   project: {
     on: ['project:created', 'project:updated'],
-    subject: (orch, project) => ({ id: null, projectId: project?.id ?? null }),
-    data: (orch, project) => (project ? { id: project.id, name: project.name } : null),
+    subject: (_orch: Orchestrator, project: ProjectRow) => ({ id: null, projectId: project?.id ?? null }),
+    data: (_orch: Orchestrator, project: ProjectRow) => (project ? { id: project.id, name: project.name } : null),
   },
   project_deleted: {
     on: ['project:deleted'],
-    subject: (orch, { projectId }) => ({ id: null, projectId }),
-    data: (orch, { projectId }) => ({ id: projectId }),
+    subject: (_orch: Orchestrator, { projectId }: { projectId: string }) => ({ id: null, projectId }),
+    data: (_orch: Orchestrator, { projectId }: { projectId: string }) => ({ id: projectId }),
   },
 };
 
@@ -216,7 +272,7 @@ const INTEGRATED = ['ADOPTED', 'MERGED'];
  *     behind another turn would run against a request that has since moved. This
  *     is the same "the agent is working" the app disables all three buttons on.
  */
-function integrableRequest(orch, id) {
+function integrableRequest(orch: Orchestrator, id: string) {
   const task = orch.getTask(String(id ?? ''));
   if (!task) throw new Error('no such request');
   if (INTEGRATED.includes(task.lifecycle)) {
@@ -242,7 +298,7 @@ export function apiVerbs() {
   return {
     // Version handshake. A client that skips it still works; one that calls it
     // finds out whether it is talking to an API it understands.
-    hello: (orch, { api } = {}) => {
+    hello: (_orch: Orchestrator, { api }: ApiArgs = {}) => {
       if (api != null && Number(api) !== API_VERSION) {
         throw new Error(`this client speaks api ${api}, this Greenhouse speaks ${API_VERSION}`);
       }
@@ -250,7 +306,7 @@ export function apiVerbs() {
     },
 
     // Which projects exist, so a client can name one. Just enough to pick from.
-    list_projects: (orch) => orch.listProjects().map((p) => ({ id: p.id, name: p.name })),
+    list_projects: (orch: Orchestrator) => orch.listProjects().map((p) => ({ id: p.id, name: p.name })),
 
     // Requests, newest first — **across every project** unless one is named, since
     // a client is not expected to care which project a request is in (it holds one
@@ -271,16 +327,16 @@ export function apiVerbs() {
     //
     // The caller keeps its own idea of where each request *is* in its own UI —
     // Greenhouse has no place to store that and will never answer it.
-    list_requests: (orch, { projectId, since, limit } = {}) => {
+    list_requests: (orch: Orchestrator, { projectId, since, limit }: ApiArgs = {}) => {
       const rows = orch.listRequestRows({
         projectId,
         since: Number.isFinite(Number(since)) ? Number(since) : null,
         limit: Number.isFinite(Number(limit)) ? Number(limit) : null,
       });
-      return rows.map((task) => requestView(orch, task));
+      return rows.map((task: TaskRow) => requestView(orch, task));
     },
 
-    get_request: (orch, { id } = {}) => {
+    get_request: (orch: Orchestrator, { id }: ApiArgs = {}) => {
       const task = orch.getTask(String(id ?? ''));
       if (!task) throw new Error('no such request');
       return requestView(orch, task);
@@ -290,23 +346,23 @@ export function apiVerbs() {
     // section, nothing is queued, no container starts, and the human still
     // presses send. That is the whole reason a client may call this at all — see
     // design/greenhouse-api.md §"Why creating is safe".
-    create_request: (orch, { projectId, title, text } = {}) => {
+    create_request: (orch: Orchestrator, { projectId, title, text }: ApiArgs = {}) => {
       if (!projectId) throw new Error('projectId required');
-      const id = orch.createDraft({ projectId });
+      const id = orch.createDraft({ projectId: String(projectId) });
       orch.updateDraft(id, {
         title: String(title ?? ''),
         requestText: String(text ?? ''),
         saved: true,
       });
-      return requestView(orch, orch.getTask(id));
+      return requestView(orch, orch.requireTask(id));
     },
 
     // Edit one, which is only ever a draft: a started request's text is
     // immutable (updateDraft enforces that, and says so).
-    update_request: (orch, { id, title, text } = {}) => {
+    update_request: (orch: Orchestrator, { id, title, text }: ApiArgs = {}) => {
       const task = orch.getTask(String(id ?? ''));
       if (!task) throw new Error('no such request');
-      const patch = { saved: true };
+      const patch: { saved: boolean; title?: string; requestText?: string } = { saved: true };
       if (title != null) patch.title = String(title);
       if (text != null) patch.requestText = String(text);
       return requestView(orch, orch.updateDraft(task.id, patch));
@@ -316,12 +372,12 @@ export function apiVerbs() {
     // here that cost a turn (a container, tokens), which is why it is
     // deliberately narrow: a DRAFT only, and `startDraft` refuses one with no text
     // of its own. See design/greenhouse-api.md §4.
-    submit_request: (orch, { id } = {}) => {
+    submit_request: (orch: Orchestrator, { id }: ApiArgs = {}) => {
       const task = orch.getTask(String(id ?? ''));
       if (!task) throw new Error('no such request');
       if (task.lifecycle !== 'DRAFT') throw new Error(`already submitted (${task.lifecycle})`);
       orch.startDraft(task.id);
-      return requestView(orch, orch.getTask(task.id));
+      return requestView(orch, orch.requireTask(task.id));
     },
 
     // Ask the agent to rebase its branch onto the latest base — the review's
@@ -331,10 +387,10 @@ export function apiVerbs() {
     // REBASING and back on its own time. Nothing is written into the human's
     // repo, and nothing here waits for the result — a client that wants to know
     // watches `lifecycle` and `mergeability` move.
-    rebase_request: (orch, { id } = {}) => {
-      const task = integrableRequest(orch, id);
+    rebase_request: (orch: Orchestrator, { id }: ApiArgs = {}) => {
+      const task = integrableRequest(orch, String(id ?? ''));
       orch.rebaseWithAgent(task.id);
-      return requestView(orch, orch.getTask(task.id));
+      return requestView(orch, orch.requireTask(task.id));
     },
 
     // Merge one into its base branch: the first of the two verbs that write into
@@ -348,13 +404,13 @@ export function apiVerbs() {
     // finding out. A check that has gone stale in the other direction (CLEAN,
     // but the base moved since) is caught by the real merge, which asks the
     // agent to rebase and reports that as the error.
-    merge_request: async (orch, { id } = {}) => {
-      const task = integrableRequest(orch, id);
+    merge_request: async (orch: Orchestrator, { id }: ApiArgs = {}) => {
+      const task = integrableRequest(orch, String(id ?? ''));
       if (task.mergeability === 'CONFLICTS') {
         throw new Error(`conflicts with ${task.base_branch} — rebase_request first`);
       }
       await orch.mergeTask(task.id);
-      return requestView(orch, orch.getTask(task.id));
+      return requestView(orch, orch.requireTask(task.id));
     },
 
     // Adopt one as a new branch: the other write into the human's repository,
@@ -363,17 +419,17 @@ export function apiVerbs() {
     // is nothing for the work to conflict with). `branch` defaults to a name
     // derived from the request's title, and an existing branch is never
     // clobbered: `materializeBranch` refuses the name instead.
-    adopt_request: async (orch, { id, branch } = {}) => {
-      const task = integrableRequest(orch, id);
+    adopt_request: async (orch: Orchestrator, { id, branch }: ApiArgs = {}) => {
+      const task = integrableRequest(orch, String(id ?? ''));
       await orch.adoptTask(task.id, branch == null ? '' : String(branch));
-      return requestView(orch, orch.getTask(task.id));
+      return requestView(orch, orch.requireTask(task.id));
     },
 
     // What the agent working on a request is doing, as the same distilled steps
-    // the app's activity peek box shows (orchestrator/src/activity.js): the
+    // the app's activity peek box shows (orchestrator/src/activity.ts): the
     // newest `limit` of them, oldest first. A client following along wants the
     // tail rather than the log.
-    request_activity: (orch, { id, limit } = {}) => {
+    request_activity: (orch: Orchestrator, { id, limit }: ApiArgs = {}) => {
       const task = orch.getTask(String(id ?? ''));
       if (!task) throw new Error('no such request');
       const want = Number.isFinite(Number(limit)) ? Number(limit) : ACTIVITY_STEPS;
@@ -397,10 +453,10 @@ export function apiVerbs() {
     //
     // It answers for as long as the request that read the picture is alive, and
     // no longer: a picture is kept in that request's own workspace, which
-    // Adopt/Merge wipe (attachments.js's storeActivityImage). A client that wants
+    // Adopt/Merge wipe (attachments.ts's storeActivityImage). A client that wants
     // one reads it while the agent is working, which is when it is worth having.
-    read_activity_image: (orch, { imageId } = {}) => {
-      const image = orch.activityImage(imageId);
+    read_activity_image: (orch: Orchestrator, { imageId }: ApiArgs = {}) => {
+      const image = orch.activityImage(String(imageId ?? ''));
       if (!image) throw new Error('no such image');
       return image;
     },
@@ -433,12 +489,12 @@ export function apiVerbs() {
     // in either order — and an `activity` frame's `step` is deliberately the same
     // shape `request_activity` answers with, so the tail and the stream
     // concatenate.
-    watch: (orch, { events, id, projectId } = {}, ctx) => {
+    watch: (orch: Orchestrator, { events, id, projectId }: any = {}, ctx?: VerbCtx) => {
       if (!ctx?.watch) throw new Error('this transport cannot stream');
-      let names = null;
+      let names: string[] | null = null;
       if (events != null) {
         names = (Array.isArray(events) ? events : [events]).map(String);
-        const unknown = names.filter((n) => !STREAM_FRAMES[n]);
+        const unknown = names.filter((n: string) => !(n in STREAM_FRAMES));
         if (unknown.length || !names.length) {
           throw new Error(`events must name some of: ${STREAM_FRAME_NAMES.join(', ')}`);
         }
@@ -461,7 +517,7 @@ export function apiVerbs() {
 
     // Stop streaming, keeping the connection for ordinary calls. Not watching is
     // not an error: this is what a client calls to be sure it isn't.
-    unwatch: (orch, args, ctx) => {
+    unwatch: (_orch: Orchestrator, _args: unknown, ctx?: VerbCtx) => {
       ctx?.unwatch?.();
       return { watching: null };
     },
@@ -470,7 +526,7 @@ export function apiVerbs() {
     // request rather than moving it on. deleteTask tears the container and
     // workspace down with it, and a socket cannot ask "are you sure", so the
     // client is expected to make this a deliberate act rather than a keypress.
-    delete_request: async (orch, { id } = {}) => {
+    delete_request: async (orch: Orchestrator, { id }: ApiArgs = {}) => {
       const task = orch.getTask(String(id ?? ''));
       if (!task) throw new Error('no such request');
       const deleted = await orch.deleteTask(task.id);
@@ -486,26 +542,40 @@ export function apiVerbs() {
  * server, so a malformed line, an unknown verb or a client that dies mid-write
  * are all replies or no-ops, never throws.
  */
-export function startApiServer({ orch, socketPath, log = () => {} }) {
+// A held-open `watch` connection: what to write frames to it with, and the
+// filter it asked for. The filter rides on the connection because the
+// connection *is* the subscription.
+type Watcher = {
+  id: string | null;
+  projectId: string | null;
+  events: string[] | null;
+  destroy(): void;
+  write(line: string): void;
+};
+
+export function startApiServer(
+  { orch, socketPath, log = (_line: string) => {} }:
+    { orch: Orchestrator; socketPath: string; log?: (line: string) => void },
+) {
   const verbs = apiVerbs();
 
   // The connections that asked to be streamed (`watch`), each with the filter it
   // asked for. One listener per orchestrator event fans out to all of them,
   // rather than one set of listeners per connection: a client is free to open
   // several, and EventEmitter starts warning about a leak at eleven.
-  const watchers = new Set();
+  const watchers = new Set<Watcher>();
   // Which project a request belongs to, for the frames whose event does not say:
   // an activity step carries only its taskId, and a deletion fires once the row is
   // already gone. A task's project never changes, so this is cached — and dropped
   // wholesale once nobody is watching, which is also what keeps a deleted task's
   // entry from outliving it.
-  const projects = new Map();
-  const projectOf = (taskId) => {
+  const projects = new Map<string, string | null>();
+  const projectOf: ProjectOf = (taskId: string) => {
     if (!projects.has(taskId)) projects.set(taskId, orch.getTask(taskId)?.project_id ?? null);
-    return projects.get(taskId);
+    return projects.get(taskId) ?? null;
   };
 
-  const emit = (name, spec, ev) => {
+  const emit = (name: string, spec: StreamFrame, ev?: unknown) => {
     if (!watchers.size) return;
     const subject = spec.subject(orch, ev ?? {}, projectOf);
     const targets = [];
@@ -527,10 +597,10 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
 
   // One listener per (event, frame) pair in the table, and nothing else in here
   // knows the orchestrator's event names.
-  const listeners = [];
+  const listeners: [string, (ev?: unknown) => void][] = [];
   for (const [name, spec] of Object.entries(STREAM_FRAMES)) {
     for (const event of spec.on) {
-      const fn = (ev) => emit(name, spec, ev);
+      const fn = (ev?: unknown) => emit(name, spec, ev);
       orch.on(event, fn);
       listeners.push([event, fn]);
     }
@@ -552,7 +622,7 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
       destroy() {
         socket.destroy();
       },
-      write(line) {
+      write(line: string) {
         if (socket.writableLength > WATCH_QUEUE_BYTES) {
           socket.destroy(); // stopped reading: 'close' below takes it out of the set
           return;
@@ -561,7 +631,7 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
       },
     };
     const ctx = {
-      watch(filter) {
+      watch(filter: Partial<Watcher>) {
         Object.assign(watcher, filter);
         watchers.add(watcher);
       },
@@ -592,7 +662,8 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
           continue;
         }
         const { id = null, cmd, args } = msg || {};
-        const fn = verbs[cmd];
+        const fn = verbs[cmd as keyof typeof verbs] as
+          ((orch: Orchestrator, args: any, ctx?: VerbCtx) => unknown) | undefined;
         if (!fn) {
           socket.write(
             `${JSON.stringify({ type: 'reply', id, ok: false, error: `unknown cmd: ${cmd}` })}\n`,
@@ -603,7 +674,7 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
           const data = await fn(orch, args || {}, ctx);
           socket.write(`${JSON.stringify({ type: 'reply', id, ok: true, data })}\n`);
         } catch (e) {
-          const error = String(e && e.message ? e.message : e);
+          const error = errorMessage(e);
           socket.write(`${JSON.stringify({ type: 'reply', id, ok: false, error })}\n`);
         }
       }
@@ -641,7 +712,7 @@ export function startApiServer({ orch, socketPath, log = () => {} }) {
 // make bind fail with EADDRINUSE, and on the way down so nothing advertises an
 // API that is no longer served. Never an error, since not being there is the
 // case this is aiming for.
-function removeSocketFile(socketPath) {
+function removeSocketFile(socketPath: string) {
   try {
     fs.unlinkSync(socketPath);
   } catch {
@@ -653,7 +724,7 @@ function removeSocketFile(socketPath) {
  * The socket, but only while the human wants one. Returns `{ close }`, whichever
  * state it is in.
  *
- * The API is off on a fresh install (settings.js's `apiEnabled`), because
+ * The API is off on a fresh install (settings.ts's `apiEnabled`), because
  * nothing that ships with Greenhouse opens it: it exists for the tools *around*
  * an install (§1), and a machine running none of them is better served by no
  * socket than by one nobody connects to. Configuration → Development is the
@@ -664,16 +735,19 @@ function removeSocketFile(socketPath) {
  * closes the socket and takes its file with it, neither costing a restart of
  * the app nor of anything else this process is doing.
  */
-export function serveApiWhileEnabled({ orch, socketPath, log = () => {} }) {
-  let api = null;
+export function serveApiWhileEnabled(
+  { orch, socketPath, log = (_line: string) => {} }:
+    { orch: Orchestrator; socketPath: string; log?: (line: string) => void },
+) {
+  let api: ReturnType<typeof startApiServer> | null = null;
 
-  const apply = (settings) => {
+  const apply = (settings: Settings | null | undefined) => {
     const wanted = settings?.apiEnabled === true;
     if (wanted === Boolean(api)) return;
     if (wanted) {
       api = startApiServer({ orch, socketPath, log });
     } else {
-      api.close();
+      api!.close();
       api = null;
       log(`[greenhouse-api] switched off, ${socketPath} removed\n`);
     }
@@ -681,7 +755,7 @@ export function serveApiWhileEnabled({ orch, socketPath, log = () => {} }) {
 
   // A payload carrying no settings says nothing about the switch, so it leaves it
   // alone rather than reading as "off".
-  const onConfig = (cfg) => cfg?.settings && apply(cfg.settings);
+  const onConfig = (cfg: { settings?: Settings }) => cfg?.settings && apply(cfg.settings);
   orch.on('config:updated', onConfig);
   apply(orch.getConfig().settings);
   // Starting up switched off, after a run that was switched on and was killed

@@ -35,7 +35,7 @@ const ARGS = ['--by-file', '--format', 'json', '--no-cocomo', '--uloc'];
 // relative to it, exactly as an absolute host root did.
 const MOUNT = '/workspace/repo';
 
-// How much of scc's stdout to keep. podman.js's run() defaults to an 8 MiB
+// How much of scc's stdout to keep. podman.ts's run() defaults to an 8 MiB
 // *tail*, which for JSON is worse than useless (a truncated document parses as
 // nothing); this JSON is one object per file, so it scales with the repo — 123 KB
 // for this repo (~320 files, measured), so ~20 MB extrapolated to a 52k-file
@@ -63,9 +63,29 @@ const revisionCache = new Map();
 // given, so an absolute root yields absolute `Location`s). Exported for tests:
 // this is the whole contract with scc's output, and it should be checkable
 // without the binary present.
-export function parseSccJson(stdout, rootDir) {
-  const out = {};
-  let langs;
+// One file's statistics, as the Codebase tab renders them.
+export type FileStats = {
+  language: string;
+  lines: number;
+  code: number;
+  comment: number;
+  blank: number;
+  complexity: number;
+  uloc: number;
+  bytes: number;
+  generated: boolean;
+  minified: boolean;
+};
+
+// repo-relative path -> that file's statistics.
+export type TreeStats = Record<string, FileStats>;
+
+// scc's own JSON: one entry per language, each listing its files.
+type SccLanguage = { Name?: string; Files?: Record<string, unknown>[] };
+
+export function parseSccJson(stdout: string, rootDir: string): TreeStats {
+  const out: TreeStats = {};
+  let langs: SccLanguage[];
   try {
     langs = JSON.parse(stdout);
   } catch {
@@ -74,7 +94,7 @@ export function parseSccJson(stdout, rootDir) {
   if (!Array.isArray(langs)) return out;
   const prefix = rootDir.endsWith(path.sep) ? rootDir : rootDir + path.sep;
   for (const lang of langs) {
-    for (const f of lang?.Files || []) {
+    for (const f of (lang?.Files || []) as Record<string, any>[]) {
       const loc = String(f.Location || '');
       const rel = loc.startsWith(prefix) ? loc.slice(prefix.length) : loc.replace(/^\.\//, '');
       if (!rel) continue;
@@ -102,8 +122,8 @@ export function parseSccJson(stdout, rootDir) {
 // One count in a throwaway container from `image`, over `dir` mounted read-only.
 // No `--userns keep-id`: rootless podman maps the container's root to the host
 // user, which is what makes the host user's files readable through the mount —
-// the same launch shape lsp.js's review container uses.
-async function runSccContainer(dir, image) {
+// the same launch shape lsp.ts's review container uses.
+async function runSccContainer(dir: string, image: string | null): Promise<TreeStats> {
   if (!image) throw new Error('no container image to count in');
   const { code, out, err } = await run(
     ['run', '--rm', '--entrypoint', 'scc', '-v', `${dir}:${MOUNT}:ro`, '-w', MOUNT, image, ...ARGS, MOUNT],
@@ -125,9 +145,9 @@ async function runSccContainer(dir, image) {
 }
 
 // The dev/test escape hatch (config.sccHost): scc straight off the host's PATH.
-function runSccHost(dir) {
+function runSccHost(dir: string): TreeStats {
   const r = spawnSync('scc', [...ARGS, dir], { maxBuffer: MAX_OUTPUT });
-  if (r.error?.code === 'ENOENT') throw new Error('scc is not installed on the host');
+  if ((r.error as NodeJS.ErrnoException)?.code === 'ENOENT') throw new Error('scc is not installed on the host');
   if (r.status !== 0) throw new Error(`scc failed: ${(r.stderr || '').toString().trim().slice(0, 400)}`);
   return parseSccJson((r.stdout || '').toString(), dir);
 }
@@ -140,7 +160,10 @@ function runSccHost(dir) {
 //
 // `rev` only names the cache entry: a commit's tree is immutable, a working tree
 // isn't, so pass it for the former and nothing for the latter.
-export async function countTree(dir, { rev = null, image = '', host = false } = {}) {
+export async function countTree(
+  dir: string,
+  { rev = null, image = '', host = false }: { rev?: string | null; image?: string | null; host?: boolean } = {},
+): Promise<TreeStats> {
   const key = rev ? `${dir}@${rev}` : null;
   if (key && revisionCache.has(key)) return revisionCache.get(key);
   const files = host ? runSccHost(dir) : await runSccContainer(dir, image);

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
+import type { TurnRow } from '../src/rows.ts';
 
 const RULE = 'Apply the Boy Scout Rule: leave the code better than you found it.';
 
@@ -27,7 +28,7 @@ function makeOrch() {
 }
 
 // run_state 'running' keeps the scheduler's hands off the turns we queue.
-function seedTask(orch) {
+function seedTask(orch: Orchestrator) {
   const id = 'addpr001';
   const t = Date.now();
   orch.db
@@ -38,7 +39,7 @@ function seedTask(orch) {
     )
     .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1',
          path.join(orch.config.tasksRoot, id), 'headsha', t, t);
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 test('unset by default: no standing-instructions block in a turn prompt', () => {
@@ -58,7 +59,7 @@ test('once set, every work turn reason carries it after the guardrails', () => {
     ['clarify_answers', { answers: 'yes' }],
     ['review_batch', { comments: 'fix it' }],
     ['rebase', {}],
-  ]) {
+  ] as [string, any][]) {
     const prompt = orch.turnPrompt(reason, task, extra);
     assert.match(prompt, /Standing instructions from the human/, reason);
     assert.ok(prompt.includes(RULE), reason);
@@ -89,13 +90,13 @@ test('side questions are not work, so they do not carry it', () => {
 
   const { turnId } = orch.askSideQuestion({
     taskId: task.id,
-    file: 'orchestrator/src/prompts.js',
+    file: 'orchestrator/src/prompts.ts',
     startLine: 1,
     endLine: 2,
     snippet: '// builds the prompt',
     body: 'why here?',
   });
-  const turn = orch.db.prepare(`SELECT * FROM turn WHERE id=?`).get(turnId);
+  const turn = orch.db.prepare<TurnRow>(`SELECT * FROM turn WHERE id=?`).get(turnId)!;
   assert.equal(turn.reason, 'side_question');
   assert.doesNotMatch(turn.prompt, /Standing instructions/);
   assert.ok(!turn.prompt.includes(RULE));

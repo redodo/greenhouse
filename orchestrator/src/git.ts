@@ -5,7 +5,7 @@ import path from 'node:path';
 // Resolve a directory git can operate in from whatever the user gave as the
 // host repo path — the worktree, the worktree's `.git`, or a bare repo dir.
 // Returns the work-tree toplevel (or the bare repo dir).
-export function resolveHostRepoDir(p) {
+export function resolveHostRepoDir(p: string): string {
   for (const c of [p, path.dirname(p)]) {
     const top = git(c, ['rev-parse', '--show-toplevel']);
     if (top.code === 0 && top.out) return top.out;
@@ -18,12 +18,17 @@ export function resolveHostRepoDir(p) {
 // Host-side git against the task clone (a bind mount) and the host repo. All
 // review data (diff, mergeability) and Adopt are computed here — no container.
 
-export function git(repoDir, args) {
+// One `git` invocation's result: its exit status and the trimmed ends of both
+// streams. Nothing here throws on a non-zero status — the callers that want that
+// go through gitOrThrow.
+export type GitResult = { code: number; out: string; err: string };
+
+export function git(repoDir: string, args: readonly string[]): GitResult {
   const r = spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { code: r.status ?? -1, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
-function gitOrThrow(repoDir, args) {
+function gitOrThrow(repoDir: string, args: readonly string[]): string {
   const r = git(repoDir, args);
   if (r.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.err || r.out}`);
   return r.out;
@@ -38,7 +43,7 @@ function gitOrThrow(repoDir, args) {
 // bytes; only the outer trailing newline (a stdout artifact, not part of
 // any line) should ever be dropped, and parseDiff's line-splitting already
 // ignores that harmlessly.
-function gitOrThrowRaw(repoDir, args) {
+function gitOrThrowRaw(repoDir: string, args: readonly string[]): string {
   const r = spawnSync('git', ['-C', repoDir, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${(r.stderr || r.stdout || '').trim()}`);
   return r.stdout || '';
@@ -58,7 +63,7 @@ function gitOrThrowRaw(repoDir, args) {
 // branch happened to match `task.base_branch` by name — falling back to the
 // local ref only when `host/<name>` doesn't exist at all (e.g. a base branch
 // that only ever exists locally, never fetched from `host`).
-export function resolveRef(repoDir, ref) {
+export function resolveRef(repoDir: string, ref: string) {
   const remote = `host/${ref}`;
   if (git(repoDir, ['rev-parse', '--verify', '--quiet', remote]).code === 0) return remote;
   if (git(repoDir, ['rev-parse', '--verify', '--quiet', ref]).code === 0) return ref;
@@ -84,7 +89,7 @@ export function resolveRef(repoDir, ref) {
 // missing object is cheap and network-free. Returns the SHA, or null if the
 // base can't be resolved on the host (caller falls back to `resolveRef`, e.g.
 // a base branch that only ever exists inside the clone).
-export function resolveBaseTip(hostRepoDir, cloneRepoDir, baseBranch) {
+export function resolveBaseTip(hostRepoDir: string, cloneRepoDir: string, baseBranch: string) {
   const sha = git(hostRepoDir, ['rev-parse', '--verify', '--quiet', baseBranch]).out;
   if (!sha) return null;
   const present = () => git(cloneRepoDir, ['cat-file', '-e', `${sha}^{commit}`]).code === 0;
@@ -107,7 +112,7 @@ export function resolveBaseTip(hostRepoDir, cloneRepoDir, baseBranch) {
 // resolution order (and `recomputeMergeability`'s bare `rev-parse <base>`), so
 // the remote we'd fetch is never one the base doesn't resolve through.
 // Returns the remote name, or null when the base is local (or unresolvable).
-export function baseRemote(hostRepoDir, baseBranch) {
+export function baseRemote(hostRepoDir: string, baseBranch: string) {
   const full = git(hostRepoDir, [
     'rev-parse', '--symbolic-full-name', '--verify', '--quiet', baseBranch,
   ]).out;
@@ -118,7 +123,7 @@ export function baseRemote(hostRepoDir, baseBranch) {
 // --- branches (new-request form autocomplete) -------------------------------
 // Local + remote-tracking branch names, deduped and sorted, excluding symbolic
 // refs like "origin/HEAD".
-export function listBranches(repoDir) {
+export function listBranches(repoDir: string) {
   const r = git(repoDir, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']);
   if (r.code !== 0 || !r.out) return [];
   const names = r.out.split('\n').map((s) => s.trim()).filter(Boolean);
@@ -129,15 +134,44 @@ export function listBranches(repoDir) {
 // Parse `git diff --no-color -U3 base...head` into files -> hunks -> lines,
 // carrying old/new line numbers so the UI can render a two-column diff and
 // anchor comments to (side, line).
-export function structuredDiff(repoDir, base, head) {
+export function structuredDiff(repoDir: string, base: string, head: string) {
   const raw = gitOrThrowRaw(repoDir, ['diff', '--no-color', '-U3', `${base}...${head}`]);
   return parseDiff(raw);
 }
 
-export function parseDiff(raw) {
-  const files = [];
-  let file = null;
-  let hunk = null;
+// One line of a hunk. `oldNo`/`newNo` are 1-based line numbers on the side the
+// line exists on and null on the side it does not; `noNewline` marks the line a
+// trailing `\ No newline at end of file` applied to. The app mirrors this shape
+// in app/src/renderer/src/test-fixtures.ts.
+export type DiffLine = {
+  type: 'add' | 'del' | 'context';
+  oldNo: number | null;
+  newNo: number | null;
+  text: string;
+  noNewline?: boolean;
+};
+
+export type DiffHunk = {
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+  // The text after the `@@ … @@`, which git fills with the enclosing symbol.
+  header: string;
+  lines: DiffLine[];
+};
+
+export type DiffFile = {
+  path: string;
+  oldPath: string | null;
+  status: 'added' | 'deleted' | 'modified' | 'renamed';
+  hunks: DiffHunk[];
+};
+
+export function parseDiff(raw: string): { files: DiffFile[] } {
+  const files: DiffFile[] = [];
+  let file: DiffFile | null = null;
+  let hunk: DiffHunk | null = null;
   let oldNo = 0;
   let newNo = 0;
 
@@ -197,7 +231,7 @@ export function parseDiff(raw) {
           header: (m[5] || '').trim(),
           lines: [],
         };
-        file.hunks.push(hunk);
+        file!.hunks.push(hunk);
       }
     } else if (hunk) {
       const tag = line[0];
@@ -221,7 +255,22 @@ export function parseDiff(raw) {
 // Commits on the task branch since it diverged from base, oldest first.
 // `exclude` drops further ancestries on top of `base` (each an extra `--not`),
 // which is how commitChangelog narrows a push's listing to what it introduced.
-export function commitList(repoDir, base, head, { exclude = [] } = {}) {
+// One commit as the review's Commits tab lists it.
+export type CommitSummary = {
+  sha: string;
+  shortSha: string;
+  subject: string;
+  author: string;
+  date: string;
+  body: string;
+};
+
+export function commitList(
+  repoDir: string,
+  base: string,
+  head: string,
+  { exclude = [] }: { exclude?: string[] } = {},
+): CommitSummary[] {
   const US = '\x1f'; // field separator
   const RS = '\x1e'; // record separator (bodies may contain newlines)
   const fmt = ['%H', '%h', '%s', '%an', '%ad', '%b'].join(US) + RS;
@@ -256,9 +305,14 @@ export function commitList(repoDir, base, head, { exclude = [] } = {}) {
 // rebases onto a moved base makes the old base tip the merge-base, and everything
 // base itself grew meanwhile is then "after the divergence" without being the
 // task's work at all: the listing is always the task's own commits.
-export function commitChangelog(repoDir, base, prevHead, newHead) {
+export function commitChangelog(
+  repoDir: string,
+  base: string,
+  prevHead: string | null,
+  newHead: string,
+) {
   if (!newHead || prevHead === newHead) return null;
-  const short = (sha) => (sha ? git(repoDir, ['rev-parse', '--short', sha]).out || sha.slice(0, 7) : null);
+  const short = (sha: string | null) => (sha ? git(repoDir, ['rev-parse', '--short', sha]).out || sha.slice(0, 7) : null);
   const ff = prevHead
     ? git(repoDir, ['merge-base', '--is-ancestor', prevHead, newHead]).code === 0
     : true;
@@ -268,7 +322,7 @@ export function commitChangelog(repoDir, base, prevHead, newHead) {
     : ff
       ? prevHead
       : git(repoDir, ['merge-base', prevHead, newHead]).out || base;
-  const commits = commitList(repoDir, base, newHead, { exclude: [from] }).map(({ sha, shortSha, subject }) => ({
+  const commits = commitList(repoDir, base, newHead, { exclude: [from] }).map(({ sha, shortSha, subject }: { sha: string; shortSha: string; subject: string }) => ({
     sha,
     shortSha,
     subject,
@@ -289,7 +343,7 @@ export function commitChangelog(repoDir, base, prevHead, newHead) {
 
 // Structured diff of a single commit (against its parent; against the empty
 // tree for a root commit).
-export function commitDiff(repoDir, sha) {
+export function commitDiff(repoDir: string, sha: string) {
   const hasParent = git(repoDir, ['rev-parse', '--verify', `${sha}^`]).code === 0;
   const raw = hasParent
     ? gitOrThrowRaw(repoDir, ['diff', '--no-color', '-U3', `${sha}^`, sha])
@@ -306,7 +360,7 @@ export function commitDiff(repoDir, sha) {
 // as the head side) is enough. Returns fewer lines than requested at EOF; not
 // `git()` (which trims stdout) since a real file's leading/trailing blank
 // lines would then throw off the line numbering.
-export function fileLinesAtCommit(repoDir, commit, filePath, fromLine, count) {
+export function fileLinesAtCommit(repoDir: string, commit: string, filePath: string, fromLine: number, count: number) {
   const r = spawnSync('git', ['-C', repoDir, 'show', `${commit}:${filePath}`], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -324,7 +378,7 @@ export function fileLinesAtCommit(repoDir, commit, filePath, fromLine, count) {
 // gone, so the review-view language server has a real tree to index — the
 // "dynamically mount the git revision" path for LSP on finished requests.
 // `destDir` must already exist and be empty.
-export function materializeRevision(repoDir, commit, destDir) {
+export function materializeRevision(repoDir: string, commit: string, destDir: string) {
   const archive = spawnSync('git', ['-C', repoDir, 'archive', '--format=tar', commit], {
     maxBuffer: 512 * 1024 * 1024,
   });
@@ -339,7 +393,7 @@ export function materializeRevision(repoDir, commit, destDir) {
 // CLEAN if head applies onto base with no conflicts. `merge-tree --write-tree`
 // exits non-zero on conflict without touching any ref/worktree. Requires git
 // >= 2.38 (user has 2.54).
-export function mergeability(repoDir, base, head) {
+export function mergeability(repoDir: string, base: string, head: string) {
   const r = git(repoDir, ['merge-tree', '--write-tree', base, head]);
   if (r.code === 0) return 'CLEAN';
   if (r.code === 1) return 'CONFLICTS';
@@ -350,7 +404,10 @@ export function mergeability(repoDir, base, head) {
 // The host repo's configured git author (local → global → system, exactly as a
 // plain `git commit` there would resolve it). Returns null if either field is
 // unset — callers then leave the agent's identity untouched rather than guess.
-export function hostGitAuthor(hostRepoDir) {
+// The human's own git identity, as their repository reports it.
+export type GitAuthor = { name: string; email: string };
+
+export function hostGitAuthor(hostRepoDir: string): GitAuthor | null {
   const name = git(hostRepoDir, ['config', 'user.name']).out;
   const email = git(hostRepoDir, ['config', 'user.email']).out;
   if (!name || !email) return null;
@@ -364,7 +421,7 @@ export function hostGitAuthor(hostRepoDir) {
 // a checkout nor a clean working tree (adopt/forceApply never touch the clone's
 // worktree). Returns the rewritten head sha (a dangling object — the caller
 // must point a ref at it), or the original head when the range is empty.
-export function reauthorRange(repoDir, base, head, author) {
+export function reauthorRange(repoDir: string, base: string, head: string, author: GitAuthor) {
   const US = '\x1f';
   const listed = git(repoDir, ['rev-list', '--reverse', '--topo-order', '--parents', `${base}..${head}`]);
   if (listed.code !== 0 || !listed.out) return head; // nothing in range to rewrite
@@ -407,7 +464,7 @@ export function reauthorRange(repoDir, base, head, author) {
 // agent-identity task branches (created before that change) on the way into the
 // host repo. Safe to remove once no such pre-commits-as-user task branches
 // remain to adopt/merge/publish.
-function reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseSha) {
+function reauthorForHost(hostRepoDir: string, cloneRepoDir: string, taskBranch: string, baseSha: string | null) {
   const tip = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
   const author = hostGitAuthor(hostRepoDir);
   if (!author || !baseSha) return tip;
@@ -428,7 +485,20 @@ function reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseSha) {
 // between Adopt and a future Publish-to-GitHub (being scoped as a separate
 // task): both materialize the branch host-side, and Publish additionally
 // pushes it to the remote.
-export function materializeBranch({ hostRepoDir, cloneRepoDir, taskBranch, newBranch, baseSha }) {
+// What it takes to put a task's branch into the human's own repository.
+export type MaterializeBranchArgs = {
+  hostRepoDir: string;
+  cloneRepoDir: string;
+  taskBranch: string;
+  newBranch: string;
+  // Null when the base tip could not be resolved — the branch is still
+  // materialized, only its recorded base is unknown.
+  baseSha: string | null;
+};
+
+export function materializeBranch(
+  { hostRepoDir, cloneRepoDir, taskBranch, newBranch, baseSha }: MaterializeBranchArgs,
+) {
   if (!newBranch) throw new Error('a branch name is required');
 
   // never clobber an existing branch
@@ -459,7 +529,7 @@ export function materializeBranch({ hostRepoDir, cloneRepoDir, taskBranch, newBr
 // the ref tracks the clone's tip as of every point one might have been taken.
 // Best-effort by design — the caller swallows a failure, since a doc
 // reference still resolves once a later signal succeeds in preserving it.
-export function preserveTaskRevision({ hostRepoDir, cloneRepoDir, taskBranch, taskId }) {
+export function preserveTaskRevision({ hostRepoDir, cloneRepoDir, taskBranch, taskId }: { hostRepoDir: string; cloneRepoDir: string; taskBranch: string; taskId: string }) {
   gitOrThrow(hostRepoDir, ['fetch', '--no-tags', cloneRepoDir, `+refs/heads/${taskBranch}:refs/greenhouse/tasks/${taskId}`]);
 }
 
@@ -468,7 +538,7 @@ export function preserveTaskRevision({ hostRepoDir, cloneRepoDir, taskBranch, ta
 // just the starting point the agent built on; the human decides how to integrate
 // the new branch (merge/PR) afterward. Adopt is exactly "materialize the branch
 // and stop" — the thin wrapper keeps that intent named at the call site.
-export function adopt(args) {
+export function adopt(args: MaterializeBranchArgs) {
   return materializeBranch(args);
 }
 
@@ -488,7 +558,7 @@ export class MergeConflictError extends Error {}
 // fast-forward lands in the working tree; otherwise the ref is advanced
 // without touching any worktree. Throws on conflicts, leaving every
 // ref/worktree untouched.
-export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
+export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }: { hostRepoDir: string; cloneRepoDir: string; taskBranch: string; base: string }) {
   if (!base) throw new Error('a base branch is required');
 
   if (git(hostRepoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${base}`]).code !== 0) {
@@ -520,7 +590,7 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
   // superseded. Describe the move so the caller can publish an "auto-rebased"
   // timeline event listing the real merged commits (a no-op rebase onto an
   // unchanged base leaves the tip unchanged and yields null).
-  const short = (s) => git(cloneRepoDir, ['rev-parse', '--short', s]).out || s.slice(0, 7);
+  const short = (s: string) => git(cloneRepoDir, ['rev-parse', '--short', s]).out || s.slice(0, 7);
   const rebased =
     didRebase
       ? {
@@ -529,7 +599,7 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
           fromShort: short(preRebaseTip),
           to: sha,
           toShort: short(sha),
-          commits: commitList(cloneRepoDir, baseSha, sha).map(({ sha, shortSha, subject }) => ({
+          commits: commitList(cloneRepoDir, baseSha, sha).map(({ sha, shortSha, subject }: { sha: string; shortSha: string; subject: string }) => ({
             sha,
             shortSha,
             subject,
@@ -569,7 +639,7 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
 // aren't part of the task's work are discarded. If base is checked out in the
 // host worktree it must be clean, and the working tree is reset to the new tip;
 // otherwise the ref is force-updated without touching any worktree.
-export function forceApplyToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }) {
+export function forceApplyToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }: { hostRepoDir: string; cloneRepoDir: string; taskBranch: string; base: string }) {
   if (!base) throw new Error('a base branch is required');
 
   if (git(hostRepoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${base}`]).code !== 0) {
@@ -609,11 +679,11 @@ export function forceApplyToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }
 const PROJECT_CONFIG_DIRS = ['.greenhouse', '.adoption'];
 
 // One file out of a project's developer-local, uncommitted `.greenhouse/` overlay
-// (project-config.js, which owns where that directory is and what may go in it),
+// (project-config.ts, which owns where that directory is and what may go in it),
 // or null when the project has no override for it. Lives here rather than there so
 // the dependency runs one way: the git-layer readers below need only "is there an
-// override?", and project-config.js is free to import them for its validation.
-export function readLocalConfigFile(overlayDir, name) {
+// override?", and project-config.ts is free to import them for its validation.
+export function readLocalConfigFile(overlayDir: string | null, name: string) {
   if (!overlayDir) return null;
   try {
     return fs.readFileSync(path.join(overlayDir, name), 'utf8');
@@ -622,7 +692,7 @@ export function readLocalConfigFile(overlayDir, name) {
   }
 }
 
-export function resolveProjectConfigDir(repoDir, baseBranch) {
+export function resolveProjectConfigDir(repoDir: string, baseBranch: string) {
   for (const dir of PROJECT_CONFIG_DIRS) {
     if (git(repoDir, ['cat-file', '-e', `${baseBranch}:${dir}`]).code === 0) return dir;
   }
@@ -637,10 +707,10 @@ export function resolveProjectConfigDir(repoDir, baseBranch) {
 // neither has it.
 //
 // `overlayDir` is the project's uncommitted `.greenhouse/` overlay directory
-// (project-config.js; null for a caller with no project in hand). Whole-file, per
+// (project-config.ts; null for a caller with no project in hand). Whole-file, per
 // file, never a merge — see that module's header for why, and which readers this
 // therefore applies to.
-export function resolveProjectConfigFile(repoDir, ref, name, overlayDir = null) {
+export function resolveProjectConfigFile(repoDir: string, ref: string, name: string, overlayDir: string | null = null) {
   const local = readLocalConfigFile(overlayDir, name);
   if (local != null) return { source: 'local', text: local };
   const dir = resolveProjectConfigDir(repoDir, ref);
@@ -648,11 +718,11 @@ export function resolveProjectConfigFile(repoDir, ref, name, overlayDir = null) 
   return r.code === 0 ? { source: 'committed', text: r.out } : null;
 }
 
-export function readProjectConfigFile(repoDir, ref, name, overlayDir = null) {
+export function readProjectConfigFile(repoDir: string, ref: string, name: string, overlayDir: string | null = null) {
   return resolveProjectConfigFile(repoDir, ref, name, overlayDir)?.text ?? null;
 }
 
-export function readProjectContainerfile(repoDir, baseBranch, overlayDir = null) {
+export function readProjectContainerfile(repoDir: string, baseBranch: string, overlayDir: string | null = null) {
   return readProjectConfigFile(repoDir, baseBranch, 'Containerfile', overlayDir);
 }
 
@@ -677,14 +747,14 @@ const VENDORED_DIRS = new Set(['node_modules', 'vendor', 'bower_components', 'th
 
 // Same `git cat-file` as git(), but keeping stdout as raw bytes: a lockfile can
 // be binary (bun.lockb), and utf8-decoding one would corrupt it.
-function gitBlob(repoDir, sha) {
+function gitBlob(repoDir: string, sha: string) {
   const r = spawnSync('git', ['-C', repoDir, 'cat-file', 'blob', sha], { maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git cat-file blob ${sha} failed: ${String(r.stderr || '').trim()}`);
   return r.stdout;
 }
 
 // Every dependency manifest committed at `ref`, as the build context for that
-// project's derived image (podman.js's ensureProjectImage): the `files` found and
+// project's derived image (podman.ts's ensureProjectImage): the `files` found and
 // a `stage()` that writes them into a build dir.
 //
 // Manifests only, never the whole tree, and that's the point of the mechanism.
@@ -696,8 +766,8 @@ function gitBlob(repoDir, sha) {
 //
 // Read from the same ref as the Containerfile — the BASE tip for a task — so a
 // pin the agent bumps mid-task doesn't silently re-cut its own sandbox.
-export function readProjectDepManifests(repoDir, ref) {
-  const files = [];
+export function readProjectDepManifests(repoDir: string, ref: string) {
+  const files: { path: string; blob: string }[] = [];
   // -z: NUL-separated records, and no path quoting/escaping to undo.
   const r = git(repoDir, ['ls-tree', '-r', '-z', ref]);
   if (r.code === 0) {
@@ -711,7 +781,7 @@ export function readProjectDepManifests(repoDir, ref) {
       if (type !== 'blob' || !mode.startsWith('100')) continue;
       const filePath = entry.slice(tab + 1);
       const dirs = filePath.split('/');
-      if (!DEP_MANIFEST_FILES.has(dirs.pop())) continue;
+      if (!DEP_MANIFEST_FILES.has(dirs.pop()!)) continue;
       // `..` can't appear in a valid git tree, but stage() writes these paths to
       // a host directory, so don't take that on trust.
       if (dirs.some((d) => d === '..' || VENDORED_DIRS.has(d))) continue;
@@ -726,7 +796,7 @@ export function readProjectDepManifests(repoDir, ref) {
     // Write them into `destDir`, keeping their repo-relative paths, so a
     // Containerfile finds `app/bun.lock` next to `app/package.json` exactly as
     // its install command expects. Returns the paths staged.
-    stage(destDir) {
+    stage(destDir: string) {
       for (const f of files) {
         const dest = path.join(destDir, f.path);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -752,15 +822,15 @@ export function readProjectDepManifests(repoDir, ref) {
 // ignored entirely: a review must never hard-fail on it, and a broken entry
 // should read as "this language isn't configured" rather than as a lookup that
 // mysteriously fails.
-export function readProjectLspServers(repoDir, ref, overlayDir = null) {
+export function readProjectLspServers(repoDir: string, ref: string, overlayDir: string | null = null) {
   return parseLspServers(readProjectConfigFile(repoDir, ref, 'lsp.json', overlayDir));
 }
 
 // The parsing/normalizing half of readProjectLspServers, over already-read text —
 // so the settings UI can tell the human which entries of a local `lsp.json` this
-// would drop (project-config.js's validateLocalConfigFile) instead of leaving them
+// would drop (project-config.ts's validateLocalConfigFile) instead of leaving them
 // to discover it as a peek that never offers itself.
-export function parseLspServers(raw) {
+export function parseLspServers(raw: string | null) {
   if (!raw) return null;
   let parsed;
   try {
@@ -769,13 +839,13 @@ export function parseLspServers(raw) {
     return null;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const out = {};
-  for (const [langId, entry] of Object.entries(parsed)) {
+  const out: any = {};
+  for (const [langId, entry] of Object.entries(parsed as Record<string, any>)) {
     const command = entry?.command;
     if (!Array.isArray(command) || !command.length) continue;
     if (!command.every((a) => typeof a === 'string' && a.length)) continue;
     const extensions = Array.isArray(entry.extensions)
-      ? entry.extensions.filter((e) => typeof e === 'string' && e.length)
+      ? entry.extensions.filter((e: unknown) => typeof e === 'string' && e.length)
       : [];
     const preopenFiles = preopenOf(entry.preopenFiles);
     out[langId] = {
@@ -791,11 +861,12 @@ export function parseLspServers(raw) {
 // both keys optional, anything that isn't a list of non-empty strings dropped. An
 // empty object is still meaningful ("pre-open, using my own extensions, with no
 // project file to skip on"), so only a non-object yields null.
-function preopenOf(rule) {
+function preopenOf(rule: unknown): { extensions?: string[]; skipIfProjectFile?: string[] } | null {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return null;
-  const strings = (v) => (Array.isArray(v) ? v.filter((e) => typeof e === 'string' && e) : []);
-  const extensions = strings(rule.extensions);
-  const skipIfProjectFile = strings(rule.skipIfProjectFile);
+  const r = rule as Record<string, unknown>;
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((e) => typeof e === 'string' && e) : []);
+  const extensions = strings(r.extensions);
+  const skipIfProjectFile = strings(r.skipIfProjectFile);
   return {
     ...(extensions.length ? { extensions } : {}),
     ...(skipIfProjectFile.length ? { skipIfProjectFile } : {}),
@@ -806,7 +877,7 @@ function preopenOf(rule) {
 // Tracked + untracked-but-not-ignored files, relative to repoDir — lets the
 // Codebase tab's directory tree reuse git's own .gitignore handling instead
 // of reimplementing it. -z / NUL-split survives filenames with newlines.
-export function listTrackedFiles(repoDir) {
+export function listTrackedFiles(repoDir: string) {
   const r = git(repoDir, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']);
   if (r.code !== 0 || !r.out) return [];
   return r.out.split('\0').filter(Boolean).sort();
@@ -821,14 +892,14 @@ export function listTrackedFiles(repoDir) {
 // path. Returns `{ path, ranges }` where `ranges` are char-index [start,end]
 // spans of every occurrence of the query in the path, for the renderer to
 // <mark>. Cheap in-memory filter, so it's safe to run on every keystroke.
-export function searchFilenames(repoDir, query, maxResults = 50) {
+export function searchFilenames(repoDir: string, query: string, maxResults = 50) {
   return filterFilenames(listTrackedFiles(repoDir), query, maxResults);
 }
 
 // The filename-search core, factored out so it can run over any file list — the
 // working tree's (searchFilenames) or a revision's (`git ls-tree`, see
 // listFilesAtRevision). Same smart-case + ranking + range computation.
-export function filterFilenames(files, query, maxResults = 50) {
+export function filterFilenames(files: string[], query: string, maxResults = 50) {
   const q = String(query || '');
   if (!q.trim()) return [];
   const caseSensitive = /[A-Z]/.test(q);
@@ -876,30 +947,62 @@ const MAX_MATCH_LINE = 400;
 // search. Pass `signal` (an AbortSignal) to kill an in-flight rg when a newer
 // search supersedes it; a killed search resolves as `{ aborted: true }` and the
 // caller ignores it. Returns a Promise; the shape is otherwise unchanged.
-export function searchWorkingTree(repoDir, query, maxResults = 500, { signal } = {}) {
+// One matching line, with the byte ranges of the matches within it mapped to
+// character offsets so a multibyte line still highlights correctly.
+export type SearchHit = {
+  path: string;
+  line: number;
+  text: string;
+  ranges: [number, number][];
+};
+
+export type SearchResult = {
+  results: SearchHit[];
+  truncated: boolean;
+  aborted?: boolean;
+  error?: string;
+};
+
+// One `--json` event from ripgrep, as far as this reads it.
+type RipgrepEvent = {
+  type?: string;
+  data?: {
+    path?: { text?: string };
+    lines?: { text?: string };
+    line_number?: number;
+    submatches?: { start: number; end: number }[];
+  };
+};
+
+export function searchWorkingTree(
+  repoDir: string,
+  query: string,
+  maxResults = 500,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<SearchResult> {
   const q = String(query || '');
   if (!q.trim()) return Promise.resolve({ results: [], truncated: false });
   if (signal?.aborted) return Promise.resolve({ results: [], truncated: false, aborted: true });
 
-  return new Promise((resolve) => {
+  return new Promise<any>((resolve) => {
     let child;
     try {
       child = spawn('rg', ['--json', '--smart-case', '--fixed-strings', '--hidden', '-g', '!.git', '--', q, '.'], { cwd: repoDir, signal });
     } catch (e) {
-      resolve({ results: [], truncated: false, error: String((e && e.message) || e) });
+      resolve({ results: [], truncated: false, error: String((e instanceof Error && e.message) || e) });
       return;
     }
     const MAX_BYTES = 64 * 1024 * 1024;
-    const outChunks = [];
-    const errChunks = [];
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
     let outBytes = 0;
-    child.stdout.on('data', (d) => {
+    child.stdout!.on('data', (d: Buffer) => {
       if (outBytes < MAX_BYTES) outChunks.push(d);
       outBytes += d.length;
     });
-    child.stderr.on('data', (d) => errChunks.push(d));
+    child.stderr!.on('data', (d: Buffer) => errChunks.push(d));
 
-    child.on('error', (err) => {
+    child.on('error', (err: NodeJS.ErrnoException) => {
       if (err.name === 'AbortError') return resolve({ results: [], truncated: false, aborted: true });
       const msg = err.code === 'ENOENT' ? 'ripgrep (rg) is not installed on the host' : String(err.message || err);
       resolve({ results: [], truncated: false, error: msg });
@@ -912,26 +1015,30 @@ export function searchWorkingTree(repoDir, query, maxResults = 500, { signal } =
         return resolve({ results: [], truncated: false, error: Buffer.concat(errChunks).toString('utf8').trim() || 'search failed' });
       }
       const stdout = Buffer.concat(outChunks).toString('utf8');
-      const results = [];
+      const results: SearchHit[] = [];
       let truncated = false;
       for (const line of stdout.split('\n')) {
         if (!line) continue;
-        let evt;
+        let evt: RipgrepEvent;
         try { evt = JSON.parse(line); } catch { continue; }
         if (evt.type !== 'match') continue;
         if (results.length >= maxResults) { truncated = true; break; }
-        const d = evt.data;
+        const d = evt.data ?? {};
         const raw = d.lines?.text ?? '';
         const text = raw.endsWith('\n') ? raw.slice(0, -1) : raw;
         // rg reports submatch offsets in bytes; map them to JS string (char)
         // indices via a Buffer so highlighting stays correct for multibyte lines.
         const buf = Buffer.from(text, 'utf8');
-        const byteToChar = (off) => buf.subarray(0, off).toString('utf8').length;
-        let ranges = (d.submatches || []).map((s) => [byteToChar(s.start), byteToChar(s.end)]);
+        const byteToChar = (off: number) => buf.subarray(0, off).toString('utf8').length;
+        let ranges: [number, number][] = (d.submatches || []).map(
+          (m: { start: number; end: number }) => [byteToChar(m.start), byteToChar(m.end)] as [number, number],
+        );
         let clipped = text;
         if (clipped.length > MAX_MATCH_LINE) {
           clipped = clipped.slice(0, MAX_MATCH_LINE);
-          ranges = ranges.filter(([s]) => s < MAX_MATCH_LINE).map(([s, e]) => [s, Math.min(e, MAX_MATCH_LINE)]);
+          ranges = ranges
+            .filter(([start]) => start < MAX_MATCH_LINE)
+            .map(([start, end]) => [start, Math.min(end, MAX_MATCH_LINE)] as [number, number]);
         }
         // Searching '.' prefixes paths with './'; drop it so they match the
         // repo-relative paths listTrackedFiles/the file tree use.
@@ -950,14 +1057,14 @@ export function searchWorkingTree(repoDir, query, maxResults = 500, { signal } =
 
 // Resolve a commit-ish to its full SHA, or null if it doesn't resolve. Used to
 // validate a typed revision and to key the LSP index by concrete commit.
-export function resolveCommitish(repoDir, rev) {
+export function resolveCommitish(repoDir: string, rev: string) {
   const r = git(repoDir, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
   return r.code === 0 && r.out ? r.out : null;
 }
 
 // The tracked file list at a revision (the `listTrackedFiles` analog for a
 // commit): everything in the tree, repo-relative, sorted.
-export function listFilesAtRevision(repoDir, rev) {
+export function listFilesAtRevision(repoDir: string, rev: string) {
   const r = git(repoDir, ['ls-tree', '-r', '--name-only', '-z', rev]);
   if (r.code !== 0 || !r.out) return [];
   return r.out.split('\0').filter(Boolean).sort();
@@ -965,7 +1072,7 @@ export function listFilesAtRevision(repoDir, rev) {
 
 // One file's content at a revision, matching readCodebaseFile's shape
 // (truncated/binary flags + size), read from the blob rather than disk.
-export function readFileAtRevision(repoDir, rev, filePath, maxSize) {
+export function readFileAtRevision(repoDir: string, rev: string, filePath: string, maxSize: number) {
   const spec = `${rev}:${filePath}`;
   const sizeR = git(repoDir, ['cat-file', '-s', spec]);
   if (sizeR.code !== 0) throw new Error(`not a file at ${rev}: ${filePath}`);
@@ -982,7 +1089,7 @@ export function readFileAtRevision(repoDir, rev, filePath, maxSize) {
 // and undecoded (an image a Markdown doc embeds; see readCodebaseImage).
 // readFileAtRevision can't serve that: it decodes to utf8 and reports a binary
 // verdict instead of the bytes.
-export function readBlobAtRevision(repoDir, rev, filePath, maxSize) {
+export function readBlobAtRevision(repoDir: string, rev: string, filePath: string, maxSize: number) {
   const spec = `${rev}:${filePath}`;
   const sizeR = git(repoDir, ['cat-file', '-s', spec]);
   if (sizeR.code !== 0) throw new Error(`not a file at ${rev}: ${filePath}`);
@@ -995,7 +1102,7 @@ export function readBlobAtRevision(repoDir, rev, filePath, maxSize) {
 
 // A window of a file's lines at a revision (the readTaskFile analog for the LSP
 // peek snippets when a revision is selected). Whole file when `fromLine` is null.
-export function readFileLinesAtRevision(repoDir, rev, filePath, fromLine, count) {
+export function readFileLinesAtRevision(repoDir: string, rev: string, filePath: string, fromLine: number, count: number) {
   const blob = spawnSync('git', ['-C', repoDir, 'cat-file', 'blob', `${rev}:${filePath}`], {
     maxBuffer: 256 * 1024 * 1024,
   });
@@ -1011,11 +1118,11 @@ export function readFileLinesAtRevision(repoDir, rev, filePath, fromLine, count)
 // case (case-insensitive unless the query has an uppercase letter) — the
 // highlight ranges `git grep` doesn't hand us, computed the same way
 // filterFilenames does for paths, then clipped to MAX_MATCH_LINE.
-function occurrenceRanges(text, query) {
+function occurrenceRanges(text: string, query: string): [number, number][] {
   const caseSensitive = /[A-Z]/.test(query);
   const hay = caseSensitive ? text : text.toLowerCase();
   const needle = caseSensitive ? query : query.toLowerCase();
-  const ranges = [];
+  const ranges: [number, number][] = [];
   for (let from = 0; needle; ) {
     const idx = hay.indexOf(needle, from);
     if (idx === -1) break;
@@ -1031,31 +1138,31 @@ function occurrenceRanges(text, query) {
 // capped at maxResults); ranges are computed host-side (occurrenceRanges) since
 // git grep doesn't report submatch offsets. Async + abortable like
 // searchWorkingTree so a superseded keystroke search is killed.
-export function searchAtRevision(repoDir, rev, query, maxResults = 500, { signal } = {}) {
+export function searchAtRevision(repoDir: string, rev: string, query: string, maxResults = 500, { signal }: any = {}) {
   const q = String(query || '');
   if (!q.trim()) return Promise.resolve({ results: [], truncated: false });
   if (signal?.aborted) return Promise.resolve({ results: [], truncated: false, aborted: true });
   const smartCase = /[A-Z]/.test(q) ? [] : ['-i'];
-  return new Promise((resolve) => {
+  return new Promise<any>((resolve) => {
     let child;
     try {
       // -z separates fields with NUL so paths/text are parsed unambiguously; -I
       // skips binary blobs; -F is literal like rg's --fixed-strings.
       child = spawn('git', ['-C', repoDir, 'grep', '--no-color', '-z', '-I', '-n', '-F', ...smartCase, '-e', q, rev], { signal });
     } catch (e) {
-      resolve({ results: [], truncated: false, error: String((e && e.message) || e) });
+      resolve({ results: [], truncated: false, error: String((e instanceof Error && e.message) || e) });
       return;
     }
     const MAX_BYTES = 64 * 1024 * 1024;
-    const outChunks = [];
-    const errChunks = [];
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
     let outBytes = 0;
     const prefix = rev + ':';
-    child.stdout.on('data', (d) => {
+    child.stdout!.on('data', (d: Buffer) => {
       if (outBytes < MAX_BYTES) outChunks.push(d);
       outBytes += d.length;
     });
-    child.stderr.on('data', (d) => errChunks.push(d));
+    child.stderr!.on('data', (d: Buffer) => errChunks.push(d));
     child.on('error', (err) => {
       if (err.name === 'AbortError') return resolve({ results: [], truncated: false, aborted: true });
       resolve({ results: [], truncated: false, error: String(err.message || err) });
@@ -1067,7 +1174,7 @@ export function searchAtRevision(repoDir, rev, query, maxResults = 500, { signal
         return resolve({ results: [], truncated: false, error: Buffer.concat(errChunks).toString('utf8').trim() || 'search failed' });
       }
       const stdout = Buffer.concat(outChunks).toString('utf8');
-      const results = [];
+      const results: SearchHit[] = [];
       let truncated = false;
       for (const rec of stdout.split('\n')) {
         if (!rec) continue;
@@ -1081,7 +1188,9 @@ export function searchAtRevision(repoDir, rev, query, maxResults = 500, { signal
         let ranges = occurrenceRanges(text, q);
         if (text.length > MAX_MATCH_LINE) {
           text = text.slice(0, MAX_MATCH_LINE);
-          ranges = ranges.filter(([s]) => s < MAX_MATCH_LINE).map(([s, e]) => [s, Math.min(e, MAX_MATCH_LINE)]);
+          ranges = ranges
+            .filter(([start]: [number, number]) => start < MAX_MATCH_LINE)
+            .map(([start, end]: [number, number]): [number, number] => [start, Math.min(end, MAX_MATCH_LINE)]);
         }
         results.push({ path, line, text, ranges });
       }
@@ -1100,7 +1209,7 @@ export function searchAtRevision(repoDir, rev, query, maxResults = 500, { signal
 // anchor only cares that the file still exists — so a rename it can simply
 // follow. Returns the path at commitB (unchanged, or the rename target), or
 // 'GONE' if the file was deleted between A and B.
-export function migrateFile(repoDir, fileA, commitA, commitB) {
+export function migrateFile(repoDir: string, fileA: string, commitA: string, commitB: string) {
   if (commitA === commitB) return fileA;
   // Deliberately NO pathspec: git applies one *before* rename detection, so
   // limiting the diff to the old path turns every rename into a bare deletion
@@ -1116,7 +1225,7 @@ export function migrateFile(repoDir, fileA, commitA, commitB) {
   return fileA;
 }
 
-export function migrateLine(repoDir, fileA, commitA, commitB, line) {
+export function migrateLine(repoDir: string, fileA: string, commitA: string, commitB: string, line: number) {
   if (commitA === commitB) return line;
   // follow renames A..B
   const names = git(repoDir, ['diff', '--name-status', '-M', `${commitA}..${commitB}`, '--', fileA]);

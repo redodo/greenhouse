@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
+import type { SearchHit } from '../src/git.ts';
 
 // The content half of the search shells out to ripgrep, which the host either
 // has or doesn't (searchWorkingTree reports its absence rather than throwing) —
@@ -32,7 +33,7 @@ function makeOrch() {
 // A submitted task whose clone is a real (tiny) git repo — the search honors
 // .gitignore, so the tree has to be one for the ignored-file case to mean
 // anything.
-function seedTask(orch, files) {
+function seedTask(orch: Orchestrator, files: Record<string, string>) {
   const id = 'search001';
   const workspace = path.join(orch.config.tasksRoot, id);
   const repo = path.join(workspace, 'repo');
@@ -70,16 +71,16 @@ test('searches the task clone, with filename matches alongside the content hits'
   assert.equal(res.error, undefined);
   // Content hits, repo-relative. Order is the walker's, so compare as a set.
   assert.deepEqual(
-    new Set(res.results.map((r) => `${r.path}:${r.line}`)),
+    new Set(res.results.map((r: SearchHit) => `${r.path}:${r.line}`)),
     new Set(['src/greet.js:1', 'notes/greet.md:1']),
   );
   // Each carries the matched span, for the renderer to <mark>.
-  assert.deepEqual(res.results.find((r) => r.path === 'src/greet.js').ranges, [[16, 21]]);
+  assert.deepEqual(res.results.find((r: { path: string; }) => r.path === 'src/greet.js').ranges, [[16, 21]]);
   // A .gitignore'd copy isn't part of the tree under review, so it isn't a hit.
-  assert.ok(!res.results.some((r) => r.path.startsWith('build/')));
+  assert.ok(!res.results.some((r: { path: string; }) => r.path.startsWith('build/')));
   // Filename matches ride along, ranked the same way searchCodebase ranks them.
   assert.deepEqual(
-    res.fileMatches.map((f) => f.path),
+    res.fileMatches.map((f: { path: any; }) => f.path),
     ['src/greet.js', 'notes/greet.md'],
   );
   orch.stop?.();

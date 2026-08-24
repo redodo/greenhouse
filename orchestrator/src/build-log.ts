@@ -3,8 +3,8 @@
 //
 // Three features wait on a build in front of a human — a task's container image
 // (Orchestrator#appendImageBuildLog → `task:image_build`), a review peek's project
-// image (lsp.js's `_imageLog` → the `image` phase's `log`) and a Live Revision's
-// own image (live-revision.js → `live_revision:status`) — and all three want the
+// image (lsp.ts's `_imageLog` → the `image` phase's `log`) and a Live Revision's
+// own image (live-revision.ts → `live_revision:status`) — and all three want the
 // same three properties, which is why they share this instead of a third copy
 // (design/live-revision-spike.md §5.2):
 //
@@ -21,8 +21,23 @@
 const DEFAULT_MAX_LINES = 400;
 const DEFAULT_INTERVAL_MS = 300;
 
+// One build's tail: the lines kept, how many have arrived, how many the last
+// snapshot carried, and the throttle waiting to send the next one.
+type Buffer = { lines: string[]; count: number; sent: number; timer: NodeJS.Timeout | null };
+
+export type BuildLogOptions = {
+  emit: (key: string, text: string) => void;
+  maxLines?: number;
+  intervalMs?: number;
+};
+
 export class BuildLogFeed {
-  constructor({ emit, maxLines = DEFAULT_MAX_LINES, intervalMs = DEFAULT_INTERVAL_MS } = {}) {
+  declare emit: (key: string, text: string) => void;
+  declare maxLines: number;
+  declare intervalMs: number;
+  declare buffers: Map<string, Buffer>;
+
+  constructor({ emit, maxLines = DEFAULT_MAX_LINES, intervalMs = DEFAULT_INTERVAL_MS }: BuildLogOptions) {
     this.emit = emit;
     this.maxLines = maxLines;
     this.intervalMs = intervalMs;
@@ -32,7 +47,7 @@ export class BuildLogFeed {
     this.buffers = new Map();
   }
 
-  append(key, line) {
+  append(key: string, line: unknown) {
     const text = String(line).replace(/\s+$/, '');
     if (!text) return;
     let buf = this.buffers.get(key);
@@ -55,7 +70,7 @@ export class BuildLogFeed {
   // The tail of the build under `key` right now, or '' when nothing is building.
   // Read by a caller that has to seed a window opened mid-build, which has missed
   // every snapshot so far.
-  text(key) {
+  text(key: string): string {
     return this.buffers.get(key)?.lines.join('\n') || '';
   }
 
@@ -63,14 +78,14 @@ export class BuildLogFeed {
   // an empty box. Saying so — emitting the now-empty tail — is the caller's call:
   // a box that belongs to the build goes away with it, and one that belongs to a
   // phase goes away with the phase.
-  reset(key) {
+  reset(key: string) {
     const buf = this.buffers.get(key);
     if (!buf) return;
     if (buf.timer) clearTimeout(buf.timer);
     this.buffers.delete(key);
   }
 
-  _flush(key) {
+  _flush(key: string) {
     const buf = this.buffers.get(key);
     if (!buf) return;
     buf.sent = buf.count;

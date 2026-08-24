@@ -29,7 +29,7 @@ function makeOrch() {
 // The host gitdir is a real (empty) bare repo, which is all getReview needs to
 // get as far as building its payload — the diff itself then fails and lands in
 // `diffError`, which is fine here.
-function seedTask(orch) {
+function seedTask(orch: Orchestrator) {
   const id = 'viewed01';
   const t = Date.now();
   const hostGit = path.join(path.dirname(orch.config.tasksRoot), 'host.git');
@@ -45,9 +45,9 @@ function seedTask(orch) {
   return id;
 }
 
-const marks = (orch, id) => ({
-  files: JSON.parse(orch.getTask(id).viewed_files || '{}'),
-  hunks: JSON.parse(orch.getTask(id).viewed_hunks || '{}'),
+const marks = (orch: Orchestrator, id: string) => ({
+  files: JSON.parse(orch.requireTask(id).viewed_files || '{}'),
+  hunks: JSON.parse(orch.requireTask(id).viewed_hunks || '{}'),
 });
 
 test('hunk marks accumulate per file and prune back to nothing', () => {

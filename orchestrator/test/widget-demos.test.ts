@@ -19,8 +19,8 @@ import path from 'node:path';
 import { extractAttachments, widgetHeight } from '../src/attachments.ts';
 
 const SRC = new URL('../sandbox/mcp-server/server.js', import.meta.url).pathname;
-let root;
-let serverJs;
+let root: string;
+let serverJs: string;
 
 before(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-widget-test-'));
@@ -32,17 +32,17 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const signalFile = () => path.join(root, 'repo', '.agent', 'signals.jsonl');
 
-function rpc(method, params) {
-  return new Promise((resolve, reject) => {
+function rpc(method: string, params: unknown) {
+  return new Promise<any>((resolve, reject) => {
     const p = spawn('node', [serverJs], {
       env: { ...process.env, SIGNAL_FILE: signalFile(), TASK_ID: 'task1' },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     let buf = '';
-    p.stdout.on('data', (d) => {
+    p.stdout!.on('data', (d: Buffer) => {
       buf += d;
       const lines = buf.split('\n');
-      buf = lines.pop();
+      buf = lines.pop()!;
       for (const line of lines) {
         const msg = JSON.parse(line);
         if (msg.id !== 1) continue;
@@ -51,12 +51,12 @@ function rpc(method, params) {
       }
     });
     p.on('error', reject);
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
+    p.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
   });
 }
 
-const callTool = (name, args) => rpc('tools/call', { name, arguments: args });
-const submit = (reply) =>
+const callTool = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args });
+const submit = (reply: string) =>
   callTool('submit_for_review', { base_branch: 'main', reason: 'initial', reply });
 const BUNDLE = '<!doctype html><body><script>document.title="hi"</script>';
 
@@ -72,7 +72,7 @@ test('a bundle attached mid-sentence validates, wherever it sits in the containe
 
   // The reference travels in the reply itself — there is no widget signal, and
   // no field of its own for it to ride in.
-  const signal = JSON.parse(fs.readFileSync(signalFile(), 'utf8').trim().split('\n').pop());
+  const signal = JSON.parse(fs.readFileSync(signalFile(), 'utf8').trim().split('\n').pop()!);
   assert.equal(signal.type, 'submit_for_review');
   assert.equal(signal.payload.reply, reply);
 
@@ -160,9 +160,9 @@ test('every attaching field tells the agent the box it has to lay out for', asyn
   const { result } = await rpc('tools/list', {});
   // The tool is gone: there is one way to attach a widget now, and it is the
   // same Markdown image every other artifact uses.
-  assert.equal(result.tools.find((t) => t.name === 'serve_widget'), undefined);
+  assert.equal(result.tools.find((t: { name: string; }) => t.name === 'serve_widget'), undefined);
 
-  const reply = result.tools.find((t) => t.name === 'submit_for_review').inputSchema.properties.reply
+  const reply = result.tools.find((t: { name: string; }) => t.name === 'submit_for_review').inputSchema.properties.reply
     .description;
   // The syntax, since it is the one an agent has to write rather than read.
   assert.match(reply, /widget:\/tmp\/widget\.html/);
@@ -178,8 +178,8 @@ test('every attaching field tells the agent the box it has to lay out for', asyn
   // The same note is shared by every free-text field, so a widget can be
   // attached from a mid-review reply as readily as from a submission.
   for (const name of ['ask_human', 'reply_to_comment', 'answer_side_question']) {
-    const tool = result.tools.find((t) => t.name === name);
-    const field = Object.values(tool.inputSchema.properties).find(
+    const tool = result.tools.find((t: { name: string; }) => t.name === name);
+    const field = Object.values<any>(tool.inputSchema.properties).find(
       (p) => typeof p.description === 'string' && p.description.includes('widget:'),
     );
     assert.ok(field, `${name} has no field that mentions the widget form`);
@@ -188,11 +188,11 @@ test('every attaching field tells the agent the box it has to lay out for', asyn
 
 test('the copy-out reads the reference as a URI, fragment and escapes included', () => {
   const attachmentsDir = path.join(root, 'store3');
-  const copied = [];
+  const copied: string[] = [];
   const ctx = {
     container: 'task-1',
     attachmentsDir,
-    copyOut: (_c, from, dest) => {
+    copyOut: (_c: string, from: string, dest: string) => {
       copied.push(from);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, BUNDLE);
@@ -209,11 +209,11 @@ test('the copy-out reads the reference as a URI, fragment and escapes included',
 
 test('the copy-out stores a bundle in its own widget bucket, height and all', () => {
   const attachmentsDir = path.join(root, 'store');
-  const copied = [];
+  const copied: string[] = [];
   const ctx = {
     container: 'task-1',
     attachmentsDir,
-    copyOut: (_c, from, dest) => {
+    copyOut: (_c: string, from: string, dest: string) => {
       copied.push(from);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, BUNDLE);

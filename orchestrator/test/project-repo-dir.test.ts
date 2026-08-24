@@ -26,7 +26,7 @@ function setup() {
   });
   orch.watcher.watch = () => {};
   const repo = path.join(home, 'repo');
-  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
   fs.mkdirSync(repo, { recursive: true });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');

@@ -1,4 +1,4 @@
-// Per-file code statistics for the Codebase tab's per-row numbers (src/scc.js).
+// Per-file code statistics for the Codebase tab's per-row numbers (src/scc.ts).
 // Two contracts are pinned here: the parse of `scc --by-file --format json` (the
 // fixture below is real scc 3.7.0 output, trimmed to two files), and the
 // `podman run` that produces it — the counter runs in the project's image over a
@@ -14,10 +14,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 
 // What the mocked podman answers with, and what it was asked.
-const podman = { calls: [], code: 0, out: '', err: '' };
+const podman = { calls: [] as string[][], code: 0, out: '', err: '' };
 mock.module(new URL('../src/podman.ts', import.meta.url).href, {
   namedExports: {
-    run: async (args) => {
+    run: async (args: string[]) => {
       podman.calls.push(args);
       return { code: podman.code, out: podman.out, err: podman.err };
     },

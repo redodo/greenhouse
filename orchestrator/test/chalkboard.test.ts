@@ -15,7 +15,7 @@ import path from 'node:path';
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(names) {
+function makeOrch(names: string[]) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-chalkboard-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
@@ -26,7 +26,7 @@ function makeOrch(names) {
   });
   orch.watcher.watch = () => {};
   orch.watcher.unwatch = () => {};
-  const ids = names.map((name) => {
+  const ids = names.map((name: string) => {
     const repo = path.join(home, name);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['-C', repo, 'init', '-q']);
@@ -35,7 +35,7 @@ function makeOrch(names) {
   return { orch, ids, home };
 }
 
-const board = (n) => JSON.stringify({ v: 1, strokes: [{ w: 5, p: [0, 0, n, n] }], view: { x: 0, y: 0 } });
+const board = (n: number) => JSON.stringify({ v: 1, strokes: [{ w: 5, p: [0, 0, n, n] }], view: { x: 0, y: 0 } });
 
 test('each project keeps its own board, and never sees another one', () => {
   const { orch, ids } = makeOrch(['a', 'b']);
@@ -72,7 +72,7 @@ test('wiping leaves the DB as it was before anyone drew', () => {
   orch.saveChalkboard(ids[0], board(10));
   orch.saveChalkboard(ids[0], null); // what the wipe button sends
   assert.equal(orch.getChalkboard(ids[0]), null);
-  assert.equal(orch.db.prepare(`SELECT count(*) c FROM chalkboard`).get().c, 0);
+  assert.equal(orch.db.prepare<{ c: number }>(`SELECT count(*) c FROM chalkboard`).get()!.c, 0);
 });
 
 test('stays out of the project payload the nav rail redraws from', () => {

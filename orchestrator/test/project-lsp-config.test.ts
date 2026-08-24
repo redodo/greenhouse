@@ -16,9 +16,9 @@ import test from 'node:test';
 import { readProjectLspServers, readProjectContainerfile } from '../src/git.ts';
 
 // A repo with `<configDir>/<file>` committed on main.
-function repoWith(files, configDir = '.greenhouse') {
+function repoWith(files: Record<string, string>, configDir = '.greenhouse') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'project-lsp-'));
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
@@ -43,7 +43,7 @@ test('a project registry is read from the base tip, extensions and all', () => {
     zig: { command: ['zls'], extensions: ['.zig'] },
     go: { command: ['gopls', 'serve'] },
   });
-  assert.match(readProjectContainerfile(dir, 'main'), /apt-get install -y zig/);
+  assert.match(readProjectContainerfile(dir, 'main')!, /apt-get install -y zig/);
 });
 
 test('a repo still on .adoption/ is read from there', () => {
@@ -52,9 +52,9 @@ test('a repo still on .adoption/ is read from there', () => {
 });
 
 test('no file, malformed JSON, or a wrong shape leaves the project with no registry', () => {
-  assert.equal(readProjectLspServers(repoWith({ 'checks.yaml': 'checks: []\n' }), 'main'), null);
-  assert.equal(readProjectLspServers(repoWith({ 'lsp.json': '{ not json' }), 'main'), null);
-  assert.equal(readProjectLspServers(repoWith({ 'lsp.json': '["zls"]' }), 'main'), null);
+  assert.equal(readProjectLspServers(repoWith({ 'checks.yaml': 'checks: []\n' })!, 'main'), null);
+  assert.equal(readProjectLspServers(repoWith({ 'lsp.json': '{ not json' })!, 'main'), null);
+  assert.equal(readProjectLspServers(repoWith({ 'lsp.json': '["zls"]' })!, 'main'), null);
 });
 
 test('an entry with no usable command is dropped, not half-applied', () => {

@@ -20,7 +20,7 @@ mock.module(podmanUrl, { namedExports: { ...podman, rmWorkspace: async () => {} 
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(names) {
+function makeOrch(names: string[]) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-reorder-test-'));
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
@@ -31,13 +31,13 @@ function makeOrch(names) {
   });
   orch.watcher.watch = () => {};
   orch.watcher.unwatch = () => {};
-  const ids = names.map((name) => {
+  const ids = names.map((name: string) => {
     const repo = path.join(home, name);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['-C', repo, 'init', '-q']);
     return orch.createProject({ name, hostGitDir: path.join(repo, '.git') }).id;
   });
-  const updated = [];
+  const updated: any[] = [];
   orch.on('project:updated', (p) => updated.push(p.id));
   return { orch, ids, updated, rail: () => orch.listProjects().map((p) => p.name) };
 }

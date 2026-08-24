@@ -9,17 +9,18 @@
 // proves the launcher really builds a revision and really serves it. It needs
 // podman and a network (one small base image is pulled).
 //
-//   node --experimental-sqlite orchestrator/scripts/live-revision-e2e.mjs
+//   node --experimental-sqlite orchestrator/scripts/live-revision-e2e.mts
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { Orchestrator } from '../src/orchestrator.ts';
+import type { CodeSource } from '../src/orchestrator.ts';
 
 const t0 = Date.now();
 const since = () => `${((Date.now() - t0) / 1000).toFixed(2)}s`;
-const step = (msg) => console.log(`[${since().padStart(6)}] ${msg}`);
+const step = (msg: string) => console.log(`[${since().padStart(6)}] ${msg}`);
 
 // --- a project whose revision serves itself -------------------------------
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-e2e-'));
@@ -47,7 +48,7 @@ fs.writeFileSync(
   path.join(repo, '.greenhouse', 'live-revision', 'start.sh'),
   'cd /src && exec python3 -m http.server "${LIVE_REVISION_PORT:-30000}" --bind 0.0.0.0\n',
 );
-const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
 git('init', '-q', '-b', 'main');
 git('config', 'user.email', 'e2e@example.com');
 git('config', 'user.name', 'E2E');
@@ -69,7 +70,7 @@ const now = Date.now();
 orch.db
   .prepare(`INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES ('p1','demo',?,?,?)`)
   .run(repo, now, now);
-const source = { kind: 'codebase', projectId: 'p1', revision: sha };
+const source: CodeSource = { kind: 'codebase', projectId: 'p1', revision: sha };
 
 const available = orch.liveRevisionAvailability(source);
 step(`availability: ${JSON.stringify({ available: available.available, local: available.local })}`);

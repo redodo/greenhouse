@@ -15,9 +15,9 @@
 // twice on 2026-07-27 (design/heap-diagnostics.md §7), and the review UI's
 // hover-resolvability prefetch fires one such query per identifier on screen.
 //
-//   node scripts/bench-lsp-preview.js                      # 100, 400, 2000 hits
-//   node scripts/bench-lsp-preview.js --locations 2000     # one size
-//   node scripts/bench-lsp-preview.js --heap-mb 1024       # tighter ceiling
+//   node scripts/bench-lsp-preview.ts                      # 100, 400, 2000 hits
+//   node scripts/bench-lsp-preview.ts --locations 2000     # one size
+//   node scripts/bench-lsp-preview.ts --heap-mb 1024       # tighter ceiling
 //
 // Each row is a child process, so a run that dies of the heap limit is a *result*
 // (`died: heap OOM`) rather than a crashed bench. --mode before reimplements the
@@ -32,15 +32,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { LspSource } from '../src/lsp.ts';
 
-const arg = (name, dflt) => {
+const arg = (name: string, dflt: string | number | null) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : dflt;
 };
 const SELF = fileURLToPath(import.meta.url);
 const HEAP_MB = Number(arg('heap-mb', 4096)); // the server's real ceiling on a dev machine
 const SIZES = arg('locations', null) ? [Number(arg('locations', null))] : [100, 400, 2000];
-const MODES = arg('mode', null) ? [arg('mode', null)] : ['before', 'after'];
+const MODES = arg('mode', null) ? [String(arg('mode', null))] : ['before', 'after'];
 const BIG_MB = Number(arg('big-mb', 2)); // electron.d.ts is 2 MB
 const MB = 1024 * 1024;
 
@@ -48,7 +49,7 @@ const MB = 1024 * 1024;
 // the hits, a handful of ordinary sources holding the rest.
 function makeTree() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-lsp-preview-'));
-  const decl = (i) => `declare function someExportedName${i}(options: SomeOptionsObject): Promise<void>;`;
+  const decl = (i: number) => `declare function someExportedName${i}(options: SomeOptionsObject): Promise<void>;`;
   let big = '';
   for (let i = 0; big.length < BIG_MB * MB; i++) big += `${decl(i)}\n`;
   fs.writeFileSync(path.join(dir, 'electron.d.ts'), big);
@@ -62,7 +63,7 @@ function makeTree() {
 
 // The LSP answer: 90% of the hits in the big file (what tsserver really returns
 // for a type used everywhere), the rest spread over the small ones.
-function makeLocations(dir, bigLines, count) {
+function makeLocations(dir: string, bigLines: number, count: number) {
   const locs = [];
   for (let i = 0; i < count; i++) {
     const inBig = i % 10 !== 0;
@@ -83,16 +84,18 @@ if (process.argv.includes('--child')) {
   let reads = 0;
   let bytesRead = 0;
   const realRead = fs.readFileSync;
-  fs.readFileSync = function counted(...a) {
+  fs.readFileSync = function counted(this: any, ...a: [any, any?]) {
     const r = realRead.apply(this, a);
     reads++;
     bytesRead += typeof r === 'string' ? r.length : r.byteLength;
     return r;
-  };
+  } as typeof fs.readFileSync;
 
-  const source = { key: 'bench', hostDir: dir };
-  const session = { rootDir: dir };
-  let normalize;
+  // The two the normalizer reads; nothing else about a source or a session
+  // reaches it.
+  const source = { key: 'bench', hostDir: dir } as LspSource;
+  const session = { rootDir: dir } as any;
+  let normalize: (() => { preview: string }[]) | undefined;
   if (mode === 'after') {
     const { LspManager } = await import('../src/lsp.ts');
     const manager = new LspManager({ getConfig: () => ({ settings: {} }), emit: () => {} }, { lspServers: {} });
@@ -113,12 +116,12 @@ if (process.argv.includes('--child')) {
       });
   }
 
-  global.gc();
+  global.gc!();
   const heapBefore = process.memoryUsage().heapUsed;
   const t0 = process.hrtime.bigint();
-  const result = normalize(); // kept alive: this is what the reply holds
+  const result = normalize!(); // kept alive: this is what the reply holds
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-  global.gc();
+  global.gc!();
   const retained = process.memoryUsage().heapUsed - heapBefore;
   const previewBytes = result.reduce((n, r) => n + r.preview.length, 0);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -134,8 +137,8 @@ if (process.argv.includes('--child')) {
 }
 
 // ---- parent: run the grid, print the table ---------------------------------
-function runChild(mode, count) {
-  return new Promise((resolve) => {
+function runChild(mode: string, count: number) {
+  return new Promise<any>((resolve) => {
     const child = spawn(
       process.execPath,
       [`--max-old-space-size=${HEAP_MB}`, '--expose-gc', SELF, '--child', '--mode', mode, '--locations', String(count)],
@@ -143,8 +146,8 @@ function runChild(mode, count) {
     );
     let out = '';
     let err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
+    child.stdout!.on('data', (d: Buffer) => (out += d));
+    child.stderr!.on('data', (d: Buffer) => (err += d));
     child.on('exit', (code, signal) => {
       const line = out.split('\n').find((l) => l.startsWith('RESULT '));
       if (line) return resolve(JSON.parse(line.slice('RESULT '.length)));
@@ -154,7 +157,7 @@ function runChild(mode, count) {
   });
 }
 
-const mb = (n) => `${(n / MB).toFixed(1)} MB`;
+const mb = (n: number) => `${(n / MB).toFixed(1)} MB`;
 console.log(`node ${process.version}, heap ceiling ${HEAP_MB} MiB, big file ${BIG_MB} MB\n`);
 console.log('| locations | mode | wall | retained heap | peak rss | file reads | bytes read | previews |');
 console.log('|---|---|---|---|---|---|---|---|');

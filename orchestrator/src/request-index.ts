@@ -13,7 +13,7 @@
 // in-container (sandbox/mcp-server/server.js) against this snapshot, so a query
 // costs the agent no round-trip and the host no request handler.
 //
-// This module is the *building* half, kept out of orchestrator.js because it's
+// This module is the *building* half, kept out of orchestrator.ts because it's
 // pure data shaping with a couple of interesting rules (what counts as a
 // request, which commits are attributable to it, how much text to carry) that
 // are worth testing on their own.
@@ -28,6 +28,8 @@ const SUMMARY_CHARS = 2000;
 // has no commits, and its text is mid-sentence as often as not. Everything else
 // is real history worth finding, including the requests that were abandoned or
 // failed — "we tried that and dropped it" is context too, and `status` says so.
+import type { TaskRow } from './rows.ts';
+
 const EXCLUDED_LIFECYCLES = new Set(['DRAFT']);
 
 // Free text in the DB references attachments (mcp-contract.md §7): a screenshot
@@ -37,7 +39,7 @@ const EXCLUDED_LIFECYCLES = new Set(['DRAFT']);
 // blow the snapshot up on its own — the request texts of this repo's own 220
 // requests were 5.5 MB, nearly all of it base64. Collapse each to a short
 // marker.
-export function stripAttachments(text) {
+export function stripAttachments(text: unknown): string {
   return String(text || '')
     .replace(/!\[[^\]]*\]\(\s*(?:data:|attachment:|repo-file:)[^)]*\)/gi, '[image]')
     .replace(/\[([^\]]*)\]\(\s*(?:data:|attachment:|repo-file:)[^)]*\)/gi, '[$1]')
@@ -47,7 +49,7 @@ export function stripAttachments(text) {
     .trim();
 }
 
-export function excerpt(text, max) {
+export function excerpt(text: unknown, max: number): string {
   const s = stripAttachments(text);
   return s.length > max ? s.slice(0, max).trimEnd() + '…' : s;
 }
@@ -64,7 +66,10 @@ export function excerpt(text, max) {
 // derives it from one `git log` over the base branch); a request whose range
 // isn't on that branch — adopted to a side branch, or merged before the base was
 // this branch — falls back to its recorded tip.
-export function requestCommits(task, commitsInRange) {
+export function requestCommits(
+  task: Pick<TaskRow, 'adopted_sha' | 'adopted_base_sha'>,
+  commitsInRange: ((from: string | null, to: string) => string[]) | null | undefined,
+): string[] {
   if (!task.adopted_sha) return [];
   const range = commitsInRange
     ? commitsInRange(task.adopted_base_sha, task.adopted_sha)
@@ -77,8 +82,29 @@ export function requestCommits(task, commitsInRange) {
 // agent submission reply, and `selfId` is the task the snapshot is *for* — it is
 // left out entirely, so an agent can never find its own request in here and
 // mistake it for prior art.
-export function buildRequestIndex({ tasks, summaryFor, commitsInRange, selfId, projectId }) {
-  const requests = [];
+// One request as the in-container `find_requests` tool sees it
+// (design/mcp-contract.md §4.7).
+export type IndexedRequest = {
+  id: string;
+  title: string;
+  status: string;
+  base: string;
+  branch: string | null;
+  created: number;
+  updated: number;
+  request: string;
+  summary: string;
+  commits: string[];
+};
+
+export function buildRequestIndex({ tasks, summaryFor, commitsInRange, selfId, projectId }: {
+  tasks: TaskRow[];
+  summaryFor?: (id: string) => string | null;
+  commitsInRange?: (from: string | null, to: string) => string[];
+  selfId: string;
+  projectId: string;
+}) {
+  const requests: IndexedRequest[] = [];
   for (const t of tasks) {
     if (t.id === selfId) continue;
     if (EXCLUDED_LIFECYCLES.has(t.lifecycle)) continue;

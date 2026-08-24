@@ -17,11 +17,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { LspQueryParams } from '../src/lsp.ts';
+import type { LspSource } from '../src/lsp.ts';
 
 const STUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'stub-lsp.ts');
 
 const ctl = {
-  calls: [], // every podman argv, in order
+  calls: [] as string[][], // every podman argv, in order
   live: new Set(), // containers podman would report as running
   reset() {
     this.calls = [];
@@ -36,16 +38,16 @@ const ctl = {
 const podmanUrl = new URL('../src/podman.ts', import.meta.url).href;
 mock.module(podmanUrl, {
   namedExports: {
-    run: async (args) => {
+    run: async (args: string[]) => {
       ctl.calls.push(args);
       if (args[0] === 'run') ctl.live.add(args[3]); // ['run','-d','--name',<name>,…]
       if (args[0] === 'rm') ctl.live.delete(args[2]); // ['rm','-f',<name>]
       return { code: 0, out: '', err: '' };
     },
-    isRunning: async (name) => ctl.live.has(name),
+    isRunning: async (name: string) => ctl.live.has(name),
     // Stand in for `podman exec -i -w /workspace/repo <container> <cmd…>` by
     // running the command host-side: the argv the manager built is what matters.
-    spawnPodman: (args) => {
+    spawnPodman: (args: string[]) => {
       ctl.calls.push(args);
       const cmd = args.slice(args.indexOf('-w') + 2 + 1); // …-w /workspace/repo <container> <cmd…>
       return spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -61,7 +63,7 @@ const TREE = {
   'src/util.js': 'export function frobnicate(x) {\n  return x + 1;\n}\n',
   'src/main.js': "import { frobnicate } from './util.js';\nexport const a = frobnicate(1);\n",
 };
-const QUERY = { file: 'src/util.js', line: 0, character: 16, kind: 'references', queryId: 'q1' };
+const QUERY: LspQueryParams = { file: 'src/util.js', line: 0, character: 16, kind: 'references', queryId: 'q1' };
 
 function makeTree() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-image-test-'));
@@ -75,10 +77,10 @@ function makeTree() {
 
 // A container-mode manager (config.lspHost off) over a real tree, with `image`
 // supplied the way the Orchestrator supplies it: an async thunk.
-function makeManager(hostDir, image) {
+function makeManager(hostDir: string, image: LspSource['image']) {
   const command = [process.execPath, STUB, '--serve', JSON.stringify({ refs: [['src/util.js', 0], ['src/main.js', 1]] })];
-  const events = [];
-  const orch = { getConfig: () => ({ settings: {} }), emit: (name, data) => events.push({ name, ...data }) };
+  const events: { name: string; [key: string]: unknown }[] = [];
+  const orch = { getConfig: () => ({ settings: {} }), emit: (name: string, data: Record<string, unknown>) => events.push({ name, ...data }) };
   const manager = new LspManager(orch, {
     lspHost: false,
     image: 'greenhouse-agent:real',
@@ -101,7 +103,10 @@ test("the LSP container runs the project's derived image, not the base image", a
   const hostDir = makeTree();
   const { manager, source } = makeManager(hostDir, async () => 'greenhouse-agent:real-project-abc123');
 
-  const res = await manager.query(source, QUERY);
+  // Held untyped on purpose: query answers a tagged union (LspQueryResult)
+  // and these assertions deliberately read across its arms, printing the
+  // failure `reason` as the message on the assertion that the status is ok.
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'ok', res.reason);
   assert.equal(ctl.runs().length, 1);
   assert.ok(
@@ -123,7 +128,7 @@ test('a changed project image replaces the container instead of reusing it', asy
   await manager.query(source, QUERY);
   image = 'greenhouse-agent:real-project-new';
   manager._evictSession(source, 'javascript'); // next lookup relaunches the server
-  const res = await manager.query(source, { ...QUERY, queryId: 'q2' });
+  const res: any = await manager.query(source, { ...QUERY, queryId: 'q2' });
 
   assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(
@@ -155,18 +160,19 @@ test('a peek waits out an image that is still building, streaming its log', asyn
   // own log goes to the sheet.
   ctl.reset();
   const hostDir = makeTree();
-  let log;
-  const building = new Promise((resolve) => {
-    setTimeout(() => log('STEP 1/2: FROM greenhouse-agent:real'), 50);
-    setTimeout(() => log('STEP 2/2: RUN npm install -g pyright'), 100);
+  // The build's log sink, captured off the thunk the manager calls.
+  let log: ((line: string) => void) | undefined;
+  const building = new Promise<any>((resolve) => {
+    setTimeout(() => log?.('STEP 1/2: FROM greenhouse-agent:real'), 50);
+    setTimeout(() => log?.('STEP 2/2: RUN npm install -g pyright'), 100);
     setTimeout(() => resolve('greenhouse-agent:real-project-slow'), 600);
   });
-  const { manager, source, events } = makeManager(hostDir, ({ onLog }) => {
+  const { manager, source, events } = makeManager(hostDir, ({ onLog }: { onLog?: (line: string) => void } = {}) => {
     log = onLog;
     return building;
   });
 
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'ok', res.reason);
   assert.deepEqual(
     ctl.runs().map((a) => a[a.length - 2]),
@@ -175,7 +181,7 @@ test('a peek waits out an image that is still building, streaming its log', asyn
   );
   const built = events.filter((e) => e.phase === 'image' && e.log);
   assert.ok(built.length, events.map((e) => e.phase).join(','));
-  assert.match(built.at(-1).log, /RUN npm install -g pyright/);
+  assert.match(String(built.at(-1)!.log), /RUN npm install -g pyright/);
   // The build is not the lookup being slow, so it doesn't eat the lookup's own
   // patience: no retry phase, and a real answer at the end of it.
   assert.ok(!events.some((e) => e.phase === 'retry'), events.map((e) => e.phase).join(','));
@@ -192,14 +198,14 @@ test("the wait for a build comes off the lookup's deadline instead of out of it"
   const hostDir = makeTree();
   const { manager, source } = makeManager(
     hostDir,
-    () => new Promise((resolve) => setTimeout(() => resolve('greenhouse-agent:real-project-slow'), 300)),
+    () => new Promise<any>((resolve) => setTimeout(() => resolve('greenhouse-agent:real-project-slow'), 300)),
   );
-  const extended = [];
+  const extended: number[] = [];
   const deadline = {
     at: Date.now() + 90_000,
     get passed() { return Date.now() > this.at; },
     get left() { return this.at - Date.now(); },
-    extend(ms) { extended.push(ms); this.at += ms; },
+    extend(ms: number) { extended.push(ms); this.at += ms; },
   };
 
   await manager._resolveContainer(source, deadline);
@@ -216,7 +222,7 @@ test('an image that cannot be built at all reports the build error', async () =>
     throw new Error('project Containerfile extension line 2: "COPY" is not allowed here');
   });
 
-  const res = await manager.query(source, QUERY);
+  const res: any = await manager.query(source, QUERY);
   assert.equal(res.status, 'error');
   assert.match(res.reason, /could not prepare this project's image: .*"COPY" is not allowed/);
   assert.equal(ctl.runs().length, 0);
@@ -230,7 +236,7 @@ test('concurrent lookups share one container launch', async () => {
   const hostDir = makeTree();
   const { manager, source } = makeManager(hostDir, async () => 'greenhouse-agent:real-project-abc123');
 
-  const [defs, refs] = await Promise.all([
+  const [defs, refs]: any[] = await Promise.all([
     manager.query(source, { ...QUERY, kind: 'definition' }),
     manager.query(source, QUERY),
   ]);

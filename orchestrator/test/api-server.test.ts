@@ -1,4 +1,4 @@
-// The Greenhouse API (src/api-server.js): the verbs another program on this
+// The Greenhouse API (src/api-server.ts): the verbs another program on this
 // machine drives an install's requests through, over a real unix socket against a
 // real Orchestrator.
 //
@@ -17,6 +17,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import type { TurnRow } from '../src/rows.ts';
+import type { RequestView } from '../src/api-server.ts';
 
 // deleteTask tears the workspace down with `podman unshare rm`; there is no
 // podman here and no workspace (nothing ever ran), so that one call is stubbed.
@@ -53,7 +55,7 @@ function makeApi() {
 // The one identity in these tests, forced through the environment as well as
 // through `git config` so an ambient GIT_AUTHOR_* (a sandbox, a CI runner) cannot
 // make the host repo and the clone disagree about who committed — which is what
-// re-authoring on the way in (git.js's reauthorForHost) exists to reconcile, and
+// re-authoring on the way in (git.ts's reauthorForHost) exists to reconcile, and
 // what would otherwise quietly rewrite the shas these tests follow.
 const HUMAN = { name: 'A Human', email: 'human@example.com' };
 const AS_HUMAN = {
@@ -65,7 +67,7 @@ const AS_HUMAN = {
 };
 
 /** git in `dir`, answering its trimmed stdout. */
-function gitOut(dir, args) {
+function gitOut(dir: string, args: string[]) {
   return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: AS_HUMAN }).trim();
 }
 
@@ -74,7 +76,7 @@ function gitOut(dir, args) {
  * branch to integrate into. makeApi only inits it, which is all the read verbs
  * ever need.
  */
-function seedBase(home) {
+function seedBase(home: string) {
   const repo = path.join(home, 'repo');
   gitOut(repo, ['config', 'user.name', HUMAN.name]);
   gitOut(repo, ['config', 'user.email', HUMAN.email]);
@@ -94,14 +96,14 @@ function seedBase(home) {
  * container is only ever *torn down* by them — so this is the whole of the state
  * they need, and there is no podman anywhere in these tests.
  */
-function seedSubmitted(orch, { projectId, hostRepo, title }) {
+function seedSubmitted(orch: InstanceType<typeof Orchestrator>, { projectId, hostRepo, title }: { projectId: string; hostRepo: string; title: string }) {
   const id = orch.createTask({ projectId, title, requestText: 'go', baseBranch: 'main' });
-  const clone = path.join(orch.getTask(id).workspace_dir, 'repo');
+  const clone = path.join(orch.requireTask(id).workspace_dir, 'repo');
   fs.mkdirSync(path.dirname(clone), { recursive: true });
   execFileSync('git', ['clone', '-q', hostRepo, clone]);
   // the same identity the host repo has, which is what the agent commits under
   // since commits-as-user — so re-authoring on the way in is the no-op it is on
-  // a real install (git.js's reauthorForHost)
+  // a real install (git.ts's reauthorForHost)
   gitOut(clone, ['config', 'user.name', HUMAN.name]);
   gitOut(clone, ['config', 'user.email', HUMAN.email]);
   gitOut(clone, ['checkout', '-q', '-b', `task/${id}`]);
@@ -115,13 +117,21 @@ function seedSubmitted(orch, { projectId, hostRepo, title }) {
 }
 
 /** One request/reply over the socket, as a client does it. */
-function call(socketPath, cmd, args = {}) {
-  return new Promise((resolve, reject) => {
+// One reply frame off the socket. `T` is what that verb answers with, so a test
+// asserts against the API's own projection rather than against `any`.
+type ApiReply<T> = { id: number; ok: boolean; data: T; error?: string };
+
+// What `request_activity` answers with: the tail of the feed, as the API
+// projects each step.
+type ActivityView = { steps: { kind: string; text: string; imageId: string }[] };
+
+function call<T = any>(socketPath: string, cmd: string, args: any = {}): Promise<ApiReply<T>> {
+  return new Promise<ApiReply<T>>((resolve, reject) => {
     const socket = net.createConnection(socketPath);
     let buffer = '';
     socket.on('error', reject);
     socket.on('connect', () => socket.write(`${JSON.stringify({ id: 7, cmd, args })}\n`));
-    socket.on('data', (chunk) => {
+    socket.on('data', (chunk: Buffer) => {
       buffer += chunk.toString('utf8');
       if (!buffer.includes('\n')) return;
       socket.end();
@@ -134,47 +144,48 @@ function call(socketPath, cmd, args = {}) {
  * A connection held open, for `watch`: replies and frames both arrive on it, so
  * this queues every line and hands them over one at a time.
  */
-function connect(socketPath) {
+function connect(socketPath: string) {
   const socket = net.createConnection(socketPath);
-  const queue = [];
-  const waiting = [];
+  // Frames that arrived before anyone asked, and askers waiting for one.
+  const queue: any[] = [];
+  const waiting: ((msg: any) => void)[] = [];
   let buffer = '';
   let n = 0;
   socket.on('error', () => {});
-  socket.on('data', (chunk) => {
+  socket.on('data', (chunk: Buffer) => {
     buffer += chunk.toString('utf8');
     const lines = buffer.split('\n');
     buffer = lines.pop() ?? '';
     for (const line of lines) {
       if (!line.trim()) continue;
       const msg = JSON.parse(line);
-      if (waiting.length) waiting.shift()(msg);
+      if (waiting.length) waiting.shift()!(msg);
       else queue.push(msg);
     }
   });
   return {
-    send(cmd, args = {}) {
+    send(cmd: string, args: any = {}) {
       socket.write(`${JSON.stringify({ id: ++n, cmd, args })}\n`);
     },
     /** The next line, whatever it is. */
     next() {
       return queue.length
         ? Promise.resolve(queue.shift())
-        : new Promise((resolve) => waiting.push(resolve));
+        : new Promise<any>((resolve) => waiting.push(resolve));
     },
     /** Nothing arrived within `ms` — how "this step was filtered out" is asserted. */
-    async silentFor(ms) {
-      await new Promise((r) => setTimeout(r, ms));
+    async silentFor(ms: number) {
+      await new Promise<any>((r) => setTimeout(r, ms));
       return queue.length === 0;
     },
     /** Resolves when the server let this connection go, rather than the client. */
-    closed: new Promise((resolve) => socket.on('close', resolve)),
+    closed: new Promise<any>((resolve) => socket.on('close', resolve)),
     close: () => socket.destroy(),
   };
 }
 
 /** The next frame, asserting it is the kind expected, and answering its data. */
-async function frameOf(client, name) {
+async function frameOf(client: ReturnType<typeof connect>, name: string) {
   const msg = await client.next();
   assert.equal(msg.type, 'event');
   assert.equal(msg.name, name);
@@ -182,13 +193,13 @@ async function frameOf(client, name) {
 }
 
 /** A raw line, for the things a well-behaved client would never send. */
-function callRaw(socketPath, line) {
-  return new Promise((resolve, reject) => {
+function callRaw(socketPath: string, line: string) {
+  return new Promise<any>((resolve, reject) => {
     const socket = net.createConnection(socketPath);
     let buffer = '';
     socket.on('error', reject);
     socket.on('connect', () => socket.write(line));
-    socket.on('data', (chunk) => {
+    socket.on('data', (chunk: Buffer) => {
       buffer += chunk.toString('utf8');
       if (!buffer.includes('\n')) return;
       socket.end();
@@ -211,7 +222,7 @@ test('hello names the api version, and refuses a client from another one', async
 
   const future = await call(socketPath, 'hello', { api: API_VERSION + 1 });
   assert.equal(future.ok, false);
-  assert.match(future.error, /speaks api/);
+  assert.match(future.error!, /speaks api/);
 });
 
 test('the four request verbs: list, create, update, delete', async (t) => {
@@ -221,7 +232,7 @@ test('the four request verbs: list, create, update, delete', async (t) => {
     orch.stop();
   });
 
-  const projects = await call(socketPath, 'list_projects');
+  const projects = await call<{ id: string; name: string }[]>(socketPath, 'list_projects');
   assert.deepEqual(
     projects.data.map((p) => p.name),
     ['toolbox'],
@@ -229,7 +240,7 @@ test('the four request verbs: list, create, update, delete', async (t) => {
   // just the two fields, so the API never grows a project's whole row by accident
   assert.deepEqual(Object.keys(projects.data[0]).sort(), ['id', 'name']);
 
-  const created = await call(socketPath, 'create_request', {
+  const created = await call<RequestView>(socketPath, 'create_request', {
     projectId,
     title: 'Fix the printer',
     text: 'It eats every third sheet.',
@@ -239,10 +250,10 @@ test('the four request verbs: list, create, update, delete', async (t) => {
   // A saved DRAFT: it shows in the app's Draft section and nothing is queued —
   // the human still presses send.
   assert.equal(created.data.lifecycle, 'DRAFT');
-  assert.equal(orch.getTask(id).draft_saved, 1);
-  assert.equal(orch.getTask(id).run_state, 'idle');
+  assert.equal(orch.requireTask(id).draft_saved, 1);
+  assert.equal(orch.requireTask(id).run_state, 'idle');
 
-  const listed = await call(socketPath, 'list_requests', { projectId });
+  const listed = await call<RequestView[]>(socketPath, 'list_requests', { projectId });
   assert.deepEqual(
     listed.data.map((r) => r.id),
     [id],
@@ -269,14 +280,14 @@ test('the four request verbs: list, create, update, delete', async (t) => {
     ['UNKNOWN', null, null],
   );
 
-  const updated = await call(socketPath, 'update_request', { id, title: 'Fix the printer, again' });
+  const updated = await call<RequestView>(socketPath, 'update_request', { id, title: 'Fix the printer, again' });
   assert.equal(updated.data.title, 'Fix the printer, again');
   assert.equal(updated.data.text, 'It eats every third sheet.'); // untouched by a title-only edit
 
   const deleted = await call(socketPath, 'delete_request', { id });
   assert.deepEqual(deleted.data, { id, deleted: true });
   assert.equal(orch.getTask(id), undefined);
-  assert.deepEqual((await call(socketPath, 'list_requests', { projectId })).data, []);
+  assert.deepEqual((await call<RequestView[]>(socketPath, 'list_requests', { projectId })).data, []);
 });
 
 test('requests come back across every project unless one is named', async (t) => {
@@ -291,10 +302,10 @@ test('requests come back across every project unless one is named', async (t) =>
   execFileSync('git', ['-C', other, 'init', '-q']);
   const second = orch.createProject({ name: 'flora', hostGitDir: path.join(other, '.git') });
 
-  const mine = (await call(socketPath, 'create_request', { projectId, title: 'ours' })).data;
-  const theirs = (await call(socketPath, 'create_request', { projectId: second.id, title: 'theirs' })).data;
+  const mine = (await call<RequestView>(socketPath, 'create_request', { projectId, title: 'ours' })).data;
+  const theirs = (await call<RequestView>(socketPath, 'create_request', { projectId: second.id, title: 'theirs' })).data;
 
-  const all = await call(socketPath, 'list_requests');
+  const all = await call<RequestView[]>(socketPath, 'list_requests');
   assert.deepEqual(
     all.data.map((r) => [r.title, r.projectId]).sort(),
     [
@@ -304,11 +315,11 @@ test('requests come back across every project unless one is named', async (t) =>
   );
   // …and naming one still narrows it, which is what the app-side callers want
   assert.deepEqual(
-    (await call(socketPath, 'list_requests', { projectId: second.id })).data.map((r) => r.id),
+    (await call<RequestView[]>(socketPath, 'list_requests', { projectId: second.id })).data.map((r) => r.id),
     [theirs.id],
   );
   assert.deepEqual(
-    (await call(socketPath, 'list_requests', { projectId })).data.map((r) => r.id),
+    (await call<RequestView[]>(socketPath, 'list_requests', { projectId })).data.map((r) => r.id),
     [mine.id],
   );
 });
@@ -328,12 +339,12 @@ test('list_requests since a watermark answers only what changed after it', async
 
   // no watermark: the whole install, as before
   assert.deepEqual(
-    (await call(socketPath, 'list_requests')).data.map((r) => r.title).sort(),
+    (await call<RequestView[]>(socketPath, 'list_requests')).data.map((r) => r.title).sort(),
     ['just now', 'last week'],
   );
 
   // a watermark past the older one: only the request that moved since
-  const delta = await call(socketPath, 'list_requests', { since: 2000 });
+  const delta = await call<RequestView[]>(socketPath, 'list_requests', { since: 2000 });
   assert.deepEqual(
     delta.data.map((r) => [r.id, r.updatedAt]),
     [[fresh, 5000]],
@@ -344,20 +355,20 @@ test('list_requests since a watermark answers only what changed after it', async
   // inclusive at the boundary: polling with the newest updatedAt it holds gets
   // that request back rather than risking a same-millisecond update going missing
   assert.deepEqual(
-    (await call(socketPath, 'list_requests', { since: 5000 })).data.map((r) => r.id),
+    (await call<RequestView[]>(socketPath, 'list_requests', { since: 5000 })).data.map((r) => r.id),
     [fresh],
   );
   // caught up: an empty answer, not an error
-  assert.deepEqual((await call(socketPath, 'list_requests', { since: 5001 })).data, []);
+  assert.deepEqual((await call<RequestView[]>(socketPath, 'list_requests', { since: 5001 })).data, []);
 
   // `since` composes with the other two args rather than replacing them
   assert.deepEqual(
-    (await call(socketPath, 'list_requests', { projectId, since: 2000, limit: 1 })).data.map((r) => r.id),
+    (await call<RequestView[]>(socketPath, 'list_requests', { projectId, since: 2000, limit: 1 })).data.map((r) => r.id),
     [fresh],
   );
-  assert.deepEqual((await call(socketPath, 'list_requests', { projectId: 'nope', since: 2000 })).data, []);
+  assert.deepEqual((await call<RequestView[]>(socketPath, 'list_requests', { projectId: 'nope', since: 2000 })).data, []);
   // junk is ignored the way limit's is, rather than answering nothing at all
-  assert.equal((await call(socketPath, 'list_requests', { since: 'yesterday' })).data.length, 2);
+  assert.equal((await call<RequestView[]>(socketPath, 'list_requests', { since: 'yesterday' })).data.length, 2);
 });
 
 test('a started request is readable but not writable', async (t) => {
@@ -369,17 +380,17 @@ test('a started request is readable but not writable', async (t) => {
   orch.tick = () => {}; // no scheduler, no container
   const id = orch.createTask({ projectId, title: 'real work', requestText: 'go', baseBranch: 'main' });
 
-  const one = await call(socketPath, 'get_request', { id });
+  const one = await call<RequestView>(socketPath, 'get_request', { id });
   assert.equal(one.data.lifecycle, 'QUEUED');
   // `request_text` is a DRAFT-only column on the row, so this comes off the
   // conversation's opening message — a client showing a request's text must not
   // see a started one read as blank.
   assert.equal(one.data.text, 'go');
 
-  const refused = await call(socketPath, 'update_request', { id, title: 'nope' });
+  const refused = await call<RequestView>(socketPath, 'update_request', { id, title: 'nope' });
   assert.equal(refused.ok, false);
-  assert.match(refused.error, /not a draft/);
-  assert.equal(orch.getTask(id).title, 'real work');
+  assert.match(refused.error!, /not a draft/);
+  assert.equal(orch.requireTask(id).title, 'real work');
 });
 
 test('submit_request starts a draft, and only a draft', async (t) => {
@@ -391,30 +402,30 @@ test('submit_request starts a draft, and only a draft', async (t) => {
   orch.tick = () => {}; // no scheduler, no container
 
   // a blank sheet cannot start an agent: startDraft wants text of its own
-  const blank = (await call(socketPath, 'create_request', { projectId, title: 'nothing to it' })).data;
-  const empty = await call(socketPath, 'submit_request', { id: blank.id });
+  const blank = (await call<RequestView>(socketPath, 'create_request', { projectId, title: 'nothing to it' })).data;
+  const empty = await call<RequestView>(socketPath, 'submit_request', { id: blank.id });
   assert.equal(empty.ok, false);
-  assert.match(empty.error, /request text required/);
-  assert.equal(orch.getTask(blank.id).lifecycle, 'DRAFT');
+  assert.match(empty.error!, /request text required/);
+  assert.equal(orch.requireTask(blank.id).lifecycle, 'DRAFT');
 
   const draft = (
-    await call(socketPath, 'create_request', {
+    await call<RequestView>(socketPath, 'create_request', {
       projectId,
       title: 'Fix the printer',
       text: 'It eats every third sheet.',
     })
   ).data;
-  const started = await call(socketPath, 'submit_request', { id: draft.id });
+  const started = await call<RequestView>(socketPath, 'submit_request', { id: draft.id });
   assert.equal(started.ok, true);
   assert.equal(started.data.lifecycle, 'QUEUED');
-  assert.equal(orch.getTask(draft.id).lifecycle, 'QUEUED');
+  assert.equal(orch.requireTask(draft.id).lifecycle, 'QUEUED');
   // the request text became the conversation's first message, and still reads back
   assert.equal(started.data.text, 'It eats every third sheet.');
 
   // handing the same sheet to a second worker is refused rather than re-queued
-  const again = await call(socketPath, 'submit_request', { id: draft.id });
+  const again = await call<RequestView>(socketPath, 'submit_request', { id: draft.id });
   assert.equal(again.ok, false);
-  assert.match(again.error, /already submitted \(QUEUED\)/);
+  assert.match(again.error!, /already submitted \(QUEUED\)/);
 });
 
 test('merge_request advances the base branch, and says where the work landed', async (t) => {
@@ -427,7 +438,7 @@ test('merge_request advances the base branch, and says where the work landed', a
   const hostRepo = seedBase(home);
   const { id, head } = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer' });
 
-  const before = (await call(socketPath, 'get_request', { id })).data;
+  const before = (await call<RequestView>(socketPath, 'get_request', { id })).data;
   assert.equal(before.lifecycle, 'AWAITING_REVIEW');
   assert.equal(before.mergeability, 'CLEAN'); // computed against the base's real tip
   assert.deepEqual([before.integratedBranch, before.integratedSha], [null, null]);
@@ -448,7 +459,7 @@ test('merge_request advances the base branch, and says where the work landed', a
   // …and there is nothing left to merge a second time
   const twice = await call(socketPath, 'merge_request', { id });
   assert.equal(twice.ok, false);
-  assert.match(twice.error, /already integrated \(MERGED → main\)/);
+  assert.match(twice.error!, /already integrated \(MERGED → main\)/);
 });
 
 test('adopt_request imports the work as a branch, without touching the base', async (t) => {
@@ -474,9 +485,9 @@ test('adopt_request imports the work as a branch, without touching the base', as
   const second = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer twice' });
   const clash = await call(socketPath, 'adopt_request', { id: second.id, branch: 'fix-the-printer' });
   assert.equal(clash.ok, false);
-  assert.match(clash.error, /already exists/);
+  assert.match(clash.error!, /already exists/);
   assert.equal(gitOut(hostRepo, ['rev-parse', 'fix-the-printer']), first.head);
-  assert.equal(orch.getTask(second.id).lifecycle, 'AWAITING_REVIEW'); // still there to retry
+  assert.equal(orch.requireTask(second.id).lifecycle, 'AWAITING_REVIEW'); // still there to retry
 
   const named = await call(socketPath, 'adopt_request', { id: second.id, branch: 'feature/again' });
   assert.equal(named.data.integratedBranch, 'feature/again');
@@ -502,7 +513,7 @@ test('rebase_request hands the rebase to the agent rather than doing it here', a
   // what it did is queue a turn for the agent — the request stays where it is
   // until the scheduler picks that turn up, in the agent's own container
   const turn = orch.db
-    .prepare(`SELECT reason, status FROM turn WHERE task_id=? ORDER BY enqueued_at DESC, rowid DESC`)
+    .prepare<Pick<TurnRow, 'reason' | 'status'>>(`SELECT reason, status FROM turn WHERE task_id=? ORDER BY enqueued_at DESC, rowid DESC`)
     .get(id);
   assert.deepEqual({ ...turn }, { reason: 'rebase', status: 'queued' });
   assert.equal(ticked, 1);
@@ -514,7 +525,7 @@ test('rebase_request hands the rebase to the agent rather than doing it here', a
   // nothing was written into the human's repo, and the work is still the work
   assert.equal(gitOut(hostRepo, ['rev-parse', 'main']), baseTip);
   assert.equal(gitOut(hostRepo, ['branch', '--list']), '* main');
-  assert.equal(orch.getTask(id).head_commit, head);
+  assert.equal(orch.requireTask(id).head_commit, head);
 });
 
 test('the integration verbs refuse a request they must not act on', async (t) => {
@@ -526,8 +537,8 @@ test('the integration verbs refuse a request they must not act on', async (t) =>
   orch.tick = () => {};
   const hostRepo = seedBase(home);
   const VERBS = ['rebase_request', 'merge_request', 'adopt_request'];
-  const errors = async (args) =>
-    Promise.all(VERBS.map(async (verb) => (await call(socketPath, verb, args)).error));
+  const errors = async (args: Record<string, unknown>) =>
+    Promise.all(VERBS.map(async (verb: string) => (await call(socketPath, verb, args)).error!));
 
   for (const error of await errors({ id: 'nope' })) assert.match(error, /no such request/);
 
@@ -556,7 +567,7 @@ test('the integration verbs refuse a request they must not act on', async (t) =>
   orch.updateTask(id, { mergeability: 'CONFLICTS' });
   const blocked = await call(socketPath, 'merge_request', { id });
   assert.equal(blocked.ok, false);
-  assert.match(blocked.error, /conflicts with main — rebase_request first/);
+  assert.match(blocked.error!, /conflicts with main — rebase_request first/);
   const adopted = await call(socketPath, 'adopt_request', { id, branch: 'feature/anyway' });
   assert.equal(adopted.ok, true, adopted.error);
   assert.equal(adopted.data.integratedBranch, 'feature/anyway');
@@ -576,7 +587,7 @@ test('request_activity is the tail of the same feed the peek box shows', async (
   assert.deepEqual(quiet.data, { id, lifecycle: 'QUEUED', steps: [] });
 
   // what a turn would have written: the activity.jsonl getActivity reads
-  const workspace = orch.getTask(id).workspace_dir;
+  const workspace = orch.requireTask(id).workspace_dir;
   fs.mkdirSync(workspace, { recursive: true });
   const steps = [
     { kind: 'text', text: 'Looking at the printer driver first.' },
@@ -595,7 +606,7 @@ test('request_activity is the tail of the same feed the peek box shows', async (
     { kind: 'result', tool: '', text: 'ok. 12 passed', error: false, imageId: '' },
   ]);
   // `limit` is a tail, so the newest steps survive it
-  const one = await call(socketPath, 'request_activity', { id, limit: 1 });
+  const one = await call<ActivityView>(socketPath, 'request_activity', { id, limit: 1 });
   assert.deepEqual(
     one.data.steps.map((s) => s.text),
     ['ok. 12 passed'],
@@ -616,11 +627,11 @@ test('read_activity_image hands over the picture a visual image read looked at',
   // is the whole of its lifetime — and the id a client is handed is its content
   // address, so it is derived, never invented here
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
-  const workspace = orch.getTask(id).workspace_dir;
+  const workspace = orch.requireTask(id).workspace_dir;
   fs.mkdirSync(workspace, { recursive: true });
   const url = storeActivityImage(png.toString('base64'), 'image/png', workspace, id);
   assert.equal(url, `attachment://act/${id}/${createHash('sha256').update(png).digest('hex')}.png`);
-  const imageId = url.split('/').pop();
+  const imageId = url.split('/').pop()!;
 
   fs.writeFileSync(
     path.join(workspace, 'activity.jsonl'),
@@ -635,7 +646,7 @@ test('read_activity_image hands over the picture a visual image read looked at',
   // the step names the picture and nothing more: the tail stays cheap, and the
   // `attachment://` URL — which resolves inside the app and nowhere else — does
   // not cross the socket
-  const steps = (await call(socketPath, 'request_activity', { id })).data.steps;
+  const steps = (await call<ActivityView>(socketPath, 'request_activity', { id })).data.steps;
   assert.deepEqual(
     steps.map((s) => s.imageId),
     ['', imageId],
@@ -659,7 +670,7 @@ test('read_activity_image hands over the picture a visual image read looked at',
   for (const bad of [uuid, '', 'nope.png', `../${uuid}`, `${imageId}x`, imageId.replace('.png', '.exe')]) {
     const refused = await call(socketPath, 'read_activity_image', { imageId: bad });
     assert.equal(refused.ok, false, bad);
-    assert.match(refused.error, /no such image/);
+    assert.match(refused.error!, /no such image/);
   }
   // …and so is an id of the right shape naming nothing
   const missing = imageId.replace(/^./, (c) => (c === 'a' ? 'b' : 'a'));
@@ -671,7 +682,7 @@ test('read_activity_image hands over the picture a visual image read looked at',
   fs.rmSync(workspace, { recursive: true, force: true });
   const gone = await call(socketPath, 'read_activity_image', { imageId });
   assert.equal(gone.ok, false);
-  assert.match(gone.error, /no such image/);
+  assert.match(gone.error!, /no such image/);
 });
 
 test('watch streams every kind of frame, from the calls that really cause them', async (t) => {
@@ -726,7 +737,7 @@ test('watch streams every kind of frame, from the calls that really cause them',
   // what its agent is doing, step by step
   orch.emit('agent:activity', {
     taskId: id,
-    // orchestrator.js stamps ts/turn on each item; the API's projection carries
+    // orchestrator.ts stamps ts/turn on each item; the API's projection carries
     // neither
     item: { kind: 'tool', tool: 'Bash', text: 'npm test', ts: 1, turn: 'turn-1' },
   });
@@ -758,7 +769,7 @@ test('a watch filter narrows by request, by project and by kind of frame', async
   const otherProjectId = orch.createProject({ name: 'other', hostGitDir: path.join(repo, '.git') }).id;
   const mine = orch.createDraft({ projectId });
   const theirs = orch.createDraft({ projectId: otherProjectId });
-  const step = (text) => ({ kind: 'tool', tool: 'Bash', text, ts: 1, turn: 'turn-1' });
+  const step = (text: string) => ({ kind: 'tool', tool: 'Bash', text, ts: 1, turn: 'turn-1' });
 
   const client = connect(socketPath);
   t.after(() => client.close());
@@ -825,12 +836,12 @@ test('watch refuses a request, project or frame that is not there', async (t) =>
     api.close();
     orch.stop();
   });
-  assert.match((await call(socketPath, 'watch', { id: 'nope' })).error, /no such request/);
-  assert.match((await call(socketPath, 'watch', { projectId: 'nope' })).error, /no such project/);
+  assert.match((await call(socketPath, 'watch', { id: 'nope' })).error!, /no such request/);
+  assert.match((await call(socketPath, 'watch', { projectId: 'nope' })).error!, /no such project/);
   // and an unknown frame name says what the vocabulary is rather than going quiet
   const bad = await call(socketPath, 'watch', { events: ['activity', 'everything'] });
   assert.equal(bad.ok, false);
-  assert.match(bad.error, /events must name some of: activity, request/);
+  assert.match(bad.error!, /events must name some of: activity, request/);
   // hello advertises that same vocabulary, so a client need not guess it
   assert.deepEqual((await call(socketPath, 'hello')).data.events, STREAM_FRAME_NAMES);
 });
@@ -842,11 +853,11 @@ test('nothing a client sends can throw in here', async (t) => {
     orch.stop();
   });
 
-  assert.match((await callRaw(socketPath, 'not json at all\n')).error, /bad json/);
-  assert.match((await call(socketPath, 'drop_everything')).error, /unknown cmd/);
-  assert.match((await call(socketPath, 'get_request', { id: 'nope' })).error, /no such request/);
-  assert.match((await call(socketPath, 'delete_request', {})).error, /no such request/);
-  assert.match((await call(socketPath, 'create_request', {})).error, /projectId required/);
+  assert.match((await callRaw(socketPath, 'not json at all\n')).error!, /bad json/);
+  assert.match((await call(socketPath, 'drop_everything')).error!, /unknown cmd/);
+  assert.match((await call<RequestView>(socketPath, 'get_request', { id: 'nope' })).error!, /no such request/);
+  assert.match((await call(socketPath, 'delete_request', {})).error!, /no such request/);
+  assert.match((await call<RequestView>(socketPath, 'create_request', {})).error!, /projectId required/);
   // …and the socket is still serving after all of that
   assert.equal((await call(socketPath, 'hello')).ok, true);
 });
@@ -862,7 +873,7 @@ test('the socket is this uid only', async (t) => {
 });
 
 // The socket exists only while the human has asked for one: a fresh install
-// serves no API at all (settings.js's `apiEnabled`, thrown in Configuration →
+// serves no API at all (settings.ts's `apiEnabled`, thrown in Configuration →
 // Development), and the switch takes effect where it is thrown rather than at the
 // next launch. Its own Orchestrator, with its own settings file, because this is
 // the one test here that writes a setting.

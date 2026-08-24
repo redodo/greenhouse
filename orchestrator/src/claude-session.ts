@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import type { ChildProcess } from 'node:child_process';
+import type { UsageEvent } from './orchestrator.ts';
 
 // A long-lived `claude -p --input-format stream-json` process for one task,
 // kept alive across turns and frozen (podman pause) in between. Each turn
@@ -12,17 +14,42 @@ import fs from 'node:fs';
 // successive messages into one session keeps the prefix stable, so turns after
 // the first read the cache instead of rebuilding it. The session dies with the
 // orchestrator (its stdio is a child of ours); the first turn after a restart
-// falls back to `--resume` (one unavoidable rebuild) — see orchestrator.js's runTurn.
+// falls back to `--resume` (one unavoidable rebuild) — see orchestrator.ts's runTurn.
 
 // How much of the session's stderr to keep. Only the tail is ever read (turn
 // classification, and the error text shown to the human when a turn dies), and a
 // turn can run for hours: accumulating all of it is unbounded growth on the
 // hottest stream in the orchestrator. Same reasoning — and the same shape — as
-// LspClient's bounded stderr in lsp.js.
+// LspClient's bounded stderr in lsp.ts.
 const MAX_STDERR = 64 * 1024;
 
+// How a turn ended: with the agent's own `result` event, or because the process
+// died first.
+export type TurnOutcome = {
+  // The agent's own terminal `result` event, or the last one seen before the
+  // process died — classification reads it either way. Absent when the turn was
+  // never started because the process was already gone.
+  result?: UsageEvent | null;
+  // Set when the process went away rather than the turn ending on its own.
+  exited?: boolean;
+  code?: number | null;
+  err?: string;
+};
+
 export class ClaudeSession {
-  constructor(proc) {
+  declare proc: any;
+  declare alive: boolean;
+  declare sawOutput: boolean;
+  declare lastCost: number;
+  declare onLine: any;
+  declare _buf: string;
+  declare _stderr: string;
+  declare _lastResult: UsageEvent | null;
+  declare _ws: fs.WriteStream | null;
+  declare _turnResolve: ((outcome: TurnOutcome) => void) | null;
+  declare _endTimers: NodeJS.Timeout[] | null;
+
+  constructor(proc: ChildProcess) {
     this.proc = proc;
     this.alive = true;
     this.sawOutput = false;
@@ -39,16 +66,16 @@ export class ClaudeSession {
     this._turnResolve = null; // resolves the in-flight turn (result or exit)
     this._endTimers = null; // scheduled interrupt/kill for a terminal turn
 
-    proc.stdout.on('data', (d) => this._ingest(d));
-    proc.stderr.on('data', (d) => this._appendStderr(d));
+    proc.stdout!.on('data', (d: Buffer) => this._ingest(d));
+    proc.stderr!.on('data', (d: Buffer) => this._appendStderr(d));
     // A spawn failure (e.g. podman missing) fires 'error' with no 'exit' — mark
     // dead and resolve any in-flight turn so runTurn doesn't hang forever.
-    proc.on('error', (e) => {
+    proc.on('error', (e: Error) => {
       this.alive = false;
       this._appendStderr(String(e));
       this._resolveTurn({ exited: true, code: -1, err: this._stderr.trim(), result: this._lastResult });
     });
-    proc.on('exit', (code) => {
+    proc.on('exit', (code: number | null) => {
       this.alive = false;
       // Carry the last result seen (e.g. a rate-limit result the CLI printed
       // just before dying) so classification doesn't have to re-read the log.
@@ -58,12 +85,12 @@ export class ClaudeSession {
 
   // Keep the last MAX_STDERR chars, trimmed lazily at 2× so a chatty session
   // pays one slice per MAX_STDERR chars rather than one per chunk.
-  _appendStderr(chunk) {
+  _appendStderr(chunk: Buffer | string) {
     const next = this._stderr + chunk;
     this._stderr = next.length > 2 * MAX_STDERR ? next.slice(next.length - MAX_STDERR) : next;
   }
 
-  _ingest(d) {
+  _ingest(d: Buffer) {
     if (this._ws) this._ws.write(d);
     this.sawOutput = true;
     this._buf += d.toString();
@@ -85,7 +112,7 @@ export class ClaudeSession {
     }
   }
 
-  _resolveTurn(outcome) {
+  _resolveTurn(outcome: TurnOutcome) {
     this._clearEndTimers();
     // Best-effort flush of the per-turn log for the diagnostics reader
     // (getRecentActivity); classification uses the in-memory result, so it
@@ -101,7 +128,7 @@ export class ClaudeSession {
   // Send a user message and resolve when the turn ends (its `result` event) or
   // the process dies first. `onLine` and `logFile` are per-turn: the long-lived
   // process serves many turns, each with its own accounting/log target.
-  runTurn(text, { onLine, logFile }) {
+  runTurn(text: string, { onLine, logFile }: { onLine: (line: string) => void; logFile: string }) {
     this.onLine = onLine;
     // Per-turn state — don't accumulate across the session's life.
     this._stderr = '';
@@ -111,7 +138,7 @@ export class ClaudeSession {
       this._ws = fs.createWriteStream(logFile);
       this._ws.on('error', () => {}); // a log-write failure must not throw unhandled; it's best-effort
     }
-    return new Promise((resolve) => {
+    return new Promise<any>((resolve) => {
       if (!this.alive) {
         resolve({ exited: true, code: -1, err: this._stderr.trim() || 'session not alive' });
         return;
@@ -119,7 +146,7 @@ export class ClaudeSession {
       this._turnResolve = resolve;
       const msg = { type: 'user', message: { role: 'user', content: text } };
       try {
-        this.proc.stdin.write(JSON.stringify(msg) + '\n');
+        this.proc.stdin!.write(JSON.stringify(msg) + '\n');
       } catch (e) {
         this._resolveTurn({ exited: true, code: -1, err: String(e) });
       }
@@ -133,7 +160,7 @@ export class ClaudeSession {
   // --resume). No-op unless a turn is actually in flight. Auto-cancelled the
   // moment the turn resolves on its own (the common case: the agent stops after
   // a terminal tool, so the `result` arrives before these ever fire).
-  scheduleTurnEnd(graceMs) {
+  scheduleTurnEnd(graceMs: number) {
     if (!this.alive || !this._turnResolve || this._endTimers) return;
     this._endTimers = [
       setTimeout(() => this._interrupt(), graceMs),

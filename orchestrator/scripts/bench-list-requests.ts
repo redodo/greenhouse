@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cost bench for the Greenhouse API's `list_requests` (src/api-server.js), the one
+// Cost bench for the Greenhouse API's `list_requests` (src/api-server.ts), the one
 // verb a client following an install calls over and over.
 //
 // It used to answer by reading `listTasks()` — `SELECT *` over every task in the
@@ -13,13 +13,14 @@
 // size the listAppTaskRows comment measured against: wide task rows, an
 // activity_log on each.
 //
-//   node --experimental-sqlite scripts/bench-list-requests.js [requests]
+//   node --experimental-sqlite scripts/bench-list-requests.ts [requests]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Orchestrator } from '../src/orchestrator.ts';
 import { apiVerbs } from '../src/api-server.ts';
+import type { MessageRow } from '../src/rows.ts';
 
 const N = Number(process.argv[2] || 350);
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-bench-list-'));
@@ -51,16 +52,16 @@ const dbBytes = fs.statSync(path.join(home, 'db.sqlite')).size;
 console.log(`install: ${N} requests, ${(dbBytes / 1e6).toFixed(1)} MB of SQLite\n`);
 
 // --- how list_requests answered before: every row, then a read per row ---
-function beforeFiledRequestText(taskId) {
+function beforeFiledRequestText(taskId: string) {
   const task = orch.getTask(taskId);
   if (!task) return '';
   if (task.lifecycle === 'DRAFT') return task.request_text || '';
   const first = orch.db
-    .prepare(`SELECT body FROM message WHERE task_id=? AND kind='request' ORDER BY created_at, rowid`)
+    .prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE task_id=? AND kind='request' ORDER BY created_at, rowid`)
     .get(taskId);
   return first?.body || task.request_text || '';
 }
-function beforeListRequests({ projectId, limit } = {}) {
+function beforeListRequests({ projectId, limit }: any = {}) {
   const rows = orch.listTasks().filter((t) => !projectId || t.project_id === projectId);
   const capped = Number.isFinite(Number(limit)) ? rows.slice(0, Math.max(0, Number(limit))) : rows;
   return capped.map((t) => ({
@@ -68,7 +69,7 @@ function beforeListRequests({ projectId, limit } = {}) {
     lifecycle: t.lifecycle, baseBranch: t.base_branch, createdAt: t.created_at, updatedAt: t.updated_at,
   }));
 }
-const listRequests = (args) => apiVerbs().list_requests(orch, args);
+const listRequests = (args: { limit?: number; since?: number; }) => apiVerbs().list_requests(orch, args);
 
 // The comparison only means anything if both answer the same thing.
 const same =
@@ -76,7 +77,7 @@ const same =
 console.log(`before and after answer identically: ${same}`);
 if (!same) process.exitCode = 1;
 
-function bench(label, fn, reps = 40) {
+function bench(label: string, fn: () => { length: number }, reps = 40) {
   fn(); // warm the statement cache and the page cache
   const t0 = process.hrtime.bigint();
   let count = 0;

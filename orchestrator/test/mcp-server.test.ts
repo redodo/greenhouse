@@ -20,10 +20,11 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { IndexedRequest } from '../src/request-index.ts';
 
 const SRC = new URL('../sandbox/mcp-server/server.js', import.meta.url).pathname;
-let root; // stands in for /workspace
-let serverJs;
+let root: string; // stands in for /workspace
+let serverJs: string;
 
 before(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-mcp-test-'));
@@ -37,23 +38,23 @@ const signalFile = () => path.join(root, 'repo', '.agent', 'signals.jsonl');
 const turnFile = () => path.join(root, 'repo', '.agent', 'turn.json');
 
 // What Orchestrator#writeTurnMode drops next to the signal channel each turn.
-function setTurn(reason) {
+function setTurn(reason: string | null) {
   if (reason === null) fs.rmSync(turnFile(), { force: true });
   else fs.writeFileSync(turnFile(), JSON.stringify({ turn_id: 't1', reason }) + '\n');
 }
 
 // One tools/call against a fresh server; resolves { result } or { error }.
-function callTool(name, args = {}) {
-  return new Promise((resolve, reject) => {
+function callTool(name: string, args: any = {}) {
+  return new Promise<any>((resolve, reject) => {
     const p = spawn('node', [serverJs], {
       env: { ...process.env, SIGNAL_FILE: signalFile(), TASK_ID: 'task1' },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     let buf = '';
-    p.stdout.on('data', (d) => {
+    p.stdout!.on('data', (d: Buffer) => {
       buf += d;
       const lines = buf.split('\n');
-      buf = lines.pop();
+      buf = lines.pop()!;
       for (const line of lines) {
         const msg = JSON.parse(line);
         if (msg.id !== 1) continue;
@@ -62,7 +63,7 @@ function callTool(name, args = {}) {
       }
     });
     p.on('error', reject);
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+    p.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) + '\n');
   });
 }
 
@@ -127,7 +128,7 @@ const REQUESTS = [
   },
 ];
 
-function setIndex(requests) {
+function setIndex(requests: ({ id: string; title: string; status: string; base: string; branch: string; created: number; updated: number; request: string; summary: string; commits: string[]; } | { id: string; title: string; status: string; base: string; branch: null; created: number; updated: number; request: string; summary: string; commits: never[]; })[] | null) {
   if (requests === null) fs.rmSync(indexFile(), { force: true });
   else fs.writeFileSync(indexFile(), JSON.stringify({ project: 'p1', self: 'task1', requests }));
 }
@@ -140,13 +141,13 @@ test('find_requests searches the snapshot: words, id, and commit', async () => {
   // Every word must appear, and a title hit outranks a passing mention.
   const words = await callTool('find_requests', { query: 'header' });
   assert.equal(words.result.total, 2);
-  assert.deepEqual(words.result.requests.map((r) => r.id), ['aaaa1111', 'cccc3333']);
+  assert.deepEqual(words.result.requests.map((r: IndexedRequest) => r.id), ['aaaa1111', 'cccc3333']);
   assert.equal(words.result.searched, 3);
   assert.equal((await callTool('find_requests', { query: 'header nonesuch' })).result.total, 0);
 
   // A commit resolves to the request that landed it, abbreviated or not.
   const byCommit = await callTool('find_requests', { commit: 'b5b5b5b' });
-  assert.deepEqual(byCommit.result.requests.map((r) => r.id), ['bbbb2222']);
+  assert.deepEqual(byCommit.result.requests.map((r: IndexedRequest) => r.id), ['bbbb2222']);
   assert.match((await callTool('find_requests', { commit: 'b5' })).error.message, /at least 4/);
 
   // A single hit comes back with more of its text than a list does, and dates
@@ -156,7 +157,7 @@ test('find_requests searches the snapshot: words, id, and commit', async () => {
   assert.equal(byId.result.requests[0].updated, '1970-01-01');
 
   // No filters at all: the most recently active requests, newest first.
-  assert.deepEqual((await callTool('find_requests', {})).result.requests.map((r) => r.id),
+  assert.deepEqual((await callTool('find_requests', {})).result.requests.map((r: IndexedRequest) => r.id),
     ['cccc3333', 'bbbb2222', 'aaaa1111']);
   // `limit` caps the answer and says what it dropped.
   const capped = await callTool('find_requests', { limit: 1 });
@@ -209,7 +210,7 @@ test('a required argument that is missing (or misnamed) is refused, not accepted
     ['ask_human', { questions: [] }, /`questions` is required and must be a non-empty array/],
     ['submit_for_review', { base_branch: 'main' }, /`reason` is required and must be one of/],
     ['suggest_task', { title: 'Do the thing' }, /`request_text` is required/],
-  ];
+  ] as [string, any, RegExp][];
   for (const [name, args, re] of bad) {
     const { error } = await callTool(name, args);
     assert.ok(error, `${name} ${JSON.stringify(args)} must be refused`);
@@ -234,9 +235,9 @@ test('add_comment: a coarse anchor passes, a malformed one is refused', async ()
   // Whole file, whole commit, and one line of a file — all fine, all
   // non-terminal (the turn goes on).
   for (const args of [
-    { file: 'orchestrator/src/git.js', body: 'this whole file is generated' },
+    { file: 'orchestrator/src/git.ts', body: 'this whole file is generated' },
     { body: 'the mechanical half of the rename' },
-    { file: 'orchestrator/src/git.js', line: 12, body: 'this one is load-bearing' },
+    { file: 'orchestrator/src/git.ts', line: 12, body: 'this one is load-bearing' },
   ]) {
     const { result } = await callTool('add_comment', args);
     assert.deepEqual(result, { ok: true });
@@ -248,7 +249,7 @@ test('add_comment: a coarse anchor passes, a malformed one is refused', async ()
     [{ file: '/workspace/repo/a.js', body: 'x' }, /relative to the repo root/],
     [{ file: '../outside.js', body: 'x' }, /relative to the repo root/],
     [{ file: 'a.js', line: 0, body: 'x' }, /1-based/],
-  ];
+  ] as [any, RegExp][];
   for (const [args, re] of bad) {
     const { error } = await callTool('add_comment', args);
     assert.ok(error, `${JSON.stringify(args)} must be refused`);

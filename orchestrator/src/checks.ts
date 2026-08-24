@@ -7,7 +7,7 @@ import { readLocalConfigFile } from './git.ts';
 //
 // A repo opts in by committing a Greenhouse-specific checks manifest at
 // `.greenhouse/checks.yaml` (sibling of the project Containerfile extension —
-// see git.js's resolveProjectConfigDir; `.adoption/checks.yaml` is still read
+// see git.ts's resolveProjectConfigDir; `.adoption/checks.yaml` is still read
 // for repos that haven't migrated off the old dir name).
 // It is deliberately NOT Google Cloud Build's `cloudbuild.yaml`: real Cloud
 // Build runs each step in its own `gcr.io/cloud-builders/*` image pulled over
@@ -36,9 +36,9 @@ const CHECKS_FILENAMES = ['checks.yaml', 'checks.yml'];
 
 // Which config dir this repo's manifest lives under, on disk: read EVERYTHING
 // from .greenhouse if it exists, else EVERYTHING from .adoption, else (a repo
-// with neither) .greenhouse. Mirrors git.js's resolveProjectConfigDir, but
+// with neither) .greenhouse. Mirrors git.ts's resolveProjectConfigDir, but
 // against the task clone's working tree at head rather than a base-branch ref.
-function resolveConfigDir(repoDir) {
+function resolveConfigDir(repoDir: string): string {
   for (const dir of CONFIG_DIRS) {
     if (fs.existsSync(path.join(repoDir, dir))) return dir;
   }
@@ -46,14 +46,14 @@ function resolveConfigDir(repoDir) {
 }
 
 // Strip a single layer of matching surrounding quotes from a scalar.
-function unquote(s) {
+function unquote(s: string): string {
   if (s.length >= 2 && ((s[0] === '"' && s.endsWith('"')) || (s[0] === "'" && s.endsWith("'")))) {
     return s.slice(1, -1);
   }
   return s;
 }
 
-const stripInlineComment = (s) => {
+const stripInlineComment = (s: string): string => {
   // Drop a trailing ` # ...` comment from an unquoted scalar (leave `#` that is
   // part of a quoted value or glued to text alone).
   if (s[0] === '"' || s[0] === "'") return s;
@@ -66,16 +66,22 @@ const stripInlineComment = (s) => {
 // unknown keys are ignored (forward-compat), tabs count as two spaces, and a
 // list item may carry its first key inline (`- name: build`). `run` may be an
 // inline scalar or a `|` block scalar (`>` is accepted as folded).
-export function parseChecks(text) {
-  const checks = [];
-  const errors = [];
+// One check as the manifest declares it, and as the runner takes it.
+export type Check = { name: string; run: string };
+
+// What the parser reads before validation: a list item may name neither.
+type RawCheck = { name?: string; run?: string };
+
+export function parseChecks(text: unknown): { checks: Check[]; errors: string[] } {
+  const checks: RawCheck[] = [];
+  const errors: string[] = [];
   const lines = String(text || '').split(/\r?\n/);
-  const indentOf = (s) => s.replace(/\t/g, '  ').match(/^ */)[0].length;
+  const indentOf = (s: string) => s.replace(/\t/g, '  ').match(/^ */)![0].length;
 
   // Read the value after `key:`. For a `|`/`>` block scalar, consume following
   // lines indented deeper than the key and return them joined; otherwise the
   // inline scalar. `keyIndent` is the indent of the key's own line.
-  const readValue = (valTok, keyIndent, start) => {
+  const readValue = (valTok: string, keyIndent: number, start: number): { value: string; next: number } => {
     const t = valTok.trim();
     if (t === '|' || t === '|-' || t === '>' || t === '>-') {
       const fold = t[0] === '>';
@@ -89,7 +95,7 @@ export function parseChecks(text) {
         }
         if (indentOf(lines[j]) <= keyIndent) break;
         const norm = lines[j].replace(/\t/g, '  ');
-        if (base === null) base = norm.match(/^ */)[0].length;
+        if (base === null) base = norm.match(/^ */)![0].length;
         block.push(norm.slice(base));
       }
       while (block.length && block[block.length - 1] === '') block.pop();
@@ -98,13 +104,13 @@ export function parseChecks(text) {
     return { value: unquote(stripInlineComment(t).trim()), next: start };
   };
 
-  const setKey = (item, key, value) => {
+  const setKey = (item: RawCheck, key: string, value: string) => {
     const k = key.toLowerCase();
     if (k === 'name' || k === 'run') item[k] = value;
     // other keys ignored (forward-compat)
   };
 
-  let cur = null;
+  let cur: RawCheck | null = null;
   const flush = () => {
     if (cur) checks.push(cur);
     cur = null;
@@ -149,7 +155,7 @@ export function parseChecks(text) {
   flush();
 
   // Validate + normalize: a check needs a non-empty `run`; auto-name the rest.
-  const normalized = [];
+  const normalized: Check[] = [];
   checks.forEach((c, idx) => {
     const run = (c.run || '').trim();
     if (!run) {
@@ -167,12 +173,22 @@ export function parseChecks(text) {
 // surfacing).
 //
 // `overlayDir` is the project's developer-local `.greenhouse/` overlay
-// (project-config.js): a `checks.yaml` there replaces the repo's outright, so a
+// (project-config.ts): a `checks.yaml` there replaces the repo's outright, so a
 // project whose team hasn't adopted checks can still run the human's own. This
 // reader is the awkward one in the overlay's list, because unlike the
 // Containerfile/lsp.json it reads the clone's *working tree* at head rather than a
-// git ref — hence its own resolution here rather than git.js's.
-export function readChecksConfig(repoDir, overlayDir = null) {
+// git ref — hence its own resolution here rather than git.ts's.
+// What a manifest read answers with. `found` tells "no manifest at all"
+// (opt-out) from "a manifest with nothing valid in it" (a config error).
+export type ChecksConfig = {
+  found: boolean;
+  path: string | null;
+  local: boolean;
+  checks: Check[];
+  errors: string[];
+};
+
+export function readChecksConfig(repoDir: string, overlayDir: string | null = null): ChecksConfig {
   for (const name of CHECKS_FILENAMES) {
     const local = readLocalConfigFile(overlayDir, name);
     if (local != null) return { found: true, path: name, local: true, ...parseChecks(local) };
@@ -180,7 +196,7 @@ export function readChecksConfig(repoDir, overlayDir = null) {
   const dir = resolveConfigDir(repoDir);
   for (const name of CHECKS_FILENAMES) {
     const rel = `${dir}/${name}`;
-    let text;
+    let text: string;
     try {
       text = fs.readFileSync(path.join(repoDir, rel), 'utf8');
     } catch {
@@ -192,9 +208,9 @@ export function readChecksConfig(repoDir, overlayDir = null) {
 }
 
 // Cheap existence probe for getReview (avoids parsing on every review read).
-export function hasChecksConfig(repoDir, overlayDir = null) {
+export function hasChecksConfig(repoDir: string, overlayDir: string | null = null): boolean {
   const dir = resolveConfigDir(repoDir);
-  return CHECKS_FILENAMES.some((name) => {
+  return CHECKS_FILENAMES.some((name: string) => {
     if (readLocalConfigFile(overlayDir, name) != null) return true;
     try {
       return fs.statSync(path.join(repoDir, dir, name)).isFile();

@@ -1,5 +1,5 @@
 // The prompt text lives in orchestrator/prompts/** and is assembled by nunjucks
-// (src/prompts.js). These tests pin down the two things templating makes
+// (src/prompts.ts). These tests pin down the two things templating makes
 // possible to get wrong: a value that never reaches the text, and a subprompt
 // that loads when it shouldn't.
 //
@@ -16,9 +16,9 @@ const REASONS = ['initial', 'clarify_answers', 'review_batch', 'rebase'];
 
 // A prompt is wrapped wherever its template is wrapped, so assert on what it
 // says rather than on where a line happens to break.
-const flat = (s) => s.replace(/\s+/g, ' ');
+const flat = (s: string) => s.replace(/\s+/g, ' ');
 
-const task = {
+const task: Parameters<typeof buildPrompt>[1] = {
   id: 'tmpl0001',
   title: 'A title',
   request_text: 'The request.',
@@ -100,10 +100,10 @@ test('a multi-line value lands verbatim, wrapping and all', () => {
 });
 
 test('every subprompt on disk is reachable from a reason template', () => {
-  const read = (rel) => fs.readFileSync(path.join(PROMPTS_DIR, rel), 'utf8');
-  const includes = (text) => [...text.matchAll(/\{%\s*include\s+"([^"]+)"/g)].map((m) => m[1]);
-  const reached = new Set();
-  const walk = (rel) => {
+  const read = (rel: string) => fs.readFileSync(path.join(PROMPTS_DIR, rel), 'utf8');
+  const includes = (text: string) => [...text.matchAll(/\{%\s*include\s+"([^"]+)"/g)].map((m) => m[1]);
+  const reached = new Set<string>();
+  const walk = (rel: string) => {
     if (reached.has(rel)) return;
     reached.add(rel);
     includes(read(rel)).forEach(walk);

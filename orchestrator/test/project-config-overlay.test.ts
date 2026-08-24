@@ -22,10 +22,10 @@ import { hasChecksConfig, readChecksConfig } from '../src/checks.ts';
 import { LOCAL_CONFIG_FILES, localConfigPath, validateLocalConfigFile } from '../src/project-config.ts';
 
 // A repo with `.greenhouse/<file>` committed on main (and left in the working
-// tree, which is what checks.js reads).
-function repoWith(files) {
+// tree, which is what checks.ts reads).
+function repoWith(files: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'overlay-repo-'));
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
@@ -39,7 +39,7 @@ function repoWith(files) {
 }
 
 // The overlay dir for a project, with the given files in it.
-function overlayWith(files) {
+function overlayWith(files: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'overlay-local-'));
   for (const [name, content] of Object.entries(files)) {
     fs.writeFileSync(path.join(dir, name), content);
@@ -59,7 +59,7 @@ test('a local file wins outright over the committed one, per file', () => {
   assert.deepEqual(readProjectLspServers(repo, 'main', overlay), {
     python: { command: ['pyright-langserver', '--stdio'], extensions: ['.py'] },
   });
-  assert.match(readProjectContainerfile(repo, 'main', overlay), /apt-get install -y zig/);
+  assert.match(readProjectContainerfile(repo, 'main', overlay)!, /apt-get install -y zig/);
   // Never a mix: the committed zig entry is not merged in under the local one.
   assert.equal(readProjectLspServers(repo, 'main', overlay).zig, undefined);
 });
@@ -71,7 +71,7 @@ test('resolution says which layer answered, so the app can mark a local override
     source: 'local',
     text: 'RUN echo hi\n',
   });
-  assert.equal(resolveProjectConfigFile(repo, 'main', 'lsp.json', overlay).source, 'committed');
+  assert.equal(resolveProjectConfigFile(repo, 'main', 'lsp.json', overlay)!.source, 'committed');
   assert.equal(resolveProjectConfigFile(repo, 'main', 'checks.yaml', overlay), null);
 });
 
@@ -81,7 +81,7 @@ test('the overlay works for a repo that commits no .greenhouse at all', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'overlay-bare-'));
   execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main']);
   const overlay = overlayWith({ 'lsp.json': '{"go":{"command":["gopls"],"extensions":[".go"]}}' });
-  assert.equal(readProjectConfigFile(dir, 'main', 'lsp.json'), null);
+  assert.equal(readProjectConfigFile(dir, 'main', 'lsp.json')!, null);
   assert.deepEqual(readProjectLspServers(dir, 'main', overlay), {
     go: { command: ['gopls'], extensions: ['.go'] },
   });

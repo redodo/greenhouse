@@ -8,10 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/index.ts';
+import type { SignalRow } from '../src/rows.ts';
+import type { ClarifyQuestion } from '../src/signals.ts';
+import type { CommitSummary } from '../src/git.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-demo-'));
 const hostRepo = path.join(root, 'hostrepo');
-const git = (args) => execSync(`git ${args}`, { cwd: hostRepo, stdio: 'pipe' }).toString();
+const git = (args: string) => execSync(`git ${args}`, { cwd: hostRepo, stdio: 'pipe' }).toString();
 
 function makeHostRepo() {
   fs.mkdirSync(hostRepo, { recursive: true });
@@ -41,19 +44,19 @@ async function main() {
     console.log(`  [${t.id}] ${bits.join('  ')}`);
   });
   orch.on('task:needs_clarification', ({ taskId, questions }) =>
-    console.log(`  [${taskId}] ASK_HUMAN: ${questions.map((q) => q.text).join(' | ')}`),
+    console.log(`  [${taskId}] ASK_HUMAN: ${questions.map((q: ClarifyQuestion) => q.text).join(' | ')}`),
   );
-  orch.on('task:ready_for_review', ({ taskId, commits }) =>
+  orch.on('task:ready_for_review', ({ taskId, commits }: { taskId: string; commits: CommitSummary[] }) =>
     console.log(`  [${taskId}] READY_FOR_REVIEW: ${commits.map((c) => c.subject).join(', ')}`),
   );
 
-  const done = new Promise((resolve, reject) => {
-    orch.on('task:ready_for_review', ({ taskId }) => resolve(taskId));
+  const done = new Promise<any>((resolve, reject) => {
+    orch.on('task:ready_for_review', ({ taskId }: { taskId: string }) => resolve(taskId));
     orch.on('task:updated', (t) => {
       if (t.lifecycle === 'FAILED') reject(new Error(`task ${t.id} FAILED: ${t.error}`));
     });
   });
-  const timeout = new Promise((_, rej) =>
+  const timeout = new Promise<any>((_, rej) =>
     setTimeout(() => rej(new Error('timed out after 240s')), 240_000),
   );
 
@@ -75,10 +78,10 @@ async function main() {
   try {
     await Promise.race([done, timeout]);
 
-    const task = orch.getTask(taskId);
+    const task = orch.requireTask(taskId);
     console.log('\n== result (read from host bind mount) ==');
     const repo = path.join(task.workspace_dir, 'repo');
-    const g = (a) => execSync(`git ${a}`, { cwd: repo, stdio: 'pipe' }).toString().trim();
+    const g = (a: string) => execSync(`git ${a}`, { cwd: repo, stdio: 'pipe' }).toString().trim();
     console.log('branch     :', g('symbolic-ref --short HEAD'));
     console.log('commits    :', g('log --oneline main..HEAD') || '(none)');
     console.log('GREETING   :', fs.existsSync(path.join(repo, 'GREETING.txt'))
@@ -99,7 +102,7 @@ async function main() {
     }
 
     const sigs = orch.db
-      .prepare(`SELECT type FROM signal WHERE task_id=? ORDER BY id`)
+      .prepare<Pick<SignalRow, 'type'>>(`SELECT type FROM signal WHERE task_id=? ORDER BY id`)
       .all(taskId)
       .map((r) => r.type);
     console.log('signals    :', sigs.join(' -> '));

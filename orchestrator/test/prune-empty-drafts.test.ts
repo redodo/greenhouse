@@ -51,8 +51,8 @@ test('sweeps the untouched drafts nothing shows, and keeps every touched one', a
   const withDirs = orch.createDraft({ projectId });
   orch.updateDraft(withDirs, { contextDirs: ['/some/reference'] });
 
-  const deleted = [];
-  orch.on('task:deleted', ({ taskId }) => deleted.push(taskId));
+  const deleted: string[] = [];
+  orch.on('task:deleted', ({ taskId }: { taskId: string }) => deleted.push(taskId));
   assert.equal(await orch.pruneEmptyDrafts(), 1);
   assert.deepEqual(deleted, [untouched]);
   assert.equal(orch.getTask(untouched), undefined);
@@ -63,7 +63,7 @@ test('a draft still carrying the project’s inherited context dirs is untouched
   const { orch, projectId } = makeOrch();
   orch.updateProject(projectId, { contextDirs: ['/shared/docs'] });
   const inherited = orch.createDraft({ projectId });
-  assert.deepEqual(JSON.parse(orch.getTask(inherited).context_dirs), ['/shared/docs']);
+  assert.deepEqual(JSON.parse(orch.requireTask(inherited).context_dirs!), ['/shared/docs']);
   // Same dirs as the project's defaults = the human never touched them.
   assert.equal(await orch.pruneEmptyDrafts(), 1);
   assert.equal(orch.getTask(inherited), undefined);

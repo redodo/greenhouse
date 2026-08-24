@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sessionContext } from '../src/orchestrator.ts';
 
-const assistant = (usage, extra = {}) => ({
+const assistant = (usage: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number; }, extra: any = {}) => ({
   type: 'assistant',
   message: { id: 'msg_1', usage },
   ...extra,
@@ -37,7 +37,7 @@ test('generated tokens are not part of the prompt that produced them', () => {
 test('reads as a level, so a compaction shows up as a drop', () => {
   const before = sessionContext(assistant({ cache_read_input_tokens: 150_000 }));
   const after = sessionContext(assistant({ cache_creation_input_tokens: 20_000 }));
-  assert.ok(after < before, 'a compacted prompt must read smaller, not add to the old one');
+  assert.ok(after! < before!, 'a compacted prompt must read smaller, not add to the old one');
 });
 
 test("a subagent's own context is not the session's", () => {

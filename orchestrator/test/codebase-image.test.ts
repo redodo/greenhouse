@@ -28,7 +28,7 @@ function makeProject() {
   });
   orch.watcher.watch = () => {};
   const repo = path.join(home, 'repo');
-  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
   fs.mkdirSync(path.join(repo, 'design'), { recursive: true });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
@@ -42,7 +42,7 @@ function makeProject() {
   return { orch, projectId: project.id, repo };
 }
 
-const decode = (dataUrl) => {
+const decode = (dataUrl: string) => {
   const m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
   assert.ok(m, `not a data URI: ${dataUrl}`);
   return { mime: m[1], text: Buffer.from(m[2], 'base64').toString('utf8') };
@@ -96,11 +96,11 @@ test('reports a missing file rather than returning an empty image', () => {
 // `readSourceImage` — the same read against a *task's* clone, which is where a
 // file sheet opened from a diff's file header looks. readSourceFile can't serve it: it
 // utf8-decodes, so a PNG came back as mojibake.
-function makeTaskWithImage(bytes, name) {
+function makeTaskWithImage(bytes: string | Buffer<ArrayBuffer>, name: string) {
   const { orch, projectId } = makeProject();
   orch.tick = () => {}; // no scheduler, no podman
   const taskId = orch.createTask({ title: 't', requestText: 'r', baseBranch: 'main', projectId });
-  const clone = path.join(orch.getTask(taskId).workspace_dir, 'repo', 'design');
+  const clone = path.join(orch.requireTask(taskId).workspace_dir, 'repo', 'design');
   fs.mkdirSync(clone, { recursive: true });
   fs.writeFileSync(path.join(clone, name), bytes);
   return { orch, taskId };

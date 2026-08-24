@@ -24,8 +24,8 @@ const ctl = {
   running: false,
   unpauseWorks: false, // does `podman unpause` actually revive the container?
   startWorks: false, // does `podman run start` actually revive it?
-  calls: [],
-  reset(next) {
+  calls: [] as string[],
+  reset(next: Record<string, unknown> | null = null) {
     this.paused = false;
     this.running = false;
     this.unpauseWorks = false;
@@ -38,7 +38,7 @@ const ctl = {
 const podmanUrl = new URL('../src/podman.ts', import.meta.url).href;
 mock.module(podmanUrl, {
   namedExports: {
-    run: async (args) => {
+    run: async (args: string[]) => {
       ctl.calls.push(args[0] === 'run' || args[0] === 'start' ? args[0] : `${args[0]} ${args[1] ?? ''}`.trim());
       if (args[0] === 'run') {
         ctl.running = true; // fresh container comes up
@@ -60,7 +60,7 @@ mock.module(podmanUrl, {
       if (ctl.unpauseWorks) ctl.running = true;
       return ctl.unpauseWorks;
     },
-    rm: async (name) => {
+    rm: async (name: string) => {
       ctl.calls.push('rm');
       ctl.running = false;
       ctl.paused = false;
@@ -83,7 +83,7 @@ mock.module(podmanUrl, {
   },
 });
 
-// git.js is left real: ensureContainer only calls readProjectContainerfile,
+// git.ts is left real: ensureContainer only calls readProjectContainerfile,
 // which `git show`s .adoption/Containerfile out of the (non-repo) temp
 // hostRepoDir below, fails, and returns null — so no project image is built.
 const { Orchestrator } = await import('../src/orchestrator.ts');
@@ -107,7 +107,7 @@ function makeOrch() {
 
 // Insert a task that already has a container assigned (as it would after the
 // original working turn), i.e. the post-restart state ensureContainer must thaw.
-function seedFrozenTask(orch) {
+function seedFrozenTask(orch: InstanceType<typeof Orchestrator>) {
   const id = 'restart01';
   const t = Date.now();
   orch.db
@@ -120,7 +120,7 @@ function seedFrozenTask(orch) {
       id, 'restart repro', 'req', 'main', '/tmp/host.git', 'proj', '00000000-0000-4000-8000-000000000000',
       `greenhouse-${id}`, path.join(orch.config.tasksRoot, id), t, t,
     );
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 test('unthawable paused container (post-restart) is recreated, not failed', async () => {

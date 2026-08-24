@@ -1,11 +1,55 @@
 import fs from 'node:fs';
 
+// One line of a task's signals.jsonl: an MCP tool call the in-container server
+// appended (design/mcp-contract.md §2), plus the `ts` this process stamps on it
+// as it reads it. `seq` is the container's own counter.
+//
+// The payloads are the tool schemas' — but every field is optional here, and
+// deliberately so: this file is written inside the sandbox, and the orchestrator
+// re-checks what it reads rather than trusting the agent to have filled a
+// required field in. What the union does buy is the discriminant: a handler for
+// `add_comment` cannot reach for `question_id`, and a case for a tool that does
+// not exist is a compile error.
+export type ClarifyQuestion = {
+  id?: string;
+  text?: string;
+  kind?: string;
+  options?: string[];
+};
+
+export type SignalPayloads = {
+  ask_human: { questions?: ClarifyQuestion[]; context?: string };
+  submit_for_review: { reply?: string; base_branch?: string; reason?: string; head_commit?: string };
+  answer_side_question: { question_id?: string; answer?: string };
+  add_comment: { body?: string; file?: string; line?: number; commit?: string };
+  reply_to_comment: { comment_id?: string; text?: string };
+  dispute_comment: { comment_id?: string; reasoning?: string };
+  suggest_task: { title?: string; request_text?: string; base_branch?: string; comment_id?: string };
+  serve_preview: { label?: string; command?: string; port?: number; path?: string; poster?: string };
+};
+
+export type SignalType = keyof SignalPayloads;
+
+export type Signal = {
+  [K in SignalType]: { type: K; payload?: SignalPayloads[K]; seq?: number; ts?: number };
+}[SignalType];
+
 // Tails each task's signals.jsonl on the host bind mount. Maintains a byte
 // offset per file so only newly-appended lines are processed (the MCP server
 // appends across turns). Host-stamps each signal's ts, then hands the parsed
 // object to onSignal(taskId, signal).
+export type SignalWatcherOptions = {
+  pollMs: number;
+  onSignal: (taskId: string, signal: Signal) => void;
+};
+
 export class SignalWatcher {
-  constructor({ pollMs, onSignal }) {
+  declare pollMs: number;
+  declare onSignal: (taskId: string, signal: Signal) => void;
+  declare files: Map<string, { path: string; offset: number }>;
+  declare timer: NodeJS.Timeout | null;
+
+  constructor({ pollMs, onSignal }: SignalWatcherOptions) {
     this.pollMs = pollMs;
     this.onSignal = onSignal;
     this.files = new Map(); // taskId -> { path, offset }
@@ -26,7 +70,7 @@ export class SignalWatcher {
   // `applied` (the count of this task's signals already persisted to the DB —
   // one row per line, in append order) tells us exactly how many leading lines
   // to skip, so we replay nothing yet still pick up the un-ingested tail.
-  watch(taskId, filePath, applied = 0) {
+  watch(taskId: string, filePath: string, applied = 0) {
     if (this.files.has(taskId)) return;
     let offset = 0;
     try {
@@ -47,7 +91,7 @@ export class SignalWatcher {
     this.files.set(taskId, { path: filePath, offset });
   }
 
-  unwatch(taskId) {
+  unwatch(taskId: string) {
     this.files.delete(taskId);
   }
 
@@ -78,7 +122,7 @@ export class SignalWatcher {
         for (const line of buf.toString('utf8').split('\n')) {
           const s = line.trim();
           if (!s) continue;
-          let sig;
+          let sig: Signal;
           try {
             sig = JSON.parse(s);
           } catch {

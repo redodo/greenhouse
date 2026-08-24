@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
+import type { SignalRow, TurnRow } from '../src/rows.ts';
 
 function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-sideq-test-'));
@@ -28,7 +29,7 @@ function makeOrch() {
 
 // A task parked exactly where a reviewer asks from: submitted, awaiting review.
 // run_state 'running' keeps the scheduler's hands off the turns we queue.
-function seedTask(orch, { lifecycle = 'AWAITING_REVIEW' } = {}) {
+function seedTask(orch: Orchestrator, { lifecycle = 'AWAITING_REVIEW' }: any = {}) {
   const id = 'sideq001';
   const t = Date.now();
   orch.db
@@ -39,7 +40,7 @@ function seedTask(orch, { lifecycle = 'AWAITING_REVIEW' } = {}) {
     )
     .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1',
          path.join(orch.config.tasksRoot, id), lifecycle, 'headsha', t, t);
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 const ANCHOR = { file: 'orchestrator/src/proxy.js', startLine: 207, endLine: 210, snippet: '// two proxies are merged' };
@@ -52,7 +53,7 @@ test('asking queues a side_question turn and leaves the request untouched', () =
     taskId: before.id, ...ANCHOR, body: 'why merged instead of erroring?',
   });
 
-  const turn = orch.db.prepare(`SELECT * FROM turn WHERE id=?`).get(turnId);
+  const turn = orch.db.prepare<TurnRow>(`SELECT * FROM turn WHERE id=?`).get(turnId)!;
   assert.equal(turn.reason, 'side_question');
   assert.equal(turn.status, 'queued');
   // The prompt carries the selection, the chat, and the tool that ends the turn.
@@ -64,7 +65,7 @@ test('asking queues a side_question turn and leaves the request untouched', () =
 
   // Not a turn-take on the request itself: nothing on the task row moved, so it
   // neither re-sorts nor re-flags in the inbox.
-  const after = orch.getTask(before.id);
+  const after = orch.requireTask(before.id);
   assert.equal(after.lifecycle, 'AWAITING_REVIEW');
   assert.equal(after.updated_at, before.updated_at);
   assert.equal(after.unread, before.unread);
@@ -93,7 +94,7 @@ test('the agent answer lands in the chat, linked to its turn, and marks the requ
   assert.equal(q.head_commit, 'headsha', 'records the head the selection was read at');
   // Answering IS an ai→human hand-off, so this one does flag the inbox —
   // without moving the request out of review.
-  const after = orch.getTask(task.id);
+  const after = orch.requireTask(task.id);
   assert.equal(after.unread, 1);
   assert.equal(after.lifecycle, 'AWAITING_REVIEW');
   orch.stop?.();
@@ -104,7 +105,7 @@ test('the running turn is published for the in-container tool gate', () => {
   const task = seedTask(orch);
   const { turnId } = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
 
-  orch.writeTurnMode(task, orch.db.prepare(`SELECT * FROM turn WHERE id=?`).get(turnId));
+  orch.writeTurnMode(task, orch.db.prepare<TurnRow>(`SELECT * FROM turn WHERE id=?`).get(turnId)!);
 
   // Beside the signal channel, so the MCP server finds it relative to
   // SIGNAL_FILE — this is the shape mcp-server.test.js gates on.
@@ -126,14 +127,14 @@ test('a submit or ask_human during a side-question turn is refused, not applied'
   orch.applySignal(task.id, { type: 'submit_for_review', payload: { base_branch: 'main', reason: 'initial', reply: 'done!' } });
   orch.applySignal(task.id, { type: 'ask_human', payload: { questions: [{ id: 'q', text: 'which?', kind: 'free' }] } });
 
-  const after = orch.getTask(task.id);
+  const after = orch.requireTask(task.id);
   assert.equal(after.lifecycle, 'AWAITING_REVIEW', 'the request the human is reviewing does not move');
   assert.equal(after.pending_payload, null);
   assert.equal(orch.getConversation(task.id).messages.filter((m) => m.author === 'agent').length, 0,
     'no submission/questions message is posted');
   // Still recorded, though — signals.jsonl is the audit log of what was tried.
   assert.deepEqual(
-    orch.db.prepare(`SELECT type FROM signal WHERE task_id=? ORDER BY id`).all(task.id).map((s) => s.type),
+    orch.db.prepare<Pick<SignalRow, 'type'>>(`SELECT type FROM signal WHERE task_id=? ORDER BY id`).all(task.id).map((s) => s.type),
     ['submit_for_review', 'ask_human'],
   );
   orch.stop?.();
@@ -166,7 +167,7 @@ test('re-asking the same lines continues that chat instead of forking a new one'
   assert.equal(orch.listSideQuestions(task.id).length, 2);
 
   // The follow-up prompt carries the whole chat so far, in order.
-  const turn = orch.db.prepare(`SELECT prompt FROM turn WHERE id=?`).get(again.turnId);
+  const turn = orch.db.prepare<Pick<TurnRow, 'prompt'>>(`SELECT prompt FROM turn WHERE id=?`).get(again.turnId)!;
   assert.match(turn.prompt, /human: why\?\n\nhuman: and if they conflict\?/);
   orch.stop?.();
 });
@@ -175,25 +176,25 @@ test('a side-question turn that fails reports into the chat, not onto the reques
   const orch = makeOrch();
   const task = seedTask(orch);
   const work = orch.enqueueTurn(task.id, 'review_batch', 'address the review');
-  const { questionId, turnId } = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
+  const { turnId } = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
 
   orch.failTurn(task.id, { id: turnId, reason: 'side_question' }, 'claude exit 1: boom');
 
-  const after = orch.getTask(task.id);
+  const after = orch.requireTask(task.id);
   assert.equal(after.lifecycle, 'AWAITING_REVIEW', 'the request is not dragged into FAILED with it');
   assert.equal(after.error, null);
-  assert.equal(orch.db.prepare(`SELECT status FROM turn WHERE id=?`).get(turnId).status, 'failed');
+  assert.equal(orch.db.prepare<Pick<TurnRow, 'status'>>(`SELECT status FROM turn WHERE id=?`).get(turnId)!.status, 'failed');
   const [q] = orch.listSideQuestions(task.id);
-  assert.match(q.messages.at(-1).body, /couldn't answer that — claude exit 1: boom/);
-  assert.equal(q.messages.at(-1).author, 'agent');
+  assert.match(q.messages.at(-1)!.body, /couldn't answer that — claude exit 1: boom/);
+  assert.equal(q.messages.at(-1)!.author, 'agent');
 
   // A real work turn failing still fails the request…
   orch.failTurn(task.id, { id: work, reason: 'review_batch' }, 'claude exit 2');
-  assert.equal(orch.getTask(task.id).lifecycle, 'FAILED');
+  assert.equal(orch.requireTask(task.id).lifecycle, 'FAILED');
   // …and Retry reaches past the side question to replay that work turn.
   orch.updateTask(task.id, { run_state: 'idle', paused: 1 }); // paused: don't actually run it
   return orch.retryTask(task.id).then(() => {
-    const latest = orch.db.prepare(`SELECT reason FROM turn ORDER BY enqueued_at DESC, rowid DESC LIMIT 1`).get();
+    const latest = orch.db.prepare<Pick<TurnRow, 'reason'>>(`SELECT reason FROM turn ORDER BY enqueued_at DESC, rowid DESC LIMIT 1`).get()!;
     assert.equal(latest.reason, 'review_batch');
     orch.stop?.();
   });
@@ -216,7 +217,7 @@ test('deleting a request takes its side questions with it', async () => {
   orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
   orch.destroyTask = async () => {}; // no container/workspace to tear down here
   await orch.deleteTask(task.id);
-  assert.equal(orch.db.prepare(`SELECT COUNT(*) n FROM side_question`).get().n, 0);
-  assert.equal(orch.db.prepare(`SELECT COUNT(*) n FROM side_message`).get().n, 0);
+  assert.equal(orch.db.prepare<{ n: number }>(`SELECT COUNT(*) n FROM side_question`).get()!.n, 0);
+  assert.equal(orch.db.prepare<{ n: number }>(`SELECT COUNT(*) n FROM side_message`).get()!.n, 0);
   orch.stop?.();
 });

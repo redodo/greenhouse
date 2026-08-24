@@ -16,8 +16,8 @@ import path from 'node:path';
 import { extractAttachments } from '../src/attachments.ts';
 
 const SRC = new URL('../sandbox/mcp-server/server.js', import.meta.url).pathname;
-let root;
-let serverJs;
+let root: string;
+let serverJs: string;
 
 before(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-cast-test-'));
@@ -29,17 +29,17 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const signalFile = () => path.join(root, 'repo', '.agent', 'signals.jsonl');
 
-function rpc(method, params) {
-  return new Promise((resolve, reject) => {
+function rpc(method: string, params: unknown) {
+  return new Promise<any>((resolve, reject) => {
     const p = spawn('node', [serverJs], {
       env: { ...process.env, SIGNAL_FILE: signalFile(), TASK_ID: 'task1' },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     let buf = '';
-    p.stdout.on('data', (d) => {
+    p.stdout!.on('data', (d: Buffer) => {
       buf += d;
       const lines = buf.split('\n');
-      buf = lines.pop();
+      buf = lines.pop()!;
       for (const line of lines) {
         const msg = JSON.parse(line);
         if (msg.id !== 1) continue;
@@ -48,11 +48,11 @@ function rpc(method, params) {
       }
     });
     p.on('error', reject);
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
+    p.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
   });
 }
 
-const callTool = (name, args) => rpc('tools/call', { name, arguments: args });
+const callTool = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args });
 
 // A real asciicast, as short as one can be: a header line and one output event.
 // Neither end parses it (the player in the review does) — both only stat and copy
@@ -117,7 +117,7 @@ test('every image-bearing field tells the agent how to record one', async () => 
     ['reply_to_comment', 'text'],
     ['dispute_comment', 'reasoning'],
   ]) {
-    const desc = result.tools.find((t) => t.name === tool).inputSchema.properties[field].description;
+    const desc = result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
     assert.match(desc, /asciinema rec/, `${tool}.${field} names the recorder`);
     assert.match(desc, /\.cast/, `${tool}.${field} names the file to attach`);
   }
@@ -125,11 +125,11 @@ test('every image-bearing field tells the agent how to record one', async () => 
 
 test('the copy-out stores a recording in its own cast bucket, from either form', () => {
   const attachmentsDir = path.join(root, 'store');
-  const copied = [];
+  const copied: string[] = [];
   const ctx = {
     container: 'task-1',
     attachmentsDir,
-    copyOut: (_c, from, dest) => {
+    copyOut: (_c: string, from: string, dest: string) => {
       copied.push(from);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, CAST);
@@ -159,7 +159,7 @@ test('a recording over the ceiling is dropped host-side too, not stored', () => 
   const ctx = {
     container: 'task-1',
     attachmentsDir,
-    copyOut: (_c, _from, dest) => {
+    copyOut: (_c: string, _from: string, dest: string) => {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, Buffer.alloc(3 * 1024 * 1024, 'x'));
     },

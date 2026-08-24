@@ -1,4 +1,4 @@
-// `task:updated` is a **partial** task row (orchestrator.js's emitTask): the fat
+// `task:updated` is a **partial** task row (orchestrator.ts's emitTask): the fat
 // columns — `request_text` with the human's pasted screenshots as inline `data:`
 // URIs, and `pending_payload` — are withheld until they change, and the app merges
 // each event into the row it already holds. Megabytes per event otherwise, to say
@@ -31,7 +31,7 @@ function makeOrch() {
     attachmentsDir: path.join(home, 'attachments'),
   });
   orch.watcher.watch = () => {};
-  const events = [];
+  const events: { name: string; [key: string]: unknown }[] = [];
   orch.on('task:updated', (d) => events.push(d));
   return { orch, events };
 }
@@ -39,7 +39,7 @@ function makeOrch() {
 // A request composed with a pasted screenshot — the row this is all about.
 const SHOT = `![shot](data:image/png;base64,${'A'.repeat(64 * 1024)})`;
 
-function seedTask(orch, { id = 'part0001', lifecycle = 'WORKING' } = {}) {
+function seedTask(orch: Orchestrator, { id = 'part0001', lifecycle = 'WORKING' }: any = {}) {
   const t = Date.now();
   orch.db
     .prepare(
@@ -61,7 +61,7 @@ test('the first event carries the whole row, the next ones withhold what did not
   // which is what makes a consumer that has no row for it able to build one. (No
   // pending_payload: a draft has never asked anything, and that column is only
   // ever sent to the app for a CLARIFYING task — see the next test.)
-  assert.equal(events[0].request_text.includes('data:image/png'), true);
+  assert.equal(String(events[0].request_text).includes('data:image/png'), true);
   assert.equal('pending_payload' in events[0], false);
   assert.deepEqual(events[0].bulk_rev, { request_text: 0, pending_payload: 0 });
 
@@ -90,15 +90,15 @@ test('what the app is handed drops the columns it cannot use, in the list and in
   orch.updateTask(asking, { pending_payload: JSON.stringify({ questions: [{ text: 'which?' }] }) });
 
   const rows = orch.listAppTaskRows();
-  const row = (id) => rows.find((r) => r.id === id);
+  const row = (id: string) => rows.find((r) => r.id === id)!;
   assert.equal('request_text' in row(working), false);
   assert.equal('activity_log' in row(working), false);
   assert.equal('pending_payload' in row(working), false); // the reply is a message by now
-  assert.equal(row(draft).request_text.includes('data:image/png'), true);
+  assert.equal(String(row(draft).request_text).includes('data:image/png'), true);
   assert.equal('activity_log' in row(draft), false);
-  assert.match(row(asking).pending_payload, /which\?/); // legacy questions still reach the app
+  assert.match(String(row(asking).pending_payload), /which\?/); // legacy questions still reach the app
   // The columns are still there to be read — this is about what crosses the wire.
-  assert.match(orch.getTask(working).activity_log, /Edit/);
+  assert.match(String(orch.requireTask(working).activity_log), /Edit/);
 
   // Same for the event stream, including the first event for a task (the one that
   // has nothing withheld yet): a screenshot-carrying request that isn't a draft
@@ -121,15 +121,15 @@ test('a fat column that changes is on the wire again, with a new revision', () =
   // ask_human/submit_for_review land here.
   orch.updateTask(id, { pending_payload: JSON.stringify({ questions: [{ text: 'which?' }] }) });
   orch.emitTask(id);
-  assert.match(events[2].pending_payload, /which\?/);
-  assert.equal(events[2].bulk_rev.pending_payload, 1);
+  assert.match(String(events[2].pending_payload), /which\?/);
+  assert.equal((events[2].bulk_rev as Record<string, number>).pending_payload, 1);
   assert.equal('request_text' in events[2], false); // still untouched
-  assert.equal(events[2].bulk_rev.request_text, 0);
+  assert.equal((events[2].bulk_rev as Record<string, number>).request_text, 0);
 
   // ...and once sent, withheld again.
   orch.emitTask(id);
   assert.equal('pending_payload' in events[3], false);
-  assert.equal(events[3].bulk_rev.pending_payload, 1);
+  assert.equal((events[3].bulk_rev as Record<string, number>).pending_payload, 1);
 });
 
 test('a write before the first event is not lost: that event carries it anyway', () => {
@@ -137,7 +137,7 @@ test('a write before the first event is not lost: that event carries it anyway',
   const id = seedTask(orch, { lifecycle: 'DRAFT' });
   orch.updateTask(id, { request_text: 'rewritten before anyone was listening' });
   orch.emitTask(id);
-  assert.equal(events[0].request_text, 'rewritten before anyone was listening');
+  assert.equal(String(events[0].request_text), 'rewritten before anyone was listening');
 });
 
 test('revisions are per task, and a deleted task stops being tracked', async () => {
@@ -149,7 +149,7 @@ test('revisions are per task, and a deleted task stops being tracked', async () 
   orch.updateTask(a, { request_text: 'a moved' });
   orch.emitTask(a);
   orch.emitTask(b);
-  assert.equal(events[2].request_text, 'a moved');
+  assert.equal(String(events[2].request_text), 'a moved');
   assert.equal('request_text' in events[3], false); // b's request didn't move
 
   orch.destroyTask = async () => {}; // no container/workspace to tear down here

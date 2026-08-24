@@ -1,6 +1,6 @@
 // 'opus (fast mode)' is a `model` value the human picks in the new-request
 // form's model picker, offered alongside the real aliases in getConfig(). It
-// isn't itself a model Claude Code understands — claudeModelArgs (model-name.js)
+// isn't itself a model Claude Code understands — claudeModelArgs (model-name.ts)
 // is what the orchestrator actually spawns `claude` with for a task's stored
 // `model` field, translating this one value into plain 'opus' plus the
 // `/fast`-equivalent `fastMode` session setting.

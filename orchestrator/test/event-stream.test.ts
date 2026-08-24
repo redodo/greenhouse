@@ -1,10 +1,10 @@
-// The orchestrator → app event stream under backpressure (src/event-stream.js).
+// The orchestrator → app event stream under backpressure (src/event-stream.ts).
 //
-// bin/server.js used to `process.stdout.write(...)` and ignore the return value,
+// bin/server.ts used to `process.stdout.write(...)` and ignore the return value,
 // so an app that read slower than we produce left Node queueing the rest in our
 // heap with no ceiling — while runTurn emitted the whole task row (request_text
 // included, i.e. the human's pasted screenshots as inline data: URIs) once per
-// assistant message. scripts/bench-event-stream.js measures that; this pins the
+// assistant message. scripts/bench-event-stream.ts measures that; this pins the
 // behaviour the bound is built out of, which is the part that can silently
 // regress into a wrong UI: coalescing must not drop, reorder, or resurrect.
 //
@@ -12,15 +12,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEventWriter, STREAM_DROPPED } from '../src/event-stream.ts';
+import type { EventPayload, OutgoingFrame } from '../src/event-stream.ts';
 
 // A writable that goes congested on command, with Node's actual contract: a
 // write() that returns false still *takes* the line (false means "my buffer is
 // past its high-water mark, stop"), which is why one write always gets through
 // after congestion starts. Records every line written, in order.
 function fakeStream() {
-  const lines = [];
+  const lines: string[] = [];
   let congested = false;
-  let onDrain = null;
+  let onDrain: (() => void) | null = null;
   return {
     lines,
     parsed: () => lines.map((l) => JSON.parse(l)),
@@ -33,18 +34,18 @@ function fakeStream() {
       onDrain = null;
       fn?.();
     },
-    write(line) {
+    write(line: string) {
       lines.push(line);
       return !congested;
     },
-    once(ev, fn) {
+    once(ev: 'drain', fn: () => void) {
       if (ev === 'drain') onDrain = fn;
     },
   };
 }
 
-const ev = (name, data) => ({ type: 'event', name, data });
-const task = (id, size = 0) => ({ id, lifecycle: 'RUNNING', request_text: 'x'.repeat(size) });
+const ev = (name: string, data: EventPayload): OutgoingFrame => ({ type: 'event', name, data });
+const task = (id: string, size = 0) => ({ id, lifecycle: 'RUNNING', request_text: 'x'.repeat(size) });
 
 test('writes straight through while the app keeps up', () => {
   const s = fakeStream();
@@ -82,7 +83,7 @@ test('congested: coalescing a partial row merges it — the fat field is not los
   send({ type: 'ready' }); // the one write congestion always still takes
   // The one event that carried the request (the human pasted a screenshot into
   // it), then the ones that withheld it because it hadn't changed since — see
-  // orchestrator.js's emitTask. The newest wins per *field*, so substituting the
+  // orchestrator.ts's emitTask. The newest wins per *field*, so substituting the
   // queued payload wholesale would drop the request on the floor.
   send(ev('task:updated', { id: 't1', lifecycle: 'WORKING', request_text: 'x'.repeat(4096), bulk_rev: { request_text: 1 } }));
   send(ev('task:updated', { id: 't1', lifecycle: 'WORKING', head_commit: 'cafebabe', bulk_rev: { request_text: 1 } }));
@@ -160,7 +161,7 @@ test('the queue has a byte ceiling: droppable events are shed and the gap announ
   // ...the oldest activity items were, and the last one still arrived.
   const acts = out.filter((m) => m.name === 'agent:activity');
   assert.ok(acts.length < 2000);
-  assert.equal(acts.at(-1).data.item.text, 'n1999');
+  assert.equal(acts.at(-1)!.data.item.text, 'n1999');
   // The gap is announced once, last, so a listener can refetch its own feed.
   const notice = out.filter((m) => m.name === STREAM_DROPPED);
   assert.equal(notice.length, 1);

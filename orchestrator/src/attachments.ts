@@ -21,7 +21,7 @@ import { git } from './git.ts';
 // rewritten to a `repo-file://` URL keyed by (project, commit, path) that the
 // renderer resolves live, so the human's side sheet can offer a revision
 // selector instead of being stuck with a frozen snapshot.
-const EXT_MIME = {
+const EXT_MIME: Record<string, string | undefined> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -96,7 +96,7 @@ export const REPO_FILE_SCHEME = 'repo-file';
 // the Codebase tab uses, which is what lets DocSheet.tsx offer a revision
 // selector and a doc-to-doc link resolve at that same revision. `commit` is
 // the clone's tip as of this signal (`ctx.commit`); `preserveTaskRevision`
-// (git.js, invoked via `ctx.preserveRevision`) pulls it into the host repo the
+// (git.ts, invoked via `ctx.preserveRevision`) pulls it into the host repo the
 // first time it's actually referenced, so the reference outlives the clone.
 const DOC_SRC_RE = /\.(md|markdown)$/i;
 
@@ -132,7 +132,7 @@ const MD_LINK_RE = /(?<!!)(\[[^\]]*\]\(\s*)(<[^>]+>|[^)\s]+)([^)]*\))/g;
 // must never reference an existing attachment (that would let it embed another
 // conversation's), so such a src falls through and fails the copy-out below —
 // the in-container validator already rejects it before it reaches here.
-function isPassthroughSrc(src) {
+function isPassthroughSrc(src: string) {
   return /^(https?:|data:)/i.test(src);
 }
 
@@ -140,7 +140,7 @@ function isPassthroughSrc(src) {
 // the container's mount namespace, so a symlink there can only ever point at
 // another container file — the host is unreachable. Injectable so callers/tests
 // can supply their own copier. Throws if the file isn't in the container.
-function podmanCopyOut(container, containerPath, destPath) {
+function podmanCopyOut(container: string, containerPath: string, destPath: string) {
   execFileSync('podman', ['cp', `${container}:${containerPath}`, destPath], {
     stdio: ['ignore', 'ignore', 'pipe'],
   });
@@ -153,7 +153,18 @@ function podmanCopyOut(container, containerPath, destPath) {
 // `img` for a screenshot (the type check is the image-MIME table), `media` for
 // an audio/video clip, and `file` for a drawing, which lands beside a human's
 // own file attachments; `kind` only names the thing in an error.
-function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCopyOut }, opts = {}) {
+// Where a copied-out file lands and what it may weigh.
+type StoreOptions = { bucket?: string; kind?: string; maxBytes?: number };
+
+// What a copy-out answers with: the URL the renderer resolves, or why there is
+// none.
+type StoredFile = { url: string; error?: undefined } | { url?: undefined; error: string };
+
+function storeContainerFile(
+  src: string,
+  { container, attachmentsDir, copyOut = podmanCopyOut }: AttachmentCtx,
+  opts: StoreOptions = {},
+): StoredFile {
   const { bucket = 'img', kind = 'image', maxBytes = MAX_BYTES } = opts;
   const ext = path.extname(src).toLowerCase();
   if (bucket === 'img' && !EXT_MIME[ext]) return { error: `unsupported image type "${src}"` };
@@ -164,7 +175,7 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
   const dest = path.join(attachmentsDir, name);
   try {
     fs.mkdirSync(attachmentsDir, { recursive: true });
-    copyOut(container, containerPath, dest);
+    copyOut(container!, containerPath, dest);
   } catch {
     return { error: `could not read the ${kind} "${src}" from the container` };
   }
@@ -182,7 +193,7 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
 // A **visual image read**: the agent pointed its own `Read` tool at a picture —
 // a screenshot it just captured, a rendered frame, a diagram — and Claude Code
 // answered the call with an `image` content block instead of text, carrying the
-// exact bytes it showed the model (activity.js's 'user' branch finds it). So
+// exact bytes it showed the model (activity.ts's 'user' branch finds it). So
 // unlike everything above, nothing has to be copied *out* of the container:
 // the bytes are already in the stream the orchestrator is parsing line by line,
 // and this only has to put them somewhere the renderer can load them from.
@@ -210,7 +221,7 @@ function storeContainerFile(src, { container, attachmentsDir, copyOut = podmanCo
 const ACTIVITY_IMAGE_MAX_BYTES = 8 * 1024 * 1024; // safety net: Claude Code's own read limit is well under this
 const ACTIVITY_BUCKET = 'act';
 export const ACTIVITY_IMAGES_DIR = 'activity-images';
-export function storeActivityImage(base64, mediaType, workspaceDir, taskId) {
+export function storeActivityImage(base64: string, mediaType: string, workspaceDir: string, taskId: string) {
   if (!base64 || !workspaceDir || !taskId) return null;
   const ext = MIME_EXT[String(mediaType || '').toLowerCase()];
   if (!ext) return null;
@@ -250,7 +261,7 @@ const ACTIVITY_IMAGE_PREFIX = `${ATTACHMENT_SCHEME}://${ACTIVITY_BUCKET}/`;
 const ACTIVITY_IMAGE_NAME_RE = /^[a-f0-9]{64}(\.[a-z0-9]+)$/;
 
 /** The MIME an activity image id claims, or null if it isn't one at all. */
-function activityImageMime(id) {
+function activityImageMime(id: string) {
   const m = ACTIVITY_IMAGE_NAME_RE.exec(String(id ?? ''));
   return m ? (EXT_MIME[m[1]] ?? null) : null;
 }
@@ -259,7 +270,7 @@ function activityImageMime(id) {
  * The id for the URL `storeActivityImage` returned, or '' for anything else —
  * an item with no picture, or one whose picture came from some other bucket.
  */
-export function activityImageId(url) {
+export function activityImageId(url: string | null | undefined): string {
   const s = String(url ?? '');
   if (!s.startsWith(ACTIVITY_IMAGE_PREFIX)) return '';
   const [taskId, name, ...rest] = s.slice(ACTIVITY_IMAGE_PREFIX.length).split('/');
@@ -274,7 +285,7 @@ export function activityImageId(url) {
  * adopted or merged, say). Never throws — this is called from the socket that
  * must not take the app's server down with it.
  */
-export function readActivityImage(id, workspaceDirs) {
+export function readActivityImage(id: string, workspaceDirs: string[]) {
   const mediaType = activityImageMime(id);
   if (!mediaType) return null;
   for (const ws of workspaceDirs || []) {
@@ -315,10 +326,23 @@ export function readActivityImage(id, workspaceDirs) {
 // `.md` docs, which are deliberately NOT copied out but rewritten to a live
 // `repo-file://` reference. The image pass runs first because the link pass
 // reads text the image pass has already rewritten.
-export function extractAttachments(text, ctx) {
+// Everything a copy-out pass needs about the task it is running for: the
+// container to copy from, where the store is, and — for a doc reference, which is
+// resolved live rather than copied — which revision of which project it names.
+export type AttachmentCtx = {
+  container: string | null;
+  attachmentsDir: string;
+  copyOut?: (container: string, containerPath: string, destPath: string) => void;
+  projectId?: string;
+  commit?: string | null;
+  cloneDir?: string | null;
+  preserveRevision?: () => void;
+};
+
+export function extractAttachments(text: string, ctx: AttachmentCtx) {
   if (!text || !ctx.container) return text;
   if (text.includes('![')) {
-    text = text.replace(MD_IMAGE_RE, (match, prefix, rawSrc, suffix) => {
+    text = text.replace(MD_IMAGE_RE, (match, prefix: string, rawSrc, suffix) => {
       const src = rawSrc.replace(/^<|>$/g, '').trim();
       if (!src || isPassthroughSrc(src)) return match;
       // A widget bundle, the one kind named by a scheme rather than by an
@@ -357,9 +381,9 @@ export function extractAttachments(text, ctx) {
 // revision-selector needs a real commit to read the file from. Runs after the
 // image pass so an image's own `![alt](…)` is already rewritten (and can't
 // match here anyway — MD_LINK_RE excludes a `[` preceded by `!`).
-function extractLinkRefs(text, ctx) {
+function extractLinkRefs(text: string, ctx: AttachmentCtx) {
   if (!text.includes('](')) return text;
-  return text.replace(MD_LINK_RE, (match, prefix, rawSrc) => {
+  return text.replace(MD_LINK_RE, (match, prefix: string, rawSrc) => {
     const src = rawSrc.replace(/^<|>$/g, '').trim();
     if (!src || isPassthroughSrc(src)) return match;
     // A drawing: copy the scene file out of the container verbatim, the way the
@@ -388,10 +412,10 @@ function extractLinkRefs(text, ctx) {
     if (ctx.cloneDir && git(ctx.cloneDir, ['cat-file', '-e', `${ctx.commit}:${rel}`]).code !== 0) {
       return `(doc reference error: "${src}" isn't committed on the branch yet — commit it, then link it)`;
     }
-    ctx.preserveRevision();
+    ctx.preserveRevision?.();
     const url =
-      `${REPO_FILE_SCHEME}://${encodeURIComponent(ctx.projectId)}/` +
-      `${encodeURIComponent(ctx.commit)}/${encodeURIComponent(rel)}`;
+      `${REPO_FILE_SCHEME}://${encodeURIComponent(ctx.projectId ?? '')}/` +
+      `${encodeURIComponent(ctx.commit ?? '')}/${encodeURIComponent(rel)}`;
     return `${prefix}${url})`;
   });
 }
@@ -399,8 +423,8 @@ function extractLinkRefs(text, ctx) {
 // serve_preview's `poster` is a bare src (not Markdown), so it's extracted on
 // its own. On failure the original value is left as-is — the preview card just
 // renders without a poster rather than the whole signal failing.
-export function extractPoster(value, ctx) {
-  if (!value || !ctx.container || isPassthroughSrc(value)) return value;
+export function extractPoster(value: unknown, ctx: AttachmentCtx) {
+  if (typeof value !== 'string' || !value || !ctx.container || isPassthroughSrc(value)) return value;
   const r = storeContainerFile(value.trim(), ctx);
   return r.url || value;
 }
@@ -452,7 +476,7 @@ export const WIDGET_HEIGHT_DEFAULT = 300;
  * gets the two details string-cutting gets wrong: a `#fragment` stays out of the
  * filename, and a percent-escape decodes.
  */
-function parseWidgetRef(src) {
+function parseWidgetRef(src: string) {
   let u;
   try {
     u = new URL(String(src));
@@ -474,7 +498,7 @@ function parseWidgetRef(src) {
  * the emptiness has to be caught before the number is, or a reference that said
  * nothing would come out clamped to the minimum instead of the default.
  */
-export function widgetHeight(asked) {
+export function widgetHeight(asked: unknown) {
   const n = Number(String(asked ?? '').trim() || NaN);
   return Number.isFinite(n)
     ? Math.min(WIDGET_HEIGHT_MAX, Math.max(WIDGET_HEIGHT_MIN, Math.round(n)))
@@ -484,7 +508,7 @@ export function widgetHeight(asked) {
 // Copy one referenced bundle out, answering in storeContainerFile's own shape:
 // { url } is the stored URL with the clamped height already on it, { error } is
 // a short reason the caller renders the way it renders every other kind's.
-function storeWidgetRef(src, ctx) {
+function storeWidgetRef(src: string, ctx: AttachmentCtx) {
   const ref = parseWidgetRef(src);
   // Both of these are refused in-container long before the signal is written
   // (checkContainerWidgetFile); this is the belt to that, so a reference from an
@@ -523,16 +547,16 @@ function storeWidgetRef(src, ctx) {
 const SCREENSHOT_DATA_RE = /!\[([^\]]*)\]\((data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/gi;
 const SCREENSHOT_STORE_RE = /!\[([^\]]*)\]\((attachment:\/\/img\/[^)\s]+)\)/gi;
 const FILE_STORE_RE = /\[([^\]]*)\]\((attachment:\/\/file\/[^)\s]+)\)/gi;
-// A stored attachment name is only ever `<uuid>.<ext>` (main/attachments.js
-// mint them). Enforce that before reading, so a crafted src can't traverse out
+// A stored attachment name is only ever `<uuid>.<ext>` (this file and the app's
+// main/attachment-store.ts mint them). Enforce that before reading, so a crafted src can't traverse out
 // of the store.
 const STORE_NAME_RE = /^[a-f0-9-]+\.[a-z0-9]+$/i;
 const REVIEW_ATTACHMENTS_DIR = path.join('.agent', 'review-attachments');
 
-export function mountEmbeddedAttachments(text, repoRoot, keyPrefix, attachmentsDir) {
+export function mountEmbeddedAttachments(text: string, repoRoot: string, keyPrefix: string, attachmentsDir: string) {
   if (!text || !repoRoot) return text;
   let n = 0;
-  const materialize = (relPath, writer) => {
+  const materialize = (relPath: string, writer: (abs: string) => void) => {
     try {
       const abs = path.join(repoRoot, relPath);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -547,7 +571,7 @@ export function mountEmbeddedAttachments(text, repoRoot, keyPrefix, attachmentsD
   // file below there is nothing to preserve — the store name is a uuid either
   // way, and the key is what keeps two screenshots in one message apart.
   if (attachmentsDir && text.includes('attachment://img/')) {
-    text = text.replace(SCREENSHOT_STORE_RE, (match, alt, url) => {
+    text = text.replace(SCREENSHOT_STORE_RE, (match, alt, url: string) => {
       const storeName = path.basename(url);
       if (!STORE_NAME_RE.test(storeName)) return match;
       const relPath = path.join(REVIEW_ATTACHMENTS_DIR, `${keyPrefix}-${n}${path.extname(storeName)}`);
@@ -572,7 +596,7 @@ export function mountEmbeddedAttachments(text, repoRoot, keyPrefix, attachmentsD
   // Regular files: copy out of the attachments store, keeping the human's
   // original filename (from the link text) so the agent can refer to it.
   if (attachmentsDir && text.includes('attachment://file/')) {
-    text = text.replace(FILE_STORE_RE, (match, label, url) => {
+    text = text.replace(FILE_STORE_RE, (match, label: string, url: string) => {
       const storeName = path.basename(url);
       if (!STORE_NAME_RE.test(storeName)) return match;
       const base = path.basename(label || '').replace(/[^\w.\-]+/g, '_');
@@ -597,8 +621,8 @@ export function mountEmbeddedAttachments(text, repoRoot, keyPrefix, attachmentsD
 // two-segment URLs out of this one-segment shape.
 const STORE_REF_RE = /attachment:\/\/[a-z]+\/([a-f0-9-]+\.[a-z0-9]+)/gi;
 
-export function storedAttachmentNames(text) {
-  const names = new Set();
+export function storedAttachmentNames(text: string | null | undefined): Set<string> {
+  const names = new Set<string>();
   const s = String(text ?? '');
   if (!s.includes(`${ATTACHMENT_SCHEME}://`)) return names;
   for (const m of s.matchAll(STORE_REF_RE)) names.add(m[1].toLowerCase());
@@ -615,7 +639,7 @@ export function storedAttachmentNames(text) {
 // The name is checked rather than trusted, the same way main's attachmentFile
 // checks one before serving it: `<hex-and-dashes>.<ext>` and nothing else, and
 // the resolved path has to sit directly in the store.
-export function removeStoredAttachments(names, attachmentsDir) {
+export function removeStoredAttachments(names: Iterable<string>, attachmentsDir: string) {
   if (!attachmentsDir) return 0;
   let removed = 0;
   for (const name of names) {
@@ -637,7 +661,7 @@ export function removeStoredAttachments(names, attachmentsDir) {
 // every `task:updated` that row rides on, and in the Markdown the renderer
 // tokenizes on each open. This moves one such text into the shape a paste takes
 // now: the bytes into the store, an `attachment://img/<name>` URL in their
-// place. Used by db.js's one-time migration over the columns that hold
+// place. Used by db.ts's one-time migration over the columns that hold
 // human-authored Markdown; a picture whose media type or base64 we can't read is
 // left exactly as it was, because a legible inline image beats a broken
 // reference.
@@ -654,10 +678,10 @@ export function removeStoredAttachments(names, attachmentsDir) {
 // everything else in the row is left byte-for-byte alone.
 const INLINE_IMAGE_RE = /(!\[[^\]]*\]\(\s*)(data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)(\s*\))/gi;
 
-export function storeInlineImages(text, attachmentsDir) {
+export function storeInlineImages(text: string, attachmentsDir: string) {
   const s = String(text ?? '');
   if (!attachmentsDir || !s.includes('data:image/')) return s;
-  return s.replace(INLINE_IMAGE_RE, (match, prefix, dataUri, suffix) => {
+  return s.replace(INLINE_IMAGE_RE, (match, prefix: string, dataUri, suffix) => {
     const mime = dataUri.slice('data:'.length, dataUri.indexOf(';')).toLowerCase();
     const ext = MIME_EXT[mime];
     if (!ext) return match;

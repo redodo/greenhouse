@@ -17,8 +17,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
 import { parseGitHubRemote } from '../src/github.ts';
+import type { CodeSource } from '../src/orchestrator.ts';
+import type { PullRequest } from '../src/github.ts';
 
-function makeOrch(home) {
+function makeOrch(home: string) {
   const orch = new Orchestrator({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
@@ -37,10 +39,10 @@ function makeOrch(home) {
 // `remote.origin.url` is a real GitHub URL, because that's what decides whether
 // the project has a PR page at all — and `url.<local>.insteadOf` rewrites it at
 // fetch time, so the fetch under test is the real command against a real remote.
-function seedRepo(dir) {
+function seedRepo(dir: string) {
   const upstream = `${dir}-upstream`;
   const work = `${dir}-seed`;
-  const at = (d) => (...args) => execFileSync('git', ['-C', d, ...args], { encoding: 'utf8' });
+  const at = (d: string) => (...args: string[]) => execFileSync('git', ['-C', d, ...args], { encoding: 'utf8' });
   fs.mkdirSync(work, { recursive: true });
   const w = at(work);
   w('init', '-q', '-b', 'main');
@@ -67,14 +69,14 @@ function seedRepo(dir) {
 
 // A stub `gh` on PATH. `body` is the shell script's guts; the returned dir goes on
 // PATH for the test's duration.
-function stubGh(home, body) {
+function stubGh(home: string, body: string) {
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   return bin;
 }
 
-function withPath(dir, fn) {
+function withPath(dir: string, fn: ((value: void) => void | PromiseLike<void>) | null | undefined) {
   const before = process.env.PATH;
   process.env.PATH = `${dir}:${before}`;
   return Promise.resolve()
@@ -84,7 +86,7 @@ function withPath(dir, fn) {
     });
 }
 
-function prJson(pr) {
+function prJson(pr: { headRefOid: string; baseRefOid: string; }) {
   return JSON.stringify([
     {
       number: 7,
@@ -113,9 +115,9 @@ test('a remote is parsed into host/owner/repo across the forms in the wild', () 
     repo: 'repo',
     slug: 'github.com/owner/repo',
   });
-  assert.equal(parseGitHubRemote('https://github.com/owner/repo.git').slug, 'github.com/owner/repo');
-  assert.equal(parseGitHubRemote('https://user@github.com/owner/repo').slug, 'github.com/owner/repo');
-  assert.equal(parseGitHubRemote('ssh://git@ghe.corp:2222/owner/repo.git').slug, 'ghe.corp/owner/repo');
+  assert.equal(parseGitHubRemote('https://github.com/owner/repo.git')!.slug, 'github.com/owner/repo');
+  assert.equal(parseGitHubRemote('https://user@github.com/owner/repo')!.slug, 'github.com/owner/repo');
+  assert.equal(parseGitHubRemote('ssh://git@ghe.corp:2222/owner/repo.git')!.slug, 'ghe.corp/owner/repo');
   // Not a host/owner/repo → no PR page for that project at all.
   assert.equal(parseGitHubRemote('/srv/git/bare.git'), null);
   assert.equal(parseGitHubRemote('https://example.com/onlyone'), null);
@@ -128,7 +130,7 @@ test('a project carries its parsed GitHub remote, and a non-GitHub one carries n
   seedRepo(repo);
   const orch = makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
-  assert.equal(project.github.slug, 'github.com/acme/widgets');
+  assert.equal(project.github!.slug, 'github.com/acme/widgets');
   assert.equal(orch.prsEnabledFor(project), true); // default-on, ANDed with the remote
 
   const plain = path.join(home, 'plain');
@@ -161,7 +163,7 @@ JSON`,
     assert.equal(error, null);
     // `state: OPEN, isDraft: true` is what GitHub reports for a draft; the section
     // the human asked for needs it as a state of its own.
-    assert.deepEqual(prs.map((p) => [p.number, p.state]), [
+    assert.deepEqual(prs.map((p: PullRequest) => [p.number, p.state]), [
       [2, 'DRAFT'],
       [3, 'MERGED'],
       [1, 'OPEN'],
@@ -201,7 +203,7 @@ esac`,
   await withPath(bin, async () => {
     const { prs, error, hasMore } = await orch.listProjectPrs({ projectId: project.id, limit: 2 });
     assert.equal(error, null);
-    assert.deepEqual(prs.map((p) => [p.number, p.state]), [
+    assert.deepEqual(prs.map((p: PullRequest) => [p.number, p.state]), [
       [9, 'MERGED'],
       [8, 'MERGED'],
       [2, 'DRAFT'],
@@ -256,7 +258,7 @@ test('a PR resolves to a base…head diff and its own commits, read-only', async
     await orch.listProjectPrs({ projectId: project.id });
   });
 
-  const source = { kind: 'pr', projectId: project.id, number: 7 };
+  const source: CodeSource = { kind: 'pr', projectId: project.id, number: 7 };
   const review = orch.getReview(source);
   // The code half is real git over real objects: the diff GitHub's Files-changed
   // shows (three-dot) and the commits its Commits tab shows (two-dot).
@@ -300,9 +302,9 @@ test('viewed marks are the reviewer’s own, and a force-push clears them', asyn
   const orch = makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
   const bin = stubGh(home, `cat <<'JSON'\n${prJson({ headRefOid: headSha, baseRefOid: baseSha })}\nJSON`);
-  await withPath(bin, () => orch.listProjectPrs({ projectId: project.id }));
+  await withPath(bin, async () => { await orch.listProjectPrs({ projectId: project.id }); });
 
-  const source = { kind: 'pr', projectId: project.id, number: 7 };
+  const source: CodeSource = { kind: 'pr', projectId: project.id, number: 7 };
   orch.setFileViewed({ source, file: 'a.txt', hash: 'h1' });
   orch.setHunkViewed({ source, file: 'a.txt', hash: 'hunk1', viewed: true });
   assert.deepEqual(orch.getReview(source).viewedFiles, { 'a.txt': 'h1' });
@@ -311,7 +313,7 @@ test('viewed marks are the reviewer’s own, and a force-push clears them', asyn
   // Same PR, different head: the marks were about a revision that no longer
   // exists, so showing them would mix two revisions in one view.
   const forced = stubGh(home, `cat <<'JSON'\n${prJson({ headRefOid: baseSha, baseRefOid: baseSha })}\nJSON`);
-  await withPath(forced, () => orch.listProjectPrs({ projectId: project.id, refresh: true }));
+  await withPath(forced, async () => { await orch.listProjectPrs({ projectId: project.id, refresh: true }); });
   assert.deepEqual(orch.getReview(source).viewedFiles, {});
   assert.deepEqual(orch.getReview(source).viewedHunks, {});
   await orch.stop();
@@ -324,7 +326,7 @@ test('the page is off for a project with the toggle off, and PRs are dropped wit
   const orch = makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
   const bin = stubGh(home, `cat <<'JSON'\n${prJson({ headRefOid: headSha, baseRefOid: baseSha })}\nJSON`);
-  await withPath(bin, () => orch.listProjectPrs({ projectId: project.id }));
+  await withPath(bin, async () => { await orch.listProjectPrs({ projectId: project.id }); });
   assert.equal(orch.prRow(project.id, 7) != null, true);
 
   const off = orch.updateProject(project.id, { githubPrsEnabled: false });

@@ -19,7 +19,7 @@
 import v8 from 'node:v8';
 
 const MB = 1024 * 1024;
-const mb = (bytes) => Math.round(bytes / MB);
+const mb = (bytes: number) => Math.round(bytes / MB);
 
 const PRESSURE_FLOOR = 0.5;
 const BAND = 0.1;
@@ -35,7 +35,30 @@ const BAND = 0.1;
 // rss and external are on the line for the growth this ratio can't see at all:
 // Node backs a string over ~1 MB with external memory, so a heap of megabyte
 // strings can push rss past 500 MB while heapUsed sits at 7 MB (also measured).
-export function readMemory({ memoryUsage = process.memoryUsage, heapStatistics = v8.getHeapStatistics } = {}) {
+// One reading of this process's memory. The two sources are parameters so a
+// test can drive the bands without allocating its way there.
+export type MemoryReading = {
+  rss: number;
+  heapUsed: number;
+  heapTotal: number;
+  external: number;
+  limit: number;
+  ratio: number;
+};
+
+export type MemoryLogOptions = {
+  memoryUsage?: () => Pick<NodeJS.MemoryUsage, 'rss' | 'heapUsed' | 'heapTotal' | 'external'>;
+  heapStatistics?: () => Pick<v8.HeapInfo, 'heap_size_limit'>;
+  pid?: number;
+  name?: string;
+  intervalMs?: number;
+  pollMs?: number;
+  now?: () => number;
+};
+
+export function readMemory(
+  { memoryUsage = process.memoryUsage, heapStatistics = v8.getHeapStatistics }: MemoryLogOptions = {},
+): MemoryReading {
   const m = memoryUsage();
   const limit = heapStatistics().heap_size_limit;
   return {
@@ -48,7 +71,11 @@ export function readMemory({ memoryUsage = process.memoryUsage, heapStatistics =
   };
 }
 
-export function formatMemory(tag, mem, { pid = process.pid, name = 'orchestrator-server' } = {}) {
+export function formatMemory(
+  tag: string,
+  mem: MemoryReading,
+  { pid = process.pid, name = 'orchestrator-server' }: MemoryLogOptions = {},
+): string {
   return (
     `[${name}] mem ${tag} pid=${pid} rss=${mb(mem.rss)}M heapUsed=${mb(mem.heapUsed)}M ` +
     `heapTotal=${mb(mem.heapTotal)}M external=${mb(mem.external)}M ` +
@@ -57,19 +84,19 @@ export function formatMemory(tag, mem, { pid = process.pid, name = 'orchestrator
 }
 
 // Writes one line now (tag 'start') and thereafter on the cadences above.
-// Returns { log, poll, stop }: `log(tag)` forces a line (bin/server.js uses it
+// Returns { log, poll, stop }: `log(tag)` forces a line (bin/server.ts uses it
 // for the last word on SIGTERM), `poll()` is what the timer calls — exposed so
 // tests can drive the cadence without waiting on real time.
-export function startMemoryLog(write, opts = {}) {
+export function startMemoryLog(write: (line: string) => void, opts: MemoryLogOptions = {}) {
   const { intervalMs = 60_000, pollMs = 5_000, now = Date.now } = opts;
   let lastWrite = -Infinity;
   let band = 0;
 
-  const emit = (tag, mem) => {
+  const emit = (tag: string, mem: MemoryReading) => {
     lastWrite = now();
     write(formatMemory(tag, mem, opts));
   };
-  const log = (tag) => emit(tag, readMemory(opts));
+  const log = (tag: string) => emit(tag, readMemory(opts));
 
   const poll = () => {
     const mem = readMemory(opts);

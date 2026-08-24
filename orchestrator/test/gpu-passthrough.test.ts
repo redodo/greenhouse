@@ -1,4 +1,4 @@
-// GPU passthrough (Configuration -> Agent settings, settings.js's gpuDevices):
+// GPU passthrough (Configuration -> Agent settings, settings.ts's gpuDevices):
 // the `--device` values a host wants its GPU handed over as, applied to the two
 // containers a human's own work runs in — a request's agent container and a Live
 // Revision. These pin the parsing (one field, several devices) and that both
@@ -17,11 +17,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 const ctl = {
-  argv: [],
+  argv: [] as string[][],
   reset() {
     this.argv = [];
   },
-  call(verb) {
+  call(verb: string) {
     return this.argv.find((a) => a[0] === verb);
   },
 };
@@ -29,7 +29,7 @@ const ctl = {
 const podmanUrl = new URL('../src/podman.ts', import.meta.url).href;
 mock.module(podmanUrl, {
   namedExports: {
-    run: async (args) => {
+    run: async (args: string[]) => {
       ctl.argv.push(args);
       return { code: 0, out: '', err: '' };
     },
@@ -56,7 +56,7 @@ mock.module(podmanUrl, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(settings = {}) {
+function makeOrch(settings: any = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-gpu-test-'));
   const settingsFile = path.join(home, 'settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify(settings));
@@ -77,7 +77,7 @@ function makeOrch(settings = {}) {
   return orch;
 }
 
-function seedTask(orch) {
+function seedTask(orch: InstanceType<typeof Orchestrator>) {
   const id = 'gpu00001';
   const t = Date.now();
   orch.db
@@ -91,13 +91,13 @@ function seedTask(orch) {
       '00000000-0000-4000-8000-000000000000',
       null, path.join(orch.config.tasksRoot, id), t, t,
     );
-  return orch.getTask(id);
+  return orch.requireTask(id);
 }
 
 // A repo whose revision has a Live Revision, so launching one gets to `run`.
 function repoWithLiveRevision() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-gpu-repo-'));
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 't@example.com');
   git('config', 'user.name', 'T');
@@ -112,8 +112,8 @@ function repoWithLiveRevision() {
 }
 
 // Every value the argv asks for as a `--device`.
-function devices(argv) {
-  return argv.filter((a, i) => argv[i - 1] === '--device');
+function devices(argv: string[]) {
+  return argv.filter((_a, i) => argv[i - 1] === '--device');
 }
 
 test('one field holds several devices, however the human separated them', () => {
@@ -138,7 +138,7 @@ test('no GPU is the default, and asks for no flag at all', async () => {
   const task = seedTask(orch);
   ctl.reset();
   await orch.ensureContainer(task);
-  assert.deepEqual(devices(ctl.call('run')), []);
+  assert.deepEqual(devices(ctl.call('run')!), []);
 });
 
 test('an agent container is created with the passed-through GPU', async () => {
@@ -148,7 +148,7 @@ test('an agent container is created with the passed-through GPU', async () => {
 
   await orch.ensureContainer(task);
 
-  assert.deepEqual(devices(ctl.call('run')), ['nvidia.com/gpu=all']);
+  assert.deepEqual(devices(ctl.call('run')!), ['nvidia.com/gpu=all']);
 });
 
 test('a Live Revision gets the same GPU, beside the /dev/fuse it always has', async () => {
@@ -164,8 +164,8 @@ test('a Live Revision gets the same GPU, beside the /dev/fuse it always has', as
 
   await orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha });
 
-  assert.deepEqual(devices(ctl.call('run')), ['/dev/fuse', '/dev/dri']);
+  assert.deepEqual(devices(ctl.call('run')!), ['/dev/fuse', '/dev/dri']);
   // Still unprivileged: a GPU is a device, not a reason to widen the sandbox.
-  assert.ok(!ctl.call('run').includes('--privileged'));
+  assert.ok(!ctl.call('run')!.includes('--privileged'));
   await orch.stop().catch(() => {});
 });
