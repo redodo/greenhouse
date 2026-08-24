@@ -787,6 +787,9 @@ declare global {
       // the reason when nothing opened.
       openProjectFolder(projectId: string): Promise<boolean>;
       openTerminal(taskId: string): Promise<boolean>;
+      // A shell in the project's repo directory. Rejects with the reason when
+      // no terminal opened.
+      openProjectTerminal(projectId: string): Promise<boolean>;
       openInEditor(source: LspSource, filePath: string, line?: number | null): Promise<boolean>;
       defaultTerminalCommand(): Promise<string>;
       narrationStatus(voiceId?: string): Promise<NarrationStatus>;

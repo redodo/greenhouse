@@ -41,6 +41,7 @@ import {
   PlayIcon,
   PlusIcon,
   PullRequestIcon,
+  TerminalIcon,
   TrashIcon,
   UnabandonIcon,
 } from './icons';
@@ -322,6 +323,7 @@ function projectMenuItems(
   p: Project,
   freeze: FreezeTargets,
   openFolder: (projectId: string) => void,
+  openTerminal: (projectId: string) => void,
   configure: (projectId: string) => void,
   ask: (projectId: string) => void,
 ): ContextMenuItem[] {
@@ -348,6 +350,12 @@ function projectMenuItems(
       onClick: () => window.api.openProjectWindow(p.id, p.name),
     },
     { title: 'Open folder', icon: <FolderIcon />, accel: 'f', onClick: () => openFolder(p.id) },
+    {
+      title: 'Open in terminal',
+      icon: <TerminalIcon />,
+      accel: 't',
+      onClick: () => openTerminal(p.id),
+    },
     { title: 'Configure…', icon: <GearIcon />, accel: 'c', onClick: () => configure(p.id) },
     { title: 'Delete project…', icon: <TrashIcon />, accel: 'd', danger: true, onClick: () => ask(p.id) },
   );
@@ -1266,6 +1274,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     },
     [failure.report],
   );
+  // …and the same directory handed to the human's terminal emulator instead of
+  // their file manager, which is the emulator Configuration already holds for
+  // opening a shell in a request's container. What can go wrong is the same
+  // moved repo, plus a template naming an emulator that isn't installed, and it
+  // goes to the same place for the same reason.
+  const openProjectTerminal = useCallback(
+    (projectId: string) => {
+      window.api.openProjectTerminal(projectId).catch((e) => failure.report('Opening the terminal', e));
+    },
+    [failure.report],
+  );
   // The dialog stays up if the call fails, saying why — from the sidebar there
   // is no request pane to carry the error instead.
   const runRowConfirm = async (): Promise<void> => {
@@ -2058,6 +2077,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
             projects[projectMenu.projectId],
             freezeTargets.get(projectMenu.projectId) ?? NO_FREEZE_TARGETS,
             openProjectFolder,
+            openProjectTerminal,
             setProjectSettingsFor,
             askProjectConfirm,
           )}

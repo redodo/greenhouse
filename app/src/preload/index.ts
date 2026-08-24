@@ -158,6 +158,11 @@ const api = {
     ipcRenderer.invoke('open-project-folder', projectId) as Promise<boolean>,
   // Open a shell in a request's container in the human's terminal emulator.
   openTerminal: (taskId: string) => ipcRenderer.invoke('open-terminal', taskId) as Promise<boolean>,
+  // …and one sitting in a project's repo directory, in that same emulator (nav
+  // rail project menu → Open in terminal). Named by project, like the folder
+  // above: the directory is the orchestrator's to resolve.
+  openProjectTerminal: (projectId: string) =>
+    ipcRenderer.invoke('open-project-terminal', projectId) as Promise<boolean>,
   // Open one file of a code surface's tree — a request's clone, a PR head, the
   // Codebase tab's revision — in the human's editor, at `line` where there is
   // one. The path behind it is the orchestrator's to resolve (sourceFilePath).

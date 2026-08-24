@@ -1051,6 +1051,27 @@ export function NewWindowIcon(): React.ReactElement {
   );
 }
 
+// Open in terminal: a window with a prompt in it — the picture every terminal
+// emulator uses for itself, and the one the human asked for. The frame is the
+// same rounded rectangle NewWindowIcon draws above, which is what pairs the two
+// items: one opens this app in another window, the other opens a shell in one.
+//
+// The chevron and the underscore sit on the frame's left half and lower right
+// the way a prompt and its cursor really fall, rather than being centred: at
+// 15px that asymmetry is most of what says "a prompt" instead of "a shape in a
+// box". Both are strokes at the column's own weight, so the glyph stays as light
+// as its neighbours — the reference picture is a filled one, drawn for a size
+// where solid marks still read.
+export function TerminalIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <rect x="2.7" y="4.5" width="18.6" height="15" rx="2.3" />
+      <path d="m6.7 9.4 3.2 3-3.2 3" />
+      <path d="M12.6 15.4h4.7" />
+    </MenuIcon>
+  );
+}
+
 // The unread flag, in both directions. One envelope in two states, so the pair
 // reads as one thing being turned over: Mark as read shows the opened one, Mark
 // as unread the sealed one under a dot, each of them the state the item would

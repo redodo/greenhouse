@@ -10,9 +10,10 @@
 #
 # Writes <out>-menu.png (the open menu), <out>-folder-failed.png (Open folder
 # with nothing to open it) and <out>.gif: `f` hands the project's repo to the OS
-# file manager and says so when that fails, `c` opens the settings of the project
-# that was right-clicked rather than the open one, and `d` asks before the
-# project and its requests go. Needs ffmpeg for the gif.
+# file manager and says so when that fails, `t` hands the same directory to the
+# human's terminal emulator (and says so when that isn't installed), `c` opens
+# the settings of the project that was right-clicked rather than the open one,
+# and `d` asks before the project and its requests go. Needs ffmpeg for the gif.
 #
 # Usage: scripts/screenshot-project-menu.sh [outdir/prefix] [light|dark]
 set -euo pipefail
@@ -118,6 +119,36 @@ await run(async (page) => {
   await page.evalJs(`window.__folderFails = false`);
   await page.wait(600);
 
+  // t — Open in terminal, the same directory handed to the emulator instead. Its
+  // window is the OS's too, so the app shows the menu closing…
+  await openMenu('Greenhouse');
+  await say('t — Open in terminal');
+  await page.wait(600);
+  await page.press('t', 'KeyT', 84);
+  await page.waitFor(`!document.querySelector('.ctx-menu-pop')`, { what: 'the menu to close' });
+  console.log('terminal for:', await page.evalJs(`JSON.stringify(window.__terminalCalls)`));
+  await say('…a shell, in the project’s repo');
+  await page.wait(1200);
+
+  // …and the reason when the configured emulator isn't installed, which is this
+  // item's own way of failing, in the same card Open folder's reason lands in.
+  await page.evalJs(`window.__terminalFails = true`);
+  await say('t again, with no emulator installed');
+  await page.wait(500);
+  await openMenu('Greenhouse');
+  await page.press('t', 'KeyT', 84);
+  await page.waitFor(`!!document.querySelector('.banner.action-error')`, { what: 'the failure report' });
+  await page.wait(400);
+  console.log('reports:', await page.evalJs(`document.querySelector('.banner.action-error').textContent`));
+  await page.shot(`${process.env.OUT}-terminal-failed.png`, {
+    clip: { x: 0, y: 0, width: 900, height: 340, scale: 2 },
+  });
+  await page.wait(1600);
+  await page.clickSel('.banner.action-error .banner-link');
+  await page.waitFor(`!document.querySelector('.banner.action-error')`, { what: 'the report to be dismissed' });
+  await page.evalJs(`window.__terminalFails = false`);
+  await page.wait(600);
+
   await openMenu('Greenhouse');
   // c — Configure…, on the project that was right-clicked. 'c' opens the
   // app-level Configuration everywhere else, so this is also the check that the
@@ -158,7 +189,10 @@ await run(async (page) => {
   await cast.stop();
   const frames = cast.resample(process.env.FRAMEDIR, 100);
   console.log(`captured ${cast.frames.length} screencast frames → ${frames} at 10fps`);
-  console.log(`wrote ${process.env.OUT}-menu.png and ${process.env.OUT}-folder-failed.png`);
+  console.log(
+    `wrote ${process.env.OUT}-menu.png, ${process.env.OUT}-folder-failed.png` +
+      ` and ${process.env.OUT}-terminal-failed.png`,
+  );
 });
 EOF
 

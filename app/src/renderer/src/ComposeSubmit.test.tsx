@@ -59,6 +59,11 @@ function installApi(extra: Record<string, unknown> = {}): Record<string, any> {
     getReview: vi.fn().mockResolvedValue(makeReviewOf([makeFile()])),
     getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
     listSideQuestions: vi.fn().mockResolvedValue([]),
+    // A draft pane asks for its base branches on a 200ms delay, which outlives
+    // the test that mounted it: without a list here the proxy's blanket
+    // `undefined` lands in the branch filter and throws into whichever file is
+    // running by then, as an unhandled error attributed to the wrong test.
+    listBranches: vi.fn().mockResolvedValue([]),
     onEvent: vi.fn().mockReturnValue(() => {}),
     ...extra,
   };

@@ -12,9 +12,10 @@
 // broadcast, the way harness-request-list.tsx keeps the unread flag live, so a
 // capture of the menu being used is a recording rather than posed states.
 //
-// The one item whose effect is outside the app is Open folder, which hands the
-// repo to the OS file manager: see `openProjectFolder` below for what a capture
-// of it can honestly show.
+// The two items whose effect is outside the app are Open folder and Open in
+// terminal, which hand the same repo directory to the OS file manager and to the
+// human's terminal emulator: see `openProjectFolder` and `openProjectTerminal`
+// below for what a capture of them can honestly show.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/renderer/src/App';
@@ -125,6 +126,20 @@ installStubApi({
     if (w.__folderFails) {
       throw new Error(
         "Error invoking remote method 'open-project-folder': Error: cannot locate a git repo at or above /home/jane/src/greenhouse/.git",
+      );
+    }
+    return true;
+  },
+  // Open in terminal opens the human's emulator on that same directory, which is
+  // just as much a window of its own, so it is stubbed the same way — with the
+  // failure it can hit that the file manager can't: the emulator named by the
+  // `terminalCommand` setting isn't installed.
+  openProjectTerminal: async (projectId: string) => {
+    const w = window as unknown as { __terminalFails?: boolean; __terminalCalls?: string[] };
+    (w.__terminalCalls ??= []).push(projectId);
+    if (w.__terminalFails) {
+      throw new Error(
+        "Error invoking remote method 'open-project-terminal': Error: could not launch `x-terminal-emulator`: not found",
       );
     }
     return true;

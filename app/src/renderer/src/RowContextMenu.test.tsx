@@ -46,6 +46,7 @@ function installApi(tasks: Task[]) {
   const openTaskWindow = vi.fn();
   const openProjectWindow = vi.fn();
   const openProjectFolder = vi.fn().mockResolvedValue(true);
+  const openProjectTerminal = vi.fn().mockResolvedValue(true);
   const api: Record<string, (...a: any[]) => any> = {
     listTasks: vi.fn().mockResolvedValue(tasks),
     listProjects: vi.fn().mockResolvedValue(PROJECTS),
@@ -63,6 +64,7 @@ function installApi(tasks: Task[]) {
     openTaskWindow,
     openProjectWindow,
     openProjectFolder,
+    openProjectTerminal,
     onEvent: vi.fn().mockImplementation(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
@@ -83,6 +85,7 @@ function installApi(tasks: Task[]) {
     openTaskWindow,
     openProjectWindow,
     openProjectFolder,
+    openProjectTerminal,
   };
 }
 
@@ -288,8 +291,8 @@ describe('request row context menu', () => {
     expect(glyphs()).toEqual(Array(4).fill('1:1:true'));
     fireEvent.keyDown(window, { key: 'Escape' });
 
-    await rightClickProject('Project One'); // Pause, the popout, the folder, Configure, Delete
-    expect(glyphs()).toEqual(Array(5).fill('1:1:true'));
+    await rightClickProject('Project One'); // Pause, popout, folder, terminal, Configure, Delete
+    expect(glyphs()).toEqual(Array(6).fill('1:1:true'));
   });
 
   it('closes on Escape without touching the request', async () => {
@@ -458,6 +461,7 @@ describe('request row context menu', () => {
     expect(items.map((i) => i.textContent)).toEqual([
       'Open in new window',
       'Open folder',
+      'Open in terminal',
       'Configure…',
       'Delete project…',
     ]);
@@ -484,6 +488,45 @@ describe('request row context menu', () => {
     });
     expect(openProjectFolder).toHaveBeenCalledWith('p2');
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  // The same directory, handed to the emulator instead of the file manager. The
+  // project it means is the right-clicked one here too, and 't' is the letter
+  // that reaches it.
+  it('opens a terminal in the folder of the project that was right-clicked', async () => {
+    const { openProjectTerminal } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await rightClickProject('Project Two');
+    const item = screen.getByRole('menuitem', { name: 'Open in terminal' });
+    expect(item.querySelector('.mm-accel')?.textContent).toBe('t');
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 't' });
+    });
+    expect(openProjectTerminal).toHaveBeenCalledWith('p2');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  // An emulator that isn't installed is this item's own way of failing, on top
+  // of the moved repo the folder can hit: the template naming it is the human's
+  // setting, so the reason has to reach them rather than being swallowed.
+  it('says why no terminal opened', async () => {
+    const { openProjectTerminal } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    openProjectTerminal.mockRejectedValue(
+      new Error(
+        "Error invoking remote method 'open-project-terminal': Error: could not launch `x-terminal-emulator`: not found",
+      ),
+    );
+    render(<App />);
+    await rightClickProject('Project One');
+    await act(async () => {
+      screen.getByRole('menuitem', { name: 'Open in terminal' }).click();
+    });
+    expect(await screen.findByText('Opening the terminal failed.')).toBeTruthy();
+    expect(screen.getByText('could not launch `x-terminal-emulator`: not found')).toBeTruthy();
   });
 
   // Nothing opening is the one failure the rail can't show by itself: the menu

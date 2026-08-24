@@ -30,7 +30,7 @@ import {
   widgetFile,
 } from './attachment-store';
 import { launchEditor } from './editor';
-import { defaultTerminalCommand, launchTerminal } from './terminal';
+import { defaultTerminalCommand, launchTerminal, projectShellArgv } from './terminal';
 import { isAllowedExternalUrl, previewOrigin } from './external-url';
 import {
   installNarration,
@@ -1029,13 +1029,25 @@ app.whenReady().then(async () => {
     const config = (await client!.request('getConfig', {})) as { settings: { terminalCommand?: string } };
     const template = (config.settings.terminalCommand || '').trim() || defaultTerminalCommand();
     try {
-      await launchTerminal(template, argv, () => {
+      await launchTerminal(template, ['podman', ...argv], () => {
         client?.request('endTerminal', { taskId }).catch(() => {});
       });
     } catch (e) {
       await client!.request('endTerminal', { taskId }).catch(() => {});
       throw e;
     }
+    return true;
+  });
+  // Open a shell in a project's repo directory in the same emulator (the nav
+  // rail project menu → Open in terminal). No container is involved, so there is
+  // nothing to thaw and nothing to release: which directory it is comes from the
+  // orchestrator the way open-project-folder above gets it, and the spawn is
+  // ours.
+  ipcMain.handle('open-project-terminal', async (_e, projectId: string) => {
+    const dir = (await client!.request('projectRepoDir', { projectId })) as string;
+    const config = (await client!.request('getConfig', {})) as { settings: { terminalCommand?: string } };
+    const template = (config.settings.terminalCommand || '').trim() || defaultTerminalCommand();
+    await launchTerminal(template, projectShellArgv(dir), () => {});
     return true;
   });
   // The emulator default this platform falls back to, for the Configuration
