@@ -9,12 +9,22 @@
 #
 # The stock sandbox image ships node/npm/git/python (no bun); a project adds
 # more tooling via .greenhouse/Containerfile. These defaults stay within the
-# stock toolchain so they pass out of the box.
+# stock toolchain so they pass out of the box — which is why the parse check
+# below asks node:module to strip each source's types rather than running `tsc`:
+# the orchestrator's sources are TypeScript that node runs directly, and the
+# compiler is a devDependency the sandbox has no reason to have installed.
 checks:
   - name: orchestrator parses
     run: |
-      find orchestrator/src orchestrator/bin -name '*.js' -print0 | xargs -0 -n1 node --check
-      echo "orchestrator: all modules parse"
+      node --disable-warning=ExperimentalWarning -e "
+        const { stripTypeScriptTypes } = require('node:module');
+        const { readFileSync } = require('node:fs');
+        const { execFileSync } = require('node:child_process');
+        const files = execFileSync('git', ['ls-files', 'orchestrator/src', 'orchestrator/bin', 'orchestrator/test', 'orchestrator/scripts'], { encoding: 'utf8' })
+          .split('\n').filter(f => f.endsWith('.ts') || f.endsWith('.mts'));
+        for (const f of files) stripTypeScriptTypes(readFileSync(f, 'utf8'), { mode: 'strip' });
+        console.log('orchestrator: ' + files.length + ' modules parse');
+      "
   - name: checks manifest valid
     run: |
-      node -e "import('./orchestrator/src/checks.js').then(m => { const r = m.readChecksConfig(process.cwd()); if (r.errors.length) { console.error(r.errors.join('\n')); process.exit(1); } console.log(r.checks.length + ' checks parsed'); })"
+      node -e "import('./orchestrator/src/checks.ts').then(m => { const r = m.readChecksConfig(process.cwd()); if (r.errors.length) { console.error(r.errors.join('\n')); process.exit(1); } console.log(r.checks.length + ' checks parsed'); })"

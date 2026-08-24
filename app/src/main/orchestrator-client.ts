@@ -7,7 +7,7 @@ import { resolveHomeDir } from './home-dir';
 // Spawns the orchestrator server under SYSTEM node (node:sqlite needs a newer
 // Node than Electron bundles) and bridges its newline-JSON stdio protocol into
 // request/reply promises + an 'event' EventEmitter channel.
-const SERVER = join(process.cwd(), '..', 'orchestrator', 'bin', 'server.js');
+const SERVER = join(process.cwd(), '..', 'orchestrator', 'bin', 'server.ts');
 
 // Where V8 leaves what it writes when the server dies: the fatal-error report,
 // and the .heapsnapshot if that's armed. Under the same ~/.greenhouse the rest of

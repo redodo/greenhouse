@@ -12,7 +12,7 @@ Renderer (React)  ──ipcRenderer.invoke──►  Main (Electron)
       └───── 'orchestrator:event' ─────────────┤
                                                ▼
                               orchestrator server (SYSTEM node)
-                              = ../orchestrator/bin/server.js
+                              = ../orchestrator/bin/server.ts
                                 (node:sqlite, spawns Podman per task)
 ```
 

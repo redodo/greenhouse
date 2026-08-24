@@ -5,14 +5,14 @@
   "type": "module",
   "description": "Skeleton orchestrator for the greenhouse-agent tool (design/orchestrator.md).",
   "bin": {
-    "greenhouse-demo": "bin/demo.js"
+    "greenhouse-demo": "bin/demo.ts"
   },
   "scripts": {
-    "demo": "node bin/demo.js",
+    "demo": "node bin/demo.ts",
     "test": "node --experimental-sqlite --experimental-test-module-mocks --test-concurrency=6 --test"
   },
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.18"
   },
   "dependencies": {
     "nunjucks": "^3.2.4"

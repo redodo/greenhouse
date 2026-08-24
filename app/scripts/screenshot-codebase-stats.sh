@@ -33,8 +33,8 @@ OUTBASE="${OUT%.*}"
 # Real file list + real statistics, straight from the orchestrator's modules
 # (system node: no npm deps, no sqlite, so no experimental flags needed).
 REPO_ROOT="$REPO_ROOT" node --input-type=module <<'EOF' > scripts/harness-codebase-stats.data.js
-import { listTrackedFiles } from '../orchestrator/src/git.js';
-import { countTree } from '../orchestrator/src/scc.js';
+import { listTrackedFiles } from '../orchestrator/src/git.ts';
+import { countTree } from '../orchestrator/src/scc.ts';
 const root = process.env.REPO_ROOT;
 const files = listTrackedFiles(root);
 const stats = await countTree(root, { host: true });

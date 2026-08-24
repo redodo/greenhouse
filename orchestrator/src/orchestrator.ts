@@ -1,0 +1,6661 @@
+import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { config as defaultConfig } from './config.ts';
+import { openDb } from './db.ts';
+import {
+  run, isRunning, start, stop, rm, rmWorkspace, execRepo, pause, unpause, isPaused,
+  publishedPort, execDetached, spawnPodman,
+  ensureImage, ensureProjectImage, validateProjectContainerfile, getInstalledClaudeVersion,
+} from './podman.ts';
+import { SignalWatcher } from './signals.ts';
+import { ClaudeSession } from './claude-session.ts';
+import { LspManager } from './lsp.ts';
+import { buildPrompt, buildSideQuestionPrompt, NUDGE_PROMPT, SIDE_QUESTION_NUDGE } from './prompts.ts';
+import {
+  validateToken,
+  extractToken,
+  extractUrl,
+} from './token.ts';
+import {
+  readAccounts,
+  writeAccounts,
+  newAccountId,
+  publicAccount,
+  isRunnable,
+  defaultAccountId,
+} from './accounts.ts';
+import { usageAccounts, usageForAccount } from './claude-usage.ts';
+import { fetchLatestClaudeVersion } from './claude-version.ts';
+import { readSettings, writeSettings } from './settings.ts';
+import { readChecksConfig, hasChecksConfig } from './checks.ts';
+import { modelDisplayName, FAST_MODE_MODEL, claudeModelArgs } from './model-name.ts';
+import {
+  git,
+  structuredDiff,
+  mergeability,
+  hostGitAuthor,
+  adopt,
+  mergeToBase,
+  forceApplyToBase,
+  preserveTaskRevision,
+  MergeConflictError,
+  migrateLine,
+  migrateFile,
+  commitList,
+  commitChangelog,
+  commitDiff,
+  fileLinesAtCommit,
+  materializeRevision,
+  resolveHostRepoDir,
+  resolveRef,
+  resolveBaseTip,
+  listBranches as gitListBranches,
+  readProjectContainerfile,
+  readProjectDepManifests,
+  readProjectLspServers,
+  readProjectConfigFile,
+  listTrackedFiles,
+  searchWorkingTree,
+  searchFilenames,
+  resolveCommitish,
+  listFilesAtRevision,
+  readFileAtRevision,
+  readBlobAtRevision,
+  readFileLinesAtRevision,
+  filterFilenames,
+  searchAtRevision,
+  baseRemote,
+} from './git.ts';
+import { countTree } from './scc.ts';
+import { distillCtx, distillEvent, distillLog } from './activity.ts';
+import {
+  ATTACHMENT_SCHEME,
+  extractAttachments,
+  extractPoster,
+  mountEmbeddedAttachments,
+  readActivityImage,
+  removeStoredAttachments,
+  storeActivityImage,
+  storedAttachmentNames,
+} from './attachments.ts';
+import { buildRequestIndex, excerpt } from './request-index.ts';
+import {
+  fetchPrObjects,
+  githubRepoFor,
+  ghAuthStatus,
+  listPullRequests,
+  prHeadRef,
+} from './github.ts';
+import {
+  LOCAL_CONFIG_ENTRIES,
+  localConfigDir,
+  localConfigPath,
+  projectConfigDir,
+  validateLocalConfigFile,
+} from './project-config.ts';
+import { BuildLogFeed } from './build-log.ts';
+import {
+  LIVE_REVISION_CONTAINERFILE,
+  LiveRevisionManager,
+  resolveLiveRevisionContainerfile,
+} from './live-revision.ts';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => Date.now();
+
+// CI-checks tuning (design/orchestrator.md §12): hard per-check wall-clock cap
+// (bounds a hung/interactive command), how much of each check's combined
+// stdout+stderr we keep (the tail, where failures usually are), and how often
+// a running check's partial output is persisted/broadcast for live tailing
+// (§"CI check output side sheet" below).
+// The lifecycles a task still has a live container and clone behind it in: an
+// integrated (ADOPTED/MERGED) request has neither, so anything that wants to run
+// something in the container — a checks run, the reviewer's own terminal — is
+// confined to these.
+const LIVE_CONTAINER_LIFECYCLES = ['WORKING', 'AWAITING_REVIEW', 'REBASING'];
+
+const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
+const CHECK_OUTPUT_MAX = 16 * 1024;
+const CHECK_STREAM_INTERVAL_MS = 200;
+
+// How often the live token/cost counters of a running turn are broadcast. Same
+// reasoning as a check's live output above: it's a monotonic number rendered as
+// text, and `addUsage` moves it once per assistant message — a few hundred times
+// a turn. See emitUsage.
+const USAGE_EVENT_INTERVAL_MS = 250;
+
+// How much context a Claude Code session is holding, read off one `assistant`
+// stream event: every token that message's request carried in its prompt,
+// whether it was cached or not (uncached + newly-cached + cache-read). That sum
+// *is* the prompt's length — the same number Claude Code's own /context reports
+// — so the newest main-chain message's value is the session's context size right
+// now. It goes down as well as up (a compaction shrinks the prompt), which is
+// why it's kept as a level rather than accumulated like the token counters.
+//
+// null = this event says nothing about the session's context, so leave the last
+// known value alone: a subagent (Task tool) message carries its own, much
+// smaller context (`parent_tool_use_id` set — see ClaudeSession's header) and
+// would otherwise stomp the session's, and an event with no usage at all (the
+// terminal `result`, which only brings cost) measures nothing.
+export function sessionContext(ev) {
+  if (ev.parent_tool_use_id) return null;
+  const u = ev.message?.usage || {};
+  const context =
+    (u.input_tokens || 0) +
+    (u.cache_creation_input_tokens || 0) +
+    (u.cache_read_input_tokens || 0);
+  return context > 0 ? context : null;
+}
+
+// The task-row columns that make a `task:updated` fat, and that a genuine update
+// (a commit, a lifecycle move, a mergeability recompute) almost never touches:
+// the human's request — long-form prose with code snippets in it, and on any row
+// written before a paste became a store URL, their screenshots as inline `data:`
+// URIs too, so megabytes — and the last ask_human/submit_for_review payload.
+// `emitTask` withholds each one until it actually changes; everything else about
+// the row still goes out every time. See taskUpdatePayload. (`activity_log`, the
+// third fat column, isn't here because it doesn't reach the app at all — see
+// appTaskRow.)
+const BULK_TASK_FIELDS = ['request_text', 'pending_payload'];
+
+// The one lifecycle each of those columns is *for*, past which the app has no
+// surface that reads it (see appTaskRow): a DRAFT's request text is what the draft
+// editor edits, and a CLARIFYING task's pending payload is the legacy fallback for
+// questions asked before the conversation table existed. Both hold agent- or
+// human-authored text with attachments in it, so on a real install they are the
+// two biggest columns in the table — and every launch was sending all of both.
+const APP_ROW_LIFECYCLE = { request_text: 'DRAFT', pending_payload: 'CLARIFYING' };
+
+// The request as it was filed, as one SQL expression over `task` — the single
+// definition `filedRequestText` and `listRequestRows` both read it through, so a
+// one-row read and a whole-page read can't drift apart on what "the request" is.
+const FILED_REQUEST_TEXT_SQL = `
+  COALESCE(
+    CASE WHEN task.lifecycle = 'DRAFT' THEN task.request_text
+         ELSE (SELECT body FROM message
+                WHERE message.task_id = task.id AND message.kind = 'request'
+                ORDER BY message.created_at, message.rowid LIMIT 1) END,
+    task.request_text, '')`;
+
+// Request references (resolveRequestRefs): how many candidate tokens one rendered
+// message may ask about — a bound on the work a pasted wall of shas can cost —
+// and how much of the referenced request's own text its hovercard carries.
+const REQUEST_REF_MAX = 32;
+const REQUEST_REF_EXCERPT_CHARS = 280;
+
+// How much of `claude setup-token` / `claude auth login`'s TUI output we keep
+// while scraping the login URL and the token out of it (beginTokenSetup/
+// beginLogin) — a redrawing TUI streams for as long as the human takes.
+const SETUP_OUTPUT_MAX = 256 * 1024;
+
+const tailString = (s, max) => (s.length > max ? s.slice(s.length - max) : s);
+
+// Append to a buffer that only ever gets read as its last `max` chars, dropping
+// anything older. Trimmed lazily at 2×max so a long stream pays one slice per
+// `max` chars streamed instead of one per chunk. Used wherever the orchestrator
+// reads a stream whose length it does not control — a check's output, the
+// `claude setup-token`/`claude auth login` TUIs — since holding one of those
+// whole is how the process reaches its heap cap (see podman.js's run()).
+const appendTail = (buf, chunk, max) => {
+  const next = buf + chunk;
+  return next.length > 2 * max ? next.slice(next.length - max) : next;
+};
+
+// Run one check's command inside the task container, capturing exit code +
+// output and killing it past `timeoutMs` (podman's run() has no timeout, so we
+// grab the child via onSpawn and SIGKILL it). stderr is folded into stdout
+// inside the container (`2>&1`) so `onLine` sees output in true chronological
+// order — the same interleaving a human watching a real terminal would see —
+// rather than two streams we'd otherwise have to stitch back together after
+// the fact. Never rejects.
+function execCheck(container, command, timeoutMs, onLine) {
+  return new Promise((resolve) => {
+    let timedOut = false;
+    let timer = null;
+    run(['exec', container, 'bash', '-lc', `cd /workspace/repo && (${command}) 2>&1`], {
+      // Only the tail is ever persisted or shown, and the command is arbitrary
+      // (`bun run build`, a test suite, a docker build) with a ten-minute leash:
+      // capture no more than we keep, or a chatty check takes the orchestrator's
+      // heap with it.
+      maxOut: CHECK_OUTPUT_MAX,
+      onSpawn: (p) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          try {
+            p.kill('SIGKILL');
+          } catch {
+            /* already gone */
+          }
+        }, timeoutMs);
+      },
+      onLine,
+    }).then((res) => {
+      if (timer) clearTimeout(timer);
+      resolve({ ...res, timedOut });
+    });
+  });
+}
+
+// How much of a task's activity log (activity.jsonl, one distilled item per
+// line, appended for the whole life of the task — and of a turn's raw
+// stream-json log, which is every event Claude Code emitted) is read back for
+// the activity feed. These files grow with how much the agent does, so reading
+// one whole (then handing it to the renderer, or snapshotting it into the DB on
+// adopt/merge) grows with it; the feed is a "what is it doing" tail anyway.
+const ACTIVITY_TAIL_BYTES = 4 * 1024 * 1024;
+
+// The last `maxBytes` of a file, as utf8, dropping a leading partial line when
+// the file was longer than that (so the caller only ever sees whole lines).
+// Throws like readFileSync when the file isn't there.
+function readFileTail(filePath, maxBytes) {
+  const size = fs.statSync(filePath).size;
+  if (size <= maxBytes) return fs.readFileSync(filePath, 'utf8');
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(maxBytes);
+    fs.readSync(fd, buf, 0, maxBytes, size - maxBytes);
+    const text = buf.toString('utf8');
+    const nl = text.indexOf('\n');
+    return nl < 0 ? '' : text.slice(nl + 1);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// Claude Code's own configured model, read from the host's `claude` settings
+// (not the Configuration-modal's `settings.js`, which is this app's separate
+// per-project default) — used as the last-resort fallback so a task's model
+// is never left null when nothing else specifies one.
+function readClaudeDefaultModel() {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/settings.json'), 'utf8'));
+    return s.model || null;
+  } catch {
+    return null;
+  }
+}
+
+// A composed request text carries its attachments as a *trailing* block of
+// Markdown lines — a pasted screenshot as an image, a dropped file as a link to
+// the attachments store — which the compose form splits back off when it reopens
+// a draft (app/src/renderer/src/attachments.tsx's withAttachments /
+// splitAttachments). This is the one shape of that convention this side needs to
+// know: a block appended to a draft goes *before* it, or those lines stop being
+// trailing and the form shows them as raw Markdown instead of as thumbnails.
+const ATTACHMENT_LINE = /^(?:!\[screenshot\]\(.+\)|\[[^\]]+\]\((?:data:[^)]+|attachment:\/\/[^)]+)\))$/;
+
+// `existing` request text with `block` added after its body, keeping any
+// attachment block last. Exported for its own test.
+export function appendToRequestText(existing, block) {
+  const lines = String(existing ?? '').replace(/\n+$/, '').split('\n');
+  let end = lines.length;
+  while (end > 0 && ATTACHMENT_LINE.test(lines[end - 1])) end--;
+  const body = lines.slice(0, end).join('\n').trim();
+  const attachments = lines.slice(end);
+  const out = body ? [body, '', block] : [block];
+  if (attachments.length) out.push('', ...attachments);
+  return `${out.join('\n')}\n`;
+}
+
+// Two persisted context_dirs columns (JSON arrays, or null before anything was
+// written) holding the same dirs in the same order — how pruneEmptyDrafts tells
+// a draft still carrying its project's inherited defaults from one the human
+// edited the dirs of.
+function sameDirs(a, b) {
+  const parse = (raw) => {
+    try {
+      const arr = JSON.parse(raw || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  };
+  const [x, y] = [parse(a), parse(b)];
+  return x.length === y.length && x.every((d, i) => d === y[i]);
+}
+
+// Which field of each signal type may carry image attachments (mcp-contract.md
+// §7) — copied out of the container into the attachments store in applySignal,
+// before the payload is stored. All are Markdown-image text fields except the
+// last two, which are bare srcs handled separately.
+const ATTACHMENT_FIELDS = {
+  ask_human: 'context',
+  submit_for_review: 'reply',
+  reply_to_comment: 'text',
+  dispute_comment: 'reasoning',
+  answer_side_question: 'answer',
+  add_comment: 'body',
+  serve_preview: 'poster', // a bare screenshot src (live-preview.md)
+};
+
+// Every column that can name a file in the attachments store, and how to reach
+// one request's own rows in it — what `reclaimAttachments` reads twice over:
+// once against the request being deleted, to learn which files it referenced,
+// and once against everything left, to find which of those nothing references
+// any more. Deleting a request is the only thing that reclaims from the store,
+// so a column missing here means a leaked file, and a column listed that holds
+// something else entirely just never matches the `attachment://` shape.
+const ATTACHMENT_REF_COLUMNS = [
+  ['task', 'request_text', 'id=?'],
+  ['task', 'pending_payload', 'id=?'],
+  ['message', 'body', 'task_id=?'],
+  ['message', 'payload', 'task_id=?'],
+  ['comment', 'body', 'thread_id IN (SELECT id FROM thread WHERE task_id=?)'],
+  ['side_message', 'body', 'question_id IN (SELECT id FROM side_question WHERE task_id=?)'],
+  ['turn', 'prompt', 'task_id=?'],
+  ['signal', 'payload', 'task_id=?'],
+  ['preview', 'poster', 'task_id=?'],
+  ['task_suggestion', 'request_text', 'task_id=?'],
+];
+
+// The tools that end a turn (mcp-contract.md §2), and which of them each kind
+// of turn may end with. A `side_question` turn explains a piece of code — it
+// must not be able to submit the branch for review or park the task on a
+// clarification — and no other kind of turn has an open question to answer.
+// The in-container MCP server refuses a mismatched call up front so the agent
+// can fix it inside the turn (mcp-contract.md §3); applySignal enforces the
+// same table on arrival, which is the part that actually holds. Non-terminal
+// tools are unconstrained, and so is a turn reason not listed here.
+const TERMINAL_TOOLS = new Set(['ask_human', 'submit_for_review', 'answer_side_question']);
+const WORK_TURN_TERMINALS = new Set(['ask_human', 'submit_for_review']);
+const TURN_TERMINAL_TOOLS = {
+  initial: WORK_TURN_TERMINALS,
+  clarify_answers: WORK_TURN_TERMINALS,
+  review_batch: WORK_TURN_TERMINALS,
+  rebase: WORK_TURN_TERMINALS,
+  side_question: new Set(['answer_side_question']),
+};
+
+// How long a terminal signal (ask_human/submit_for_review) lets the `claude`
+// process exit on its own before applySignal interrupts it, and — separately —
+// the grace shutdown/stale-process cleanup gives a process to die before
+// SIGKILL. See the kill site for why the terminal interrupt is SIGINT.
+const TERMINAL_SIGNAL_GRACE_MS = 5000;
+
+// The soonest after boot a container idle-stop may fire (resumeContainerIdleStops).
+// Most of a restart's containers are already past their timeout, so without a
+// floor the sweep would race reconcile()/tick() thawing the ones with a turn to
+// replay — this just lets start() settle first; nothing depends on the exact value.
+const BOOT_IDLE_STOP_GRACE_MS = 15_000;
+
+// Codebase tab's file viewer refuses to load anything bigger than this —
+// keeps a stray binary/log file from freezing the renderer on hljs/DOM work.
+const MAX_CODEBASE_FILE_SIZE = 2 * 1024 * 1024;
+
+// An image a Markdown doc in the repo embeds (readCodebaseImage) travels to the
+// renderer base64-inlined in one stdio reply, so it gets its own, tighter cap
+// than a text file — a doc's diagram is kilobytes, and anything much larger is
+// not something to widen the event pipe for. Which extensions count as an image
+// mirrors attachments.js's EXT_MIME (the agent-attachment path) and main's
+// ATTACHMENT_MIME: same set, so a `.svg` diagram renders wherever it appears.
+const MAX_CODEBASE_IMAGE_SIZE = 4 * 1024 * 1024;
+const CODEBASE_IMAGE_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+};
+
+// Cap on ripgrep hits returned to the Codebase tab's search — enough to be
+// useful, small enough to keep the stdio reply and the rendered list bounded.
+const MAX_SEARCH_RESULTS = 500;
+// Cap on filename matches shown above the content hits — the tracked-file list
+// is finite, but a one-character query can still match most of it.
+const MAX_FILENAME_RESULTS = 50;
+
+// Sentinel the Codebase tab uses for "the live working tree" (its default) as
+// opposed to a committed revision — treated the same as a null/absent revision.
+const WORKTREE_REV = '@worktree';
+
+// How long a project's committed `.greenhouse/lsp.json` registry is reused
+// before being re-read from git — see projectLspConfig for why it's cached at all.
+const PROJECT_LSP_TTL_MS = 10_000;
+
+// How much of an image build's log is kept, so a caller that joins a build
+// already in flight opens on output rather than on the next line to arrive
+// (projectImageFor's thunk, and the tail a task's own build carries to the
+// conversation — appendImageBuildLog). A tail: the interesting part of a build
+// log is its end, and the UI showing it is a scrollback box, not an archive.
+const PROJECT_IMAGE_LOG_LINES = 400;
+// How often that tail goes out as a `task:image_build` event while a task's
+// container image builds. A build prints far more lines than anyone can read (an
+// `npm install` alone is thousands), so they're coalesced into one snapshot per
+// interval — the same reason emitUsage throttles the token counters.
+const IMAGE_BUILD_EVENT_INTERVAL_MS = 300;
+
+// How many pull requests one `gh pr list` page holds. A list is a picker, not an
+// archive — "Load more" asks for a bigger page rather than silently truncating.
+const PR_PAGE_SIZE = 50;
+
+// One of a review's two viewed-mark maps, off whichever row that source keeps its
+// local reading state on. Parsing (and tolerating a corrupt column) is the same
+// either way, so only the *storage* is per kind — that's `readMarks` below.
+function viewedMarks(src, column) {
+  try {
+    const parsed = JSON.parse(src.readMarks(column) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+// The kinds of thing a review can be *of*, and how each one answers the five
+// questions a read asks. One entry per kind, and the only place any of them is
+// spelled out — see Orchestrator#resolveReviewSource for why this is a table of
+// bound behaviour rather than a tagged struct every caller re-switches on.
+//
+// Each entry validates its own source and throws if it can't be resolved (no such
+// task, a PR nobody has listed), so a bad source fails at resolve time rather than
+// halfway through a read.
+const REVIEW_SOURCE_KINDS = {
+  task(orch, s) {
+    const task = orch.getTask(s.taskId);
+    if (!task) throw new Error('no such task');
+    return {
+      kind: 'task',
+      key: `task:${task.id}`,
+      projectId: task.project_id,
+      task,
+      // The live clone normally, the recorded refs once adopted (see taskReviewRefs).
+      refs: () => orch.taskReviewRefs(task),
+      treeDir: () => orch.taskRepoDir(task),
+      lsp: () => orch.taskLspSource(task),
+      review: () => orch.taskReview(task),
+      // Viewed marks live on the task row, and moving them is what a review reload
+      // is waiting on — hence the event.
+      readMarks: (column) => task[column],
+      writeMarks: (column, json) => {
+        orch.updateTask(task.id, { [column]: json });
+        orch.emit('thread:updated', { taskId: task.id }); // ReviewView reloads on this
+      },
+    };
+  },
+  pr(orch, s) {
+    const project = orch.getProject(s.projectId);
+    if (!project) throw new Error('no such project');
+    const number = Number(s.number);
+    if (!Number.isFinite(number)) throw new Error('a pull request number is required');
+    const pr = orch.knownPr(project.id, number);
+    if (!pr) throw new Error(`pull request #${number} has not been listed yet`);
+    return {
+      kind: 'pr',
+      key: `pr:${project.id}:${number}`,
+      projectId: project.id,
+      pr,
+      number,
+      refs: () => orch.prReviewRefs(project, pr),
+      treeDir: () => orch.materializePrRevision(project, pr),
+      lsp: () => orch.prLspSource(project, pr),
+      review: () => orch.prReview(project, pr),
+      readMarks: (column) => orch.prRow(project.id, number)?.[column],
+      // Keyed to the head the marks were taken against, so a force-push resets them
+      // rather than showing ticks for a revision that no longer exists. No event:
+      // nothing else is watching a PR, and its list refresh is the human's own.
+      writeMarks: (column, json) => {
+        orch.db
+          .prepare(`UPDATE github_pr SET ${column}=?, head_oid=?, updated_at=? WHERE id=?`)
+          .run(json, pr.headRefOid ?? null, now(), `${project.id}:${number}`);
+      },
+    };
+  },
+};
+
+// Where each kind of code surface's tree sits on disk, for the one thing that
+// wants the path itself rather than the bytes: "Open in editor" (see
+// Orchestrator#sourceFilePath). The two review sources answer with the treeDir
+// they already resolve; the Codebase tab is the human's own repo, and a revision
+// picked there is materialized the same way that tab's language server
+// materializes it — so every surface that renders code has a real path to hand
+// over.
+const SOURCE_TREE_DIRS = {
+  task: (orch, s) => orch.resolveReviewSource(s).treeDir(),
+  pr: (orch, s) => orch.resolveReviewSource(s).treeDir(),
+  codebase: (orch, s) => {
+    const project = orch.getProject(s.projectId);
+    if (!project) throw new Error('no such project');
+    const rev = orch.resolveCodebaseRev(project, s.revision);
+    return rev ? orch.materializeCodebaseRevision(project, rev) : resolveHostRepoDir(project.host_gitdir);
+  },
+};
+
+// The kinds of thing a Live Revision can be *of* (design/live-revision-spike.md
+// §5.1), and how each one names the revision it would build. The same
+// one-entry-per-kind table as REVIEW_SOURCE_KINDS above, and for the same reason —
+// but a wider union: a Live Revision is offered on the Codebase tab too, which is
+// a tree rather than a review.
+//
+// Each entry answers with a `sha` and the repository holding it, which is all the
+// launcher needs: the build context is that revision's whole tree
+// (live-revision.js's stageLiveRevisionContext) and the Containerfile is read at
+// that same revision. An entry returns `{ reason }` instead when there is nothing
+// to launch yet — the button stays visible and disabled, saying that (§5.1).
+const LIVE_REVISION_SOURCE_KINDS = {
+  task(orch, s) {
+    const task = orch.getTask(s.taskId);
+    if (!task) throw new Error('no such task');
+    const sha = task.adopted_sha || task.head_commit;
+    if (!sha) return { key: `task:${task.id}`, projectId: task.project_id, reason: 'this request has no commit yet' };
+    // The clone while there is one, the host repo once the request is integrated
+    // and its workspace has been reclaimed — the same fallback taskRepoDir makes,
+    // and what lets an adopted request still be launched.
+    const clone = orch.cloneRepoDir(task);
+    const repoDir =
+      !['ADOPTED', 'MERGED'].includes(task.lifecycle) && fs.existsSync(clone)
+        ? clone
+        : orch.hostRepoDir(task);
+    return { key: `task:${task.id}`, label: task.title || task.id, projectId: task.project_id, repoDir, sha };
+  },
+  codebase(orch, s) {
+    const project = orch.getProject(s.projectId);
+    if (!project) throw new Error('no such project');
+    const key = `codebase:${project.id}`;
+    // Decision 3 (§2.3): the tab's default is the working tree, which is a tree
+    // rather than a revision — so a Live Revision of it would be of something
+    // nobody can name, reproduce or share. Pick a revision first.
+    if (!s.revision) return { key, projectId: project.id, reason: 'pick a revision to launch one of' };
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    const sha = resolveCommitish(repoDir, s.revision);
+    if (!sha) return { key, projectId: project.id, reason: `no such revision: ${s.revision}` };
+    return { key: `${key}:${sha}`, label: s.revision, projectId: project.id, repoDir, sha };
+  },
+  pr(orch, s) {
+    const project = orch.getProject(s.projectId);
+    if (!project) throw new Error('no such project');
+    const number = Number(s.number);
+    const pr = orch.knownPr(project.id, number);
+    if (!pr) throw new Error(`pull request #${number} has not been listed yet`);
+    const key = `pr:${project.id}:${number}`;
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    // Fetches the PR's objects into the human's own repo if they aren't there yet
+    // (refs/greenhouse/pr/<n>), exactly as opening its diff does.
+    orch.ensurePrObjects(project, repoDir, pr);
+    const sha = resolveCommitish(repoDir, pr.headRefOid || prHeadRef(number));
+    if (!sha) return { key, projectId: project.id, reason: `#${number}'s head is not in the repo` };
+    // The PR's HEAD, deliberately — unlike its `.greenhouse/` config, which the
+    // review reads from the base tip so that *browsing* a PR runs nothing of the
+    // author's. Launching is the explicit act, and it rests on trusting whoever
+    // opened the pull request rather than on containment (§7, decision 6).
+    return { key: `${key}:${sha}`, label: `#${number}`, projectId: project.id, repoDir, sha };
+  },
+};
+
+// Lifecycle a turn moves the task into when it starts. A `side_question` turn
+// is deliberately absent: it's a side channel that answers a reviewer's
+// question without touching the branch, so the task stays exactly where it was
+// (normally AWAITING_REVIEW) for its duration — see runTurn.
+const START_LIFECYCLE = {
+  initial: 'WORKING',
+  clarify_answers: 'WORKING',
+  review_batch: 'WORKING',
+  rebase: 'REBASING',
+};
+
+// Orchestrator: owns the task lifecycle, schedules turns under a fixed
+// concurrency cap, drives each task's container, and maps signals.jsonl onto
+// state transitions. See design/orchestrator.md.
+export class Orchestrator extends EventEmitter {
+  constructor(cfg = {}) {
+    super();
+    this.config = { ...defaultConfig, ...cfg };
+    this.db = openDb(this.config.dbPath, {
+      hostPortBlockSize: this.config.previewPortMax - this.config.previewPortMin + 1,
+      attachmentsDir: this.config.attachmentsDir,
+    });
+    this.accounts = [];
+    this.loadAccounts(); // tolerant: empty until the user configures a subscription
+    this.watcher = new SignalWatcher({
+      pollMs: this.config.signalPollMs,
+      onSignal: (taskId, sig) => this.applySignal(taskId, sig),
+    });
+    // taskId -> the task's long-lived ClaudeSession (a `podman exec ... claude
+    // -p --input-format stream-json` process kept alive across turns and frozen
+    // via `podman pause` in between, so successive turns reuse the prompt cache
+    // instead of paying `--resume`'s full-cache-rebuild — see ClaudeSession).
+    // A terminal signal (mcp-contract.md §2) ends the turn through this handle
+    // without killing the process.
+    this.liveSessions = new Map();
+    // taskIds currently being deleted. deleteTask tears the container and the
+    // long-lived claude process down *before* it removes the rows, so a task
+    // deleted mid-turn sees its process die while its row is still there — and
+    // the turn would classify that death as a failed turn (FAILED + narrator +
+    // a flash in the list) a moment before the row disappears. This is the same
+    // "the death is ours, not the agent's" case the ABANDONED branch handles in
+    // runTurn, minus the lifecycle column to read it off. See failTurn.
+    this.deleting = new Set();
+    // search key (a projectId, or `task:<id>`) -> AbortController for that
+    // tree's in-flight search, so a newer real-time search kills the rg still
+    // running for the last one — see searchTree.
+    this.searchAborters = new Map();
+    // taskId -> pending auto-stop timer for a launched-but-unattended live
+    // preview (design/live-preview.md). See schedulePreviewIdleStop.
+    this.previewIdleTimers = new Map();
+    // taskId -> pending idle-stop timer for a container frozen between turns.
+    // See scheduleContainerIdleStop: the freeze keeps a whole container
+    // resident, so it needs a bound.
+    this.containerIdleTimers = new Map();
+    // taskId -> {last, timer} for the throttled live token/cost counter. See
+    // emitUsage: the counters move a few hundred times a turn and nobody can
+    // read that, so they go out at USAGE_EVENT_INTERVAL_MS.
+    this.usageEmits = new Map();
+    // The tail of the `podman build` each task is currently waiting on, coalesced
+    // into one `task:image_build` snapshot per interval (build-log.js, shared with
+    // the review peek's build box and the Live Revision's). An entry exists only
+    // while a build runs — see appendImageBuildLog / resetImageBuildLog.
+    this.imageBuildLogs = new BuildLogFeed({
+      maxLines: PROJECT_IMAGE_LOG_LINES,
+      intervalMs: IMAGE_BUILD_EVENT_INTERVAL_MS,
+      emit: (taskId, log) => this.emit('task:image_build', { taskId, log }),
+    });
+    // Live Revisions (design/live-revision-spike.md): a revision built into one
+    // image and served on one port for a human to click through. Owns its own
+    // containers and images, and the countdowns that reclaim both after a close.
+    this.liveRevisions = new LiveRevisionManager({
+      config: this.config,
+      emit: (status) => this.emit('live_revision:status', status),
+      waitForPort: (port, timeout) => this.waitForPort(port, timeout),
+      release: (key) => this.releaseHostPorts('live_revision', key),
+      gpuDevices: () => this.gpuDevices(),
+    });
+    // No Live Revision survives this process (their containers are removed on
+    // shutdown, and anything left behind is an orphan nothing can reach), so
+    // their host-port reservations are session-scoped: drop them at boot rather
+    // than letting a restart per launched revision creep up the range.
+    this.releaseHostPorts('live_revision');
+    // taskId -> {rev, sent} per BULK_TASK_FIELDS column: `rev` counts writes to
+    // it (bumped by updateTask), `sent` is the rev the last `task:updated` we
+    // emitted carried. A column whose two numbers agree is one every consumer
+    // already has the current value of, so it's withheld — see emitTask.
+    this.bulkRevs = new Map();
+    // Review-time language-server engine (design/lsp-review-spike.md): lazily
+    // spins up a per-task server for "click an identifier → definition/usages".
+    this.lsp = new LspManager(this, this.config);
+    // "<repoDir> <ref>" -> the image thunk that resolves which image a
+    // container for that project should run (projectImageFor — the peek's, and
+    // the Codebase tab's scc run), and the short-lived cache of that project's
+    // committed language→server registry (projectLspConfig).
+    this._lspImageThunks = new Map();
+    this._lspProjectServers = new Map();
+    // host_gitdir -> the project's parsed GitHub remote (or null). See
+    // withGitHubRemote: `git config remote.origin.url` per project per
+    // listProjects would be spawns for something that never changes in practice.
+    this._githubRemotes = new Map();
+    // projectId -> { at, prs, error } — the last `gh pr list` answer, so switching
+    // to the page paints from memory while a refresh runs behind it.
+    this._prLists = new Map();
+    // Lazily set by mcpServerDir() the first time a container is started.
+    this._mcpServerSnapshotDir = null;
+    // Cached subscription usage limits (5h/weekly), one entry per usage account
+    // — see refreshUsage()/claude-usage.js. Populated on start() and refreshed
+    // on a timer, so a fresh renderer window gets the last-known values
+    // immediately from getUsage() instead of waiting on a network round trip.
+    // `null` until the first fetch answers; UsageBars.tsx renders that as the
+    // same "not yet fetched" state it starts in.
+    this.usage = null;
+    // Cached Claude Code CLI version-freshness check (installed-in-image vs.
+    // npm's `latest`) — same cache-then-poll shape as `usage` above, see
+    // refreshClaudeUpdate()/claude-version.js.
+    this.claudeUpdate = { installed: null, latest: null, updateAvailable: false, error: null, fetchedAt: null };
+  }
+
+  // The MCP server sources bind-mounted read-only into every task container.
+  // This is snapshotted into a process-lifetime tmp dir on first use instead of
+  // bind-mounting `imageDir/mcp-server` directly, so it can't drift out from
+  // under the orchestrator.js code that's actually parsing the signals it
+  // produces: this repo is self-hosting (CLAUDE.md), so `imageDir/mcp-server`
+  // sits in the very working tree a task's own "Merge to base"/Adopt just
+  // advanced — its content changes on disk the moment such a task lands, but
+  // this already-running process's orchestrator.js does NOT reload (Node
+  // caches ES modules at import time; only a restart picks up new code). Live-
+  // mounting the on-disk copy would let a task created after such a merge (and
+  // before the next restart) run against a NEWER mcp-contract than the code
+  // interpreting its signals expects — e.g. one task hit this immediately
+  // after 79c103a/f8d3f35 landed on main (which dropped
+  // submit_for_review's head_commit/commits args) without an app restart: the
+  // container got the new schema, the agent stopped sending those args as
+  // instructed, and the still-old orchestrator.js in memory read
+  // `payload.head_commit`/`payload.commits` as undefined and silently recorded
+  // no commit changelog and a null head_commit. Snapshotting here ties the
+  // contract an agent sees to the same code version handling it for as long as
+  // this process lives; a restart (which is what actually picks up new
+  // orchestrator.js anyway) takes a fresh snapshot too.
+  mcpServerDir() {
+    if (this._mcpServerSnapshotDir && fs.existsSync(this._mcpServerSnapshotDir)) {
+      return this._mcpServerSnapshotDir;
+    }
+    const src = path.join(this.config.imageDir, 'mcp-server');
+    if (!fs.existsSync(path.join(src, 'server.js'))) {
+      throw new Error(
+        `MCP server source not found at ${src} — it is bind-mounted into every ` +
+        `task container (no longer baked into the image); point GREENHOUSE_IMAGE_DIR ` +
+        `at the sandbox sources`,
+      );
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-mcp-server-'));
+    fs.cpSync(src, dir, { recursive: true });
+    this._mcpServerSnapshotDir = dir;
+    return dir;
+  }
+
+  async start() {
+    // Must land before reconcile()/tick(): a still-paused container reports
+    // isRunning=true (paused is a suspended-running state, not stopped), so
+    // ensureContainer's thaw check would skip it and any exec against it
+    // (including the replayed turn reconcile() is about to requeue) would
+    // hang against a frozen cgroup.
+    await this.unpauseSystemPaused();
+    this.reconcile(); // recover orphaned turns from a previous run (orchestrator.md §9)
+    this.resumeContainerIdleStops(); // ...and bound the containers it left behind
+    await this.pruneEmptyDrafts(); // and the invisible drafts it left behind
+    this.watcher.start();
+    // wake periodically so blocked tasks get requeued when their backoff elapses
+    // (no other event would trigger a tick while everything is blocked/idle).
+    this.wakeTimer = setInterval(() => this.tick(), 30_000);
+    this.tick();
+    this.refreshUsage();
+    this.usageTimer = setInterval(() => this.refreshUsage(), 5 * 60_000);
+    this.refreshClaudeUpdate();
+    this.claudeUpdateTimer = setInterval(() => this.refreshClaudeUpdate(), 5 * 60_000);
+  }
+
+  // Undo stop()'s shutdown-time pause for every container it froze itself —
+  // never a container the human explicitly paused (task.paused), which must
+  // stay exactly as they left it.
+  async unpauseSystemPaused() {
+    const rows = this.db.prepare(`SELECT id, container FROM task WHERE system_paused=1`).all();
+    for (const { id, container } of rows) {
+      if (container) await unpause(container).catch(() => {});
+      this.updateTask(id, { system_paused: 0 });
+    }
+  }
+
+  // On boot, no turn from a previous process can still be running (the claude
+  // exec was a child of the dead server). Any task left 'running' is stale:
+  // reset it to idle and requeue its in-flight turn so it replays (resumed via
+  // --resume, since the session persists on the workspace volume).
+  reconcile() {
+    const stale = this.db.prepare(`SELECT id FROM task WHERE run_state='running'`).all();
+    for (const { id } of stale) {
+      this.updateTask(id, { run_state: 'idle' });
+      // mark that the session likely exists so replay resumes rather than recreates
+      this.updateTask(id, { session_started: 1 });
+      const t = this.db
+        .prepare(`SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY enqueued_at DESC LIMIT 1`)
+        .get(id);
+      if (t) this.updateTurn(t.id, { status: 'queued', started_at: null });
+    }
+    if (stale.length) this.emit('reconciled', { count: stale.length });
+  }
+
+  // A freshly-created, untouched draft (draft_saved=0, nothing typed, context
+  // dirs still the project's defaults — the same test as the renderer's
+  // `isEmptyDraft`) is state [1] of the new-request machine: the sidebar hides
+  // it and the app deletes it the moment the human navigates away. That only
+  // covers the in-session case — quitting or crashing with one open leaves the
+  // row behind, invisible in the sidebar yet real to everything else that
+  // enumerates drafts (the review's "add this snippet to a request" picker
+  // showed exactly these). No window can be holding one at boot, so the ones
+  // still here are all leftovers: sweep them.
+  async pruneEmptyDrafts() {
+    const rows = this.db
+      .prepare(
+        `SELECT id, project_id, context_dirs FROM task
+          WHERE lifecycle='DRAFT' AND draft_saved=0
+            AND trim(title)='' AND trim(request_text)=''`,
+      )
+      .all();
+    let pruned = 0;
+    for (const row of rows) {
+      const project = this.getProject(row.project_id);
+      if (!sameDirs(row.context_dirs, project?.context_dirs)) continue; // the human did touch it
+      await this.deleteTask(row.id);
+      pruned++;
+    }
+    return pruned;
+  }
+
+  // Pause (podman pause: a cgroup freeze, distinct from the stop/start
+  // "freeze/thaw" between turns) every running container in place instead of
+  // tearing down its in-flight `claude` turn — SIGTERM/SIGKILLing the exec
+  // mid-turn is what produced the occasional `claude exit 1` FAILED task on
+  // app shutdown. Marks system_paused so start()/unpauseSystemPaused() knows
+  // to unpause these (and only these — never a container the human already
+  // paused via pauseTask) on next boot; reconcile() then replays the
+  // in-flight turn via `--resume` exactly as it already does for a hard
+  // crash. A container we can't pause (or that isn't running) falls back to
+  // the previous kill-with-grace behavior, so an orphaned session never
+  // outlives this process and drives its container unattended (seen in
+  // practice). The long-lived claude processes (liveSessions) die with this
+  // one either way; that's the accepted cost of a restart — the next turn
+  // resumes from disk (--resume) instead of reusing the warm in-memory
+  // session, paying one cache rebuild.
+  async stop() {
+    this.watcher.stop();
+    if (this.wakeTimer) clearInterval(this.wakeTimer);
+    if (this.usageTimer) clearInterval(this.usageTimer);
+    if (this.claudeUpdateTimer) clearInterval(this.claudeUpdateTimer);
+    for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
+    this.previewIdleTimers.clear();
+    for (const timer of this.containerIdleTimers.values()) clearTimeout(timer);
+    this.containerIdleTimers.clear();
+    for (const st of this.usageEmits.values()) if (st.timer) clearTimeout(st.timer);
+    this.usageEmits.clear();
+    // LSP containers are detached `sleep infinity` with no process of ours
+    // inside them, so every one of them — a task's peek container as much as the
+    // Codebase tab's — outlives the orchestrator unless it's dropped here (task
+    // *agent* containers are paused below instead, and thaw again next boot).
+    // Their index caches are kept: the volume is disk, and re-indexing from
+    // scratch is exactly what makes the first peek after a restart slow.
+    await this.lsp.closeAll({ keepCache: true }).catch(() => {});
+    // Same argument for a Live Revision's container: it holds nothing of ours and
+    // nothing would reach it again, so it goes rather than outliving the app. Its
+    // image stays — that is what makes relaunching it after a restart cheap.
+    await this.liveRevisions.stopAll().catch(() => {});
+
+    const containers = this.db
+      .prepare(`SELECT id, container FROM task WHERE container IS NOT NULL AND paused=0`)
+      .all();
+    const pausedIds = new Set();
+    await Promise.all(
+      containers.map(async ({ id, container }) => {
+        if (!(await isRunning(container))) return;
+        if (await pause(container).catch(() => false)) {
+          this.updateTask(id, { system_paused: 1 });
+          pausedIds.add(id);
+        }
+      }),
+    );
+
+    await Promise.all(
+      [...this.liveSessions.entries()]
+        .filter(([taskId]) => !pausedIds.has(taskId))
+        .map(
+          ([, session]) =>
+            new Promise((resolve) => {
+              if (!session.alive) return resolve();
+              const t = setTimeout(() => session.kill('SIGKILL'), TERMINAL_SIGNAL_GRACE_MS);
+              session.proc.once('exit', () => {
+                clearTimeout(t);
+                resolve();
+              });
+              session.kill('SIGTERM');
+            }),
+        ),
+    );
+
+    if (this._mcpServerSnapshotDir) {
+      fs.rmSync(this._mcpServerSnapshotDir, { recursive: true, force: true });
+      this._mcpServerSnapshotDir = null;
+    }
+  }
+
+  // ---- public API (mirrors the IPC commands in orchestrator.md §10) --------
+
+  // Projects group requests under one git repository (design/orchestrator.md
+  // §2a) — deliberately just a name + repo path. Per-project sandbox
+  // toolchain layering lives in the repo itself, not here — see
+  // ensureContainer's `.greenhouse/Containerfile` handling. Requests are
+  // created within a project and inherit its repo, so the new-request form
+  // never asks for one.
+  createProject({ name, hostGitDir }) {
+    const n = String(name || '').trim();
+    if (!n) throw new Error('project name required');
+    // Check the raw input, not path.resolve(hostGitDir || '') — path.resolve('')
+    // returns this process's cwd (never falsy), so that check would never fire.
+    if (!String(hostGitDir || '').trim()) throw new Error('repository path required');
+    const dir = path.resolve(hostGitDir);
+    resolveHostRepoDir(dir); // throws if it's not a git repo — surfaced to the New Project form
+    const id = randomUUID().slice(0, 8);
+    const t = now();
+    // New projects join the end of the nav rail — one past the current max
+    // sort_order (COALESCE handles the very first project, where MAX is NULL).
+    const { next } = this.db.prepare(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM project`).get();
+    this.db
+      .prepare(`INSERT INTO project (id,name,host_gitdir,sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?)`)
+      .run(id, n, dir, next, t, t);
+    const project = this.getProject(id);
+    this.emit('project:created', project);
+    return project;
+  }
+
+  listProjects() {
+    return this.db
+      .prepare(`SELECT * FROM project ORDER BY sort_order ASC`)
+      .all()
+      .map((p) => this.withGitHubRemote(p));
+  }
+
+  getProject(id) {
+    return this.withGitHubRemote(this.db.prepare(`SELECT * FROM project WHERE id=?`).get(id));
+  }
+
+  // Whether this project's repo is on GitHub at all, as `{host, owner, repo, slug}`
+  // or null — read from `remote.origin.url` (github.js's githubRepoFor). Carried on
+  // the row rather than fetched separately so the tab strip can decide from data
+  // listProjects already hands over, with no round trip of its own; memoized per
+  // repo dir because it's two subprocess spawns and listProjects runs on every
+  // project event.
+  withGitHubRemote(project) {
+    if (!project) return project;
+    let github = this._githubRemotes.get(project.host_gitdir);
+    if (github === undefined) {
+      try {
+        github = githubRepoFor(resolveHostRepoDir(project.host_gitdir));
+      } catch {
+        github = null; // repo moved/unmounted — no tab, same as no remote
+      }
+      this._githubRemotes.set(project.host_gitdir, github);
+    }
+    return { ...project, github };
+  }
+
+  // Move the selected project up (-1) or down (+1) in the nav rail
+  // (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown) — one step, and a no-op at either end.
+  moveProject(id, direction) {
+    const i = this.listProjects().findIndex((p) => p.id === id);
+    if (i < 0) return;
+    this.reorderProject(id, i + direction);
+  }
+
+  // Drop a project at an absolute position in the nav rail's ranking — how a
+  // drag-and-drop reorder lands (app/src/renderer/src/project-drag.ts), and what
+  // moveProject's single step is expressed in terms of. Out-of-range indices are
+  // a no-op rather than a clamp: a drag can only ever aim at a real slot, and a
+  // keyboard step off either end means "already as far as it goes".
+  //
+  // Unlike a two-row swap this renumbers the whole rail to 0..n-1, since a drop
+  // can cross any number of neighbors at once (and it normalizes whatever gaps
+  // earlier deletes left behind). Only rows whose sort_order actually changes are
+  // written and announced, so the rail animates the projects that moved.
+  reorderProject(id, toIndex) {
+    const projects = this.listProjects();
+    const from = projects.findIndex((p) => p.id === id);
+    const to = Math.trunc(toIndex);
+    if (from < 0 || to === from || to < 0 || to >= projects.length) return;
+    const ranked = projects.slice();
+    ranked.splice(to, 0, ...ranked.splice(from, 1));
+    const t = now();
+    const update = this.db.prepare(`UPDATE project SET sort_order=?, updated_at=? WHERE id=?`);
+    const moved = [];
+    for (const [i, p] of ranked.entries()) {
+      if (p.sort_order === i) continue;
+      update.run(i, t, p.id);
+      moved.push(p.id);
+    }
+    // Announced only once the whole ranking is written, so nothing listening can
+    // re-list projects and find two of them sharing a sort_order.
+    for (const pid of moved) this.emit('project:updated', this.getProject(pid));
+  }
+
+  // Update a project's editable settings — its display name, the default
+  // extra context dirs new requests inherit (design/orchestrator.md §2a),
+  // whether Claude Code's persistent auto-memory is enabled for this project
+  // (design/configuration.md §5/§7 Phase 1), and whether its agents may look up
+  // its other requests (mcp-contract.md §4.7). Only the keys present in the
+  // patch are touched. The repository path is intentionally not editable:
+  // moving a project's repo isn't supported yet. Emits project:updated so the
+  // sidebar title and open settings refresh live.
+  updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled } = {}) {
+    const project = this.getProject(id);
+    if (!project) throw new Error('no such project');
+    const fields = {};
+    if (name !== undefined) {
+      const n = String(name || '').trim();
+      if (!n) throw new Error('project name required');
+      fields.name = n;
+    }
+    if (contextDirs !== undefined) {
+      const ctx = Array.isArray(contextDirs)
+        ? contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+        : [];
+      fields.context_dirs = JSON.stringify(ctx);
+    }
+    if (memoriesEnabled !== undefined) {
+      fields.memories_enabled = memoriesEnabled ? 1 : 0;
+    }
+    if (requestQueryEnabled !== undefined) {
+      fields.request_query_enabled = requestQueryEnabled ? 1 : 0;
+    }
+    if (githubPrsEnabled !== undefined) {
+      fields.github_prs_enabled = githubPrsEnabled ? 1 : 0;
+    }
+    if (Object.keys(fields).length) {
+      const sets = Object.keys(fields).map((k) => `${k}=?`).join(', ');
+      this.db
+        .prepare(`UPDATE project SET ${sets}, updated_at=? WHERE id=?`)
+        .run(...Object.values(fields), now(), id);
+    }
+    const updated = this.getProject(id);
+    this.emit('project:updated', updated);
+    return updated;
+  }
+
+  // Fully delete a project: deletes every task under it (deleteTask already
+  // tears down each one's container + workspace and all its DB rows), then
+  // drops the project row itself. Never touches the host repo directory or
+  // any file inside it — only Greenhouse's own state. Project-derived sandbox
+  // images (ensureProjectImage) are content-addressed and may be shared by
+  // another project with an identical base image + `.greenhouse/Containerfile`,
+  // so they're left alone here for podman's normal image GC rather than
+  // risk deleting something still in use.
+  async deleteProject(id) {
+    const project = this.getProject(id);
+    if (!project) throw new Error('no such project');
+    const taskIds = this.db.prepare(`SELECT id FROM task WHERE project_id=?`).all(id).map((r) => r.id);
+    for (const taskId of taskIds) await this.deleteTask(taskId);
+    // Tear down any Codebase-tab LSP server/container for this project and drop
+    // its materialized revision checkout.
+    await this.lsp.closeProjectCodebase(id).catch(() => {});
+    fs.rmSync(path.join(this.config.lspTreesRoot, `cb-${id}`), { recursive: true, force: true });
+    await this.lsp.closeProjectPrs(id).catch(() => {});
+    fs.rmSync(path.join(this.config.lspTreesRoot, `pr-${id}`), { recursive: true, force: true });
+    this.db.prepare(`DELETE FROM github_pr WHERE project_id=?`).run(id);
+    this._githubRemotes.delete(project.host_gitdir);
+    this._prLists.delete(id);
+    // Drop this project's own persistent state (currently just its Claude Code
+    // auto-memory store, projectMemoryDir) — Greenhouse's, not the host repo's.
+    fs.rmSync(path.join(this.config.projectsDir, id), { recursive: true, force: true });
+    this.db.prepare(`DELETE FROM project WHERE id=?`).run(id);
+    this.emit('project:deleted', { projectId: id });
+    return true;
+  }
+
+  // Where this project's repo actually is on disk: the root of the working tree
+  // the human develops in, or the repo itself when it is bare. `host_gitdir` may
+  // be any of the three paths a project can be created with (a worktree, its
+  // `.git`, a bare repo), so resolving it is git's answer rather than a guess at
+  // trimming a `.git` off the end. The app hands the result to the OS file
+  // manager for the nav rail's "Open folder".
+  projectRepoDir(projectId) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    return resolveHostRepoDir(project.host_gitdir);
+  }
+
+  // Host-side directory where this project's Claude Code auto-memory persists
+  // across tasks (design/configuration.md §5/§7 Phase 1) — mounted into a
+  // task's container (see ensureContainer) only while memories are enabled,
+  // at the exact path Claude Code itself would default to for this repo
+  // (HOME and the repo's cwd inside the container are fixed, so that default
+  // path is deterministic — see MEMORY_MOUNT_DEST below).
+  projectMemoryDir(projectId) {
+    return path.join(this.config.projectsDir, projectId, 'memory');
+  }
+
+  // ---- developer-local `.greenhouse/` overlay (design/configuration.md §1's
+  // "Project - developer" scope) ---------------------------------------------
+
+  // Where this project's uncommitted `.greenhouse/` files live — a sibling of
+  // memory/ under the same per-project state dir, so it's dropped by
+  // deleteProject with everything else. Every reader of a `.greenhouse/` file
+  // consults it first (whole-file, per file, never a merge), which is what lets a
+  // repo nobody has onboarded still get a language server, a derived image or
+  // checks. See project-config.js for the rules, and note that unlike memory/
+  // this directory is NEVER mounted into a container.
+  projectConfigOverlayDir(projectId) {
+    return projectId ? projectConfigDir(this.config.projectsDir, projectId) : null;
+  }
+
+  // Every surface the overlay can hold, whether this project overrides it
+  // locally, and whether the repo commits one at the project's HEAD — enough for
+  // the settings UI to say which layer is currently winning for each of them.
+  //
+  // `live-revision` is a directory rather than a file, so what "overridden" means
+  // for it is "the overlay holds a bundle": its own files are listed instead of a
+  // size, since that is what the human edits in their file manager.
+  listProjectConfig(projectId) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    let repoDir = null;
+    try {
+      repoDir = resolveHostRepoDir(project.host_gitdir);
+    } catch { /* repo moved/unmounted — report local-only state rather than fail */ }
+    return LOCAL_CONFIG_ENTRIES.map(({ name, kind }) => {
+      const readAt = kind === 'dir' ? `${name}/Containerfile` : name;
+      const abs = localConfigPath(this.config.projectsDir, projectId, readAt);
+      let local = null;
+      try {
+        if (kind === 'dir') {
+          const files = fs
+            .readdirSync(path.dirname(abs), { withFileTypes: true })
+            .filter((e) => e.isFile())
+            .map((e) => e.name)
+            .sort();
+          if (files.length) local = { files };
+        } else {
+          const stat = fs.statSync(abs);
+          local = { size: stat.size, modified: stat.mtimeMs };
+        }
+      } catch { /* no local override for this one */ }
+      const committed =
+        repoDir != null && readProjectConfigFile(repoDir, 'HEAD', readAt) != null;
+      return { name, kind, local, committed };
+    });
+  }
+
+  // The local override's text (empty string when there is none yet, so the editor
+  // opens on a blank file rather than an error), plus the committed version it
+  // would replace — the settings UI offers that as the starting point.
+  readProjectConfig(projectId, name) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const abs = localConfigPath(this.config.projectsDir, projectId, name);
+    let content = null;
+    try {
+      content = fs.readFileSync(abs, 'utf8');
+    } catch { /* no local override yet */ }
+    let committed = null;
+    try {
+      committed = readProjectConfigFile(resolveHostRepoDir(project.host_gitdir), 'HEAD', name);
+    } catch { /* repo unresolvable — no committed version to offer */ }
+    return { name, content, committed };
+  }
+
+  // Save a local override, validated with the same parser its real reader uses so
+  // a mistake surfaces here and not as a peek that silently never appears.
+  // Returns any non-fatal warnings (entries the reader will drop).
+  writeProjectConfig(projectId, name, content) {
+    if (!this.getProject(projectId)) throw new Error('no such project');
+    const abs = localConfigPath(this.config.projectsDir, projectId, name);
+    const warnings = validateLocalConfigFile(name, content);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, String(content ?? ''));
+    this.invalidateProjectConfigCaches(projectId);
+    this.emit('project:updated', this.getProject(projectId));
+    return { name, warnings };
+  }
+
+  // The directory the human edits this surface's override in, created if it isn't
+  // there yet so "Open folder" always lands somewhere they can drop a file. The
+  // app opens it in the OS file manager (decision 2): the overlay holds a whole
+  // `live-revision/` bundle now, and a file manager is the file manager we don't
+  // then have to build.
+  projectConfigEditDir(projectId, name) {
+    if (!this.getProject(projectId)) throw new Error('no such project');
+    const entry = LOCAL_CONFIG_ENTRIES.find((e) => e.name === name);
+    const dir =
+      entry?.kind === 'dir'
+        ? localConfigDir(this.config.projectsDir, projectId, name)
+        : this.projectConfigOverlayDir(projectId);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  // Drop a local override, falling back to whatever the repo commits (or to
+  // nothing at all).
+  deleteProjectConfig(projectId, name) {
+    if (!this.getProject(projectId)) throw new Error('no such project');
+    fs.rmSync(localConfigPath(this.config.projectsDir, projectId, name), { force: true });
+    this.invalidateProjectConfigCaches(projectId);
+    this.emit('project:updated', this.getProject(projectId));
+    return true;
+  }
+
+  // projectLspConfig memoizes the parsed `lsp.json` for PROJECT_LSP_TTL_MS, which
+  // would otherwise leave an overlay edit invisible for ten seconds. The image
+  // thunk needs nothing — it re-reads on every settled call by design.
+  invalidateProjectConfigCaches(projectId) {
+    for (const key of this._lspProjectServers.keys()) {
+      if (key.startsWith(`${projectId} `)) this._lspProjectServers.delete(key);
+    }
+  }
+
+  // Minimal frontmatter reader for a memory note's leading `---`-delimited
+  // block — just enough to surface a title/description in the management UI.
+  // Not a general YAML parser: only flat `key: value` lines are read (the
+  // shape our own memory-writing convention uses), nested blocks are ignored.
+  parseMemoryFrontmatter(content) {
+    const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+    if (!m) return { name: null, description: null, body: content };
+    const data = {};
+    for (const line of m[1].split('\n')) {
+      const kv = line.match(/^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/);
+      if (kv) data[kv[1]] = kv[2].trim().replace(/^(["'])(.*)\1$/, '$2');
+    }
+    return { name: data.name || null, description: data.description || null, body: m[2] };
+  }
+
+  // Resolve a memory filename to an absolute path confined to this project's
+  // memory dir — filenames are reachable from the renderer as plain strings,
+  // so guard against escaping via `..` or an absolute path the same way
+  // readTaskFile guards the task clone.
+  resolveMemoryPath(projectId, file) {
+    const dir = this.projectMemoryDir(projectId);
+    const abs = path.resolve(dir, String(file || ''));
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes memory dir');
+    return abs;
+  }
+
+  // List the memories Claude has written for this project — every `.md` note
+  // under projectMemoryDir except MEMORY.md itself, which is Claude's own
+  // index rather than a memory (design/configuration.md §5). Newest first.
+  listProjectMemories(projectId) {
+    const dir = this.projectMemoryDir(projectId);
+    let names;
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      return [];
+    }
+    const files = names.filter((n) => n.toLowerCase().endsWith('.md') && n !== 'MEMORY.md');
+    return files
+      .map((file) => {
+        const abs = path.join(dir, file);
+        const stat = fs.statSync(abs);
+        const content = fs.readFileSync(abs, 'utf8');
+        const { name, description } = this.parseMemoryFrontmatter(content);
+        return {
+          file,
+          name: name || file.replace(/\.md$/i, ''),
+          description,
+          size: stat.size,
+          modified: stat.mtimeMs,
+        };
+      })
+      .sort((a, b) => b.modified - a.modified);
+  }
+
+  // Full content of one memory note, for the edit view.
+  readProjectMemory(projectId, file) {
+    const abs = this.resolveMemoryPath(projectId, file);
+    return { file, content: fs.readFileSync(abs, 'utf8') };
+  }
+
+  // Overwrite a memory note's content (the human editing what Claude wrote).
+  writeProjectMemory(projectId, file, content) {
+    const abs = this.resolveMemoryPath(projectId, file);
+    fs.writeFileSync(abs, String(content ?? ''));
+    return this.readProjectMemory(projectId, file);
+  }
+
+  // Delete one memory note, and drop its line from MEMORY.md (Claude's own
+  // index) if present, so a later task's agent doesn't find a dangling
+  // reference to a note the human just removed.
+  deleteProjectMemory(projectId, file) {
+    const abs = this.resolveMemoryPath(projectId, file);
+    fs.rmSync(abs, { force: true });
+    const indexPath = path.join(this.projectMemoryDir(projectId), 'MEMORY.md');
+    try {
+      const lines = fs.readFileSync(indexPath, 'utf8').split('\n');
+      const kept = lines.filter((line) => !line.includes(`](${file})`));
+      if (kept.length !== lines.length) fs.writeFileSync(indexPath, kept.join('\n'));
+    } catch { /* no index file — nothing to clean up */ }
+    return true;
+  }
+
+  createTask({ title, requestText, baseBranch, tip, projectId, contextDirs, model, effort, accountId }) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    // Re-validate the project's repo still resolves — it was only checked once,
+    // at project-creation time, and may have since moved/been deleted/unmounted
+    // (mirrors the old new-request form's re-check right before every task).
+    try {
+      resolveHostRepoDir(project.host_gitdir);
+    } catch (e) {
+      throw new Error(`project repository no longer resolves: ${e.message}`);
+    }
+    const uuid = randomUUID(); // Claude Code --session-id must be a valid UUID
+    const id = uuid.slice(0, 8); // short id for display/paths
+    const ws = path.join(this.config.tasksRoot, id);
+    const t = now();
+    const ctx = Array.isArray(contextDirs)
+      ? contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+      : [];
+    // If the caller didn't specify model/effort (e.g. the new-request form's
+    // "default" option), fall back to the Configuration-modal defaults so the
+    // task is actually created with them rather than silently landing null.
+    // For effort specifically, if neither the caller nor the Configuration
+    // modal picked one, resolve to "high" — the Claude API's own documented
+    // default when --effort is omitted — so the task always records the
+    // effort it actually ran at instead of leaving it blank.
+    const settings = readSettings(this.config.settingsFile);
+    const effectiveModel = model || settings.model || readClaudeDefaultModel();
+    const effectiveEffort = effort || settings.effort || 'high';
+    // Which subscription this task authenticates as. If the caller named an
+    // account that no longer exists, drop it to null so it falls back to the
+    // default account at container-launch time (tokenForTask).
+    const acctId = accountId && this.accounts.some((a) => a.id === accountId) ? accountId : null;
+    // Optional fork point (github-integration-spike.md §4). Empty/absent → null,
+    // so entrypoint.sh forks the task branch off base_branch as before.
+    const tipRef = tip && String(tip).trim() ? String(tip).trim() : null;
+    this.db
+      .prepare(
+        `INSERT INTO task (id,title,request_text,base_branch,tip,host_gitdir,project_id,session_id,
+           workspace_dir,context_dirs,model,effort,account_id,lifecycle,run_state,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
+      )
+      .run(
+        id, title, requestText, baseBranch, tipRef, project.host_gitdir, projectId, uuid, ws,
+        JSON.stringify(ctx), effectiveModel, effectiveEffort, acctId, t, t,
+      );
+    // Remembered so the new-request form can default to it next time (per project).
+    this.db
+      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
+      .run(baseBranch, t, projectId);
+    const task = this.getTask(id);
+    // the request is nothing special: it's the first message of the conversation
+    this.addMessage(id, { author: 'human', kind: 'request', body: requestText, ts: t });
+    this.enqueueTurn(id, 'initial', this.turnPrompt('initial', task));
+    this.emitTask(task);
+    this.emit('project:updated', this.getProject(projectId));
+    this.tick();
+    return id;
+  }
+
+  // Create an empty DRAFT task: it shows in the sidebar's Draft section and is
+  // edited in place via updateDraft, but no turn is enqueued and no request
+  // message is written until startDraft promotes it. session_id/workspace_dir
+  // are allocated now (they're NOT NULL and stable) even though nothing runs
+  // until the draft is started. draft_saved=0 marks it as freshly-composed —
+  // the compose form still offers Cancel (which just deleteTask's it) until the
+  // human explicitly keeps it via "Create as draft" (updateDraft {saved:true}).
+  createDraft({ projectId }) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    try {
+      resolveHostRepoDir(project.host_gitdir);
+    } catch (e) {
+      throw new Error(`project repository no longer resolves: ${e.message}`);
+    }
+    const uuid = randomUUID();
+    const id = uuid.slice(0, 8);
+    const ws = path.join(this.config.tasksRoot, id);
+    const t = now();
+    const baseBranch = project.last_used_branch || 'origin/master';
+    // Seed the draft with the project's default extra context dirs — new
+    // requests inherit them (the compose form can still drop any per-request).
+    let inheritedCtx = [];
+    try {
+      const arr = JSON.parse(project.context_dirs || '[]');
+      if (Array.isArray(arr)) inheritedCtx = arr;
+    } catch {
+      inheritedCtx = [];
+    }
+    this.db
+      .prepare(
+        `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+           workspace_dir,context_dirs,lifecycle,run_state,draft_saved,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?, 'DRAFT','idle',0, ?, ?)`,
+      )
+      .run(id, '', '', baseBranch, project.host_gitdir, projectId, uuid, ws, JSON.stringify(inheritedCtx), t, t);
+    const task = this.getTask(id);
+    this.emitTask(task);
+    return id;
+  }
+
+  // Save compose-form edits to a draft in place (autosaved by the form — no
+  // save button). Only the compose fields are writable, and only while the task
+  // is still a DRAFT; a started task's request is immutable. `patch.saved` flips
+  // draft_saved (the "Create as draft" action). Doesn't touch `updated_at` —
+  // autosaving edits shouldn't bump the sidebar's timestamp/ordering; that only
+  // advances once the draft is actually submitted (startDraft).
+  updateDraft(taskId, patch = {}) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
+    const fields = {};
+    if ('title' in patch) fields.title = String(patch.title ?? '');
+    if ('requestText' in patch) fields.request_text = String(patch.requestText ?? '');
+    if (patch.baseBranch) fields.base_branch = String(patch.baseBranch);
+    // Optional fork point; empty string clears it (fork off base_branch instead).
+    if ('tip' in patch) fields.tip = patch.tip && String(patch.tip).trim() ? String(patch.tip).trim() : null;
+    if ('contextDirs' in patch) {
+      const ctx = Array.isArray(patch.contextDirs)
+        ? patch.contextDirs.map((d) => path.resolve(d)).filter(Boolean)
+        : [];
+      fields.context_dirs = JSON.stringify(ctx);
+    }
+    if ('model' in patch) fields.model = patch.model || null;
+    if ('effort' in patch) fields.effort = patch.effort || null;
+    if ('accountId' in patch) {
+      fields.account_id =
+        patch.accountId && this.accounts.some((a) => a.id === patch.accountId) ? patch.accountId : null;
+    }
+    if ('saved' in patch) fields.draft_saved = patch.saved ? 1 : 0;
+    // What this edit stopped naming — the human took a chip off the compose
+    // box's strip, so the file behind it is now referenced by nothing.
+    const dropped = new Set();
+    if ('requestText' in patch) {
+      const kept = storedAttachmentNames(fields.request_text);
+      for (const name of storedAttachmentNames(task.request_text)) {
+        if (!kept.has(name)) dropped.add(name);
+      }
+    }
+    this.updateTask(taskId, fields);
+    this.reclaimAttachments(dropped); // after the write, so the check reads the new text
+    this.emitTask(taskId);
+    return this.getTask(taskId);
+  }
+
+  // Add a block of Markdown (the review's "add this selection to a request"
+  // gesture — a fenced code snippet) to a draft's request text. Either to an
+  // existing draft (`taskId`) or to a brand-new one in `projectId`, so both menu
+  // entries are one call.
+  //
+  // Done here rather than as a read-modify-write in the renderer because the
+  // draft may be open in a compose form in another window: the append has to
+  // land on whatever is *persisted* right now, not on a snapshot the caller read
+  // a while ago. The form adopts the result when it sees the row change
+  // (DraftDetail.tsx).
+  appendToDraft({ taskId, projectId, text }) {
+    const block = String(text ?? '').trim();
+    if (!block) throw new Error('nothing to add');
+    let id = taskId;
+    if (id) {
+      const task = this.getTask(id);
+      if (!task) throw new Error('no such task');
+      if (task.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
+    } else {
+      id = this.createDraft({ projectId });
+    }
+    const requestText = appendToRequestText(this.getTask(id).request_text, block);
+    this.updateDraft(id, { requestText });
+    const draft = this.getTask(id);
+    // Deliberately not the whole row — a draft that already carries a pasted
+    // screenshot is megabytes of data: URI the caller doesn't need back.
+    return { id, title: draft.title, created: !taskId };
+  }
+
+  // Promote a draft into a real, running request: persist any final form edits,
+  // resolve the effective model/effort the same way createTask does, add the
+  // first conversation message, enqueue the initial turn, and hand off to the
+  // scheduler. From here the task is a normal QUEUED task and can't be edited
+  // as a draft anymore.
+  startDraft(taskId, patch = {}) {
+    const draft = this.getTask(taskId);
+    if (!draft) throw new Error('no such task');
+    if (draft.lifecycle !== 'DRAFT') throw new Error('task is not a draft');
+    this.updateDraft(taskId, patch); // fold in the form's latest values first
+    const task = this.getTask(taskId);
+    const requestText = task.request_text;
+    if (!requestText.trim()) throw new Error('request text required');
+    const settings = readSettings(this.config.settingsFile);
+    const effectiveModel = task.model || settings.model || readClaudeDefaultModel();
+    const effectiveEffort = task.effort || settings.effort || 'high';
+    const t = now();
+    this.updateTask(taskId, {
+      title: task.title || 'Untitled',
+      model: effectiveModel,
+      effort: effectiveEffort,
+      lifecycle: 'QUEUED',
+      draft_saved: 0,
+      updated_at: t,
+    });
+    this.db
+      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
+      .run(task.base_branch, t, task.project_id);
+    const started = this.getTask(taskId);
+    this.addMessage(taskId, { author: 'human', kind: 'request', body: requestText, ts: t });
+    this.enqueueTurn(taskId, 'initial', this.turnPrompt('initial', started));
+    this.emitTask(started);
+    this.emit('project:updated', this.getProject(task.project_id));
+    this.tick();
+    return taskId;
+  }
+
+  // Validate a candidate host repo path for the New Project form: does it
+  // resolve to a git repo (worktree, its .git dir, or a bare repo)? Never
+  // throws — the form just wants a yes/no plus a reason to show.
+  checkHostRepo(hostGitDir) {
+    try {
+      const dir = resolveHostRepoDir(path.resolve(hostGitDir || ''));
+      return { valid: true, dir };
+    } catch (e) {
+      return { valid: false, error: e.message };
+    }
+  }
+
+  // Branch names for the new-request form's base-branch autocomplete.
+  // Returns [] (rather than throwing) whenever the path isn't a git repo yet —
+  // the user may still be mid-typing it.
+  listBranches(hostGitDir) {
+    try {
+      const dir = resolveHostRepoDir(path.resolve(hostGitDir || ''));
+      return gitListBranches(dir);
+    } catch {
+      return [];
+    }
+  }
+
+  // --- Codebase tab: browse the project's host repo working tree -----------
+  // The tab defaults to the live working tree, but a `revision` (branch/commit)
+  // can be selected instead — `null`/absent means the (dirty) working tree, any
+  // other value is a commit-ish read via git. A revision string is validated to
+  // a real commit here so a bogus value fails loud rather than silently falling
+  // back to the working tree.
+  resolveCodebaseRev(project, revision) {
+    const rev = revision == null ? null : String(revision);
+    if (!rev || rev === WORKTREE_REV) return null;
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    if (!resolveCommitish(dir, rev)) throw new Error(`no such revision: ${rev}`);
+    return rev;
+  }
+
+  // Flat file list (tracked + untracked-but-not-ignored on the working tree, or
+  // the tree's files at a revision); the renderer builds the nested directory
+  // tree client-side.
+  listCodebaseFiles(projectId, revision) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const rev = this.resolveCodebaseRev(project, revision);
+    return rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
+  }
+
+  // Per-file code statistics for every file in the tree, keyed by repo-relative
+  // path: `{ 'src/a.ts': { language, lines, code, comment, blank, complexity,
+  // uloc, … } }` — whatever `scc` reports (scc.js). The tree shows one of them
+  // per row (which one is the user's pick) and sums directories client-side, so
+  // one call per (project, revision) covers the whole tab — fetched alongside
+  // the file list and deliberately separate from it, so the tree paints
+  // immediately and the numbers fill in when they arrive.
+  //
+  // A failure to count is a first-class answer, not an exception: it comes back
+  // as `{ files: {}, error }` so the sidebar can say why instead of rendering
+  // countless rows with no explanation. scc walks the tree itself, so unlike the
+  // counter this replaced there's no file list to pass it.
+  //
+  // It runs in a container (scc.js), which makes this the same two preparations
+  // the peek does on the same tab: the tree the container will mount — the
+  // working tree, or the checkout materialized for a revision, *shared* with the
+  // peek's container rather than extracted a second time — and the project's
+  // derived image (codebaseImage). Both are memoized, so the second of the two
+  // features to ask pays nothing.
+  async codebaseLoc(projectId, revision) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    const rev = this.resolveCodebaseRev(project, revision);
+    try {
+      // Which tree, first — a selected revision has to exist on disk for scc to
+      // walk it either way, so this is common to both modes (counting the working
+      // tree while `rev` names the cache entry would file the wrong numbers under
+      // that revision forever).
+      const dir = rev ? this.materializeCodebaseRevision(project, rev) : repoDir;
+      if (this.config.sccHost) return { files: await countTree(dir, { rev, host: true }) };
+      return { files: await countTree(dir, { rev, image: await this.codebaseImage(projectId, repoDir) }) };
+    } catch (err) {
+      return { files: {}, error: String(err?.message || err) };
+    }
+  }
+
+  // The image a Codebase-tab container runs: the project's derived image where it
+  // has a `.greenhouse/Containerfile`, else the base one — resolved through the
+  // same memoized thunk the peek uses (projectImageFor), so the two features
+  // share one build rather than racing two.
+  //
+  // The base image is ensured first for the reason lsp.js gives at its own call:
+  // scc lives in that Containerfile, so an image built before it landed has no
+  // scc and every count would fail with 127. Skipped when imageDir isn't a real
+  // Containerfile (a packaged deployment that pre-builds the image).
+  async codebaseImage(projectId, repoDir) {
+    if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+      await ensureImage(this.config.image, this.config.imageDir, {
+        claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
+      });
+    }
+    return this.projectImageFor(projectId, repoDir, 'HEAD')();
+  }
+
+  // Raw file content for the Codebase tab's viewer. On the working tree it reads
+  // straight off disk (not `git show HEAD:path`) so uncommitted edits show up
+  // too; at a revision it reads the blob from that commit.
+  readCodebaseFile(projectId, filePath, revision) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const rel = String(filePath || '');
+    const rev = this.resolveCodebaseRev(project, revision);
+    if (rev) return readFileAtRevision(dir, rev, rel, MAX_CODEBASE_FILE_SIZE);
+    const abs = path.resolve(dir, rel);
+    // Reachable from the renderer with an arbitrary string — confine it to
+    // the repo rather than trusting the caller not to send '../../etc/passwd'.
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes repository');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    if (stat.size > MAX_CODEBASE_FILE_SIZE) {
+      return { path: rel, size: stat.size, truncated: true, binary: false, content: '' };
+    }
+    const buf = fs.readFileSync(abs);
+    const binary = buf.subarray(0, 8000).includes(0);
+    return { path: rel, size: stat.size, truncated: false, binary, content: binary ? '' : buf.toString('utf8') };
+  }
+
+  // An image embedded by a Markdown doc read out of the repo — a design doc's
+  // `![alt](./flow.svg)` — handed back as a `data:` URI the renderer's img-src
+  // CSP already allows. Read the same two ways readCodebaseFile is (working tree
+  // off disk, or the blob at a revision) so the picture matches the prose the
+  // sheet is showing.
+  readCodebaseImage(projectId, filePath, revision) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const rel = String(filePath || '');
+    const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase()];
+    if (!mime) throw new Error('not an image');
+    const rev = this.resolveCodebaseRev(project, revision);
+    let buf;
+    if (rev) {
+      buf = readBlobAtRevision(dir, rev, rel, MAX_CODEBASE_IMAGE_SIZE);
+    } else {
+      const abs = path.resolve(dir, rel);
+      // Same confinement as readCodebaseFile: the path comes from a doc's own
+      // link text, which is no more trustworthy than any renderer string.
+      if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes repository');
+      const stat = fs.statSync(abs);
+      if (!stat.isFile()) throw new Error('not a file');
+      if (stat.size > MAX_CODEBASE_IMAGE_SIZE) throw new Error('file too large');
+      buf = fs.readFileSync(abs);
+    }
+    return { path: rel, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+  }
+
+  // A window of a Codebase file's lines (the readTaskFile analog for the LSP
+  // peek's snippets), read from the working tree or the selected revision.
+  readCodebaseFileLines(projectId, revision, filePath, fromLine, count) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const rel = String(filePath || '');
+    const rev = this.resolveCodebaseRev(project, revision);
+    if (rev) return readFileLinesAtRevision(dir, rev, rel, fromLine, count);
+    const abs = path.resolve(dir, rel);
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes repository');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    const all = fs.readFileSync(abs, 'utf8').split('\n');
+    if (fromLine == null) return { path: rel, content: all.join('\n'), totalLines: all.length };
+    const start = Math.max(1, fromLine);
+    const end = Math.min(all.length, start + (count || 1) - 1);
+    return { path: rel, fromLine: start, lines: all.slice(start - 1, end), totalLines: all.length };
+  }
+
+  // The revisions offered by the Codebase tab's picker: the working tree
+  // (always) plus the repo's branches, with the current branch flagged so the
+  // picker can label it. Arbitrary commits are entered free-text and validated
+  // by resolveCodebaseRev on selection, so they don't need listing here.
+  listCodebaseRevisions(projectId) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const head = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    return {
+      branches: gitListBranches(dir),
+      currentBranch: head.code === 0 && head.out && head.out !== 'HEAD' ? head.out : null,
+    };
+  }
+
+  // Content + filename search across the Codebase tab's tree — ripgrep over the
+  // working tree, or `git grep` at the selected revision. Same literal, smart-
+  // case matching and result shape either way, so hits line up with the tree.
+  async searchCodebase(projectId, query, revision) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    return this.searchTree(projectId, dir, query, this.resolveCodebaseRev(project, revision));
+  }
+
+  // The same search over a review source's *reviewed* tree — for a task, the clone
+  // the diff, the LSP index and readSourceFile all read from, so a hit is the code
+  // as the agent left it rather than as the host repo still has it. Drives the
+  // review's search sheet (design/side-sheets.md §1): select a string in a diff,
+  // search it here.
+  async searchSource(source, query) {
+    const src = this.resolveReviewSource(source);
+    // A clone/checkout on disk, never a git revision — a task's head is nothing
+    // the host repo can name (see taskRepoDir), so it's the rg path.
+    return this.searchTree(src.key, src.treeDir(), query, null);
+  }
+
+  // One tree's content + filename search, shared by both of the above: ripgrep
+  // over a working tree, `git grep` at a revision. `key` scopes the abort so a
+  // project's and a task's searches don't cancel each other.
+  async searchTree(key, dir, query, rev) {
+    // Real-time search fires one call per keystroke; abort this tree's previous
+    // in-flight search so a stale one can't hold CPU or outrace this.
+    this.searchAborters.get(key)?.abort();
+    const ac = new AbortController();
+    this.searchAborters.set(key, ac);
+    try {
+      // Filename matches are surfaced above the content hits (see the renderer).
+      const files = rev ? listFilesAtRevision(dir, rev) : listTrackedFiles(dir);
+      const fileMatches = filterFilenames(files, query, MAX_FILENAME_RESULTS);
+      const res = rev
+        ? await searchAtRevision(dir, rev, query, MAX_SEARCH_RESULTS, { signal: ac.signal })
+        : await searchWorkingTree(dir, query, MAX_SEARCH_RESULTS, { signal: ac.signal });
+      // A superseded search is discarded by the renderer regardless; on any
+      // other outcome (hits, none, or the tool missing) still attach the
+      // filename matches so filename search keeps working.
+      return res.aborted ? res : { ...res, fileMatches };
+    } finally {
+      if (this.searchAborters.get(key) === ac) this.searchAborters.delete(key);
+    }
+  }
+
+  renameTask(taskId, title) {
+    const t = String(title || '').trim();
+    if (!t) throw new Error('title required');
+    this.updateTask(taskId, { title: t });
+    this.emitTask(taskId);
+  }
+
+  // Retarget an in-progress request onto a different base branch. Drafts change
+  // their base through the compose form (updateDraft); a finished task
+  // (ADOPTED/MERGED/ABANDONED) reads its diff from the recorded base sha, so its
+  // base is frozen. Everything downstream — the review diff (reviewRefs),
+  // mergeability, the merge target (mergeToBase), and the rebase prompt — reads
+  // task.base_branch fresh on each call, so it picks up the new value
+  // automatically; the one thing that doesn't is the container's task branch,
+  // which was forked from the *old* base at first spawn. So if the task has
+  // already delivered a review (head_commit set), re-root that branch onto the
+  // new base with the same recompute-mergeability + ask-the-agent-to-rebase flow
+  // used when the base moves out from under a task (see mergeTask), so the diff
+  // and mergeability become a true comparison against the new base. A task that
+  // hasn't submitted yet simply retargets — its branch (if one exists) is rebased
+  // at merge time or on demand.
+  changeBaseBranch(taskId, baseBranch) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle === 'DRAFT') throw new Error('change a draft’s base in the compose form');
+    if (['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle))
+      throw new Error('cannot change the base of a finished request');
+    const next = String(baseBranch || '').trim();
+    if (!next) throw new Error('base branch required');
+    if (next === task.base_branch) return this.getTask(taskId);
+    const prev = task.base_branch;
+    const t = now();
+    this.updateTask(taskId, { base_branch: next, updated_at: t });
+    // Remembered per project so the next request defaults to it, same as
+    // createTask/startDraft.
+    this.db
+      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
+      .run(next, t, task.project_id);
+    this.recomputeMergeability(taskId);
+    // Already-reviewed work: re-root it so the review reflects the new base.
+    if (task.head_commit) {
+      this.addMessage(taskId, {
+        author: 'human',
+        kind: 'rebase',
+        body: `Changed the base branch from \`${prev}\` to \`${next}\`.`,
+        // Structured so the review view can render this as a compact GitHub-style
+        // timeline action ("changed the base branch from X to Y") rather than a
+        // full comment card; body stays as the fallback for pre-payload messages.
+        payload: { event: 'base-change', from: prev, to: next },
+      });
+      this.enqueueTurn(taskId, 'rebase', this.turnPrompt('rebase', this.getTask(taskId)));
+      this.updateTask(taskId, { unread: 0 }); // turn-take: human -> ai
+      this.tick();
+    }
+    this.emitTask(taskId);
+    this.emit('project:updated', this.getProject(task.project_id));
+    return this.getTask(taskId);
+  }
+
+  markTaskRead(taskId) {
+    const task = this.getTask(taskId);
+    if (!task || !task.unread) return;
+    this.updateTask(taskId, { unread: 0 });
+    this.emitTask(taskId);
+  }
+
+  // The manual counterpart: "I've seen this but I'm not done with it", from the
+  // request row's right-click menu. Deliberately not gated on lifecycle — the
+  // flag only drives the sidebar's bold title and the rail's project dot, so
+  // it's meaningful on anything that shows up in that list. `updated_at` is
+  // left alone: this is a note-to-self about the *reader*, not activity on the
+  // request, and touching it would reshuffle the list under the cursor.
+  markTaskUnread(taskId) {
+    const task = this.getTask(taskId);
+    if (!task || task.unread) return;
+    this.updateTask(taskId, { unread: 1 });
+    this.emitTask(taskId);
+  }
+
+  // Defaults/options for the request-creation form: Claude Code's own
+  // configured model (informational), the valid model/effort choices, and the
+  // user's app-level defaults (Configuration modal) that prefill new requests.
+  // `accounts` here is specifically the request-creation account picker's
+  // options, so it's filtered to setup-token accounts only — a 'login'
+  // account can't run a task (tokenForTask) and would just be a confusing,
+  // silently-overridden choice if offered here. TokenSettings' account
+  // management view uses listAccounts() directly to see both kinds.
+  getConfig() {
+    return {
+      defaultModel: readClaudeDefaultModel(),
+      models: ['opus', 'sonnet', 'haiku', 'fable', FAST_MODE_MODEL],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultMaxConcurrent: this.config.maxConcurrent,
+      // How many cores the host has, so the CPU-allowance field can say what
+      // leaving it empty means on this machine.
+      hostCpuCount: os.cpus().length,
+      defaultPreviewIdleTimeoutSec: this.config.previewIdleTimeoutSec,
+      defaultContainerIdleTimeoutSec: this.config.containerIdleTimeoutSec,
+      defaultLspIdleTimeoutSec: this.config.lspIdleTimeoutSec,
+      defaultLiveRevisionImageTimeoutSec: this.config.liveRevisionImageTimeoutSec,
+      // Where the Greenhouse API listens when it is switched on
+      // (settings.apiEnabled), so the setting can say which socket a client
+      // would open rather than making the human work out which runtime
+      // directory this install resolved to. Empty when this process serves no
+      // API at all (GREENHOUSE_API_SOCKET='').
+      apiSocket: this.config.apiSocket,
+      settings: readSettings(this.config.settingsFile),
+      accounts: this.listAccounts().filter((a) => a.type !== 'login'),
+    };
+  }
+
+  // Effective concurrency cap: the Configuration-modal override if it's a
+  // valid positive integer, else the app's configured default.
+  maxConcurrent() {
+    const n = Number(readSettings(this.config.settingsFile).maxConcurrent);
+    return Number.isInteger(n) && n > 0 ? n : this.config.maxConcurrent;
+  }
+
+  // Effective CPU allowance for one agent container, as the figure podman's
+  // `--cpus` takes: the Configuration-modal override when it's a positive
+  // number, else the configured default, else every core the host has.
+  //
+  // An unset allowance resolves to the host's core count rather than to "no
+  // flag at all", so every container gets an explicit quota. That is what makes
+  // the setting live in both directions: `podman update --cpus` can tighten and
+  // loosen an existing container's quota, but (through podman 4.3, measured) it
+  // cannot clear one, so a container created with no quota could only gain the
+  // human's limit by being recreated. A quota of exactly the host's cores is the
+  // same allowance the hardware already imposes.
+  agentCpus() {
+    const n = Number(readSettings(this.config.settingsFile).agentCpus);
+    if (Number.isFinite(n) && n > 0) return n;
+    if (Number.isFinite(this.config.agentCpus) && this.config.agentCpus > 0) {
+      return this.config.agentCpus;
+    }
+    return os.cpus().length;
+  }
+
+  // The GPUs an agent container and a Live Revision container are given, as the
+  // list of values podman's `--device` takes (Configuration → Agent settings,
+  // settings.js's gpuDevices; commas or whitespace separate them). An empty list
+  // means the flag is left off entirely, which is the default.
+  //
+  // Whichever value a host wants is the host's to know: `nvidia.com/gpu=all` is
+  // the CDI device an NVIDIA machine with nvidia-container-toolkit exposes, and
+  // it also injects the driver libraries a CUDA program needs; `/dev/dri` is the
+  // render node an AMD or Intel GPU uses. Passing them through means the same
+  // flag for both containers, so a Live Revision serving a model and the agent
+  // that wrote it see the same hardware.
+  gpuDevices() {
+    const raw = String(readSettings(this.config.settingsFile).gpuDevices || '').trim()
+      || String(this.config.gpuDevices || '').trim();
+    return raw.split(/[\s,]+/).filter(Boolean);
+  }
+
+  // The above as `run` argv, ready to splice into a `podman run`.
+  gpuDeviceArgs() {
+    return this.gpuDevices().flatMap((d) => ['--device', d]);
+  }
+
+  // Same override pattern as maxConcurrent(), for the idle-timeout before an
+  // unattended live preview is auto-stopped.
+  previewIdleTimeoutMs() {
+    const n = Number(readSettings(this.config.settingsFile).previewIdleTimeoutSec);
+    return (Number.isFinite(n) && n > 0 ? n : this.config.previewIdleTimeoutSec) * 1000;
+  }
+
+  // ...and for the idle-stop that bounds how long a task's container stays
+  // frozen between turns (scheduleContainerIdleStop).
+  containerIdleTimeoutMs() {
+    const n = Number(readSettings(this.config.settingsFile).containerIdleTimeoutSec);
+    return (Number.isFinite(n) && n > 0 ? n : this.config.containerIdleTimeoutSec) * 1000;
+  }
+
+  // ...and for how long a closed Live Revision's *image* is kept before it is
+  // collected. The image is the one thing about this feature that costs real disk
+  // (2.12 GB for Greenhouse's own, and the usual pattern is a different revision
+  // each time), and keeping it is what makes reopening the same revision the
+  // measured 0.74s rebuild instead of the whole build (§3.3).
+  liveRevisionImageTimeoutMs() {
+    const n = Number(readSettings(this.config.settingsFile).liveRevisionImageTimeoutSec);
+    return (Number.isFinite(n) && n > 0 ? n : this.config.liveRevisionImageTimeoutSec) * 1000;
+  }
+
+  // ...and for a review peek's own container, which keeps a separate clock
+  // (lsp.js reads this through us so the human's override applies live).
+  lspIdleTimeoutMs() {
+    const n = Number(readSettings(this.config.settingsFile).lspIdleTimeoutSec);
+    return (Number.isFinite(n) && n > 0 ? n : this.config.lspIdleTimeoutSec) * 1000;
+  }
+
+  // Every work turn's prompt, with the human's standing instructions
+  // (Configuration → Agent settings, `settings.additionalPrompt`) folded in.
+  // Read here rather than baked into the task row, so editing the setting
+  // reaches the turns enqueued after the edit — a live house rule, not a
+  // property of the request. Side-question turns deliberately don't get it
+  // (buildSideQuestionPrompt): they're not work, and a "when you change
+  // code, ..." rule has nothing to say about answering a question.
+  turnPrompt(reason, task, extra = {}) {
+    const { additionalPrompt, mode } = readSettings(this.config.settingsFile);
+    // Whether to tell the agent `find_requests` is there at all: read live off
+    // the project (same reasoning as the standing instructions above) so turning
+    // the setting off stops advertising a tool whose snapshot writeRequestIndex
+    // is no longer writing.
+    const canFindRequests = !!this.getProject(task.project_id)?.request_query_enabled;
+    // Same live read for the human's light/dark mode: which mode the review is
+    // being read in is a property of the reader right now, not of the request,
+    // so a flip steers the turns enqueued after it.
+    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests, uiMode: mode });
+  }
+
+  // Persist Configuration-modal edits (base dir / model / effort defaults).
+  // Broadcasts so every open window (main + any popout config window) stays
+  // in sync.
+  saveSettings(patch) {
+    writeSettings(this.config.settingsFile, patch);
+    const cfg = this.getConfig();
+    this.emit('config:updated', cfg);
+    return cfg;
+  }
+
+  // "Where the user left off" state that belongs to one task/project, kept on
+  // that row itself rather than a separate blob — it's already included the
+  // next time that row is fetched (getTask/listTasks, getProject/listProjects),
+  // so there's no separate read to race against the row's own load. No event
+  // emitted: these fire on every debounced scroll tick and nothing else needs
+  // to react live to another window's scroll position.
+  saveTaskScroll(taskId, scrollTop) {
+    this.db.prepare(`UPDATE task SET scroll_top=? WHERE id=?`).run(scrollTop, taskId);
+  }
+
+  saveProjectScroll(projectId, scrollTop) {
+    this.db.prepare(`UPDATE project SET list_scroll=? WHERE id=?`).run(scrollTop, projectId);
+  }
+
+  // Remembers, per project, which request was last open (nav-rail "server"
+  // switch restores it) — the DB-column analog of last_used_branch above.
+  saveLastSelectedTask(projectId, taskId) {
+    this.db.prepare(`UPDATE project SET last_selected_task_id=? WHERE id=?`).run(taskId, projectId);
+  }
+
+  // Codebase tab "where you left off": which directories are expanded in the
+  // tree, which file is open, and that file's scroll offset — same
+  // row-column, no-separate-read approach as the scroll/last-open state above.
+  saveCodebaseExpanded(projectId, expandedDirs) {
+    this.db
+      .prepare(`UPDATE project SET codebase_expanded_dirs=? WHERE id=?`)
+      .run(JSON.stringify(expandedDirs), projectId);
+  }
+
+  saveCodebaseActiveFile(projectId, filePath) {
+    this.db.prepare(`UPDATE project SET codebase_active_file=?, codebase_scroll_top=0 WHERE id=?`).run(filePath, projectId);
+  }
+
+  saveCodebaseScroll(projectId, scrollTop) {
+    this.db.prepare(`UPDATE project SET codebase_scroll_top=? WHERE id=?`).run(scrollTop, projectId);
+  }
+
+  // The Codebase tab's selected revision (branch/commit, or null/@worktree for
+  // the working tree). Persisted like the other per-project "where you left off"
+  // state so reopening the tab lands on the same revision.
+  saveCodebaseRevision(projectId, revision) {
+    this.db.prepare(`UPDATE project SET codebase_revision=? WHERE id=?`).run(revision || null, projectId);
+  }
+
+  // Which statistic the Codebase tree shows on its rows. The id is the
+  // renderer's (codebase-metrics.ts) and is stored opaquely — an id we no longer
+  // know falls back to the default there rather than failing here.
+  saveCodebaseMetric(projectId, metric) {
+    this.db.prepare(`UPDATE project SET codebase_metric=? WHERE id=?`).run(metric || null, projectId);
+  }
+
+  // The project's chalkboard — the detail pane with no request selected. Stored
+  // and handed back as opaque text: what's in it is the renderer's format
+  // (app/src/renderer/src/chalkboard.ts), and nothing here ever reads a stroke.
+  // Unlike the "where you left off" state above this is fetched on its own
+  // rather than carried on the project row — see the table comment in db.js.
+  getChalkboard(projectId) {
+    return this.db.prepare(`SELECT data FROM chalkboard WHERE project_id=?`).get(projectId)?.data ?? null;
+  }
+
+  // Null deletes the row rather than storing "nothing drawn" — wiping a
+  // chalkboard should leave the DB as it was before anyone drew on it. The
+  // renderer sends null for an empty board, so deciding that stays with the side
+  // that understands the format.
+  saveChalkboard(projectId, data) {
+    if (!projectId) return;
+    const board = typeof data === 'string' ? data : '';
+    if (!board) {
+      this.db.prepare(`DELETE FROM chalkboard WHERE project_id=?`).run(projectId);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO chalkboard (project_id, data, updated_at) VALUES (?,?,?)
+         ON CONFLICT(project_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`,
+      )
+      .run(projectId, board, now());
+  }
+
+  answerClarification(taskId, answers) {
+    const task = this.getTask(taskId);
+    this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });
+    this.enqueueTurn(taskId, 'clarify_answers', this.turnPrompt('clarify_answers', task, { answers }));
+    // Clear waiting_for: the human just answered, so the agent (not the human)
+    // owes the next action. waiting_for='human' is set by ask_human and was
+    // previously cleared *only* by submit_for_review, so it survived the whole
+    // clarify_answers turn. That's normally invisible (stateLabel shows
+    // 'working…' while run_state='running'), but when that turn is requeued —
+    // e.g. a usage-limit hit parks it 'queued' while run_state cycles
+    // blocked -> idle and waits for a slot — the stale flag resurfaces as a
+    // spurious "needs you" even though nothing is required from the human.
+    this.updateTask(taskId, { waiting_for: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.emitTask(taskId);
+    this.tick();
+  }
+
+  // Pause the agent: freeze the container mid-turn (podman pause suspends the
+  // running claude exactly where it is) and mark the task so the scheduler
+  // won't start new turns. Resume unfreezes and re-schedules.
+  async pauseTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    this.updateTask(taskId, { paused: 1 });
+    if (task.container && (await isRunning(task.container))) {
+      await pause(task.container).catch(() => {});
+    }
+    this.emitTask(taskId);
+  }
+
+  async resumeTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    this.updateTask(taskId, { paused: 0 });
+    if (task.container && (await isPaused(task.container))) {
+      await unpause(task.container).catch(() => {});
+    }
+    this.emitTask(taskId);
+    this.tick(); // pick up any turn queued while paused
+  }
+
+  // Abandon: give up on a request without destroying anything. Unlike Adopt/Merge
+  // (which integrate the work and then tear the task down) and unlike Delete
+  // (which erases it), this is *reversible* — the workspace clone and every DB
+  // row stay, and the review stays readable off the still-live clone (reviewRefs
+  // keys on adopted_sha, not on the lifecycle). The scheduler skips ABANDONED
+  // tasks (nextQueuedTurn), so a turn queued at abandon time simply waits for
+  // unabandonTask instead of running.
+  //
+  // The container is **stopped**, not `podman pause`d: a paused container keeps
+  // its whole memory footprint resident (~290 MB) to keep the warm claude
+  // process reusable for a next turn, and a request the human has put down has
+  // no next turn until they pick it back up. So this is the idle-stop's freeze
+  // (stopIdleContainer) taken deliberately and immediately — thaw, stop, drop
+  // the session handle — and nothing on disk is touched: the clone, the branch
+  // and the on-disk Claude session all live on the /workspace bind mount, so
+  // Unabandon costs exactly one `--resume` rebuild, the same one every app
+  // restart already absorbs.
+  async abandonTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle === 'ABANDONED') return this.getTask(taskId);
+    if (task.lifecycle === 'DRAFT') throw new Error('discard a draft instead of abandoning it');
+    if (['ADOPTED', 'MERGED'].includes(task.lifecycle))
+      throw new Error('this request is already integrated');
+    this.updateTask(taskId, {
+      lifecycle: 'ABANDONED',
+      abandoned_from: task.lifecycle,
+      waiting_for: null, // nothing is owed by either side any more
+      updated_at: now(),
+    });
+    if (task.container) {
+      // Nothing left to reclaim on a timer once it's stopped.
+      this.clearContainerIdleStop(taskId);
+      // The long-lived claude process dies with its container; drop our handle
+      // so a turn after Unabandon spawns a fresh one (--resume) rather than
+      // writing into dead stdin.
+      this.killSession(taskId);
+      if (await isRunning(task.container).catch(() => false)) {
+        // `podman stop` signals PID 1, which a frozen cgroup can't receive, so
+        // thaw first — a paused container reports Running=true, which is the
+        // usual case here (a task waiting on the human is paused between turns).
+        await unpause(task.container).catch(() => {});
+        await stop(task.container).catch(() => {});
+      }
+    }
+    this.emitTask(taskId);
+    return this.getTask(taskId);
+  }
+
+  // Unabandon: put the request back where Abandon found it. `abandoned_from` is
+  // null for a task abandoned before it was recorded (or hand-edited), so fall
+  // back to what its state implies.
+  //
+  // Nothing is thawed here: Abandon *stopped* the container, and starting one
+  // back up on the off-chance costs a container boot for a request the human may
+  // only be glancing at. The next turn starts it through ensureContainer's
+  // start-a-stopped-container path, exactly like a container the idle-stop
+  // reclaimed — and the review, which is what Unabandon usually leads to, reads
+  // off the clone on the bind mount and needs no container at all.
+  async unabandonTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle !== 'ABANDONED') return this.getTask(taskId);
+    const back = task.abandoned_from || (task.head_commit ? 'AWAITING_REVIEW' : 'QUEUED');
+    this.updateTask(taskId, { lifecycle: back, abandoned_from: null, updated_at: now() });
+    // A request abandoned by an older build was left *paused* rather than
+    // stopped, so its container is still holding memory: give it the ordinary
+    // idle countdown back. A stopped one just fails the timer's isRunning check.
+    if (task.container) this.scheduleContainerIdleStop(taskId);
+    this.emitTask(taskId);
+    this.tick(); // pick up any turn that was queued when it was abandoned
+    return this.getTask(taskId);
+  }
+
+  // Re-run a FAILED task by replaying its last turn (same reason + prompt). The
+  // container/session persist, so the resumed turn continues where it left off.
+  async retryTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    // The last turn that was actually *work* — a side question the human asked
+    // in the meantime (which never fails the task, see failTurn) is not what
+    // "Retry" means, and replaying it would leave the real failure unretried.
+    const last = this.db
+      .prepare(
+        `SELECT * FROM turn WHERE task_id=? AND reason != 'side_question' ORDER BY enqueued_at DESC LIMIT 1`,
+      )
+      .get(taskId);
+    if (!last) throw new Error('no turn to retry');
+    // A retry is an explicit "run this now", so clear any leftover system-pause
+    // and thaw the container first — otherwise the replayed turn is stranded
+    // 'queued' (nextQueuedTurn skips system_paused tasks) and the task stays
+    // stuck reading FAILED even though the human asked for it to run. This
+    // rescues a task that already carries a stale system_paused from an app
+    // shutdown that froze its still-running FAILED container (the finally block
+    // now freezes FAILED containers to stop that happening in the first place).
+    if (task.system_paused) {
+      if (task.container && (await isPaused(task.container))) {
+        await unpause(task.container).catch(() => {});
+      }
+      this.updateTask(taskId, { system_paused: 0 });
+    }
+    this.updateTask(taskId, { waiting_for: null, error: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    // Don't pile on a duplicate: if a prior retry already left a turn 'queued'
+    // (e.g. it was blocked by the stale system_paused just cleared above), reuse
+    // it — `last` is that queued turn — instead of enqueueing another copy.
+    if (last.status !== 'queued') this.enqueueTurn(taskId, last.reason, last.prompt);
+    this.emitTask(taskId);
+    this.tick();
+  }
+
+  // ---- conversation ---------------------------------------------------------
+
+  // Append one time-stamped message to the task's linear conversation. Agent
+  // messages pass turnId so the UI can attach that turn's activity to the reply.
+  addMessage(taskId, { author, kind, body, payload, turnId, ts }) {
+    const id = randomUUID().slice(0, 8);
+    this.db
+      .prepare(
+        `INSERT INTO message (id,task_id,author,kind,body,payload,turn_id,created_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        id, taskId, author, kind, body || '',
+        payload ? JSON.stringify(payload) : null, turnId || null, ts ?? now(),
+      );
+    const message = this.db.prepare(`SELECT * FROM message WHERE id=?`).get(id);
+    this.emit('message:added', { taskId, message });
+    return id;
+  }
+
+  // Patch the turn's questions/submission message with this turn's final own
+  // tokens_used/cost_usd (see the sawTerminal branch in runTurn for why this
+  // can't just be set when the message is created).
+  finalizeTurnCost(taskId, turnId) {
+    const t = this.db
+      .prepare(
+        `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd,
+                started_at, ended_at
+         FROM turn WHERE id=?`,
+      )
+      .get(turnId);
+    const msg = this.db
+      .prepare(`SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission')`)
+      .get(turnId);
+    if (!t || !msg) return;
+    // How long the agent actually worked this turn (started_at → ended_at, both
+    // host-stamped) — surfaced in the UI's "Agent has worked" row.
+    const duration_ms = t.started_at && t.ended_at ? Math.max(0, t.ended_at - t.started_at) : 0;
+    const payload = {
+      ...(msg.payload ? JSON.parse(msg.payload) : {}),
+      tokens_used: t.tokens_used || 0,
+      cache_read_tokens: t.cache_read_tokens || 0,
+      input_tokens: t.input_tokens || 0,
+      output_tokens: t.output_tokens || 0,
+      cache_creation_tokens: t.cache_creation_tokens || 0,
+      cost_usd: t.cost_usd || 0,
+      duration_ms,
+    };
+    this.db.prepare(`UPDATE message SET payload=? WHERE id=?`).run(JSON.stringify(payload), msg.id);
+    const message = this.db.prepare(`SELECT * FROM message WHERE id=?`).get(msg.id);
+    this.emit('message:updated', { taskId, message });
+  }
+
+  // The turn currently executing for this task (agent replies born from a
+  // signal are attributed to it). If the signal lands just after the turn row
+  // left 'running' (watcher poll race), the newest turn is the right owner.
+  runningTurnId(taskId) {
+    const t =
+      this.db
+        .prepare(
+          `SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`,
+        )
+        .get(taskId) ||
+      this.db
+        .prepare(`SELECT id FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
+        .get(taskId);
+    return t ? t.id : null;
+  }
+
+  // The request as the human filed it, whatever lifecycle the task is in now:
+  // `request_text` while it is a DRAFT, and the conversation's opening message
+  // after that (startDraft/createTask write it there and clear nothing). One row,
+  // no payloads — unlike getConversation, which assembles the whole timeline, and
+  // unlike getTask, whose whole row plus running-turn subqueries this deliberately
+  // does not pay for (FILED_REQUEST_TEXT_SQL is the same expression
+  // listRequestRows selects for a whole page of requests in one statement).
+  filedRequestText(taskId) {
+    const row = this.db
+      .prepare(`SELECT ${FILED_REQUEST_TEXT_SQL} AS text FROM task WHERE id=?`)
+      .get(taskId);
+    return row?.text || '';
+  }
+
+  /**
+   * The rows behind the Greenhouse API's `list_requests` (src/api-server.js),
+   * newest-filed first: only the columns that projection reads, the filed text
+   * resolved in the same statement, and `since`/`limit` applied by SQLite rather
+   * than by filtering a full `SELECT *` of every task in the install afterwards.
+   *
+   * `since` is an `updated_at` watermark in epoch ms and is **inclusive**: a
+   * client polls with the newest `updatedAt` it has seen, and so always gets that
+   * one boundary request back again. Exclusive would be one row leaner per poll
+   * and would silently lose a request updated in the same millisecond as the
+   * watermark; re-sending a row a client can match by id is the cheaper mistake.
+   */
+  listRequestRows({ projectId = null, since = null, limit = null } = {}) {
+    const where = [];
+    const params = [];
+    if (projectId) {
+      where.push('project_id = ?');
+      params.push(String(projectId));
+    }
+    if (Number.isFinite(since)) {
+      where.push('updated_at >= ?');
+      params.push(Number(since));
+    }
+    let sql = `SELECT id, project_id, title, lifecycle, base_branch, mergeability,
+                      adopted_branch, adopted_sha, created_at, updated_at,
+                      ${FILED_REQUEST_TEXT_SQL} AS text
+                 FROM task
+                ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+                ORDER BY created_at DESC`;
+    if (Number.isFinite(limit)) {
+      sql += ' LIMIT ?';
+      params.push(Math.max(0, Math.trunc(limit)));
+    }
+    return this.db.prepare(sql).all(...params);
+  }
+
+  // The task's conversation, oldest first. Tasks created before the message
+  // table existed get their request synthesized from the task row so the
+  // conversation always opens with the first human message.
+  getConversation(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    let messages = this.db
+      .prepare(`SELECT * FROM message WHERE task_id=? ORDER BY created_at, rowid`)
+      .all(taskId);
+    if (!messages.length) {
+      messages = [
+        {
+          id: `${taskId}-request`, task_id: taskId, author: 'human', kind: 'request',
+          body: task.request_text, payload: null, turn_id: null, created_at: task.created_at,
+        },
+      ];
+    }
+    // Live-preview variants ride alongside the conversation so the renderer can
+    // attach each to the submission (turn_id) it was
+    // advertised under. Same for general (non-comment-anchored) task
+    // suggestions — the renderer attaches those by turn_id too; comment-anchored
+    // ones render inline in their thread instead (see getReview) but are still
+    // included here so nothing needs a second fetch to resolve one either way.
+    // A widget demo needs neither: it is a reference in a message's own body
+    // (design/widget-attachment-spike.md), so it arrives with the message.
+    return {
+      messages,
+      previews: this.listPreviews(taskId),
+      suggestions: this.listTaskSuggestions(taskId),
+    };
+  }
+
+  // ---- review view (review-view.md) ----------------------------------------
+
+  cloneRepoDir(task) {
+    return path.join(task.workspace_dir, 'repo');
+  }
+
+  // The on-disk tree the review view + LSP read for a task. While the task is
+  // in flight this is the live clone (checked out at head_commit, so RIGHT-side
+  // diff line numbers map straight onto it). Once the task is adopted/merged,
+  // destroyTask wipes workspace_dir in the background (deferDestroyTask) rather
+  // than before the human sees the result — so this checks lifecycle rather
+  // than clone existence, otherwise a review peek that lands mid-teardown could
+  // read a clone that's concurrently being rm -rf'd out from under it. Once
+  // it's gone this materializes a read-only checkout of the reviewed revision
+  // (adopted_sha) from the host repo on demand and reuses it, which is what
+  // makes LSP work on finished requests.
+  taskRepoDir(task) {
+    if (['ADOPTED', 'MERGED'].includes(task.lifecycle)) return this.materializeTaskRevision(task);
+    const clone = this.cloneRepoDir(task);
+    if (fs.existsSync(clone)) return clone;
+    return this.materializeTaskRevision(task);
+  }
+
+  // Lazily reconstruct a finished task's reviewed tree at adopted_sha under
+  // lspTreesRoot, checked out from the host repo (which holds the objects after
+  // Adopt/Merge). Idempotent: a `revision` marker records which sha is already
+  // materialized so re-opening a review reuses the checkout instead of
+  // re-extracting. The tree is content-only (no `.git`) — enough for a language
+  // server to index and for readTaskFile — and is removed when the task is
+  // deleted (removeTaskRevision, from destroyTask).
+  materializeTaskRevision(task) {
+    if (!task.adopted_sha)
+      throw new Error('task has no reviewed revision to materialize');
+    const base = path.join(this.config.lspTreesRoot, task.id);
+    const repoDir = path.join(base, 'repo');
+    const marker = path.join(base, 'revision');
+    try {
+      if (fs.readFileSync(marker, 'utf8').trim() === task.adopted_sha) return repoDir;
+    } catch { /* not materialized yet (or a stale/partial one) → (re)build below */ }
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.mkdirSync(repoDir, { recursive: true });
+    materializeRevision(this.hostRepoDir(task), task.adopted_sha, repoDir);
+    fs.writeFileSync(marker, task.adopted_sha + '\n');
+    return repoDir;
+  }
+
+  // Drop any materialized done-task LSP tree (see materializeTaskRevision).
+  // Called from destroyTask; a no-op while the task's live clone was in use.
+  removeTaskRevision(task) {
+    fs.rmSync(path.join(this.config.lspTreesRoot, task.id), { recursive: true, force: true });
+  }
+  hostRepoDir(task) {
+    // host_gitdir may be the worktree, its .git dir, or a bare repo — resolve
+    // to a dir git can run in either way.
+    return resolveHostRepoDir(task.host_gitdir);
+  }
+
+  // The LSP "source" (lsp.js) for a task's reviewed tree. Container/cache names
+  // are derived from the task id rather than stored, so renaming the scheme
+  // (`adoption-lsp-<id>` → `greenhouse-lsp-<id>`) leaves any container created
+  // under the old name unmatched: it is neither reused nor torn down, and has to
+  // be removed by hand once. Cheap by design — an LSP container is a rebuildable
+  // cache, not state — but it is the one place the rename orphans something.
+  // hostDir is resolved lazily (may materialize a finished task's tree),
+  // so use taskLspNames — not this — where only the names are needed (teardown).
+  taskLspNames(task) {
+    return {
+      key: `task:${task.id}`,
+      containerName: `greenhouse-lsp-${task.id}`,
+      cacheVol: `greenhouse-lsp-cache-${task.id}`,
+    };
+  }
+  taskLspSource(task) {
+    const repoDir = this.hostRepoDir(task);
+    return {
+      ...this.taskLspNames(task),
+      hostDir: this.taskRepoDir(task),
+      ...this.projectLspConfig(task.project_id, repoDir, task.base_branch),
+    };
+  }
+
+  // The two project-supplied halves of a source's LSP config (lsp.js's `image` /
+  // `servers`), read from the same ref and the same committed `.greenhouse/` dir
+  // as everything else about the sandbox: the servers a project can use are the
+  // ones its own image installs, and the language→command mapping for them can
+  // ride along in `lsp.json` when our defaults don't cover the language.
+  //
+  // `image` is a thunk, not a value: resolving it means a `git show` plus a
+  // possible `podman build`, and lsp.js only wants that when it actually has to
+  // launch a container (and bounds how long it will wait for it). One thunk per
+  // (repoDir, ref), so a build that outlived the lookup that started it is
+  // shared with — not restarted by — the next one.
+  // `servers`, by contrast, is read eagerly — but memoized for a few seconds,
+  // because this runs per *query*, and the peek's hover-resolvability prefetch
+  // asks a query per identifier in a file: reading `.greenhouse/lsp.json` off the
+  // base tip costs three `git` spawns, and paying that hundreds of times while a
+  // file warms up would be pure waste. Short TTL rather than forever, so a commit
+  // to base is picked up without an app restart.
+  // Keyed on the projectId too, not just (repoDir, ref): the project's
+  // developer-local overlay (projectConfigOverlayDir) can replace `lsp.json`
+  // outright, so two projects on the same repo at the same ref legitimately
+  // resolve to different registries.
+  projectLspConfig(projectId, repoDir, ref) {
+    const key = `${projectId} ${repoDir} ${ref}`;
+    let cached = this._lspProjectServers.get(key);
+    if (!cached || now() - cached.at >= PROJECT_LSP_TTL_MS) {
+      const servers = readProjectLspServers(repoDir, ref, this.projectConfigOverlayDir(projectId));
+      cached = { at: now(), servers };
+      this._lspProjectServers.set(key, cached);
+    }
+    return { image: this.projectImageFor(projectId, repoDir, ref), servers: cached.servers };
+  }
+
+  // The project's derived image at `ref` (base image + its committed
+  // `.greenhouse/Containerfile`), as a thunk: resolving it means a `git show`
+  // plus a possible `podman build`, so callers ask only when they actually have
+  // to launch a container. One thunk per (repoDir, ref), so a build that
+  // outlived the lookup that started it is shared with — not restarted by — the
+  // next one, including across the two features that share it (the review peek
+  // and the Codebase tab's statistics).
+  //
+  // The thunk takes an optional `{ onLog }`, handed every line of the build's log
+  // so a caller waiting on it can show the build (the peek sheet does). It is a
+  // broadcast, because the build is shared: each waiter gets the lines from here
+  // on, preceded by the tail of what the build has printed already, so a peek
+  // that joins a build in flight still opens on a full box of output.
+  projectImageFor(projectId, repoDir, ref) {
+    // U+001F (unit separator), not a literal NUL: it has the same "can't appear
+    // in a path or a git ref" property, but one raw NUL byte anywhere in a file
+    // makes grep call the whole thing binary and print no matches at all — on
+    // this, the largest source file in the repo. (`rg`, and `grep -a`, are
+    // unaffected either way.)
+    const key = `${projectId}\u001f${repoDir}\u001f${ref}`;
+    let thunk = this._lspImageThunks.get(key);
+    if (!thunk) {
+      let inflight = null;
+      let log = [];
+      const listeners = new Set();
+      const emit = (line) => {
+        log.push(line);
+        if (log.length > PROJECT_IMAGE_LOG_LINES) log.splice(0, log.length - PROJECT_IMAGE_LOG_LINES);
+        for (const fn of listeners) {
+          try { fn(line); } catch { /* a log line never breaks a build */ }
+        }
+      };
+      thunk = ({ onLog = null } = {}) => {
+        // A resolution in flight is shared; a settled one is re-run, so an edited
+        // `.greenhouse/Containerfile` (or a base-image rebuild) is picked up on
+        // the next container launch rather than being cached for the session.
+        const fresh = !inflight;
+        if (onLog) {
+          if (fresh) log = [];
+          else for (const line of log) onLog(line);
+          listeners.add(onLog);
+        } else if (fresh) log = [];
+        if (fresh) {
+          inflight = (async () => {
+            const body = readProjectContainerfile(repoDir, ref, this.projectConfigOverlayDir(projectId));
+            if (!body) return this.config.image;
+            validateProjectContainerfile(body);
+            return ensureProjectImage(
+              this.config.image,
+              body,
+              readProjectDepManifests(repoDir, ref),
+              // Names the image; same triple → same tag. The projectId is in there
+              // because the overlay is per project: two projects on one repo can build
+              // different images from the same ref, and a shared name would leave one
+              // of them untagged (so `podman image prune`-collectable).
+              `${projectId} ${repoDir} ${ref}`,
+              { onLog: emit },
+            );
+          })();
+          const done = () => { inflight = null; };
+          inflight.then(done, done);
+        }
+        const off = () => { if (onLog) listeners.delete(onLog); };
+        return inflight.then((image) => { off(); return image; }, (e) => { off(); throw e; });
+      };
+      this._lspImageThunks.set(key, thunk);
+    }
+    return thunk;
+  }
+
+  // The LSP source for the Codebase tab: the project's working tree (default,
+  // `revision` null) or a materialized checkout of the selected revision. Keyed
+  // per (project, revision) — switching revision spins up a distinct container,
+  // and closeProjectCodebase drops the previous one. Names are sanitized to the
+  // podman-legal charset.
+  codebaseLspSource(project, revision) {
+    const rev = this.resolveCodebaseRev(project, revision);
+    const revKey = rev || WORKTREE_REV;
+    const safe = `${project.id}-${revKey}`.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 200);
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    const hostDir = rev ? this.materializeCodebaseRevision(project, rev) : repoDir;
+    return {
+      key: `cb:${project.id}:${revKey}`,
+      hostDir,
+      containerName: `greenhouse-lsp-cb-${safe}`,
+      cacheVol: `greenhouse-lsp-cache-cb-${safe}`,
+      // The Codebase tab indexes the human's own repo, so its `.greenhouse/`
+      // config is read from whatever it has checked out (HEAD) rather than from a
+      // task's base branch — there is no task, and no agent to gate against.
+      ...this.projectLspConfig(project.id, repoDir, 'HEAD'),
+    };
+  }
+
+  // Materialize a project's revision to a read-only checkout for the Codebase
+  // LSP to index — the codebase analog of materializeTaskRevision, keyed per
+  // project (one live checkout at a time) with a `revision` sha marker so
+  // re-querying the same revision reuses it. Content-only (no `.git`).
+  materializeCodebaseRevision(project, rev) {
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    const sha = resolveCommitish(dir, rev);
+    if (!sha) throw new Error(`no such revision: ${rev}`);
+    const base = path.join(this.config.lspTreesRoot, `cb-${project.id}`);
+    const repoDir = path.join(base, 'repo');
+    const marker = path.join(base, 'revision');
+    try {
+      if (fs.readFileSync(marker, 'utf8').trim() === sha) return repoDir;
+    } catch { /* not materialized yet (or a stale one) → (re)build below */ }
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.mkdirSync(repoDir, { recursive: true });
+    materializeRevision(dir, sha, repoDir);
+    fs.writeFileSync(marker, sha + '\n');
+    return repoDir;
+  }
+
+  // Review-view LSP lookup (design/lsp-review-spike.md): resolve a clicked
+  // identifier to its definition / references / hover-type. `params` is
+  // { file, line, character (0-based), kind }; `file` is repo-relative and
+  // `line`/`character` index the clone at head_commit (RIGHT-side diff lines).
+  async lspQuery(source, params) {
+    return this.lsp.query(this.resolveReviewSource(source).lsp(), params);
+  }
+
+  // Codebase-tab LSP lookup — the same peek, driven by the tab's selected
+  // revision (working tree by default). `line`/`character` index the file as it
+  // is in that revision, which is the tree the server indexes, so they line up.
+  async lspQueryCodebase(projectId, revision, params) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    const source = this.codebaseLspSource(project, revision);
+    // Keep one server per project: drop any other-revision codebase session
+    // before (re)using this one, so switching revision doesn't leak containers.
+    await this.lsp.closeProjectCodebase(projectId, source.key).catch(() => {});
+    return this.lsp.query(source, params);
+  }
+
+  // Read a file (or a line window of it) from a review source's reviewed tree —
+  // the tree the LSP indexed, whether that's a task's live clone, its materialized
+  // adopted_sha checkout, or a PR's materialized head — for the review peek pane.
+  // Distinct from readCodebaseFile, which reads the project's *host* working tree.
+  readSourceFile(source, filePath, fromLine, count) {
+    const dir = this.resolveReviewSource(source).treeDir();
+    const abs = path.resolve(dir, String(filePath || ''));
+    // Reachable from the renderer with an arbitrary string — confine to the tree.
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes tree');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    const all = fs.readFileSync(abs, 'utf8').split('\n');
+    if (fromLine == null) return { path: filePath, content: all.join('\n'), totalLines: all.length };
+    // 1-based inclusive window around a location, for a peek snippet.
+    const start = Math.max(1, fromLine);
+    const end = Math.min(all.length, start + (count || 1) - 1);
+    return { path: filePath, fromLine: start, lines: all.slice(start - 1, end), totalLines: all.length };
+  }
+
+  // The absolute host path of a file in the tree a code surface is showing, for
+  // the app to hand to the human's editor (app/src/main/editor.ts). The path is
+  // resolved here rather than in the renderer for the same reason
+  // projectConfigEditDir is: this side is the one that knows where each tree
+  // lives, and confines a renderer-supplied name to it.
+  sourceFilePath(source, filePath) {
+    const dir = this.sourceTreeDir(source);
+    const abs = path.resolve(dir, String(filePath || ''));
+    // Reachable from the renderer with an arbitrary string — confine to the tree.
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes tree');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    return abs;
+  }
+
+  // Where each kind of code surface's tree is on disk (SOURCE_TREE_DIRS).
+  sourceTreeDir(source) {
+    const s = source || {};
+    const dir = SOURCE_TREE_DIRS[s.kind];
+    if (!dir) throw new Error(`unknown source: ${s.kind || JSON.stringify(source)}`);
+    return dir(this, s);
+  }
+
+  // An image file in a review source's reviewed tree, as a `data:` URI —
+  // readSourceFile's image sibling, the way readCodebaseImage is
+  // readCodebaseFile's. Needed because a file sheet opened from a diff's file
+  // header reads that tree, and readSourceFile utf8-decodes: a PNG came back as
+  // mojibake flagged binary.
+  readSourceImage(source, filePath) {
+    const dir = this.resolveReviewSource(source).treeDir();
+    const rel = String(filePath || '');
+    const mime = CODEBASE_IMAGE_MIME[path.extname(rel).toLowerCase()];
+    if (!mime) throw new Error('not an image');
+    // Same confinement as readSourceFile: an arbitrary renderer string.
+    const abs = path.resolve(dir, rel);
+    if (abs !== dir && !abs.startsWith(dir + path.sep)) throw new Error('path escapes tree');
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw new Error('not a file');
+    if (stat.size > MAX_CODEBASE_IMAGE_SIZE) throw new Error('file too large');
+    return { path: rel, dataUrl: `data:${mime};base64,${fs.readFileSync(abs).toString('base64')}` };
+  }
+
+  // Extra read-only context dirs → unique /context/<name> mount points.
+  contextMounts(task) {
+    let dirs = [];
+    try {
+      dirs = JSON.parse(task.context_dirs || '[]');
+    } catch {
+      dirs = [];
+    }
+    const used = new Set();
+    return dirs.map((host) => {
+      let name = path.basename(host).replace(/[^A-Za-z0-9._-]/g, '_') || 'ctx';
+      let dest = `/context/${name}`;
+      let i = 2;
+      while (used.has(dest)) dest = `/context/${name}-${i++}`;
+      used.add(dest);
+      return { host, dest, name: dest.slice('/context/'.length) };
+    });
+  }
+
+  // ---- review sources -------------------------------------------------------
+  //
+  // Everything the review view *reads* — the diff, the commit list, the expand
+  // arrows, a file sheet, a string search, an LSP peek — is a function of a
+  // `{repo, base, head}` triple and a tree on disk. Nothing about it is
+  // task-shaped; a task is just one way to fill those in. So the read commands
+  // take a **source** and resolve it once, here:
+  //
+  //   { kind: 'task', taskId }              a request's own work
+  //   { kind: 'pr', projectId, number }     a GitHub pull request (read-only)
+  //
+  // What resolving hands back is deliberately **not** a tagged struct: it is an
+  // object carrying the five things a read needs (`refs`, `treeDir`, `lsp`,
+  // `review`, and its viewed-mark storage), already bound to that source. Every
+  // consumer then just calls them, and adding a third kind of review — a stash, a
+  // local branch comparison, a tag range — is one more entry in the table below
+  // rather than another arm in five `if (src.kind === …)` chains scattered across
+  // this file. (That stacking is exactly what the first cut of this did.)
+  //
+  // The *mutating* commands (addComment, submitReview, adoptTask, …) deliberately
+  // do NOT accept a source: they stay taskId-keyed, which puts "a PR review is
+  // read-only" in the shape of the API rather than in a runtime check.
+  resolveReviewSource(source) {
+    const s = source || {};
+    const make = REVIEW_SOURCE_KINDS[s.kind];
+    if (!make) throw new Error(`unknown review source: ${s.kind || JSON.stringify(source)}`);
+    return make(this, s);
+  }
+
+  // The code half of a review — a pure function of the triple, shared by every
+  // source. Neither failure is fatal: a review that can't compute its diff still
+  // renders, saying so.
+  reviewCode(refs) {
+    let diff = { files: [] };
+    let diffError = null;
+    try {
+      diff = structuredDiff(refs.repo, refs.base, refs.head);
+    } catch (e) {
+      diffError = String(e.message || e);
+    }
+    let commits = [];
+    try {
+      commits = commitList(refs.repo, refs.base, refs.head);
+    } catch {
+      /* leave empty */
+    }
+    return { diff, diffError, commits };
+  }
+
+  // Where to read a task's review diff from: the live clone normally, or the host
+  // repo (using the recorded refs) once adopted — the clone is gone by then.
+  taskReviewRefs(task) {
+    if (task.adopted_sha) {
+      return {
+        repo: this.hostRepoDir(task),
+        base: task.adopted_base_sha,
+        head: task.adopted_sha,
+        adopted: true,
+      };
+    }
+    const repo = this.cloneRepoDir(task);
+    // Base the diff on the host repo's live branch tip, not the clone's
+    // possibly-stale mirror of it (resolveRef) — otherwise a base that moved
+    // on the host after the clone last fetched it makes the review show
+    // already-landed commits as the task's own. Falls back to the clone-side
+    // ref for a base that only exists inside the clone. See resolveBaseTip.
+    const base =
+      resolveBaseTip(this.hostRepoDir(task), repo, task.base_branch) ||
+      resolveRef(repo, task.base_branch);
+    return {
+      repo,
+      base,
+      head: `task/${task.id}`,
+      adopted: false,
+    };
+  }
+
+  // Full payload for the review screen: the code half (reviewCode) plus whatever
+  // annotations the source has. Dispatches per source kind rather than branching
+  // inside one body, because the annotation halves have nothing in common: a task
+  // has threads/checks/mergeability, a PR has none of them by construction.
+  getReview(source) {
+    return this.resolveReviewSource(source).review();
+  }
+
+  // ---- GitHub pull requests -----------------------------------------------
+  //
+  // Read-only throughout, and that's the absence of code rather than a policy:
+  // the only outward calls are `gh pr list` (github.js) and a `git fetch`.
+  // Everything else is the review surface we already have, pointed at a different
+  // `{repo, base, head}` triple.
+
+  // Is this project's PR page available at all? A GitHub `origin` *and* the
+  // per-project toggle — the tab isn't rendered unless both hold.
+  prsEnabledFor(project) {
+    return !!(project?.github && project.github_prs_enabled);
+  }
+
+  prRow(projectId, number) {
+    return this.db.prepare(`SELECT * FROM github_pr WHERE id=?`).get(`${projectId}:${number}`);
+  }
+
+  // What we know about a PR *right now*: the live list if it's been fetched this
+  // session, else the cached snapshot on its row — so a review opened from a
+  // restored selection works before (and without) a network round trip.
+  knownPr(projectId, number) {
+    const listed = this._prLists.get(projectId)?.prs?.find((p) => p.number === number);
+    if (listed) return listed;
+    const row = this.prRow(projectId, number);
+    if (!row?.snapshot) return null;
+    try {
+      return JSON.parse(row.snapshot);
+    } catch {
+      return null;
+    }
+  }
+
+  // Remember a listed PR: the snapshot the list paints from before the network
+  // answers, and the row the reviewer's own viewed marks hang off.
+  rememberPrs(projectId, prs) {
+    const t = now();
+    const ins = this.db.prepare(
+      `INSERT INTO github_pr (id,project_id,number,snapshot,updated_at) VALUES (?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, updated_at=excluded.updated_at`,
+    );
+    for (const pr of prs) ins.run(`${projectId}:${pr.number}`, projectId, pr.number, JSON.stringify(pr), t);
+  }
+
+  // A page of this project's pull requests. Answers from cache immediately unless
+  // `refresh` is set, and always says `stale` when what it returned came from
+  // cache, so the page can show it's refreshing rather than pretend it's live.
+  // `limit` is how "Load more" works: `gh pr list` exposes no cursor, so a longer
+  // page is re-requested rather than a next one fetched (§2b). No background
+  // polling anywhere — read-only means there is nothing to notify about.
+  async listProjectPrs({ projectId, limit = PR_PAGE_SIZE, refresh = false } = {}) {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error('no such project');
+    if (!project.github) {
+      return { prs: [], limit, enabled: false, error: 'This project’s repo has no GitHub `origin` remote.' };
+    }
+    if (!project.github_prs_enabled) return { prs: [], limit, enabled: false };
+    const cached = this._prLists.get(projectId);
+    if (!refresh && cached && cached.limit >= limit) {
+      return {
+        prs: cached.prs,
+        limit: cached.limit,
+        enabled: true,
+        error: cached.error ?? null,
+        hasMore: !!cached.hasMore,
+        stale: true,
+      };
+    }
+    const { prs, hasMore, error } = await listPullRequests({ repo: project.github, limit });
+    if (error) {
+      // A `gh` that can't answer shouldn't blank a list we already have; say why
+      // alongside whatever was cached. An auth failure gets `gh`'s own message,
+      // which is the actionable one.
+      const auth = /auth|login|credential|token/i.test(error) ? null : await ghAuthStatus(project.github.host);
+      const detail = auth && !auth.ok ? auth.error : error;
+      const out = {
+        prs: cached?.prs ?? this.cachedPrSnapshots(projectId),
+        limit,
+        enabled: true,
+        error: detail,
+        hasMore: false,
+      };
+      this._prLists.set(projectId, { prs: out.prs, limit, error: detail, hasMore: false });
+      return out;
+    }
+    this._prLists.set(projectId, { prs, limit, error: null, hasMore });
+    this.rememberPrs(projectId, prs);
+    this.emit('github:pr_list_updated', { projectId });
+    return { prs, limit, enabled: true, error: null, hasMore };
+  }
+
+  // Every PR this install has seen in this project, newest-opened first — what the
+  // page shows when `gh` can't be reached at all.
+  cachedPrSnapshots(projectId) {
+    return this.db
+      .prepare(`SELECT snapshot FROM github_pr WHERE project_id=? AND snapshot IS NOT NULL`)
+      .all(projectId)
+      .map((r) => {
+        try {
+          return JSON.parse(r.snapshot);
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  // Where a PR review reads its code from. `base...head` is merge-base relative,
+  // so it doesn't matter whether `base` is the branch tip now or the tip when the
+  // PR was opened — the fork point is the same either way, which is also why a
+  // merged or closed PR still shows its historical diff. Using `baseRefOid` (what
+  // GitHub is showing right now) keeps the diff identical to the PR page.
+  prReviewRefs(project, pr) {
+    const repo = resolveHostRepoDir(project.host_gitdir);
+    this.ensurePrObjects(project, repo, pr);
+    return {
+      repo,
+      base: pr.baseRefOid || (pr.baseRefName ? `origin/${pr.baseRefName}` : null),
+      head: pr.headRefOid || prHeadRef(pr.number),
+      adopted: true, // read-only: no clone, no annotations, nothing to write back
+    };
+  }
+
+  // Fetch the PR's objects into the human's repo unless they're already pinned
+  // there. "Pinned" is deliberately about the *ref*, not just object presence:
+  // `refs/greenhouse/pr/<n>` resolving to this head is what keeps the objects from
+  // being garbage-collected, so a head that happens to be reachable some other way
+  // is still fetched once to get its own ref. Two `rev-parse`s to re-check, so
+  // re-opening a PR costs no network.
+  ensurePrObjects(project, repo, pr) {
+    const have = (rev) => !rev || git(repo, ['cat-file', '-e', `${rev}^{commit}`]).code === 0;
+    const pinned = git(repo, ['rev-parse', '--verify', '--quiet', prHeadRef(pr.number)]).out;
+    const headPinned = pr.headRefOid ? pinned === pr.headRefOid : !!pinned;
+    if (headPinned && have(pr.baseRefOid)) return;
+    const { error } = fetchPrObjects(repo, { number: pr.number, baseRefName: pr.baseRefName });
+    if (error) {
+      // A merged PR whose branches are gone upstream can no longer be fetched, but
+      // if we pinned it earlier everything the diff needs is already here.
+      if (have(pr.headRefOid) && have(pr.baseRefOid)) return;
+      throw new Error(`could not fetch pull request #${pr.number}: ${error}`);
+    }
+    const t = now();
+    this.db
+      .prepare(`UPDATE github_pr SET fetched_at=?, updated_at=? WHERE id=?`)
+      .run(t, t, `${project.id}:${pr.number}`);
+  }
+
+  // A PR review's payload: the same code half every review has, and none of the
+  // annotations — a PR has no threads, no checks and no mergeability of ours, and
+  // its `task` is null, which is what makes the view read-only (ReviewView already
+  // renders exactly this shape for an integrated request).
+  prReview(project, pr) {
+    const refs = this.prReviewRefs(project, pr);
+    const { diff, diffError, commits } = this.reviewCode(refs);
+    const row = this.prRow(project.id, pr.number);
+    // Local marks belong to the head they were taken against; a force-push makes
+    // them meaningless rather than merely stale.
+    const marksCurrent = !row?.head_oid || !pr.headRefOid || row.head_oid === pr.headRefOid;
+    const parse = (raw) => {
+      try {
+        const v = JSON.parse(raw || '{}');
+        return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+      } catch {
+        return {};
+      }
+    };
+    return {
+      task: null,
+      pr,
+      diff,
+      diffError:
+        diffError && !pr.baseRefOid
+          ? `${diffError} (the base branch “${pr.baseRefName}” is no longer on the remote)`
+          : diffError,
+      threads: [],
+      commits,
+      mergeability: 'UNKNOWN',
+      headCommit: pr.headRefOid,
+      adopted: true,
+      adoptedBranch: null,
+      viewedFiles: marksCurrent ? parse(row?.viewed_files) : {},
+      viewedHunks: marksCurrent ? parse(row?.viewed_hunks) : {},
+      checks: [],
+      checksConfigured: false,
+      baseRemote: null,
+    };
+  }
+
+  // The LSP source for a PR review — a sibling of codebaseLspSource, and the one
+  // part of a PR review that needs a container at all (everything else is
+  // ref-addressed git against the host repo).
+  //
+  // `headRefOid` is in the KEY, not just the materialized tree's marker: lsp.js
+  // keeps a container only while the image it started from is current, so putting
+  // the head in the key means a force-pushed PR gets a new session and a new tree
+  // rather than a server indexing a checkout that no longer matches the diff.
+  prLspSource(project, pr) {
+    const repoDir = resolveHostRepoDir(project.host_gitdir);
+    const safe = `${project.id}-${pr.number}`.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 200);
+    return {
+      key: `pr:${project.id}:${pr.number}:${pr.headRefOid || ''}`,
+      hostDir: this.materializePrRevision(project, pr),
+      containerName: `greenhouse-lsp-pr-${safe}`,
+      cacheVol: `greenhouse-lsp-cache-pr-${safe}`,
+      // Read from the PR's BASE tip (or the project's local overlay), NEVER the PR
+      // head. This is load-bearing, not incidental reuse: `.greenhouse/Containerfile`
+      // is fed to `podman build` and may contain RUN, so reading it from the head
+      // would run a PR author's shell on the reviewer's machine at image-build
+      // time, before the reviewer had read a line of the diff — a remote code
+      // execution triggered by browsing. A fork PR is a stranger's code by
+      // construction. ("Read it from the head, it's the code we're reviewing" is
+      // the intuitive and wrong thing a later change would do.) The pleasant
+      // corollary: a PR that *edits* that file reviews as plain text in the diff,
+      // and takes effect only once it's merged.
+      ...this.projectLspConfig(project.id, repoDir, pr.baseRefOid || pr.baseRefName || 'HEAD'),
+    };
+  }
+
+  // A read-only checkout of the PR head for the language server to index — the PR
+  // analog of materializeCodebaseRevision, one live checkout per project with a
+  // `revision` marker so re-opening the same PR reuses it and a force-push
+  // rebuilds it. Content-only (no `.git`), under lspTreesRoot like the others.
+  materializePrRevision(project, pr) {
+    const dir = resolveHostRepoDir(project.host_gitdir);
+    this.ensurePrObjects(project, dir, pr);
+    const sha = resolveCommitish(dir, pr.headRefOid || prHeadRef(pr.number));
+    if (!sha) throw new Error(`pull request #${pr.number}'s head is not in the repo`);
+    const base = path.join(this.config.lspTreesRoot, `pr-${project.id}`);
+    const repoDir = path.join(base, 'repo');
+    const marker = path.join(base, 'revision');
+    try {
+      if (fs.readFileSync(marker, 'utf8').trim() === sha) return repoDir;
+    } catch { /* not materialized yet (or another PR's) → (re)build below */ }
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.mkdirSync(repoDir, { recursive: true });
+    materializeRevision(dir, sha, repoDir);
+    fs.writeFileSync(marker, sha + '\n');
+    return repoDir;
+  }
+
+  // Per-project "return me where I was" for the PR page, matching the request
+  // list's own last_selected_task_id / list_scroll.
+  saveLastSelectedPr(projectId, number) {
+    this.db
+      .prepare(`UPDATE project SET last_selected_pr=?, updated_at=? WHERE id=?`)
+      .run(number == null ? null : Number(number), now(), projectId);
+  }
+
+  // Which page (Requests / GitHub PRs / Codebase) this project's tab strip was
+  // last left on. The key is the renderer's (PROJECT_PAGES) and is stored
+  // opaquely — one we no longer know falls back to Requests there, the same way
+  // codebase_metric's does.
+  saveLastSelectedPage(projectId, page) {
+    this.db.prepare(`UPDATE project SET last_selected_page=? WHERE id=?`).run(page || null, projectId);
+  }
+
+  savePrListScroll(projectId, scrollTop) {
+    this.db
+      .prepare(`UPDATE project SET pr_list_scroll=?, updated_at=? WHERE id=?`)
+      .run(Math.max(0, Math.round(Number(scrollTop) || 0)), now(), projectId);
+  }
+
+  taskReview(task) {
+    const taskId = task.id;
+    const refs = this.taskReviewRefs(task);
+    const { diff, diffError, commits } = this.reviewCode(refs);
+    const suggestions = this.listTaskSuggestions(taskId);
+    const threads = this.db
+      .prepare(`SELECT * FROM thread WHERE task_id=? ORDER BY created_at`)
+      .all(taskId)
+      .map((t) => ({
+        ...t,
+        comments: this.db
+          .prepare(`SELECT * FROM comment WHERE thread_id=? ORDER BY created_at`)
+          .all(t.id),
+        // An array, not just the newest one: the agent can suggest_task the
+        // same comment_id more than once across review rounds (e.g. to refine
+        // an earlier suggestion), and every one of them deserves its own
+        // button/link — same "call it more than once, they all render" model
+        // as serve_preview's variants.
+        suggestions: suggestions.filter((s) => s.comment_id === t.id),
+      }));
+    return {
+      // Only ever read by the app (bin/server.js is the sole caller), so the same
+      // row it gets everywhere else — a review that was left open is part of what
+      // a launch waits for, and this row is the one carrying the whole last agent
+      // reply (appTaskRow).
+      task: this.appTaskRow(task),
+      diff,
+      diffError,
+      threads,
+      commits,
+      mergeability: task.mergeability,
+      headCommit: task.head_commit,
+      adopted: refs.adopted,
+      adoptedBranch: task.adopted_branch,
+      viewedFiles: JSON.parse(task.viewed_files || '{}'),
+      viewedHunks: JSON.parse(task.viewed_hunks || '{}'),
+      checks: this.getChecks(taskId),
+      checksConfigured: this.hasChecks(task),
+      // null when the base is a local branch — the Checks tab uses this to say
+      // whether Refresh will fetch a remote or just recheck on-disk refs.
+      baseRemote: baseRemote(this.hostRepoDir(task), task.base_branch),
+    };
+  }
+
+  // ---- CI checks (design/orchestrator.md §12) ------------------------------
+
+  // Current checks for a task (latest run of each), for the review's Checks tab.
+  getChecks(taskId) {
+    return this.db
+      .prepare(
+        `SELECT id, name, command, status,
+                exit_code AS exitCode, output,
+                head_commit AS headCommit,
+                started_at AS startedAt, finished_at AS finishedAt
+           FROM check_run WHERE task_id=? ORDER BY created_at`,
+      )
+      .all(taskId);
+  }
+
+  // Does this task's repo define a `.greenhouse/checks.yaml`? True also when a
+  // prior run left rows behind (e.g. an adopted task whose live clone is gone),
+  // so the Checks tab keeps showing the last result rather than "not configured".
+  hasChecks(task) {
+    const clone = this.cloneRepoDir(task);
+    if (fs.existsSync(clone) && hasChecksConfig(clone, this.projectConfigOverlayDir(task.project_id))) return true;
+    return this.db.prepare(`SELECT 1 FROM check_run WHERE task_id=? LIMIT 1`).get(task.id) != null;
+  }
+
+  // Run the repo's `.greenhouse/checks.yaml` checks against the task's head, in
+  // its own container (design/orchestrator.md §12). Mirrors recomputeMergeability
+  // as a host-triggered, per-submit refresh — but the commands run *inside* the
+  // container (execRepo territory), so we thaw a frozen review container first
+  // and re-freeze it after. Checks run concurrently (independent `podman exec`
+  // sessions against the same container) rather than one at a time, so overall
+  // wall-clock is roughly the slowest check, not the sum of all of them.
+  // Replaces the task's prior check rows wholesale; each check's exit code
+  // decides pass/fail. Advisory only — never gates Adopt/Merge.
+  // Fire-and-forget safe (returns the final rows; callers may ignore).
+  async runTaskChecks(taskId, { trigger = 'manual' } = {}) {
+    const task = this.getTask(taskId);
+    if (!task) return { checks: [] };
+    // Only meaningful while a live container + clone exist.
+    if (!task.container || !LIVE_CONTAINER_LIFECYCLES.includes(task.lifecycle)) {
+      return { checks: this.getChecks(taskId) };
+    }
+    this._checksBusy ||= new Set();
+    if (this._checksBusy.has(taskId)) return { checks: this.getChecks(taskId) }; // a run is already in flight
+    this._checksBusy.add(taskId);
+    const container = task.container;
+    try {
+      const cfg = readChecksConfig(this.cloneRepoDir(task), this.projectConfigOverlayDir(task.project_id));
+      // A fresh run replaces the prior one entirely (snapshot, not history).
+      this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
+      if (!cfg.checks.length) {
+        this.emit('checks:updated', { taskId });
+        return { checks: [], errors: cfg.errors };
+      }
+      const head = task.head_commit || null;
+      const ins = this.db.prepare(
+        `INSERT INTO check_run (id,task_id,name,command,status,head_commit,created_at)
+         VALUES (?,?,?,?,'pending',?,?)`,
+      );
+      const rows = cfg.checks.map((c) => {
+        const id = randomUUID().slice(0, 8);
+        ins.run(id, taskId, c.name, c.run, head, now());
+        return { id, ...c };
+      });
+      this.emit('checks:updated', { taskId });
+
+      // Thaw (idempotent) up front. This races the still-finishing turn's own
+      // freeze on a submit-triggered run — runTurn's finally block checks
+      // _checksBusy and defers to us instead of pausing underneath an active
+      // exec, so we're the sole owner of this container's frozen state until
+      // our own finally block below hands it back.
+      await unpause(container).catch(() => {});
+      if (!(await isRunning(container).catch(() => false))) await run(['start', container]).catch(() => {});
+      const upd = this.db.prepare(
+        `UPDATE check_run SET status=?, exit_code=?, output=?, started_at=?, finished_at=? WHERE id=?`,
+      );
+      // Run every check concurrently against the same container — independent
+      // exec sessions, so they don't block on each other the way a sequential
+      // loop would.
+      await Promise.all(
+        rows.map(async (r) => {
+          this.db.prepare(`UPDATE check_run SET status='running', started_at=? WHERE id=?`).run(now(), r.id);
+          this.emit('checks:updated', { taskId });
+          const startedAt = now();
+          // Live tail (feature: CI check output side sheet): broadcast a whole
+          // output-so-far snapshot at most every CHECK_STREAM_INTERVAL_MS —
+          // replacing, not appending, so a sheet opened mid-run catches up in
+          // one event instead of missing whatever ran before it subscribed.
+          // Snapshots (not per-line deltas) also make the listener trivial: no
+          // ordering/dedup to get right, just render whatever arrived last.
+          let buf = '';
+          let lastEmit = 0;
+          const emitSnapshot = (force) => {
+            const t = now();
+            if (!force && t - lastEmit < CHECK_STREAM_INTERVAL_MS) return;
+            lastEmit = t;
+            const snapshot = tailString(buf, CHECK_OUTPUT_MAX);
+            this.db.prepare(`UPDATE check_run SET output=? WHERE id=?`).run(snapshot, r.id);
+            this.emit('checks:output', { taskId, checkId: r.id, output: snapshot });
+          };
+          const { code, out, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS, (line) => {
+            // Bounded to the snapshot size for the same reason execCheck caps
+            // its own capture: `buf` exists only to be tailed below.
+            buf = appendTail(buf, (buf ? '\n' : '') + line, CHECK_OUTPUT_MAX);
+            emitSnapshot(false);
+          });
+          const output = tailString(
+            timedOut ? `${out}\n[check killed after ${CHECK_TIMEOUT_MS / 1000}s]` : out,
+            CHECK_OUTPUT_MAX,
+          );
+          const status = timedOut ? 'error' : code === 0 ? 'passed' : 'failed';
+          upd.run(status, code, output, startedAt, now(), r.id);
+          this.emit('checks:output', { taskId, checkId: r.id, output });
+          this.emit('checks:updated', { taskId });
+        }),
+      );
+    } catch (e) {
+      // Surface a whole-run failure as an errored placeholder rather than crashing.
+      this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
+      this.db
+        .prepare(
+          `INSERT INTO check_run (id,task_id,name,command,status,output,created_at)
+           VALUES (?,?,?,?,'error',?,?)`,
+        )
+        .run(randomUUID().slice(0, 8), taskId, 'checks', '', String(e.message || e), now());
+      this.emit('checks:updated', { taskId });
+    } finally {
+      // Restore the review-frozen state if nothing else needs it running (no
+      // active turn; still parked awaiting review) — not just when *this* run
+      // found it already paused: a submit-triggered run thaws a container
+      // that's still mid-turn (not yet paused, since the turn-end freeze
+      // defers to us — see runTurn's finally block), so we're just as often
+      // the one responsible for freezing it down once we're done.
+      try {
+        const t2 = this.getTask(taskId);
+        // run_state, not runningTurnId: the latter always resolves to *some*
+        // turn (falling back to the most recently enqueued one, by design,
+        // for message attribution) so it's never falsy once a task has had a
+        // turn at all — useless as an "is a turn active" check.
+        // ...and not while a human's terminal is attached to it (beginTerminal
+        // holds the thaw for as long as their shell lives, and re-freezes itself).
+        if (
+          t2 &&
+          t2.run_state !== 'running' &&
+          t2.lifecycle === 'AWAITING_REVIEW' &&
+          !t2.paused &&
+          !this._terminals?.has(taskId)
+        ) {
+          await pause(container).catch(() => {});
+        }
+      } catch {
+        /* best effort */
+      }
+      this._checksBusy.delete(taskId);
+    }
+    return { checks: this.getChecks(taskId) };
+  }
+
+  // Renderer-triggered manual (re-)run from the Checks tab's "Run checks" button.
+  async runChecks({ taskId }) {
+    return this.runTaskChecks(taskId, { trigger: 'manual' });
+  }
+
+  // ---- the reviewer's own terminal into a task container -------------------
+  //
+  // Thaw the container and hand the app the podman argv for an interactive shell
+  // in the clone, for it to hand to the human's terminal emulator (the spawning
+  // is the app's job — it's the side that knows the platform, see
+  // app/src/main/terminal.ts). The thaw is *held* until endTerminal: re-freezing
+  // under a live shell would suspend the human's prompt mid-keystroke, so while
+  // a terminal is attached both freeze paths (a turn ending, a checks run
+  // finishing) skip this container and leave it to us — the same "one owner of
+  // the frozen state at a time" arrangement runTaskChecks has with runTurn.
+  // Refcounted: two open terminals on one request hold it once each.
+  async beginTerminal(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such request');
+    if (!task.container || !LIVE_CONTAINER_LIFECYCLES.includes(task.lifecycle)) {
+      throw new Error('this request has no live container to open a terminal in');
+    }
+    this._terminals ||= new Map();
+    const held = this._terminals.get(taskId);
+    if (held) held.count += 1;
+    else {
+      this._terminals.set(taskId, { count: 1 });
+      // Thaw via ensureContainer rather than a bare unpause: it also covers the
+      // container that can no longer be thawed at all (paused when the host went
+      // down — see its comment), rebuilding it from the /workspace mount instead
+      // of handing the human a shell into something dead.
+      try {
+        await this.ensureContainer(this.getTask(taskId));
+      } catch (e) {
+        this._terminals.delete(taskId);
+        throw e;
+      }
+    }
+    const container = this.getTask(taskId).container;
+    return {
+      container,
+      // `exec -it`: the emulator gives it the tty. `exec bash` so the shell the
+      // human types into is the process the emulator waits on.
+      argv: ['exec', '-it', container, 'bash', '-lc', 'cd /workspace/repo && exec bash'],
+    };
+  }
+
+  // The launched shell is gone: drop our hold and put the container back into
+  // the frozen state a finished turn would have left it in (runTurn's finally —
+  // `pause` while the long-lived claude process is alive so the next turn reuses
+  // its warm session, `stop` otherwise). Leaves it running when someone else
+  // still needs it thawed: a checks run in flight, or a turn actually running.
+  async endTerminal(taskId) {
+    const held = this._terminals?.get(taskId);
+    if (!held) return { held: 0 };
+    held.count -= 1;
+    if (held.count > 0) return { held: held.count };
+    this._terminals.delete(taskId);
+    const task = this.getTask(taskId);
+    if (!task?.container) return { held: 0 };
+    if (this._checksBusy?.has(taskId)) return { held: 0 };
+    // A human-paused task is frozen whatever its run_state says — pauseTask
+    // freezes it mid-turn, so leaving it thawed here would silently un-pause the
+    // agent. Otherwise a running turn owns the container and we leave it alone.
+    if (task.paused) {
+      await pause(task.container).catch(() => {});
+      return { held: 0 };
+    }
+    if (task.run_state === 'running') return { held: 0 };
+    const freeze =
+      task.run_state === 'blocked' ||
+      ['AWAITING_REVIEW', 'CLARIFYING', 'FAILED'].includes(task.lifecycle);
+    if (!freeze) return { held: 0 };
+    const live = this.liveSessions.get(taskId);
+    if (live?.alive) await pause(task.container).catch(() => {});
+    else await stop(task.container).catch(() => {});
+    return { held: 0 };
+  }
+
+  // Mark/unmark a file as "viewed" in the review, keyed by a content hash the
+  // UI supplies, so it auto-unmarks when that file's diff changes (GitHub-style).
+  // Per *reviewer*, not per author, so it's local state on whichever source is
+  // being read — hence a source rather than a taskId, even though it writes.
+  setFileViewed({ source, file, hash }) {
+    const src = this.resolveReviewSource(source);
+    const map = viewedMarks(src, 'viewed_files');
+    if (hash) map[file] = hash;
+    else delete map[file];
+    src.writeMarks('viewed_files', JSON.stringify(map));
+  }
+
+  // The same mark one level down: a single hunk within a file, keyed by a hash
+  // of that hunk's own lines (so it survives the hunk moving as the file grows
+  // above it, and clears when the hunk itself is rewritten). Deliberately a
+  // separate column from `viewed_files` — the two marks don't imply each other
+  // in either direction (design/review-view.md §9).
+  setHunkViewed({ source, file, hash, viewed }) {
+    const src = this.resolveReviewSource(source);
+    const map = viewedMarks(src, 'viewed_hunks');
+    const marks = new Set(Array.isArray(map[file]) ? map[file] : []);
+    if (viewed) marks.add(hash);
+    else marks.delete(hash);
+    if (marks.size) map[file] = [...marks];
+    else delete map[file]; // don't accumulate empty arrays for every file ever touched
+    src.writeMarks('viewed_hunks', JSON.stringify(map));
+  }
+
+  // Diff for the review screen: the complete branch diff (ref 'ALL') or a
+  // single commit's diff (ref = sha). GitHub-style commit-by-commit review.
+  getDiff({ source, ref }) {
+    const refs = this.resolveReviewSource(source).refs();
+    try {
+      if (!ref || ref === 'ALL') {
+        return { ref: 'ALL', ...structuredDiff(refs.repo, refs.base, refs.head) };
+      }
+      return { ref, ...commitDiff(refs.repo, ref) };
+    } catch (e) {
+      return { ref: ref || 'ALL', files: [], error: String(e.message || e) };
+    }
+  }
+
+  // Reveal hidden unchanged context around a hunk (the review view's
+  // GitHub-style expand arrows) — reads from the same commit `getDiff` used as
+  // the diff's head side for `ref`, since a gap between hunks is identical
+  // content on both sides of the diff.
+  getDiffContext({ source, ref, filePath, fromLine, count }) {
+    const refs = this.resolveReviewSource(source).refs();
+    const commit = !ref || ref === 'ALL' ? refs.head : ref;
+    return { lines: fileLinesAtCommit(refs.repo, commit, filePath, fromLine, count) };
+  }
+
+  // Distilled activity feed for the task's newest turn (backfills the pane when
+  // it opens; live updates arrive via 'agent:activity' events). Reads the live
+  // workspace while the task exists; falls back to the snapshot persisted on
+  // Adopt/Merge once the workspace has been destroyed.
+  getActivity({ taskId }) {
+    const task = this.getTask(taskId);
+    if (!task) return { items: [] };
+    const items = this.readActivityItems(task);
+    if (items.length) return { items };
+    if (task.activity_log) {
+      try {
+        return { items: JSON.parse(task.activity_log) };
+      } catch {
+        /* corrupt snapshot → empty */
+      }
+    }
+    return { items: [] };
+  }
+
+  // Read the activity items from the task's workspace: the persisted, timestamped
+  // activity.jsonl if present, else distilled from the newest stream log (older
+  // tasks). Returns [] if the workspace is gone. Shared by getActivity (live
+  // read) and persistActivity (snapshot before teardown). Either source is read
+  // only up to its last ACTIVITY_TAIL_BYTES — both files grow with everything
+  // the agent has ever done, and the feed is the recent tail of that anyway
+  // (the stream-log path was already capped to its last 400 items by
+  // distillLog; this stops it having to parse gigabytes to get there).
+  readActivityItems(task) {
+    try {
+      const text = readFileTail(
+        path.join(task.workspace_dir, 'activity.jsonl'),
+        ACTIVITY_TAIL_BYTES,
+      );
+      const items = text
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => {
+          try {
+            return JSON.parse(l);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean);
+      if (items.length) return items;
+    } catch {
+      /* fall back to distilling the stream log (older tasks, no timestamps) */
+    }
+    let logs = [];
+    try {
+      logs = fs
+        .readdirSync(task.workspace_dir)
+        .filter((f) => f.startsWith('turn-') && f.endsWith('.stream.jsonl'))
+        .map((f) => ({ f, m: fs.statSync(path.join(task.workspace_dir, f)).mtimeMs }))
+        .sort((a, b) => b.m - a.m);
+    } catch {
+      return [];
+    }
+    if (!logs.length) return [];
+    const text = readFileTail(path.join(task.workspace_dir, logs[0].f), ACTIVITY_TAIL_BYTES);
+    return distillLog(text);
+  }
+
+  // Snapshot the activity feed into the DB so it survives destroyTask wiping the
+  // workspace. Called on Adopt/Merge before teardown.
+  //
+  // What is deliberately NOT snapshotted is a **visual image read**'s picture:
+  // it lives in the workspace that is about to be wiped (attachments.js's
+  // storeActivityImage), and keeping a request's screenshots for the life of the
+  // install is not what they are for. So the reference goes with them, and the
+  // step stays what it always was — the path the agent looked at.
+  persistActivity(taskId) {
+    const task = this.getTask(taskId);
+    if (!task || task.activity_log) return; // already snapshotted
+    const items = this.readActivityItems(task).map(({ image, ...it }) => it);
+    if (items.length) this.updateTask(taskId, { activity_log: JSON.stringify(items) });
+  }
+
+  // The picture behind one activity step, for the Greenhouse API's
+  // `read_activity_image` (design/greenhouse-api.md §3). The id a client holds is
+  // only a content address — deliberately not a path, and not scoped to a request
+  // either — so it is resolved against the requests that still have a workspace,
+  // which is also exactly how long a picture exists: destroyTask takes it with
+  // the rest of the workspace on Adopt/Merge.
+  activityImage(imageId) {
+    const rows = this.db
+      .prepare(`SELECT workspace_dir FROM task WHERE workspace_dir IS NOT NULL AND workspace_dir != ''`)
+      .all();
+    return readActivityImage(imageId, rows.map((r) => r.workspace_dir));
+  }
+
+  // Human adds a review comment → a pending thread anchored at the viewed
+  // commit (defaults to the current head). A range comment (GitHub-style
+  // multi-line) passes startLine < line; the thread anchors at the LAST line,
+  // with anchor_start_line marking the range start.
+  //
+  // The anchor gets coarser as its trailing fields are omitted
+  // (review-view.md §2): no `line` anchors the whole file, no `file` either
+  // anchors the whole commit. Both are the shape a note about a file or a
+  // commit as a whole wants, human-written or agent-written (insertAgentNote).
+  addComment({ taskId, file, line, side, body, commit, startLine, author = 'human', submitted = 0 }) {
+    const task = this.getTask(taskId);
+    const tid = randomUUID().slice(0, 8);
+    const t = now();
+    const anchorCommit = commit || task.head_commit || '';
+    const anchorFile = file || null;
+    // A line without a file would anchor nowhere — drop it with the file.
+    const anchorLine = anchorFile && Number.isInteger(line) ? line : null;
+    const start =
+      anchorLine != null && Number.isInteger(startLine) && startLine < anchorLine ? startLine : null;
+    this.db
+      .prepare(
+        `INSERT INTO thread (id,task_id,anchor_commit,anchor_file,anchor_side,anchor_line,
+           anchor_start_line,display_line,status,submitted,created_at)
+         VALUES (?,?,?,?,?,?,?,?, 'open', ?, ?)`,
+      )
+      .run(tid, taskId, anchorCommit, anchorFile, side || 'RIGHT', anchorLine, start, anchorLine, submitted, t);
+    this.db
+      .prepare(
+        `INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`,
+      )
+      .run(randomUUID().slice(0, 8), tid, author, body, t);
+    this.emit('thread:updated', { taskId });
+    return tid;
+  }
+
+  // The agent annotates its own diff (`add_comment`, mcp-contract.md §4.8) —
+  // "this whole file is generated", "this commit is the mechanical half of the
+  // rename". Same threads the human's comments make, with two differences that
+  // fall out of it being the agent's own note rather than a review comment:
+  // it's created `submitted = 1`, so submitReview never hands it back to the
+  // agent as a comment to act on and the pending badge doesn't count it as an
+  // unsent draft; and it anchors by default at the task branch's current tip
+  // rather than task.head_commit, which only advances on submit_for_review and
+  // so doesn't yet name the commits the note is about.
+  insertAgentNote(taskId, payload) {
+    const task = this.getTask(taskId);
+    if (!task) return;
+    const repo = this.cloneRepoDir(task);
+    const resolve = (rev) => {
+      try {
+        return git(repo, ['rev-parse', rev]).out || null;
+      } catch {
+        return null;
+      }
+    };
+    const commit =
+      (payload.commit && resolve(payload.commit)) || resolve(`task/${task.id}`) || task.head_commit || '';
+    return this.addComment({
+      taskId,
+      file: (payload.file || '').trim() || null,
+      line: Number.isInteger(payload.line) ? payload.line : null,
+      side: 'RIGHT',
+      body: payload.body || '',
+      commit,
+      author: 'agent',
+      submitted: 1,
+    });
+  }
+
+  // Append a human reply to an existing thread. Marks the thread as having
+  // unsent content so the next Submit re-sends it (with full conversation) to
+  // the agent. A reply on a resolved thread reopens it.
+  replyToThread({ taskId, threadId, body }) {
+    const th = this.db.prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
+    if (!th) throw new Error('no such thread');
+    this.db
+      .prepare(`INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`)
+      .run(randomUUID().slice(0, 8), threadId, 'human', body, now());
+    const status = th.status === 'resolved' ? 'open' : th.status;
+    this.db.prepare(`UPDATE thread SET submitted=0, status=? WHERE id=?`).run(status, threadId);
+    this.emit('thread:updated', { taskId, threadId });
+  }
+
+  // Human marks a thread resolved or reopens it. Resolving is human-only —
+  // the agent only ever replies to a thread (recordAgentReply); nothing it does
+  // flips thread status.
+  setThreadStatus({ taskId, threadId, status }) {
+    if (!['open', 'resolved'].includes(status)) throw new Error(`bad status: ${status}`);
+    const th = this.db.prepare(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
+    if (!th) throw new Error('no such thread');
+    this.db.prepare(`UPDATE thread SET status=? WHERE id=?`).run(status, threadId);
+    this.emit('thread:updated', { taskId, threadId });
+  }
+
+  // Human deletes a pending review comment thread they haven't sent yet.
+  // Only a thread that has never reached the agent is deletable — one that was
+  // already submitted (even if reopened by a later reply) carries conversation
+  // history the agent has seen, so it can't be silently thrown away. A thread
+  // is "unsent" when it's pending (submitted=0), the agent hasn't acted on it,
+  // and it contains no agent-authored comments.
+  deleteThread({ taskId, threadId }) {
+    const th = this.db
+      .prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`)
+      .get(threadId, taskId);
+    if (!th) throw new Error('no such thread');
+    const agentComment = this.db
+      .prepare(`SELECT 1 FROM comment WHERE thread_id=? AND author='agent' LIMIT 1`)
+      .get(threadId);
+    // suggest_task can attach a suggestion to a thread without also replying to
+    // or disputing it, so agent_action/agentComment alone don't prove
+    // the agent left it untouched — check task_suggestion directly too, or a
+    // later human reply (which resets submitted back to 0, mcp-contract.md
+    // §4.4) would make an already-suggested-from thread look freshly unsent.
+    const hasSuggestion = this.db
+      .prepare(`SELECT 1 FROM task_suggestion WHERE comment_id=? LIMIT 1`)
+      .get(threadId);
+    if (th.submitted !== 0 || th.agent_action || agentComment || hasSuggestion) {
+      throw new Error('only an unsent pending comment can be deleted');
+    }
+    const named = new Set();
+    for (const c of this.db.prepare(`SELECT body FROM comment WHERE thread_id=?`).all(threadId)) {
+      for (const name of storedAttachmentNames(c.body)) named.add(name);
+    }
+    this.db.prepare(`DELETE FROM comment WHERE thread_id=?`).run(threadId);
+    this.db.prepare(`DELETE FROM thread WHERE id=?`).run(threadId);
+    this.reclaimAttachments(named); // the comment is gone, so its screenshots can go too
+    this.emit('thread:updated', { taskId, threadId });
+  }
+
+  // Submit the pending comments as one review batch to the agent.
+  submitReview(taskId, note) {
+    const task = this.getTask(taskId);
+    const pending = this.db
+      .prepare(`SELECT * FROM thread WHERE task_id=? AND submitted=0`)
+      .all(taskId);
+    if (!pending.length && !note) throw new Error('no pending comments to submit');
+
+    const lines = pending.map((th) => {
+      const convo = this.db
+        .prepare(`SELECT author, body FROM comment WHERE thread_id=? ORDER BY created_at`)
+        .all(th.id)
+        .map((c) => `    ${c.author}: ${c.body}`)
+        .join('\n');
+      // Coarser anchors read as what they are rather than as a bogus line 0
+      // (review-view.md §2): no file at all means the whole commit.
+      const loc = !th.anchor_file
+        ? `whole commit ${(th.anchor_commit || '').slice(0, 8)}`
+        : th.anchor_line == null
+          ? `${th.anchor_file} (whole file)`
+          : th.anchor_start_line
+            ? `${th.anchor_file}:${th.anchor_start_line}-${th.anchor_line}`
+            : `${th.anchor_file}:${th.anchor_line}`;
+      const where = th.anchor_file ? `${th.anchor_side}, ` : '';
+      return `- [comment_id ${th.id}] ${loc} (${where}status ${th.status}):\n${convo}`;
+    });
+    const comments =
+      (note ? `Overall: ${note}\n` : '') +
+      `Threads (reply/dispute/resolve each by its comment_id; the conversation so far is shown):\n` +
+      lines.join('\n');
+
+    this.db.prepare(`UPDATE thread SET submitted=1 WHERE task_id=? AND submitted=0`).run(taskId);
+    // a review is a conversation message: the overall note plus the code threads
+    this.addMessage(taskId, {
+      author: 'human', kind: 'review', body: note || '',
+      payload: { threadIds: pending.map((th) => th.id) },
+    });
+    this.enqueueTurn(taskId, 'review_batch', this.turnPrompt('review_batch', task, { comments }));
+    this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.emit('thread:updated', { taskId });
+    this.emitTask(taskId);
+    this.tick();
+  }
+
+  // ---- side questions (design/review-view.md §7) ---------------------------
+  // A reviewer selects a span of code in a peek snippet and asks the agent
+  // about it. Unlike a review comment this asks for *no work*: it takes a turn
+  // (the same warm session), the agent answers with `answer_side_question`, and
+  // the task never leaves the lifecycle it was in. Kept out of the main
+  // conversation on purpose — it's a side channel, rendered in its own stacked
+  // sheet next to the code it's about.
+
+  // Every side question on a task, each with its chat, oldest first. Small
+  // enough to hand over whole: the sheet finds its own by anchor and the rest
+  // costs nothing.
+  listSideQuestions(taskId) {
+    const questions = this.db
+      .prepare(`SELECT * FROM side_question WHERE task_id=? ORDER BY created_at`)
+      .all(taskId);
+    const msgs = this.db.prepare(
+      `SELECT id, author, body, turn_id, created_at FROM side_message WHERE question_id=? ORDER BY created_at, rowid`,
+    );
+    return questions.map((q) => ({ ...q, messages: msgs.all(q.id) }));
+  }
+
+  sideQuestionForTurn(turn) {
+    const m = this.db
+      .prepare(`SELECT question_id FROM side_message WHERE turn_id=? ORDER BY created_at LIMIT 1`)
+      .get(turn.id);
+    return m ? this.db.prepare(`SELECT * FROM side_question WHERE id=?`).get(m.question_id) : null;
+  }
+
+  addSideMessage(taskId, questionId, author, body, turnId) {
+    const t = now();
+    this.db
+      .prepare(
+        `INSERT INTO side_message (id,question_id,author,body,turn_id,created_at) VALUES (?,?,?,?,?,?)`,
+      )
+      .run(randomUUID().slice(0, 8), questionId, author, body || '', turnId || null, t);
+    this.db.prepare(`UPDATE side_question SET updated_at=? WHERE id=?`).run(t, questionId);
+    this.emit('side_question:updated', { taskId, questionId });
+  }
+
+  // Human asks (or follows up on) a side question about `snippet` at
+  // file:startLine-endLine, and hands the agent a turn to answer it.
+  // `questionId` continues an existing chat; without one the anchor is
+  // find-or-created, so re-selecting the same lines resumes rather than forks.
+  askSideQuestion({ taskId, questionId, file, startLine, endLine, snippet, body }) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    // The answer needs the agent's own container/session. Once a request is
+    // integrated (or abandoned) both are gone — the peek still works off the
+    // materialized revision, but there is nobody left to ask.
+    if (['ADOPTED', 'MERGED', 'ABANDONED', 'DRAFT'].includes(task.lifecycle)) {
+      throw new Error(`this request's agent is no longer running (${task.lifecycle})`);
+    }
+    if (!String(body || '').trim()) throw new Error('empty question');
+
+    let q = questionId
+      ? this.db.prepare(`SELECT * FROM side_question WHERE id=? AND task_id=?`).get(questionId, taskId)
+      : this.db
+          .prepare(
+            `SELECT * FROM side_question WHERE task_id=? AND file=? AND start_line=? AND end_line=?`,
+          )
+          .get(taskId, file, startLine, endLine);
+    if (!q) {
+      const t = now();
+      const id = randomUUID().slice(0, 8);
+      this.db
+        .prepare(
+          `INSERT INTO side_question (id,task_id,file,start_line,end_line,snippet,head_commit,created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?)`,
+        )
+        .run(id, taskId, file, startLine, endLine, snippet || '', task.head_commit || null, t, t);
+      q = this.db.prepare(`SELECT * FROM side_question WHERE id=?`).get(id);
+    }
+
+    const conversation = [
+      ...this.db
+        .prepare(`SELECT author, body FROM side_message WHERE question_id=? ORDER BY created_at, rowid`)
+        .all(q.id),
+      { author: 'human', body },
+    ]
+      .map((m) => `${m.author}: ${m.body}`)
+      .join('\n\n');
+    // The human's message carries the turn it kicks off, which is also how the
+    // turn finds its way back to this question (sideQuestionForTurn).
+    const turnId = this.enqueueTurn(taskId, 'side_question', buildSideQuestionPrompt({ question: q, conversation }));
+    this.addSideMessage(taskId, q.id, 'human', body, turnId);
+    // Deliberately no task row write (not even updated_at/unread): asking a
+    // side question is not a turn-take on the request, so it must not reorder
+    // or re-flag it in the inbox. The chat's own event is what the sheet reads.
+    this.tick();
+    return { questionId: q.id, turnId };
+  }
+
+  // The agent's answer (answer_side_question, mcp-contract.md §4.6). Marks the
+  // request unread like every other ai→human hand-off, so an answer that lands
+  // after the reviewer moved on is still visible in the inbox.
+  recordSideAnswer(taskId, questionId, text) {
+    const q = this.db
+      .prepare(`SELECT * FROM side_question WHERE id=? AND task_id=?`)
+      .get(questionId, taskId);
+    if (!q) return; // unknown question_id — ignore rather than crash the turn
+    this.addSideMessage(taskId, q.id, 'agent', text, this.runningTurnId(taskId));
+    this.updateTask(taskId, { updated_at: now(), unread: 1 }); // turn-take: ai -> human
+  }
+
+  // A sensible default branch name from the task title.
+  defaultBranchName(task) {
+    const slug = (task.title || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+    return slug || `task-${task.id}`;
+  }
+
+  // Manual "refresh" (review-time): bring the host's view of the base branch up
+  // to date and recompute mergeability against it. Container may be frozen —
+  // all host-side against the on-disk clone.
+  //
+  // The upstream fetch only happens when the base actually *is* an upstream ref
+  // (`baseRemote` — e.g. `origin/main`). For a base that's a local branch there
+  // is nothing to fetch: the host repo's own ref is the truth, and hitting the
+  // network for it just makes Refresh slow (or fail outright on a repo with no
+  // `origin`/no creds) for no change in the answer. Then all we need is
+  // `recomputeMergeability`, which reads the base straight off the host repo
+  // and pulls that exact commit into the clone by SHA.
+  //
+  // The remote-base fetch deliberately writes into the clone's
+  // `refs/remotes/<remote>/*` namespace — distinct from the clone's `host`
+  // remote (the read-only bind mount, see entrypoint.sh), which mirrors the
+  // host repo's own *local* branches instead. `origin/*` is already seeded once
+  // at container creation (entrypoint.sh, if the host repo has a real origin
+  // configured); this just brings that snapshot forward on demand. Keeping
+  // these under separate names lets both be resolved unambiguously.
+  refreshUpstream(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const hostRepo = this.hostRepoDir(task);
+    const remote = baseRemote(hostRepo, task.base_branch);
+    if (remote) {
+      git(hostRepo, ['fetch', remote]); // best effort; real network + user's creds
+      git(this.cloneRepoDir(task), [
+        'fetch', task.host_gitdir, `+refs/remotes/${remote}/*:refs/remotes/${remote}/*`,
+      ]);
+    }
+    this.recomputeMergeability(taskId);
+    this.emitTask(taskId);
+    return { mergeability: this.getTask(taskId).mergeability, baseRemote: remote };
+  }
+
+  // Ask the agent to rebase its branch onto the (latest) base so the delivered
+  // branch stays mergeable into real origin/master.
+  rebaseWithAgent(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    this.addMessage(taskId, {
+      author: 'human', kind: 'rebase',
+      // A log of the action taken, not an instruction — the actual rebase
+      // instruction goes to the agent separately via this.turnPrompt('rebase', ...) below.
+      body: `triggered rebase onto \`${task.base_branch}\`.`,
+      // Rendered as a compact timeline action too (see the base-change one above).
+      payload: { event: 'base-moved', to: task.base_branch },
+    });
+    this.enqueueTurn(taskId, 'rebase', this.turnPrompt('rebase', task));
+    this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.emitTask(taskId);
+    this.tick();
+  }
+
+  // Adopt: import the task's work into the host repo as a NEW branch (never
+  // touches the base branch), then destroy the task.
+  async adoptTask(taskId, branch) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const newBranch = (branch && branch.trim()) || this.defaultBranchName(task);
+    // capture the base tip the work sits on (from the clone) before destroy, so
+    // the adopted diff can be recomputed from the host repo afterward.
+    const cloneDir = this.cloneRepoDir(task);
+    const baseSha =
+      resolveBaseTip(this.hostRepoDir(task), cloneDir, task.base_branch) ||
+      git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out ||
+      null;
+    const result = adopt({
+      hostRepoDir: this.hostRepoDir(task),
+      cloneRepoDir: this.cloneRepoDir(task),
+      taskBranch: `task/${task.id}`,
+      newBranch,
+      baseSha,
+    });
+    this.addMessage(taskId, {
+      author: 'human', kind: 'integration', body: '',
+      payload: { event: 'adopted', branch: result.branch },
+    });
+    this.updateTask(taskId, {
+      lifecycle: 'ADOPTED',
+      adopted_branch: result.branch,
+      adopted_sha: result.sha,
+      adopted_base_sha: baseSha,
+    });
+    this.persistActivity(taskId); // snapshot before the workspace is wiped
+    this.emitTask(taskId);
+    this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
+    return result;
+  }
+
+  // Merge to base: integrate the task's work directly into the host repo's base
+  // branch (advances base), then destroy the task. For small projects where a
+  // separate branch + PR is overkill. The recorded refs let the diff be
+  // recomputed from the host repo afterward (same as Adopt).
+  async mergeTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const cloneDir = this.cloneRepoDir(task);
+    const baseSha =
+      resolveBaseTip(this.hostRepoDir(task), cloneDir, task.base_branch) ||
+      git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out ||
+      null;
+    let result;
+    try {
+      result = mergeToBase({
+        hostRepoDir: this.hostRepoDir(task),
+        cloneRepoDir: this.cloneRepoDir(task),
+        taskBranch: `task/${task.id}`,
+        base: task.base_branch,
+      });
+    } catch (e) {
+      if (!(e instanceof MergeConflictError)) throw e;
+      // The Checks-tab mergeability can go stale between when it was last
+      // computed and this real merge attempt (the base moved in the
+      // meantime) — that's exactly the "check said clean, merge failed"
+      // case. Rather than just surfacing the raw git error, refresh the
+      // check against the base's now-current tip and, since the agent's
+      // clone `origin` is a live bind mount of the host repo, have it pull
+      // that tip and rebase onto it — same flow as clicking "Rebase onto
+      // {base}" manually, just triggered automatically by the failure.
+      this.recomputeMergeability(taskId);
+      this.rebaseWithAgent(taskId);
+      throw new Error(
+        `${task.base_branch} moved and now conflicts with this work — asked the agent to ` +
+        `rebase onto the latest ${task.base_branch}. (${e.message})`,
+      );
+    }
+    // If the merge auto-rebased onto a moved base, the merged commits have new
+    // hashes — publish that as its own timeline item (listing the real merged
+    // commits) just before the "merged" event, so the changelog doesn't read as
+    // nothing-but-superseded commits (the pre-rebase set recorded at submit).
+    if (result.rebased) {
+      this.addMessage(taskId, {
+        author: 'human', kind: 'commits', body: '',
+        payload: { event: 'commits', action: 'auto-rebased', ...result.rebased },
+      });
+    }
+    this.addMessage(taskId, {
+      author: 'human', kind: 'integration', body: '',
+      payload: { event: 'merged', branch: result.branch },
+    });
+    this.updateTask(taskId, {
+      lifecycle: 'MERGED',
+      adopted_branch: result.branch,
+      adopted_sha: result.taskSha,
+      adopted_base_sha: baseSha,
+    });
+    this.persistActivity(taskId); // snapshot before the workspace is wiped
+    this.emitTask(taskId);
+    this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
+    return result;
+  }
+
+  // Force apply to base: force-overwrite the host repo's base branch to point
+  // at the task's work as-is (no rebase, no fast-forward requirement), then
+  // destroy the task. Unlike Merge to base, this is NOT gated by mergeability —
+  // the point is to let a rework that diverged from base *become* base,
+  // discarding whatever is currently on base. Lands as the same MERGED
+  // lifecycle (base advanced to this work), just via an overwrite.
+  async forceApplyTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    const cloneDir = this.cloneRepoDir(task);
+    const baseSha =
+      resolveBaseTip(this.hostRepoDir(task), cloneDir, task.base_branch) ||
+      git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out ||
+      null;
+    const result = forceApplyToBase({
+      hostRepoDir: this.hostRepoDir(task),
+      cloneRepoDir: this.cloneRepoDir(task),
+      taskBranch: `task/${task.id}`,
+      base: task.base_branch,
+    });
+    this.addMessage(taskId, {
+      author: 'human', kind: 'integration', body: '',
+      payload: { event: 'merged', branch: result.branch },
+    });
+    this.updateTask(taskId, {
+      lifecycle: 'MERGED',
+      adopted_branch: result.branch,
+      adopted_sha: result.taskSha,
+      adopted_base_sha: baseSha,
+    });
+    this.persistActivity(taskId); // snapshot before the workspace is wiped
+    this.emitTask(taskId);
+    this.deferDestroyTask(taskId); // container/workspace teardown — not on the human's critical path
+    return result;
+  }
+
+  // Recompute each open thread's display line against the current head, marking
+  // outdated where the anchored line was rewritten (review-view.md §5).
+  reanchorThreads(taskId) {
+    const task = this.getTask(taskId);
+    if (!task.head_commit) return;
+    const repo = this.cloneRepoDir(task);
+    const threads = this.db
+      .prepare(`SELECT * FROM thread WHERE task_id=? AND status='open'`)
+      .all(taskId);
+    for (const th of threads) {
+      if (!th.anchor_commit || th.anchor_commit === task.head_commit) continue;
+      // A commit-level anchor has nothing to migrate: it names a commit, and a
+      // commit doesn't move. A file-level one has no line to invalidate, so it
+      // only goes outdated when its file is deleted — a rename it follows
+      // (display_file). Line anchors still lose their file to a rename, as
+      // they always have; migrateLine reports that as TOUCHED.
+      if (!th.anchor_file) continue;
+      if (th.anchor_line == null) {
+        let path;
+        try {
+          path = migrateFile(repo, th.anchor_file, th.anchor_commit, task.head_commit);
+        } catch {
+          continue;
+        }
+        if (path === 'GONE') this.db.prepare(`UPDATE thread SET status='outdated' WHERE id=?`).run(th.id);
+        else if (path !== th.display_file) {
+          this.db.prepare(`UPDATE thread SET display_file=? WHERE id=?`).run(path, th.id);
+        }
+        continue;
+      }
+      let mapped;
+      try {
+        mapped = migrateLine(repo, th.anchor_file, th.anchor_commit, task.head_commit, th.anchor_line);
+      } catch {
+        continue;
+      }
+      if (mapped === 'TOUCHED' || mapped === 'GONE') {
+        this.db.prepare(`UPDATE thread SET status='outdated' WHERE id=?`).run(th.id);
+      } else {
+        this.db.prepare(`UPDATE thread SET display_line=? WHERE id=?`).run(mapped, th.id);
+      }
+    }
+  }
+
+  // ---- account management (subscription auth) ------------------------------
+  //
+  // Multiple Claude subscriptions ("accounts"), each a labelled setup-token,
+  // live in config.accountsFile (see accounts.js). A task picks one at creation
+  // (task.account_id); ensureContainer bakes that account's token into the
+  // container env. The single-token file that predates this is migrated in once.
+
+  loadAccounts() {
+    this.accounts = readAccounts(this.config.accountsFile);
+    // One-time migration: fold the pre-multi-account single token file into a
+    // first labelled account so existing setups keep working untouched.
+    if (!this.accounts.length) {
+      try {
+        const legacy = fs.readFileSync(this.config.tokenFile, 'utf8').trim();
+        if (legacy) {
+          this.accounts = [{ id: newAccountId(), label: 'Default', token: legacy, savedAt: now() }];
+          writeAccounts(this.config.accountsFile, this.accounts);
+        }
+      } catch {
+        /* no legacy token file — start with no accounts */
+      }
+    }
+    return this.accounts;
+  }
+
+  persistAccounts() {
+    writeAccounts(this.config.accountsFile, this.accounts);
+    this.emit('accounts:updated', this.listAccounts());
+    this.emit('token:updated', this.getTokenStatus());
+    this.refreshUsage(); // new/changed account → don't wait for the poll timer
+  }
+
+  // ---- usage limits (subscription 5h/weekly, claude-usage.js) --------------
+  //
+  // Polled on a timer (start()/stop()) and refreshed on demand (accounts
+  // changing, or the sidebar's manual refresh). Which accounts are asked, the
+  // token refresh that keeps a 'login' account usable and the never-throw
+  // contract all live in claude-usage.js; what stays here is the cached state
+  // and the event that carries it to the renderer. A token refreshed along the
+  // way is persisted quietly, without an accounts:updated on every poll.
+  //
+  // One entry per account (UsageBars.tsx shows them side by side), each tagged
+  // with the account it's for. With no accounts configured there's still one
+  // entry — the 'no Claude account configured' error, which is what the sidebar
+  // hangs its "Add one" link off — so the renderer never has to tell an empty
+  // list apart from a not-yet-fetched one.
+  async refreshUsage() {
+    const accounts = usageAccounts(this.accounts);
+    const previous = new Map((this.usage || []).map((u) => [u.accountId, u]));
+    const opts = { onRefreshed: () => writeAccounts(this.config.accountsFile, this.accounts) };
+    const forAccount = async (account) => {
+      const accountId = account?.id ?? null;
+      const { accountId: _id, label: _label, ...prev } = previous.get(accountId) || {};
+      return {
+        accountId,
+        label: account ? account.label || 'Untitled' : '',
+        ...(await usageForAccount(account, previous.has(accountId) ? prev : null, opts)),
+      };
+    };
+    this.usage = await Promise.all((accounts.length ? accounts : [null]).map(forAccount));
+    this.emit('usage:updated', this.usage);
+    return this.usage;
+  }
+
+  getUsage() {
+    return this.usage;
+  }
+
+  // ---- Claude Code version freshness (claude-version.js) --------------------
+  //
+  // Compares what's actually baked into the sandbox image against npm's
+  // published `latest`, so the sidebar can flag "an update is available" (a
+  // new Claude Code release sometimes unlocks new models). Polled on the same
+  // cadence as usage limits and refreshed on demand; never throws — a failure
+  // (registry unreachable, image not built yet) is stored as
+  // `this.claudeUpdate.error` and the last-known values are kept.
+  async refreshClaudeUpdate() {
+    try {
+      const [installed, latest] = await Promise.all([
+        getInstalledClaudeVersion(this.config.image),
+        fetchLatestClaudeVersion(),
+      ]);
+      this.claudeUpdate = {
+        installed,
+        latest,
+        updateAvailable: !!(installed && latest && installed !== latest),
+        error: null,
+        fetchedAt: Date.now(),
+      };
+    } catch (e) {
+      this.claudeUpdate = { ...this.claudeUpdate, error: (e && e.message) || String(e) };
+    }
+    this.emit('claude:updated', this.claudeUpdate);
+    return this.claudeUpdate;
+  }
+
+  getClaudeUpdate() {
+    return this.claudeUpdate;
+  }
+
+  // Which Claude Code version the sandbox image is built to install: settings'
+  // `claudeCodeVersion` (see settings.js), resolved from npm's `latest` the
+  // first time anything needs a version and then persisted — so every later
+  // build reinstalls that same CLI instead of drifting with the registry, and
+  // the version reaching the Containerfile is a real input the layer cache can
+  // key on (no nonce).
+  //
+  // Never throws: a task launch must not fail because npm is unreachable. With
+  // no pin and no registry, this returns '' — the build installs an unpinned
+  // `latest`, exactly as it did before pinning existed, and the next launch
+  // retries the resolve. Only writes settings when it actually resolved one,
+  // so the empty case never gets persisted as if it were a choice.
+  async claudeCodeVersion() {
+    const pinned = String(readSettings(this.config.settingsFile).claudeCodeVersion || '').trim();
+    if (pinned) return pinned;
+    try {
+      const latest = await fetchLatestClaudeVersion();
+      writeSettings(this.config.settingsFile, { claudeCodeVersion: latest });
+      return latest;
+    } catch {
+      return '';
+    }
+  }
+
+  // The sidebar's "Update" action: re-resolve npm's `latest`, persist it as the
+  // new pin (so this rebuild — and every later ensureContainer's ensureImage()
+  // call — passes it as the CLAUDE_CODE_VERSION build-arg),
+  // and rebuild the base image right away rather than waiting for the next task
+  // to trigger it lazily, so the human sees a real result immediately instead of
+  // a button that silently defers the work. A no-op rebuild (still refreshes the
+  // check) when this deployment doesn't ship sandbox sources to build from
+  // (imageDir with no Containerfile — e.g. a packaged build that pre-built the
+  // image elsewhere).
+  //
+  // A failed version lookup leaves the existing pin alone and reports itself
+  // through the same `error` field as the periodic check: the alternative —
+  // rebuilding with no pin — would silently *unpin* a deliberate choice, and the
+  // renderer (ClaudeCodeUpdate.tsx) awaits this for its new status rather than
+  // handling a rejection.
+  async updateClaudeCode() {
+    let latest;
+    try {
+      latest = await fetchLatestClaudeVersion();
+    } catch (e) {
+      this.claudeUpdate = { ...this.claudeUpdate, error: (e && e.message) || String(e) };
+      this.emit('claude:updated', this.claudeUpdate);
+      return this.claudeUpdate;
+    }
+    writeSettings(this.config.settingsFile, { claudeCodeVersion: latest });
+    if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+      await ensureImage(this.config.image, this.config.imageDir, { claudeVersion: latest });
+    }
+    return this.refreshClaudeUpdate();
+  }
+
+  listAccounts() {
+    const defaultId = defaultAccountId(this.accounts);
+    return this.accounts.map((a) => publicAccount(a, defaultId));
+  }
+
+  // The raw token a task should run under: its selected account if set (and
+  // still present and runnable), else the first runnable account as a
+  // default. Empty when none. A 'login' account never runs a task (see
+  // beginLogin) — its broader-than-inference scope has no business inside a
+  // sandboxed container, so it's skipped here even if explicitly selected.
+  tokenForTask(task) {
+    if (task && task.account_id) {
+      const a = this.accounts.find((x) => x.id === task.account_id);
+      if (a && isRunnable(a)) return a.token;
+      // account was removed, or isn't runnable — fall back to the default so
+      // the task can still run rather than hard-failing.
+    }
+    return this.defaultAccount()?.token || '';
+  }
+
+  // The runnable account a task without one of its own runs under — the human's
+  // pick (setDefaultAccount) or the first runnable one. Undefined when none.
+  defaultAccount() {
+    const id = defaultAccountId(this.accounts);
+    return this.accounts.find((a) => a.id === id);
+  }
+
+  // Backward-compatible single-token status (App's "no token → tasks can't
+  // run" banner): reports the default runnable (setup-token) account — a
+  // 'login'-only setup correctly still shows "no token", since tasks can't
+  // run under one (see tokenForTask).
+  getTokenStatus() {
+    const a = this.defaultAccount();
+    if (!a) return { present: false };
+    const p = publicAccount(a);
+    return { present: true, validPrefix: p.validPrefix, prefix: p.prefix, length: p.length, savedAt: p.savedAt };
+  }
+
+  addAccount({ label, token }) {
+    const v = validateToken(token);
+    if (!v.ok) throw new Error(v.error);
+    const acct = {
+      id: newAccountId(),
+      label: String(label || '').trim() || 'Untitled',
+      token: v.token,
+      savedAt: now(),
+    };
+    this.accounts.push(acct);
+    this.persistAccounts();
+    return this.listAccounts();
+  }
+
+  removeAccount({ id }) {
+    this.accounts = this.accounts.filter((a) => a.id !== id);
+    this.persistAccounts();
+    return this.listAccounts();
+  }
+
+  // Rename an account (either kind). The label is all that changes — tasks
+  // reference accounts by id, so nothing that picked this one is disturbed.
+  renameAccount({ id, label }) {
+    const a = this.accounts.find((x) => x.id === id);
+    if (!a) throw new Error(`no such account: ${id}`);
+    a.label = String(label || '').trim() || 'Untitled';
+    this.persistAccounts();
+    return this.listAccounts();
+  }
+
+  // Pick which account tasks run under when they name none. Only a runnable
+  // (setup-token) account can be it — a 'login' account can't run a task at
+  // all, so offering it as the fallback would be a silently-overridden choice.
+  setDefaultAccount({ id }) {
+    const target = this.accounts.find((x) => x.id === id);
+    if (!target) throw new Error(`no such account: ${id}`);
+    if (!isRunnable(target)) throw new Error('a full-login account cannot run tasks');
+    for (const a of this.accounts) {
+      if (a === target) a.default = true;
+      else delete a.default;
+    }
+    this.persistAccounts();
+    return this.listAccounts();
+  }
+
+  // Save a token the user pasted (paste fallback of the hybrid flow), as a new
+  // labelled account.
+  saveToken({ token, label }) {
+    this.addAccount({ label, token });
+    return this.getTokenStatus();
+  }
+
+  // One-click flow: spawn `claude setup-token` on the host. It auto-opens the
+  // browser and, on completion, prints the token (as ANSI TUI output we scrape).
+  // Emits 'token:setup' events; on success saves the scraped token as a new
+  // account under `label`. If no token is scraped, emits phase 'failed' so the
+  // UI can show the paste fallback.
+  beginTokenSetup({ label } = {}) {
+    if (this.tokenSetupProc) return { started: false, reason: 'already running' };
+    const emit = (phase, extra = {}) => this.emit('token:setup', { phase, ...extra });
+    let buf = '';
+    let urlSent = false;
+
+    const proc = spawn('claude', ['setup-token'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.tokenSetupProc = proc;
+    emit('started');
+
+    const onChunk = (d) => {
+      // An ANSI TUI redraws itself for as long as the human takes to finish in
+      // the browser, so this stream has no natural end: keep only the tail the
+      // scrapers actually read (the URL is matched as it arrives, the token is
+      // printed last), or a slow login grows the buffer — and re-scans all of it
+      // per chunk — until it doesn't fit.
+      buf = appendTail(buf, d, SETUP_OUTPUT_MAX);
+      if (!urlSent) {
+        const url = extractUrl(buf);
+        if (url) {
+          urlSent = true;
+          emit('url', { url }); // fallback link in case auto-open didn't fire
+        }
+      }
+    };
+    proc.stdout.on('data', onChunk);
+    proc.stderr.on('data', onChunk);
+
+    const finish = () => {
+      this.tokenSetupProc = null;
+      const token = extractToken(buf);
+      if (token) {
+        try {
+          this.addAccount({ label, token });
+          emit('done', { status: this.getTokenStatus() });
+        } catch (e) {
+          emit('failed', { error: String(e && e.message ? e.message : e) });
+        }
+      } else {
+        emit('failed', { error: 'could not read token from setup output — paste it instead' });
+      }
+    };
+
+    proc.on('error', (e) => {
+      this.tokenSetupProc = null;
+      emit('failed', { error: `could not launch 'claude': ${e.message}` });
+    });
+    proc.on('close', finish);
+
+    // safety timeout so a stalled browser login doesn't hang forever
+    setTimeout(() => {
+      if (this.tokenSetupProc === proc) proc.kill();
+    }, 5 * 60 * 1000);
+
+    return { started: true };
+  }
+
+  // Second, higher-privilege one-click flow: spawn `claude auth login
+  // --claudeai` (full interactive browser OAuth — a different CLI subcommand
+  // from `setup-token`, confirmed by inspecting the CLI binary) on the host,
+  // with CLAUDE_CONFIG_DIR pointed at a throwaway scratch dir so it can never
+  // read or clobber the invoking host user's own `~/.claude/.credentials.json`
+  // — this spawns on the host same as beginTokenSetup, but a login credential
+  // is higher-stakes than a setup-token (it's the human's actual claude.ai
+  // session, carrying `user:profile` and more, not just inference access).
+  // Same auto-open-browser UX as setup-token (both are the CLI's own
+  // OAuth-with-local-callback-listener flow under the hood); on success reads
+  // the resulting {accessToken, refreshToken, expiresAt, scopes} straight out
+  // of the scratch dir's .credentials.json (the same file+shape `claude auth
+  // login` itself writes, under its `claudeAiOauth` key) and saves it as a new
+  // 'login'-type account (accounts.js) — claude-usage.js's refreshLogin() keeps it
+  // alive going forward without ever spawning the CLI again. Emits
+  // 'login:setup' events mirroring token:setup's phases.
+  beginLogin({ label } = {}) {
+    if (this.loginProc) return { started: false, reason: 'already running' };
+    const emit = (phase, extra = {}) => this.emit('login:setup', { phase, ...extra });
+    const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-login-'));
+    const cleanup = () => {
+      try {
+        fs.rmSync(scratchDir, { recursive: true, force: true });
+      } catch {
+        /* best-effort — a leftover scratch dir under os.tmpdir() is harmless */
+      }
+    };
+    let buf = '';
+    let urlSent = false;
+
+    const proc = spawn('claude', ['auth', 'login', '--claudeai'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, CLAUDE_CONFIG_DIR: scratchDir },
+    });
+    this.loginProc = proc;
+    emit('started');
+
+    const onChunk = (d) => {
+      // An ANSI TUI redraws itself for as long as the human takes to finish in
+      // the browser, so this stream has no natural end: keep only the tail the
+      // scrapers actually read (the URL is matched as it arrives, the token is
+      // printed last), or a slow login grows the buffer — and re-scans all of it
+      // per chunk — until it doesn't fit.
+      buf = appendTail(buf, d, SETUP_OUTPUT_MAX);
+      if (!urlSent) {
+        const url = extractUrl(buf);
+        if (url) {
+          urlSent = true;
+          emit('url', { url }); // fallback link in case auto-open didn't fire
+        }
+      }
+    };
+    proc.stdout.on('data', onChunk);
+    proc.stderr.on('data', onChunk);
+
+    const finish = (code) => {
+      this.loginProc = null;
+      try {
+        if (code !== 0) throw new Error(`login exited with code ${code}`);
+        const raw = fs.readFileSync(path.join(scratchDir, '.credentials.json'), 'utf8');
+        const creds = JSON.parse(raw).claudeAiOauth;
+        if (!creds || !creds.accessToken || !creds.refreshToken || !creds.expiresAt) {
+          throw new Error('no credentials written — login did not complete');
+        }
+        const acct = {
+          id: newAccountId(),
+          label: String(label || '').trim() || 'Untitled',
+          type: 'login',
+          accessToken: creds.accessToken,
+          refreshToken: creds.refreshToken,
+          expiresAt: creds.expiresAt,
+          scopes: creds.scopes || [],
+          clientId: creds.clientId,
+          savedAt: now(),
+        };
+        this.accounts.push(acct);
+        this.persistAccounts();
+        emit('done', { status: publicAccount(acct) });
+      } catch (e) {
+        emit('failed', { error: String(e && e.message ? e.message : e) });
+      } finally {
+        cleanup();
+      }
+    };
+
+    proc.on('error', (e) => {
+      this.loginProc = null;
+      cleanup();
+      emit('failed', { error: `could not launch 'claude': ${e.message}` });
+    });
+    proc.on('close', finish);
+
+    // safety timeout so a stalled browser login doesn't hang forever
+    setTimeout(() => {
+      if (this.loginProc === proc) proc.kill();
+    }, 5 * 60 * 1000);
+
+    return { started: true };
+  }
+
+  // ---- scheduler -----------------------------------------------------------
+
+  runningCount() {
+    return this.db.prepare(`SELECT COUNT(*) n FROM task WHERE run_state='running'`).get().n;
+  }
+
+  nextQueuedTurn() {
+    return this.db
+      .prepare(
+        // An ABANDONED task keeps its queued turn (Unabandon ticks again) but
+        // must never be picked up while abandoned — its container is stopped.
+        `SELECT tn.* FROM turn tn JOIN task tk ON tk.id = tn.task_id
+         WHERE tn.status='queued' AND tk.run_state='idle' AND tk.paused=0 AND tk.system_paused=0
+           AND tk.lifecycle != 'ABANDONED'
+         ORDER BY tn.enqueued_at LIMIT 1`,
+      )
+      .get();
+  }
+
+  // Move any blocked task whose backoff has elapsed back to idle so the
+  // scheduler can replay its still-queued turn.
+  unblockElapsed() {
+    const rows = this.db
+      .prepare(`SELECT id FROM task WHERE run_state='blocked' AND blocked_until <= ?`)
+      .all(now());
+    for (const { id } of rows) {
+      this.updateTask(id, { run_state: 'idle', blocked_until: null, error: null });
+      this.emitTask(id);
+    }
+  }
+
+  tick() {
+    this.unblockElapsed();
+    while (this.runningCount() < this.maxConcurrent()) {
+      const turn = this.nextQueuedTurn();
+      if (!turn) break;
+      // mark running synchronously so the loop won't re-pick this task
+      this.updateTask(turn.task_id, { run_state: 'running', phase: null });
+      this.runTurn(turn); // async, fire-and-forget
+    }
+  }
+
+  // ---- turn execution ------------------------------------------------------
+
+  async runTurn(turn) {
+    const task = this.getTask(turn.task_id);
+    this.updateTurn(turn.id, { status: 'running', started_at: now() });
+    this.updateTask(task.id, {
+      // A side-question turn leaves the lifecycle alone (no entry in
+      // START_LIFECYCLE) — the request is still awaiting review, it's just
+      // answering a question while it waits.
+      ...(START_LIFECYCLE[turn.reason] ? { lifecycle: START_LIFECYCLE[turn.reason] } : {}),
+      error: null,
+    });
+    this.emitTask(task.id);
+
+    try {
+      await this.ensureContainer(this.getTask(task.id));
+      const t = this.getTask(task.id);
+      const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
+      this.writeTurnMode(t, turn);
+      this.writeRequestIndex(t);
+
+      // One long-lived `claude` process per task, driven turn-by-turn over
+      // stdin in stream-json input mode (ClaudeSession) — so turns after the
+      // first read the prompt cache instead of paying `--resume`'s full rebuild
+      // (see ClaudeSession's header). `--resume`/`--session-id` are only used to
+      // (re)establish the on-disk session when spawning a fresh process: a
+      // brand-new task creates it (--session-id), anything after that resumes
+      // it (--resume) — most importantly the first turn after an orchestrator
+      // restart, when the previous in-memory process died with us. Each turn's
+      // user message rides stdin as a stream-json event, never an argv element
+      // — a prompt embedding an inline screenshot (base64 data URI) can run past
+      // the kernel's argv size limit and fail the spawn with E2BIG. `-i` keeps
+      // stdin attached through podman exec so that pipe reaches the container.
+      const claudeArgs = (resume) => [
+        'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', t.container,
+        'claude', '-p',
+        ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
+        ...claudeModelArgs(t.model),
+        ...(t.effort ? ['--effort', t.effort] : []),
+        '--input-format', 'stream-json',
+        '--output-format', 'stream-json', '--verbose',
+        '--dangerously-skip-permissions',
+        '--mcp-config', '/opt/greenhouse-agent/mcp.json',
+      ];
+
+      // stream distilled activity to the UI as the agent works; host-stamp each
+      // event and persist it so timestamps survive reloads/backfill.
+      const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
+      // The distiller's state for this turn (activity.js): what pairs a **visual
+      // image read**'s two halves, and where the picture it carries is kept. The
+      // bytes arrive in the stream itself — nothing is copied out of the
+      // container for this — and they are kept in this task's own workspace, so
+      // they last exactly as long as the feed that shows them (attachments.js's
+      // storeActivityImage).
+      const distill = distillCtx({
+        saveImage: (data, mediaType) =>
+          storeActivityImage(data, mediaType, t.workspace_dir, t.id),
+      });
+
+      // Reuse this task's long-lived session if it's still alive (the frozen
+      // process from its previous turn); otherwise the loop below spawns a
+      // fresh one. A dead handle (process gone — e.g. after a restart) is
+      // dropped so we don't try to write to a closed pipe.
+      let session = this.liveSessions.get(task.id);
+      if (session && !session.alive) {
+        this.liveSessions.delete(task.id);
+        session = null;
+      }
+
+      // Live token/cost accounting, updated as the turn streams. Claude emits
+      // one 'assistant' event per content block, all sharing a message id +
+      // usage, so we count each message id once. `addUsage` takes the raw
+      // usage object as-is and stores every component (input/output/
+      // cache_creation/cache_read) so a future change to what the headline
+      // number counts doesn't need another migration. `tokens_used` is the
+      // headline count and excludes cache_read_input_tokens (the same context
+      // re-read on every step, ~20x the real ingestion/generation); the raw
+      // components are what the activity readout breaks that total down into.
+      // Cost only arrives on the
+      // terminal 'result' event — assistant events carry none. Tracked both
+      // on the task (cumulative, for the live "agent working" display) and on
+      // the turn (this turn's own share, so a finished turn's message reports
+      // only what it actually used instead of the task's running total).
+      //
+      // `context_tokens` is the odd one out: not a total but the session's
+      // current context length (sessionContext above), so it's assigned rather
+      // than accumulated, and only on the task — the Claude Code session spans
+      // every turn of the task, so there's no per-turn version of it.
+      const countedMsgs = new Set();
+      const addUsage = (usage, cost, context = null) => {
+        const input = usage.input_tokens || 0;
+        const output = usage.output_tokens || 0;
+        const cacheCreation = usage.cache_creation_input_tokens || 0;
+        const cacheRead = usage.cache_read_input_tokens || 0;
+        const tokens = input + output + cacheCreation;
+        const cur = this.getTask(task.id);
+        if (!cur) return;
+        this.updateTask(task.id, {
+          tokens_used: (cur.tokens_used || 0) + tokens,
+          cache_read_tokens: (cur.cache_read_tokens || 0) + cacheRead,
+          input_tokens: (cur.input_tokens || 0) + input,
+          output_tokens: (cur.output_tokens || 0) + output,
+          cache_creation_tokens: (cur.cache_creation_tokens || 0) + cacheCreation,
+          // A level, not a sum — assigned, and only when the caller measured one.
+          ...(context === null ? {} : { context_tokens: context }),
+          cost_usd: (cur.cost_usd || 0) + cost,
+        });
+        const curTurn = this.db
+          .prepare(
+            `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd
+             FROM turn WHERE id=?`,
+          )
+          .get(turn.id);
+        this.updateTurn(turn.id, {
+          tokens_used: (curTurn?.tokens_used || 0) + tokens,
+          cache_read_tokens: (curTurn?.cache_read_tokens || 0) + cacheRead,
+          input_tokens: (curTurn?.input_tokens || 0) + input,
+          output_tokens: (curTurn?.output_tokens || 0) + output,
+          cache_creation_tokens: (curTurn?.cache_creation_tokens || 0) + cacheCreation,
+          cost_usd: (curTurn?.cost_usd || 0) + cost,
+        });
+        this.emitUsage(task.id);
+      };
+
+      let engaged = false;
+      const onLine = (line) => {
+        let ev;
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          return;
+        }
+        // first line of output means claude is actually running the turn, not
+        // just being launched — drop the building/launching sub-status.
+        if (!engaged) {
+          engaged = true;
+          const cur = this.getTask(task.id);
+          if (cur?.phase) {
+            this.updateTask(task.id, { phase: null });
+            this.emitTask(task.id);
+          }
+        }
+        if (ev.type === 'system' && ev.subtype === 'init' && ev.model) {
+          // Which model Claude Code actually resolved this session to — the task
+          // only carries an alias ('opus'), and the exact version is what the
+          // commit trailer must name (recordModelInfo).
+          this.recordModelInfo(this.getTask(task.id), ev.model);
+        }
+        if (ev.type === 'assistant' && ev.message?.id && !countedMsgs.has(ev.message.id)) {
+          countedMsgs.add(ev.message.id);
+          const u = ev.message.usage || {};
+          const hasUsage =
+            (u.input_tokens || 0) + (u.output_tokens || 0) +
+            (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) > 0;
+          if (hasUsage) addUsage(u, 0, sessionContext(ev));
+        } else if (ev.type === 'result') {
+          // total_cost_usd on a result is CUMULATIVE across the whole session
+          // (Agent SDK semantics), so with one process serving many turns we
+          // charge only the delta since the previous turn's result — not the
+          // running total, which would balloon the per-turn and cumulative cost.
+          const total = ev.total_cost_usd || 0;
+          const delta = total - (session?.lastCost || 0);
+          if (session) session.lastCost = total;
+          if (delta > 0) addUsage({}, delta);
+        }
+        for (const base of distillEvent(ev, distill)) {
+          // stamp the turn so the UI can attach this activity to the agent's
+          // conversation reply for that turn
+          const item = { ...base, ts: now(), turn: turn.id };
+          try {
+            fs.appendFileSync(activityFile, JSON.stringify(item) + '\n');
+          } catch {
+            /* best effort */
+          }
+          this.emit('agent:activity', { taskId: task.id, item });
+        }
+      };
+
+      // The stored turn.prompt keeps the human's attachments exactly as
+      // composed (an `attachment://` reference into the store, or an inline
+      // `data:` screenshot on a prompt built before pastes went there — that's
+      // what the DB and review UI render forever); only the text actually handed
+      // to the model materializes those as real files under the
+      // now-guaranteed-to-exist clone, so it isn't handed a dead `attachment://`
+      // URL, nor forced to read a screenshot back out of its own base64
+      // (attachments.js's mountEmbeddedAttachments).
+      let promptForStdin = mountEmbeddedAttachments(
+        turn.prompt,
+        this.cloneRepoDir(t),
+        turn.id,
+        this.config.attachmentsDir,
+      );
+
+      // Drive the turn and classify how it ended, looping only for the "turn
+      // ended cleanly but the agent never called a terminal MCP tool" case: it
+      // stopped early, typically chatting that it will "continue once a subagent
+      // reports back", not realising a headless turn is one continuous session
+      // that nothing resumes. Rather than fail the turn and hand the human a
+      // dead half-done state, nudge the same live session (NUDGE_PROMPT) up to
+      // MAX_NUDGES times and let it finish. A crash, an error result, a terminal
+      // signal, or a rate limit all leave the loop on the first pass.
+      let nudges = 0;
+      const MAX_NUDGES = 2;
+      let outcome;
+      while (true) {
+        // (Re)spawn the long-lived process only when none is alive — the
+        // first-ever turn, the first turn after a restart, or after we dropped a
+        // dead/wedged session. Every other turn reuses the frozen process, which
+        // is the whole point (no --resume → no cache rebuild). A stray claude
+        // from a hard crash (SIGKILL/OOM/power loss, which skips stop()'s
+        // cleanup) would otherwise keep an old session alive alongside the new
+        // one; session_id is unique per task/container, so pkill can only match
+        // this task's own orphan (exit 1 = nothing to kill, the normal case).
+        if (!session || !session.alive) {
+          await run(['exec', t.container, 'pkill', '-f', t.session_id]);
+          for (
+            let i = 0;
+            i < 20 && (await run(['exec', t.container, 'pgrep', '-f', t.session_id])).code === 0;
+            i++
+          ) {
+            await sleep(TERMINAL_SIGNAL_GRACE_MS / 20);
+          }
+          await run(['exec', t.container, 'pkill', '-9', '-f', t.session_id]);
+          session = new ClaudeSession(spawnPodman(claudeArgs(!!t.session_started)));
+          this.liveSessions.set(task.id, session);
+        }
+
+        outcome = await session.runTurn(promptForStdin, { onLine, logFile });
+
+        // Self-heal: spawned fresh with --session-id but the session already
+        // exists on disk (a failed earlier attempt created it) — the process
+        // exits immediately complaining. Drop it and respawn with --resume.
+        if (outcome.exited && !t.session_started && /already in use/i.test(outcome.err || '')) {
+          this.updateTask(task.id, { session_started: 1 });
+          t.session_started = 1;
+          this.killSession(task.id);
+          session = null;
+          continue;
+        }
+        // Any process that emitted a line established the on-disk session; a
+        // later (re)spawn must resume it, not recreate it.
+        if (session.sawOutput && !t.session_started) {
+          this.updateTask(task.id, { session_started: 1 });
+          t.session_started = 1;
+        }
+
+        // Drain the signal file synchronously before classifying. The watcher
+        // polls on an interval, so a terminal signal the agent wrote in the last
+        // instant before the turn's `result` may not have been read yet —
+        // without this flush we'd misread that as "no terminal signal" and fail
+        // a turn whose submit_for_review is already sitting on disk.
+        this.watcher.tick();
+
+        // Signals were applied live by the watcher; classify how the turn ended.
+        // sawTerminal is lifecycle-based, not result-based: applySignal may have
+        // interrupted the turn (endTurnSoon) the instant a terminal signal
+        // landed, so its `result` can carry an interrupt/error subtype on a
+        // perfectly successful turn — that's expected, not a failure.
+        const fresh = this.getTask(task.id);
+        if (!fresh) return; // task was deleted mid-turn — nothing to classify
+        // A side-question turn has no lifecycle change to read (it answers a
+        // reviewer's question and leaves the task where it was), so it's
+        // classified off its own terminal signal having landed instead.
+        const sawTerminal =
+          turn.reason === 'side_question'
+            ? !!this.db
+                .prepare(`SELECT 1 FROM side_message WHERE turn_id=? AND author='agent'`)
+                .get(turn.id)
+            : ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
+        // Classify off the in-memory result event (present on a normal turn end
+        // and carried over from just before a process death) — no log re-read,
+        // no flush race.
+        const rl = this.rateLimitFromResult(outcome.result);
+        if (sawTerminal) {
+          this.updateTurn(turn.id, { status: 'done', ended_at: now() });
+          // The turn's `result` event has now been through onLine/addUsage (the
+          // sole source of total_cost_usd), so turn.cost_usd is final. The
+          // questions/submission message was created earlier, the instant the
+          // terminal signal landed, so patch this turn's cost into it now.
+          this.finalizeTurnCost(task.id, turn.id);
+        } else if (rl) {
+          // Rate-limited (orchestrator.md §7): BLOCKED + auto-requeue. Keep the
+          // turn 'queued' so the scheduler replays it once the limit clears.
+          // Drop the session: the replay re-sends this same user message, which
+          // would duplicate it in a still-live transcript — a fresh --resume
+          // starts clean from the persisted history instead.
+          this.killSession(task.id);
+          this.updateTask(task.id, {
+            run_state: 'blocked', blocked_until: rl.resetAt, error: rl.message,
+          });
+          this.updateTurn(turn.id, { status: 'queued', started_at: null });
+          this.emit('task:blocked', { taskId: task.id, resetAt: rl.resetAt, message: rl.message });
+        } else if (fresh.lifecycle === 'ABANDONED') {
+          // The human abandoned the request mid-turn, and abandonTask stopped
+          // the container out from under this process — the death is ours, not
+          // the agent's, so this is not a failed turn. Requeue it exactly as the
+          // rate-limit path does: Unabandon ticks the scheduler and it replays.
+          this.killSession(task.id);
+          this.updateTurn(turn.id, { status: 'queued', started_at: null });
+        } else if (!outcome.exited && !outcome.result?.is_error && nudges < MAX_NUDGES) {
+          // Turn ended cleanly but no terminal signal: the agent stopped short.
+          // Nudge the same live session and re-classify (see the loop comment).
+          nudges++;
+          promptForStdin = turn.reason === 'side_question' ? SIDE_QUESTION_NUDGE : NUDGE_PROMPT;
+          continue;
+        } else {
+          const why = outcome.exited
+            ? `claude exit ${outcome.code}${outcome.err ? `: ${outcome.err.split('\n').slice(-3).join(' ')}` : ''}`
+            : outcome.result?.is_error
+              ? `claude error: ${String(outcome.result.result || outcome.result.subtype || 'unknown').split('\n').slice(0, 2).join(' ')}`
+              : `no terminal signal${nudges ? ` (after ${nudges} nudge${nudges > 1 ? 's' : ''})` : ''}`;
+          // Drop the session on failure: a retry replays this same prompt, and
+          // a resumed --resume avoids re-sending it into a still-live transcript
+          // (and recovers cleanly if the process itself is what wedged).
+          this.killSession(task.id);
+          this.failTurn(task.id, turn, why);
+        }
+        break;
+      }
+    } catch (e) {
+      // Drop the session on an unexpected failure too, so the finally freezes
+      // with `stop` (not `pause`) and a retry resumes cleanly — matches the
+      // rate-limit/FAILED-classification paths above.
+      this.killSession(task.id);
+      const t = this.getTask(task.id);
+      // Same as the ABANDONED branch above: an abandon that landed mid-turn is
+      // not a failure of the turn, so it keeps its place in the queue.
+      if (t?.lifecycle === 'ABANDONED') this.updateTurn(turn.id, { status: 'queued', started_at: null });
+      else if (t) this.failTurn(task.id, turn, String(e));
+    } finally {
+      const fresh = this.getTask(task.id);
+      if (fresh) {
+        // don't clobber a 'blocked' run_state set by rate-limit classification.
+        if (fresh.run_state === 'running') this.updateTask(task.id, { run_state: 'idle', phase: null });
+        const t2 = this.getTask(task.id);
+        // Freeze the container between turns while idle/blocked (releases the
+        // slot). How we freeze depends on whether the task's long-lived claude
+        // process survived: if it did (the normal AWAITING_REVIEW/CLARIFYING
+        // case), `podman pause` cgroup-freezes it in place so the NEXT turn
+        // reuses the warm session (no --resume, no cache rebuild) — the whole
+        // point of this design. If no live session remains (a crash, a rate
+        // limit, or a FAILED turn, which all drop it), `podman stop` fully
+        // freezes the container and the next turn resumes from disk. FAILED is
+        // included deliberately: a failed task holds no slot and does nothing
+        // until the human retries, so its container should be frozen, not left
+        // running — otherwise an app shutdown pauses it and marks system_paused
+        // (stop()), which the scheduler then treats as "don't start turns"
+        // (nextQueuedTurn), silently stranding a subsequent retry turn 'queued'.
+        // Skip it entirely while runTaskChecks has this same container thawed
+        // for an in-flight CI run (submit_for_review kicks one off right
+        // before this turn ends) — freezing mid-exec would hang the check
+        // against a paused cgroup for the rest of its CHECK_TIMEOUT_MS. That
+        // run's own finally block re-freezes once it's done. Skipped for the same
+        // reason while a human has a terminal attached to this container
+        // (beginTerminal) — freezing under a live shell suspends their prompt.
+        if (
+          (['AWAITING_REVIEW', 'CLARIFYING', 'FAILED'].includes(t2.lifecycle) || t2.run_state === 'blocked') &&
+          t2.container &&
+          !this._checksBusy?.has(task.id) &&
+          !this._terminals?.has(task.id)
+        ) {
+          const live = this.liveSessions.get(task.id);
+          if (live?.alive) await pause(t2.container).catch(() => {});
+          else await stop(t2.container).catch(() => {});
+        }
+        // Start the idle clock: the turn has been handed back (successfully or
+        // not), so from here the container is only being kept warm on spec.
+        // Armed even where the freeze above was skipped or didn't apply — a
+        // checks run, an attached terminal or a queued follow-up turn defers the
+        // stop when the timer actually fires (containerInUse), which is what
+        // keeps this to one arming point instead of one per owner.
+        if (t2.container) this.scheduleContainerIdleStop(task.id);
+        this.emitTask(task.id);
+      }
+      this.tick();
+    }
+  }
+
+  // Tell the in-container MCP server which turn is running, so it can reject a
+  // tool that doesn't belong to it (mcp-contract.md §3). Written next to the
+  // signal channel on the same bind mount, because that server is spawned once
+  // with the long-lived `claude` process and driven across every turn — its env
+  // is fixed at spawn time and can't say which turn is current.
+  //
+  // Best-effort: the gate is a courtesy that lets the agent correct itself
+  // inside its turn, not the guarantee. The host enforces the same rule when
+  // signals land (applySignal), so a missing file only costs the nicer error.
+  writeTurnMode(task, turn) {
+    try {
+      const dir = path.join(task.workspace_dir, 'repo', '.agent');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'turn.json'),
+        JSON.stringify({ turn_id: turn.id, reason: turn.reason }) + '\n',
+      );
+    } catch {
+      /* not fatal — see above */
+    }
+  }
+
+  // Record which model is driving this task, in two places:
+  //
+  //   - on the task row (`resolved_model`), because the row only carries the
+  //     *alias* the human picked ('opus'), which says nothing about the version
+  //     that actually ran and means something different six months later;
+  //   - in `<repo>/.agent/model.json` beside the signal channel, where the
+  //     sandbox's `prepare-commit-msg` hook reads it to credit the model as a
+  //     co-author with its exact name (`Co-Authored-By: Claude Opus 5 <…>`).
+  //
+  // The id comes from Claude Code's own `system`/`init` stream event — the only
+  // place the resolved version appears. That event fires when a `claude` process
+  // is spawned, not once per turn, so this is recorded whenever one is seen; the
+  // file is then read off the bind mount by every later turn of that process,
+  // which runs the same model.
+  //
+  // Best effort on the file: not writing it only costs the trailer (the hook
+  // leaves the message as the agent wrote it), never the turn.
+  recordModelInfo(task, modelId) {
+    const name = modelDisplayName(modelId);
+    if (!task || !name) return;
+    if (task.resolved_model !== modelId) {
+      this.updateTask(task.id, { resolved_model: modelId });
+      this.emitTask(task.id);
+    }
+    try {
+      const dir = path.join(task.workspace_dir, 'repo', '.agent');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'model.json'),
+        JSON.stringify({ id: modelId, name }) + '\n',
+      );
+    } catch {
+      /* not fatal — see above */
+    }
+  }
+
+  // Drop this project's request index next to the signal channel, so the
+  // in-container `find_requests` tool can search the project's *other* requests
+  // (mcp-contract.md §4.7, src/request-index.js). Written per turn for the same
+  // reason turn.json is: the MCP server is spawned once with the long-lived
+  // `claude` process, so anything it must read fresh has to arrive as a file on
+  // the bind mount rather than as env.
+  //
+  // Off for this project (`request_query_enabled = 0`) means *no file*, which is
+  // what the tool reports as "not enabled" — a stale snapshot from before the
+  // human turned it off would otherwise keep answering queries.
+  //
+  // Best-effort: an unwritable/unbuildable index costs the agent a lookup, never
+  // the turn.
+  writeRequestIndex(task) {
+    const file = path.join(task.workspace_dir, 'repo', '.agent', 'requests.json');
+    try {
+      const project = this.getProject(task.project_id);
+      if (!project || !project.request_query_enabled) {
+        fs.rmSync(file, { force: true });
+        return;
+      }
+      const tasks = this.db
+        .prepare(`SELECT * FROM task WHERE project_id=? ORDER BY created_at DESC`)
+        .all(task.project_id);
+      const lastSubmission = this.db.prepare(
+        `SELECT body FROM message WHERE task_id=? AND kind='submission' ORDER BY created_at DESC LIMIT 1`,
+      );
+      const index = buildRequestIndex({
+        tasks,
+        projectId: task.project_id,
+        selfId: task.id,
+        summaryFor: (id) => lastSubmission.get(id)?.body || '',
+        commitsInRange: this.baseCommitRanger(task),
+      });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(index) + '\n');
+    } catch {
+      /* not fatal — see above */
+    }
+  }
+
+  // The base branch's FIRST-PARENT commits, newest first, plus the positions to
+  // slice it by — from ONE `git log` of the host repo rather than a `rev-list`
+  // per request. Merge-to-base always fast-forwards (git.js's mergeToBase), so a
+  // request that landed that way *is* a contiguous slice of this line, between
+  // the base it was merged onto (adopted_base_sha) and the tip it left behind
+  // (adopted_sha) — which is what turns "which request produced this commit?"
+  // into an answerable question for the commits in between, not just for the two
+  // or three shas each request records.
+  //
+  // First-parent deliberately, rather than the whole DAG: it is the only walk
+  // where slicing between two points can't attribute someone else's commit to a
+  // request. The cost is that a request integrated as a real merge commit (Adopt,
+  // then a merge by hand) reports only its recorded tip, since its own commits
+  // sit off this line — a missing answer rather than a wrong one.
+  //
+  // Memoized per (repo, branch) and revalidated against the branch's current tip
+  // — one `rev-parse` per call, a fresh walk only when the branch has moved.
+  // `pos7` is the same order keyed by 7-char prefix, since an abbreviated sha is
+  // how a commit is written in prose (see resolveRequestRefs).
+  baseCommitIndex(hostRepo, base) {
+    const tip = git(hostRepo, ['rev-parse', '--verify', '--quiet', base]).out;
+    if (!tip) return null;
+    const key = `${hostRepo}\u001f${base}`;
+    if (!this.baseCommitIndexes) this.baseCommitIndexes = new Map();
+    const cached = this.baseCommitIndexes.get(key);
+    if (cached?.tip === tip) return cached;
+    const out = git(hostRepo, ['log', '--format=%H', '--first-parent', tip]).out || '';
+    const order = out.split('\n').filter(Boolean);
+    const index = {
+      tip,
+      order,
+      pos: new Map(order.map((s, i) => [s, i])),
+      pos7: new Map(order.map((s) => [s.slice(0, 7), s])),
+    };
+    this.baseCommitIndexes.set(key, index);
+    return index;
+  }
+
+  // `(baseSha, tipSha) -> [shas]` over that history, or null when either end
+  // isn't on the branch (a request adopted to a side branch, or merged back when
+  // the base was some other branch) — request-index.js then falls back to the
+  // recorded tip.
+  baseCommitRanger(task) {
+    const index = this.baseCommitIndex(this.hostRepoDir(task), task.base_branch);
+    if (!index) return null;
+    return (baseSha, tipSha) => {
+      const a = index.pos.get(tipSha);
+      const b = index.pos.get(baseSha);
+      return a === undefined || b === undefined || b < a ? null : index.order.slice(a, b);
+    };
+  }
+
+  // Resolve the request references in a message — the request ids and
+  // abbreviated commit shas an agent writes in prose once it can look other
+  // requests up (mcp-contract.md §4.7/§7) — into the card the renderer turns into
+  // a link with a hover peek (markdown.tsx). Batched: one call per rendered
+  // message, `{token: card}` for the tokens that resolve and nothing for the rest,
+  // which stay plain text.
+  //
+  // Deliberately NOT project-scoped: both kinds of token are unique across the
+  // install, so resolving globally means every surface that renders Markdown gets
+  // references without a project threaded through it.
+  //
+  // Three ways a token resolves, cheapest first:
+  //   1. a request id (by prefix) — what find_requests hands the agent;
+  //   2. a request's own recorded tip: its integrated sha, or its branch head;
+  //   3. any other commit on a base branch, by finding the request whose merged
+  //      range covers it — which is what makes a sha pasted out of `git log`
+  //      resolve, not just the one commit a request happened to end at.
+  resolveRequestRefs(tokens) {
+    const out = {};
+    const want = [
+      ...new Set(
+        (Array.isArray(tokens) ? tokens : [])
+          .map((t) => String(t || '').trim().toLowerCase())
+          .filter((t) => /^[0-9a-f]{4,40}$/.test(t)),
+      ),
+    ].slice(0, REQUEST_REF_MAX);
+    if (!want.length) return out;
+    // ONE narrow read of the three columns a token can match on, however many
+    // tokens there are, matched in memory from there. A `WHERE id LIKE ?` per
+    // token instead means re-scanning the table — whose widest column is the
+    // request text with the human's pasted screenshots inline — once per token:
+    // 50ms a token measured against a real 47 MB database, against ~2ms for this
+    // whole read. A DRAFT has never been sent to an agent and has no work behind
+    // it, so it is no more referenceable than it is findable (request-index.js).
+    const rows = this.db
+      .prepare(`SELECT id, adopted_sha, head_commit FROM task WHERE lifecycle<>'DRAFT'`)
+      .all();
+    const unresolved = [];
+    for (const token of want) {
+      const ids = rows.filter((r) => r.id.startsWith(token));
+      if (ids.length === 1) {
+        out[token] = this.requestRefCard(ids[0].id, { matched: 'id' });
+        continue;
+      }
+      // Below 7 chars a "sha" is too short to be one in prose (git's own default
+      // abbreviation is 7), and matching it would resolve half the history.
+      if (token.length < 7) continue;
+      const tips = rows.filter(
+        (r) => r.adopted_sha?.startsWith(token) || r.head_commit?.startsWith(token),
+      );
+      if (tips.length === 1) {
+        const tip = [tips[0].adopted_sha, tips[0].head_commit].find((s) => s?.startsWith(token));
+        out[token] = this.requestRefCard(tips[0].id, { matched: 'commit', commit: tip });
+        continue;
+      }
+      if (!tips.length) unresolved.push(token);
+    }
+    for (const [token, hit] of Object.entries(this.requestsForCommits(unresolved))) {
+      out[token] = this.requestRefCard(hit.taskId, { matched: 'commit', commit: hit.commit });
+    }
+    return out;
+  }
+
+  // Which request each of these commits belongs to, for commits that aren't any
+  // request's recorded tip: locate one on a base branch (baseCommitIndex) and
+  // take the request whose merged range covers that position. Returns
+  // `{prefix: {taskId, commit}}` for the ones that land somewhere.
+  //
+  // Batched over the whole set rather than called per commit, because every
+  // (repo, branch) pair costs a `git rev-parse` to revalidate its cached walk —
+  // per commit that turned a message full of shas into a subprocess per sha
+  // (measured 1.5s for 32 of them; this is one round of git for all of them).
+  requestsForCommits(prefixes) {
+    const found = {};
+    if (!prefixes.length) return found;
+    const branches = this.db
+      .prepare(
+        `SELECT DISTINCT host_gitdir, base_branch FROM task
+          WHERE adopted_sha IS NOT NULL AND adopted_base_sha IS NOT NULL`,
+      )
+      .all();
+    for (const b of branches) {
+      // A project whose repo has since been moved or removed can't be walked —
+      // resolveHostRepoDir throws for it. That's one project's references going
+      // unresolved (plain text), not every message in the app failing to render.
+      let index = null;
+      try {
+        index = this.baseCommitIndex(resolveHostRepoDir(b.host_gitdir), b.base_branch);
+      } catch {
+        continue;
+      }
+      if (!index) continue;
+      const candidates = this.db
+        .prepare(
+          `SELECT id, adopted_sha, adopted_base_sha FROM task
+            WHERE host_gitdir=? AND base_branch=?
+              AND adopted_sha IS NOT NULL AND adopted_base_sha IS NOT NULL`,
+        )
+        .all(b.host_gitdir, b.base_branch);
+      for (const prefix of prefixes) {
+        if (found[prefix]) continue;
+        const commit = index.pos7.get(prefix.slice(0, 7));
+        if (!commit || !commit.startsWith(prefix)) continue;
+        const at = index.pos.get(commit);
+        for (const row of candidates) {
+          const from = index.pos.get(row.adopted_sha);
+          const to = index.pos.get(row.adopted_base_sha);
+          if (from === undefined || to === undefined) continue;
+          if (at >= from && at < to) {
+            found[prefix] = { taskId: row.id, commit };
+            break;
+          }
+        }
+      }
+    }
+    return found;
+  }
+
+  // What a reference renders as: enough to identify the request at a glance
+  // (title, where it got to, when) plus a couple of lines of the ask itself, in
+  // the human's own words — the request text, screenshots stripped, since a
+  // hovercard is a reminder of which request this was, not a summary of it.
+  //
+  // Read by id, and by column: request_text is the widest column in the table,
+  // and this is the one row that actually needs it (see resolveRequestRefs).
+  requestRefCard(taskId, extra) {
+    const task = this.db
+      .prepare(
+        `SELECT id, title, lifecycle, base_branch, adopted_branch, project_id,
+                request_text, created_at, updated_at
+           FROM task WHERE id=?`,
+      )
+      .get(taskId);
+    if (!task) return null;
+    return {
+      id: task.id,
+      title: task.title,
+      status: task.lifecycle,
+      base: task.base_branch,
+      branch: task.adopted_branch || null,
+      project: task.project_id,
+      created: task.created_at,
+      updated: task.updated_at,
+      excerpt: excerpt(task.request_text, REQUEST_REF_EXCERPT_CHARS),
+      ...extra,
+    };
+  }
+
+  // The reason of the turn currently executing for this task, or null. Used to
+  // reject a terminal signal that doesn't belong to the running turn.
+  runningTurnReason(taskId) {
+    const t = this.db
+      .prepare(`SELECT reason FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`)
+      .get(taskId);
+    return t ? t.reason : null;
+  }
+
+  // Mark a turn failed. Normally that fails the whole request (FAILED, waiting
+  // on a human retry) — but a `side_question` turn never touched the branch, so
+  // it must not drag the request out of AWAITING_REVIEW with it: report the
+  // failure into that chat instead and leave the task exactly where it was.
+  //
+  // A turn whose task is being deleted fails no request either: the process died
+  // because deleteTask killed it, and the row it would mark FAILED is about to be
+  // erased — so nothing may touch the task (see `this.deleting`).
+  failTurn(taskId, turn, why) {
+    this.updateTurn(turn.id, { status: 'failed', ended_at: now() });
+    if (this.deleting.has(taskId)) return;
+    if (turn.reason === 'side_question') {
+      const q = this.sideQuestionForTurn(turn);
+      if (q) this.addSideMessage(taskId, q.id, 'agent', `I couldn't answer that — ${why}`, turn.id);
+      return;
+    }
+    this.updateTask(taskId, {
+      lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1, // turn-take: ai -> human
+    });
+  }
+
+  // Kill and forget a task's long-lived claude process. The next turn spawns a
+  // fresh one and resumes from the on-disk session (--resume). Used wherever the
+  // warm session can't be safely reused: a failed/rate-limited turn (a retry
+  // would re-send the same message into a still-live transcript), or teardown.
+  killSession(taskId) {
+    const s = this.liveSessions.get(taskId);
+    if (s) s.kill('SIGKILL');
+    this.liveSessions.delete(taskId);
+  }
+
+  // A terminal signal (ask_human/submit_for_review) ends the turn. A well-behaved
+  // agent stops right after the tool call, so the turn's `result` arrives on its
+  // own and this is never needed. Otherwise, after a short grace, interrupt the
+  // current turn without killing the long-lived process (so its warm cache
+  // survives for the next turn); a SIGKILL backstop bounds a runaway agent that
+  // ignores the interrupt (dropping the session — the next turn resumes). No-op
+  // if no turn is in flight. See ClaudeSession.scheduleTurnEnd.
+  endTurnSoon(taskId) {
+    const s = this.liveSessions.get(taskId);
+    if (s?.alive) s.scheduleTurnEnd(TERMINAL_SIGNAL_GRACE_MS);
+  }
+
+  // Classify a `result` event as rate-limited (api_error_status 429 / "session
+  // limit") — {resetAt, message} — or not (null). The turn hands us the result
+  // event in memory (ClaudeSession tracks the last one seen), so there's no log
+  // re-read and no flush race.
+  rateLimitFromResult(ev) {
+    if (!ev || ev.type !== 'result') return null;
+    const msg = String(ev.result || '');
+    const isRl = ev.api_error_status === 429 || /limit/i.test(msg);
+    if (!isRl) return null;
+    // default backoff 15 min; try to honor an explicit reset time in the msg.
+    let resetAt = now() + 15 * 60 * 1000;
+    const m = msg.match(/resets\s+(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+    if (m) {
+      const parsed = this.parseResetClock(m);
+      if (parsed) resetAt = parsed;
+    }
+    return { resetAt, message: msg || 'rate limited' };
+  }
+
+  // "resets 4:30pm (UTC)" -> epoch ms (next occurrence of that UTC wall-clock).
+  parseResetClock([, hh, mm, ap]) {
+    let h = Number(hh);
+    const min = Number(mm);
+    if (ap) {
+      const pm = ap.toLowerCase() === 'pm';
+      if (pm && h < 12) h += 12;
+      if (!pm && h === 12) h = 0;
+    }
+    const d = new Date();
+    d.setUTCHours(h, min, 0, 0);
+    let t = d.getTime();
+    if (t <= now()) t += 24 * 60 * 60 * 1000; // already passed today → tomorrow
+    return t;
+  }
+
+  // Reserve (once) a unique, contiguous block of host ports for this task's
+  // preview range and persist it, so the block is stable across freeze/thaw and
+  // process restarts and never overlaps another live task's block. Returns the
+  // block's base host port; the container port previewPortMin+i maps to host
+  // base+i. Idempotent: a task that already has a base keeps it (so a recreated
+  // container re-binds the exact same host ports). A block is released back to
+  // the pool by destroyTask (host_port_base → null) when the container is gone.
+  allocateHostPortBase(task) {
+    if (task.host_port_base != null) return task.host_port_base;
+    const range = this.config.previewPortMax - this.config.previewPortMin + 1;
+    const base = this.reserveHostPorts('task', task.id, range);
+    this.updateTask(task.id, { host_port_base: base });
+    return base;
+  }
+
+  // The host-port pool itself, one row per reservation (db.js's `host_port`).
+  // Everything that publishes a container port to the host allocates from here —
+  // a task's preview block and a Live Revision's single port — because they share
+  // one range and neither can see the other's bookkeeping otherwise: a Live
+  // Revision belongs to a project and a revision rather than to a task, so the
+  // per-task scan this replaced was blind to it, and a fixed range of its own
+  // would eventually be reached by the tasks marching up (spike §4.1).
+  //
+  // Idempotent per owner: an owner that already holds a block keeps it, so a
+  // recreated container re-binds the exact same host ports.
+  reserveHostPorts(ownerKind, ownerKey, count) {
+    const held = this.db
+      .prepare(`SELECT port FROM host_port WHERE owner_kind=? AND owner_key=?`)
+      .get(ownerKind, ownerKey);
+    if (held) return held.port;
+    const used = this.db.prepare(`SELECT port, count FROM host_port`).all();
+    // A candidate collides if its [port, port+count) window touches a reserved
+    // one's — robust for blocks of different widths sharing the range.
+    const collides = (p) => used.some((u) => p < u.port + u.count && u.port < p + count);
+    let port = this.config.hostPreviewPortBase;
+    while (collides(port)) port++;
+    this.db
+      .prepare(`INSERT INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,?,?,?)`)
+      .run(port, count, ownerKind, ownerKey, now());
+    return port;
+  }
+
+  // Release one owner's block, or (with no key) every block of that kind.
+  releaseHostPorts(ownerKind, ownerKey = null) {
+    if (ownerKey == null) {
+      this.db.prepare(`DELETE FROM host_port WHERE owner_kind=?`).run(ownerKind);
+      return;
+    }
+    this.db.prepare(`DELETE FROM host_port WHERE owner_kind=? AND owner_key=?`).run(ownerKind, ownerKey);
+  }
+
+  async ensureContainer(task, { recreate = false } = {}) {
+    const name = task.container || `greenhouse-${task.id}`;
+    if (recreate && task.container) {
+      // Tear the existing (unstartable) container down so the create branch
+      // below rebuilds it fresh under the SAME name and /workspace bind mount:
+      // the clone + Claude session live on that mount, not in the container, so
+      // nothing the agent produced is lost — only new host-port bindings are
+      // acquired (the reconstruct-from-the-mount property reconcile() relies
+      // on). Used to recover a frozen container that can no longer thaw because
+      // a task created after it was frozen grabbed one of its published ports.
+      await rm(name).catch(() => {});
+    }
+    if (task.container && !recreate) {
+      this.updateTask(task.id, { phase: 'launching' });
+      this.emitTask(task.id);
+      // Thaw. Between turns a task with a live session is `podman pause`d (frozen
+      // in place, keeping its claude process warm) rather than `podman stop`ped,
+      // so unpause takes precedence — a paused container reports Running=true, so
+      // the plain start() check below would skip it and leave the cgroup frozen.
+      if (await isPaused(name)) await unpause(name);
+      else if (!(await isRunning(name))) await run(['start', name]);
+      // If the thaw didn't produce a running container, rebuild it from scratch.
+      // A container frozen before an app restart or a host reboot can be
+      // impossible to thaw: podman can leave a container that was `pause`d when
+      // the machine went down marked "paused" but with a dead freezer cgroup, so
+      // `unpause` fails and `start` refuses ("cannot start a paused container").
+      // Left as-is, the turn dies in the clone-wait loop below with an opaque
+      // "container exited during setup" whose surfaced logs are the stale
+      // first-spawn clone — exactly the failure a submitted-after-restart review
+      // hits. The clone + Claude session live on the /workspace bind mount, not
+      // in the container, so recreating under the same name loses nothing (same
+      // reconstruct-from-the-mount recovery the explicit recreate path relies on)
+      // and the re-run entrypoint takes its resume branch against the existing
+      // clone. Recurses once: the recreate call skips this branch entirely.
+      if (!(await isRunning(name))) {
+        return this.ensureContainer(task, { recreate: true });
+      }
+      // Re-apply the CPU allowance, so editing it in Configuration reaches the
+      // next turn of a task whose container already exists instead of waiting
+      // for that container to be recreated. Best-effort: a host whose cgroup
+      // setup declines a cpu quota keeps running the turn on whatever it has,
+      // which is the same thing `run` does with the flag there.
+      await run(['update', '--cpus', String(this.agentCpus()), name]).catch(() => {});
+    } else {
+      const token = this.tokenForTask(task);
+      if (!token) {
+        throw new Error('no Claude token configured — set one in Settings (Get token / paste)');
+      }
+      // Both builds below narrate themselves into the request while the human
+      // waits on them: `podman build`'s own output streams to the conversation as
+      // `task:image_build` snapshots, under the "Building podman container…" the
+      // activity box is already showing (appendImageBuildLog). Cleared in the
+      // `finally`, so the box goes away with the build — including when a broken
+      // `.greenhouse/Containerfile` ends the turn here.
+      const onLog = (line) => this.appendImageBuildLog(task.id, line);
+      let image = this.config.image;
+      const hostRepoDir = this.hostRepoDir(task);
+      try {
+        // Rebuild the sandbox image first if its sources (Containerfile, hooks,
+        // stub MCP server, ...) changed since it was last built, so a new task
+        // never runs against a stale image. Skipped when imageDir doesn't point
+        // at a real Containerfile (e.g. a packaged deployment that pre-builds
+        // the image and doesn't ship sandbox/ alongside the orchestrator).
+        // The Claude Code pin must always come from settings here (not from a
+        // default): it goes into the build as CLAUDE_CODE_VERSION, so passing a
+        // stale one would reinstall the CLI back onto the older version, undoing
+        // whatever an earlier Update click pinned. This is also the path that
+        // resolves the very first pin (claudeCodeVersion), so a fresh install
+        // records which CLI its first image was built with.
+        if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+          this.updateTask(task.id, { phase: 'building_image' });
+          this.emitTask(task.id);
+          await ensureImage(this.config.image, this.config.imageDir, {
+            claudeVersion: await this.claudeCodeVersion(),
+            onLog,
+          });
+        }
+
+        // Projects can pre-install their own packages on top of the shared base
+        // image via a `.greenhouse/Containerfile` — read from the BASE branch tip
+        // only (git.js's readProjectContainerfile), never the task branch, so the
+        // agent can't alter its own sandbox without a human merging the change
+        // into base first, or from the project's developer-local overlay, which
+        // replaces the committed one outright (project-config.js) and is likewise
+        // nothing the agent can reach. Falls back to the plain base image when
+        // neither has one.
+        // Alongside it goes the repo's own dependency manifests (same ref, same
+        // reason), so that Containerfile can pre-install the project's
+        // dependencies — and so podman rebuilds that install step when one of
+        // those manifests is edited, and not on every commit.
+        const overlayDir = this.projectConfigOverlayDir(task.project_id);
+        const projectContainerfile = readProjectContainerfile(hostRepoDir, task.base_branch, overlayDir);
+        if (projectContainerfile) {
+          validateProjectContainerfile(projectContainerfile);
+          this.updateTask(task.id, { phase: 'building_image' });
+          this.emitTask(task.id);
+          image = await ensureProjectImage(
+            this.config.image,
+            projectContainerfile,
+            readProjectDepManifests(hostRepoDir, task.base_branch),
+            `${task.project_id} ${hostRepoDir} ${task.base_branch}`, // names the image; same triple → same tag
+            { onLog },
+          );
+        }
+      } finally {
+        this.resetImageBuildLog(task.id);
+      }
+
+      this.updateTask(task.id, { phase: 'launching' });
+      this.emitTask(task.id);
+      fs.mkdirSync(task.workspace_dir, { recursive: true });
+      const envFile = path.join(task.workspace_dir, 'agent.env');
+      fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${token}\n`, { mode: 0o600 });
+      // Extra read-only context directories mounted under /context/<name>.
+      const ctxMounts = this.contextMounts(task).flatMap((m) => ['-v', `${m.host}:${m.dest}:ro`]);
+      // Developer-local Claude Code auto-memory (design/configuration.md §5/§7
+      // Phase 1), gated per-project. HOME (/workspace/.home) and the clone's
+      // path (/workspace/repo) are both fixed for every task, so Claude Code's
+      // own default auto-memory directory for this repo is always the same
+      // path — bind-mounting our persistent per-project dir directly over it
+      // means tasks read/write it with no settings/env overlay of our own.
+      // Disabled projects instead get Claude Code's own kill switch, so a
+      // disabled project never even writes to the (ephemeral, per-task) default
+      // location. Baked in at `run` time like ctxMounts — toggling the project
+      // setting takes effect on this task's NEXT container (re)creation, same
+      // as a context-dir change.
+      //
+      // memory/ is the ONLY thing under projectsDir that is ever mounted. In
+      // particular the developer-local `.greenhouse/` overlay next to it
+      // (projectConfigOverlayDir) must never be: the base-tip gating above only
+      // means anything while the agent can't write the config that cuts its own
+      // sandbox, and an unmounted host directory the human edits in the app is
+      // exactly that.
+      const MEMORY_MOUNT_DEST = '/workspace/.home/.claude/projects/-workspace-repo/memory';
+      const project = this.getProject(task.project_id);
+      const memoryMounts = [];
+      const memoryEnv = [];
+      if (project?.memories_enabled) {
+        const memDir = this.projectMemoryDir(task.project_id);
+        fs.mkdirSync(memDir, { recursive: true });
+        memoryMounts.push('-v', `${memDir}:${MEMORY_MOUNT_DEST}:rw`);
+      } else {
+        memoryEnv.push('-e', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY=1');
+      }
+      // Every task runs Docker-in-Docker: container-root (no keep-id, so
+      // host-user ↔ container-root), --privileged (confined to our rootless
+      // userns, NOT host root), with dockerd started by the entrypoint.
+      // IS_SANDBOX lets Claude run --dangerously-skip-permissions as root.
+      const isolation = ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1'];
+      // Podman's default /dev/shm is 64MB, which is where a headless Chromium
+      // dies rather than degrades: an agent running this repo's own
+      // `app/scripts/screenshot.sh` (or anything else driving the Playwright the
+      // base image ships) gets a renderer killed with SIGTRAP —
+      // "Check failed: . : No space left on device" out of Chromium's font data
+      // service — instead of a picture. Chromium's own docs name the same 64MB
+      // container default as the cause. Nothing is preallocated by this: tmpfs
+      // only occupies what is written to it.
+      const shm = ['--shm-size', '1g'];
+      // The human's CPU allowance for an agent (Configuration → Agent settings),
+      // as a cgroup cpu.max quota. Everything the agent starts inside the
+      // container, its own nested podman included, sits in this cgroup's subtree,
+      // so the allowance covers the whole task rather than just the claude
+      // process.
+      const cpuLimit = ['--cpus', String(this.agentCpus())];
+      // The GPUs the human passed through (Configuration → Agent settings). A
+      // privileged container already sees the host's device nodes, so what this
+      // adds for an agent is the CDI case: `nvidia.com/gpu=all` mounts the driver
+      // libraries alongside the nodes, which is what a CUDA program needs.
+      const gpuDevices = this.gpuDeviceArgs();
+      // Publish the live-preview port range (design/live-preview.md) to host
+      // loopback. Ports can only be mapped at `run` time — a frozen container
+      // can't gain them on thaw — so we always reserve the range even if this
+      // task never serves a demo. Each container port is bound to a fixed,
+      // per-task-unique host port (allocateHostPortBase), NOT an ephemeral one:
+      // ephemeral host ports aren't held while a container is stopped, so a task
+      // created after this one was frozen could be handed one of its host ports
+      // and then `podman start` couldn't re-bind it on thaw. A persistent,
+      // collision-free block sidesteps that entirely. Bound to 127.0.0.1: the
+      // demo is reachable from the app iframe / a local browser, never off-host.
+      const portBase = this.allocateHostPortBase(task);
+      const previewPorts = [];
+      for (let p = this.config.previewPortMin; p <= this.config.previewPortMax; p++) {
+        previewPorts.push('-p', `127.0.0.1:${portBase + (p - this.config.previewPortMin)}:${p}`);
+      }
+      // Bind-mount the MCP-server source (server.js + mcp.json) read-only into the
+      // container at /opt/greenhouse-agent, rather than baking it into the image —
+      // an edited MCP contract reaches the next container with no image rebuild
+      // and no image-cache to get wrong. (It used to be COPYd into the image, but
+      // freshening that copy rode a two-level content-hash cache of our own —
+      // since deleted in favour of podman's — which silently failed to invalidate
+      // and shipped agents a stale contract, e.g. still advertising the removed
+      // `sandbox-file:` attachment scheme.) Read-only: an
+      // agent must never be able to rewrite its own MCP server (the signal channel
+      // it legitimately writes lives under /workspace, not here). Mounted from
+      // mcpServerDir()'s process-lifetime snapshot rather than imageDir/mcp-server
+      // directly — see that method's comment for why.
+      const mcpSrc = this.mcpServerDir();
+      // Commit identity: author as the host repo's own git user from the start
+      // (github-integration-spike.md §1) so nothing has to be re-authored on the
+      // way back into the host repo. Passed as git's own GIT_AUTHOR_*/
+      // GIT_COMMITTER_* vars (author == committer). Falls back to the agent
+      // identity when the host repo has no user configured (entrypoint.sh mirrors
+      // this default).
+      const hostAuthor = hostGitAuthor(hostRepoDir);
+      const gitName = hostAuthor?.name || this.config.agentName;
+      const gitEmail = hostAuthor?.email || this.config.agentEmail;
+      // --init: without it PID 1 in the container is entrypoint.sh's closing
+      // `exec sleep infinity`, which never calls wait(). Every process the agent
+      // orphans (a killed `bun run dev`'s electron, an esbuild, an Xvfb) is
+      // reparented to that `sleep` and stays a zombie for the container's whole
+      // life — 2021 of them across one host's containers. `--init` puts podman's
+      // catatonit at PID 1 instead, which reaps them; the entrypoint runs as its
+      // child and `podman stop`'s SIGTERM still reaches it through catatonit.
+      // Costs no memory and fixes no memory — a zombie is a PID and a task_struct,
+      // so this is a correctness/PID-exhaustion fix, not a footprint one.
+      const { code, err } = await run([
+        'run', '-d', '--name', name, '--init', ...isolation, ...shm, ...cpuLimit, ...gpuDevices,
+        '--env-file', envFile,
+        '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
+        '-e', `TIP=${task.tip || ''}`,
+        '-e', `AGENT_NAME=${this.config.agentName}`, '-e', `AGENT_EMAIL=${this.config.agentEmail}`,
+        '-e', `GIT_AUTHOR_NAME=${gitName}`, '-e', `GIT_AUTHOR_EMAIL=${gitEmail}`,
+        '-e', `GIT_COMMITTER_NAME=${gitName}`, '-e', `GIT_COMMITTER_EMAIL=${gitEmail}`,
+        ...memoryEnv,
+        ...previewPorts,
+        '-v', `${task.workspace_dir}:/workspace:rw`,
+        '-v', `${task.host_gitdir}:/origin.git:ro`,
+        '-v', `${mcpSrc}:/opt/greenhouse-agent:ro`,
+        ...ctxMounts,
+        ...memoryMounts,
+        image,
+      ]);
+      if (code !== 0) throw new Error(`podman run failed: ${err}`);
+      this.updateTask(task.id, { container: name });
+    }
+    // (re)register the signal tail on the host bind-mount path. Pass how many
+    // of this task's signals we've already applied (persisted to `signal`) so a
+    // fresh process (restart) resumes the tail after them instead of at EOF —
+    // otherwise a terminal signal a prior process appended but never ingested
+    // is lost and the submitted work strands in FAILED (see SignalWatcher.watch).
+    const applied = this.db
+      .prepare(`SELECT COUNT(*) AS c FROM signal WHERE task_id=?`)
+      .get(task.id).c;
+    this.watcher.watch(
+      task.id,
+      path.join(task.workspace_dir, 'repo', '.agent', 'signals.jsonl'),
+      applied,
+    );
+    // wait for the entrypoint to finish cloning.
+    let cloned = false;
+    for (let i = 0; i < 100; i++) {
+      const { code } = await run(['exec', name, 'test', '-d', '/workspace/repo/.git']);
+      if (code === 0) {
+        cloned = true;
+        break;
+      }
+      // if the container exited (e.g. clone failed), surface its logs instead
+      // of an opaque timeout. Merge stdout and stderr: the entrypoint's own
+      // progress ("[entrypoint] resume: …", "ready on branch: …") goes to
+      // stdout, so preferring stderr alone would show only git's clone/checkout
+      // chatter and hide where setup actually stopped — misleading on a resume,
+      // which produces no git output at all.
+      if (!(await isRunning(name))) {
+        const { out, err } = await run(['logs', name]);
+        const tail = [out, err].join('\n').split('\n').filter(Boolean).slice(-4).join(' — ');
+        throw new Error(`container exited during setup: ${tail || 'no logs'}`);
+      }
+      await sleep(100);
+    }
+    if (!cloned) throw new Error('clone did not become ready (timeout)');
+
+    // Wait for the in-container dockerd to accept connections before running
+    // any turn (so the agent's docker/compose commands work).
+    for (let i = 0; i < 60; i++) {
+      const { code } = await run(['exec', name, 'docker', 'info']);
+      if (code === 0) break;
+      await sleep(500);
+    }
+  }
+
+  // ---- signal → state transition (mcp-contract.md §6) ----------------------
+
+  applySignal(taskId, signal) {
+    const payload = signal.payload || {};
+    const attachmentField = ATTACHMENT_FIELDS[signal.type];
+    if (attachmentField && typeof payload[attachmentField] === 'string') {
+      const task = this.getTask(taskId);
+      if (task && task.container) {
+        const cloneDir = this.cloneRepoDir(task);
+        const commit = git(cloneDir, ['rev-parse', '--verify', '--quiet', `task/${taskId}`]).out || task.head_commit || null;
+        const ctx = {
+          container: task.container,
+          attachmentsDir: this.config.attachmentsDir,
+          projectId: task.project_id,
+          commit,
+          cloneDir,
+          // A doc reference reads its target live via readCodebaseFile, keyed
+          // by (projectId, commit) — this pulls that commit's objects into the
+          // host repo the first time one is actually referenced (see
+          // preserveTaskRevision in git.js), so the reference stays resolvable
+          // long after the clone that produced it is gone. Lazy + memoized:
+          // only paid for a message that actually contains a doc reference,
+          // and only once no matter how many it contains.
+          preserveRevision: (() => {
+            let done = false;
+            return () => {
+              if (done || !commit) return;
+              done = true;
+              try {
+                preserveTaskRevision({ hostRepoDir: this.hostRepoDir(task), cloneRepoDir: cloneDir, taskBranch: `task/${taskId}`, taskId });
+              } catch { /* best-effort — a later signal can still preserve it */ }
+            };
+          })(),
+        };
+        payload[attachmentField] = signal.type === 'serve_preview'
+          ? extractPoster(payload[attachmentField], ctx)
+          : extractAttachments(payload[attachmentField], ctx);
+      }
+    }
+    this.insertSignal(taskId, signal);
+    // A terminal tool that doesn't belong to the running turn is refused, not
+    // applied. A `side_question` turn answers a question about a piece of code:
+    // letting it submit the branch for review (or park the task on a
+    // clarification) would move a request the human is in the middle of
+    // reviewing, off the back of a question they asked in passing. The
+    // in-container MCP server rejects the call outright so the agent can
+    // correct itself (mcp-contract.md §3); this is the guarantee behind that —
+    // it holds even for a container running an older server. The signal is
+    // still recorded above (it's the audit log), the turn is NOT ended, and the
+    // agent gets nudged to answer properly.
+    // The same rule the other way round too: answering a side question is how
+    // a side-question turn ends, so it can't end a work turn (which would cut
+    // that turn short and strand its actual work).
+    if (TERMINAL_TOOLS.has(signal.type)) {
+      const allowed = TURN_TERMINAL_TOOLS[this.runningTurnReason(taskId)];
+      if (allowed && !allowed.has(signal.type)) return;
+    }
+    // Terminal signals (mcp-contract.md §2) end the turn. In the old model every
+    // turn was a one-shot `claude` process, so ending the turn meant ending the
+    // process (SIGINT, to still get the trailing 'result' + total_cost_usd). Now
+    // the process is long-lived across turns, so we end just the *turn* and keep
+    // it warm — endTurnSoon interrupts via the control protocol after a grace,
+    // falling back to SIGKILL only if that's ignored. The `result` it produces
+    // still carries the cumulative total_cost_usd (finalizeTurnCost handles the
+    // per-turn delta), and runTurn's classification is lifecycle-based, so
+    // whatever subtype that result carries isn't misread as a failure.
+    if (TERMINAL_TOOLS.has(signal.type)) {
+      this.endTurnSoon(taskId);
+    }
+    switch (signal.type) {
+      case 'ask_human':
+        this.updateTask(taskId, {
+          lifecycle: 'CLARIFYING', waiting_for: 'human', pending_payload: JSON.stringify(payload),
+          updated_at: now(), unread: 1, // turn-take: ai -> human
+        });
+        this.addMessage(taskId, {
+          author: 'agent', kind: 'questions', body: payload.context || '',
+          payload: { questions: payload.questions || [] }, turnId: this.runningTurnId(taskId),
+        });
+        this.emit('task:needs_clarification', { taskId, questions: payload.questions || [], context: payload.context });
+        break;
+      case 'submit_for_review': {
+        // Resolve the branch tip from the clone ourselves rather than trusting
+        // an agent-reported head_commit — the clone is the source of truth, and
+        // the orchestrator derives the timeline changelog from it below.
+        const task = this.getTask(taskId);
+        const prevHead = task.head_commit || null;
+        const repo = this.cloneRepoDir(task);
+        let head = git(repo, ['rev-parse', '--verify', '--quiet', `task/${taskId}`]).out || null;
+        if (!head) head = payload.head_commit || prevHead; // odd states: fall back
+        this.updateTask(taskId, {
+          lifecycle: 'AWAITING_REVIEW', waiting_for: null,
+          head_commit: head, pending_payload: JSON.stringify(payload),
+          updated_at: now(), unread: 1, // turn-take: ai -> human
+        });
+        this.recomputeMergeability(taskId);
+        this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
+        // Kick off the repo's CI checks against the new head (§12). Async and
+        // best-effort: it thaws/re-freezes the container itself and must not
+        // block the signal handler or fail the submit if checks error out.
+        this.runTaskChecks(taskId, { trigger: 'submit' }).catch(() => {});
+        // Derive a GitHub-style changelog of how the branch moved (committed /
+        // force-pushed, prev→new) and record it as its own timeline item, sitting
+        // just above the reply so the conversation reads "commits, then note".
+        // Best-effort: a git hiccup here must not fail the submit.
+        let changelog = null;
+        try {
+          const baseSha =
+            resolveBaseTip(this.hostRepoDir(task), repo, task.base_branch) ||
+            resolveRef(repo, task.base_branch);
+          changelog = commitChangelog(repo, baseSha, prevHead, head);
+        } catch {
+          /* leave changelog null */
+        }
+        if (changelog) {
+          this.addMessage(taskId, {
+            author: 'agent', kind: 'commits', body: '',
+            payload: { event: 'commits', ...changelog },
+            turnId: this.runningTurnId(taskId),
+          });
+        }
+        // the agent's short reply to the human is a conversation message; the
+        // turn's activity rides along via turn_id. Older agents (no `reply`
+        // param) fall back to a stock line per submit reason. tokens_used/
+        // cost_usd aren't known yet at this point (cost in particular only
+        // arrives once the process actually exits) — finalizeTurnCost patches
+        // them in once runTurn classifies this turn as done.
+        this.addMessage(taskId, {
+          author: 'agent', kind: 'submission',
+          body:
+            payload.reply ||
+            (payload.reason === 'addressed_comments'
+              ? 'I addressed the review comments and re-submitted for review.'
+              : payload.reason === 'rebased'
+                ? 'Rebased onto the base branch and re-submitted for review.'
+                : 'I finished the work and submitted it for review.'),
+          payload: { reason: payload.reason, head_commit: head },
+          turnId: this.runningTurnId(taskId),
+        });
+        this.emit('task:ready_for_review', { taskId, commits: changelog ? changelog.commits : [] });
+        break;
+      }
+      case 'reply_to_comment':
+        this.recordAgentReply(taskId, payload.comment_id, 'reply', payload.text);
+        break;
+      case 'dispute_comment':
+        this.recordAgentReply(taskId, payload.comment_id, 'dispute', payload.reasoning);
+        break;
+      case 'add_comment':
+        // Non-terminal: the agent's own note on its diff, anchored to a file or
+        // a whole commit (mcp-contract.md §4.8). A thread like any other, so
+        // the human replies to it and resolves it to dismiss it.
+        this.insertAgentNote(taskId, payload);
+        break;
+      case 'answer_side_question':
+        // Terminal, but nothing about the task's own state changes: the agent
+        // answered a reviewer's question about a piece of code, which is not
+        // work on the branch. The answer lands in that question's chat.
+        this.recordSideAnswer(taskId, payload.question_id, payload.answer);
+        break;
+      case 'serve_preview':
+        // Non-terminal: register a runnable demo variant, rendered under the
+        // submission it precedes (turn_id). The container is frozen for review,
+        // so nothing is served yet — launchPreview re-runs `command` on demand.
+        this.insertPreview(taskId, payload);
+        break;
+      case 'suggest_task':
+        // Non-terminal: record a proposed follow-up request. Creates nothing —
+        // the human turns it into a real task via createTaskFromSuggestion,
+        // triggered from the button this renders as (mcp-contract.md §4.3b).
+        this.insertTaskSuggestion(taskId, payload);
+        break;
+    }
+    this.emitTask(taskId);
+  }
+
+  // Host-side `git merge-tree` of the task branch onto the base (orchestrator.md §8).
+  // Resolves the base exactly the way the real merge (git.js's mergeToBase)
+  // does — `rev-parse <base>` against the host repo directly — and pulls that
+  // exact commit into the clone by SHA before diffing. This deliberately
+  // avoids checking against the clone's own `origin/<base>`/local `<base>`
+  // ref: those only mirror the host's branch state as of the last clone or
+  // explicit refresh, so a base that has since moved (e.g. another task
+  // merged into it) left this check reporting a false CLEAN right up until
+  // the real merge hit the now-current, actually-conflicting tip.
+  recomputeMergeability(taskId) {
+    const task = this.getTask(taskId);
+    let m = 'UNKNOWN';
+    try {
+      const hostRepo = this.hostRepoDir(task);
+      const repo = this.cloneRepoDir(task);
+      const baseSha = git(hostRepo, ['rev-parse', task.base_branch]).out;
+      if (baseSha) {
+        git(repo, ['fetch', '--quiet', hostRepo, baseSha]);
+        m = mergeability(repo, baseSha, `task/${task.id}`);
+      }
+    } catch {
+      /* leave UNKNOWN */
+    }
+    this.updateTask(taskId, { mergeability: m });
+  }
+
+  // Persist an agent review-reply signal (mcp-contract.md §4.5) onto its
+  // thread. Never touches thread.status — the agent only replies (or disputes);
+  // only the human (setThreadStatus) can resolve a thread.
+  recordAgentReply(taskId, commentId, action, text) {
+    const th = this.db.prepare(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(commentId, taskId);
+    if (!th) return; // unknown comment_id — ignore rather than crash
+    this.db
+      .prepare(
+        `INSERT INTO comment (id,thread_id,author,body,created_at)
+         VALUES (?,?,?,?,?)`,
+      )
+      .run(randomUUID().slice(0, 8), th.id, 'agent', text || '', now());
+    this.db.prepare(`UPDATE thread SET agent_action=? WHERE id=?`).run(action, th.id);
+    this.emit('thread:updated', { taskId, threadId: th.id, action });
+  }
+
+  // Poll a host TCP port until the preview's server is actually answering
+  // through the publish, or we give up. A bare connect is NOT enough: rootless
+  // podman's forwarder (pasta/rootlessport) accepts the host-side handshake
+  // unconditionally and only then dials the container — when nothing listens
+  // inside, the client sees connect-then-RST, which a connect-only probe reads
+  // as "serving" (that false positive made launchPreview skip starting the
+  // server entirely). Previews are HTTP by contract (the URL is loaded in the
+  // review iframe/browser), so send a minimal request and require at least one
+  // byte back before declaring the port live.
+  waitForPort(hostPort, timeoutMs = 30000) {
+    const deadline = now() + timeoutMs;
+    const tryOnce = () =>
+      new Promise((resolve) => {
+        const sock = net.connect({ host: '127.0.0.1', port: hostPort });
+        const done = (ok) => {
+          sock.destroy();
+          resolve(ok);
+        };
+        sock.once('connect', () => {
+          sock.write(`GET / HTTP/1.0\r\nHost: 127.0.0.1:${hostPort}\r\n\r\n`);
+        });
+        sock.once('data', () => done(true));
+        sock.once('close', () => done(false));
+        sock.once('error', () => done(false));
+        sock.setTimeout(1000, () => done(false));
+      });
+    return (async () => {
+      while (now() < deadline) {
+        if (await tryOnce()) return true;
+        await sleep(300);
+      }
+      return false;
+    })();
+  }
+
+  // Emit a step-by-step diagnostic line for the preview-launch path. Goes to the
+  // orchestrator server's stderr (inherited by the app's main process — see
+  // orchestrator-client.ts), so a failed launch can be traced without a
+  // debugger.
+  logPreview(taskId, msg) {
+    process.stderr.write(`[preview ${taskId}] ${msg}\n`);
+  }
+
+  // Launch (or re-attach to) a live preview the agent advertised: thaw the
+  // frozen container (start only — never resumes the Claude session), re-run
+  // the variant's command to bring its server back up, and return the host URL
+  // the iframe/browser should load once the port answers. Idempotent-ish: if
+  // the port is already live (a prior launch), it skips straight to returning
+  // the URL. See design/live-preview.md.
+  async launchPreview({ taskId, previewId }) {
+    let task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.adopted_sha || ['ADOPTED', 'MERGED'].includes(task.lifecycle)) {
+      throw new Error('the demo container was removed when this request was adopted/merged');
+    }
+    const preview = this.db.prepare(`SELECT * FROM preview WHERE id=? AND task_id=?`).get(previewId, taskId);
+    if (!preview) throw new Error('no such preview');
+    if (!task.container) throw new Error('this request has no container yet');
+
+    const fail = (message) => {
+      this.logPreview(taskId, `FAILED: ${message}`);
+      return new Error(message);
+    };
+
+    this.logPreview(
+      taskId,
+      `launch: preview=${previewId} container=${task.container} port=${preview.port} ` +
+      `host_port_base=${task.host_port_base ?? 'null(legacy)'} cmd=${JSON.stringify(preview.command)}`,
+    );
+
+    // Bring the container up with its preview ports bound (mcp-contract.md §2 —
+    // `podman start` un-freezes it and re-runs the entrypoint, which idles since
+    // the clone already exists; it does NOT exec `claude`, so the session stays
+    // parked). Only if it's frozen — a container left running by an earlier
+    // launch is reused as-is so we never interrupt a turn that might be using it.
+    //
+    // "Frozen" is two states, not one, and *paused* has to be tested first: a
+    // paused container is suspended rather than stopped, so it reports
+    // Running=true and `isRunning` alone falls straight through to "already
+    // running" below — leaving the cgroup frozen, so the `podman exec -d` that
+    // starts the demo can't run in it and the launch dies 45s later at the
+    // health check. That is the state a container is normally in when the human
+    // opens the review (runTurn freezes with `pause` while the claude session is
+    // alive), so the first launch of a demo failed unless something had thawed
+    // the container first — an app restart, a checks run, a terminal. Unpause
+    // takes precedence, exactly as it does in ensureContainer, and for the same
+    // reason runTaskChecks unpauses before it execs.
+    if (await isPaused(task.container)) {
+      this.logPreview(taskId, 'container paused — unpausing before the demo command');
+      await unpause(task.container).catch(() => {});
+    } else if (!(await isRunning(task.container))) {
+      if (task.host_port_base == null) {
+        // LEGACY container: created before the fixed-host-port change, so its
+        // preview range was published on EPHEMERAL host ports that podman does
+        // not hold while the container is stopped. Thawing such a container is
+        // unreliable in a way the start-failure safety net below can't catch:
+        // `podman start` may fail to re-bind a stolen port, but it can also
+        // "succeed" (exit 0) while rootlessport silently fails to forward it —
+        // leaving the demo unreachable with no error to trigger a recreate, and
+        // the launch then dies 45s later at the health-check with a misleading
+        // "did the server bind 0.0.0.0?" hint. This is exactly the case that
+        // survived an earlier fix. So don't rely on observing a start
+        // failure: deterministically recreate the container to give it a unique,
+        // persistent host-port block first. Safe — the clone and Claude session
+        // live on the /workspace bind mount, so no submitted work is touched.
+        this.logPreview(taskId, 'legacy container (no persistent host-port block) — recreating to upgrade before launch');
+        try {
+          await this.ensureContainer(task, { recreate: true });
+        } catch (e) {
+          throw fail(
+            `could not upgrade this request's older demo container: ${(e && e.message) || e}`,
+          );
+        }
+        task = this.getTask(taskId);
+        this.logPreview(taskId, `recreated with host_port_base=${task.host_port_base}`);
+      } else {
+        // Post-fix container: thaw with `podman start` — it re-binds the exact
+        // same collision-free ports every time. Keep the retry-once-then-recreate
+        // net for a transient rootlessport race or a container removed out from
+        // under us; recreating assigns a fresh block, again safe via the mount.
+        this.logPreview(taskId, 'container frozen — thawing (podman start)');
+        let { ok, err } = await start(task.container);
+        if (!ok) {
+          this.logPreview(taskId, `start failed (${err || 'no stderr'}) — retrying once after 500ms`);
+          await sleep(500);
+          ({ ok, err } = await start(task.container));
+        }
+        if (!ok) {
+          this.logPreview(taskId, `start failed again (${err || 'no stderr'}) — recreating container`);
+          try {
+            await this.ensureContainer(task, { recreate: true });
+          } catch (e) {
+            throw fail(
+              `could not start the demo container (podman: ${err || 'unknown error'}) ` +
+              `and recreating it failed: ${(e && e.message) || e}`,
+            );
+          }
+          task = this.getTask(taskId);
+          this.logPreview(taskId, 'recreated after failed thaw');
+        } else {
+          this.logPreview(taskId, 'thaw succeeded');
+        }
+      }
+    } else {
+      this.logPreview(taskId, 'container already running — reusing');
+    }
+
+    const hostPort = await publishedPort(task.container, preview.port);
+    this.logPreview(taskId, `published host port for container port ${preview.port} = ${hostPort ?? 'none'}`);
+    if (!hostPort) {
+      throw fail(
+        `container port ${preview.port} is not published — this request's container predates ` +
+        `live-preview support (only requests created after this update can serve demos)`,
+      );
+    }
+    const url = `http://127.0.0.1:${hostPort}${preview.path && preview.path.startsWith('/') ? preview.path : '/' + (preview.path || '')}`;
+
+    // Already serving from an earlier launch? Don't spawn a duplicate.
+    if (await this.waitForPort(hostPort, 400)) {
+      this.logPreview(taskId, `already serving on host port ${hostPort} — reusing`);
+      this.previewLaunched(taskId, previewId, url);
+      return { url, hostPort, port: preview.port };
+    }
+
+    // (Re)start the server. Detached so it outlives this exec; HOST/PORT are
+    // provided for frameworks that read them, but the command is expected to
+    // bind 0.0.0.0:<port> itself (a localhost bind is unreachable via publish).
+    this.logPreview(taskId, `starting server on container port ${preview.port} (detached)`);
+    const { code: execCode, err: execErr } = await execDetached(
+      task.container, preview.command, { HOST: '0.0.0.0', PORT: String(preview.port) },
+    );
+    if (execCode !== 0) {
+      this.logPreview(taskId, `execDetached exited ${execCode}${execErr ? `: ${execErr}` : ''}`);
+    }
+
+    const up = await this.waitForPort(hostPort, 45000);
+    if (!up) {
+      throw fail(
+        `the demo did not come up on port ${preview.port} within 45s — check the command starts ` +
+        `a server bound to 0.0.0.0:${preview.port} (a localhost/127.0.0.1 bind is unreachable ` +
+        `through the published port)`,
+      );
+    }
+    this.logPreview(taskId, `up on host port ${hostPort} → ${url}`);
+    this.previewLaunched(taskId, previewId, url);
+    return { url, hostPort, port: preview.port };
+  }
+
+  // A demo is up and being watched, so neither idle-stop applies to its
+  // container right now: the preview's own countdown starts when the human
+  // closes it (closePreview → stopPreview, which stops the container and so
+  // does the container idle-stop's job for it), and the container's own clock
+  // restarts at the end of the next turn.
+  previewLaunched(taskId, previewId, url) {
+    this.emit('preview:launched', { taskId, previewId, url });
+    this.clearPreviewIdleStop(taskId);
+    this.clearContainerIdleStop(taskId);
+  }
+
+  // Tear the live preview down by re-freezing the container (podman stop kills
+  // the dev server too), returning the task to its normal frozen review state.
+  // The clone/session persist on the bind mount, so a later launch or review
+  // round thaws cleanly. There's no human-triggered "Stop" anymore (see
+  // design/live-preview.md) — this only fires from the idle timer, Adopt/Merge,
+  // or the next turn's freeze.
+  async stopPreview({ taskId }) {
+    this.clearPreviewIdleStop(taskId);
+    const task = this.getTask(taskId);
+    if (!task || !task.container) return { stopped: false };
+    if (task.run_state === 'running') return { stopped: false }; // a turn is using it — leave it be
+    await stop(task.container).catch(() => {});
+    this.emit('preview:stopped', { taskId });
+    return { stopped: true };
+  }
+
+  // Called when the human closes the demo modal (not on launch): starts the
+  // idle-stop countdown from the moment the human stops looking at it, not
+  // from launch, so a demo left open past previewIdleTimeoutMs() isn't
+  // yanked out from under an active interaction. Reopening/relaunching before
+  // it fires clears the timer (see launchPreview) rather than resetting it,
+  // since at that point the demo is being watched again, not merely "still
+  // alive".
+  closePreview({ taskId }) {
+    this.clearPreviewIdleStop(taskId);
+    const timer = setTimeout(() => {
+      this.previewIdleTimers.delete(taskId);
+      this.stopPreview({ taskId }).catch(() => {});
+    }, this.previewIdleTimeoutMs());
+    this.previewIdleTimers.set(taskId, timer);
+  }
+
+  clearPreviewIdleStop(taskId) {
+    const timer = this.previewIdleTimers.get(taskId);
+    if (timer) clearTimeout(timer);
+    this.previewIdleTimers.delete(taskId);
+  }
+
+  // ---- Live Revisions (design/live-revision-spike.md) -----------------------
+  //
+  // A live demo is a server an *agent* advertised inside its own task container;
+  // a Live Revision is the whole revision, built from a Containerfile the
+  // *project* commits and served on one port, launched by a human from any of the
+  // three surfaces that show a revision. Everything specific to that lives in
+  // live-revision.js — this is the resolution of "which revision" and the settings
+  // that bound its container and its image.
+
+  // Take a live-revision source apart, once, and hand back the revision it names
+  // plus the reservations and overlay a launch needs (LIVE_REVISION_SOURCE_KINDS).
+  resolveLiveRevisionSource(source) {
+    const s = source || {};
+    const make = LIVE_REVISION_SOURCE_KINDS[s.kind];
+    if (!make) throw new Error(`unknown live revision source: ${s.kind || JSON.stringify(source)}`);
+    const src = make(this, s);
+    return { ...src, overlayDir: this.projectConfigOverlayDir(src.projectId) };
+  }
+
+  // Can this revision be launched, and what does the button say if not? One cheap
+  // call per (source, revision): a `git cat-file` for the committed Containerfile
+  // and a stat for the overlay's. `local` is what puts "this came from your local
+  // configuration" in the button's tooltip (decision 1).
+  liveRevisionAvailability(source) {
+    const src = this.resolveLiveRevisionSource(source);
+    if (src.reason) return { key: src.key, available: false, reason: src.reason };
+    const found = resolveLiveRevisionContainerfile(src.repoDir, src.sha, src.overlayDir);
+    return {
+      key: src.key,
+      available: !!found,
+      local: found?.source === 'local',
+      revision: src.sha,
+      reason: found ? null : `this project commits no .greenhouse/${LIVE_REVISION_CONTAINERFILE}`,
+      ...this.liveRevisions.status(src.key),
+    };
+  }
+
+  // Build the revision and serve it. Returns once the port answers — which is not
+  // the same as the product being ready (§4.3), so the frame is shown from here
+  // and the loader stays up until it has loaded.
+  async launchLiveRevision(source) {
+    const src = this.resolveLiveRevisionSource(source);
+    if (src.reason) throw new Error(src.reason);
+    // One port per live revision, reserved here rather than at resolve time —
+    // from the same pool as a task's preview block, so the two can never land on
+    // each other (§4.1) — so merely *looking* at a revision reserves nothing.
+    return this.liveRevisions.launch({
+      ...src,
+      hostPort: this.reserveHostPorts('live_revision', src.key, 1),
+    });
+  }
+
+  // The human closed it: start both countdowns (container first, image after the
+  // retention window). Reopening inside either one cancels them.
+  closeLiveRevision(source) {
+    const src = this.resolveLiveRevisionSource(source);
+    this.liveRevisions.close(src.key, {
+      containerMs: this.previewIdleTimeoutMs(),
+      imageMs: this.liveRevisionImageTimeoutMs(),
+    });
+    return { key: src.key };
+  }
+
+  // ---- the container idle-stop ---------------------------------------------
+  //
+  // Between turns a task's container is frozen with `podman pause` rather than
+  // stopped, so the next turn reuses the warm `claude` process and the prompt
+  // cache it holds instead of paying `--resume`'s full cache rebuild
+  // (claude-session.js). That is deliberate and stays — but a paused container
+  // is *suspended*, not ended: it holds its whole memory footprint (~290 MB
+  // measured) for as long as it stays that way, and until this existed the only
+  // thing that ever undid it was a human pressing Adopt, Merge or Delete. A
+  // request that reached AWAITING_REVIEW and simply sat there held that RAM
+  // forever — 34 such containers, 9.9 GB, oldest frozen eight days, on one host
+  // running for a week.
+  //
+  // What the freeze protects expires long before that: the prompt cache is
+  // short-lived (5-minute default TTL, 1 hour maximum — see
+  // design/prewarmed-sessions-spike.md), so past an hour those containers were
+  // preserving cache entries that had been gone for days. So the freeze gets a
+  // bound: containerIdleTimeoutMs() after a turn hands control back, stop the
+  // container. `stop`, never `rm` — the workspace clone, the branch and the
+  // on-disk Claude session all survive on the bind mount, so the next turn
+  // costs exactly one `--resume` rebuild (the cost every app restart already
+  // absorbs) through ensureContainer's start-a-stopped-container path, while
+  // `rm` would force a whole re-clone for nothing.
+  //
+  // Same timer shape as the live preview's idle-stop above.
+  scheduleContainerIdleStop(taskId, delayMs = this.containerIdleTimeoutMs()) {
+    this.clearContainerIdleStop(taskId);
+    const timer = setTimeout(() => {
+      this.stopIdleContainer(taskId).catch(() => {});
+    }, delayMs);
+    // Reclaiming memory is never a reason to keep the process alive — unref so a
+    // pending stop can't hold the event loop open (a 2h timer would).
+    timer.unref?.();
+    this.containerIdleTimers.set(taskId, timer);
+  }
+
+  clearContainerIdleStop(taskId) {
+    const timer = this.containerIdleTimers.get(taskId);
+    if (timer) clearTimeout(timer);
+    this.containerIdleTimers.delete(taskId);
+  }
+
+  // Anything actively using the container defers its idle-stop. Checked when
+  // the timer fires rather than at every thaw, so no new path has to remember
+  // to disarm and re-arm one: a busy container just gets a fresh full timeout.
+  containerInUse(taskId, task = this.getTask(taskId)) {
+    if (!task) return false;
+    // A running turn covers the frozen-mid-turn case too (pauseTask): the agent
+    // hasn't handed the turn back, so its clock hasn't started — and stopping
+    // there would kill the turn, not just its container. (abandonTask stops the
+    // container itself, turn or no turn, and requeues the turn it interrupts.)
+    if (task.run_state === 'running') return true;
+    if (this._checksBusy?.has(taskId)) return true; // an in-flight checks run
+    if (this._terminals?.has(taskId)) return true; // a human's shell is attached
+    // A turn already waiting for a slot: tick() is about to thaw this anyway.
+    return !!this.db
+      .prepare(`SELECT 1 AS x FROM turn WHERE task_id=? AND status='queued' LIMIT 1`)
+      .get(taskId);
+  }
+
+  async stopIdleContainer(taskId) {
+    this.containerIdleTimers.delete(taskId);
+    const task = this.getTask(taskId);
+    if (!task || !task.container) return false;
+    if (this.containerInUse(taskId, task)) {
+      this.scheduleContainerIdleStop(taskId);
+      return false;
+    }
+    // Already stopped (the preview idle-stop got there first, or a turn ended
+    // with no live session to keep warm) — nothing left to reclaim. Note a
+    // *paused* container reports Running=true, which is exactly the case here.
+    if (!(await isRunning(task.container).catch(() => false))) return false;
+    // The long-lived claude process dies with its container either way; drop our
+    // handle so the next turn spawns a fresh one (`--resume`, since
+    // session_started stays set) instead of writing into dead stdin.
+    this.killSession(taskId);
+    // `podman stop` signals PID 1, which a frozen cgroup can't receive, so thaw
+    // first — the same unconditional unpause runTaskChecks does before it execs.
+    await unpause(task.container).catch(() => {});
+    await stop(task.container).catch(() => {});
+    process.stderr.write(
+      `[idle-stop ${taskId}] container stopped after ${Math.round(this.containerIdleTimeoutMs() / 1000)}s idle\n`,
+    );
+    return true;
+  }
+
+  // Restarting the app must not restart every container's clock: a turn ending
+  // is the only other place one is armed, so without this an app relaunched
+  // daily would never reclaim anything it had frozen. Each container's
+  // countdown resumes from its last turn's end, so one frozen days ago is
+  // stopped moments after boot rather than two hours later.
+  resumeContainerIdleStops() {
+    const rows = this.db
+      .prepare(
+        `SELECT t.id AS id,
+                COALESCE((SELECT MAX(ended_at) FROM turn WHERE task_id=t.id), t.updated_at) AS idle_since
+           FROM task t WHERE t.container IS NOT NULL`,
+      )
+      .all();
+    for (const { id, idle_since } of rows) {
+      const left = this.containerIdleTimeoutMs() - (now() - (idle_since || 0));
+      this.scheduleContainerIdleStop(id, Math.max(BOOT_IDLE_STOP_GRACE_MS, left));
+    }
+  }
+
+  // ---- teardown ------------------------------------------------------------
+
+  // Adopt/Merge/Force-apply only need destroyTask's *side effects* eventually —
+  // the human-visible state (lifecycle/adopted_*) is already committed and
+  // emitted by the time this is called. Tearing down the LSP server, the agent
+  // container, and (especially) `rmWorkspace`'s recursive delete of the whole
+  // clone can take several seconds on a real repo; running it as a fire-and-
+  // forget deferred job instead of awaiting it inline is what makes Adopt/Merge
+  // return to the human immediately instead of blocking on cleanup they can't
+  // see and don't need to wait for.
+  deferDestroyTask(taskId) {
+    this.destroyTask(taskId).catch((e) => {
+      process.stderr.write(`[destroyTask ${taskId}] deferred teardown failed: ${e?.stack || e}\n`);
+    });
+  }
+
+  // Free the task's resources (container + workspace) but keep its DB rows.
+  // Used by Adopt, which keeps the task as history.
+  async destroyTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) return;
+    this.watcher.unwatch(taskId);
+    this.clearPreviewIdleStop(taskId);
+    this.clearContainerIdleStop(taskId);
+    await this.lsp.close(this.taskLspNames(task)).catch(() => {}); // stop LSP server + drop its index volume
+    this.killSession(taskId); // drop the long-lived claude process before its container goes
+    if (task.container) await rm(task.container).catch(() => {});
+    // Release the task's host preview-port block back to the pool — its
+    // container is gone, so a future task can reuse the block.
+    if (task.host_port_base != null) this.updateTask(taskId, { host_port_base: null });
+    this.releaseHostPorts('task', taskId);
+    await rmWorkspace(task.workspace_dir);
+    // Drop any materialized done-task LSP tree. Nothing to remove at Adopt/Merge
+    // (it's built lazily on the first post-adopt review peek); this cleans it up
+    // when the task is finally deleted.
+    this.removeTaskRevision(task);
+  }
+
+  // Which files in the attachments store this request's own rows name. Read
+  // before its rows are deleted — afterwards there is nothing left to ask.
+  taskAttachmentNames(taskId) {
+    const names = new Set();
+    for (const [table, column, scope] of ATTACHMENT_REF_COLUMNS) {
+      const rows = this.db
+        .prepare(
+          `SELECT ${column} AS text FROM ${table} WHERE (${scope}) AND ${column} LIKE '%attachment://%'`,
+        )
+        .all(taskId);
+      for (const row of rows) for (const name of storedAttachmentNames(row.text)) names.add(name);
+    }
+    return names;
+  }
+
+  /** Whether any row still names this stored file — asked once the request's own rows are gone. */
+  attachmentReferenced(name) {
+    const needle = `/${name}`;
+    return ATTACHMENT_REF_COLUMNS.some(
+      ([table, column]) =>
+        this.db.prepare(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(needle) !=
+        null,
+    );
+  }
+
+  // Delete the store files something just stopped naming: a deleted request's
+  // own attachments, a pending review comment thrown away before it was sent, a
+  // draft edit that dropped one, or a compose box the human took one back off
+  // of. An attachment outlives the message it was written in, but not the
+  // install — and now that a paste lands in the store rather than in the row, a
+  // store nothing ever reclaims from would grow with every screenshot anyone
+  // ever pasted.
+  //
+  // A file is only unlinked once nothing else names it, so a caller can pass
+  // whatever it saw without working out who else might hold it. Three things
+  // share one file: the same picture pasted into two requests, which the
+  // migration's content-addressing collapses onto one file; one request's
+  // Markdown copied into another's by hand; and, for the moment between a
+  // compose box dropping a chip and its own debounced save landing, the very row
+  // that is about to stop naming it. The check covers all three, which is what
+  // makes this incapable of blanking an image something still shows.
+  //
+  // Call it *after* the write that dropped the reference, never before.
+  reclaimAttachments(names) {
+    if (!names.size) return;
+    const orphans = [...names].filter((name) => !this.attachmentReferenced(name));
+    removeStoredAttachments(orphans, this.config.attachmentsDir);
+  }
+
+  // One stored attachment a compose box just removed from its strip
+  // (app/src/renderer/src/attachments.tsx). The box with a row behind it is the
+  // draft form, whose own autosave reclaims whatever its text drops
+  // (`updateDraft`); this is for every other box, whose attachments exist
+  // nowhere but on that strip until the message is sent.
+  deleteAttachment(url) {
+    this.reclaimAttachments(storedAttachmentNames(url));
+    return true;
+  }
+
+  // Fully delete a task: resources AND all its DB rows (task/turn/signal/
+  // thread/comment). Works from any state, including mid-turn (the running
+  // turn's classify/finally are null-safe).
+  async deleteTask(taskId) {
+    const task = this.getTask(taskId);
+    if (!task) return false;
+    const attachmentNames = this.taskAttachmentNames(taskId);
+    // Before the teardown, so a turn dying under it isn't reported as a failed
+    // request in the moment between the process's death and the row's removal.
+    this.deleting.add(taskId);
+    try {
+      await this.destroyTask(taskId);
+    } catch (e) {
+      this.deleting.delete(taskId);
+      throw e;
+    }
+    const threadIds = this.db.prepare(`SELECT id FROM thread WHERE task_id=?`).all(taskId);
+    const delComments = this.db.prepare(`DELETE FROM comment WHERE thread_id=?`);
+    for (const { id } of threadIds) delComments.run(id);
+    this.db.prepare(`DELETE FROM thread WHERE task_id=?`).run(taskId);
+    const questionIds = this.db.prepare(`SELECT id FROM side_question WHERE task_id=?`).all(taskId);
+    const delSideMsgs = this.db.prepare(`DELETE FROM side_message WHERE question_id=?`);
+    for (const { id } of questionIds) delSideMsgs.run(id);
+    this.db.prepare(`DELETE FROM side_question WHERE task_id=?`).run(taskId);
+    this.db.prepare(`DELETE FROM message WHERE task_id=?`).run(taskId);
+    this.db.prepare(`DELETE FROM signal WHERE task_id=?`).run(taskId);
+    this.db.prepare(`DELETE FROM preview WHERE task_id=?`).run(taskId);
+    this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
+    this.db.prepare(`DELETE FROM turn WHERE task_id=?`).run(taskId);
+    // Suggestions this task made die with it. Suggestions this task was ITSELF
+    // spun off from (another task's suggestion whose created_task_id points
+    // here) get un-linked instead of deleted, so that originating comment/
+    // message offers its "Create request" button again rather than a link to
+    // a task that no longer exists.
+    this.db.prepare(`DELETE FROM task_suggestion WHERE task_id=?`).run(taskId);
+    const spunFrom = this.db
+      .prepare(`SELECT id, task_id, comment_id FROM task_suggestion WHERE created_task_id=?`)
+      .all(taskId);
+    if (spunFrom.length) {
+      this.db.prepare(`UPDATE task_suggestion SET created_task_id=NULL WHERE created_task_id=?`).run(taskId);
+      for (const s of spunFrom) {
+        this.emit('task_suggestion:updated', { taskId: s.task_id, suggestion: this.getTaskSuggestion(s.id) });
+        if (s.comment_id) this.emit('thread:updated', { taskId: s.task_id, threadId: s.comment_id });
+      }
+    }
+    this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);
+    this.reclaimAttachments(attachmentNames); // after the rows, so the check sees what survives
+    this.bulkRevs.delete(taskId); // nothing left to withhold a column from
+    this.deleting.delete(taskId); // the row is gone; getTask now guards on its own
+    this.emit('task:deleted', { taskId });
+    return true;
+  }
+
+  // ---- db helpers ----------------------------------------------------------
+
+  // current_turn_* are this task's currently-running turn's own tokens/cost
+  // (turn.tokens_used/cost_usd, not the task's lifetime cumulative total) —
+  // what the live "agent is working" view should show, since that total
+  // includes every earlier turn's usage too.
+  getTask(id) {
+    return this.db
+      .prepare(
+        `SELECT task.*,
+                (SELECT tokens_used FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_tokens_used,
+                (SELECT cache_read_tokens FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cache_read_tokens,
+                (SELECT input_tokens FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_input_tokens,
+                (SELECT output_tokens FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_output_tokens,
+                (SELECT cache_creation_tokens FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cache_creation_tokens,
+                (SELECT cost_usd FROM turn WHERE task_id = task.id AND status = 'running'
+                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cost_usd
+         FROM task WHERE id = ?`,
+      )
+      .get(id);
+  }
+
+  listTasks() {
+    return this.db.prepare(`SELECT * FROM task ORDER BY created_at DESC`).all();
+  }
+
+  // A task row as the *app* sees it — which is not the whole row. Three columns
+  // dominate a task's bytes and none of them is read off the row by the app:
+  //
+  //   - `activity_log`: the tool-by-tool agent log, snapshotted here on
+  //     Adopt/Merge before the workspace goes. The app asks `getActivity` for it
+  //     (which reads this column, or the live log while the workspace is still
+  //     around), so shipping it on the row was pure weight.
+  //   - `request_text` and `pending_payload`: only meaningful for one lifecycle
+  //     each (APP_ROW_LIFECYCLE above). Past it, the same text is in the
+  //     conversation — the request as its first message, an agent's reply as its
+  //     submission message — which is what the request view actually renders.
+  //
+  // That matters most at launch, where `listTasks` is one reply holding every
+  // request in the install: it was the largest single thing the app waited for
+  // before it could paint its inbox, and it grew with every request ever filed —
+  // 17 MB across 199 requests on the install this was measured against, ~1 MB of
+  // which is the columns anything reads. Applied at the protocol boundary
+  // (bin/server.js, and taskUpdatePayload for the event stream); the
+  // orchestrator's own getTask/listTasks stay complete rows, since the code in
+  // here does read these columns.
+  appTaskRow(task) {
+    if (!task) return task;
+    const { activity_log: _activityLog, ...row } = task;
+    for (const [field, lifecycle] of Object.entries(APP_ROW_LIFECYCLE)) {
+      if (row.lifecycle !== lifecycle) delete row[field];
+    }
+    return row;
+  }
+
+  // Same shape as `listTasks().map(appTaskRow)`, but never reads the bytes
+  // appTaskRow throws away: activity_log isn't selected at all, and
+  // request_text/pending_payload are selected under the same CASE a row's
+  // lifecycle would keep them for, so SQLite skips the other rows' TEXT
+  // payloads on disk instead of materialising and then discarding them (the
+  // 26.8 MB of a 349-row/85.9 MB install that plain `SELECT *` was paying for
+  // on every listTasks call — see the request this landed for). The column
+  // list is built from PRAGMA table_info rather than hand-listed, because
+  // `SELECT *`'s order is the table's actual on-disk column order, and that
+  // is NOT the fresh CREATE TABLE text's order on any DB old enough to have
+  // picked up a column via the ALTER-TABLE migrations below (they always
+  // append) — e.g. `scroll_top`/`tip`, added after the columns around them
+  // in the schema comment. Reading it from the DB itself is the only way to
+  // reproduce `SELECT *`'s order on a real, migrated install. The delete loop
+  // below is appTaskRow's own off-lifecycle check (not a null check, since a
+  // conditional column can be legitimately null while still on its
+  // lifecycle, e.g. a CLARIFYING row whose pending_payload hasn't been
+  // written yet) so the two stay identical by construction.
+  listAppTaskRows() {
+    if (!this._appTaskRowsSql) {
+      const cols = this.db.prepare(`PRAGMA table_info(task)`).all().map((c) => c.name);
+      const selected = cols
+        .filter((c) => c !== 'activity_log')
+        .map((c) => {
+          if (c === 'request_text') return `CASE WHEN lifecycle = 'DRAFT' THEN request_text END AS request_text`;
+          if (c === 'pending_payload') return `CASE WHEN lifecycle = 'CLARIFYING' THEN pending_payload END AS pending_payload`;
+          return c;
+        });
+      this._appTaskRowsSql = `SELECT ${selected.join(', ')} FROM task ORDER BY created_at DESC`;
+    }
+    const rows = this.db.prepare(this._appTaskRowsSql).all();
+    for (const row of rows) {
+      for (const [field, lifecycle] of Object.entries(APP_ROW_LIFECYCLE)) {
+        if (row.lifecycle !== lifecycle) delete row[field];
+      }
+    }
+    return rows;
+  }
+
+  // Every `task:updated` goes out through here, and it is a **partial row**: the
+  // whole row minus the BULK_TASK_FIELDS columns that haven't changed since the
+  // last one we sent for this task. Consumers merge it into the row they already
+  // hold instead of replacing it (app: `task-merge.ts`, and event-stream.js
+  // merges rather than substitutes when coalescing a congested burst).
+  //
+  // A row for a request composed with a couple of pasted screenshots is
+  // megabytes; a genuine update is "head_commit moved" / "lifecycle moved" /
+  // "mergeability recomputed", none of which touch those columns. So they go out
+  // once, when they change, and after that the event is a few hundred bytes.
+  //
+  // Two things make that safe for a consumer that is not caught up:
+  //   - the first `task:updated` for a task has nothing to withhold (no `sent`
+  //     revs yet), so a brand-new task always arrives as complete as an app-facing
+  //     row gets (appTaskRow) — which is how a consumer with no row for it ever
+  //     gets one from the stream alone;
+  //   - `bulk_rev` stamps every event with the write count of each withheld
+  //     column, so a consumer whose copy came from an older rev can tell (its
+  //     own stamp won't match) and refetch the row instead of merging into it.
+  emitTask(taskOrId) {
+    const task = typeof taskOrId === 'string' ? this.getTask(taskOrId) : taskOrId;
+    if (!task) return;
+    this.emit('task:updated', this.taskUpdatePayload(task));
+  }
+
+  taskUpdatePayload(task) {
+    const row = this.appTaskRow(task);
+    let st = this.bulkRevs.get(task.id);
+    if (!st) {
+      st = { rev: {}, sent: {} };
+      for (const f of BULK_TASK_FIELDS) {
+        st.rev[f] = 0;
+        st.sent[f] = -1; // nothing sent yet: the first payload carries all of them
+      }
+      this.bulkRevs.set(task.id, st);
+    }
+    const out = {};
+    for (const k of Object.keys(row)) {
+      if (!BULK_TASK_FIELDS.includes(k)) out[k] = row[k];
+    }
+    for (const f of BULK_TASK_FIELDS) {
+      if (!(f in row)) continue; // not the app's to see at all (appTaskRow)
+      if (st.sent[f] === st.rev[f]) continue; // unchanged since our last event
+      out[f] = row[f] ?? null;
+      st.sent[f] = st.rev[f];
+    }
+    out.bulk_rev = { ...st.rev };
+    return out;
+  }
+
+  // The live token/cost counters of a task, as their own small event, throttled
+  // to USAGE_EVENT_INTERVAL_MS with a trailing emit (so the value that lands
+  // last is always the current one, not whichever one the throttle swallowed).
+  //
+  // Deliberately not `task:updated`: this fires once per assistant message, and
+  // a task row carries `request_text` — which holds the human's pasted
+  // screenshots as inline `data:` URIs — plus `pending_payload` and
+  // `activity_log`, so the fat version ships megabytes per event, hundreds of
+  // times a turn, to say that a number went up. The renderer merges these
+  // counters into the row it already has (App.tsx / RequestWindow.tsx); a
+  // missed one is harmless, the next event carries the whole current total.
+  emitUsage(taskId) {
+    let st = this.usageEmits.get(taskId);
+    if (!st) {
+      st = { last: 0, timer: null };
+      this.usageEmits.set(taskId, st);
+    }
+    const emit = () => {
+      if (st.timer) clearTimeout(st.timer);
+      st.timer = null;
+      st.last = now();
+      const t = this.getTask(taskId);
+      if (!t) {
+        this.usageEmits.delete(taskId); // deleted task: stop tracking it
+        return;
+      }
+      this.emit('task:usage', {
+        taskId: t.id,
+        tokens_used: t.tokens_used || 0,
+        cache_read_tokens: t.cache_read_tokens || 0,
+        input_tokens: t.input_tokens || 0,
+        output_tokens: t.output_tokens || 0,
+        cache_creation_tokens: t.cache_creation_tokens || 0,
+        context_tokens: t.context_tokens || 0,
+        cost_usd: t.cost_usd || 0,
+        current_turn_tokens_used: t.current_turn_tokens_used,
+        current_turn_cache_read_tokens: t.current_turn_cache_read_tokens,
+        current_turn_input_tokens: t.current_turn_input_tokens,
+        current_turn_output_tokens: t.current_turn_output_tokens,
+        current_turn_cache_creation_tokens: t.current_turn_cache_creation_tokens,
+        current_turn_cost_usd: t.current_turn_cost_usd,
+      });
+    };
+    const since = now() - st.last;
+    if (since >= USAGE_EVENT_INTERVAL_MS) return emit();
+    if (!st.timer) st.timer = setTimeout(emit, USAGE_EVENT_INTERVAL_MS - since);
+  }
+
+  // One line of the `podman build` a task's next turn is waiting on
+  // (ensureContainer's 'building_image' phase), appended to that build's tail and
+  // pushed to the conversation as a `task:image_build` snapshot — the whole tail
+  // each time, so a window that opens mid-build renders the same box as one that
+  // watched it from the first line.
+  //
+  // The first line goes out at once, so the box appears as soon as the build has
+  // anything to say; the flood that follows is coalesced into one event per
+  // IMAGE_BUILD_EVENT_INTERVAL_MS.
+  appendImageBuildLog(taskId, line) {
+    this.imageBuildLogs.append(taskId, line);
+  }
+
+  // The tail of the build a task is waiting on right now, or '' when it isn't
+  // waiting on one. Read by the app to seed its box (a window opened mid-build
+  // has missed every event so far), and to recover if the event stream shed one.
+  imageBuildLog(taskId) {
+    return this.imageBuildLogs.text(taskId);
+  }
+
+  // Drop a build's tail once it's over (either way), and say so, so the box goes
+  // away with the build it belonged to and the next build starts on an empty one.
+  resetImageBuildLog(taskId) {
+    if (!this.imageBuildLogs.text(taskId)) return;
+    this.imageBuildLogs.reset(taskId);
+    this.emit('task:image_build', { taskId, log: '' });
+  }
+
+  // Note: does NOT touch `updated_at` — that only advances on a turn-take
+  // (human -> ai / ai -> human), not on every field write (token counters,
+  // container bookkeeping, …). Callers that mark a turn-take
+  // pass `updated_at: now()` explicitly alongside their other fields.
+  updateTask(id, fields) {
+    const keys = Object.keys(fields);
+    if (!keys.length) return;
+    const set = keys.map((k) => `${k}=?`).join(', ');
+    this.db
+      .prepare(`UPDATE task SET ${set} WHERE id=?`)
+      .run(...keys.map((k) => fields[k]), id);
+    // The single funnel for writes to a task row, so it's also where a fat
+    // column earns its way back into the next `task:updated` (emitTask). A task
+    // we've never emitted has no entry yet — its first payload is complete
+    // regardless.
+    const st = this.bulkRevs.get(id);
+    if (st) for (const k of keys) if (k in st.rev) st.rev[k]++;
+  }
+
+  enqueueTurn(taskId, reason, prompt) {
+    const id = randomUUID().slice(0, 8);
+    this.db
+      .prepare(
+        `INSERT INTO turn (id,task_id,reason,prompt,status,enqueued_at)
+         VALUES (?,?,?,?, 'queued', ?)`,
+      )
+      .run(id, taskId, reason, prompt, now());
+    return id;
+  }
+
+  updateTurn(id, fields) {
+    const keys = Object.keys(fields);
+    const set = keys.map((k) => `${k}=?`).join(', ');
+    this.db.prepare(`UPDATE turn SET ${set} WHERE id=?`).run(...keys.map((k) => fields[k]), id);
+  }
+
+  insertSignal(taskId, sig) {
+    this.db
+      .prepare(
+        `INSERT INTO signal (task_id,seq,ts,type,payload,created_at) VALUES (?,?,?,?,?,?)`,
+      )
+      .run(taskId, sig.seq ?? null, sig.ts ?? null, sig.type, JSON.stringify(sig.payload ?? {}), now());
+  }
+
+  // ---- live previews (design/live-preview.md) ------------------------------
+
+  // Persist one serve_preview advert. `poster` was already resolved from a
+  // sandbox-file:/data: ref to an inline data: URI in applySignal (before this
+  // runs), so it's durable once stored. Ports outside the published range are
+  // dropped defensively (the in-container MCP server already rejects them, so
+  // this only guards a hand-written/legacy signal).
+  insertPreview(taskId, p) {
+    const port = Number(p.port);
+    if (!Number.isInteger(port) || port < this.config.previewPortMin || port > this.config.previewPortMax) {
+      return; // out of the published range → unreachable; ignore
+    }
+    if (!p.command || typeof p.command !== 'string') return;
+    const id = randomUUID().slice(0, 8);
+    this.db
+      .prepare(
+        `INSERT INTO preview (id,task_id,turn_id,label,command,port,path,poster,created_at)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        id, taskId, this.runningTurnId(taskId), (p.label || 'Preview').trim() || 'Preview',
+        p.command, port, p.path || '/', typeof p.poster === 'string' ? p.poster : null, now(),
+      );
+    const preview = this.db.prepare(`SELECT * FROM preview WHERE id=?`).get(id);
+    this.emit('preview:added', { taskId, preview });
+    return id;
+  }
+
+  listPreviews(taskId) {
+    return this.db.prepare(`SELECT * FROM preview WHERE task_id=? ORDER BY created_at`).all(taskId);
+  }
+
+  // ---- suggested follow-up requests (mcp-contract.md §4.3b) ----------------
+
+  // Persist one suggest_task advert. `comment_id` is a thread id (same meaning
+  // as everywhere else in the protocol) — only attached if it actually
+  // resolves to one of this task's own threads, so a stale/foreign id just
+  // falls back to a general (turn-linked) suggestion rather than erroring the
+  // turn out.
+  insertTaskSuggestion(taskId, p) {
+    if (!p || !String(p.title || '').trim() || !String(p.request_text || '').trim()) return;
+    const task = this.getTask(taskId);
+    let commentId = null;
+    if (typeof p.comment_id === 'string' && p.comment_id) {
+      const th = this.db.prepare(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(p.comment_id, taskId);
+      if (th) commentId = th.id;
+    }
+    const id = randomUUID().slice(0, 8);
+    this.db
+      .prepare(
+        `INSERT INTO task_suggestion (id,task_id,turn_id,comment_id,title,request_text,base_branch,created_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        id, taskId, this.runningTurnId(taskId), commentId,
+        String(p.title).trim(), String(p.request_text), p.base_branch || task.base_branch, now(),
+      );
+    const suggestion = this.getTaskSuggestion(id);
+    this.emit('task_suggestion:added', { taskId, suggestion });
+    // A comment-anchored suggestion renders inline in its thread (ThreadCard),
+    // so it rides the same thread:updated invalidation ReviewView/RequestDetail
+    // already reload on, rather than a bespoke listener.
+    if (commentId) this.emit('thread:updated', { taskId, threadId: commentId });
+    return id;
+  }
+
+  getTaskSuggestion(id) {
+    return this.db.prepare(`SELECT * FROM task_suggestion WHERE id=?`).get(id);
+  }
+
+  listTaskSuggestions(taskId) {
+    return this.db.prepare(`SELECT * FROM task_suggestion WHERE task_id=? ORDER BY created_at`).all(taskId);
+  }
+
+  // Human-triggered only (never the agent): turn a suggestion into a real
+  // DRAFT task in the same project, pre-filled from the agent's suggested
+  // fields — exactly what "New request" itself creates, so the human gets the
+  // same edit/save-draft/submit compose form rather than anything created
+  // directly. Idempotent re-click (the button becomes a link once
+  // created_task_id is set, but a stale double-invoke shouldn't file a
+  // second draft) as long as that draft hasn't since been deleted.
+  createTaskFromSuggestion(suggestionId) {
+    const sug = this.getTaskSuggestion(suggestionId);
+    if (!sug) throw new Error('no such suggestion');
+    if (sug.created_task_id && this.getTask(sug.created_task_id)) return sug.created_task_id;
+    const source = this.getTask(sug.task_id);
+    if (!source) throw new Error('the request this was suggested from no longer exists');
+    const draftId = this.createDraft({ projectId: source.project_id });
+    this.updateDraft(draftId, {
+      title: sug.title,
+      requestText: sug.request_text,
+      baseBranch: sug.base_branch || source.base_branch,
+    });
+    this.db.prepare(`UPDATE task_suggestion SET created_task_id=? WHERE id=?`).run(draftId, suggestionId);
+    const suggestion = this.getTaskSuggestion(suggestionId);
+    this.emit('task_suggestion:updated', { taskId: sug.task_id, suggestion });
+    if (sug.comment_id) this.emit('thread:updated', { taskId: sug.task_id, threadId: sug.comment_id });
+    return draftId;
+  }
+
+  // Human-triggered only: decline a suggestion without filing it. Reversible
+  // (setTaskSuggestionDismissed(id, false) un-dismisses it) — unlike
+  // createTaskFromSuggestion this never touches another task, so there's
+  // nothing else to undo.
+  setTaskSuggestionDismissed(suggestionId, dismissed) {
+    const sug = this.getTaskSuggestion(suggestionId);
+    if (!sug) throw new Error('no such suggestion');
+    this.db.prepare(`UPDATE task_suggestion SET dismissed=? WHERE id=?`).run(dismissed ? 1 : 0, suggestionId);
+    const suggestion = this.getTaskSuggestion(suggestionId);
+    this.emit('task_suggestion:updated', { taskId: sug.task_id, suggestion });
+    if (sug.comment_id) this.emit('thread:updated', { taskId: sug.task_id, threadId: sug.comment_id });
+    return suggestion;
+  }
+}

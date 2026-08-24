@@ -41,8 +41,8 @@ REPO_ROOT="$REPO_ROOT" node --input-type=module <<'EOF' > scripts/harness-reques
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { config } from '../orchestrator/src/config.js';
-import { Orchestrator } from '../orchestrator/src/orchestrator.js';
+import { config } from '../orchestrator/src/config.ts';
+import { Orchestrator } from '../orchestrator/src/orchestrator.ts';
 
 const CITED = '218f64a';
 let refs = null;

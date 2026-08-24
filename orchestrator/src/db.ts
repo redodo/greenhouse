@@ -1,0 +1,649 @@
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { storeInlineImages, WIDGET_HEIGHT_DEFAULT } from './attachments.ts';
+
+// Schema is the skeleton subset of design/orchestrator.md §2 plus a few columns
+// used by the signal handlers (head_commit, pending_payload) and a signal audit
+// table. review-view.md tables (thread/comment) are out of scope for the
+// skeleton.
+const SCHEMA = `
+-- A project groups requests under one git repository (design/orchestrator.md
+-- §2a). Deliberately minimal for now: a name + a repo path; the natural place
+-- to later hang per-project Containerfiles/toolchain config.
+CREATE TABLE IF NOT EXISTS project (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  host_gitdir      TEXT NOT NULL,          -- absolute path to the repo (worktree, its .git, or bare)
+  last_used_branch TEXT,                   -- base branch of the last request created for this project
+  context_dirs     TEXT,                   -- JSON array of default extra context dirs new requests inherit
+  request_query_enabled INTEGER NOT NULL DEFAULT 1, -- agents may look up this project's other requests (find_requests)
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS task (
+  id             TEXT PRIMARY KEY,
+  title          TEXT NOT NULL,
+  request_text   TEXT NOT NULL,
+  base_branch    TEXT NOT NULL,
+  host_gitdir    TEXT NOT NULL,            -- absolute path to <repo>/.git (RO mount source)
+  project_id     TEXT NOT NULL,            -- REFERENCES project(id) — the request's repository
+  session_id     TEXT NOT NULL,
+  session_started INTEGER NOT NULL DEFAULT 0, -- 0 = use --session-id, 1 = --resume
+  container      TEXT,
+  host_port_base INTEGER,                  -- base of this task's unique host preview-port block (null = unassigned/freed)
+  workspace_dir  TEXT NOT NULL,
+  context_dirs   TEXT,                     -- JSON array of extra host dirs (RO context)
+  model          TEXT,                     -- claude --model (null = default)
+  resolved_model TEXT,                     -- exact model that alias resolved to ('claude-opus-5'), as Claude Code reported it for this session (recordModelInfo)
+  effort         TEXT,                     -- claude --effort (null = default)
+  account_id     TEXT,                     -- chosen Claude subscription (accounts.js; null = default account)
+  adopted_branch TEXT,                     -- set on Adopt (for read-only history)
+  adopted_sha    TEXT,
+  adopted_base_sha TEXT,
+  activity_log   TEXT,                     -- JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
+  docker_enabled INTEGER NOT NULL DEFAULT 0, -- vestigial: every task now runs DinD unconditionally
+  paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
+  system_paused  INTEGER NOT NULL DEFAULT 0, -- container frozen by app shutdown, not the human — resume() on next boot, and only these
+  unread         INTEGER NOT NULL DEFAULT 0, -- set on ai->human turn-take, cleared by markTaskRead; both directions also settable by hand (markTaskUnread, the row's right-click menu)
+  viewed_files   TEXT,                     -- JSON {path: contentHash} of files marked viewed
+  viewed_hunks   TEXT,                     -- JSON {path: [hunkHash]} of individual hunks marked viewed; independent of viewed_files
+  draft_saved    INTEGER NOT NULL DEFAULT 0, -- DRAFT lifecycle only: 0 = freshly-composed (Cancel discards), 1 = kept via "Create as draft"
+  lifecycle      TEXT NOT NULL,            -- DRAFT|QUEUED|CLARIFYING|WORKING|AWAITING_REVIEW|REBASING|ADOPTED|MERGED|ABANDONED|FAILED
+  abandoned_from TEXT,                     -- ABANDONED only: the lifecycle Abandon interrupted, so Unabandon can put it back
+  run_state      TEXT NOT NULL,            -- idle|running|blocked
+  phase          TEXT,                     -- sub-status while run_state='running': building_image|launching|NULL (agent engaged)
+  waiting_for    TEXT,                     -- human|slot|NULL
+  mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
+  tokens_used    INTEGER NOT NULL DEFAULT 0, -- cumulative agent tokens (in+out+cache_creation) across turns — presentation total, derived from the raw columns below
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- cumulative cache_read_input_tokens across turns (not part of tokens_used)
+  input_tokens   INTEGER NOT NULL DEFAULT 0, -- cumulative raw input_tokens across turns (the breakdown behind tokens_used, broken out in the activity readout)
+  output_tokens  INTEGER NOT NULL DEFAULT 0, -- cumulative raw output_tokens across turns
+  cache_creation_tokens INTEGER NOT NULL DEFAULT 0, -- cumulative raw cache_creation_input_tokens across turns
+  context_tokens INTEGER NOT NULL DEFAULT 0, -- NOT cumulative: the live Claude Code session's current context length (last main-chain request's whole prompt)
+  cost_usd       REAL NOT NULL DEFAULT 0,     -- cumulative agent cost (USD) across turns
+  head_commit    TEXT,
+  pending_payload TEXT,                    -- last ask_human / submit_for_review payload (JSON)
+  blocked_until  INTEGER,
+  error          TEXT,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS turn (
+  id           TEXT PRIMARY KEY,
+  task_id      TEXT NOT NULL,
+  reason       TEXT NOT NULL,              -- initial|clarify_answers|review_batch|rebase
+  prompt       TEXT NOT NULL,
+  status       TEXT NOT NULL,              -- queued|running|done|failed
+  enqueued_at  INTEGER NOT NULL,
+  started_at   INTEGER,
+  ended_at     INTEGER,
+  tokens_used  INTEGER NOT NULL DEFAULT 0, -- this turn's own agent tokens (not cumulative)
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own cache_read_input_tokens (not cumulative)
+  input_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own raw input_tokens (not cumulative)
+  output_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own raw output_tokens (not cumulative)
+  cache_creation_tokens INTEGER NOT NULL DEFAULT 0, -- this turn's own raw cache_creation_input_tokens (not cumulative)
+  cost_usd     REAL NOT NULL DEFAULT 0     -- this turn's own agent cost (USD, not cumulative)
+);
+
+CREATE TABLE IF NOT EXISTS signal (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id    TEXT NOT NULL,
+  seq        INTEGER,
+  ts         INTEGER,                      -- host-stamped
+  type       TEXT NOT NULL,
+  payload    TEXT,                         -- JSON
+  created_at INTEGER NOT NULL
+);
+
+-- Review threads (review-view.md §3), simplified: immutable anchor +
+-- display position recomputed on head change; one thread per human comment.
+-- The anchor gets coarser as its trailing fields go NULL (review-view.md §2):
+-- line-level is all four columns, file-level is anchor_line NULL, commit-level
+-- is anchor_file NULL too. Pre-existing DBs declared the two as NOT NULL and
+-- are rebuilt by migrateThreadNullableAnchor() below.
+CREATE TABLE IF NOT EXISTS thread (
+  id             TEXT PRIMARY KEY,
+  task_id        TEXT NOT NULL,
+  anchor_commit  TEXT NOT NULL,
+  anchor_file    TEXT,                 -- NULL = commit-level (the whole commit)
+  anchor_side    TEXT NOT NULL,        -- LEFT | RIGHT
+  anchor_line    INTEGER,              -- NULL = file-level (the whole file)
+  display_line   INTEGER,              -- derived; null while pending
+  status         TEXT NOT NULL,        -- open | resolved | outdated
+  agent_action   TEXT,                 -- reply | dispute | NULL
+  submitted      INTEGER NOT NULL DEFAULT 0,  -- 0 = pending (composing), 1 = sent to agent
+  created_at     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS comment (
+  id             TEXT PRIMARY KEY,
+  thread_id      TEXT NOT NULL,
+  author         TEXT NOT NULL,        -- human | agent
+  body           TEXT NOT NULL,
+  -- @deprecated 2026-07-26 — only ever written by the dropped resolve_comment
+  -- tool; kept so pre-existing rows still render. Safe to remove once no live DB
+  -- has a non-NULL value.
+  linked_commits TEXT,                 -- JSON array
+  created_at     INTEGER NOT NULL
+);
+
+-- The task's linear conversation: every human→agent hand-off (request, answers,
+-- review) and every agent reply is one time-stamped message. Agent messages
+-- link the turn whose activity prepared them (turn_id).
+CREATE TABLE IF NOT EXISTS message (
+  id         TEXT PRIMARY KEY,
+  task_id    TEXT NOT NULL,
+  author     TEXT NOT NULL,        -- human | agent
+  kind       TEXT NOT NULL,        -- request | answer | review | rebase | questions | reply | submission | commits | integration
+  body       TEXT NOT NULL,        -- markdown
+  payload    TEXT,                 -- JSON extras (questions, thread ids, …)
+  turn_id    TEXT,                 -- agent messages: the turn that produced this reply
+  created_at INTEGER NOT NULL
+);
+
+-- Side questions (design/review-view.md §7): a reviewer selects a span of code
+-- in an LSP-peek snippet and asks the agent about it, in a chat that lives in
+-- its own stacked sheet instead of the main conversation. Anchored to the
+-- selection (file + line range + the exact selected text) so re-selecting the
+-- same lines reopens the same chat; deliberately NOT migrated when head moves
+-- (unlike a review thread's anchor) — it's a transient side channel, not a
+-- review artifact.
+CREATE TABLE IF NOT EXISTS side_question (
+  id          TEXT PRIMARY KEY,
+  task_id     TEXT NOT NULL,
+  file        TEXT NOT NULL,
+  start_line  INTEGER NOT NULL,     -- 1-based, inclusive
+  end_line    INTEGER NOT NULL,     -- 1-based, inclusive
+  snippet     TEXT NOT NULL,        -- the selected text itself (what the agent is asked about)
+  head_commit TEXT,                 -- head the selection was read at (provenance)
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+
+-- One turn of a side-question chat. turn_id links an agent answer to the turn
+-- that produced it — also how runTurn tells a side-question turn actually
+-- answered (there's no lifecycle change to classify off).
+CREATE TABLE IF NOT EXISTS side_message (
+  id          TEXT PRIMARY KEY,
+  question_id TEXT NOT NULL,
+  author      TEXT NOT NULL,        -- human | agent
+  body        TEXT NOT NULL,        -- markdown
+  turn_id     TEXT,
+  created_at  INTEGER NOT NULL
+);
+
+-- Live previews (design/live-preview.md): a submitting agent can advertise one
+-- or more runnable demo "variants" of its work — each a shell command that
+-- (re)starts a server on a published container port, an initial path, and an
+-- optional screenshot poster (resolved to a data: URI, mcp-contract.md §7, so
+-- it survives after the workspace is gone). The human launches one on demand;
+-- the orchestrator thaws the container and re-runs the command (NOT the Claude
+-- session) so the port comes back live. turn_id links the submission the
+-- variants belong to, so they render under that "submitted for review" card.
+CREATE TABLE IF NOT EXISTS preview (
+  id          TEXT PRIMARY KEY,
+  task_id     TEXT NOT NULL,
+  turn_id     TEXT,                 -- the turn that advertised it (submission card)
+  label       TEXT NOT NULL,        -- variant name shown on the card
+  command     TEXT NOT NULL,        -- shell command (in /workspace/repo) that (re)starts the server
+  port        INTEGER NOT NULL,     -- container port it listens on (config.previewPortMin..Max)
+  path        TEXT NOT NULL DEFAULT '/', -- initial path the iframe opens
+  poster      TEXT,                 -- resolved data: URI screenshot, or null
+  created_at  INTEGER NOT NULL
+);
+
+-- CI checks (design/orchestrator.md §12): one row per check defined in the
+-- repo's .greenhouse/checks.yaml, holding the LATEST run of that check for the
+-- task. A run replaces the task's prior rows wholesale (runTaskChecks deletes
+-- then re-inserts), so this is a snapshot of the current checks against
+-- head_commit, not a history — analogous to GitHub's per-PR check runs.
+CREATE TABLE IF NOT EXISTS check_run (
+  id          TEXT PRIMARY KEY,
+  task_id     TEXT NOT NULL,
+  name        TEXT NOT NULL,        -- check label (from .greenhouse/checks.yaml)
+  command     TEXT NOT NULL,        -- the shell command run in the container's /workspace/repo
+  status      TEXT NOT NULL,        -- pending | running | passed | failed | error
+  exit_code   INTEGER,              -- process exit code (null until it exits)
+  output      TEXT,                 -- captured tail of combined stdout+stderr
+  head_commit TEXT,                 -- the head the check ran against
+  started_at  INTEGER,
+  finished_at INTEGER,
+  created_at  INTEGER NOT NULL
+);
+
+-- A follow-up request the agent proposed but did NOT create (suggest_task,
+-- mcp-contract.md §4.3b) — filing it is always the human's call. comment_id
+-- (a thread id, same meaning as everywhere else in the protocol) is set when
+-- the suggestion answers a specific review comment, in which case it renders
+-- inline in that thread instead of the general conversation; turn_id is used
+-- instead to attach it to that turn's message when comment_id is absent.
+-- created_task_id is filled in once a human turns it into a real (draft or
+-- started) task — Orchestrator#deleteTask clears it back to NULL if that task
+-- is later deleted, so the suggestion offers its button again. dismissed is
+-- set when a human declines it instead — reversible (unlike created_task_id,
+-- there's no created task to un-create, so un-dismissing is just a flag flip).
+CREATE TABLE IF NOT EXISTS task_suggestion (
+  id              TEXT PRIMARY KEY,
+  task_id         TEXT NOT NULL,     -- the task that suggested it
+  turn_id         TEXT,              -- turn that suggested it
+  comment_id      TEXT,              -- thread id this follows up on, or NULL
+  title           TEXT NOT NULL,
+  request_text    TEXT NOT NULL,
+  base_branch     TEXT NOT NULL,
+  created_task_id TEXT,              -- set once a human files it
+  dismissed       INTEGER NOT NULL DEFAULT 0,
+  created_at      INTEGER NOT NULL
+);
+
+-- The Greenhouse API's list_requests delta (Orchestrator#listRequestRows): without
+-- this, answering "what changed since <ms>" scans every task row — and a task row
+-- is the widest one in the install (36 MB across 350 requests, mostly
+-- activity_log).
+CREATE INDEX IF NOT EXISTS idx_task_updated ON task(updated_at);
+
+CREATE INDEX IF NOT EXISTS idx_message_task ON message(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
+CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
+CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
+CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_task_suggestion_task ON task_suggestion(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_task_suggestion_created_task ON task_suggestion(created_task_id);
+CREATE INDEX IF NOT EXISTS idx_check_run_task ON check_run(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_side_question_task ON side_question(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_side_message_question ON side_message(question_id, created_at);
+
+-- A GitHub PR the human has looked at in this project. NOT a mirror of the PR: gh is re-queried for its state/title/refs, and
+-- nothing here is ever written back. This row exists for the two things gh can't
+-- give us -- the reviewer's own local reading state, and a cache so the list paints
+-- before the network answers (and still lists PRs already seen when offline).
+CREATE TABLE IF NOT EXISTS github_pr (
+  id           TEXT PRIMARY KEY,   -- <projectId>:<number>
+  project_id   TEXT NOT NULL,
+  number       INTEGER NOT NULL,
+  snapshot     TEXT,               -- JSON: the last "gh pr list" entry (title/state/refs/...)
+  head_oid     TEXT,               -- the head the local marks below were recorded against
+  viewed_files TEXT,               -- JSON {path: contentHash}, same shape as task.viewed_files
+  viewed_hunks TEXT,               -- JSON {path: [hunkHash]}
+  scroll_top   INTEGER,
+  fetched_at   INTEGER,            -- last successful objects fetch
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_github_pr_project ON github_pr(project_id, number);
+
+-- The project's chalkboard: what its detail pane is when no request is selected
+-- (app/src/renderer/src/Chalkboard.tsx). One row per project holding one JSON
+-- blob — the stroke list and the viewport offset, in the board coordinates
+-- app/src/renderer/src/chalkboard.ts defines.
+--
+-- Its own table rather than a project column, which is where the rest of the
+-- per-project "where you left off" state lives, purely because of size: this one
+-- grows with how much has been drawn on it, and listProjects() runs on every
+-- project event. A megabyte of chalk has no business riding along in the payload
+-- that redraws the nav rail.
+CREATE TABLE IF NOT EXISTS chalkboard (
+  project_id TEXT PRIMARY KEY,
+  data       TEXT NOT NULL,        -- JSON {v, strokes, view}
+  updated_at INTEGER NOT NULL
+);
+
+-- The host-port pool (design/live-revision-spike.md §4.1): one row per block of
+-- host ports reserved for something that publishes a container port. The
+-- reservation is what is recorded, rather than the owner, because two different
+-- kinds of thing allocate from one range and neither can see the other's
+-- bookkeeping: a task's preview block is on the task row, and a Live Revision
+-- belongs to a project and a revision instead. task.host_port_base stays as the
+-- task's own copy of its block (everything from the container's -p flags to the
+-- legacy-container check reads it there); this table is the pool both
+-- allocators consult and release into (Orchestrator#reserveHostPorts).
+CREATE TABLE IF NOT EXISTS host_port (
+  port       INTEGER PRIMARY KEY,  -- first host port of the block
+  count      INTEGER NOT NULL,     -- how many consecutive ports it holds
+  owner_kind TEXT NOT NULL,        -- 'task' | 'live_revision'
+  owner_key  TEXT NOT NULL,        -- task id, or a live-revision source key
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS host_port_owner ON host_port (owner_kind, owner_key);
+`;
+
+// Columns added after the initial schema shipped. CREATE TABLE IF NOT EXISTS
+// won't add them to a pre-existing table, so add them idempotently.
+const MIGRATIONS = [
+  ['task', 'session_started', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'context_dirs', 'TEXT'],
+  ['task', 'model', 'TEXT'],
+  ['task', 'effort', 'TEXT'],
+  ['task', 'account_id', 'TEXT'],
+  ['task', 'adopted_branch', 'TEXT'],
+  ['task', 'adopted_sha', 'TEXT'],
+  ['task', 'adopted_base_sha', 'TEXT'],
+  ['task', 'activity_log', 'TEXT'],
+  ['task', 'docker_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'paused', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'viewed_files', 'TEXT'],
+  ['task', 'viewed_hunks', 'TEXT'],
+  ['task', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['thread', 'anchor_start_line', 'INTEGER'], // range comments: first line (null = single-line)
+  // Derived display *path*, alongside display_line: a file-level thread
+  // (anchor_line NULL) follows its file across a rename rather than going
+  // outdated, since there is no line whose rewriting could invalidate it.
+  // Null = the anchor path still holds (reanchorThreads).
+  ['thread', 'display_file', 'TEXT'],
+  ['turn', 'tokens_used', 'INTEGER NOT NULL DEFAULT 0'],
+  ['turn', 'cost_usd', 'REAL NOT NULL DEFAULT 0'],
+  ['task', 'phase', 'TEXT'],
+  ['task', 'host_port_base', 'INTEGER'],
+  // Nullable here (unlike the NOT NULL fresh-schema declaration above) because
+  // ALTER TABLE ADD COLUMN can't apply a NOT NULL constraint retroactively to a
+  // dynamically-generated id — migrateProjects() below backfills it instead.
+  ['task', 'project_id', 'TEXT'],
+  ['project', 'last_used_branch', 'TEXT'],
+  ['task', 'unread', 'INTEGER NOT NULL DEFAULT 0'],
+  // Scroll/last-open state, kept on the entity's own row rather than a
+  // separate blob — it arrives in the same read as the entity itself
+  // (getTask/listTasks, getProject/listProjects), so there's no separate
+  // fetch to race against the entity's own load.
+  ['task', 'scroll_top', 'INTEGER'], // review-pane scrollTop, this task (renamed from scroll_gap — was bottom-anchored, now top-anchored, see orchestrator.md)
+  ['project', 'list_scroll', 'INTEGER'], // request-list scrollTop, this project
+  ['project', 'last_selected_task_id', 'TEXT'], // last request open in this project
+  ['project', 'codebase_expanded_dirs', 'TEXT'], // JSON array of expanded dir paths, Codebase tab tree
+  ['project', 'codebase_active_file', 'TEXT'], // last file selected in the Codebase tab
+  ['project', 'codebase_scroll_top', 'INTEGER'], // codebase file viewer scrollTop, this project's active file
+  ['project', 'codebase_revision', 'TEXT'], // Codebase tab's selected revision (branch/commit); null/@worktree = working tree
+  ['project', 'codebase_metric', 'TEXT'], // Codebase tab's selected tree statistic (app codebase-metrics.ts MetricId); null = code lines
+  ['task', 'draft_saved', 'INTEGER NOT NULL DEFAULT 0'], // DRAFT-only: kept via "Create as draft" (1) vs freshly-composed (0)
+  ['task', 'cache_read_tokens', 'INTEGER NOT NULL DEFAULT 0'], // cumulative cache_read_input_tokens across turns
+  ['turn', 'cache_read_tokens', 'INTEGER NOT NULL DEFAULT 0'], // this turn's own cache_read_input_tokens
+  // Full raw usage breakdown, kept alongside the tokens_used/cache_read_tokens
+  // presentation aggregates above — future-proofing so a later change to what
+  // the headline number counts doesn't need another migration.
+  ['task', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task', 'cache_creation_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['turn', 'input_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['turn', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  ['turn', 'cache_creation_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  // How much context this task's Claude Code session is currently holding — a
+  // *level*, not a total like every other column above, so it's overwritten per
+  // assistant message rather than added to. Task-only: the session outlives any
+  // one turn (see sessionContext in orchestrator.js).
+  ['task', 'context_tokens', 'INTEGER NOT NULL DEFAULT 0'],
+  // Manual nav-rail position (Ctrl-Shift-K/J, Ctrl-PageUp/PageDown move the
+  // selected project up/down). Nullable here for the same ALTER-TABLE-can't-
+  // backfill reason as task.project_id above — migrateProjectOrder() below
+  // backfills it from created_at order.
+  ['project', 'sort_order', 'INTEGER'],
+  ['task', 'system_paused', 'INTEGER NOT NULL DEFAULT 0'],
+  // Default extra context dirs applied to every new request in this project
+  // (each request can still drop them) — JSON array of absolute host paths.
+  ['project', 'context_dirs', 'TEXT'],
+  // Optional fork point: an existing branch/commit whose work the agent should
+  // build on / rework (github-integration-spike.md §4's "tip"). Null = fork the
+  // task branch off `base_branch` (the default). Distinct from `base_branch`,
+  // which stays the merge target (diff base, mergeability, rebase target) either
+  // way — see entrypoint.sh's fork-point resolution.
+  ['task', 'tip', 'TEXT'],
+  // Human dismissed this follow-up suggestion without filing it — still
+  // reversible (un-dismissing just clears this back to 0), unlike created_task_id
+  // which stands for a real task having been filed.
+  ['task_suggestion', 'dismissed', 'INTEGER NOT NULL DEFAULT 0'],
+  // Developer-local Claude Code auto-memory (design/configuration.md §5/§7
+  // Phase 1). Off by default — a new persistence capability nothing wrote to
+  // before, so it's opt-in rather than silently starting to accrete memories.
+  // When on, ensureContainer mounts this project's memory dir (persistent,
+  // outside any single task's workspace) into every new task's container.
+  ['project', 'memories_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  // Let this project's agents look up its *other* requests (find_requests,
+  // design/mcp-contract.md §4.7). On by default — it only exposes requests filed
+  // against this same project to an agent already working on one of them, which
+  // is the context a human reviewer has and reads as prior art rather than as
+  // new reach. Off writes no snapshot into the container at all.
+  ['project', 'request_query_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+  // The exact model behind this task's `model` alias — 'opus' is a request for
+  // whatever Claude Code currently maps it to, and only Claude Code knows which
+  // version that was on the day the task ran. Recorded from its own
+  // `system`/`init` stream event (recordModelInfo), the same value the commit
+  // co-author trailer names. Null for tasks that ran before this existed, and
+  // until the task's first turn spawns a `claude` process.
+  ['task', 'resolved_model', 'TEXT'],
+  // Which lifecycle Abandon froze the request in, so Unabandon can restore it
+  // rather than guess (abandonTask/unabandonTask). Null except while ABANDONED.
+  ['task', 'abandoned_from', 'TEXT'],
+  // Show this project's GitHub PRs page.
+  // ANDed with "origin actually parses as a GitHub repo", so the default being on
+  // costs a project that isn't on GitHub nothing — the tab simply isn't rendered.
+  // Worth being a real toggle rather than derived purely from the remote: a repo
+  // can be on GitHub and still be one you never review PRs for, and an off switch
+  // means a misbehaving `gh` doesn't have to be uninstalled to get the tab out of
+  // the way.
+  ['project', 'github_prs_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+  // Same per-project "return me where I was" state the request list already keeps
+  // (last_selected_task_id / list_scroll), for the PR list.
+  ['project', 'last_selected_pr', 'INTEGER'],
+  ['project', 'pr_list_scroll', 'INTEGER'],
+  // Which of the project's pages (app PROJECT_PAGES: requests/prs/codebase) its
+  // tab strip was last left on — per project for the same reason as the columns
+  // above, so switching projects returns you to that project's own page instead
+  // of carrying one page across all of them. Null = never visited, which the
+  // renderer reads as Requests. Stored opaquely: a key we no longer know falls
+  // back there too.
+  ['project', 'last_selected_page', 'TEXT'],
+];
+
+function migrate(db) {
+  for (const [table, col, decl] of MIGRATIONS) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`);
+    }
+  }
+}
+
+// One-time data migration: the Projects layer didn't exist when this repo's
+// earlier tasks were created, so they have no project_id. Fold every orphaned
+// task into a single synthesized "Orchard" project (this repo's own working
+// project at the time Projects was introduced) rather than leaving them
+// unreachable from the new project-scoped nav.
+function migrateProjects(db) {
+  const orphans = db.prepare(`SELECT id FROM task WHERE project_id IS NULL OR project_id = ''`).all();
+  if (!orphans.length) return;
+  let project = db.prepare(`SELECT id FROM project WHERE name = ?`).get('Orchard');
+  if (!project) {
+    const id = randomUUID().slice(0, 8);
+    const t = Date.now();
+    db.prepare(
+      `INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES (?,?,?,?,?)`,
+    ).run(id, 'Orchard', '/home/jane/Projects/orchard/', t, t);
+    project = { id };
+  }
+  db.prepare(`UPDATE task SET project_id=? WHERE project_id IS NULL OR project_id=''`).run(project.id);
+}
+
+// One-time schema migration, and the only *table rebuild* in this file: file-
+// and commit-level threads express their coarser anchor by leaving
+// anchor_line / anchor_file NULL (review-view.md §2), and SQLite has no ALTER
+// COLUMN at all — its whole ALTER TABLE grammar is RENAME TO / RENAME COLUMN /
+// ADD COLUMN / DROP COLUMN, so a constraint can only be changed by rewriting
+// the table. (The one alternative, editing the stored CREATE TABLE text under
+// `PRAGMA writable_schema`, is exactly the unsupported foot-gun the SQLite docs
+// warn corrupts databases — not something to point at live review data.) Every
+// DB that predates the nullable shape therefore goes through a new table — the
+// documented 12-step ALTER, minus the parts that don't apply (no indexes,
+// views, triggers or foreign keys on `thread`).
+// Column-list explicit on both sides so it copies by name, not by position.
+const THREAD_COLUMNS = [
+  'id', 'task_id', 'anchor_commit', 'anchor_file', 'anchor_side', 'anchor_line',
+  'anchor_start_line', 'display_line', 'display_file', 'status', 'agent_action',
+  'submitted', 'created_at',
+];
+
+function migrateThreadNullableAnchor(db) {
+  const cols = db.prepare(`PRAGMA table_info(thread)`).all();
+  const coarse = cols.filter((c) => c.name === 'anchor_file' || c.name === 'anchor_line');
+  if (!coarse.some((c) => c.notnull)) return; // already nullable (fresh schema, or rebuilt before)
+  const list = THREAD_COLUMNS.join(',');
+  db.exec(`
+    BEGIN;
+    CREATE TABLE thread_new (
+      id             TEXT PRIMARY KEY,
+      task_id        TEXT NOT NULL,
+      anchor_commit  TEXT NOT NULL,
+      anchor_file    TEXT,
+      anchor_side    TEXT NOT NULL,
+      anchor_line    INTEGER,
+      anchor_start_line INTEGER,
+      display_line   INTEGER,
+      display_file   TEXT,
+      status         TEXT NOT NULL,
+      agent_action   TEXT,
+      submitted      INTEGER NOT NULL DEFAULT 0,
+      created_at     INTEGER NOT NULL
+    );
+    INSERT INTO thread_new (${list}) SELECT ${list} FROM thread;
+    DROP TABLE thread;
+    ALTER TABLE thread_new RENAME TO thread;
+    COMMIT;
+  `);
+}
+
+// One-time data migration: backfill sort_order for rows that predate the
+// column, in their existing created_at order — so adding manual reordering
+// doesn't itself reorder anyone's nav rail.
+function migrateProjectOrder(db) {
+  const rows = db.prepare(`SELECT id FROM project WHERE sort_order IS NULL ORDER BY created_at ASC`).all();
+  const stmt = db.prepare(`UPDATE project SET sort_order=? WHERE id=?`);
+  rows.forEach((row, i) => stmt.run(i, row.id));
+}
+
+// One-time data migration: every task that already holds a host-port block took
+// it from a pool that only it could see, so seed the shared table with those
+// blocks — otherwise the first Live Revision allocates a port straight into a
+// live task's published range.
+function migrateHostPorts(db, blockSize) {
+  const rows = db
+    .prepare(`SELECT id, host_port_base FROM task WHERE host_port_base IS NOT NULL`)
+    .all();
+  const stmt = db.prepare(
+    `INSERT OR IGNORE INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,'task',?,?)`,
+  );
+  for (const row of rows) stmt.run(row.host_port_base, blockSize, row.id, Date.now());
+}
+
+// One-time data migration: a human's pasted screenshot used to stay in the
+// message as an inline `data:image/...;base64,...` URI, so the picture itself
+// was in the row — and in every `task:updated` that row rides on, in the
+// stdio/IPC payload of every read of it, and in the Markdown the renderer
+// tokenizes on each open. A paste now lands in the attachments store like an
+// agent's screenshot (app/src/main's save-attachment); this puts the rows that
+// predate that into the same shape, so an old conversation opens as cheaply as
+// a new one instead of the read path having to carry both forever.
+//
+// Every column below holds human-authored Markdown that a compose box can put a
+// screenshot in. `turn.prompt` is there because it is built *from* those columns
+// and so holds a second copy of the same base64 per turn — the picture is
+// content-addressed (attachments.js's storeInlineImages), so all of those copies
+// collapse onto one file.
+//
+// The rows are read one at a time rather than in one `SELECT`: on the install
+// that motivated this the heaviest single body is 1.85 MB, and pulling every
+// matching row into memory at once to rewrite them is exactly the heap spike
+// this is meant to stop happening on each open. The freed pages stay in the
+// file for SQLite to reuse — no VACUUM, which would mean rewriting the whole
+// database at startup to recover disk nothing is short of.
+const INLINE_IMAGE_COLUMNS = [
+  ['task', 'request_text'],
+  ['message', 'body'],
+  ['comment', 'body'],
+  ['side_message', 'body'],
+  ['turn', 'prompt'],
+];
+
+function migrateInlineScreenshots(db, attachmentsDir) {
+  if (!attachmentsDir) return;
+  for (const [table, column] of INLINE_IMAGE_COLUMNS) {
+    const ids = db
+      .prepare(`SELECT rowid AS rid FROM ${table} WHERE ${column} LIKE '%data:image/%'`)
+      .all();
+    if (!ids.length) continue;
+    const read = db.prepare(`SELECT ${column} AS text FROM ${table} WHERE rowid=?`);
+    const write = db.prepare(`UPDATE ${table} SET ${column}=? WHERE rowid=?`);
+    for (const { rid } of ids) {
+      const before = read.get(rid)?.text;
+      if (!before) continue;
+      const after = storeInlineImages(before, attachmentsDir);
+      if (after !== before) write.run(after, rid);
+    }
+  }
+}
+
+// A widget demo used to be a `widget` row of its own, advertised by a
+// `serve_widget` tool call and rendered in a strip under the message whose turn
+// produced it. It is now a reference in that message's own body, written by the
+// agent the way every other artifact is (design/widget-attachment-spike.md) —
+// which means the row has somewhere to go rather than something to lose: append
+// its Markdown image to the message it was already rendering under, and it keeps
+// rendering, from the same stored bundle, at the same height.
+//
+// The label becomes the alt text and the clamped height becomes the query the
+// new form carries, so nothing is dropped. A row whose message cannot be found
+// (a turn whose message was deleted) is left for the DROP below rather than
+// invented a home for; its bundle is then reclaimed the next time anything
+// asks, which is the same fate as any other unreferenced file.
+//
+// Runs before the DROP, and both are idempotent: after the first launch there is
+// no table to read.
+function migrateWidgetRowsIntoMessages(db) {
+  const hasTable = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='widget'`)
+    .get();
+  if (!hasTable) return;
+  const rows = db.prepare(`SELECT * FROM widget ORDER BY created_at`).all();
+  const findMessage = db.prepare(
+    `SELECT id, body FROM message
+      WHERE task_id=? AND turn_id=? AND kind IN ('submission','questions')
+      ORDER BY created_at LIMIT 1`,
+  );
+  const write = db.prepare(`UPDATE message SET body=? WHERE id=?`);
+  for (const w of rows) {
+    if (!w.turn_id || !w.url) continue;
+    const msg = findMessage.get(w.task_id, w.turn_id);
+    // Already carried over (a re-run against a restored backup), or nowhere to
+    // put it.
+    if (!msg || String(msg.body || '').includes(w.url)) continue;
+    const alt = String(w.label || 'Widget').replace(/[[\]]/g, '');
+    const ref = `![${alt}](${w.url}?height=${w.height || WIDGET_HEIGHT_DEFAULT})`;
+    write.run(`${String(msg.body || '').replace(/\s+$/, '')}\n\n${ref}\n`, msg.id);
+  }
+}
+
+export function openDb(dbPath, { hostPortBlockSize = 11, attachmentsDir = null } = {}) {
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec(SCHEMA);
+  migrate(db);
+  migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
+  migrateProjects(db);
+  migrateProjectOrder(db);
+  migrateHostPorts(db, hostPortBlockSize);
+  migrateInlineScreenshots(db, attachmentsDir);
+  // A widget is a Markdown attachment now, not a row: carry any row a
+  // pre-existing DB still has into the message it was rendering under, then drop
+  // the table it lived in.
+  migrateWidgetRowsIntoMessages(db);
+  db.exec('DROP TABLE IF EXISTS widget;');
+  // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
+  // request.created) was ripped out as unused — drop any table a
+  // pre-existing DB already created for it.
+  db.exec('DROP TABLE IF EXISTS metric_event;');
+  // Same proof-of-concept also created error_event; dropping it here was
+  // missed when the feature was ripped out, so a pre-existing DB has been
+  // carrying it ever since.
+  db.exec('DROP TABLE IF EXISTS error_event;');
+  return db;
+}
