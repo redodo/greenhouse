@@ -453,6 +453,7 @@ bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` 
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
 bash scripts/screenshot-composer-draft.sh out.gif                    # type a reply → switch requests → switch back, the unsent reply still there
 bash scripts/screenshot-mod-enter.sh out.gif                         # type a reply → Ctrl-Enter → it posts and the box empties, with nothing clicking Send
+bash scripts/screenshot-line-markers.sh out.gif                      # drag-select a passage in the compose box → Quote → Preview → Quote again → Numbered list
 bash scripts/screenshot-context-dir.sh out.gif                       # a new request's folder button: what it chose is a context directory on the spot, no Add
 bash scripts/screenshot-task-suggestion.sh out.gif                   # a suggested follow-up's Markdown body: one line → View more → View less
 bash scripts/screenshot-sounds.sh out.png                            # Configuration → Sounds and narrator: the three per-action switches, one switched off, and the live demo's poster
@@ -586,6 +587,15 @@ things its harness needs that a static one doesn't: Enter has to be dispatched
 the line, and its page links the same `@fontsource` faces `main.tsx` does —
 without them the emphasis the Preview half renders comes out at the fallback's
 only weight, so the capture couldn't show the two halves differing at all.
+`screenshot-line-markers.sh` is the toolbar buttons whose subject is a
+*selection*: it drag-selects three lines of a draft, presses **Quote**, previews
+the one blockquote they became, presses Quote again to take it back off, and
+presses **Numbered list** on the same still-selected passage to see it counted up
+(`-quoted.png` / `-preview.png` / `-unquoted.png` / `-numbered.png` beside the
+gif). It exists because `linePrefix` (richtext.tsx) needs a live editing host to
+run in at all: jsdom implements neither `execCommand` nor a contentEditable, so
+the Vitest suite pins which commands each button asks for and this pins what they
+do.
 `screenshot-attach-file.sh` reuses that same harness for the toolbar's
 **Attach a file** paperclip: since a native file dialog can't be driven
 headlessly, the pick is delivered the way Chromium delivers one, with

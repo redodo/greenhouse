@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import RichTextArea from './richtext';
+import RichTextArea, { ORDERED_MARKER } from './richtext';
 import type { RichTextCommands } from './richtext';
 import { AttachmentStrip, useComposerDrawing } from './attachments';
 import type { Attachments } from './attachments';
@@ -31,7 +31,8 @@ import {
 //
 // Every button writes **Markdown**, as the literal characters that go on the
 // wire (mcp-contract.md §4/§7): `**` around the selection, `### ` at the start of
-// the caret's line. So does each keyboard chord, through the same command — the
+// every line the selection reaches (the caret's own line, while nothing is
+// selected). So does each keyboard chord, through the same command — the
 // button and the chord are never two implementations of one format. Write shows
 // that source as typed, markers and all; Preview is the half that renders it.
 //
@@ -149,7 +150,9 @@ export default function CommentBox({
       id: 'numbered-list',
       title: 'Numbered list',
       icon: <NumberListIcon />,
-      run: () => editor.current?.linePrefix('1. '),
+      // The one marker that counts up the lines it goes on, rather than
+      // repeating: `1. `, `2. `, `3. ` down the selection.
+      run: () => editor.current?.linePrefix(ORDERED_MARKER),
     },
     {
       id: 'task-list',

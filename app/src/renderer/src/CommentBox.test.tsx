@@ -137,6 +137,130 @@ describe('the compose box toolbar', () => {
   });
 });
 
+// A quote, a list or a heading is usually a passage rather than a line, so every
+// line-marker button works over the whole selection: it marks every line the
+// selection reaches, and takes the marker back off all of them once they all have
+// it. Quote is the one driven through each case here; the others share the code
+// and are covered by the family test at the end.
+describe('the line-marker buttons over a selection', () => {
+  // The editor holds the first line as bare text and every later line as its own
+  // <div> (markdownToHtml), so a line's text node is either the first child or
+  // that div's own child.
+  const lineNode = (el: HTMLElement, line: number): Node =>
+    line === 0 ? el.childNodes[0] : el.childNodes[line].firstChild!;
+
+  function selectLines(el: HTMLElement, from: number, to: number, endOffset = 1): void {
+    el.focus();
+    const r = document.createRange();
+    r.setStart(lineNode(el, from), 0);
+    r.setEnd(lineNode(el, to), endOffset);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  const inserted = (marker: string) =>
+    exec.mock.calls.filter((c) => c[0] === 'insertText' && c[2] === marker).length;
+  const deletes = () => exec.mock.calls.filter((c) => c[0] === 'forwardDelete').length;
+
+  it('quotes every line the selection reaches', async () => {
+    const user = userEvent.setup();
+    render(<Box initial={'one\ntwo\nthree'} />);
+    selectLines(editor(), 0, 2);
+    await user.click(tool('quote'));
+    expect(inserted('> ')).toBe(3);
+  });
+
+  it('leaves the lines outside the selection alone', async () => {
+    const user = userEvent.setup();
+    render(<Box initial={'one\ntwo\nthree'} />);
+    selectLines(editor(), 1, 2);
+    await user.click(tool('quote'));
+    expect(inserted('> ')).toBe(2);
+  });
+
+  it('stops at the line before one the selection only just touches', async () => {
+    const user = userEvent.setup();
+    render(<Box initial={'one\ntwo\nthree'} />);
+    selectLines(editor(), 0, 2, 0); // dragged as far as "three"'s first character
+    await user.click(tool('quote'));
+    expect(inserted('> ')).toBe(2);
+  });
+
+  it('unquotes a selection whose every line is already quoted', async () => {
+    const user = userEvent.setup();
+    render(<Box initial={'> one\n> two\n> three'} />);
+    selectLines(editor(), 0, 2);
+    await user.click(tool('quote'));
+    expect(inserted('> ')).toBe(0);
+    expect(deletes()).toBe(6); // two characters off each of the three lines
+  });
+
+  it('quotes the rest of a partly quoted selection, so the next press unquotes it all', async () => {
+    const user = userEvent.setup();
+    render(<Box initial={'> one\ntwo\n> three'} />);
+    selectLines(editor(), 0, 2);
+    await user.click(tool('quote'));
+    expect(inserted('> ')).toBe(1); // only the line that lacked the marker
+    expect(deletes()).toBe(0);
+  });
+
+  it('keeps the passage selected, so pressing it again takes the quote back off', async () => {
+    const user = userEvent.setup();
+    render(<Box initial={'one\ntwo\nthree'} />);
+    selectLines(editor(), 0, 2, 5);
+    await user.click(tool('quote'));
+    const sel = window.getSelection()!;
+    expect(sel.getRangeAt(0).collapsed).toBe(false);
+    expect(sel.toString()).toContain('one');
+    expect(sel.toString()).toContain('three');
+  });
+
+  it('works on the caret’s own line with nothing selected', async () => {
+    const user = userEvent.setup();
+    render(<Box initial={'one\ntwo'} />);
+    caretIn(editor(), 1);
+    await user.click(tool('quote'));
+    expect(inserted('> ')).toBe(1);
+  });
+
+  it('marks the passage from every one of the buttons, not only Quote', async () => {
+    const user = userEvent.setup();
+    for (const [id, marker] of [
+      ['heading', '### '],
+      ['bulleted-list', '- '],
+      ['task-list', '- [ ] '],
+    ] as const) {
+      exec.mockClear();
+      const view = render(<Box initial={'one\ntwo\nthree'} />);
+      selectLines(editor(), 0, 2);
+      await user.click(tool(id));
+      expect(inserted(marker), id).toBe(3);
+      view.unmount();
+    }
+  });
+
+  it('numbers a list up the selection, and takes any numbering back off', async () => {
+    const user = userEvent.setup();
+    render(<Box initial={'one\ntwo\nthree'} />);
+    selectLines(editor(), 0, 2);
+    await user.click(tool('numbered-list'));
+    expect(inserted('1. ')).toBe(1);
+    expect(inserted('2. ')).toBe(1);
+    expect(inserted('3. ')).toBe(1);
+  });
+
+  it('unnumbers a list however it was numbered', async () => {
+    const user = userEvent.setup();
+    // Markdown lets every item read "1."; both spellings count as numbered, and
+    // "10. " is four characters to take off rather than three.
+    render(<Box initial={'1. one\n1. two\n10. three'} />);
+    selectLines(editor(), 0, 2);
+    await user.click(tool('numbered-list'));
+    expect(exec.mock.calls.filter((c) => c[0] === 'insertText')).toHaveLength(0);
+    expect(deletes()).toBe(3 + 3 + 4);
+  });
+});
+
 describe('the Suggest change button', () => {
   it('is only offered where there are lines to suggest a change to', () => {
     render(<Box />);

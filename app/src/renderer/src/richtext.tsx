@@ -64,14 +64,40 @@ export function markdownToHtml(md: string): string {
 // The markers each inline format is written with.
 const MARKERS = { bold: '**', italic: '*', strike: '~~', code: '`' } as const;
 
+// A line-leading Markdown marker, as the two questions marking a line asks: what
+// to put at the start of the nth line of the run being marked, and how much of a
+// line is already that marker. Both halves exist for the ordered list, whose
+// text counts up the run (`1. `, `2. `) while any number at all counts as
+// already numbered.
+export type LineMarker = {
+  at: (n: number) => string;
+  had: (text: string) => number;
+};
+
+// The plain case: the same characters on every line.
+const sameMarker = (marker: string): LineMarker => ({
+  at: () => marker,
+  had: (text) => (text.startsWith(marker) ? marker.length : 0),
+});
+
+/** The numbered list's marker, counting up the run it is put on. */
+export const ORDERED_MARKER: LineMarker = {
+  at: (n) => `${n}. `,
+  had: (text) => text.match(/^\d+\. /)?.[0].length ?? 0,
+};
+
 // What a toolbar can do to the editor from outside it (comment-box.tsx). The
 // keyboard shortcuts below run the same three commands, so the button and the
 // chord are never two implementations of one format.
 export type RichTextCommands = {
   /** Toggle an inline Markdown format over the selection. */
   inline: (kind: keyof typeof MARKERS) => void;
-  /** Toggle a line-leading Markdown marker (`- `, `> `, `### `) on the caret's line. */
-  linePrefix: (marker: string) => void;
+  /**
+   * Toggle a line-leading Markdown marker (`- `, `### `, `> `, ORDERED_MARKER)
+   * over every line the selection reaches, or the caret's own line when nothing
+   * is selected.
+   */
+  linePrefix: (marker: string | LineMarker) => void;
   /** Wrap the selection as a Markdown link, leaving the url selected to type over. */
   link: () => void;
   focus: () => void;
@@ -171,64 +197,135 @@ const RichTextArea = forwardRef<
     emit();
   };
 
-  // Is this one of the editor's own line breaks? Its lines are delimited by its
-  // top-level children: a <div>/<p> is a line of its own and a <br> ends one —
-  // the same two cases serializeNode turns back into a '\n'.
-  const isBreak = (n: Node): boolean =>
-    n instanceof HTMLElement && (n.tagName === 'DIV' || n.tagName === 'P' || n.tagName === 'BR');
+  // One line of the editor: where it starts (a line marker goes there, not
+  // wherever the caret happens to sit) and where it ends, the text already on it
+  // — which is how a second click on the same button knows to take the marker
+  // back off — and the index of its first top-level child, for finding the line a
+  // caret is in. Both positions are live Ranges, so they follow the text an edit
+  // on an earlier line pushes along.
+  type Line = { start: Range; end: Range; text: string; first: number };
 
-  // The caret's line: where it starts (a line marker goes there, not wherever
-  // the caret happens to sit) and the text already on it, which is how a second
-  // click on the same button knows to take the marker back off.
-  const lineAt = (): { start: Range; text: string } | null => {
+  // Every line, in order. Lines are delimited by the editor's top-level
+  // children: a <div>/<p> is a line of its own and a <br> ends one, the same two
+  // cases serializeNode turns back into a '\n'. A leading <div> is the first
+  // line rather than a break after an empty one, matching editorToMarkdown.
+  const editorLines = (): Line[] => {
     const el = ref.current;
-    const sel = window.getSelection();
-    if (!el || !sel || sel.rangeCount === 0) return null;
-    const at = sel.getRangeAt(0);
-    if (!el.contains(at.startContainer)) return null;
-    let child: Node | null = at.startContainer;
-    if (child === el) child = el.childNodes[at.startOffset] ?? el.lastChild;
-    while (child && child.parentNode && child.parentNode !== el) child = child.parentNode;
-    const start = document.createRange();
-    if (child instanceof HTMLElement && (child.tagName === 'DIV' || child.tagName === 'P')) {
-      start.setStart(child, 0);
-      start.collapse(true);
-      return { start, text: child.textContent ?? '' };
-    }
-    // A run of inline nodes: the line runs from just after the previous break to
-    // the next one.
-    const kids: Node[] = Array.from(el.childNodes);
-    const here = child ? kids.indexOf(child) : 0;
-    let from = 0;
-    for (let i = here - 1; i >= 0; i--) {
-      if (isBreak(kids[i])) {
+    if (!el) return [];
+    const kids = Array.from(el.childNodes);
+    const out: Line[] = [];
+    let from = 0; // first child index of the inline run being scanned
+    let open = true; // that run is still a line of its own to be pushed
+    const at = (container: Node, offset: number): Range => {
+      const r = document.createRange();
+      r.setStart(container, offset);
+      r.collapse(true);
+      return r;
+    };
+    const pushRun = (to: number) => {
+      let text = '';
+      for (let i = from; i < to; i++) text += kids[i].textContent ?? '';
+      out.push({ start: at(el, from), end: at(el, to), text, first: from });
+    };
+    kids.forEach((n, i) => {
+      if (!(n instanceof HTMLElement)) return;
+      if (n.tagName === 'DIV' || n.tagName === 'P') {
+        if (open && i > 0) pushRun(i);
+        out.push({
+          start: at(n, 0),
+          end: at(n, n.childNodes.length),
+          text: n.textContent ?? '',
+          first: i,
+        });
         from = i + 1;
-        break;
+        open = false;
+      } else if (n.tagName === 'BR') {
+        pushRun(i);
+        from = i + 1;
+        open = true;
       }
-    }
-    let text = '';
-    for (let i = from; i < kids.length && !isBreak(kids[i]); i++) text += kids[i].textContent ?? '';
-    start.setStart(el, from);
-    start.collapse(true);
-    return { start, text };
+    });
+    if (open) pushRun(kids.length);
+    return out;
   };
 
-  const linePrefix = (marker: string) => {
+  // Which of those lines a selection boundary sits in: the last line starting at
+  // or before the boundary's own top-level child.
+  const lineIndexOf = (lines: Line[], container: Node, offset: number): number => {
+    const el = ref.current;
+    if (!el) return 0;
+    let child: Node | null = container;
+    if (child === el) child = el.childNodes[offset] ?? el.lastChild;
+    while (child && child.parentNode && child.parentNode !== el) child = child.parentNode;
+    const here = child ? Array.from<Node>(el.childNodes).indexOf(child) : 0;
+    let found = 0;
+    lines.forEach((l, i) => {
+      if (l.first <= here) found = i;
+    });
+    return found;
+  };
+
+  // Put `marker` at the start of each of these lines, or take it back off every
+  // one of them when they all already have it — so the button is a toggle, and a
+  // partly marked run marks whole first and unmarks whole on the next press.
+  const toggleMarker = (marker: LineMarker, lines: Line[], keepSelected: boolean) => {
+    const sel = window.getSelection();
+    if (!sel || lines.length === 0) return;
+    const marked = lines.every((l) => marker.had(l.text) > 0);
+    lines.forEach((line, i) => {
+      const had = marker.had(line.text);
+      if (marked === had > 0) {
+        sel.removeAllRanges();
+        sel.addRange(line.start);
+        if (marked) {
+          for (let n = 0; n < had; n++) document.execCommand('forwardDelete');
+        } else {
+          document.execCommand('insertText', false, marker.at(i + 1));
+        }
+      }
+    });
+    // Leave the whole passage selected, so pressing the button again takes back
+    // exactly what this press did.
+    if (keepSelected) {
+      const span = document.createRange();
+      const first = lines[0].start;
+      const last = lines[lines.length - 1].end;
+      span.setStart(first.startContainer, first.startOffset);
+      span.setEnd(last.startContainer, last.startOffset);
+      sel.removeAllRanges();
+      sel.addRange(span);
+    }
+    emit();
+  };
+
+  // The lines a command works on: every line the selection reaches into, which
+  // is the caret's own line alone while nothing is selected.
+  const targetLines = (): Line[] => {
+    const el = ref.current;
+    const sel = window.getSelection();
+    if (!el || !sel || sel.rangeCount === 0) return [];
+    const at = sel.getRangeAt(0);
+    if (!el.contains(at.startContainer)) return [];
+    const lines = editorLines();
+    if (lines.length === 0) return [];
+    const first = lineIndexOf(lines, at.startContainer, at.startOffset);
+    let last = el.contains(at.endContainer)
+      ? lineIndexOf(lines, at.endContainer, at.endOffset)
+      : first;
+    // A selection that ends right at the start of a line stops on the line
+    // before it: dragging through a line's newline reaches the next line's
+    // first character without meaning to mark it.
+    if (last > first && at.endOffset === 0) last -= 1;
+    return lines.slice(first, Math.max(first, last) + 1);
+  };
+
+  const linePrefix = (marker: string | LineMarker) => {
     const el = ref.current;
     const sel = window.getSelection();
     if (!el) return;
     el.focus();
-    const line = lineAt();
-    if (!line || !sel) return;
-    sel.removeAllRanges();
-    sel.addRange(line.start);
-    if (line.text.startsWith(marker)) {
-      // already marked — take it off again, so the button is a toggle
-      for (let i = 0; i < marker.length; i++) document.execCommand('forwardDelete');
-    } else {
-      document.execCommand('insertText', false, marker);
-    }
-    emit();
+    const spanned = !!sel && sel.rangeCount > 0 && !sel.getRangeAt(0).collapsed;
+    toggleMarker(typeof marker === 'string' ? sameMarker(marker) : marker, targetLines(), spanned);
   };
 
   const URL_PLACEHOLDER = 'url';

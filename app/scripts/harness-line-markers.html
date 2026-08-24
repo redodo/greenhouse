@@ -1,0 +1,44 @@
+<!doctype html>
+<!--
+  Harness for the compose box's line-marker buttons (comment-box.tsx +
+  richtext.tsx's linePrefix). Like harness-comment-box.html it mounts the REAL
+  component and loads the real production stylesheet
+  (src/renderer/src/styles.css). The referenced ./harness-line-markers.bundle.js
+  is built on the fly by scripts/screenshot-line-markers.sh (esbuild, gitignored
+  output); it is not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/ibm-plex-sans/400.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/ibm-plex-sans/500.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/ibm-plex-sans/600.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/ibm-plex-mono/400.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        font-family: 'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        width: 720px;
+        padding: 18px 24px 24px;
+      }
+      /* The step the capture is on (see harness-line-markers.tsx) — a screencast
+         doesn't render the cursor, so the gif has to say which button was
+         pressed. */
+      .harness-caption {
+        padding: 10px 24px;
+        font-size: 13px;
+        font-weight: 600;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-line-markers.bundle.js"></script>
+  </body>
+</html>
