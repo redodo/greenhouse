@@ -247,7 +247,7 @@ start_turn(turn):
         claude -p --input-format stream-json --output-format stream-json \
                --mcp-config /opt/greenhouse-agent/mcp.json \
                (--resume <id> if session exists on disk, else --session-id <id>))
-  prompt = mount_embedded_images(turn.prompt, clone_dir(task))  # inline data: URIs → real files; mcp-contract.md §7
+  prompt = mount_embedded_images(turn.prompt, clone_dir(task))  # attachment:// URLs → real files; mcp-contract.md §7
   session.stdin.write({type:"user", message:{role:"user", content: prompt}})  # stdin stays OPEN
 
   # SignalWatcher tails <workspace>/repo/.agent/signals.jsonl concurrently.
@@ -452,9 +452,12 @@ does to each kind:
 
 The live token/cost counters get a second treatment on top of that: they go out
 as their own small `task:usage` event, throttled to ~4/s (`emitUsage`), instead of
-re-sending the whole task row per assistant message — that row carries
-`request_text`, i.e. the human's pasted screenshots as inline `data:` URIs, so the
-fat version shipped megabytes hundreds of times a turn to say a number went up.
+re-sending the whole task row per assistant message — that row holds
+`request_text`, which at the time held the human's pasted screenshots as inline
+`data:` URIs, so the fat version shipped megabytes hundreds of times a turn to
+say a number went up. (A paste is a store URL now — mcp-contract.md §7 — which
+takes the megabytes out of that column; what stays is a column worth withholding
+on its own, a request text being long-form prose with code snippets in it.)
 The renderer merges the counters into the row it already holds.
 `orchestrator/scripts/bench-event-stream.js` measures both against a pipe nobody
 reads (one turn of 200 messages: 428 MiB of peak heap before, 4.6 MiB after).
@@ -464,7 +467,7 @@ reads (one turn of 200 messages: 428 MiB of peak heap before, 4.6 MiB after).
 Taking the counters off it left the *genuine* updates — an agent commit, a
 lifecycle move, a thread change, a mergeability recompute — still shipping the
 whole row: no longer hundreds of times a turn, but still megabytes per event, for
-a task whose `request_text` holds a couple of pasted screenshots. So a
+a task whose `request_text` held a couple of pasted screenshots. So a
 `task:updated` now carries everything about the row **except** the fat columns
 that haven't changed since the last one (`BULK_TASK_FIELDS`: `request_text` and
 `pending_payload`), and the app merges it into the row it holds

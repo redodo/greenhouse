@@ -11,10 +11,15 @@ import {
 } from './drawing';
 import type { DrawingTarget } from './drawing';
 
-// Downscale + re-encode a picked/pasted screenshot so it stays well under the
-// exec argv limit once base64-encoded and embedded in a comment (the text
-// ends up as a `claude -p` CLI argument — see orchestrator/src/podman.js).
-export async function fileToDataUrl(file: File, maxDim = 1600): Promise<string> {
+// Downscale + re-encode a picked/pasted screenshot, and hand back the encoded
+// *bytes* — what `saveAttachment` writes into the shared attachments store, so
+// the message itself only ever holds the resulting `attachment://img/…` URL.
+// The downscale caps what a paste of a 6K display costs both that store and the
+// file the agent is handed in its clone.
+export async function encodeImage(
+  file: File,
+  maxDim = 1600,
+): Promise<{ bytes: Uint8Array; ext: string }> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
   const w = Math.max(1, Math.round(bitmap.width * scale));
@@ -25,8 +30,12 @@ export async function fileToDataUrl(file: File, maxDim = 1600): Promise<string> 
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas unsupported');
   ctx.drawImage(bitmap, 0, 0, w, h);
-  const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-  return canvas.toDataURL(type, 0.85);
+  const png = file.type === 'image/png';
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, png ? 'image/png' : 'image/jpeg', 0.85),
+  );
+  if (!blob) throw new Error('canvas encode failed');
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: png ? '.png' : '.jpg' };
 }
 
 // Every file dropped/pasted/picked (images AND regular files); addFiles below
@@ -47,10 +56,11 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
 // `name` present → a regular file (rendered as a filename chip, no preview);
 // absent → an image (thumbnail). The `url` is what rides in the message on send:
-// for a regular file it's an `attachment://file/<uuid>.<ext>` reference into the
-// shared ~/.greenhouse/attachments store (its bytes are NOT base64'd into the
-// message — see useAttachments.addFiles); for a screenshot it's the human's
-// inline data: URI, as it has always been.
+// an `attachment://<bucket>/<uuid>.<ext>` reference into the shared
+// ~/.greenhouse/attachments store for both kinds — `file/` for a regular file,
+// `img/` for a screenshot — so the bytes stay out of the message (see
+// useAttachments.addFiles). A message composed before screenshots moved into the
+// store holds an inline `data:` URI there instead, and still renders.
 export type Attachment = { id: number; url: string; name?: string };
 
 const SCREENSHOT_LINE = /^!\[screenshot\]\((.+)\)$/;
@@ -98,12 +108,12 @@ export function splitAttachments(text: string): {
 // Slack-style attachments for a comment box: pasted/dropped/picked images and
 // files collect in a list previewed below the box (AttachmentStrip), not inline
 // in the text, and are appended to the outgoing text on send (mcp-contract.md
-// §7). A screenshot is re-encoded and appended as a Markdown data: image (small,
-// unchanged from before); a regular file is instead saved to the shared
-// ~/.greenhouse/attachments store via the main process and appended as a Markdown
-// link to its `attachment://file/<uuid>.<ext>` URL — so a potentially large file
-// is never base64'd into the message text, DB, or IPC payload, exactly like an
-// agent-produced attachment.
+// §7). Both kinds are saved to the shared ~/.greenhouse/attachments store via the
+// main process, and what the text gets is the Markdown for that store URL — an
+// image for a screenshot (`attachment://img/…`), a link for a regular file
+// (`attachment://file/…`). So the bytes stay out of the message text, the DB row,
+// the `task:updated` that row rides on and every IPC payload that carries it,
+// exactly like an agent-produced attachment.
 export function useAttachments(initial: Array<{ url: string; name?: string }> = []) {
   const [attachments, setAttachments] = useState<Attachment[]>(() =>
     initial.map((a, i) => ({ id: i + 1, url: a.url, name: a.name })),
@@ -113,9 +123,8 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
   // entries alone: re-editing a drawing already on the strip swaps that entry's
   // url in place under the same id (see `put`), so a surface that autosaves the
   // composed text — DraftDetail — can't watch the ids to know something changed.
-  // A counter rather than a key built from the urls, because a pasted screenshot
-  // is a multi-megabyte data: URI and rebuilding that key every render is not
-  // free.
+  // A counter rather than a key built from the urls, which would have to be
+  // rebuilt on every render for a change it catches once.
   const [revision, setRevision] = useState(0);
   const bump = useCallback(() => setRevision((r) => r + 1), []);
   // Why a file wasn't attached, shown on the strip below the box (where the
@@ -127,7 +136,8 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
     setRejected(null);
     for (const f of Array.from(files)) {
       if (f.type.startsWith('image/')) {
-        fileToDataUrl(f)
+        encodeImage(f)
+          .then(({ bytes, ext }) => window.api.saveAttachment(`screenshot${ext}`, bytes))
           .then((url) => {
             setAttachments((prev) => [...prev, { id: seq.current++, url }]);
             bump();
@@ -152,7 +162,29 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
       }
     }
   };
+  // The list as it is right now, for the two changes that have to know what they
+  // are replacing before React has re-rendered (`remove`, and `put`'s in-place
+  // swap — the latter is memoized, so its closure would otherwise hold whatever
+  // the list was when the drawing sink was made).
+  const listRef = useRef(attachments);
+  listRef.current = attachments;
+  // Taking a chip off the box drops the file behind it too (mcp-contract.md §7).
+  // The store holds what a message references, and a paste the human took back
+  // is referenced by nothing — the orchestrator confirms that before it unlinks
+  // anything, so a url a saved draft still holds survives here and goes when
+  // that draft's own autosave rewrites its text without it.
+  //
+  // Fire-and-forget, and never in the way of the removal itself: one file that
+  // outlives its chip is a stray file, while a throw here would take the pane
+  // down through its error boundary. Which is also why the call is reached
+  // defensively — a strip renders anywhere a compose box does, including the
+  // surfaces that stand alone with no preload behind them.
+  const release = (url?: string): void => {
+    if (!url?.startsWith('attachment://')) return;
+    window.api?.deleteAttachment?.(url).catch(() => {});
+  };
   const remove = (id: number) => {
+    release(listRef.current.find((a) => a.id === id)?.url);
     setAttachments((prev) => prev.filter((a) => a.id !== id));
     bump();
   };
@@ -170,6 +202,10 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
   // timeline under it on every keystroke in the compose box.
   const put = useCallback(
     (name: string, url: string, replaceId?: number) => {
+      const replaced = replaceId != null ? listRef.current.find((a) => a.id === replaceId) : undefined;
+      // A re-edited drawing is saved as a new file, so the one it stands in for
+      // is now referenced by nothing — the same release a removed chip gets.
+      if (replaced && replaced.url !== url) release(replaced.url);
       setAttachments((prev) =>
         replaceId != null && prev.some((a) => a.id === replaceId)
           ? prev.map((a) => (a.id === replaceId ? { ...a, url, name } : a))
@@ -177,6 +213,7 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
       );
       bump();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [bump],
   );
   // The outgoing text: body first, attachments after it (below the comment).

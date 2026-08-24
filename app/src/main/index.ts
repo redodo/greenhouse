@@ -932,19 +932,26 @@ app.whenReady().then(async () => {
     if (/\.(excalidraw|cast)$/i.test(file)) throw new Error('this attachment is too large to open');
     return text.slice(0, MAX_TEXT_ATTACHMENT);
   });
-  // Persist a human-attached regular file into the same attachmentsDir store
-  // the agent's copy-out writes to, returning an
-  // `attachment://file/<uuid>.<ext>` URL. Only this small URL then rides in the
-  // message text/DB — the (possibly large, verbatim) bytes stay out of it, just
-  // like an agent attachment. The `<uuid>.<ext>` shape matches what the
-  // `attachment:` protocol handler above will serve.
+  // Persist something the human attached — a pasted screenshot, a dropped file,
+  // a drawing — into the same attachmentsDir store the agent's copy-out writes
+  // to, returning an `attachment://<bucket>/<uuid>.<ext>` URL. Only this small
+  // URL then rides in the message text/DB — the (possibly large, verbatim) bytes
+  // stay out of it, just like an agent attachment. The `<uuid>.<ext>` shape
+  // matches what the `attachment:` protocol handler above will serve.
+  //
+  // The bucket is read off the extension, which is the same thing that decides
+  // it for an agent's attachment (orchestrator attachments.js): a picture lands
+  // in `img/` beside the agent's screenshots, everything else in `file/`. It
+  // tells the two apart for the one reader that treats them differently —
+  // mountEmbeddedAttachments, which gives a screenshot a keyed name in the clone
+  // and keeps a regular file's own filename so the agent can refer to it.
   ipcMain.handle('save-attachment', (_e, name: string, bytes: Uint8Array) => {
     const m = /\.([a-z0-9]+)$/i.exec(name || '');
     const ext = m ? `.${m[1].toLowerCase()}` : '.bin';
     const file = `${randomUUID()}${ext}`;
     fs.mkdirSync(attachmentsDir, { recursive: true });
     fs.writeFileSync(path.join(attachmentsDir, file), Buffer.from(bytes));
-    return `attachment://file/${file}`;
+    return `attachment://${ATTACHMENT_MIME[ext]?.startsWith('image/') ? 'img' : 'file'}/${file}`;
   });
   // Open a URL in the human's real browser, under external-url.ts's policy:
   // loopback preview origins, plus https on a host one of their projects has a

@@ -17,9 +17,14 @@ import { highlightAllLines } from '../src/renderer/src/highlight';
 import { installStubApi } from './lib/stub-api';
 
 installStubApi({
-  // Only reached if the capture attaches a file; the drawing editor is never
-  // opened here (it would pull in the 2 MB Excalidraw bundle).
-  saveAttachment: async (name: string) => `attachment://file/stub.${name.split('.').pop()}`,
+  // Only reached if the capture attaches something; the drawing editor is never
+  // opened here (it would pull in the 2 MB Excalidraw bundle). The bucket is
+  // picked off the extension the way main's own handler picks it.
+  saveAttachment: async (name: string) => {
+    const ext = name.split('.').pop();
+    const bucket = /^(png|jpe?g|gif|webp|svg)$/i.test(ext ?? '') ? 'img' : 'file';
+    return `attachment://${bucket}/stub.${ext}`;
+  },
 });
 
 // The lines a review comment on a range pre-fills its ```suggestion block with —

@@ -492,9 +492,14 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `~/.greenhouse/attachments/{uuid}.{ext}` (or `~/.adoption/attachments/`) at
   signal time and rewrites the src to
   an `attachment://` URL served by the main process ([`mcp-contract.md`](./design/mcp-contract.md)
-  §7). A **human's** pasted screenshot stays an inline `data:image/...;base64,...`
-  URI. Plain `http(s)` image URLs are intentionally not fetched/rendered (no
-  network calls from the review UI).
+  §7). A **human's** pasted screenshot takes the same route — the renderer
+  downscales it and `save-attachment` writes it into that store, so the message
+  holds an `attachment://img/{uuid}.{ext}` URL rather than the picture. One
+  pasted before that stays an inline `data:image/...;base64,...` URI, which still
+  renders. A store file goes as soon as nothing names it: a deleted request, an
+  edit that drops it from a draft, a chip taken off a compose box, a thrown-away
+  review comment (`Orchestrator#reclaimAttachments`). Plain `http(s)` image URLs are intentionally not fetched/rendered
+  (no network calls from the review UI).
 
 ## Conventions
 

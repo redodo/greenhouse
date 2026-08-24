@@ -424,19 +424,22 @@ export function extractWidget(value, ctx) {
 // The mirror image of resolveAttachments above, for the other direction: a
 // turn's prompt text (built from the human's request/comments/answers) may
 // itself carry attachments the human added in the review UI:
-//   - a screenshot, as `![alt](data:image/...;base64,...)` (inline in the text)
-//   - a regular file, as `[name.ext](attachment://file/<uuid>.<ext>)` (a
-//     reference into the shared attachments store — the bytes live there, not
-//     in the message)
-// Handed to the model verbatim, a screenshot's base64 is tens of thousands of
-// tokens of prompt noise, and a bare `attachment://` URL is a dead reference the
-// container can't open. Since the workspace is a real directory the container
-// already has mounted, materialize each one as a real file under the task's own
-// workspace and swap the reference for a plain relative path the agent can open
-// with its own file tools (a regular file can then be fed straight into whatever
-// it's building, as program input): a screenshot's base64 is decoded to a keyed
-// image file; a stored regular file is copied out of the attachments store,
-// keeping its original filename so the agent can refer to it. Unlike
+//   - a screenshot, as `![alt](attachment://img/<uuid>.<ext>)` (a reference into
+//     the shared attachments store — the bytes live there, not in the message)
+//   - a regular file, as `[name.ext](attachment://file/<uuid>.<ext>)` (the same
+//     store, the other bucket)
+//   - a screenshot composed before screenshots moved into that store, as
+//     `![alt](data:image/...;base64,...)` inline in the text
+// Handed to the model verbatim, a bare `attachment://` URL is a dead reference
+// the container can't open, and a legacy screenshot's base64 is tens of
+// thousands of tokens of prompt noise. Since the workspace is a real directory
+// the container already has mounted, materialize each one as a real file under
+// the task's own workspace and swap the reference for a plain relative path the
+// agent can open with its own file tools (a regular file can then be fed
+// straight into whatever it's building, as program input): a screenshot becomes
+// a keyed image file, whether its bytes came from the store or from an inline
+// data: URI; a stored regular file keeps its original filename so the agent can
+// refer to it. Unlike
 // resolveAttachments, this never has to run before storage — the DB/review UI
 // keep the original reference forever (that's what renders the human's comment);
 // this only rewrites the text actually handed to `claude -p`, computed fresh
@@ -444,6 +447,7 @@ export function extractWidget(value, ctx) {
 // it's safe to call repeatedly (retries, resumed turns) without needing to
 // dedupe against earlier writes.
 const SCREENSHOT_DATA_RE = /!\[([^\]]*)\]\((data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)\)/gi;
+const SCREENSHOT_STORE_RE = /!\[([^\]]*)\]\((attachment:\/\/img\/[^)\s]+)\)/gi;
 const FILE_STORE_RE = /\[([^\]]*)\]\((attachment:\/\/file\/[^)\s]+)\)/gi;
 // A stored attachment name is only ever `<uuid>.<ext>` (main/attachments.js
 // mint them). Enforce that before reading, so a crafted src can't traverse out
@@ -464,7 +468,23 @@ export function mountEmbeddedAttachments(text, repoRoot, keyPrefix, attachmentsD
       return null; // best-effort: leave the original reference in place
     }
   };
-  // Screenshots: inline base64 → a keyed image file.
+  // Screenshots: copy out of the attachments store into a keyed image file. The
+  // alt text is the human's caption rather than a filename, so unlike a regular
+  // file below there is nothing to preserve — the store name is a uuid either
+  // way, and the key is what keeps two screenshots in one message apart.
+  if (attachmentsDir && text.includes('attachment://img/')) {
+    text = text.replace(SCREENSHOT_STORE_RE, (match, alt, url) => {
+      const storeName = path.basename(url);
+      if (!STORE_NAME_RE.test(storeName)) return match;
+      const relPath = path.join(REVIEW_ATTACHMENTS_DIR, `${keyPrefix}-${n}${path.extname(storeName)}`);
+      const src = path.join(attachmentsDir, storeName);
+      const out = materialize(relPath, (abs) => fs.copyFileSync(src, abs));
+      if (out) n++;
+      return out ? `![${alt}](${out})` : match;
+    });
+  }
+  // Screenshots composed before that store held them: inline base64 → the same
+  // keyed image file.
   if (text.includes('data:image/')) {
     text = text.replace(SCREENSHOT_DATA_RE, (match, alt, dataUri) => {
       const mime = dataUri.slice('data:'.length, dataUri.indexOf(';'));
@@ -492,4 +512,48 @@ export function mountEmbeddedAttachments(text, repoRoot, keyPrefix, attachmentsD
     });
   }
   return text;
+}
+
+// ---- the store's own lifetime ----------------------------------------------
+
+// Every reference in `text` to a file in the attachments store, as bare
+// `<uuid>.<ext>` names. The one bucket that is *not* in the store — `act`, a
+// visual read's picture, which lives in the request's own workspace — writes a
+// request id before the name, and that second path segment is what keeps its
+// two-segment URLs out of this one-segment shape.
+const STORE_REF_RE = /attachment:\/\/[a-z]+\/([a-f0-9-]+\.[a-z0-9]+)/gi;
+
+export function storedAttachmentNames(text) {
+  const names = new Set();
+  const s = String(text ?? '');
+  if (!s.includes(`${ATTACHMENT_SCHEME}://`)) return names;
+  for (const m of s.matchAll(STORE_REF_RE)) names.add(m[1].toLowerCase());
+  return names;
+}
+
+// Delete stored files by name — what a deleted request's own images, drawings,
+// clips and widget bundles come to once no row references them any more
+// (Orchestrator#reclaimTaskAttachments decides that part; this one only does the
+// unlinking). An attachment outlives the message it was written in, but not the
+// install: the alternative is a store that only ever grows, now that a human's
+// pasted screenshot lands in it too.
+//
+// The name is checked rather than trusted, the same way main's attachmentFile
+// checks one before serving it: `<hex-and-dashes>.<ext>` and nothing else, and
+// the resolved path has to sit directly in the store.
+export function removeStoredAttachments(names, attachmentsDir) {
+  if (!attachmentsDir) return 0;
+  let removed = 0;
+  for (const name of names) {
+    if (!STORE_NAME_RE.test(name)) continue;
+    const file = path.join(attachmentsDir, name);
+    if (path.dirname(path.resolve(file)) !== path.resolve(attachmentsDir)) continue;
+    try {
+      fs.rmSync(file, { force: true });
+      removed++;
+    } catch {
+      /* best effort: a file we can't remove is leaked, never a failed delete */
+    }
+  }
+  return removed;
 }

@@ -194,6 +194,7 @@ const handlers = {
     return true;
   },
   deleteTask: async ({ taskId }) => orch.deleteTask(taskId),
+  deleteAttachment: ({ url }) => orch.deleteAttachment(url),
   tokenStatus: () => orch.getTokenStatus(),
   saveToken: (args) => orch.saveToken(args),
   beginTokenSetup: (args) => orch.beginTokenSetup(args),

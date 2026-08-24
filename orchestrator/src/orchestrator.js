@@ -81,7 +81,9 @@ import {
   extractWidget,
   mountEmbeddedAttachments,
   readActivityImage,
+  removeStoredAttachments,
   storeActivityImage,
+  storedAttachmentNames,
 } from './attachments.js';
 import { buildRequestIndex, excerpt } from './request-index.js';
 import {
@@ -154,8 +156,9 @@ export function sessionContext(ev) {
 
 // The task-row columns that make a `task:updated` fat, and that a genuine update
 // (a commit, a lifecycle move, a mergeability recompute) almost never touches:
-// the human's request — which carries their pasted screenshots as inline `data:`
-// URIs, so megabytes — and the last ask_human/submit_for_review payload.
+// the human's request — long-form prose with code snippets in it, and on any row
+// written before a paste became a store URL, their screenshots as inline `data:`
+// URIs too, so megabytes — and the last ask_human/submit_for_review payload.
 // `emitTask` withholds each one until it actually changes; everything else about
 // the row still goes out every time. See taskUpdatePayload. (`activity_log`, the
 // third fat column, isn't here because it doesn't reach the app at all — see
@@ -332,6 +335,27 @@ const ATTACHMENT_FIELDS = {
   serve_preview: 'poster', // a bare screenshot src (live-preview.md)
   serve_widget: 'bundle',  // a bare .html path (widget-demos-spike.md)
 };
+
+// Every column that can name a file in the attachments store, and how to reach
+// one request's own rows in it — what `reclaimAttachments` reads twice over:
+// once against the request being deleted, to learn which files it referenced,
+// and once against everything left, to find which of those nothing references
+// any more. Deleting a request is the only thing that reclaims from the store,
+// so a column missing here means a leaked file, and a column listed that holds
+// something else entirely just never matches the `attachment://` shape.
+const ATTACHMENT_REF_COLUMNS = [
+  ['task', 'request_text', 'id=?'],
+  ['task', 'pending_payload', 'id=?'],
+  ['message', 'body', 'task_id=?'],
+  ['message', 'payload', 'task_id=?'],
+  ['comment', 'body', 'thread_id IN (SELECT id FROM thread WHERE task_id=?)'],
+  ['side_message', 'body', 'question_id IN (SELECT id FROM side_question WHERE task_id=?)'],
+  ['turn', 'prompt', 'task_id=?'],
+  ['signal', 'payload', 'task_id=?'],
+  ['preview', 'poster', 'task_id=?'],
+  ['widget', 'url', 'task_id=?'],
+  ['task_suggestion', 'request_text', 'task_id=?'],
+];
 
 // How tall a widget frame may be, in CSS px. A widget lives in a conversation
 // card whose body is ~828px wide, so the height is the only dimension it gets a
@@ -1405,7 +1429,17 @@ export class Orchestrator extends EventEmitter {
         patch.accountId && this.accounts.some((a) => a.id === patch.accountId) ? patch.accountId : null;
     }
     if ('saved' in patch) fields.draft_saved = patch.saved ? 1 : 0;
+    // What this edit stopped naming — the human took a chip off the compose
+    // box's strip, so the file behind it is now referenced by nothing.
+    const dropped = new Set();
+    if ('requestText' in patch) {
+      const kept = storedAttachmentNames(fields.request_text);
+      for (const name of storedAttachmentNames(task.request_text)) {
+        if (!kept.has(name)) dropped.add(name);
+      }
+    }
     this.updateTask(taskId, fields);
+    this.reclaimAttachments(dropped); // after the write, so the check reads the new text
     this.emitTask(taskId);
     return this.getTask(taskId);
   }
@@ -3533,8 +3567,13 @@ export class Orchestrator extends EventEmitter {
     if (th.submitted !== 0 || th.agent_action || agentComment || hasSuggestion) {
       throw new Error('only an unsent pending comment can be deleted');
     }
+    const named = new Set();
+    for (const c of this.db.prepare(`SELECT body FROM comment WHERE thread_id=?`).all(threadId)) {
+      for (const name of storedAttachmentNames(c.body)) named.add(name);
+    }
     this.db.prepare(`DELETE FROM comment WHERE thread_id=?`).run(threadId);
     this.db.prepare(`DELETE FROM thread WHERE id=?`).run(threadId);
+    this.reclaimAttachments(named); // the comment is gone, so its screenshots can go too
     this.emit('thread:updated', { taskId, threadId });
   }
 
@@ -4557,12 +4596,13 @@ export class Orchestrator extends EventEmitter {
       };
 
       // The stored turn.prompt keeps the human's attachments exactly as
-      // composed (an inline `data:` screenshot, or an `attachment://file/…`
-      // reference into the store — that's what the DB and review UI render
-      // forever); only the text actually handed to the model materializes those
-      // as real files under the now-guaranteed-to-exist clone, so it isn't forced
-      // to read a screenshot back out of its own base64, nor handed a dead
-      // `attachment://` URL for a file (attachments.js's mountEmbeddedAttachments).
+      // composed (an `attachment://` reference into the store, or an inline
+      // `data:` screenshot on a prompt built before pastes went there — that's
+      // what the DB and review UI render forever); only the text actually handed
+      // to the model materializes those as real files under the
+      // now-guaranteed-to-exist clone, so it isn't handed a dead `attachment://`
+      // URL, nor forced to read a screenshot back out of its own base64
+      // (attachments.js's mountEmbeddedAttachments).
       let promptForStdin = mountEmbeddedAttachments(
         turn.prompt,
         this.cloneRepoDir(t),
@@ -6142,12 +6182,72 @@ export class Orchestrator extends EventEmitter {
     this.removeTaskRevision(task);
   }
 
+  // Which files in the attachments store this request's own rows name. Read
+  // before its rows are deleted — afterwards there is nothing left to ask.
+  taskAttachmentNames(taskId) {
+    const names = new Set();
+    for (const [table, column, scope] of ATTACHMENT_REF_COLUMNS) {
+      const rows = this.db
+        .prepare(
+          `SELECT ${column} AS text FROM ${table} WHERE (${scope}) AND ${column} LIKE '%attachment://%'`,
+        )
+        .all(taskId);
+      for (const row of rows) for (const name of storedAttachmentNames(row.text)) names.add(name);
+    }
+    return names;
+  }
+
+  /** Whether any row still names this stored file — asked once the request's own rows are gone. */
+  attachmentReferenced(name) {
+    const needle = `/${name}`;
+    return ATTACHMENT_REF_COLUMNS.some(
+      ([table, column]) =>
+        this.db.prepare(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(needle) !=
+        null,
+    );
+  }
+
+  // Delete the store files something just stopped naming: a deleted request's
+  // own attachments, a pending review comment thrown away before it was sent, a
+  // draft edit that dropped one, or a compose box the human took one back off
+  // of. An attachment outlives the message it was written in, but not the
+  // install — and now that a paste lands in the store rather than in the row, a
+  // store nothing ever reclaims from would grow with every screenshot anyone
+  // ever pasted.
+  //
+  // A file is only unlinked once nothing else names it, so a caller can pass
+  // whatever it saw without working out who else might hold it. Three things
+  // share one file: the same picture pasted into two requests, which the
+  // migration's content-addressing collapses onto one file; one request's
+  // Markdown copied into another's by hand; and, for the moment between a
+  // compose box dropping a chip and its own debounced save landing, the very row
+  // that is about to stop naming it. The check covers all three, which is what
+  // makes this incapable of blanking an image something still shows.
+  //
+  // Call it *after* the write that dropped the reference, never before.
+  reclaimAttachments(names) {
+    if (!names.size) return;
+    const orphans = [...names].filter((name) => !this.attachmentReferenced(name));
+    removeStoredAttachments(orphans, this.config.attachmentsDir);
+  }
+
+  // One stored attachment a compose box just removed from its strip
+  // (app/src/renderer/src/attachments.tsx). The box with a row behind it is the
+  // draft form, whose own autosave reclaims whatever its text drops
+  // (`updateDraft`); this is for every other box, whose attachments exist
+  // nowhere but on that strip until the message is sent.
+  deleteAttachment(url) {
+    this.reclaimAttachments(storedAttachmentNames(url));
+    return true;
+  }
+
   // Fully delete a task: resources AND all its DB rows (task/turn/signal/
   // thread/comment). Works from any state, including mid-turn (the running
   // turn's classify/finally are null-safe).
   async deleteTask(taskId) {
     const task = this.getTask(taskId);
     if (!task) return false;
+    const attachmentNames = this.taskAttachmentNames(taskId);
     // Before the teardown, so a turn dying under it isn't reported as a failed
     // request in the moment between the process's death and the row's removal.
     this.deleting.add(taskId);
@@ -6188,6 +6288,7 @@ export class Orchestrator extends EventEmitter {
       }
     }
     this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);
+    this.reclaimAttachments(attachmentNames); // after the rows, so the check sees what survives
     this.bulkRevs.delete(taskId); // nothing left to withhold a column from
     this.deleting.delete(taskId); // the row is gone; getTask now guards on its own
     this.emit('task:deleted', { taskId });

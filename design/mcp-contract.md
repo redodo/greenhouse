@@ -704,29 +704,62 @@ reference an already-stored attachment (it could point at another
 conversation's), so that's rejected too.
 
 **The human's own attachments.** A screenshot the human pastes into the review
-UI has no container to copy from, so it stays an inline `data:` URI in the
-stored comment/request text, and the renderer still renders `data:image/*`
-images for that reason. The human can also attach a **regular (non-image) file**
-(drop or paste it into any compose box) — for extra context, or as input to the
-program the agent is building for verification. Unlike a screenshot (small,
-re-encoded), a regular file is potentially large and stored verbatim, so it is
-**not** base64'd into the message: the main process writes it into the same
-same attachments store (`config.attachmentsDir`) the agent copy-out uses (via the
-`save-attachment` IPC) and only its `attachment://file/<uuid>.<ext>` URL rides in
-the message text. A regular file has no preview — it rides as a Markdown *link*
-(`[name.ext](attachment://file/…)`, distinct from the `![alt](…)` image form) and
-the renderer shows it as a filename chip. The mirror-image
-`mountEmbeddedAttachments` (`attachments.js`) handles the human→agent leg for
-both: right before a turn runs it materializes each attachment in that turn's
-prompt as a real file under `.agent/review-attachments/<turn-id>-<n>…` in the
-workspace and swaps the reference for that path — a screenshot decoded from its
-inline base64 to a keyed image path, a regular file copied out of the store to a
-path that keeps its original filename — so the model reads the attachment as a
-file instead of paying tens of thousands of tokens to read base64 (or being
-handed a dead `attachment://` URL it can't open). It never changes what's
+UI has no container to copy from, so the renderer downscales and re-encodes it
+and hands the bytes to the main process, which writes them into the same
+attachments store (`config.attachmentsDir`) the agent copy-out uses — via the
+`save-attachment` IPC — and answers with an `attachment://img/<uuid>.<ext>` URL.
+That URL alone rides in the message text, so the picture stays out of the row,
+out of the `task:updated` that row rides on, and out of every payload that
+carries it. The human can also attach a **regular (non-image) file** (drop or
+paste it into any compose box) — for extra context, or as input to the program
+the agent is building for verification. It takes the same route into the store,
+into the `file/` bucket instead, and it has no preview: it rides as a Markdown
+*link* (`[name.ext](attachment://file/…)`, distinct from the `![alt](…)` image
+form) and the renderer shows it as a filename chip. Which bucket a paste lands
+in is read off the extension, and it is what the human→agent leg tells the two
+apart by.
+
+A screenshot pasted before the store held them is an inline
+`data:image/...;base64,…` URI in the stored text instead, and the renderer goes
+on rendering `data:image/*` images for that reason.
+
+The mirror-image `mountEmbeddedAttachments` (`attachments.js`) handles the
+human→agent leg for all three: right before a turn runs it materializes each
+attachment in that turn's prompt as a real file under
+`.agent/review-attachments/<turn-id>-<n>…` in the workspace and swaps the
+reference for that path — a screenshot copied out of the store (or decoded from
+its inline base64) to a keyed image path, a regular file copied out to a path
+that keeps its original filename — so the model reads the attachment as a file
+instead of being handed a dead `attachment://` URL it can't open (or paying tens
+of thousands of tokens to read base64). It never changes what's
 *stored* (the DB keeps the human's original reference); the rewrite is recomputed
 from workspace files each turn, so it's safe on retries, and a write failure
 leaves the original reference in place.
+
+**When a stored attachment is reclaimed.** An attachment outlives the message it
+was written in, but not the install. Four moments unlink one, all of them through
+`Orchestrator#reclaimAttachments`, which removes a file once no row in
+`ATTACHMENT_REF_COLUMNS` still names it:
+
+- **Deleting a request** takes its own rows' attachments with it, a draft
+  included (`deleteTask`).
+- **Editing a draft** takes whatever its text stopped naming (`updateDraft`), so
+  a chip removed from the compose form releases its file on the next autosave.
+- **A compose box with no row behind it** — the conversation reply, the review
+  composer, a side question — asks for the release itself when a chip is removed
+  (`deleteAttachment`, reached from `useAttachments`'s `remove`).
+- **Deleting an unsent review comment** takes what that comment attached
+  (`deleteThread`).
+
+The reference check is what lets each of those pass whatever it saw: a file two
+requests share, or one the very row being rewritten still names for the moment
+between a chip going and its save landing, stays until the last reference goes.
+It covers everything in the store — the human's screenshots and files, the
+agent's screenshots, drawings, clips, recordings and widget bundles — and it is
+the only thing that removes from the store, so a column that can hold an
+`attachment://` reference and is missing from that table means a leaked file.
+The one attachment kept elsewhere is a **visual image read**'s picture, which
+lives in the request's own workspace and goes with it (`storeActivityImage`).
 
 **Drawings (Excalidraw).** The third thing a Markdown *link* in a free-text
 field can point at, and the one meant to come **back**: a `.excalidraw` scene

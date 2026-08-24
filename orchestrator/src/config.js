@@ -41,8 +41,12 @@ export const config = {
   // Attachments the agent references in its messages are copied out of the
   // container into here as `{uuid}.{ext}` at signal time (attachments.js's
   // extractAttachments) and served to the renderer via the `attachment://`
-  // protocol. Global (not per-task) so they outlive a task's workspace, which
-  // Adopt/Merge destroy — the conversation that references them persists.
+  // protocol; what the human pastes or drops into a compose box lands here too,
+  // written by the app's own `save-attachment`. Global (not per-task) so they
+  // outlive a task's workspace, which Adopt/Merge destroy — the conversation
+  // that references them persists. What reclaims them is the moment nothing
+  // names them any more: a deleted request, a deleted pending comment, a chip
+  // taken back off a compose box (Orchestrator#reclaimAttachments).
   attachmentsDir: process.env.GREENHOUSE_ATTACHMENTS_DIR || path.join(homeDir, 'attachments'),
   // Per-project developer-local state that outlives any single task's
   // workspace (design/configuration.md §5 "Memory" / §7 Phase 1) — chiefly

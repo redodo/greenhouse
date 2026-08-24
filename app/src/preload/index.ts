@@ -128,10 +128,16 @@ const api = {
   suspendZoom: (on: boolean) => ipcRenderer.send('suspend-zoom', on),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
   listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
-  // Persist a human-attached regular file into the shared attachments store,
-  // returning its `attachment://file/<uuid>.<ext>` URL (see main's handler).
+  // Persist something the human attached into the shared attachments store,
+  // returning its `attachment://<bucket>/<uuid>.<ext>` URL — `img/` for a
+  // picture, `file/` for anything else (see main's handler).
   saveAttachment: (name: string, bytes: Uint8Array) =>
     ipcRenderer.invoke('save-attachment', name, bytes) as Promise<string>,
+  // Drop a stored attachment a compose box just removed from its strip. The
+  // orchestrator unlinks it only once no row names it, so this is safe to call
+  // for a url a saved draft still holds — that draft's own save reclaims it.
+  deleteAttachment: (url: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'deleteAttachment', { url }) as Promise<boolean>,
   // Read a text attachment back as a string, for the surfaces that render the
   // bytes rather than pointing an element at a URL. Which kinds those are, and
   // what each is opened by, is main's `read-attachment-text` handler.

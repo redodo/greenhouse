@@ -41,6 +41,109 @@ describe('splitAttachments', () => {
     expect(text).toBe('see [docs](https://example.com)');
     expect(attachments).toEqual([]);
   });
+
+  it('peels a stored screenshot off the same way an inline one comes off', () => {
+    const { text, attachments } = splitAttachments(
+      'look\n\n![screenshot](attachment://img/aa-1.png)',
+    );
+    expect(text).toBe('look');
+    expect(attachments).toEqual([{ url: 'attachment://img/aa-1.png' }]);
+  });
+});
+
+// A pasted screenshot used to ride in the message as a `data:image/...;base64,…`
+// URI, which put the picture in the row, in the `task:updated` that row rides on
+// and in every payload that carries it. It now goes into the shared attachments
+// store like a dropped file, and the message keeps the URL alone.
+describe('a pasted screenshot', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // jsdom implements neither createImageBitmap nor canvas, so stand both up far
+  // enough to watch the downscale-and-encode: a 3200×1800 paste, and what the
+  // canvas is asked to encode.
+  const stubCanvas = (): { drawImage: ReturnType<typeof vi.fn> } => {
+    const ctx = { drawImage: vi.fn() };
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 3200, height: 1800, close: (): void => {} })),
+    );
+    HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
+    HTMLCanvasElement.prototype.toBlob = function toBlob(cb, type): void {
+      const bytes = new TextEncoder().encode(`encoded ${this.width}x${this.height}`);
+      // Chromium's Blob has arrayBuffer(), which is how the encoder reads its
+      // bytes back; jsdom's has no such method, so hand over one that does.
+      cb({ type, arrayBuffer: async () => bytes.buffer } as unknown as Blob);
+    };
+    return ctx;
+  };
+
+  it('is saved into the store, and the message carries the URL alone', async () => {
+    stubCanvas();
+    const saveAttachment = vi.fn().mockResolvedValue('attachment://img/aa-1.png');
+    (window as unknown as { api: unknown }).api = { saveAttachment };
+
+    let compose: (text: string) => string = () => '';
+    function Box(): React.ReactElement {
+      const attach = useAttachments();
+      compose = attach.withAttachments;
+      return (
+        <>
+          <button
+            onClick={() => attach.addFiles([new File(['x'], 'shot.png', { type: 'image/png' })])}
+          >
+            paste
+          </button>
+          <AttachmentStrip attach={attach} onOpenDrawing={() => {}} />
+        </>
+      );
+    }
+    render(<Box />);
+    await userEvent.click(screen.getByRole('button', { name: 'paste' }));
+
+    const thumb = await screen.findByAltText('attached screenshot');
+    expect(thumb).toHaveAttribute('src', 'attachment://img/aa-1.png');
+    expect(compose('have a look')).toBe(
+      'have a look\n\n![screenshot](attachment://img/aa-1.png)\n',
+    );
+
+    // The bytes went to the store, downscaled to the 1600px cap and still a PNG,
+    // and nothing base64 reached the composed text.
+    const [name, bytes] = saveAttachment.mock.calls[0];
+    expect(name).toBe('screenshot.png');
+    expect(new TextDecoder().decode(bytes)).toBe('encoded 1600x900');
+    expect(compose('have a look')).not.toContain('base64');
+  });
+
+  it('releases the stored file when the chip comes back off the strip', async () => {
+    stubCanvas();
+    const saveAttachment = vi.fn().mockResolvedValue('attachment://img/aa-1.png');
+    const deleteAttachment = vi.fn().mockResolvedValue(true);
+    (window as unknown as { api: unknown }).api = { saveAttachment, deleteAttachment };
+
+    function Box(): React.ReactElement {
+      const attach = useAttachments();
+      return (
+        <>
+          <button
+            onClick={() => attach.addFiles([new File(['x'], 'shot.png', { type: 'image/png' })])}
+          >
+            paste
+          </button>
+          <AttachmentStrip attach={attach} onOpenDrawing={() => {}} />
+        </>
+      );
+    }
+    render(<Box />);
+    await userEvent.click(screen.getByRole('button', { name: 'paste' }));
+    await screen.findByAltText('attached screenshot');
+
+    await userEvent.click(screen.getByTitle('Remove attachment'));
+    expect(deleteAttachment).toHaveBeenCalledWith('attachment://img/aa-1.png');
+    expect(screen.queryByAltText('attached screenshot')).toBeNull();
+  });
 });
 
 // A file too big to attach used to say so in a `window.alert`, modal over the

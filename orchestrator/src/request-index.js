@@ -30,12 +30,13 @@ const SUMMARY_CHARS = 2000;
 // failed — "we tried that and dropped it" is context too, and `status` says so.
 const EXCLUDED_LIFECYCLES = new Set(['DRAFT']);
 
-// Free text in the DB carries attachments inline (mcp-contract.md §7): a human's
-// pasted screenshot is a `data:` URI, an agent's is an `attachment://` URL, and a
-// linked doc is a `repo-file://` one. All three are megabytes of noise to a
-// reader that only wants the words, and the first would blow the snapshot up on
-// its own — the request texts of this repo's own 220 requests are 5.5 MB, nearly
-// all of it base64. Collapse each to a short marker.
+// Free text in the DB references attachments (mcp-contract.md §7): a screenshot
+// or a file is an `attachment://` URL, a linked doc a `repo-file://` one, and a
+// screenshot pasted before those went into the store an inline `data:` URI. All
+// of them are noise to a reader that only wants the words, and the last would
+// blow the snapshot up on its own — the request texts of this repo's own 220
+// requests were 5.5 MB, nearly all of it base64. Collapse each to a short
+// marker.
 export function stripAttachments(text) {
   return String(text || '')
     .replace(/!\[[^\]]*\]\(\s*(?:data:|attachment:|repo-file:)[^)]*\)/gi, '[image]')

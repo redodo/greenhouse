@@ -795,6 +795,7 @@ declare global {
       pickDirectory(): Promise<string | null>;
       listDirs(partial: string): Promise<string[]>;
       saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
+      deleteAttachment(url: string): Promise<boolean>;
       readAttachmentText(url: string): Promise<string>;
       showInFolder(file: string): Promise<boolean>;
       // The project's repo (its git root) in the OS file manager. Rejects with
