@@ -2,6 +2,41 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
+// Vitest's jsdom environment builds a jsdom and copies that window's keys onto
+// globalThis, but its `getWindowKeys` keeps a key Node itself already declares
+// only when that key is in Vitest's own hardcoded list of DOM interfaces, and
+// `localStorage`/`sessionStorage` are in no version of that list (checked in
+// 2.1.9, 3.2.7 and 4.1.11) because until recently no Node declared them. Node 26
+// declares both, unflagged: `localStorage` as a getter answering `undefined`
+// with a warning unless the process was started with `--localstorage-file`, and
+// `sessionStorage` as a Storage of its own that lives for the whole *process*,
+// so it outlives the jsdom of the file that wrote to it and is shared with every
+// file after that one in the same worker. jsdom's own storage stays behind
+// either way, and the renderer reads storage on ordinary paths rather than only
+// in tests that opt into it (App.tsx's sidebar width and folded sections, each
+// review's collapsed files, a sheet's width, a composer draft), so under Node 26
+// <App> threw on mount and took 186 tests across 38 files with it, on a commit
+// whose suite was green under Node 22.
+//
+// So do the copy the environment skipped, from the jsdom instance it publishes
+// as `globalThis.jsdom`. That storage is per test file (a fresh jsdom per file,
+// cleared by the `localStorage.clear()` in the cases that write), and it is the
+// same object every green run under Node 22 has been using. It goes on as a
+// plain writable property, so `vi.stubGlobal` and the environment's own teardown
+// still work over it, and defining over Node's getter rather than reading it
+// keeps that getter's ExperimentalWarning (once per worker, 39 lines of a full
+// run) out of the suite's output.
+const jsdomWindow = (globalThis as { jsdom?: { window: Window } }).jsdom?.window;
+if (jsdomWindow) {
+  for (const key of ['localStorage', 'sessionStorage'] as const) {
+    Object.defineProperty(globalThis, key, {
+      value: jsdomWindow[key],
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+
 // jsdom implements no layout, so it has no scrollIntoView at all — a component
 // that scrolls something into view (a file sheet opened at a line, a chat
 // scrolling to its newest turn) would throw on mount rather than fail an

@@ -193,6 +193,20 @@ Keep it green — it is the only thing that catches a fixture that has drifted f
 its type, in a test or in a harness. (Four screenshot scripts had been failing for
 weeks on a harness still stubbing `lspQuery` with the pre-`status` LSP shape.)
 
+`setup.ts` stands in for the browser parts jsdom leaves out (`scrollIntoView`,
+`PointerEvent`, `Element.animate`, a canvas context), and for one part jsdom
+implements perfectly well: **web storage**. Vitest's jsdom environment copies the
+jsdom window's keys onto the global and keeps a key Node declares itself only
+when the key is in Vitest's own list of DOM interfaces, where storage has never
+appeared. Node 26 declares both, unflagged: `localStorage` reads as `undefined`
+unless the process was started with `--localstorage-file`, and `sessionStorage`
+is a store of Node's own that lives for the whole process. So the renderer's bare
+`localStorage.getItem` reached Node's `undefined` and every test mounting `<App>`
+threw during mount: 186 failures across 38 files under Node 26, on a commit whose
+suite was green under Node 22. `setup.ts` now does that copy itself, and
+`src/renderer/test/environment.test.ts` says so by name if jsdom's storage ever
+stops arriving.
+
 ## Screenshotting the app (headless)
 
 ```sh
