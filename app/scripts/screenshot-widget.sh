@@ -13,6 +13,8 @@
 #   GH_WIDGET_HOME=/path       reuse a seeded home instead of making one
 #   GH_WIDGET_MODE=clarify     capture the widget under a clarifying question
 #                              instead of under a submission
+#   GH_WIDGET_THEME=light      capture in light mode (default: dark, which is
+#                              where a review artifact usually lands)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
@@ -26,7 +28,8 @@ if [ -n "${GH_WIDGET_HOME:-}" ]; then
   WIDGET_HOME="$GH_WIDGET_HOME"
 else
   WIDGET_HOME="$(mktemp -d /tmp/gh-widget-home.XXXXXX)"
-  node scripts/screenshot-widget-seed.mjs "$WIDGET_HOME" "${GH_WIDGET_MODE:-submission}" >/dev/null
+  node scripts/screenshot-widget-seed.mjs "$WIDGET_HOME" "${GH_WIDGET_MODE:-submission}" \
+    "${GH_WIDGET_THEME:-dark}" >/dev/null
 fi
 
 harness_setup screenshot-widget 1280x900

@@ -309,7 +309,8 @@ export function readActivityImage(id, workspaceDirs) {
 // Both syntaxes can carry a file that has to be copied out of the container,
 // which is why they share that one helper; what differs is which targets each
 // accepts and what a *non*-copy-out target means there — the image pass takes
-// images, clips and terminal recordings, the link pass takes drawings, clips and
+// images, clips, terminal recordings and widget bundles, the link pass takes
+// drawings, clips and
 // recordings (copied out) plus
 // `.md` docs, which are deliberately NOT copied out but rewritten to a live
 // `repo-file://` reference. The image pass runs first because the link pass
@@ -320,6 +321,12 @@ export function extractAttachments(text, ctx) {
     text = text.replace(MD_IMAGE_RE, (match, prefix, rawSrc, suffix) => {
       const src = rawSrc.replace(/^<|>$/g, '').trim();
       if (!src || isPassthroughSrc(src)) return match;
+      // A widget bundle, the one kind named by a scheme rather than by an
+      // extension, and the one whose src is not a bare path (see WIDGET_REF_RE).
+      if (WIDGET_REF_RE.test(src)) {
+        const w = storeWidgetRef(src, ctx);
+        return w.url ? `${prefix}${w.url}${suffix}` : `(attachment error: ${w.error})`;
+      }
       // An audio/video clip written in the image form — copied out the same way,
       // into its own bucket (see MEDIA_SRC_RE); the alt text stays the caption.
       // A recording and a clip are both players rather than pictures, told apart
@@ -398,10 +405,18 @@ export function extractPoster(value, ctx) {
   return r.url || value;
 }
 
-// A **widget bundle** (design/widget-demos-spike.md): one self-contained HTML
-// file the agent built, framed inside the comment itself instead of launched.
-// `serve_widget`'s `bundle` is a bare path like the poster above, so it's
-// extracted the same way — the difference is the bucket and the ceiling.
+// A **widget bundle** (design/widget-attachment-spike.md): one self-contained
+// HTML file the agent built, framed inside the comment itself instead of
+// launched, and written where every other artifact is written — as a Markdown
+// image, mid-sentence, with prose free to follow it:
+//
+//   ![Sound palette](widget:/tmp/bundle.html?height=380)
+//
+// It is the one kind whose **scheme the agent writes**. Every other kind is told
+// apart by its extension, but `.html` is a general type in a way `.excalidraw`
+// and `.cast` are not, so the reference has to say which of the things that
+// could take an HTML file this is. The word is the same one the bucket uses, so
+// what the agent writes and what Greenhouse stores name the same kind.
 //
 // Its own bucket because a widget is the one attachment that gets *executed*:
 // the renderer serves it over a separate `widget:` scheme (app/src/main), with
@@ -410,15 +425,74 @@ export function extractPoster(value, ctx) {
 // attachment gets — a bundle is parsed and run on render, not streamed on
 // demand, and the biggest real demo measured for the spike was 446 KB.
 //
-// Unlike the poster, a failure here is *not* silently kept: the value would be
-// a container path that means nothing host-side, so it returns null and
-// insertWidget drops the row (the reply's own text still lands).
+// The **height** survives the rewrite as a query on the stored URL, because that
+// is the only channel it has: a widget is a reference in a message body with no
+// row of its own to carry a number, and the frame cannot measure its content (a
+// sandboxed opaque-origin document exposes no size, and its one channel out,
+// postMessage, is deliberately not listened for). It is clamped here rather than
+// trusted, so the renderer can read the stored URL at face value: the frame
+// lives in a conversation card, and a widget that asked for 4000px would turn
+// the timeline into a scroll trap.
 const WIDGET_MAX_BYTES = 2 * 1024 * 1024;
 const WIDGET_OPTS = { bucket: 'widget', kind: 'widget bundle', maxBytes: WIDGET_MAX_BYTES };
-export function extractWidget(value, ctx) {
-  if (!value || !ctx.container || isPassthroughSrc(value)) return null;
-  const r = storeContainerFile(String(value).trim(), ctx, WIDGET_OPTS);
-  return r.url || null;
+export const WIDGET_REF_RE = /^widget:/i;
+export const WIDGET_HEIGHT_MIN = 180;
+export const WIDGET_HEIGHT_MAX = 420;
+export const WIDGET_HEIGHT_DEFAULT = 300;
+
+/**
+ * `widget:<path>[?height=N]` → the container path and the height it asked for,
+ * or null for a src that will not parse.
+ *
+ * Parsed as the URI it is rather than by cutting the string at the first `?`, so
+ * one spelling means one thing: `widget:/tmp/x.html` and the empty-authority
+ * `widget:///tmp/x.html` are both the path `/tmp/x.html`, while
+ * `widget://tmp/x.html` really means the host `tmp`, and the in-container
+ * validator refuses that with a hint before it ever reaches here. A parser also
+ * gets the two details string-cutting gets wrong: a `#fragment` stays out of the
+ * filename, and a percent-escape decodes.
+ */
+function parseWidgetRef(src) {
+  let u;
+  try {
+    u = new URL(String(src));
+  } catch {
+    return null;
+  }
+  let file = u.pathname;
+  try {
+    file = decodeURIComponent(file);
+  } catch {
+    /* a malformed escape: keep the raw path, which then fails the copy-out */
+  }
+  return { file, host: u.host, height: u.searchParams.get('height') };
+}
+
+/**
+ * The frame height a reference asked for, in the range a card can give it.
+ * An absent or empty `?height=` is not a height of zero: `Number('')` is 0, so
+ * the emptiness has to be caught before the number is, or a reference that said
+ * nothing would come out clamped to the minimum instead of the default.
+ */
+export function widgetHeight(asked) {
+  const n = Number(String(asked ?? '').trim() || NaN);
+  return Number.isFinite(n)
+    ? Math.min(WIDGET_HEIGHT_MAX, Math.max(WIDGET_HEIGHT_MIN, Math.round(n)))
+    : WIDGET_HEIGHT_DEFAULT;
+}
+
+// Copy one referenced bundle out, answering in storeContainerFile's own shape:
+// { url } is the stored URL with the clamped height already on it, { error } is
+// a short reason the caller renders the way it renders every other kind's.
+function storeWidgetRef(src, ctx) {
+  const ref = parseWidgetRef(src);
+  // Both of these are refused in-container long before the signal is written
+  // (checkContainerWidgetFile); this is the belt to that, so a reference from an
+  // older or hand-written signal reports rather than reaching podman cp with a
+  // path it invented.
+  if (!ref || ref.host) return { error: `not a usable widget reference "${src}"` };
+  const r = storeContainerFile(ref.file, ctx, WIDGET_OPTS);
+  return r.url ? { url: `${r.url}?height=${widgetHeight(ref.height)}` } : r;
 }
 
 // The mirror image of resolveAttachments above, for the other direction: a

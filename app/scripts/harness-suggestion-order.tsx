@@ -88,7 +88,6 @@ function Reply(): React.ReactElement {
       msg={REPLY}
       threads={[]}
       previews={[]}
-      widgets={[]}
       suggestions={suggestionsFor(REPLY, SUGGESTIONS)}
       taskId="t1"
       readOnly={false}

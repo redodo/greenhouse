@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the font-picker widget (scripts/widget-font-picker.tsx) into ONE
-# self-contained .html file, the shape `serve_widget` wants: inline CSS, inline
+# self-contained .html file, the shape a widget attachment wants: inline CSS, inline
 # fonts, inline JS, no external request of any kind, since a widget frame in the
 # review is sandboxed with no network.
 #

@@ -1,6 +1,6 @@
 // The playable font setting: one self-contained page, built by
 // scripts/build-widget-font-picker.sh and attached to a review with the
-// `serve_widget` MCP tool, where it is framed inside the conversation at about
+// a `widget:` Markdown attachment, where it is framed inside the conversation at about
 // 828x420.
 //
 // It mounts the REAL control (FontField.tsx) under the app's real stylesheet,

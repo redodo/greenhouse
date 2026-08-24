@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Capture any built widget bundle at the exact size a `serve_widget` frame gives
+# Capture any built widget bundle at the exact size a widget frame gives
 # it in the review — 828 CSS px across, and whatever height the tool was asked
 # for. Nothing else shows what the human will see: a widget lays itself out for
 # that box, and a page opened at any other size is a different layout.

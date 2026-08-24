@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Capture the project-count placement widget (scripts/build-widget-project-counts.sh)
-# at the size a `serve_widget` frame gives it. Mechanism is shared with every
+# at the size a widget frame gives it. Mechanism is shared with every
 # other widget here — see scripts/screenshot-widget-bundle.sh.
 #
 # Usage: scripts/screenshot-project-counts-widget.sh [out.png] [height] [light|dark] [click-selector] [query]

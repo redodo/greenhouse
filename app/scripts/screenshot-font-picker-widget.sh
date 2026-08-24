@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Capture the font-picker widget (scripts/build-widget-font-picker.sh) at the size
-# a `serve_widget` frame gives it. The mechanism is shared with every other widget
+# a widget frame gives it. The mechanism is shared with every other widget
 # in this repo, see scripts/screenshot-widget-bundle.sh; the settle time is this
 # widget's own (its font detection sweep, then the faces painting).
 #

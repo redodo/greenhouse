@@ -1,6 +1,6 @@
 // The tuning widget for the live-activity connector's generated line — one
 // self-contained page, built by scripts/build-widget-connector.sh and attached to
-// a review with the `serve_widget` MCP tool, where it is framed inside the
+// a review as a `widget:` Markdown attachment, where it is framed inside the
 // conversation at about 828×420.
 //
 // It exists so the numbers in connector-path.ts's TUNING can be argued about by

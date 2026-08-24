@@ -61,7 +61,6 @@ for (const ev of [
   'preview:launched',
   'preview:stopped',
   'live_revision:status',
-  'widget:added',
   'task_suggestion:added',
   'task_suggestion:updated',
   'checks:updated',

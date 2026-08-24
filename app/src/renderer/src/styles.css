@@ -9523,20 +9523,23 @@ code {
   color: var(--text);
 }
 
-/* A widget demo (design/widget-demos-spike.md): a self-contained HTML bundle
-   framed in the card itself, so unlike a preview there is no poster and no
-   launch overlay — the demo is just there. Full card width (a widget gets the
-   card's body width, which is the number the agent is told to lay out for),
-   with the head strip doing double duty: it says why this one has no Launch
-   button, and it keeps the frame visibly framed, so a bundle can't quietly
-   pass itself off as part of the app. */
-.widget-strip {
+/* A widget demo (design/widget-demos-spike.md, and
+   design/widget-attachment-spike.md for why it sits inline): a self-contained
+   HTML bundle framed where the agent wrote it in the message, so unlike a
+   preview there is no poster and no launch overlay — the demo is just there.
+   Full body width (a widget gets the card's body width, which is the number the
+   agent is told to lay out for), with the head strip doing double duty: it says
+   why this one has no Launch button, and it keeps the frame visibly framed, so
+   a bundle can't quietly pass itself off as part of the app.
+
+   Spans laid out as blocks, like a terminal recording's player and for the same
+   reason: a widget is portalled into a placeholder inside a Markdown paragraph,
+   where only inline elements belong. */
+.widget-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 0 12px;
-}
-.widget-card {
+  width: 100%;
+  margin: 8px 0;
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;

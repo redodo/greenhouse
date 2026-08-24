@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { storeInlineImages } from './attachments.js';
+import { storeInlineImages, WIDGET_HEIGHT_DEFAULT } from './attachments.js';
 
 // Schema is the skeleton subset of design/orchestrator.md §2 plus a few columns
 // used by the signal handlers (head_commit, pending_payload) and a signal audit
@@ -196,24 +196,6 @@ CREATE TABLE IF NOT EXISTS preview (
   created_at  INTEGER NOT NULL
 );
 
--- Widget demos (design/widget-demos-spike.md): the live preview's small
--- sibling. Instead of a command to re-run, the agent hands over one
--- self-contained HTML bundle, copied out of the container into the attachments
--- store like a screenshot — so there is nothing to launch, nothing to thaw, and
--- it still works after Adopt/Merge has destroyed the container. url is the
--- stored bundle (attachment://widget/<uuid>.html); the renderer frames it over
--- its own widget: scheme. turn_id links the submission it belongs to, exactly
--- as a preview's does.
-CREATE TABLE IF NOT EXISTS widget (
-  id          TEXT PRIMARY KEY,
-  task_id     TEXT NOT NULL,
-  turn_id     TEXT,                 -- the turn that advertised it (submission card)
-  label       TEXT NOT NULL,        -- name shown on the card
-  url         TEXT NOT NULL,        -- attachment://widget/<uuid>.html
-  height      INTEGER NOT NULL,     -- frame height in CSS px, clamped host-side
-  created_at  INTEGER NOT NULL
-);
-
 -- CI checks (design/orchestrator.md §12): one row per check defined in the
 -- repo's .greenhouse/checks.yaml, holding the LATEST run of that check for the
 -- task. A run replaces the task's prior rows wholesale (runTaskChecks deletes
@@ -269,7 +251,6 @@ CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_widget_task ON widget(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_suggestion_task ON task_suggestion(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_suggestion_created_task ON task_suggestion(created_task_id);
 CREATE INDEX IF NOT EXISTS idx_check_run_task ON check_run(task_id, created_at);
@@ -600,6 +581,46 @@ function migrateInlineScreenshots(db, attachmentsDir) {
   }
 }
 
+// A widget demo used to be a `widget` row of its own, advertised by a
+// `serve_widget` tool call and rendered in a strip under the message whose turn
+// produced it. It is now a reference in that message's own body, written by the
+// agent the way every other artifact is (design/widget-attachment-spike.md) —
+// which means the row has somewhere to go rather than something to lose: append
+// its Markdown image to the message it was already rendering under, and it keeps
+// rendering, from the same stored bundle, at the same height.
+//
+// The label becomes the alt text and the clamped height becomes the query the
+// new form carries, so nothing is dropped. A row whose message cannot be found
+// (a turn whose message was deleted) is left for the DROP below rather than
+// invented a home for; its bundle is then reclaimed the next time anything
+// asks, which is the same fate as any other unreferenced file.
+//
+// Runs before the DROP, and both are idempotent: after the first launch there is
+// no table to read.
+function migrateWidgetRowsIntoMessages(db) {
+  const hasTable = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='widget'`)
+    .get();
+  if (!hasTable) return;
+  const rows = db.prepare(`SELECT * FROM widget ORDER BY created_at`).all();
+  const findMessage = db.prepare(
+    `SELECT id, body FROM message
+      WHERE task_id=? AND turn_id=? AND kind IN ('submission','questions')
+      ORDER BY created_at LIMIT 1`,
+  );
+  const write = db.prepare(`UPDATE message SET body=? WHERE id=?`);
+  for (const w of rows) {
+    if (!w.turn_id || !w.url) continue;
+    const msg = findMessage.get(w.task_id, w.turn_id);
+    // Already carried over (a re-run against a restored backup), or nowhere to
+    // put it.
+    if (!msg || String(msg.body || '').includes(w.url)) continue;
+    const alt = String(w.label || 'Widget').replace(/[[\]]/g, '');
+    const ref = `![${alt}](${w.url}?height=${w.height || WIDGET_HEIGHT_DEFAULT})`;
+    write.run(`${String(msg.body || '').replace(/\s+$/, '')}\n\n${ref}\n`, msg.id);
+  }
+}
+
 export function openDb(dbPath, { hostPortBlockSize = 11, attachmentsDir = null } = {}) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -611,6 +632,11 @@ export function openDb(dbPath, { hostPortBlockSize = 11, attachmentsDir = null }
   migrateProjectOrder(db);
   migrateHostPorts(db, hostPortBlockSize);
   migrateInlineScreenshots(db, attachmentsDir);
+  // A widget is a Markdown attachment now, not a row: carry any row a
+  // pre-existing DB still has into the message it was rendering under, then drop
+  // the table it lived in.
+  migrateWidgetRowsIntoMessages(db);
+  db.exec('DROP TABLE IF EXISTS widget;');
   // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
   // request.created) was ripped out as unused — drop any table a
   // pre-existing DB already created for it.

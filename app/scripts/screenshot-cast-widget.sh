@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Capture the terminal-recording widget (scripts/build-cast-widget.sh) at the
-# size a `serve_widget` frame gives it. The mechanism is shared with every other
+# size a widget frame gives it. The mechanism is shared with every other
 # widget in this repo — see scripts/screenshot-widget-bundle.sh; the settle time
 # is this widget's own (parsing the embedded recording and drawing its last
 # frame).

@@ -12,6 +12,7 @@ import { IMAGE_EXT, peekImageFile, readImageFile, type ImageFileSource } from '.
 import { isSuggestionFence, suggestionHtml, type SuggestionBase } from './suggestion';
 import { drawingChipHtml, isDrawingUrl, useDrawingModal, useDrawingPeek } from './drawing';
 import CastPlayer, { CAST_PLACEHOLDER, useCastMounts } from './CastPlayer';
+import { WidgetCard, WIDGET_PLACEHOLDER, useWidgetMounts } from './WidgetCard';
 
 // What the render pass below takes: `anyExt` widens which links are openable (a
 // doc's own body, see AppRenderer.link), `refs` are the resolved request
@@ -137,6 +138,27 @@ function castHtml(src: string, label: string): string {
   return (
     `<span class="${CAST_PLACEHOLDER}" data-cast="${e(src)}"` +
     (label ? ` data-cast-label="${e(label)}"` : '') +
+    `></span>`
+  );
+}
+
+// --- widget bundles ---------------------------------------------------------
+// A widget demo (design/widget-attachment-spike.md): the agent wrote
+// `![Sound palette](widget:/tmp/bundle.html?height=380)` in its reply and the
+// orchestrator copied the bundle out into
+// `attachment://widget/<uuid>.html?height=380`. Like a recording it is neither
+// an image nor an element the browser knows how to make from a URL — it is a
+// sandboxed frame over a scheme of its own — so it takes the same shape: an
+// empty placeholder here, and a real `WidgetCard` portalled into it by the
+// component below (useWidgetMounts). The alt text becomes the card's label, and
+// the height rides in the URL's query, which the card reads and clamps.
+const WIDGET_HREF = /^attachment:\/\/widget\/[^/?#]+\.html(\?[^#]*)?$/i;
+
+function widgetHtml(src: string, label: string): string {
+  const e = escapeHtml;
+  return (
+    `<span class="${WIDGET_PLACEHOLDER}" data-widget="${e(src)}"` +
+    (label ? ` data-widget-label="${e(label)}"` : '') +
     `></span>`
   );
 }
@@ -395,6 +417,10 @@ class AppRenderer extends Renderer {
     // A terminal recording, likewise: a player rather than an image, and the alt
     // text names it.
     if (CAST_HREF.test(href)) return castHtml(href, text);
+    // A widget bundle: a sandboxed frame rather than an image, framed where it
+    // was written. Claimed before the attachment branch, which would take it and
+    // render a broken <img>.
+    if (WIDGET_HREF.test(href)) return widgetHtml(href, text);
     if (images && DOC_IMAGE_HREF.test(href)) return docImageHtml(href, text, images);
     if (/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(href) || href.startsWith('attachment://'))
       return imgHtml(href, text);
@@ -645,6 +671,8 @@ export function Markdown({
     [source, anyExt, refs, suggestBase, images],
   );
   const casts = useCastMounts(bodyRef, html);
+  // The widget frames this text rendered, portalled the same way (WidgetCard).
+  const widgets = useWidgetMounts(bodyRef, html);
   return (
     <>
       <div
@@ -704,6 +732,9 @@ export function Markdown({
       />
       {casts.map((m, i) =>
         createPortal(<CastPlayer url={m.url} label={m.label} />, m.el, `${i}:${m.url}`),
+      )}
+      {widgets.map((m, i) =>
+        createPortal(<WidgetCard url={m.url} label={m.label} />, m.el, `${i}:${m.url}`),
       )}
       {peek.card}
       {drawPeek.card}

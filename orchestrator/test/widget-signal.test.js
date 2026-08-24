@@ -1,8 +1,9 @@
-// The wiring between a `serve_widget` signal and the row the review renders
-// (design/widget-demos-spike.md §9): applySignal has to know the attachment
-// rides in `bundle` (ATTACHMENT_FIELDS) and that it is copied out as a *widget*
-// rather than as a screenshot. Get either wrong and nothing throws — the row is
-// quietly dropped and the human sees a reply with no demo under it.
+// The wiring between a widget reference in an agent's reply and the message the
+// review renders (design/widget-attachment-spike.md): applySignal has to copy
+// the bundle out of the container as a *widget* rather than as a screenshot, and
+// leave the reply's own text alone around it. Get either wrong and nothing
+// throws — the human just reads a reply with a broken image in it, or with the
+// raw path where the demo should be.
 //
 // Its own file because the module mock below has to be installed before
 // attachments.js is imported for the first time, and node:test gives each file
@@ -17,12 +18,7 @@ import path from 'node:path';
 
 const BUNDLE = '<!doctype html><body><script>document.title="hi"</script>';
 
-// End to end over the seam that would otherwise fail silently: applySignal has
-// to know that serve_widget's attachment rides in `bundle` (ATTACHMENT_FIELDS)
-// and that it is copied out as a *widget*, not as a screenshot. Get either
-// wrong and nothing throws — the row is just quietly dropped and the human sees
-// a reply with no demo under it.
-test('a serve_widget signal becomes a stored bundle and a widget row', async (t) => {
+test('a widget reference in a reply becomes a stored bundle framed in place', async (t) => {
   const real = await import('node:child_process');
   const copied = [];
   // Intercept only `podman cp` (attachments.js's copy-out); everything else —
@@ -59,16 +55,29 @@ test('a serve_widget signal becomes a stored bundle and a widget row', async (t)
          path.join(home, 'tasks', 'wsig0001'), t0, t0);
 
   orch.applySignal('wsig0001', {
-    type: 'serve_widget',
+    type: 'submit_for_review',
     seq: 1,
-    payload: { label: 'Sound palette', bundle: '/tmp/widget.html', height: 900 },
+    payload: {
+      base_branch: 'main',
+      reason: 'initial',
+      // The whole point of the form: a widget mid-sentence, with prose after it.
+      reply: 'Try it: ![Sound palette](widget:/tmp/widget.html?height=900) and note the third row.',
+    },
   });
 
   assert.deepEqual(copied, ['gh-task-wsig0001:/tmp/widget.html']);
-  const [widget] = orch.listWidgets('wsig0001');
-  assert.equal(widget.label, 'Sound palette');
-  assert.match(widget.url, /^attachment:\/\/widget\/[0-9a-f-]+\.html$/);
-  assert.equal(widget.height, 420); // clamped
-  assert.equal(fs.readFileSync(path.join(home, 'attachments', path.basename(widget.url)), 'utf8'), BUNDLE);
+  const msg = orch.db
+    .prepare(`SELECT body FROM message WHERE task_id=? AND kind='submission'`)
+    .get('wsig0001');
+  const m = /!\[Sound palette\]\((attachment:\/\/widget\/[0-9a-f-]+\.html\?height=\d+)\)/.exec(msg.body);
+  assert.ok(m, `no widget reference in ${JSON.stringify(msg.body)}`);
+  // Clamped host-side, so the renderer can read the stored URL at face value.
+  assert.match(m[1], /\?height=420$/);
+  // The words around it survive: this is a reference in a sentence, not a card.
+  assert.match(msg.body, /^Try it: /);
+  assert.match(msg.body, / and note the third row\.$/);
+
+  const name = path.basename(m[1].split('?')[0]);
+  assert.equal(fs.readFileSync(path.join(home, 'attachments', name), 'utf8'), BUNDLE);
   fs.rmSync(home, { recursive: true, force: true });
 });

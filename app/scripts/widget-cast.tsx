@@ -1,5 +1,5 @@
 // The terminal-recording widget — one self-contained page, built by
-// scripts/build-cast-widget.sh and attached to a review with `serve_widget`,
+// scripts/build-cast-widget.sh and attached to a review as a `widget:` attachment,
 // where it is framed inside the conversation at about 828×420.
 //
 // It exists so the player can be *used* in the review rather than described:

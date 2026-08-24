@@ -1,10 +1,13 @@
-// Widget demos (design/widget-demos-spike.md), both legs: the in-container
-// pre-validation of a bundle reference, and the host-side copy-out that turns
-// it into an `attachment://widget/` URL the review frames inline.
+// Widget demos (design/widget-demos-spike.md, and design/widget-attachment-spike.md
+// for why they are a Markdown attachment rather than a tool call), both legs:
+// the in-container pre-validation of a bundle reference, and the host-side
+// copy-out that turns it into an `attachment://widget/` URL the review frames
+// where the agent wrote it.
 //
 // A widget is the one attachment that gets *executed* rather than displayed, so
-// what's checked here is mostly the narrowing: one `.html` file, its own bucket,
-// its own (smaller) ceiling, and a height the host clamps rather than trusts.
+// what's checked here is mostly the narrowing: one `.html` file behind a scheme
+// the agent writes, its own bucket, its own (smaller) ceiling, and a height the
+// host clamps rather than trusts.
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 import { test, before, after } from 'node:test';
@@ -13,8 +16,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { extractWidget } from '../src/attachments.js';
-import { Orchestrator } from '../src/orchestrator.js';
+import { extractAttachments, widgetHeight } from '../src/attachments.js';
 
 const SRC = new URL('../sandbox/mcp-server/server.js', import.meta.url).pathname;
 let root;
@@ -54,72 +56,158 @@ function rpc(method, params) {
 }
 
 const callTool = (name, args) => rpc('tools/call', { name, arguments: args });
+const submit = (reply) =>
+  callTool('submit_for_review', { base_branch: 'main', reason: 'initial', reply });
 const BUNDLE = '<!doctype html><body><script>document.title="hi"</script>';
 
-test('a self-contained bundle validates, wherever it sits in the container', async () => {
+test('a bundle attached mid-sentence validates, wherever it sits in the container', async () => {
   fs.rmSync(signalFile(), { force: true });
   const bundle = path.join(root, 'widget.html');
   fs.writeFileSync(bundle, BUNDLE);
 
-  const ok = await callTool('serve_widget', { label: 'Sound palette', bundle, height: 260 });
+  // The whole point of the form: prose, then the demo, then more prose.
+  const reply = `Try it: ![Sound palette](widget:${bundle}?height=380) and note the third row.`;
+  const ok = await submit(reply);
   assert.ok(!ok.error, ok.error && ok.error.message);
-  // Non-terminal: the turn keeps going, like serve_preview.
-  assert.equal(JSON.parse(ok.result.content[0].text).end_turn, undefined);
 
+  // The reference travels in the reply itself — there is no widget signal, and
+  // no field of its own for it to ride in.
   const signal = JSON.parse(fs.readFileSync(signalFile(), 'utf8').trim().split('\n').pop());
-  assert.equal(signal.type, 'serve_widget');
-  assert.equal(signal.payload.bundle, bundle);
+  assert.equal(signal.type, 'submit_for_review');
+  assert.equal(signal.payload.reply, reply);
+
+  // The height is optional, and the empty-authority spelling names the same
+  // file: `widget:/tmp/x.html` and `widget:///tmp/x.html` both parse to the path
+  // `/tmp/x.html`, exactly as `file:` does.
+  assert.ok(!(await submit(`![P](widget:${bundle})`)).error);
+  assert.ok(!(await submit(`![P](widget://${bundle})`)).error);
+  assert.ok(!(await submit(`![P](widget:${bundle}?height=)`)).error);
 });
 
-test('the mistakes this tool invites are refused in-turn, and named', async () => {
+// The reference is parsed as the URI it is, not by cutting the string at the
+// first `?`, which is what keeps one spelling meaning one thing. The case worth
+// a test is the one a URI parser and a naive split disagree about.
+test('a reference with an authority is refused, not quietly re-read as a path', async () => {
+  const bundle = path.join(root, 'widget.html');
+  fs.writeFileSync(bundle, BUNDLE);
+
+  // `widget://tmp/widget.html` really means the host `tmp` and the path
+  // `/widget.html`. Guessing that the agent meant `/tmp/widget.html` would make
+  // `widget://` a spelling with two meanings, so it says what is wrong instead.
+  const authority = await submit('![P](widget://tmp/widget.html)');
+  assert.match(authority.error.message, /reads "tmp" as a host name/);
+  assert.match(authority.error.message, /widget:\/tmp\/widget\.html/); // the fix, spelled out
+
+  // A `#fragment` belongs to the reference, not to the filename: cutting the
+  // string would look for a file called `widget.html#frag`.
+  const frag = await submit(`![P](widget:${bundle}#frag)`);
+  assert.ok(!frag.error, frag.error && frag.error.message);
+});
+
+test('the mistakes this form invites are refused in-turn, and named', async () => {
   const bundle = path.join(root, 'widget.html');
 
-  const missing = await callTool('serve_widget', { label: 'x', bundle: path.join(root, 'gone.html') });
+  const missing = await submit(`![P](widget:${path.join(root, 'gone.html')})`);
   assert.match(missing.error.message, /widget bundle not found/);
 
-  const relative = await callTool('serve_widget', { label: 'x', bundle: 'dist/widget.html' });
+  const relative = await submit('![P](widget:dist/widget.html)');
   assert.match(relative.error.message, /must be absolute/);
 
   // The two shapes a build actually produces: a directory, and a bare JS bundle.
   // Neither can be framed on its own, and the error says what to do instead.
-  const dir = await callTool('serve_widget', { label: 'x', bundle: path.join(root, 'dist') });
+  const dir = await submit(`![P](widget:${path.join(root, 'dist')})`);
   assert.match(dir.error.message, /single \.html file/);
-  const js = await callTool('serve_widget', { label: 'x', bundle: path.join(root, 'widget.bundle.js') });
+  const js = await submit(`![P](widget:${path.join(root, 'widget.bundle.js')})`);
   assert.match(js.error.message, /single \.html file/);
 
-  const url = await callTool('serve_widget', { label: 'x', bundle: 'https://example.com/widget.html' });
-  assert.match(url.error.message, /is a URL, not a path/);
+  // A height that is not a number, rather than one out of range: the range is
+  // the host's to clamp, but "tall" can only be a mistake.
+  const height = await submit(`![P](widget:${bundle}?height=tall)`);
+  assert.match(height.error.message, /not a number of CSS pixels/);
 
-  const unlabelled = await callTool('serve_widget', { bundle });
-  assert.match(unlabelled.error.message, /`label` is required/);
+  // Written as a *link*, which would otherwise pass every check and reach the
+  // human as literal Markdown source — worse than an error.
+  const asLink = await submit(`[P](widget:${bundle})`);
+  assert.match(asLink.error.message, /shown rather than handed over/);
+});
+
+// The guess the mechanism invites now that the scheme is required: writing the
+// bundle as a plain image, the way every other artifact is written. It cannot
+// work (`.html` alone does not say what to do with the file), so the error says
+// what the agent almost certainly meant rather than listing the image types.
+test('a bundle attached without its scheme is pointed at the scheme', async () => {
+  const bundle = path.join(root, 'widget.html');
+  for (const src of [bundle, path.join(root, 'widget.htm')]) {
+    const r = await submit(`Here it is: ![Sound palette](${src}), and a word after it.`);
+    assert.match(r.error.message, /widget:/);
+    assert.doesNotMatch(r.error.message, /unsupported image type/);
+  }
+  // The types that really are images still answer the way they did.
+  const bmp = await submit(`![shot](${path.join(root, 'shot.bmp')})`);
+  assert.match(bmp.error.message, /unsupported image type/);
 });
 
 test('a bundle over the widget ceiling is refused, well under the attachment one', async () => {
   const big = path.join(root, 'big.html');
   // 3 MB: fine as a screenshot (15 MB), too big to parse and run on render.
   fs.writeFileSync(big, Buffer.alloc(3 * 1024 * 1024, 'x'));
-  const r = await callTool('serve_widget', { label: 'x', bundle: big });
-  assert.match(r.error.message, /bundle too large/);
+  const r = await submit(`![P](widget:${big})`);
+  assert.match(r.error.message, /widget bundle too large/);
   assert.match(r.error.message, /2 MB/);
 });
 
-test('the tool tells the agent the box it has to lay out for', async () => {
+test('every attaching field tells the agent the box it has to lay out for', async () => {
   const { result } = await rpc('tools/list', {});
-  const tool = result.tools.find((t) => t.name === 'serve_widget');
-  assert.ok(tool, 'serve_widget is advertised');
+  // The tool is gone: there is one way to attach a widget now, and it is the
+  // same Markdown image every other artifact uses.
+  assert.equal(result.tools.find((t) => t.name === 'serve_widget'), undefined);
+
+  const reply = result.tools.find((t) => t.name === 'submit_for_review').inputSchema.properties.reply
+    .description;
+  // The syntax, since it is the one an agent has to write rather than read.
+  assert.match(reply, /widget:\/tmp\/widget\.html/);
   // The size is the thing an agent needs *before* it lays anything out, so it
-  // belongs in the description rather than only in a doc it may not read.
-  assert.match(tool.description, /about 828 CSS pixels wide/);
-  assert.match(tool.description, /300 tall unless you say otherwise/);
-  // …and the range, in the same breath: the height is agent-chosen, and an
-  // agent that only reads the headline would otherwise take 300 for a law.
-  assert.match(tool.description, /180-420/);
-  assert.match(tool.description, /cannot be fullscreened or ask to be/);
-  assert.match(tool.description, /NO network/);
-  assert.match(tool.inputSchema.properties.height.description, /180-420/);
+  // belongs in the field's own description rather than only in a doc it may not
+  // read — and the range in the same breath, since an agent that only reads the
+  // headline would otherwise take the default for a law.
+  assert.match(reply, /about 828 CSS pixels wide/);
+  assert.match(reply, /300 tall unless you ask otherwise/);
+  assert.match(reply, /180-420/);
+  assert.match(reply, /never fullscreened and cannot ask to be/);
+  assert.match(reply, /NO network/);
+  // The same note is shared by every free-text field, so a widget can be
+  // attached from a mid-review reply as readily as from a submission.
+  for (const name of ['ask_human', 'reply_to_comment', 'answer_side_question']) {
+    const tool = result.tools.find((t) => t.name === name);
+    const field = Object.values(tool.inputSchema.properties).find(
+      (p) => typeof p.description === 'string' && p.description.includes('widget:'),
+    );
+    assert.ok(field, `${name} has no field that mentions the widget form`);
+  }
 });
 
-test('the copy-out stores a bundle in its own widget bucket', () => {
+test('the copy-out reads the reference as a URI, fragment and escapes included', () => {
+  const attachmentsDir = path.join(root, 'store3');
+  const copied = [];
+  const ctx = {
+    container: 'task-1',
+    attachmentsDir,
+    copyOut: (_c, from, dest) => {
+      copied.push(from);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, BUNDLE);
+    },
+  };
+  extractAttachments('![P](widget:/tmp/sound%20palette.html#top?height=200)', ctx);
+  // The escape decoded, and neither the fragment nor the query in the filename.
+  assert.deepEqual(copied, ['/tmp/sound palette.html']);
+  // An authority never reaches podman cp: it is refused in-container, and this
+  // is the belt to that.
+  const out = extractAttachments('![P](widget://tmp/x.html)', ctx);
+  assert.match(out, /\(attachment error: not a usable widget reference/);
+});
+
+test('the copy-out stores a bundle in its own widget bucket, height and all', () => {
   const attachmentsDir = path.join(root, 'store');
   const copied = [];
   const ctx = {
@@ -131,60 +219,41 @@ test('the copy-out stores a bundle in its own widget bucket', () => {
       fs.writeFileSync(dest, BUNDLE);
     },
   };
-  const url = extractWidget('/tmp/widget.html', ctx);
+  const out = extractAttachments('Try it: ![Palette](widget:/tmp/widget.html?height=380) then.', ctx);
   assert.deepEqual(copied, ['/tmp/widget.html']);
-  assert.match(url, /^attachment:\/\/widget\/[0-9a-f-]+\.html$/);
-  assert.equal(fs.readFileSync(path.join(attachmentsDir, path.basename(url)), 'utf8'), BUNDLE);
+  const m = /!\[Palette\]\((attachment:\/\/widget\/[0-9a-f-]+\.html\?height=380)\)/.exec(out);
+  assert.ok(m, out);
+  // The sentence around it is untouched.
+  assert.match(out, /^Try it: /);
+  assert.match(out, / then\.$/);
+  const name = path.basename(m[1].split('?')[0]);
+  assert.equal(fs.readFileSync(path.join(attachmentsDir, name), 'utf8'), BUNDLE);
 });
 
-test('a bundle that cannot be copied out yields null, not a dead container path', () => {
-  const url = extractWidget('/tmp/widget.html', {
+test('a bundle that cannot be copied out leaves an error, not a dead container path', () => {
+  const out = extractAttachments('Try it: ![P](widget:/tmp/widget.html)', {
     container: 'task-1',
     attachmentsDir: path.join(root, 'store2'),
     copyOut: () => {
       throw new Error('no such file in container');
     },
   });
-  assert.equal(url, null);
+  assert.match(out, /\(attachment error: could not read the widget bundle/);
+  assert.doesNotMatch(out, /widget:/);
 });
 
-// The host-side half of the contract: the frame lives in a conversation card,
-// so the height an agent asks for is clamped rather than trusted, and a widget
-// whose bundle never made it into the store is dropped instead of rendering an
-// empty frame.
-test('the host clamps the height and drops a widget with no stored bundle', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-widget-orch-'));
-  const orch = new Orchestrator({
-    dbPath: path.join(home, 'db.sqlite'),
-    tasksRoot: path.join(home, 'tasks'),
-    attachmentsDir: path.join(home, 'attachments'),
-  });
-  orch.watcher.watch = () => {};
-  const t = Date.now();
-  orch.db
-    .prepare(
-      `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-         workspace_dir,lifecycle,run_state,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?, 'AWAITING_REVIEW', 'idle', ?, ?)`,
-    )
-    .run('widget01', 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1', path.join(home, 'tasks', 'widget01'), t, t);
-
-  const url = 'attachment://widget/11111111-2222-3333-4444-555555555555.html';
-  orch.insertWidget('widget01', { label: 'Tall', bundle: url, height: 4000 });
-  orch.insertWidget('widget01', { label: 'Short', bundle: url, height: 10 });
-  orch.insertWidget('widget01', { label: 'Default', bundle: url });
-  // No bundle (the copy-out failed), and a bundle that isn't in the store at
-  // all — neither may reach the renderer as a frame.
-  orch.insertWidget('widget01', { label: 'Lost', bundle: null });
-  orch.insertWidget('widget01', { label: 'Sneaky', bundle: 'file:///etc/passwd' });
-
-  const widgets = orch.listWidgets('widget01');
-  assert.deepEqual(
-    widgets.map((w) => [w.label, w.height]),
-    [['Tall', 420], ['Short', 180], ['Default', 300]],
-  );
-  // …and they ride out with the conversation, keyed to their turn like previews.
-  assert.equal(orch.getConversation('widget01').widgets.length, 3);
-  orch.close?.();
-  fs.rmSync(home, { recursive: true, force: true });
+// The frame lives in a conversation card, so the height an agent asks for is
+// clamped rather than trusted — a widget that asked for 4000px would turn the
+// timeline into a scroll trap. Clamped host-side, at rewrite time, so the
+// renderer can read the stored URL at face value.
+test('the host clamps the height, and reads silence as the default', () => {
+  assert.equal(widgetHeight('380'), 380);
+  assert.equal(widgetHeight('4000'), 420);
+  assert.equal(widgetHeight('10'), 180);
+  assert.equal(widgetHeight('300.4'), 300);
+  // Nothing said is the default, not zero: `Number('')` is 0, which would
+  // otherwise clamp every silent reference to the minimum.
+  assert.equal(widgetHeight(null), 300);
+  assert.equal(widgetHeight(''), 300);
+  assert.equal(widgetHeight('tall'), 300);
 });

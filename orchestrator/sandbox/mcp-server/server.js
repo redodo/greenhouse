@@ -110,6 +110,21 @@ const MEDIA_SRC_RE = /\.(webm|mp3|wav)$/i;
 const CAST_SRC_RE = /\.cast$/i;
 const CAST_MAX_BYTES = 2 * 1024 * 1024;
 
+// Widget demos (design/widget-demos-spike.md, and design/widget-attachment-spike.md
+// for why this is an attachment rather than a tool). The width is the measured
+// inner width of a conversation card, and it is the number an agent actually
+// needs before it lays anything out — so it's stated in every attaching field's
+// own description rather than left to be discovered by clipping. Height is
+// clamped host-side to the same range (attachments.js), and the size ceiling
+// matches attachments.js's widget bucket: a bundle is parsed and run on render,
+// not streamed on demand.
+const WIDGET_WIDTH_PX = 828;
+const WIDGET_HEIGHT_MIN = 180;
+const WIDGET_HEIGHT_MAX = 420;
+const WIDGET_HEIGHT_DEFAULT = 300;
+const WIDGET_MAX_MB = 2;
+const WIDGET_MAX_BYTES = WIDGET_MAX_MB * 1024 * 1024;
+
 // The one sentence every free-text field below repeats about attaching an
 // image. Shared rather than copy-pasted per field so the wording can't drift —
 // in particular the part that keeps costing agents work: **`.svg` is a
@@ -134,7 +149,27 @@ const IMAGE_ATTACH_NOTE =
   'instead of filming it: `asciinema rec /tmp/demo.cast -c "<command>"` (installed in your ' +
   'container) and attach the `.cast` the same way, `![demo](/tmp/demo.cast)` — the review ' +
   'replays it as real text at any size, which beats a gif of a terminal on both sharpness ' +
-  'and size.';
+  'and size. For an **interactive** demo small enough to live in a comment (a component, a ' +
+  'control, a palette, anything that is really one page), build ONE self-contained HTML file ' +
+  '(inline CSS + JS, no external requests) and attach it as a **widget**: the same Markdown ' +
+  'image, with the `widget:` scheme on the path — `![Sound palette](widget:/tmp/widget.html)`. ' +
+  'It is framed as a live demo exactly where you wrote it, so you can keep writing after it; ' +
+  'nothing is launched and nothing has to be running, and it still works after the request is ' +
+  `adopted. Its box is about ${WIDGET_WIDTH_PX} CSS pixels wide — the conversation column, ` +
+  'never more and less in a narrow window, so let your layout reflow rather than pinning it — ' +
+  `and ${WIDGET_HEIGHT_DEFAULT} tall unless you ask otherwise with ` +
+  `\`?height=\` (${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX}), e.g. ` +
+  '`![Sound palette](widget:/tmp/widget.html?height=380)`. Give it the room its content needs. ' +
+  'It is a box in a comment, not a screen: it is never fullscreened and cannot ask to be, so ' +
+  'lay it out for that (one control cluster, one result area, no sidebars, no app chrome), and ' +
+  'check it by screenshotting the bundle at exactly that width and height, since you otherwise ' +
+  'cannot see what gets clipped. That screenshot is for your own eyes: do NOT attach it as ' +
+  'well, since the human can already use the real widget and a still beside it only invites a ' +
+  'click that does nothing. If it genuinely does not fit, use serve_preview rather than adding ' +
+  'scrollbars. A widget runs sandboxed with NO network of any kind and no access to Greenhouse, ' +
+  'so inline every asset or use a data: URI; it inherits none of the app\'s styling either, so ' +
+  'ship your own — the frame URL carries `?theme=light|dark` (the human\'s current mode) if you ' +
+  'want to match it.';
 
 // A Markdown *document* reference travels differently from an image: the host
 // never copies it out — it reads the file live from the commit the agent's
@@ -158,6 +193,59 @@ const DOC_SRC_RE = /\.(md|markdown)$/i;
 // container, so it may sit anywhere (`/tmp` included) and needs no commit —
 // the human opens it in an editor, changes it and sends a new version back.
 const DRAWING_SRC_RE = /\.excalidraw$/i;
+
+// A **widget bundle** (design/widget-attachment-spike.md): one self-contained
+// HTML file, written as a Markdown *image* like every other artifact, and the
+// only kind whose scheme the agent writes rather than only reading it back:
+//
+//   ![Sound palette](widget:/tmp/bundle.html)
+//   ![Sound palette](widget:/tmp/bundle.html?height=320)
+//
+// The scheme is required because `.html` is a general type in a way
+// `.excalidraw` and `.cast` are not: several future things could take one as
+// input, and the reference has to say which. It is the same word the host
+// writes into the stored URL's bucket (`attachment://widget/<uuid>.html`), so
+// what the agent writes and what Greenhouse stores name the same kind.
+//
+// `?height=` is the one dimension a widget gets a say in. It rides in the query
+// because the height must reach the renderer on the URL either way: a widget is
+// a reference in a message body, with no row of its own to carry a number, and
+// the frame cannot measure its own content (a sandboxed opaque-origin document
+// exposes no size, and postMessage is deliberately not listened for).
+const WIDGET_REF_RE = /^widget:/i;
+// The bundle's own extension, checked after the scheme is stripped. `.htm` too,
+// because a build that wrote one is not making the mistake this guards against.
+const WIDGET_FILE_RE = /\.html?$/i;
+
+// Split `widget:<path>[?height=N]` into the file and whatever the query said
+// about the height, unparsed, so a caller can tell "absent" from "not a number".
+//
+// Parsed as the URI it is rather than by cutting the string at the first `?`,
+// which is what keeps one spelling meaning one thing. `widget:/tmp/x.html` has
+// no authority and the path `/tmp/x.html`; so does `widget:///tmp/x.html`, the
+// empty-authority spelling. But `widget://tmp/x.html` means the *host* `tmp` and
+// the path `/x.html`, so it is reported (`host` set) and refused with a hint
+// rather than quietly read as the file the agent probably meant. A parser also
+// gets the two details string-cutting gets wrong: a `#fragment` does not end up
+// in the filename, and a percent-escape decodes.
+//
+// `null` for anything that will not parse at all, which the caller turns into a
+// tool error rather than guessing at.
+function parseWidgetRef(src) {
+  let u;
+  try {
+    u = new URL(String(src));
+  } catch {
+    return null;
+  }
+  let file = u.pathname;
+  try {
+    file = decodeURIComponent(file);
+  } catch {
+    /* a malformed escape: keep the raw path, which then fails the exists check */
+  }
+  return { file, host: u.host, height: u.searchParams.get('height') };
+}
 
 // A Markdown image `![alt](src ...)` — captures the src (the first token, or a
 // `<...>`-wrapped one), tolerating an optional title after it.
@@ -232,11 +320,24 @@ function checkContainerFile(src, { absolute, missing }) {
 function checkContainerImageFile(src) {
   const ext = path.extname(src).toLowerCase();
   if (!ATTACHMENT_EXT_MIME[ext]) {
+    // A bundle written without its scheme. The whole point of requiring one is
+    // that `.html` alone does not say what to do with the file, so say what the
+    // agent almost certainly meant rather than answering with the image types.
+    if (WIDGET_FILE_RE.test(src)) {
+      throw {
+        code: -32602,
+        message:
+          `attachment error: "${src}" is an HTML bundle, not an image: attach it as a widget by ` +
+          `putting the widget: scheme on the path, e.g. ![Sound palette](widget:${src}), and it ` +
+          'is framed as a live demo right where you wrote it',
+      };
+    }
     throw {
       code: -32602,
       message:
         `attachment error: unsupported image type "${src}" — use png, jpg, gif, webp, or svg ` +
-        '(audio/video: webm, mp3, wav; terminal recording: cast)',
+        '(audio/video: webm, mp3, wav; terminal recording: cast; widget: an .html bundle behind ' +
+        'the widget: scheme)',
     };
   }
   checkContainerFile(src, {
@@ -322,6 +423,71 @@ function checkContainerMediaFile(src) {
   });
 }
 
+// Validate one referenced widget bundle inside the container: the copied-out
+// rules (absolute, a real file, not a directory) plus the two this kind needs of
+// its own. The smaller ceiling is a cast's reason — the review parses and runs
+// the whole file rather than streaming it — and the extension check is where the
+// two mistakes a bundle invites get named, a *directory* a build wrote and a
+// bare `.js` bundle, neither of which can be framed on its own.
+function checkContainerWidgetFile(src) {
+  const ref = parseWidgetRef(src);
+  if (!ref) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${src}" is not a usable widget reference: write the scheme followed ` +
+        'by the absolute path to your bundle, e.g. ![Sound palette](widget:/tmp/widget.html)',
+    };
+  }
+  // `widget://tmp/x.html` is a real URI, but it means the host `tmp` and the
+  // path `/x.html`, not the file `/tmp/x.html`. Say so rather than guessing.
+  if (ref.host) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${src}" reads "${ref.host}" as a host name, because two slashes after ` +
+        'the scheme start an authority. A widget is a file in your container, so write one slash, ' +
+        `e.g. ![Sound palette](widget:/${ref.host}${ref.file})`,
+    };
+  }
+  const { file, height } = ref;
+  if (!WIDGET_FILE_RE.test(file)) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${file}" must be a single .html file with its CSS and JS inlined ` +
+        '(bundle it, e.g. esbuild --bundle, then inline the output): a directory or a bare .js ' +
+        'bundle cannot be framed on its own',
+    };
+  }
+  checkContainerFile(file, {
+    absolute:
+      `widget path "${file}" must be absolute — give the full path to the file in your ` +
+      'container, e.g. ![Sound palette](widget:/tmp/widget.html)',
+    missing:
+      `widget bundle not found "${file}" — write the self-contained HTML to that absolute ` +
+      'path first, then attach it',
+  });
+  if (fs.statSync(file).size > WIDGET_MAX_BYTES) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: widget bundle too large "${file}" — the limit is ${WIDGET_MAX_MB} MB, ` +
+        'because the review parses and runs the whole file on render rather than streaming it',
+    };
+  }
+  // An empty `?height=` says nothing rather than saying zero, and the host reads
+  // it that way too (attachments.js's widgetHeight) — so it is not an error here.
+  if (String(height ?? '').trim() !== '' && !Number.isFinite(Number(height))) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: widget height "${height}" is not a number of CSS pixels — write it as ` +
+        `?height=320 (${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX}, default ${WIDGET_HEIGHT_DEFAULT})`,
+    };
+  }
+}
+
 // Validate one referenced Markdown doc inside the container — like an image
 // (real file, size ceiling), but it MUST resolve inside the repo checkout, so
 // both a repo-relative path and the equivalent absolute one are accepted and
@@ -372,8 +538,9 @@ function checkContainerDocFile(src) {
 }
 
 // Every Markdown image in every free-text field must point at a real container
-// file — an image (see checkContainerImageFile) or an audio/video clip
-// (checkContainerMediaFile) — and so must every Markdown *link* to a `.md` doc
+// file — an image (see checkContainerImageFile), an audio/video clip
+// (checkContainerMediaFile) or a `widget:` bundle (checkContainerWidgetFile) —
+// and so must every Markdown *link* to a `.md` doc
 // (checkContainerDocFile), a `.excalidraw` drawing (checkContainerDrawingFile) or
 // a clip. Any other link (http(s), or a target that is none of those) is left
 // alone. serve_preview's bare `poster` src is validated separately in
@@ -387,7 +554,10 @@ function validateImages(args) {
         const src = rawSrc.replace(/^<|>$/g, '').trim();
         if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
         rejectReservedImageSrc(src);
-        if (CAST_SRC_RE.test(src)) checkContainerCastFile(src);
+        // First, because it is the one kind named by its scheme rather than by
+        // its extension — and its path ends in `.html`, which no other arm wants.
+        if (WIDGET_REF_RE.test(src)) checkContainerWidgetFile(src);
+        else if (CAST_SRC_RE.test(src)) checkContainerCastFile(src);
         else if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
         else checkContainerImageFile(src);
       }
@@ -396,6 +566,17 @@ function validateImages(args) {
       for (const [, rawSrc] of value.matchAll(MD_LINK_RE)) {
         const src = rawSrc.replace(/^<|>$/g, '').trim();
         if (!src || PASSTHROUGH_SRC_RE.test(src)) continue;
+        // A widget written as a link would pass every check below (it is none of
+        // these kinds) and then reach the human as literal Markdown source,
+        // which is worse than an error. It is a thing to *show*, so say so.
+        if (WIDGET_REF_RE.test(src)) {
+          throw {
+            code: -32602,
+            message:
+              `attachment error: "${src}" is a widget, which is shown rather than handed over — ` +
+              'write it as a Markdown image, e.g. ![Sound palette](widget:/tmp/widget.html)',
+          };
+        }
         if (DRAWING_SRC_RE.test(src)) checkContainerDrawingFile(src);
         else if (CAST_SRC_RE.test(src)) checkContainerCastFile(src);
         else if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
@@ -423,20 +604,6 @@ function writeSignal(type, payload) {
 // the host, so a serve_preview on a port outside it would never be reachable.
 const PREVIEW_PORT_MIN = 30000;
 const PREVIEW_PORT_MAX = 30010;
-
-// Widget demos (design/widget-demos-spike.md). The width is the measured inner
-// width of a conversation card, and it is the number an agent actually needs
-// before it lays anything out — so it's stated in the tool description rather
-// than left to be discovered by clipping. Height is clamped host-side to the
-// same range (Orchestrator#insertWidget), and the size ceiling matches
-// attachments.js's widget bucket: a bundle is parsed and run on render, not
-// streamed on demand.
-const WIDGET_WIDTH_PX = 828;
-const WIDGET_HEIGHT_MIN = 180;
-const WIDGET_HEIGHT_MAX = 420;
-const WIDGET_HEIGHT_DEFAULT = 300;
-const WIDGET_MAX_MB = 2;
-const WIDGET_MAX_BYTES = WIDGET_MAX_MB * 1024 * 1024;
 
 // --- request lookup (mcp-contract.md §4.7) ----------------------------------
 // The other requests filed against this project, as a snapshot the orchestrator
@@ -699,60 +866,6 @@ const TOOLS = [
     },
   },
   {
-    name: 'serve_widget',
-    description:
-      'Attach a **widget demo**: ONE self-contained HTML file (inline CSS + JS, no external ' +
-      'requests) that is framed directly inside your comment. Nothing is launched and no ' +
-      'container is needed, so the human sees it immediately and it keeps working after the ' +
-      'request is adopted or merged — prefer this over serve_preview whenever the demo is just a ' +
-      'page. Non-terminal; call it before submit_for_review, once per widget. ' +
-      `**Your widget is about ${WIDGET_WIDTH_PX} CSS pixels wide — not yours to choose — and ` +
-      `${WIDGET_HEIGHT_DEFAULT} tall unless you say otherwise**: it is a box inside a comment, ` +
-      'not a screen, and it cannot be fullscreened or ask to be. The width is the conversation ' +
-      'column, so it is never more than that and is less in a narrow window — let your layout ' +
-      'reflow rather than pinning it. The height is the one dimension ' +
-      `you choose, anywhere in ${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX} — pass \`height\` for ` +
-      'the room your demo actually needs rather than squeezing it into the default. Lay it out ' +
-      'for that box: one control cluster, one result area, no sidebars, no fixed-width columns, ' +
-      'no app chrome — and check it by screenshotting the bundle at exactly the width and the ' +
-      'height you are asking for, since you otherwise cannot see what gets clipped. That ' +
-      'screenshot is for your own eyes: do NOT attach it to the review as well. The human can ' +
-      'already use the real widget in the comment, and a still of it beside it only invites ' +
-      'them to click a dead image. If it ' +
-      `genuinely does not fit in ${WIDGET_WIDTH_PX} × ${WIDGET_HEIGHT_MAX}, use serve_preview ` +
-      'instead rather than adding scrollbars. It runs sandboxed with NO network of any kind ' +
-      '(no fetch, no external images/fonts) and no access to Greenhouse — inline every asset, ' +
-      'or use a data: URI. It inherits none of the app\'s styling either, so ship your own; the ' +
-      'frame URL carries `?theme=light|dark` (the human\'s current mode) if you want to match it.',
-    inputSchema: {
-      type: 'object',
-      required: ['label', 'bundle'],
-      properties: {
-        label: {
-          type: 'string',
-          description: 'Short name shown on the widget card (e.g. "Sound palette").',
-        },
-        bundle: {
-          type: 'string',
-          description:
-            'Absolute path to the self-contained .html file in your container (e.g. ' +
-            `/tmp/widget.html); the orchestrator copies it out. Max ${WIDGET_MAX_MB} MB. Just the ` +
-            'path — not Markdown, not a URL, not a directory.',
-        },
-        height: {
-          type: 'number',
-          description:
-            `Frame height in CSS px (default ${WIDGET_HEIGHT_DEFAULT}, clamped to ` +
-            `${WIDGET_HEIGHT_MIN}-${WIDGET_HEIGHT_MAX}). The width is not yours: it is the ` +
-            `conversation column, about ${WIDGET_WIDTH_PX} at a normal window size and less at a ` +
-            'narrow one. ' +
-            'Nothing measures your bundle for you, so pick the height its content needs: a taller ' +
-            'demo asks for one, a two-control demo should ask for less than the default.',
-        },
-      },
-    },
-  },
-  {
     name: 'suggest_task',
     description:
       'Propose filing a separate follow-up request for work you intentionally left out of scope ' +
@@ -968,61 +1081,6 @@ function validateServePreview(args) {
   }
 }
 
-// A widget bundle is validated up front for the same reason every other
-// attachment is: the copy-out runs host-side after the signal is written, too
-// late for the agent to fix anything. One file, `.html`, really there, under the
-// ceiling — plus the mistake this tool invites, which is pointing at the
-// *directory* a build wrote instead of at a single inlined file.
-function validateServeWidget(args) {
-  const a = args || {};
-  if (!a.label || typeof a.label !== 'string' || !a.label.trim()) {
-    throw { code: -32602, message: 'serve_widget: `label` is required and must be a non-empty string' };
-  }
-  const bundle = typeof a.bundle === 'string' ? a.bundle.trim() : '';
-  if (!bundle) {
-    throw {
-      code: -32602,
-      message:
-        'serve_widget: `bundle` is required — the absolute path to your self-contained .html file, ' +
-        'e.g. /tmp/widget.html',
-    };
-  }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(bundle)) {
-    throw {
-      code: -32602,
-      message:
-        `serve_widget: "${bundle}" is a URL, not a path — a widget is a file in your container, ` +
-        'referenced by its absolute path (e.g. /tmp/widget.html)',
-    };
-  }
-  if (!/\.html?$/i.test(bundle)) {
-    throw {
-      code: -32602,
-      message:
-        `serve_widget: "${bundle}" must be a single .html file with its CSS and JS inlined ` +
-        '(bundle it, e.g. esbuild --bundle, then inline the output) — a directory or a bare .js ' +
-        'bundle cannot be framed on its own',
-    };
-  }
-  checkContainerFile(bundle, {
-    absolute:
-      `widget path "${bundle}" must be absolute — give the full path to the file in your ` +
-      'container, e.g. /tmp/widget.html',
-    missing:
-      `widget bundle not found "${bundle}" — write the self-contained HTML to that absolute ` +
-      'path first, then attach it',
-  });
-  if (fs.statSync(bundle).size > WIDGET_MAX_BYTES) {
-    throw {
-      code: -32602,
-      message: `serve_widget: bundle too large "${bundle}" — the limit is ${WIDGET_MAX_MB} MB`,
-    };
-  }
-  if (a.height != null && (typeof a.height !== 'number' || !Number.isFinite(a.height))) {
-    throw { code: -32602, message: 'serve_widget: `height` must be a number of CSS pixels' };
-  }
-}
-
 // The anchor of an agent note has to be expressed the way the review's own
 // anchors are (repo-relative path, line only where there's a file to hold it),
 // or the note lands somewhere the review can't show it. Refused up front so the
@@ -1065,7 +1123,6 @@ function callTool(name, args) {
   checkToolAllowedInTurn(name);
   validateRequiredArgs(name, args);
   if (name === 'serve_preview') validateServePreview(args);
-  if (name === 'serve_widget') validateServeWidget(args);
   if (name === 'add_comment') validateAddComment(args);
   validateImages(args);
   // A lookup transitions nothing, so its signal is purely the audit line every

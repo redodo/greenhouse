@@ -78,7 +78,6 @@ import {
   ATTACHMENT_SCHEME,
   extractAttachments,
   extractPoster,
-  extractWidget,
   mountEmbeddedAttachments,
   readActivityImage,
   removeStoredAttachments,
@@ -333,7 +332,6 @@ const ATTACHMENT_FIELDS = {
   answer_side_question: 'answer',
   add_comment: 'body',
   serve_preview: 'poster', // a bare screenshot src (live-preview.md)
-  serve_widget: 'bundle',  // a bare .html path (widget-demos-spike.md)
 };
 
 // Every column that can name a file in the attachments store, and how to reach
@@ -353,17 +351,8 @@ const ATTACHMENT_REF_COLUMNS = [
   ['turn', 'prompt', 'task_id=?'],
   ['signal', 'payload', 'task_id=?'],
   ['preview', 'poster', 'task_id=?'],
-  ['widget', 'url', 'task_id=?'],
   ['task_suggestion', 'request_text', 'task_id=?'],
 ];
-
-// How tall a widget frame may be, in CSS px. A widget lives in a conversation
-// card whose body is ~828px wide, so the height is the only dimension it gets a
-// say in — clamped here (and stated in the tool's own schema) so a demo can ask
-// for one more row without any demo being able to take over the timeline.
-const WIDGET_HEIGHT_MIN = 180;
-const WIDGET_HEIGHT_MAX = 420;
-const WIDGET_HEIGHT_DEFAULT = 300;
 
 // The tools that end a turn (mcp-contract.md §2), and which of them each kind
 // of turn may end with. A `side_question` turn explains a piece of code — it
@@ -2337,16 +2326,17 @@ export class Orchestrator extends EventEmitter {
         },
       ];
     }
-    // Live-preview variants and widget demos ride alongside the conversation so
-    // the renderer can attach each to the submission (turn_id) it was
+    // Live-preview variants ride alongside the conversation so the renderer can
+    // attach each to the submission (turn_id) it was
     // advertised under. Same for general (non-comment-anchored) task
     // suggestions — the renderer attaches those by turn_id too; comment-anchored
     // ones render inline in their thread instead (see getReview) but are still
     // included here so nothing needs a second fetch to resolve one either way.
+    // A widget demo needs neither: it is a reference in a message's own body
+    // (design/widget-attachment-spike.md), so it arrives with the message.
     return {
       messages,
       previews: this.listPreviews(taskId),
-      widgets: this.listWidgets(taskId),
       suggestions: this.listTaskSuggestions(taskId),
     };
   }
@@ -5549,9 +5539,7 @@ export class Orchestrator extends EventEmitter {
         };
         payload[attachmentField] = signal.type === 'serve_preview'
           ? extractPoster(payload[attachmentField], ctx)
-          : signal.type === 'serve_widget'
-            ? extractWidget(payload[attachmentField], ctx)
-            : extractAttachments(payload[attachmentField], ctx);
+          : extractAttachments(payload[attachmentField], ctx);
       }
     }
     this.insertSignal(taskId, signal);
@@ -5680,13 +5668,6 @@ export class Orchestrator extends EventEmitter {
         // submission it precedes (turn_id). The container is frozen for review,
         // so nothing is served yet — launchPreview re-runs `command` on demand.
         this.insertPreview(taskId, payload);
-        break;
-      case 'serve_widget':
-        // Non-terminal, and the whole of it: the bundle was copied out of the
-        // container above, so this row is already everything the human needs.
-        // Nothing to launch later, and nothing that stops working once the
-        // container is gone (design/widget-demos-spike.md).
-        this.insertWidget(taskId, payload);
         break;
       case 'suggest_task':
         // Non-terminal: record a proposed follow-up request. Creates nothing —
@@ -6269,7 +6250,6 @@ export class Orchestrator extends EventEmitter {
     this.db.prepare(`DELETE FROM message WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM signal WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM preview WHERE task_id=?`).run(taskId);
-    this.db.prepare(`DELETE FROM widget WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM turn WHERE task_id=?`).run(taskId);
     // Suggestions this task made die with it. Suggestions this task was ITSELF
@@ -6595,40 +6575,6 @@ export class Orchestrator extends EventEmitter {
 
   listPreviews(taskId) {
     return this.db.prepare(`SELECT * FROM preview WHERE task_id=? ORDER BY created_at`).all(taskId);
-  }
-
-  // ---- widget demos (design/widget-demos-spike.md) -------------------------
-
-  // Persist one serve_widget advert. `bundle` has already been copied out of
-  // the container into the store by applySignal, so what arrives here is the
-  // `attachment://widget/<uuid>.html` URL — or null, if the copy-out failed, in
-  // which case there is nothing to frame and the row is dropped (the agent's
-  // reply still lands; a widget is an extra, never the message).
-  //
-  // The height is clamped rather than trusted: the frame lives in a
-  // conversation card, and a widget that asked for 4000px would turn the
-  // timeline into a scroll trap. The in-container schema states the same range,
-  // so a well-behaved agent never notices this.
-  insertWidget(taskId, p) {
-    const url = typeof p.bundle === 'string' ? p.bundle : null;
-    if (!url || !url.startsWith(`${ATTACHMENT_SCHEME}://widget/`)) return;
-    const asked = Number(p.height);
-    const height = Number.isFinite(asked)
-      ? Math.min(WIDGET_HEIGHT_MAX, Math.max(WIDGET_HEIGHT_MIN, Math.round(asked)))
-      : WIDGET_HEIGHT_DEFAULT;
-    const id = randomUUID().slice(0, 8);
-    this.db
-      .prepare(
-        `INSERT INTO widget (id,task_id,turn_id,label,url,height,created_at) VALUES (?,?,?,?,?,?,?)`,
-      )
-      .run(id, taskId, this.runningTurnId(taskId), (p.label || 'Widget').trim() || 'Widget', url, height, now());
-    const widget = this.db.prepare(`SELECT * FROM widget WHERE id=?`).get(id);
-    this.emit('widget:added', { taskId, widget });
-    return id;
-  }
-
-  listWidgets(taskId) {
-    return this.db.prepare(`SELECT * FROM widget WHERE task_id=? ORDER BY created_at`).all(taskId);
   }
 
   // ---- suggested follow-up requests (mcp-contract.md §4.3b) ----------------

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the project-count placement spike widget (scripts/widget-project-counts.ts)
-# into ONE self-contained .html file — the shape `serve_widget` wants: inline CSS
+# into ONE self-contained .html file — the shape a widget attachment wants: inline CSS
 # + JS, no external request of any kind, since a widget frame in the review is
 # sandboxed with no network.
 #

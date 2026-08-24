@@ -1,7 +1,7 @@
 // The tuning widget for the nav rail's unread badge (`.rail-badge` in
 // styles.css, `unreadCounts` in App.tsx) — one self-contained page, built by
 // scripts/build-widget-badge-style.sh and attached to a review with the
-// `serve_widget` MCP tool, where it is framed inside the conversation at about
+// a `widget:` Markdown attachment, where it is framed inside the conversation at about
 // 828x420.
 //
 // Every control here is one declaration of that rule (or, for the last one, of

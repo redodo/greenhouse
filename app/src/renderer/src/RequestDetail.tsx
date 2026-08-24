@@ -9,7 +9,6 @@ import type {
   Task,
   TaskSuggestion,
   Thread,
-  Widget,
 } from './env';
 import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
 import ErrorBoundary from './ErrorBoundary';
@@ -35,7 +34,6 @@ import { TaskSuggestionStrip } from './TaskSuggestion';
 import { Markdown } from './markdown';
 import { PreviewStrip } from './PreviewCard';
 import { LiveRevisionButton } from './LiveRevision';
-import { WidgetStrip } from './WidgetCard';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { useAttachments } from './attachments';
 import { useStickyHead } from './sticky-head';
@@ -57,27 +55,23 @@ import { defaultAccount } from './accounts';
 function useConversation(taskId: string): {
   messages: Message[];
   previews: Preview[];
-  widgets: Widget[];
   suggestions: TaskSuggestion[];
   loading: boolean;
 } {
   const [messages, setMessages] = useState<Message[]>([]);
   const [previews, setPreviews] = useState<Preview[]>([]);
-  const [widgets, setWidgets] = useState<Widget[]>([]);
   const [suggestions, setSuggestions] = useState<TaskSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let alive = true;
     setMessages([]);
     setPreviews([]);
-    setWidgets([]);
     setSuggestions([]);
     setLoading(true);
     window.api.getConversation(taskId).then((r) => {
       if (!alive) return;
       setMessages(r.messages);
       setPreviews(r.previews ?? []);
-      setWidgets(r.widgets ?? []);
       setSuggestions(r.suggestions ?? []);
       setLoading(false);
     });
@@ -89,8 +83,6 @@ function useConversation(taskId: string): {
         setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
       } else if (name === 'preview:added' && data.taskId === taskId) {
         setPreviews((prev) => [...prev, data.preview as Preview]);
-      } else if (name === 'widget:added' && data.taskId === taskId) {
-        setWidgets((prev) => [...prev, data.widget as Widget]);
       } else if (name === 'task_suggestion:added' && data.taskId === taskId) {
         setSuggestions((prev) => [...prev, data.suggestion as TaskSuggestion]);
       } else if (name === 'task_suggestion:updated' && data.taskId === taskId) {
@@ -103,7 +95,7 @@ function useConversation(taskId: string): {
       off();
     };
   }, [taskId]);
-  return { messages, previews, widgets, suggestions, loading };
+  return { messages, previews, suggestions, loading };
 }
 
 // Which of `keys` just arrived live and are worth animating in. Suppresses the
@@ -204,11 +196,12 @@ function parsePayload(msg?: Message): any {
   }
 }
 
-// A turn's previews and widgets hang off the agent message that ended it, so
-// they render under the reply that advertised them. Both ways a work turn can
-// end count: an agent may serve a widget to *show* what it is asking about and
-// then end the turn with ask_human, which is the whole point of asking with a
-// demo in hand rather than in prose.
+// A turn's previews hang off the agent message that ended it, so they render
+// under the reply that advertised them. Both ways a work turn can end count: an
+// agent may advertise a demo to *show* what it is asking about and then end the
+// turn with ask_human, which is the whole point of asking with a demo in hand
+// rather than in prose. A widget needs none of this, being a reference in the
+// message's own body (design/widget-attachment-spike.md).
 export function carriesDemos(msg: Message): boolean {
   return Boolean((msg.kind === 'submission' || msg.kind === 'questions') && msg.turn_id);
 }
@@ -222,7 +215,6 @@ export function MessageCard({
   threads,
   threadCode,
   previews,
-  widgets,
   suggestions,
   taskId,
   readOnly,
@@ -234,7 +226,6 @@ export function MessageCard({
   // Each thread's commented lines, keyed by thread id (ReviewMeta.threadCode).
   threadCode?: Record<string, ThreadCode>;
   previews: Preview[];
-  widgets?: Widget[];
   suggestions: TaskSuggestion[];
   taskId: string;
   readOnly: boolean;
@@ -286,7 +277,6 @@ export function MessageCard({
           ))}
         </div>
       )}
-      <WidgetStrip widgets={widgets ?? []} />
       <PreviewStrip previews={previews} taskId={taskId} />
       <TaskSuggestionStrip suggestions={suggestions} />
       {msgThreads.length > 0 && (
@@ -959,7 +949,6 @@ export default function RequestDetail({
   const {
     messages,
     previews,
-    widgets,
     suggestions,
     loading: conversationLoading,
   } = useConversation(task.id);
@@ -1644,11 +1633,6 @@ export default function RequestDetail({
                           previews={
                             carriesDemos(entry.msg)
                               ? previews.filter((p) => p.turn_id === entry.msg.turn_id)
-                              : []
-                          }
-                          widgets={
-                            carriesDemos(entry.msg)
-                              ? widgets.filter((w) => w.turn_id === entry.msg.turn_id)
                               : []
                           }
                           suggestions={suggestionsFor(entry.msg, suggestions)}

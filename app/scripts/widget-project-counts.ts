@@ -1,7 +1,7 @@
 // Spike widget: where do a project's request counts go on its nav-rail item?
 //
 // One self-contained page, built by scripts/build-widget-project-counts.sh and
-// attached to a review with the `serve_widget` MCP tool, where it is framed
+// attached to a review as a `widget:` Markdown attachment, where it is framed
 // inside the conversation at about 828x420.
 //
 // It exists because the question is entirely a looking question: the rail item

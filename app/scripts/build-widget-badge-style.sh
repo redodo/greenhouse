@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the unread-badge style tuning widget (scripts/widget-badge-style.ts) into
-# ONE self-contained .html file — the shape `serve_widget` wants: inline CSS
+# ONE self-contained .html file — the shape a widget attachment wants: inline CSS
 # + JS, no external request of any kind, since a widget frame in the review is
 # sandboxed with no network.
 #

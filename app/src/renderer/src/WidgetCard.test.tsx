@@ -1,25 +1,29 @@
-// The widget frame (design/widget-demos-spike.md). What's worth pinning is the
-// part that is a security property rather than a look: which URL the frame
-// loads, and which capabilities it is granted. Both are one attribute away from
-// being wrong in a way nothing would visibly complain about.
+// The widget frame (design/widget-demos-spike.md, and
+// design/widget-attachment-spike.md for why it is a Markdown attachment). What's
+// worth pinning is the part that is a security property rather than a look:
+// which URL the frame loads, and which capabilities it is granted. Both are one
+// attribute away from being wrong in a way nothing would visibly complain about.
+// The height comes with it now, since the URL is the only thing carrying it.
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { WidgetCard, WidgetStrip, widgetFrameUrl } from './WidgetCard';
-import { carriesDemos } from './RequestDetail';
-import { makeMessage, makeWidget } from './test-fixtures';
+import { WidgetCard, parseWidgetUrl, widgetFrameUrl } from './WidgetCard';
+import { mdToHtml } from './markdown';
 
 const uuid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const stored = `attachment://widget/${uuid}.html`;
 
 describe('widgetFrameUrl', () => {
   it('turns the stored bundle into a per-widget origin, carrying the app mode', () => {
-    expect(widgetFrameUrl(`attachment://widget/${uuid}.html`, 'light')).toBe(
-      `widget://${uuid}/index.html?theme=light`,
-    );
+    expect(widgetFrameUrl(stored, 'light')).toBe(`widget://${uuid}/index.html?theme=light`);
     // Anything but 'light' is dark — a widget gets a hint it can trust, not a
     // pass-through of whatever the attribute happened to say.
-    expect(widgetFrameUrl(`attachment://widget/${uuid}.html`, undefined)).toMatch(/\?theme=dark$/);
-    expect(widgetFrameUrl(`attachment://widget/${uuid}.html`, 'nonsense')).toMatch(/\?theme=dark$/);
+    expect(widgetFrameUrl(stored, undefined)).toMatch(/\?theme=dark$/);
+    expect(widgetFrameUrl(stored, 'nonsense')).toMatch(/\?theme=dark$/);
+    // The height rides on the stored URL and must not leak into the frame's.
+    expect(widgetFrameUrl(`${stored}?height=380`, 'light')).toBe(
+      `widget://${uuid}/index.html?theme=light`,
+    );
   });
 
   it('refuses anything that is not a stored widget bundle', () => {
@@ -35,9 +39,28 @@ describe('widgetFrameUrl', () => {
   });
 });
 
+// The height is the one dimension a widget chooses, and with the widget table
+// gone the stored URL's query is the only thing carrying it — so a missing or
+// nonsense one has to land on the default rather than on NaN, and an extreme one
+// must not be able to turn the timeline into a scroll trap.
+describe('parseWidgetUrl height', () => {
+  it('reads the height the reference asked for, clamped to what a card can give', () => {
+    expect(parseWidgetUrl(`${stored}?height=380`)?.height).toBe(380);
+    expect(parseWidgetUrl(`${stored}?height=4000`)?.height).toBe(420);
+    expect(parseWidgetUrl(`${stored}?height=10`)?.height).toBe(180);
+  });
+
+  it('falls back to the default when the query says nothing usable', () => {
+    expect(parseWidgetUrl(stored)?.height).toBe(300);
+    expect(parseWidgetUrl(`${stored}?height=`)?.height).toBe(300);
+    expect(parseWidgetUrl(`${stored}?height=tall`)?.height).toBe(300);
+    expect(parseWidgetUrl(`${stored}?theme=light`)?.height).toBe(300);
+  });
+});
+
 describe('WidgetCard', () => {
   it('frames the bundle sandboxed, with no capabilities and no same-origin', () => {
-    const { container } = render(<WidgetCard widget={makeWidget({ height: 240 })} />);
+    const { container } = render(<WidgetCard url={`${stored}?height=240`} label="Sound palette" />);
     const frame = container.querySelector('iframe')!;
     expect(frame.getAttribute('src')).toMatch(new RegExp(`^widget://${uuid}/index\\.html\\?theme=`));
     // allow-scripts and nothing else: no allow-same-origin (so the frame runs at
@@ -51,42 +74,38 @@ describe('WidgetCard', () => {
   });
 
   it('says it is a widget, so a bundle cannot pass itself off as the app', () => {
-    render(<WidgetCard widget={makeWidget({ label: 'Sound palette' })} />);
+    render(<WidgetCard url={stored} label="Sound palette" />);
     expect(screen.getByText('Sound palette')).toBeTruthy();
     expect(screen.getByText('widget')).toBeTruthy();
   });
 
-  it('renders nothing for a row whose bundle never made it into the store', () => {
-    const { container } = render(<WidgetCard widget={makeWidget({ url: 'attachment://img/x.png' })} />);
+  it('renders nothing for a reference whose bundle never made it into the store', () => {
+    const { container } = render(<WidgetCard url="attachment://img/x.png" />);
     expect(container.querySelector('iframe')).toBeNull();
     expect(container.querySelector('.widget-card')).toBeNull();
   });
-
-  it('renders one frame per widget in a strip, and nothing when there are none', () => {
-    const { container } = render(
-      <WidgetStrip
-        widgets={[makeWidget({ id: 'w1' }), makeWidget({ id: 'w2', label: 'Second' })]}
-      />,
-    );
-    expect(container.querySelectorAll('iframe')).toHaveLength(2);
-    const empty = render(<WidgetStrip widgets={[]} />);
-    expect(empty.container.querySelector('.widget-strip')).toBeNull();
-  });
 });
 
-// Which conversation message a turn's widgets and previews hang off. A widget
-// served to illustrate a question was being dropped on the floor: only a
-// submission claimed its turn's demos, so ending the turn with ask_human left
-// the human reading the question with no sign the demo existed.
-describe('carriesDemos (which message a turn’s demos attach to)', () => {
-  it('claims them for both ways an agent ends a work turn', () => {
-    expect(carriesDemos(makeMessage({ kind: 'submission', turn_id: 'tn1' }))).toBe(true);
-    expect(carriesDemos(makeMessage({ kind: 'questions', turn_id: 'tn1' }))).toBe(true);
+// The half that makes a widget an attachment rather than a card: it renders
+// where it was written, so the agent can keep talking afterwards. markdown.tsx
+// leaves a placeholder and the Markdown component portals the frame into it, the
+// same arrangement a terminal recording uses — so what's pinned here is that the
+// placeholder is emitted at all, in the right place, carrying what the frame
+// needs, and that the generic attachment branch does not take it first.
+describe('a widget reference in a message', () => {
+  it('becomes a placeholder in the flow, with prose still around it', () => {
+    const html = mdToHtml(`Try it: ![Sound palette](${stored}?height=380) and note the third row.`);
+    expect(html).toContain('md-widget-mount');
+    expect(html).toContain(`data-widget="${stored}?height=380"`);
+    expect(html).toContain('data-widget-label="Sound palette"');
+    // The words after it are still words, in the same paragraph.
+    expect(html).toContain('and note the third row.');
+    // Never an <img>: the attachment:// branch would render a broken one.
+    expect(html).not.toContain('<img');
   });
 
-  it('claims nothing for a message with no turn, or one that never ended a turn', () => {
-    expect(carriesDemos(makeMessage({ kind: 'submission', turn_id: null }))).toBe(false);
-    expect(carriesDemos(makeMessage({ kind: 'request', author: 'human', turn_id: null }))).toBe(false);
-    expect(carriesDemos(makeMessage({ kind: 'commits', turn_id: 'tn1' }))).toBe(false);
+  it('leaves other buckets to the branches that own them', () => {
+    expect(mdToHtml(`![shot](attachment://img/${uuid}.png)`)).toContain('<img');
+    expect(mdToHtml(`![shot](attachment://img/${uuid}.png)`)).not.toContain('md-widget-mount');
   });
 });

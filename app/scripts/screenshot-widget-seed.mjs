@@ -1,31 +1,47 @@
 // Seeds a throwaway ~/.greenhouse for scripts/screenshot-widget.sh: one
 // submitted request whose submission carries a **widget demo**
-// (design/widget-demos-spike.md) — a real row in the real `widget` table, and a
-// real bundle in the real attachments store, so the launched app frames it over
-// the real `widget:` scheme with nothing stubbed.
+// (design/widget-demos-spike.md) — a real reference in the real message body and
+// a real bundle in the real attachments store, so the launched app frames it
+// over the real `widget:` scheme with nothing stubbed.
+//
+// The message body is the seed's whole subject now that a widget is a Markdown
+// attachment (design/widget-attachment-spike.md): the reference sits in the
+// middle of the reply with prose on both sides of it, which is the thing the
+// capture is meant to show.
 //
 // The bundle itself is written here rather than checked in: it is demo content,
 // and writing it makes the one property a widget must have — self-contained,
 // no external requests — visible in the source of the thing being captured.
 //
-// Usage: node scripts/screenshot-widget-seed.mjs <homeDir> [submission|clarify]
+// Usage: node scripts/screenshot-widget-seed.mjs <homeDir> [submission|clarify] [dark|light]
 //   submission (default) — the turn ended with submit_for_review
 //   clarify              — the same turn ended with ask_human instead, which is
 //                          the other half of the same rule: a widget served to
 //                          illustrate a question rides under the question.
+//   dark (default)/light — the app mode the capture runs in, which the frame URL
+//                          passes on to the bundle as `?theme=`. Dark by
+//                          default because that is the mode a review artifact
+//                          most often lands in.
 import fs from 'node:fs';
 import path from 'node:path';
 import { openDb } from '../../orchestrator/src/db.js';
 
 const home = process.argv[2];
 const mode = process.argv[3] || 'submission';
-if (!home || !['submission', 'clarify'].includes(mode)) {
-  console.error('usage: node scripts/screenshot-widget-seed.mjs <homeDir> [submission|clarify]');
+const theme = process.argv[4] || 'dark';
+if (!home || !['submission', 'clarify'].includes(mode) || !['dark', 'light'].includes(theme)) {
+  console.error(
+    'usage: node scripts/screenshot-widget-seed.mjs <homeDir> [submission|clarify] [dark|light]',
+  );
   process.exit(1);
 }
 const dir = path.join(home, '.greenhouse');
 const attachments = path.join(dir, 'attachments');
 fs.mkdirSync(attachments, { recursive: true });
+// The app reads its light/dark mode from here, and hands it to the frame as
+// `?theme=` — so this is also what decides which half of the bundle's own CSS
+// the capture exercises.
+fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ mode: theme }, null, 2));
 const dbPath = path.join(dir, 'orchestrator.db');
 fs.rmSync(dbPath, { force: true });
 const db = openDb(dbPath);
@@ -156,10 +172,13 @@ db.prepare(
   'msg-w1', TASK, 'agent',
   clarifying ? 'questions' : 'submission',
   clarifying
-    ? 'Here are two families of sounds to pick from before I write any of them — ' +
-      'click through the palette below and tell me which direction you want.'
-    : 'Widened the palette and gave each family its own shape. No need to launch anything, ' +
-      'the whole set is right here, click any of them.',
+    ? 'Here are the two families I could build these from:\n\n' +
+      `![Sound palette](attachment://widget/${BUNDLE_UUID}.html?height=320)\n\n` +
+      'Click through both and tell me which direction you want before I write any of them.'
+    : 'Widened the palette and gave each family its own shape:\n\n' +
+      `![Sound palette](attachment://widget/${BUNDLE_UUID}.html?height=320)\n\n` +
+      'Nothing to launch, so click any of them. **Playful** is the new family; the tones above ' +
+      'it are the ones we had, retuned so they stop sounding like the same bell twice.',
   JSON.stringify(
     clarifying
       ? { questions: [{ id: 'q1', text: 'Which family should the defaults come from?' }] }
@@ -167,9 +186,5 @@ db.prepare(
   ),
   TURN, now - 30_000,
 );
-
-db.prepare(
-  `INSERT INTO widget (id,task_id,turn_id,label,url,height,created_at) VALUES (?,?,?,?,?,?,?)`,
-).run('wg1', TASK, TURN, 'Sound palette', `attachment://widget/${BUNDLE_UUID}.html`, 300, now - 29_000);
 
 console.log(`seeded ${dbPath}`);
