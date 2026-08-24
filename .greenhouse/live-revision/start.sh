@@ -44,6 +44,19 @@ setsid node_modules/electron/dist/electron --no-sandbox --disable-gpu \
   --disable-renderer-backgrounding --disable-backgrounding-occluded-windows . \
   >/tmp/greenhouse.log 2>&1 &
 
+# An app that never came up is otherwise indistinguishable from an empty desktop:
+# the launch above is backgrounded, so nothing here fails and the port still gets
+# served, just with nothing on it. Wait for the process, and if it is not there,
+# say so in this log with whatever it said on the way out — this is the box the
+# human is already watching while the container starts.
+for _ in $(seq 1 50); do pgrep -f 'electron --no-sandbox' >/dev/null && break; sleep 0.2; done
+if pgrep -f 'electron --no-sandbox' >/dev/null; then
+  echo "[live-revision] Greenhouse is up"
+else
+  echo "[live-revision] Greenhouse did not start; the last of its log:"
+  sed 's/^/[greenhouse] /' /tmp/greenhouse.log | tail -20
+fi
+
 echo "[live-revision] exporting the display"
 x11vnc -display :99 -forever -shared -nopw -noxdamage -quiet -rfbport 5900 \
   >/tmp/x11vnc.log 2>&1 &
