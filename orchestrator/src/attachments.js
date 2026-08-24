@@ -557,3 +557,47 @@ export function removeStoredAttachments(names, attachmentsDir) {
   }
   return removed;
 }
+
+// A human's pasted screenshot used to ride in the message body as an inline
+// `data:image/...;base64,...` URI, which put the picture itself in the row, in
+// every `task:updated` that row rides on, and in the Markdown the renderer
+// tokenizes on each open. This moves one such text into the shape a paste takes
+// now: the bytes into the store, an `attachment://img/<name>` URL in their
+// place. Used by db.js's one-time migration over the columns that hold
+// human-authored Markdown; a picture whose media type or base64 we can't read is
+// left exactly as it was, because a legible inline image beats a broken
+// reference.
+//
+// The name is the bytes' **sha-256**, unlike the uuid a live paste gets, because
+// the same screenshot is normally in several rows at once — the message it was
+// written in, the request text, and the prompt of every turn built from it — and
+// content-addressing collapses those to one file instead of one per occurrence.
+// It also makes the migration idempotent: run it twice, over a restored backup
+// say, and it writes the same names rather than a second copy of everything.
+//
+// Split into (prefix, data URI, suffix) like MD_IMAGE_RE above, so the alt text
+// and any title survive the swap; unlike it, only a base64 image src matches, so
+// everything else in the row is left byte-for-byte alone.
+const INLINE_IMAGE_RE = /(!\[[^\]]*\]\(\s*)(data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+)(\s*\))/gi;
+
+export function storeInlineImages(text, attachmentsDir) {
+  const s = String(text ?? '');
+  if (!attachmentsDir || !s.includes('data:image/')) return s;
+  return s.replace(INLINE_IMAGE_RE, (match, prefix, dataUri, suffix) => {
+    const mime = dataUri.slice('data:'.length, dataUri.indexOf(';')).toLowerCase();
+    const ext = MIME_EXT[mime];
+    if (!ext) return match;
+    const buf = Buffer.from(dataUri.slice(dataUri.indexOf(',') + 1), 'base64');
+    if (!buf.length) return match;
+    const name = `${createHash('sha256').update(buf).digest('hex')}${ext}`;
+    try {
+      fs.mkdirSync(attachmentsDir, { recursive: true });
+      const dest = path.join(attachmentsDir, name);
+      // Content-addressed, so a file that is already there is already right.
+      if (!fs.existsSync(dest)) fs.writeFileSync(dest, buf);
+    } catch {
+      return match;
+    }
+    return `${prefix}${ATTACHMENT_SCHEME}://img/${name}${suffix}`;
+  });
+}

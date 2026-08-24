@@ -618,6 +618,7 @@ export class Orchestrator extends EventEmitter {
     this.config = { ...defaultConfig, ...cfg };
     this.db = openDb(this.config.dbPath, {
       hostPortBlockSize: this.config.previewPortMax - this.config.previewPortMin + 1,
+      attachmentsDir: this.config.attachmentsDir,
     });
     this.accounts = [];
     this.loadAccounts(); // tolerant: empty until the user configures a subscription

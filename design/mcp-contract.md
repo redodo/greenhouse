@@ -720,8 +720,11 @@ in is read off the extension, and it is what the human→agent leg tells the two
 apart by.
 
 A screenshot pasted before the store held them is an inline
-`data:image/...;base64,…` URI in the stored text instead, and the renderer goes
-on rendering `data:image/*` images for that reason.
+`data:image/...;base64,…` URI in the stored text instead. A one-time migration
+(`db.js`'s `migrateInlineScreenshots`) moves those into the store on the next
+launch, over every column a compose box can reach; the renderer goes on
+rendering `data:image/*` images, so a picture the migration could not read is
+still shown rather than lost.
 
 The mirror-image `mountEmbeddedAttachments` (`attachments.js`) handles the
 human→agent leg for all three: right before a turn runs it materializes each

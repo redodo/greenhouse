@@ -3,10 +3,11 @@
 // this side of the process boundary — the renderer's own half, saving the paste,
 // is app/src/renderer/src/attachments.test.tsx:
 //
-//   1. mountEmbeddedAttachments materializing an `attachment://img/` URL as a
-//      real file in the clone, so the agent opens a picture rather than a dead
-//      reference,
-//   2. deleting a request reclaiming the store files nothing else names.
+//   1. the one-time migration that moves an already-stored inline `data:` image
+//      out of the row it was written in and leaves an `attachment://img/` URL,
+//   2. mountEmbeddedAttachments materializing such a URL as a real file in the
+//      clone, so the agent opens a picture rather than a dead reference,
+//   3. deleting a request reclaiming the store files nothing else names.
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 import { test, mock } from 'node:test';
@@ -16,9 +17,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { openDb } from '../src/db.js';
 import {
   mountEmbeddedAttachments,
   removeStoredAttachments,
+  storeInlineImages,
   storedAttachmentNames,
 } from '../src/attachments.js';
 
@@ -40,6 +43,76 @@ const PNG_URI = `data:image/png;base64,${PNG.toString('base64')}`;
 const PNG_NAME = `${createHash('sha256').update(PNG).digest('hex')}.png`;
 
 const tmp = (tag) => fs.mkdtempSync(path.join(os.tmpdir(), `greenhouse-${tag}-`));
+
+test('an inline screenshot becomes a stored file and an attachment:// URL', () => {
+  const dir = path.join(tmp('inline'), 'attachments');
+  const out = storeInlineImages(`look:\n\n![screenshot](${PNG_URI})\n`, dir);
+  assert.equal(out, `look:\n\n![screenshot](attachment://img/${PNG_NAME})\n`);
+  assert.deepEqual(fs.readFileSync(path.join(dir, PNG_NAME)), PNG);
+
+  // Content-addressed: the same picture in a second row is the same file, so a
+  // message, the request text and every turn prompt built from them share one.
+  const again = storeInlineImages(`![screenshot](${PNG_URI})`, dir);
+  assert.equal(again, `![screenshot](attachment://img/${PNG_NAME})`);
+  assert.deepEqual(fs.readdirSync(dir), [PNG_NAME]);
+
+  // Everything that isn't a base64 image is left byte-for-byte alone — a file
+  // attachment's link, an already-stored reference, an external image.
+  const untouched =
+    '[log.txt](data:text/plain;base64,aGk=)\n![a](attachment://img/x.png)\n![b](https://x/y.png)';
+  assert.equal(storeInlineImages(untouched, dir), untouched);
+  // As is an image whose media type we have no extension for, or whose base64
+  // decodes to nothing: a legible inline image beats a broken reference.
+  const odd = '![x](data:image/tiff;base64,AAAA)\n![y](data:image/png;base64,=)';
+  assert.equal(storeInlineImages(odd, dir), odd);
+});
+
+test('the migration rewrites every column a compose box can reach', () => {
+  const home = tmp('migrate');
+  const dbPath = path.join(home, 'db.sqlite');
+  const attachments = path.join(home, 'attachments');
+  const body = `see this\n\n![screenshot](${PNG_URI})\n`;
+
+  let db = openDb(dbPath);
+  const t = Date.now();
+  db.prepare(
+    `INSERT INTO task (id,project_id,title,request_text,base_branch,host_gitdir,session_id,
+                       workspace_dir,lifecycle,run_state,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run('t1', 'p1', 'a request', body, 'main', '/r/.git', 's1', '/w/t1', 'DRAFT', 'idle', t, t);
+  db.prepare(`INSERT INTO message (id,task_id,author,kind,body,created_at) VALUES (?,?,?,?,?,?)`)
+    .run('m1', 't1', 'human', 'request', body, t);
+  db.prepare(`INSERT INTO thread (id,task_id,anchor_commit,anchor_side,status,created_at) VALUES (?,?,?,?,?,?)`)
+    .run('th1', 't1', 'abc', 'new', 'open', t);
+  db.prepare(`INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`)
+    .run('c1', 'th1', 'human', body, t);
+  db.prepare(
+    `INSERT INTO side_question (id,task_id,file,start_line,end_line,snippet,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?)`,
+  ).run('sq1', 't1', 'a.ts', 1, 2, 'x', t, t);
+  db.prepare(`INSERT INTO side_message (id,question_id,author,body,created_at) VALUES (?,?,?,?,?)`)
+    .run('sm1', 'sq1', 'human', body, t);
+  db.prepare(`INSERT INTO turn (id,task_id,reason,prompt,status,enqueued_at) VALUES (?,?,?,?,?,?)`)
+    .run('tu1', 't1', 'initial', body, 'done', t);
+  db.close();
+
+  db = openDb(dbPath, { attachmentsDir: attachments });
+  const expected = `see this\n\n![screenshot](attachment://img/${PNG_NAME})\n`;
+  assert.equal(db.prepare(`SELECT request_text AS v FROM task WHERE id='t1'`).get().v, expected);
+  assert.equal(db.prepare(`SELECT body AS v FROM message WHERE id='m1'`).get().v, expected);
+  assert.equal(db.prepare(`SELECT body AS v FROM comment WHERE id='c1'`).get().v, expected);
+  assert.equal(db.prepare(`SELECT body AS v FROM side_message WHERE id='sm1'`).get().v, expected);
+  assert.equal(db.prepare(`SELECT prompt AS v FROM turn WHERE id='tu1'`).get().v, expected);
+  // Five rows held the same picture; the store holds it once.
+  assert.deepEqual(fs.readdirSync(attachments), [PNG_NAME]);
+  db.close();
+
+  // Reopening finds nothing left to migrate and changes nothing.
+  db = openDb(dbPath, { attachmentsDir: attachments });
+  assert.equal(db.prepare(`SELECT body AS v FROM message WHERE id='m1'`).get().v, expected);
+  assert.deepEqual(fs.readdirSync(attachments), [PNG_NAME]);
+  db.close();
+});
 
 test('a stored screenshot is materialized in the clone for the agent', () => {
   const home = tmp('mount');

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { storeInlineImages } from './attachments.js';
 
 // Schema is the skeleton subset of design/orchestrator.md §2 plus a few columns
 // used by the signal handlers (head_commit, pending_payload) and a signal audit
@@ -552,7 +553,54 @@ function migrateHostPorts(db, blockSize) {
   for (const row of rows) stmt.run(row.host_port_base, blockSize, row.id, Date.now());
 }
 
-export function openDb(dbPath, { hostPortBlockSize = 11 } = {}) {
+// One-time data migration: a human's pasted screenshot used to stay in the
+// message as an inline `data:image/...;base64,...` URI, so the picture itself
+// was in the row — and in every `task:updated` that row rides on, in the
+// stdio/IPC payload of every read of it, and in the Markdown the renderer
+// tokenizes on each open. A paste now lands in the attachments store like an
+// agent's screenshot (app/src/main's save-attachment); this puts the rows that
+// predate that into the same shape, so an old conversation opens as cheaply as
+// a new one instead of the read path having to carry both forever.
+//
+// Every column below holds human-authored Markdown that a compose box can put a
+// screenshot in. `turn.prompt` is there because it is built *from* those columns
+// and so holds a second copy of the same base64 per turn — the picture is
+// content-addressed (attachments.js's storeInlineImages), so all of those copies
+// collapse onto one file.
+//
+// The rows are read one at a time rather than in one `SELECT`: on the install
+// that motivated this the heaviest single body is 1.85 MB, and pulling every
+// matching row into memory at once to rewrite them is exactly the heap spike
+// this is meant to stop happening on each open. The freed pages stay in the
+// file for SQLite to reuse — no VACUUM, which would mean rewriting the whole
+// database at startup to recover disk nothing is short of.
+const INLINE_IMAGE_COLUMNS = [
+  ['task', 'request_text'],
+  ['message', 'body'],
+  ['comment', 'body'],
+  ['side_message', 'body'],
+  ['turn', 'prompt'],
+];
+
+function migrateInlineScreenshots(db, attachmentsDir) {
+  if (!attachmentsDir) return;
+  for (const [table, column] of INLINE_IMAGE_COLUMNS) {
+    const ids = db
+      .prepare(`SELECT rowid AS rid FROM ${table} WHERE ${column} LIKE '%data:image/%'`)
+      .all();
+    if (!ids.length) continue;
+    const read = db.prepare(`SELECT ${column} AS text FROM ${table} WHERE rowid=?`);
+    const write = db.prepare(`UPDATE ${table} SET ${column}=? WHERE rowid=?`);
+    for (const { rid } of ids) {
+      const before = read.get(rid)?.text;
+      if (!before) continue;
+      const after = storeInlineImages(before, attachmentsDir);
+      if (after !== before) write.run(after, rid);
+    }
+  }
+}
+
+export function openDb(dbPath, { hostPortBlockSize = 11, attachmentsDir = null } = {}) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
@@ -562,6 +610,7 @@ export function openDb(dbPath, { hostPortBlockSize = 11 } = {}) {
   migrateProjects(db);
   migrateProjectOrder(db);
   migrateHostPorts(db, hostPortBlockSize);
+  migrateInlineScreenshots(db, attachmentsDir);
   // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
   // request.created) was ripped out as unused — drop any table a
   // pre-existing DB already created for it.
